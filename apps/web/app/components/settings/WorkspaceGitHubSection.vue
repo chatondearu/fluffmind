@@ -55,7 +55,7 @@ const emit = defineEmits<{
   'members-changed': []
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const githubRepository = ref('')
 const githubToken = ref('')
@@ -136,7 +136,7 @@ function formatDate(value: string | null): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime()))
     return t('settings.github.unknownDate')
-  return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+  return new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }
 
 function asString(value: unknown, fallback = ''): string {
