@@ -1,6 +1,6 @@
 ---
 title: "feat(core): MCP (HTTP + stdio) and agent REST API in Rust"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-07
 blocked_by: [rust-core-r2b-links-graph-search, rust-core-r4b-solo-lock]
@@ -22,6 +22,7 @@ Agents use the Rust binary: MCP over streamable HTTP (`/api/mcp`) and stdio (`fl
 
 ## Notes
 
+- PR: https://github.com/chatondearu/fluffmind/pull/183
 - `agent.rs` (tokens, gate, REST), `mcp.rs` (tools, `rmcp` 3.12 server). Tests: `tests/agent_api.rs` (the 9 Node handler tests ported, vault guards, scopes, vault isolation, revocation, rate limits, MCP over HTTP, team issuer checks), `packages/cli/src/core.test.ts` (every CLI command over HTTP against `target/debug/fluffmind`; CI job `parity` sets `FLUFFMIND_CORE_BIN`, then it fails instead of skipping).
 - Tokens: `fm_agent_<prefix>_<secret>` (192 random bits), table `agent_token` (migration steps 12–13): SHA-256 only, vault, `read`/`write`, issuer (`NULL` = the solo owner), last use, revoked flag (rows kept, as Node). ADR-010's per-vault opt-in stays: table `agent_vault`; access off → 403 even for a valid token. At most 100 active tokens per vault.
 - Never broader than the issuer: in team mode each request re-reads the issuing account's role on the vault, so a disabled account or a lost grant stops its tokens (403) and a drop to `read` makes them read-only. Only owners (the gate's `/api/vaults/{vault}/…` rule) manage tokens; the core's bearer cannot issue one in team mode. A token of the other mode (solo ↔ team switch) is refused.
