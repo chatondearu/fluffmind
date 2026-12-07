@@ -111,7 +111,8 @@ jobs:
         shell: bash
         run: node scripts/package-portable.mjs --target "${{ matrix.target }}" --daemon-bin "${{ matrix.daemon_bin }}"
 
-      # Launcher lifecycle (start → health → note save through the daemon → stop → no leftovers).
+      # Launcher lifecycle: default start saves the note itself (no daemon), then
+      # start --daemon → health → note save through the daemon → stop → no leftovers.
       - name: Smoke portable package
         if: steps.should.outputs.run == 'true'
         shell: bash

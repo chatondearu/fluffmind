@@ -21,3 +21,9 @@ independent of the D1 decision (owner D5 = yes, 2026-12-07).
       `<repo>/foam` vault gets no nested `.git` (unit test).
 - [ ] (c) Portable launcher defaults to no daemon (`--daemon` opts in): a portable edit of `foo`
       changes `foo.md` (portable smoke).
+
+## Follow-up (S1)
+
+- In docker compose only `/vault` is mounted, so a `VAULT_PATH=./foam` inside a repo still gets a
+  nested `git init` (the container cannot see the parent `.git`), and `isInsideWorkTree` fails open
+  on error. Fix in S1 (Git off the save path).
