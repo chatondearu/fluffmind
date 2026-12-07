@@ -1,5 +1,5 @@
 // Epic § Command palette, quick switcher, tag view (UI-4).
-import { expect, item, test } from './parity'
+import { expect, expectNearBottom, item, test } from './parity'
 
 const NOTE = '/v/handbook/n/guides/onboarding'
 
@@ -69,6 +69,26 @@ test(...item('palette.quick-switcher', '⌘O quick switcher: notes only, "Create
   await expect(dialog.getByRole('option', { name: 'Create note “zzz idea”' })).toBeVisible()
   await input.press('Enter')
   await expect(ui.title()).toHaveText('zzz idea')
+})
+
+test(...item('palette.mobile', 'mobile: palette and quick switcher open as a bottom sheet, input under the results'), async ({ page, ui }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await ui.open(NOTE)
+  await expect(ui.title()).toBeVisible()
+  // Owner, 2026-12-07: on mobile the palette opens from the bottom, near the thumbs.
+  for (const [key, name] of [['ControlOrMeta+k', 'Command palette'], ['ControlOrMeta+o', 'Jump to a note']]) {
+    await page.keyboard.press(key)
+    const dialog = page.getByRole('dialog', { name })
+    const sheet = (await dialog.boundingBox())!
+    expect(Math.abs(sheet.y + sheet.height - 812)).toBeLessThan(2)
+    expect(sheet.width).toBeGreaterThan(370)
+    const input = dialog.getByRole('combobox')
+    await expect(input).toBeFocused()
+    await expectNearBottom(input)
+    expect((await input.boundingBox())!.y).toBeGreaterThan((await dialog.getByRole('option').first().boundingBox())!.y)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+  }
 })
 
 test(...item('palette.modes', 'vault mode and link mode'), async ({ page, ui }) => {

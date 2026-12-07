@@ -14,13 +14,14 @@ Boards (Obsidian Kanban files) look and save like notes.
 
 ## Prototype reference
 
-Match the prototype board `#/v/handbook/n/sprint-board` in Board and Markdown modes. Parity items: [[epic-ui-redesign]] § Boards. The `cda-design-loop` pass compares both modes with the app at 375/768/1440.
+Match the prototype board `#/v/handbook/n/sprint-board` in Board and Markdown modes, also at 375px (toggle in the bottom bar). Parity items: [[epic-ui-redesign]] § Boards. The `cda-design-loop` pass compares both modes with the app at 375/768/1440.
 
 ## Acceptance
 
 - [ ] Columns on `surface`, cards on `canvas` with tag chips; every string through i18n in EN and FR (no hard-coded English/French mix, PRD-044 decision 1).
 - [ ] Autosave like notes (the manual Save button goes).
 - [ ] Board ⇄ Markdown uses the top-bar toggle; fixes today's loop where the board's Markdown view redirects back to `/boards/` (regression test).
+- [ ] Mobile (< 768px, owner 2026-12-07 "mobile tout en bas"): the Board ⇄ Markdown toggle stays visible, in UI-3's bottom bar (parity: `board.toggle`). The board caption does not say "top bar" there.
 - [ ] A11y: drag handles labelled; a keyboard alternative to move a card (card menu "Move to column…"); column title fields labelled.
 - [ ] `cda-design-loop` at 375/768/1440 on a board and its Markdown view: PASS or PASS_WITH_NITS.
 - [ ] Starts only after owner checkpoints 1 and 2 ([[epic-ui-redesign]] § Owner checkpoints).

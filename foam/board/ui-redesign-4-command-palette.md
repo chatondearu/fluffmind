@@ -14,13 +14,14 @@ Slice UI-4 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[ep
 
 ## Prototype reference
 
-Match the prototype palette (`⌘K` empty, with a query such as "onbo", with `>`), quick switcher (`⌘O` with an unknown title), "Switch vault…", the link picker (slash menu → Link to note) and the tag view `#/v/handbook/tag/process`. Parity items: [[epic-ui-redesign]] § Command palette, quick switcher, tag view. The `cda-design-loop` pass compares each of these states with the app at 375/768/1440.
+Match the prototype palette (`⌘K` empty, with a query such as "onbo", with `>`), quick switcher (`⌘O` with an unknown title), "Switch vault…", the link picker (slash menu → Link to note) and the tag view `#/v/handbook/tag/process`, and the palette at 375px (bottom sheet). Parity items: [[epic-ui-redesign]] § Command palette, quick switcher, tag view. The `cda-design-loop` pass compares each of these states with the app at 375/768/1440.
 
 ## Acceptance
 
 - [ ] Modes: all (`⌘K`; empty = recent notes + common commands; `>` = commands only), notes (`⌘O`, "Create note …" when nothing matches), link (inserts `[[id]]`), vaults.
 - [ ] Commands: new note, today's note, toggle Markdown, open graph, switch vault, split right, toggle right rail, toggle theme, snapshot now, lock (when a lock is set), invite (team admins), settings.
 - [ ] `⌘↵` opens the result to the right; results show path or a content snippet.
+- [ ] Mobile (< 768px), owner 2026-12-07 "mobile tout en bas": the palette and the quick switcher open as a full-width **bottom sheet**, the input at the bottom under the results, no keyboard-hint footer. Parity: `palette.mobile`.
 - [ ] Tag view `/v/<vault>/tag/<tag>` (opened from tag chips, the sidebar Tags section and palette tag results): breadcrumb, `#tag` title, chip + note count, rows with path and tags, in UI-3's shared page container, left-aligned like a note (not centred).
 - [ ] Typing `[[` in the editor opens the link picker; the prompt-dialog link flow and the `<datalist>` in `NoteLinkBlock` are removed.
 - [ ] A11y: `combobox` + `listbox` + `aria-activedescendant`; focus trapped while open and restored on close; works with a screen reader (results count announced).

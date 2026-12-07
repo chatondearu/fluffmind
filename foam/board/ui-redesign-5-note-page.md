@@ -19,7 +19,7 @@ Match the prototype note page: `#/v/handbook/n/guides/onboarding` (icon, title, 
 ## Acceptance
 
 - [ ] Properties: frontmatter rows (tags as coloured chips, path shown), add/edit/remove writes YAML; the Properties modal is removed.
-- [ ] Rendered ⇄ Markdown toggle in the top bar (`⌘⇧M`), remembered per vault; both modes share the save state.
+- [ ] Rendered ⇄ Markdown toggle in the top bar (`⌘⇧M`), remembered per vault; both modes share the save state. On mobile (< 768px, owner 2026-12-07 "mobile tout en bas") the toggle stays visible, in UI-3's bottom bar (parity: `note.view-toggle`).
 - [ ] Live preview (owner, 2026-12-07, PRD-044 decision 3: **yes**): the focused block shows its raw Markdown line, the others stay rendered, the line prefix sets the block type. A spike on the ADR-008 editor comes first (findings written here); no new editor engine.
 - [ ] Wikilinks: resolved = link colour; unresolved = dashed, click creates the note. Tag chips link to the tag view.
 - [ ] Right rail tabs with context snippets; local graph (depth 1); below 1280px the rail renders under the note.

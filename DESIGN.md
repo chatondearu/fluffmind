@@ -304,7 +304,7 @@ App components specific to FluffMind:
 
 | Width | Shell |
 | ----- | ----- |
-| < 768px | Sidebar = modal drawer (hamburger in top bar); no tabs (title only), no split; right rail → sections under the note; palette full-width; note padding 16px; touch targets 44px. |
+| < 768px | Title on top; a bottom bar holds ☰, the view switch and `⋯`; sidebar = modal drawer with its action rows at the bottom; no tabs, no split; right rail → sections under the note; palette = bottom sheet; note padding 16px; touch targets 44px. |
 | 768–1279px | Sidebar visible (collapsible); tabs; right rail renders under the note. |
 | ≥ 1280px | Sidebar + tabs + note (720px column, centred, or two panes when split) + optional right rail. |
 
@@ -317,9 +317,9 @@ controls a view is for (filters, view switches, the main action, navigation betw
 sections) sit at the bottom, or stack under the content, never as a bar at the top.
 The top keeps only the title and context (breadcrumb, read-only badge). Example: the
 graph's filters panel stacks **below** the graph and its zoom buttons sit bottom-right
-(parity test `graph.mobile`). Known prototype screens that break the rule are listed in
-`foam/board/epic-ui-redesign.md` § Mobile rule; each owning card fixes its screen or files
-a deferred card.
+(parity test `graph.mobile`). Owner, the same day ("mobile tout en bas"): **all** of them,
+the command palette included. The prototype applies it at 375px; the screens and their
+parity tests are listed in `foam/board/epic-ui-redesign.md` § Mobile rule.
 
 ### Page containers (one rule each, no per-page widths)
 

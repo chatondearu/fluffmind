@@ -1,5 +1,5 @@
 // Epic § Note page (UI-5).
-import { expect, item, paste, test, today } from './parity'
+import { expect, expectNearBottom, item, paste, test, today } from './parity'
 
 const NOTE = '/v/handbook/n/guides/onboarding'
 
@@ -198,7 +198,7 @@ test(...item('note.markdown-mode', 'Markdown mode: whole file in a monospace edi
   await expect(page.getByTestId('page')).toContainText('guides/onboarding.md')
 })
 
-test(...item('note.view-toggle', 'Rendered / Markdown control in the top bar (⌘⇧M), remembered'), async ({ page, ui }) => {
+test(...item('note.view-toggle', 'Rendered / Markdown control in the top bar (⌘⇧M), remembered; in the bottom bar on mobile'), async ({ page, ui }) => {
   await ui.open(NOTE)
   const mode = page.getByRole('group', { name: 'Editor mode' })
   await page.keyboard.press('ControlOrMeta+Shift+M')
@@ -207,6 +207,13 @@ test(...item('note.view-toggle', 'Rendered / Markdown control in the top bar (�
   await expect(page.getByRole('group', { name: 'Editor mode' }).getByRole('button', { name: 'Markdown' })).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('group', { name: 'Editor mode' }).getByRole('button', { name: 'Rendered' }).click()
   await expect(ui.title()).toHaveText('Onboarding')
+
+  // Owner, 2026-12-07: visible on mobile, in the bottom bar.
+  await page.setViewportSize({ width: 375, height: 812 })
+  await expect(mode).toBeVisible()
+  await expectNearBottom(mode)
+  await mode.getByRole('button', { name: 'Markdown' }).click()
+  await expect(page.getByRole('textbox', { name: /Markdown source/ })).toBeVisible()
 })
 
 test(...item('note.save-state', 'save state: "Saving…" then "Saved" with a dot'), async ({ page, ui }) => {

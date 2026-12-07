@@ -97,6 +97,14 @@ export function effectiveOpacity (loc: Locator) {
   })
 }
 
+/** Mobile rule (owner, 2026-12-07, "mobile tout en bas"): a primary control sits in the lowest quarter of the viewport. */
+export async function expectNearBottom (loc: Locator) {
+  const box = (await loc.boundingBox())!
+  const height = loc.page().viewportSize()!.height
+  expect(box.y).toBeGreaterThanOrEqual(height * 0.75)
+  expect(box.y + box.height).toBeLessThanOrEqual(height + 1)
+}
+
 /** Fires a paste event carrying the given clipboard data on an element. */
 export function paste (loc: Locator, text: string, html?: string) {
   return loc.evaluate((el, d) => {
