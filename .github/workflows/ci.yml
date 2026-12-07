@@ -43,6 +43,10 @@ jobs:
       - name: Build
         run: pnpm build
 
+      # The SPA the Rust core embeds (PLAN-043 R4a).
+      - name: SPA build
+        run: pnpm --filter @fluffmind/web run generate
+
   # Rust sync daemon (ADR-020): Cargo is outside pnpm/Turborepo, so it gets its own job.
   rust:
     runs-on: ubuntu-24.04

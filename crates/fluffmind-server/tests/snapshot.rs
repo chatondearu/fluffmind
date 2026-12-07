@@ -27,9 +27,9 @@ fn app(vault: &Path, git: GitMode, git_init: bool, binary: Option<PathBuf>) -> R
             git_init,
             ..Default::default()
         }],
-        token: None,
         git: binary,
         snapshot_idle: IDLE,
+        ..Default::default()
     })
     .unwrap()
 }

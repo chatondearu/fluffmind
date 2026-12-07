@@ -79,7 +79,8 @@ async function pullLatest() {
   pulling.value = true
   actionError.value = null
   try {
-    await $fetch('/api/sync/pull', { method: 'POST' })
+    // `body: {}` sends JSON: the Rust front door refuses other writes (CSRF guard).
+    await $fetch('/api/sync/pull', { method: 'POST', body: {} })
     await refresh()
     await refreshNuxtData()
   } catch (error) {
@@ -93,7 +94,7 @@ async function snapshotNow() {
   pulling.value = true
   actionError.value = null
   try {
-    const result = await $fetch<{ snapshot: SnapshotStatus }>('/api/sync/snapshot', { method: 'POST' })
+    const result = await $fetch<{ snapshot: SnapshotStatus }>('/api/sync/snapshot', { method: 'POST', body: {} })
     data.value = result
   } catch (error) {
     actionError.value = errorMessage(error, 'Snapshot failed.')

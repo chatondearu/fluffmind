@@ -7,8 +7,8 @@ this app specifically.
 ## Vault engine (`server/vault/`)
 
 - `parser.ts` — markdown + frontmatter parsing (gray-matter + remark). Produces one
-  mdast AST, reused for both indexing and rendering — don't add a second, independent
-  markdown→HTML renderer.
+  mdast AST for indexing. The server renders no HTML: the SPA renders the Markdown in
+  the browser (PLAN-043 R4a).
 - `wikilinks.ts` — extracts raw `[[target]]` / `[[target|alias]]` text. Does not
   resolve targets (that needs the full note index).
 - `index.ts` — `buildVaultIndex(vaultPath)`: walks the vault, builds notes/links/
@@ -18,11 +18,6 @@ this app specifically.
   must never take down the whole vault.
 - `reader.ts` — reads a single note fresh from disk by id. No caching of full content
   across requests.
-- `render.ts` — generic AST → HTML (remark-rehype + rehype-stringify). Deliberately
-  has no idea what a wikilink is.
-- `wikilink-render.ts` — turns `[[...]]` into real `<a>` links (or a styled dead link
-  if unresolved), using the index's already-resolved link data. Called right before
-  `render.ts`, not merged into it — keeps the generic renderer generic.
 - `service.ts` — `getVaultIndex()` memoizes the index; awaits `bootstrapWorkspace()`
   first so a fresh clone happens before the index is built. In dev, a chokidar watcher
   invalidates the cache on file changes. `invalidateVaultIndex()` drops the cache —
@@ -39,8 +34,9 @@ this app specifically.
 - `hosted-writer.ts` / `mesh-write.ts` — session → `user:<id>`, agent →
   `agent:<tokenId>`, solo → `device:solo` (`SYNC_WRITER_DEVICE`); mesh-live short
   ids rewritten under the writer prefix.
-- `vault-invalidate.ts` + `/ws/vault` — fan-out after note write/publish; client
-  composable `useVaultInvalidate` (nitro `experimental.websocket`).
+- `vault-invalidate.ts` + `GET /api/events` (SSE, active workspace only) — fan-out after
+  note write/publish; client composable `useVaultInvalidate` (`EventSource`). The Rust
+  front door serves the same stream (PLAN-043 R4a).
 - `mesh-apply.ts` / `mesh-peer-bootstrap.ts` — bind a `MeshSyncTransport` per workspace.
   Opt-in via `FLUFFMIND_DAEMON_URL`: one `DaemonMeshTransport` (HTTP only; Nuxt never
   links iroh, ADR-020) per mesh-live workspace. Boot (auth-off `default`, auth-on every

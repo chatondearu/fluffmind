@@ -173,13 +173,14 @@ async function confirmDelete() {
   mutationError.value = null
 
   try {
+    // `body: {}` sends JSON: the Rust front door refuses other writes (CSRF guard).
     if (node.kind === 'page' && node.noteId) {
-      await $fetch(`/api/notes/${node.noteId}`, { method: 'DELETE' })
+      await $fetch(`/api/notes/${node.noteId}`, { method: 'DELETE', body: {} })
       if (activeId.value === node.noteId) {
         await navigateTo('/')
       }
     } else if (node.kind === 'folder') {
-      await $fetch(`/api/folders/${node.path}?recursive=1`, { method: 'DELETE' })
+      await $fetch(`/api/folders/${node.path}?recursive=1`, { method: 'DELETE', body: {} })
       if (activeId.value?.startsWith(`${node.path}/`)) {
         await navigateTo('/')
       }

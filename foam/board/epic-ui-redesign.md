@@ -14,7 +14,7 @@ One calm, accessible UI for opening, editing and browsing Markdown vaults (Foam 
 
 ## Timing
 
-Starts after Rust-core **R4a** (the UI becomes an SPA served by the binary), so the auth middleware, session composable, WebSocket and server-rendered note HTML are not redone twice. Slices with auth screens also wait for their Rust slice (R4b lock, R5a team, R6 tokens). The prototype is reviewed by the owner before UI-1 starts.
+Starts after Rust-core **R4a** (the UI becomes an SPA served by the binary), so the auth middleware, session composable, WebSocket and server-rendered note HTML are not redone twice. Slices with auth screens also wait for their Rust slice (R4b lock, R5a team, R6 tokens). The prototype is reviewed by the owner before UI-1 starts: **validated by the owner on 2026-12-07**, after the layout fixes of #171.
 
 ## Slices, in order
 

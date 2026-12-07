@@ -26,8 +26,8 @@ fn app_with_roots(vault: &Path, token: Option<&str>, roots: &[&str]) -> Router {
             ..Default::default()
         }],
         token: token.map(Into::into),
-        git: None,
         snapshot_idle: Duration::from_secs(120),
+        ..Default::default()
     })
     .unwrap()
 }
@@ -532,9 +532,7 @@ fn a_missing_vault_folder_fails_startup() {
             path: dir.path().join("missing"),
             ..Default::default()
         }],
-        token: None,
-        git: None,
-        snapshot_idle: Duration::from_secs(120),
+        ..Default::default()
     });
     assert!(result.is_err());
 }

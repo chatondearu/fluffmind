@@ -14,7 +14,7 @@ explore map [#141](https://github.com/chatondearu/fluffmind/issues/141).
 
 ## One-line model
 
-**Host** = UI + Nuxt instance (hub replica) + vault + `/ws/vault`.  
+**Host** = UI + Nuxt instance (hub replica) + vault + `/api/events` (SSE; `/ws/vault` before PLAN-043 R4a).  
 **Portable** = UI + local daemon + vault (+ optional host).  
 **Both** = drafts under `writers/…`, canonical root only via **publish**, Git = backup
 (not live master).
@@ -203,7 +203,7 @@ the manual cross-network relay check (needs a deployed relay).
 | syncMode | `apps/web/server/vault/sync-mode.ts`, DB `workspace_config.sync_mode`, `SYNC_MODE` |
 | mesh write / writers | `write.ts`, `writer-prefix.ts`, `hosted-writer.ts`, `mesh-write.ts` |
 | publish | `publish.ts`, `POST /api/notes/publish` |
-| WS invalidate | `vault-invalidate.ts`, `/ws/vault`, `useVaultInvalidate` |
+| invalidate push | `vault-invalidate.ts`, `GET /api/events` (SSE; was `/ws/vault` until PLAN-043 R4a), `useVaultInvalidate` |
 | migrate API | `GET\|PATCH /api/workspaces/sync-mode`, `WorkspaceSyncModeSection` |
 | daemon | `crates/fluffmind-daemon/` (Rust, ADR-020; contract smoke `scripts/daemon-contract-smoke.mjs`; writer-prefix case table `crates/fluffmind-daemon/tests/fixtures/writer-cases.json`, read by cargo test and `writer-cases.test.ts`) |
 | mesh transports | `packages/integrations/src/mesh/` (`InMemoryMeshHub` for tests, `DaemonMeshTransport` + `putDaemonVault` for the Rust daemon) |

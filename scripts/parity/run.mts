@@ -37,7 +37,7 @@ async function nodeList(roots: string[]) {
   return { index, body: plain({ notes, folders: await listVaultFolders(fixture, roots) }) }
 }
 
-/** `GET /api/notes/:id` minus `html` and `filePath` (known differences 1 and 2). */
+/** `GET /api/notes/:id` minus `filePath` (known difference 1). */
 async function nodeRead(index: Awaited<ReturnType<typeof buildVaultIndex>>, id: string) {
   const note = await readNote(index, id)
   if (!note) return { status: 404 }

@@ -3,8 +3,6 @@ import { rethrowVaultMutationError } from '../../utils/vault-mutation-error'
 import { coreBacklinks, isCoreEnabled } from '../../vault/core'
 import { getVaultIndex } from '../../vault/service'
 import { readNote } from '../../vault/reader'
-import { renderNoteHtml } from '../../vault/render'
-import { linkifyWikilinks } from '../../vault/wikilink-render'
 import { resolveActiveWorkspaceId } from '../../vault/workspace'
 
 export default defineEventHandler(async (event) => {
@@ -31,13 +29,13 @@ export default defineEventHandler(async (event) => {
         .map((backlinkId) => index.notes.get(backlinkId)!)
         .sort((a, b) => a.title.localeCompare(b.title))
 
+  // No HTML: the browser renders the Markdown (PLAN-043 R4a), as with the Rust front door.
   return {
     note: {
       id: note.id,
       title: note.title,
       frontmatter: note.frontmatter,
       content: note.content,
-      html: renderNoteHtml(linkifyWikilinks(note.ast, links)),
     },
     links,
     backlinks,
