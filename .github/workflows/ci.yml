@@ -82,3 +82,41 @@ jobs:
           cargo run --locked -q -p fluffmind-daemon -- --vault "$vault" --port 8787 &
           for _ in $(seq 1 100); do curl -fs http://127.0.0.1:8787/health >/dev/null && break; sleep 0.2; done
           node scripts/daemon-contract-smoke.mjs http://127.0.0.1:8787 --vault "$vault"
+
+  # PLAN-043 parity gate: the Rust core must answer like the Node server on the fixture
+  # vault (scripts/parity/README.md lists the known differences).
+  parity:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        run: rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-parity-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build core
+        run: cargo build --locked -p fluffmind-server
+
+      - name: Parity
+        run: pnpm parity
