@@ -13,6 +13,7 @@ import {
   shouldAutosave,
 } from '../utils/note-autosave'
 import { useDaemonNotes } from './useDaemonNotes'
+import { i18n } from './useLocale'
 import { refreshVaultNotes } from './useVaultTree'
 
 export type AutosaveStatus = 'idle' | 'saving' | 'saved' | 'error'
@@ -32,7 +33,7 @@ function extractErrorMessage(err: unknown): string {
     ?? asRecord?.data?.message
     ?? asRecord?.statusMessage
     ?? asRecord?.message
-    ?? 'Save failed.'
+    ?? i18n.global.t('note.saveFailed')
 }
 
 function resolvePayload(options: {
@@ -272,5 +273,5 @@ export function displayTitleFromBlocks(blocks: BlockNode[]): string {
     const line = blockPlainText(paragraph).split('\n')[0]?.trim() ?? ''
     if (line && !line.startsWith('/')) return line
   }
-  return 'Sans titre'
+  return i18n.global.t('note.untitled')
 }

@@ -1,6 +1,7 @@
 /*
  * Inter Variable, self-hosted (DESIGN.md: no Google Fonts call, works offline in the
  * binary). Latin subset only: the @fontsource-variable/inter latin wght block.
+ * Licence: SIL Open Font License 1.1, see Inter-OFL.txt next to this file.
  */
 @font-face {
   font-family: 'Inter Variable';

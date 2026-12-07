@@ -16,6 +16,7 @@ export function rememberVaultId(vault: string) {
   useState('vault-id', () => 'default').value = vault
 }
 
+/** Note ids keep their `/` as path segments; each segment is encoded (`#`, `?`, `%`, spaces). */
 export function notePath(vault: string, id: string) {
-  return `/v/${encodeURIComponent(vault)}/n/${id}`
+  return `/v/${encodeURIComponent(vault)}/n/${id.split('/').map(encodeURIComponent).join('/')}`
 }
