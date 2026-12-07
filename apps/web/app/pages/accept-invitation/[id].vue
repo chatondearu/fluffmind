@@ -3,11 +3,13 @@ import {
   FluffmindButton,
   FluffmindCard,
 } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
 import { authClient, useAuth } from '../../composables/useAuth'
 import { ensureWorkspaceOnboarding } from '../../composables/useOnboarding'
 import { getAuthCallbackUrl } from '../../utils/auth-callback-url'
 import { acceptInvitationWithFallback } from '../../utils/invitations'
 
+const { t } = useI18n()
 const route = useRoute()
 const { data: authSession, isPending } = await useAuth()
 
@@ -31,7 +33,7 @@ function extractErrorMessage(error: unknown): string {
   }
   return asError.data?.message
     || asError.message
-    || 'Impossible d’accepter l’invitation.'
+    || t('auth.invitation.failed')
 }
 
 async function acceptInvitation() {
@@ -74,34 +76,34 @@ watchEffect(() => {
   <main class="flex min-h-[calc(100vh-4rem)] items-center justify-center p-6">
     <FluffmindCard padding="lg" class="w-full max-w-md">
       <h1 class="md3-headline-sm">
-        Invitation workspace
+        {{ t('auth.invitation.title') }}
       </h1>
 
       <p v-if="!invitationId" class="mt-4 md3-body-md text-error">
-        Invitation invalide.
+        {{ t('auth.invitation.invalid') }}
       </p>
 
       <template v-else-if="!authSession?.session && !isPending">
         <p class="mt-4 mb-6 md3-body-md text-on-surface-variant">
-          Connecte-toi pour accepter cette invitation.
+          {{ t('auth.invitation.signInRequired') }}
         </p>
         <FluffmindButton class="w-full" @click="navigateTo(loginLink)">
-          Aller à la connexion
+          {{ t('auth.invitation.goToLogin') }}
         </FluffmindButton>
       </template>
 
       <template v-else-if="loading">
         <p class="mt-4 md3-body-md text-on-surface-variant">
-          Acceptation de l’invitation…
+          {{ t('auth.invitation.accepting') }}
         </p>
       </template>
 
       <template v-else-if="accepted">
         <p class="mt-4 mb-6 md3-body-md text-tertiary">
-          Invitation acceptée. Bienvenue dans le workspace.
+          {{ t('auth.invitation.accepted') }}
         </p>
         <FluffmindButton class="w-full" @click="navigateTo('/settings/workspace')">
-          Ouvrir les paramètres du workspace
+          {{ t('auth.invitation.openSettings') }}
         </FluffmindButton>
       </template>
 
@@ -110,7 +112,7 @@ watchEffect(() => {
           {{ errorMessage }}
         </p>
         <FluffmindButton variant="outlined" class="w-full" @click="started = false; void acceptInvitation()">
-          Réessayer
+          {{ t('auth.invitation.retry') }}
         </FluffmindButton>
       </template>
     </FluffmindCard>

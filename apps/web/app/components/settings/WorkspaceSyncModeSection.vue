@@ -4,6 +4,7 @@ import {
   FluffmindChip,
   FluffmindSelect,
 } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
 
 type SyncMode = 'git-live' | 'mesh-live'
 
@@ -14,16 +15,24 @@ const props = withDefaults(defineProps<{
   canManage: true,
 })
 
+const { t } = useI18n()
+
+// Identifiers shown in <code>: never translated.
+const code = {
+  authDisabledTrue: 'AUTH_DISABLED=true',
+  syncModeEnv: 'SYNC_MODE',
+}
+
 const syncMode = ref<SyncMode>('git-live')
 const loading = ref(false)
 const saving = ref(false)
 const error = ref<string | null>(null)
 const success = ref<string | null>(null)
 
-const syncModeOptions = [
-  { value: 'git-live' as const, label: 'Git-live (legacy)' },
-  { value: 'mesh-live' as const, label: 'Mesh-live (opt-in)' },
-]
+const syncModeOptions = computed(() => [
+  { value: 'git-live' as const, label: t('settings.syncMode.optionGitLive') },
+  { value: 'mesh-live' as const, label: t('settings.syncMode.optionMeshLive') },
+])
 
 async function loadSyncMode(): Promise<void> {
   if (!props.canManage)
@@ -39,7 +48,7 @@ async function loadSyncMode(): Promise<void> {
   }
   catch (err) {
     const asRecord = err as { data?: { message?: string }, message?: string }
-    error.value = asRecord.data?.message || asRecord.message || 'Impossible de charger le mode de sync.'
+    error.value = asRecord.data?.message || asRecord.message || t('settings.syncMode.loadError')
   }
   finally {
     loading.value = false
@@ -69,13 +78,13 @@ async function onSyncModeChange(next: SyncMode): Promise<void> {
     )
     syncMode.value = response.syncMode
     success.value = response.syncMode === 'mesh-live'
-      ? 'Mode mesh-live activé. Git reste export/backup uniquement. Pour revenir en arrière, choisissez Git-live.'
-      : 'Mode git-live restauré (rollback).'
+      ? t('settings.syncMode.meshLiveEnabled')
+      : t('settings.syncMode.gitLiveRestored')
   }
   catch (err) {
     syncMode.value = previous
     const asRecord = err as { data?: { message?: string }, message?: string }
-    error.value = asRecord.data?.message || asRecord.message || 'Impossible de changer le mode de sync.'
+    error.value = asRecord.data?.message || asRecord.message || t('settings.syncMode.updateError')
   }
   finally {
     saving.value = false
@@ -91,22 +100,27 @@ watch(() => props.workspaceId, () => {
   <FluffmindCard padding="lg" class="mb-6">
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
       <h2 class="md3-title-md">
-        Mode de sync live
+        {{ t('settings.syncMode.title') }}
       </h2>
       <FluffmindChip variant="outlined">
-        {{ syncMode === 'mesh-live' ? 'mesh-live' : 'git-live' }}
+        {{ syncMode === 'mesh-live' ? t('settings.syncMode.meshLive') : t('settings.syncMode.gitLive') }}
       </FluffmindChip>
     </div>
 
-    <p class="mb-4 md3-body-md text-on-surface-variant">
-      Un seul writer live à la fois (git-live <em>ou</em> mesh-live).
-      En mesh-live, Git reste disponible pour export / backup / GitHub, pas pour
-      les sauvegardes de notes. Rollback : repassez sur git-live.
-      Sans auth (<code>AUTH_DISABLED=true</code>), utilisez l’env <code>SYNC_MODE</code>.
-    </p>
+    <i18n-t keypath="settings.syncMode.intro" tag="p" class="mb-4 md3-body-md text-on-surface-variant">
+      <template #or>
+        <em>{{ t('settings.syncMode.or') }}</em>
+      </template>
+      <template #authDisabled>
+        <code>{{ code.authDisabledTrue }}</code>
+      </template>
+      <template #syncModeEnv>
+        <code>{{ code.syncModeEnv }}</code>
+      </template>
+    </i18n-t>
 
     <label v-if="canManage" class="block max-w-md">
-      <span class="mb-2 block md3-label-lg">Mode</span>
+      <span class="mb-2 block md3-label-lg">{{ t('settings.syncMode.modeLabel') }}</span>
       <FluffmindSelect
         :model-value="syncMode"
         :options="syncModeOptions"
@@ -115,7 +129,7 @@ watch(() => props.workspaceId, () => {
       />
     </label>
     <p v-else class="md3-body-sm text-on-surface-variant">
-      Réservé au propriétaire du workspace.
+      {{ t('settings.syncMode.ownerOnly') }}
     </p>
 
     <p v-if="error" class="mt-3 md3-body-sm text-error">

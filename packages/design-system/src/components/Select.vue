@@ -46,7 +46,7 @@ const emit = defineEmits<{
       class="md3-field inline-flex h-10 items-center justify-between gap-2 text-left data-[placeholder]:text-on-surface-variant"
     >
       <SelectValue :placeholder="placeholder" />
-      <span aria-hidden="true" class="text-on-surface-variant">▾</span>
+      <span aria-hidden="true" class="i-lucide-chevron-down text-on-surface-variant" />
     </SelectTrigger>
     <SelectPortal>
       <SelectContent

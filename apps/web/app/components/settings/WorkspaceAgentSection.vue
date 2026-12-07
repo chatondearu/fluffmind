@@ -7,6 +7,7 @@ import {
   FluffmindSelect,
   FluffmindTextField,
 } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
 
 interface AgentTokenRow {
   id: string
@@ -25,6 +26,16 @@ const props = withDefaults(defineProps<{
   canManage: true,
 })
 
+const { t } = useI18n()
+
+// Identifiers shown in <code>: never translated.
+const code = {
+  databaseUrl: 'DATABASE_URL',
+  authDisabled: 'AUTH_DISABLED',
+  trueValue: 'true',
+  skillPath: 'skills/fluffmind/SKILL.md',
+}
+
 const agentEnabled = ref(false)
 const agentTokens = ref<AgentTokenRow[]>([])
 const agentLoading = ref(false)
@@ -38,10 +49,10 @@ const agentSuccess = ref<string | null>(null)
 const copyingCursorSnippet = ref(false)
 const copyingCliSnippet = ref(false)
 
-const agentScopeOptions = [
-  { value: 'read' as const, label: 'Lecture seule' },
-  { value: 'write' as const, label: 'Lecture + écriture' },
-]
+const agentScopeOptions = computed(() => [
+  { value: 'read' as const, label: t('settings.agent.scopeRead') },
+  { value: 'write' as const, label: t('settings.agent.scopeWrite') },
+])
 
 const agentEndpointUrl = computed(() => {
   if (!import.meta.client)
@@ -79,10 +90,10 @@ const activeAgentTokens = computed(() => agentTokens.value.filter(token => !toke
 
 function formatDate(value: string | null): string {
   if (!value)
-    return 'Inconnue'
+    return t('settings.agent.unknownDate')
   const date = new Date(value)
   if (Number.isNaN(date.getTime()))
-    return 'Inconnue'
+    return t('settings.agent.unknownDate')
   return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }
 
@@ -104,7 +115,7 @@ async function loadAgentState(): Promise<void> {
   }
   catch (error) {
     const asRecordError = error as { data?: { message?: string }, message?: string }
-    agentError.value = asRecordError.data?.message || asRecordError.message || 'Impossible de charger la config des agents.'
+    agentError.value = asRecordError.data?.message || asRecordError.message || t('settings.agent.loadError')
   }
   finally {
     agentLoading.value = false
@@ -125,11 +136,11 @@ async function toggleAgentEnabled(next: boolean): Promise<void> {
     })
     agentEnabled.value = Boolean(response.agentEnabled)
     agentTokens.value = Array.isArray(response.tokens) ? response.tokens : []
-    agentSuccess.value = next ? 'Accès agents activé pour ce workspace.' : 'Accès agents désactivé pour ce workspace.'
+    agentSuccess.value = next ? t('settings.agent.enabledSuccess') : t('settings.agent.disabledSuccess')
   }
   catch (error) {
     const asRecordError = error as { data?: { message?: string }, message?: string }
-    agentError.value = asRecordError.data?.message || asRecordError.message || 'Impossible de mettre à jour l’accès agents.'
+    agentError.value = asRecordError.data?.message || asRecordError.message || t('settings.agent.updateError')
   }
   finally {
     agentSaving.value = false
@@ -156,12 +167,12 @@ async function createAgentToken(): Promise<void> {
     agentCreatedSecret.value = response.token
     agentNewName.value = ''
     agentNewScope.value = 'write'
-    agentSuccess.value = 'Token créé — copiez-le maintenant, il ne sera plus affiché.'
+    agentSuccess.value = t('settings.agent.tokenCreated')
     await loadAgentState()
   }
   catch (error) {
     const asRecordError = error as { data?: { message?: string }, message?: string }
-    agentError.value = asRecordError.data?.message || asRecordError.message || 'Création du token impossible.'
+    agentError.value = asRecordError.data?.message || asRecordError.message || t('settings.agent.createError')
   }
   finally {
     agentCreating.value = false
@@ -179,12 +190,12 @@ async function revokeAgentToken(tokenId: string): Promise<void> {
       method: 'DELETE',
       query: { workspaceId: props.workspaceId },
     })
-    agentSuccess.value = 'Token révoqué.'
+    agentSuccess.value = t('settings.agent.tokenRevoked')
     await loadAgentState()
   }
   catch (error) {
     const asRecordError = error as { data?: { message?: string }, message?: string }
-    agentError.value = asRecordError.data?.message || asRecordError.message || 'Révocation impossible.'
+    agentError.value = asRecordError.data?.message || asRecordError.message || t('settings.agent.revokeError')
   }
 }
 
@@ -192,11 +203,11 @@ async function copyCursorSnippet(): Promise<void> {
   copyingCursorSnippet.value = true
   try {
     await navigator.clipboard.writeText(agentCursorSnippet.value)
-    agentSuccess.value = 'Snippet Cursor copié.'
+    agentSuccess.value = t('settings.agent.cursorSnippetCopied')
   }
   catch (error) {
     const asRecordError = error as { message?: string }
-    agentError.value = asRecordError.message || 'Impossible de copier le snippet.'
+    agentError.value = asRecordError.message || t('settings.agent.copyError')
   }
   finally {
     copyingCursorSnippet.value = false
@@ -207,11 +218,11 @@ async function copyCliSnippet(): Promise<void> {
   copyingCliSnippet.value = true
   try {
     await navigator.clipboard.writeText(agentCliSnippet.value)
-    agentSuccess.value = 'Snippet CLI copié.'
+    agentSuccess.value = t('settings.agent.cliSnippetCopied')
   }
   catch (error) {
     const asRecordError = error as { message?: string }
-    agentError.value = asRecordError.message || 'Impossible de copier le snippet.'
+    agentError.value = asRecordError.message || t('settings.agent.copyError')
   }
   finally {
     copyingCliSnippet.value = false
@@ -227,44 +238,51 @@ watch(() => props.workspaceId, () => {
   <FluffmindCard padding="lg" class="mb-6">
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
       <h2 class="md3-title-md">
-        Agents
+        {{ t('settings.agent.title') }}
       </h2>
       <FluffmindChip variant="outlined">
-        {{ agentEnabled ? 'Activé' : 'Désactivé' }}
+        {{ agentEnabled ? t('settings.agent.enabled') : t('settings.agent.disabled') }}
       </FluffmindChip>
     </div>
 
-    <p class="mb-4 md3-body-md text-on-surface-variant">
-      Endpoint MCP instance :
-      <code class="text-primary">{{ agentEndpointUrl }}</code>
-      — un même token Bearer lie l’agent (Cursor, CLI…) à ce workspace.
-      Nécessite l’authentification activée sur le serveur (<code>DATABASE_URL</code>
-      défini, <code>AUTH_DISABLED</code> différent de <code>true</code>).
-    </p>
+    <i18n-t keypath="settings.agent.endpointIntro" tag="p" class="mb-4 md3-body-md text-on-surface-variant">
+      <template #url>
+        <code class="text-primary">{{ agentEndpointUrl }}</code>
+      </template>
+      <template #databaseUrl>
+        <code>{{ code.databaseUrl }}</code>
+      </template>
+      <template #authDisabled>
+        <code>{{ code.authDisabled }}</code>
+      </template>
+      <template #trueValue>
+        <code>{{ code.trueValue }}</code>
+      </template>
+    </i18n-t>
 
     <FluffmindCheckbox
       :model-value="agentEnabled"
       :disabled="!canManage || agentSaving || agentLoading"
       @update:model-value="toggleAgentEnabled"
     >
-      Activer l’accès agents pour ce workspace
+      {{ t('settings.agent.enableCheckbox') }}
     </FluffmindCheckbox>
 
     <section v-if="agentEnabled && canManage" class="mt-6 rounded-xl bg-surface-container-low p-4">
       <h3 class="md3-title-sm">
-        Créer un token
+        {{ t('settings.agent.createTitle') }}
       </h3>
       <div class="mt-4 grid gap-4 md:grid-cols-[1fr_auto_auto]">
         <label class="block">
-          <span class="mb-2 block md3-label-lg">Nom</span>
+          <span class="mb-2 block md3-label-lg">{{ t('settings.agent.nameLabel') }}</span>
           <FluffmindTextField
             v-model="agentNewName"
             type="text"
-            placeholder="Cursor perso"
+            :placeholder="t('settings.agent.namePlaceholder')"
           />
         </label>
         <label class="block">
-          <span class="mb-2 block md3-label-lg">Portée</span>
+          <span class="mb-2 block md3-label-lg">{{ t('settings.agent.scopeLabel') }}</span>
           <FluffmindSelect
             v-model="agentNewScope"
             :options="agentScopeOptions"
@@ -275,21 +293,21 @@ watch(() => props.workspaceId, () => {
             :disabled="agentCreating || !agentNewName.trim()"
             @click="createAgentToken"
           >
-            {{ agentCreating ? 'Création…' : 'Créer' }}
+            {{ agentCreating ? t('settings.agent.creating') : t('settings.agent.create') }}
           </FluffmindButton>
         </div>
       </div>
 
       <div v-if="agentCreatedSecret" class="mt-4">
         <p class="md3-body-md text-tertiary">
-          Secret (affiché une seule fois) :
+          {{ t('settings.agent.secretOnce') }}
         </p>
         <code class="mt-1 block break-all text-primary">
           {{ agentCreatedSecret }}
         </code>
 
         <p class="mt-4 md3-label-lg">
-          Exemple Cursor (mcp.json)
+          {{ t('settings.agent.cursorExample') }}
         </p>
         <pre class="mt-2 overflow-x-auto rounded-lg bg-surface p-3 md3-body-sm">{{ agentCursorSnippet }}</pre>
         <FluffmindButton
@@ -299,11 +317,11 @@ watch(() => props.workspaceId, () => {
           :disabled="copyingCursorSnippet"
           @click="copyCursorSnippet"
         >
-          {{ copyingCursorSnippet ? 'Copie…' : 'Copier le snippet' }}
+          {{ copyingCursorSnippet ? t('settings.agent.copying') : t('settings.agent.copySnippet') }}
         </FluffmindButton>
 
         <p class="mt-4 md3-label-lg">
-          Exemple CLI
+          {{ t('settings.agent.cliExample') }}
         </p>
         <pre class="mt-2 overflow-x-auto rounded-lg bg-surface p-3 md3-body-sm">{{ agentCliSnippet }}</pre>
         <FluffmindButton
@@ -313,20 +331,22 @@ watch(() => props.workspaceId, () => {
           :disabled="copyingCliSnippet"
           @click="copyCliSnippet"
         >
-          {{ copyingCliSnippet ? 'Copie…' : 'Copier le snippet' }}
+          {{ copyingCliSnippet ? t('settings.agent.copying') : t('settings.agent.copySnippet') }}
         </FluffmindButton>
 
-        <p class="mt-4 md3-body-md text-on-surface-variant">
-          Agent codant (skill) : copiez
-          <code class="text-primary">skills/fluffmind/SKILL.md</code>
-          dans le dossier de skills de votre agent — voir la
-          <a
-            href="https://chatondearu.github.io/fluffmind/guide/agents"
-            target="_blank"
-            rel="noopener"
-            class="text-primary underline"
-          >documentation « Agent access »</a>.
-        </p>
+        <i18n-t keypath="settings.agent.skillHint" tag="p" class="mt-4 md3-body-md text-on-surface-variant">
+          <template #path>
+            <code class="text-primary">{{ code.skillPath }}</code>
+          </template>
+          <template #docs>
+            <a
+              href="https://chatondearu.github.io/fluffmind/guide/agents"
+              target="_blank"
+              rel="noopener"
+              class="text-primary underline"
+            >{{ t('settings.agent.docsLink') }}</a>
+          </template>
+        </i18n-t>
       </div>
     </section>
 
@@ -341,7 +361,7 @@ watch(() => props.workspaceId, () => {
             {{ token.name }}
           </p>
           <p class="md3-body-md text-on-surface-variant">
-            fm_agent_{{ token.tokenPrefix }}… · {{ token.scope }} · créé {{ formatDate(token.createdAt) }}
+            {{ t('settings.agent.tokenMeta', { prefix: token.tokenPrefix, scope: token.scope, created: formatDate(token.createdAt) }) }}
           </p>
         </div>
         <FluffmindButton
@@ -350,16 +370,16 @@ watch(() => props.workspaceId, () => {
           :disabled="!canManage"
           @click="revokeAgentToken(token.id)"
         >
-          Révoquer
+          {{ t('settings.agent.revoke') }}
         </FluffmindButton>
       </li>
     </ul>
     <p v-else-if="agentEnabled" class="mt-4 md3-body-md text-on-surface-variant">
-      Aucun token actif.
+      {{ t('settings.agent.noActiveToken') }}
     </p>
 
     <p v-if="!canManage" class="mt-4 md3-body-md text-on-surface-variant">
-      Seuls les propriétaires peuvent gérer les agents.
+      {{ t('settings.agent.ownersOnly') }}
     </p>
     <p v-if="agentSuccess" class="mt-4 md3-body-md text-tertiary">
       {{ agentSuccess }}

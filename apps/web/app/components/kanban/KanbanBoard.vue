@@ -7,6 +7,7 @@ import {
   FluffmindTextArea,
   FluffmindTextField,
 } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
 
 interface Props {
   readonly?: boolean
@@ -17,6 +18,7 @@ withDefaults(defineProps<Props>(), {
 })
 
 const board = defineModel<KanbanBoard>({ required: true })
+const { t } = useI18n()
 
 type DragPayload =
   | { kind: 'column', index: number }
@@ -34,7 +36,7 @@ function commit(next: KanbanBoard) {
 
 function addColumn() {
   const next = cloneBoard()
-  next.columns.push({ title: 'New column', cards: [] })
+  next.columns.push({ title: t('board.newColumn'), cards: [] })
   commit(next)
 }
 
@@ -201,7 +203,7 @@ function onColumnAppendDrop(columnIndex: number, event: DragEvent) {
           <span
             v-if="!readonly"
             class="cursor-grab select-none pt-2 font-mono text-xs text-on-surface-variant"
-            title="Drag to reorder column"
+            :title="t('board.dragColumn')"
           >⋮⋮</span>
           <FluffmindTextField
             :model-value="column.title"
@@ -211,12 +213,12 @@ function onColumnAppendDrop(columnIndex: number, event: DragEvent) {
           />
           <FluffmindIconButton
             v-if="!readonly"
-            label="Delete column"
+            :label="t('board.deleteColumn')"
             size="sm"
             class="text-error hover:bg-error/10"
             @click="deleteColumn(columnIndex)"
           >
-            ×
+            <span class="i-lucide-x" aria-hidden="true" />
           </FluffmindIconButton>
         </header>
 
@@ -235,8 +237,8 @@ function onColumnAppendDrop(columnIndex: number, event: DragEvent) {
               <span
                 v-if="!readonly"
                 class="cursor-grab select-none pt-1 font-mono text-xs text-on-surface-variant opacity-40 group-hover:opacity-100"
-                title="Drag to move card"
-              >⋮⋮</span>
+                :title="t('board.dragCard')"
+              ><span class="i-lucide-grip-vertical" aria-hidden="true" /></span>
               <FluffmindCheckbox
                 :model-value="card.checked"
                 :disabled="readonly"
@@ -246,18 +248,18 @@ function onColumnAppendDrop(columnIndex: number, event: DragEvent) {
                 :model-value="card.text"
                 :readonly="readonly"
                 :rows="2"
-                placeholder="Card text"
+                :placeholder="t('board.cardPlaceholder')"
                 class="min-h-8 flex-1 border-none bg-transparent px-0 py-0 shadow-none focus-visible:ring-0"
                 @update:model-value="updateCard(columnIndex, cardIndex, { text: $event })"
               />
               <FluffmindIconButton
                 v-if="!readonly"
-                label="Delete card"
+                :label="t('board.deleteCard')"
                 size="sm"
                 class="text-error hover:bg-error/10"
                 @click="deleteCard(columnIndex, cardIndex)"
               >
-                ×
+                <span class="i-lucide-x" aria-hidden="true" />
               </FluffmindIconButton>
             </div>
           </li>
@@ -267,7 +269,7 @@ function onColumnAppendDrop(columnIndex: number, event: DragEvent) {
             @dragover="onDragOver"
             @drop="onColumnAppendDrop(columnIndex, $event)"
           >
-            Drop here
+            {{ t('board.dropHere') }}
           </li>
         </ul>
 
@@ -278,7 +280,7 @@ function onColumnAppendDrop(columnIndex: number, event: DragEvent) {
           class="mt-3 self-start"
           @click="addCard(columnIndex)"
         >
-          + Card
+          + {{ t('board.card') }}
         </FluffmindButton>
       </section>
     </div>
@@ -290,7 +292,7 @@ function onColumnAppendDrop(columnIndex: number, event: DragEvent) {
       class="self-start"
       @click="addColumn"
     >
-      + Column
+      + {{ t('board.column') }}
     </FluffmindButton>
   </div>
 </template>

@@ -4,6 +4,7 @@ import {
   FluffmindCard,
   FluffmindChip,
 } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
 import WorkspaceAgentSection from '../../../../components/settings/WorkspaceAgentSection.vue'
 import WorkspaceGitHubSection from '../../../../components/settings/WorkspaceGitHubSection.vue'
 import WorkspaceMembersSection from '../../../../components/settings/WorkspaceMembersSection.vue'
@@ -25,6 +26,7 @@ interface AdminWorkspaceRow {
   behind: number | null
 }
 
+const { t } = useI18n()
 const route = useRoute()
 const workspaceId = computed(() => String(route.params.id || ''))
 
@@ -42,7 +44,7 @@ const sectionsKey = computed(() => `${workspaceId.value}:${sectionsReloadKey.val
 function extractErrorMessage(error: unknown, fallback: string): string {
   const asRecordError = error as { data?: { message?: string }, message?: string, statusCode?: number }
   if (asRecordError.statusCode === 403)
-    return 'Administration instance requise.'
+    return t('admin.workspace.adminRequired')
   return asRecordError.data?.message || asRecordError.message || fallback
 }
 
@@ -54,7 +56,7 @@ async function loadWorkspace(): Promise<void> {
     const found = response.workspaces.find(row => row.organizationId === workspaceId.value)
     if (!found) {
       workspace.value = null
-      pageError.value = 'Workspace introuvable.'
+      pageError.value = t('admin.workspace.notFound')
       return
     }
     workspace.value = found
@@ -62,7 +64,7 @@ async function loadWorkspace(): Promise<void> {
   }
   catch (error) {
     workspace.value = null
-    pageError.value = extractErrorMessage(error, 'Impossible de charger le workspace.')
+    pageError.value = extractErrorMessage(error, t('admin.workspace.loadError'))
   }
   finally {
     loading.value = false
@@ -99,7 +101,7 @@ onMounted(() => {
     <header class="mb-8">
       <p class="mb-3">
         <NuxtLink to="/settings/admin" class="md3-body-md text-primary underline">
-          ← Administration
+          ← {{ t('admin.page.title') }}
         </NuxtLink>
       </p>
       <template v-if="workspace">
@@ -114,7 +116,7 @@ onMounted(() => {
       </template>
       <template v-else>
         <h1 class="md3-display-sm">
-          Console workspace
+          {{ t('admin.workspace.title') }}
         </h1>
       </template>
     </header>
@@ -126,22 +128,22 @@ onMounted(() => {
     </FluffmindCard>
 
     <p v-if="loading" class="md3-body-md text-on-surface-variant">
-      Chargement du workspace…
+      {{ t('admin.workspace.loading') }}
     </p>
 
     <template v-else-if="workspace">
       <div class="mb-6 flex flex-wrap items-center gap-2">
         <FluffmindChip :variant="workspace.vaultExists ? 'filled' : 'outlined'">
-          {{ workspace.vaultExists ? 'Vault présent' : 'Vault absent' }}
+          {{ workspace.vaultExists ? t('admin.workspaces.vaultPresent') : t('admin.workspaces.vaultMissing') }}
         </FluffmindChip>
         <FluffmindChip v-if="workspace.githubLinked" variant="outlined">
-          GitHub : {{ workspace.githubOwner }}/{{ workspace.githubRepo }}
+          {{ t('admin.workspaces.githubLinked', { owner: workspace.githubOwner, repo: workspace.githubRepo }) }}
         </FluffmindChip>
         <FluffmindChip v-else variant="outlined">
-          GitHub non lié
+          {{ t('admin.workspaces.githubNotLinked') }}
         </FluffmindChip>
         <FluffmindChip v-if="workspace.contentRoots.length" variant="outlined">
-          Racines : {{ workspace.contentRoots.join(', ') }}
+          {{ t('admin.workspaces.roots', { roots: workspace.contentRoots.join(', ') }) }}
         </FluffmindChip>
       </div>
 
@@ -166,10 +168,10 @@ onMounted(() => {
 
       <FluffmindCard padding="lg" variant="outlined" class="mt-6">
         <h2 class="md3-title-md mb-1">
-          Zone dangereuse
+          {{ t('admin.workspace.dangerTitle') }}
         </h2>
         <p class="mb-4 md3-body-md text-on-surface-variant">
-          Opérations destructives réservées aux administrateurs instance.
+          {{ t('admin.workspaces.dangerIntro') }}
         </p>
 
         <FluffmindCard v-if="workspaceActionError" padding="md" variant="outlined" class="mb-4">
@@ -189,10 +191,10 @@ onMounted(() => {
             size="sm"
             @click="resetHard(workspace)"
           >
-            Réinitialiser sur origin
+            {{ t('admin.workspaces.resetHard') }}
           </FluffmindButton>
           <FluffmindButton variant="outlined" size="sm" @click="invalidateIndex(workspace)">
-            Invalider l'index
+            {{ t('admin.workspaces.invalidateIndex') }}
           </FluffmindButton>
           <FluffmindButton
             v-if="workspace.githubLinked"
@@ -200,10 +202,10 @@ onMounted(() => {
             size="sm"
             @click="unlinkGithub(workspace)"
           >
-            Forcer unlink GitHub
+            {{ t('admin.workspaces.forceUnlinkGithub') }}
           </FluffmindButton>
           <FluffmindButton variant="tonal" size="sm" @click="deleteWorkspace(workspace)">
-            Supprimer le workspace
+            {{ t('admin.workspaces.delete') }}
           </FluffmindButton>
         </div>
       </FluffmindCard>

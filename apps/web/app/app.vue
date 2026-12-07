@@ -4,9 +4,10 @@ import {
   FluffmindIconButton,
   FluffmindSelect,
 } from '@fluffmind/design-system/src/components'
-import type { ThemePreference } from './composables/useTheme'
+import { useI18n } from 'vue-i18n'
 import { ensureWorkspaceOnboarding } from './composables/useOnboarding'
 
+const { t } = useI18n()
 const { public: { authEnabled } } = useRuntimeConfig()
 const route = useRoute()
 
@@ -32,7 +33,6 @@ if (authSessionState) {
   )
 }
 
-const { preference, setPreference } = useTheme()
 const organizations = ref<Array<{ id: string, name: string }>>([])
 const selectedWorkspaceId = ref('')
 const workspaceLoading = ref(false)
@@ -54,7 +54,7 @@ const sidebarWorkspaceId = computed(() =>
 const sidebarWorkspaceName = computed(() => {
   const activeId = sidebarWorkspaceId.value
   const organization = organizations.value.find(item => item.id === activeId)
-  return organization?.name ?? 'Mon vault'
+  return organization?.name ?? t('shell.myVault')
 })
 const mobileSidebarOpen = ref(false)
 
@@ -69,7 +69,6 @@ function openMobileSidebar() {
 watch(() => route.fullPath, () => {
   mobileSidebarOpen.value = false
 })
-const CYCLE: ThemePreference[] = ['system', 'light', 'dark']
 const showWorkspaceSwitcher = computed(() =>
   authEnabled
   && !hideWorkspaceControls.value
@@ -110,11 +109,6 @@ async function logout() {
   }
 }
 
-function cycleTheme() {
-  const next = CYCLE[(CYCLE.indexOf(preference.value) + 1) % CYCLE.length]!
-  setPreference(next)
-}
-
 function extractErrorMessage(response: unknown): string | null {
   const error = (response as { error?: { message?: string | null } | null })?.error
   return error?.message || null
@@ -130,7 +124,7 @@ function extractOrganizations(data: unknown): Array<{ id: string, name: string }
         return null
       return {
         id: value.id,
-        name: typeof value.name === 'string' && value.name ? value.name : 'Workspace',
+        name: typeof value.name === 'string' && value.name ? value.name : t('shell.workspace'),
       }
     })
     .filter((organization): organization is { id: string, name: string } => organization !== null)
@@ -203,7 +197,7 @@ async function setActiveWorkspace(workspaceId: string) {
     await refreshNuxtData()
   } catch (error) {
     const asRecord = error as { message?: string, data?: { message?: string } }
-    workspaceError.value = asRecord.data?.message || asRecord.message || 'Impossible de changer de workspace.'
+    workspaceError.value = asRecord.data?.message || asRecord.message || t('shell.switchWorkspaceFailed')
   } finally {
     workspaceLoading.value = false
   }
@@ -220,7 +214,7 @@ async function handleWorkspaceCreated({
   await setActiveWorkspace(organizationId)
 
   if (githubWarning)
-    workspaceError.value = `Workspace créé, mais le dépôt GitHub n’a pas pu être créé ou lié : ${githubWarning}`
+    workspaceError.value = t('shell.workspaceCreatedGithubWarning', { warning: githubWarning })
 }
 
 watch(
@@ -235,11 +229,11 @@ watch(
       const asRecord = error as { message?: string, data?: { message?: string } }
       workspaceError.value = asRecord.data?.message
         || asRecord.message
-        || 'Impossible de préparer un workspace pour ce compte.'
+        || t('shell.prepareWorkspaceFailed')
     }
     await loadOrganizations()
     if (!workspaceError.value && organizations.value.length === 0) {
-      workspaceError.value = 'Aucun workspace. Créez-en un pour continuer.'
+      workspaceError.value = t('shell.noWorkspace')
       workspaceCreateOpen.value = true
     }
   },
@@ -277,11 +271,11 @@ watch(
           <div class="flex w-full flex-wrap items-center gap-1">
             <FluffmindIconButton
               v-if="!hideSidebar"
-              label="Ouvrir la navigation"
+              :label="t('shell.openSidebar')"
               class="md:hidden"
               @click="openMobileSidebar"
             >
-              ☰
+              <span class="i-lucide-menu" aria-hidden="true" />
             </FluffmindIconButton>
 
             <div class="ml-auto flex flex-wrap items-center gap-1">
@@ -289,7 +283,7 @@ watch(
 
               <NuxtLink v-if="showSettingsLink" to="/settings">
                 <FluffmindButton variant="text" size="sm">
-                  Paramètres
+                  {{ t('shell.settings') }}
                 </FluffmindButton>
               </NuxtLink>
 
@@ -299,11 +293,11 @@ watch(
                 size="sm"
                 @click="workspaceCreateOpen = true"
               >
-                Nouveau
+                {{ t('shell.newWorkspace') }}
               </FluffmindButton>
 
               <div v-if="showWorkspaceSwitcher" class="flex items-center gap-2 px-2">
-                <label class="md3-label-md" for="workspace-switcher">Workspace</label>
+                <label class="md3-label-md" for="workspace-switcher">{{ t('shell.workspace') }}</label>
                 <FluffmindSelect
                   id="workspace-switcher"
                   :model-value="selectedWorkspaceId"
@@ -315,13 +309,9 @@ watch(
 
               <NuxtLink v-if="showWorkspaceSettingsLink" to="/settings/workspace">
                 <FluffmindButton variant="text" size="sm">
-                  Workspace
+                  {{ t('shell.workspace') }}
                 </FluffmindButton>
               </NuxtLink>
-
-              <FluffmindButton variant="tonal" size="sm" @click="cycleTheme">
-                Theme: {{ preference }}
-              </FluffmindButton>
             </div>
           </div>
           <p v-if="workspaceError" class="mt-2 w-full px-1 text-sm text-error">

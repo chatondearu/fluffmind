@@ -4,7 +4,9 @@ import {
   FluffmindDialog,
   FluffmindTextField,
 } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
 
+const { t } = useI18n()
 const open = defineModel<boolean>('open', { default: false })
 
 defineProps<{
@@ -33,21 +35,22 @@ function submit() {
 <template>
   <FluffmindDialog
     :open="open"
-    :title="title ?? 'Nouveau dossier'"
-    :description="description ?? 'Choisis un nom pour ce dossier.'"
+    :title="title ?? t('dialog.newFolder')"
+    :description="description ?? t('dialog.newFolderDescription')"
+    :close-label="t('common.close')"
     @update:open="open = $event"
   >
     <form class="flex flex-col gap-4" @submit.prevent="submit">
       <FluffmindTextField
         v-model="name"
-        placeholder="Nom du dossier"
+        :placeholder="t('dialog.folderName')"
       />
       <div class="flex justify-end gap-2">
         <FluffmindButton variant="text" type="button" @click="open = false">
-          Annuler
+          {{ t('dialog.cancel') }}
         </FluffmindButton>
         <FluffmindButton type="submit" :disabled="!name.trim()">
-          Créer
+          {{ t('dialog.create') }}
         </FluffmindButton>
       </div>
     </form>

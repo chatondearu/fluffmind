@@ -6,6 +6,7 @@ import {
   FluffmindSelect,
   FluffmindTextField,
 } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
 import {
   buildAcceptInvitationUrl,
   buildWorkspaceInvitationPayload,
@@ -51,11 +52,13 @@ const props = withDefaults(defineProps<{
   canManage: true,
 })
 
-const roleOptions: Array<{ value: WorkspaceRole, label: string }> = [
-  { value: 'read', label: 'Lecture' },
-  { value: 'write', label: 'Écriture' },
-  { value: 'owner', label: 'Propriétaire' },
-]
+const { t } = useI18n()
+
+const roleOptions = computed<Array<{ value: WorkspaceRole, label: string }>>(() => [
+  { value: 'read', label: t('settings.members.roleRead') },
+  { value: 'write', label: t('settings.members.roleWrite') },
+  { value: 'owner', label: t('settings.members.roleOwner') },
+])
 
 const members = ref<WorkspaceMember[]>([])
 const invitations = ref<WorkspaceInvitation[]>([])
@@ -79,10 +82,10 @@ const githubInviteCandidateOptions = computed(() => githubInviteCandidates.value
 
 function formatDate(value: string | null): string {
   if (!value)
-    return 'Inconnue'
+    return t('settings.members.unknownDate')
   const date = new Date(value)
   if (Number.isNaN(date.getTime()))
-    return 'Inconnue'
+    return t('settings.members.unknownDate')
   return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }
 
@@ -102,7 +105,7 @@ function normalizeMembers(input: unknown): WorkspaceMember[] {
     return {
       id: asString(member.memberId, asString(member.id, `member-${index}`)),
       role: asString(member.role, 'read'),
-      name: asString(member.name, 'Membre'),
+      name: asString(member.name, t('settings.members.memberFallback')),
       email: asString(member.email, '—'),
     }
   })
@@ -165,7 +168,7 @@ async function loadMembersData(): Promise<void> {
     sectionError.value = asRecordError.data?.message
       || asRecordError.message
       || asRecordError.statusMessage
-      || 'Chargement des membres impossible.'
+      || t('settings.members.loadError')
   }
   finally {
     loading.value = false
@@ -180,7 +183,7 @@ async function inviteMember(): Promise<void> {
     role: inviteRole.value,
   })
   if (!payload) {
-    inviteError.value = 'Renseignez un email ou un pseudo GitHub.'
+    inviteError.value = t('settings.members.emailOrGithubRequired')
     inviteSuccess.value = null
     invitationLink.value = null
     return
@@ -202,7 +205,7 @@ async function inviteMember(): Promise<void> {
 
     const invitationId = extractInvitationIdFromInviteMemberResponse(response)
     if (!invitationId) {
-      inviteError.value = 'Invitation créée, mais le lien n’est pas disponible.'
+      inviteError.value = t('settings.members.linkUnavailable')
       return
     }
 
@@ -212,14 +215,14 @@ async function inviteMember(): Promise<void> {
     selectedGithubCandidate.value = ''
     inviteRole.value = 'read'
     const successMessage = payload.githubLogin
-      ? `Invitation pour @${payload.githubLogin} prête (lien copiable).`
-      : 'Invitation prête (lien copiable).'
+      ? t('settings.members.inviteReadyFor', { login: payload.githubLogin })
+      : t('settings.members.inviteReady')
     await loadMembersData()
     inviteSuccess.value = successMessage
   }
   catch (error) {
     const asRecordError = error as { data?: { message?: string }, message?: string }
-    inviteError.value = asRecordError.data?.message || asRecordError.message || 'Invitation impossible.'
+    inviteError.value = asRecordError.data?.message || asRecordError.message || t('settings.members.inviteError')
   }
   finally {
     submittingInvitation.value = false
@@ -233,11 +236,11 @@ async function copyInvitationLink(): Promise<void> {
   copyingInvitationLink.value = true
   try {
     await navigator.clipboard.writeText(invitationLink.value)
-    inviteSuccess.value = 'Lien copié dans le presse-papiers.'
+    inviteSuccess.value = t('settings.members.linkCopied')
   }
   catch (error) {
     const asRecordError = error as { message?: string }
-    inviteError.value = asRecordError.message || 'Impossible de copier le lien.'
+    inviteError.value = asRecordError.message || t('settings.members.copyError')
   }
   finally {
     copyingInvitationLink.value = false
@@ -253,39 +256,39 @@ watch(() => props.workspaceId, () => {
   <div>
     <FluffmindCard v-if="canManage" padding="lg" class="mb-6">
       <h2 class="mb-4 md3-title-md">
-        Inviter un membre
+        {{ t('settings.members.inviteTitle') }}
       </h2>
       <form class="grid gap-4 md:grid-cols-2" @submit.prevent="inviteMember">
         <label class="block">
-          <span class="mb-2 block md3-label-lg">Membre GitHub</span>
+          <span class="mb-2 block md3-label-lg">{{ t('settings.members.githubMemberLabel') }}</span>
           <FluffmindSelect
             v-model="selectedGithubCandidate"
             :options="githubInviteCandidateOptions"
-            placeholder="Choisir un membre GitHub"
+            :placeholder="t('settings.members.githubMemberPlaceholder')"
             :disabled="githubInviteCandidateOptions.length === 0"
           />
           <span v-if="githubInviteCandidateOptions.length === 0" class="mt-2 block md3-body-sm text-on-surface-variant">
-            Liste GitHub indisponible ou vide. Saisissez un pseudo ci-dessous.
+            {{ t('settings.members.githubListEmpty') }}
           </span>
         </label>
         <label class="block">
-          <span class="mb-2 block md3-label-lg">Pseudo GitHub</span>
+          <span class="mb-2 block md3-label-lg">{{ t('settings.members.githubLoginLabel') }}</span>
           <FluffmindTextField
             v-model="inviteGithubLogin"
             type="text"
-            placeholder="octocat"
+            :placeholder="t('settings.members.githubLoginPlaceholder')"
           />
         </label>
         <label class="block">
-          <span class="mb-2 block md3-label-lg">Email (optionnel si GitHub est renseigné)</span>
+          <span class="mb-2 block md3-label-lg">{{ t('settings.members.emailLabel') }}</span>
           <FluffmindTextField
             v-model="inviteEmail"
             type="email"
-            placeholder="membre@exemple.com"
+            :placeholder="t('settings.members.emailPlaceholder')"
           />
         </label>
         <label class="block">
-          <span class="mb-2 block md3-label-lg">Rôle</span>
+          <span class="mb-2 block md3-label-lg">{{ t('settings.members.roleLabel') }}</span>
           <FluffmindSelect
             v-model="inviteRole"
             :options="roleOptions"
@@ -293,7 +296,7 @@ watch(() => props.workspaceId, () => {
         </label>
         <div class="flex items-end md:col-span-2">
           <FluffmindButton type="submit" class="w-full" :disabled="submittingInvitation">
-            {{ submittingInvitation ? 'Envoi…' : 'Inviter' }}
+            {{ submittingInvitation ? t('settings.members.sending') : t('settings.members.invite') }}
           </FluffmindButton>
         </div>
       </form>
@@ -302,7 +305,7 @@ watch(() => props.workspaceId, () => {
       </p>
       <div v-if="invitationLink" class="mt-4">
         <p class="md3-body-md text-on-surface-variant">
-          Lien d’invitation :
+          {{ t('settings.members.invitationLink') }}
         </p>
         <code class="block break-all text-primary">
           {{ invitationLink }}
@@ -314,7 +317,7 @@ watch(() => props.workspaceId, () => {
           :disabled="copyingInvitationLink"
           @click="copyInvitationLink"
         >
-          {{ copyingInvitationLink ? 'Copie…' : 'Copier le lien' }}
+          {{ copyingInvitationLink ? t('settings.members.copying') : t('settings.members.copyLink') }}
         </FluffmindButton>
       </div>
       <p v-if="inviteError" class="mt-4 md3-body-md text-error">
@@ -324,13 +327,13 @@ watch(() => props.workspaceId, () => {
 
     <FluffmindCard padding="lg" class="mb-6">
       <h2 class="mb-4 md3-title-md">
-        Membres
+        {{ t('settings.members.title') }}
       </h2>
       <p v-if="sectionError" class="mb-4 md3-body-md text-error">
         {{ sectionError }}
       </p>
       <div v-if="loading" class="md3-body-md text-on-surface-variant">
-        Chargement des membres…
+        {{ t('settings.members.loading') }}
       </div>
       <ul v-else class="divide-y divide-outline-variant">
         <li
@@ -354,13 +357,13 @@ watch(() => props.workspaceId, () => {
         </li>
       </ul>
       <p v-if="!loading && members.length === 0" class="md3-body-md text-on-surface-variant">
-        Aucun membre trouvé.
+        {{ t('settings.members.noMembers') }}
       </p>
     </FluffmindCard>
 
     <FluffmindCard v-if="canManage" padding="lg" class="mb-6">
       <h2 class="mb-4 md3-title-md">
-        Invitations en attente
+        {{ t('settings.members.pendingTitle') }}
       </h2>
       <ul v-if="invitations.length > 0" class="divide-y divide-outline-variant">
         <li
@@ -373,7 +376,7 @@ watch(() => props.workspaceId, () => {
               {{ formatInvitationRecipient(invitation) }}
             </p>
             <p class="md3-body-md text-on-surface-variant">
-              Expire le {{ formatDate(invitation.expiresAt) }}
+              {{ t('settings.members.expires', { date: formatDate(invitation.expiresAt) }) }}
             </p>
           </div>
           <FluffmindChip variant="outlined">
@@ -382,7 +385,7 @@ watch(() => props.workspaceId, () => {
         </li>
       </ul>
       <p v-else class="md3-body-md text-on-surface-variant">
-        Aucune invitation en attente.
+        {{ t('settings.members.noPending') }}
       </p>
     </FluffmindCard>
   </div>

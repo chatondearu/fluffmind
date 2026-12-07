@@ -1,0 +1,225 @@
+/*
+ * FluffMind design tokens: the tokens file of the root DESIGN.md (ADR-022).
+ * The --fm-* values must stay identical to prototypes/ui-redesign/tokens.css
+ * (checked by tokens.test.ts). This is the only place raw colours and px live.
+ */
+:root {
+  color-scheme: light;
+  --fm-primary: #5645d4;
+  --fm-on-primary: #ffffff;
+  --fm-primary-pressed: #4534b3;
+  --fm-primary-container: #e6e0f5;
+  --fm-on-primary-container: #391c57;
+  --fm-link: #0075de;
+  --fm-link-pressed: #005bab;
+  --fm-canvas: #ffffff;
+  --fm-sidebar: #f7f6f3;
+  --fm-surface: #f6f5f4;
+  --fm-surface-high: #efeeec;
+  --fm-surface-highest: #e9e8e5;
+  --fm-hairline: #e5e3df;
+  --fm-border-input: #8f8b84;
+  --fm-ink: #1a1a1a;
+  --fm-charcoal: #37352f;
+  --fm-slate: #5d5b54;
+  --fm-steel: #787671;
+  --fm-stone: #a4a097;
+  --fm-success: #1c7c34;
+  --fm-warning: #b54a00;
+  --fm-error: #d42a2a;
+  --fm-scrim: rgba(15, 15, 15, 0.45);
+  --fm-placeholder: var(--fm-slate);
+
+  --fm-tag-gray-bg: #f0eeec;   --fm-tag-gray-fg: #5d5b54;
+  --fm-tag-orange-bg: #ffe8d4; --fm-tag-orange-fg: #793400;
+  --fm-tag-yellow-bg: #fef7d6; --fm-tag-yellow-fg: #6b5300;
+  --fm-tag-green-bg: #d9f3e1;  --fm-tag-green-fg: #1c6b30;
+  --fm-tag-blue-bg: #dcecfa;   --fm-tag-blue-fg: #005bab;
+  --fm-tag-purple-bg: #e6e0f5; --fm-tag-purple-fg: #391c57;
+  --fm-tag-pink-bg: #fde0ec;   --fm-tag-pink-fg: #a02e6d;
+  --fm-tag-red-bg: #fde0e0;    --fm-tag-red-fg: #a51d1d;
+
+  --fm-font-sans: "Inter Variable", Inter, -apple-system, system-ui, "Segoe UI", Helvetica, sans-serif;
+  --fm-font-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace;
+
+  /* Type scale (DESIGN.md typography); line heights live in the Uno preset. */
+  --fm-text-page-title: 40px;
+  --fm-text-display: 36px;
+  --fm-text-h1: 28px;
+  --fm-text-h2: 22px;
+  --fm-text-h3: 18px;
+  --fm-text-body: 16px;
+  --fm-text-ui: 14px;
+  --fm-text-caption: 13px;
+  --fm-text-micro: 12px;
+
+  --fm-radius-xs: 4px;
+  --fm-radius-sm: 6px;
+  --fm-radius-md: 8px;
+  --fm-radius-lg: 12px;
+  --fm-radius-full: 9999px;
+
+  --fm-space-xxs: 4px;
+  --fm-space-xs: 8px;
+  --fm-space-sm: 12px;
+  --fm-space-md: 16px;
+  --fm-space-lg: 20px;
+  --fm-space-xl: 24px;
+  --fm-space-xxl: 32px;
+  --fm-space-xxxl: 40px;
+  --fm-space-page: 96px;
+
+  --fm-shadow-subtle: rgba(15, 15, 15, 0.04) 0px 1px 2px 0px;
+  --fm-shadow-card: rgba(15, 15, 15, 0.08) 0px 4px 12px 0px;
+  --fm-shadow-modal: rgba(15, 15, 15, 0.16) 0px 16px 48px -8px;
+  --fm-ring-dark: 0 0 0 0 transparent;
+  /* Focus ring width and offset (DESIGN.md § Colour roles: 2px ring, 2px offset). */
+  --fm-focus-width: 2px;
+
+  --fm-duration: 150ms;
+  --fm-easing: ease-out;
+
+  --fm-sidebar-width: 260px;
+  --fm-right-rail-width: 300px;
+  --fm-note-max-width: 720px;
+  --fm-settings-content-width: 880px;
+  --fm-top-bar-height: 44px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --fm-primary: #8b7ff0;
+  --fm-on-primary: #14112b;
+  --fm-primary-pressed: #a59bf4;
+  --fm-primary-container: #2e2752;
+  --fm-on-primary-container: #d6b6f6;
+  --fm-link: #529cca;
+  --fm-link-pressed: #7ab4da;
+  --fm-canvas: #191919;
+  --fm-sidebar: #202020;
+  --fm-surface: #252525;
+  --fm-surface-high: #2c2c2c;
+  --fm-surface-highest: #333333;
+  --fm-hairline: #2f2f2f;
+  --fm-border-input: #6b6b6b;
+  --fm-ink: #f1f1ef;
+  --fm-charcoal: #e3e2e0;
+  --fm-slate: #9b9a97;
+  --fm-steel: #8a8a8a;
+  --fm-stone: #5a5a5a;
+  --fm-success: #6fcf8a;
+  --fm-warning: #f0a35e;
+  --fm-error: #ff7b72;
+  --fm-scrim: rgba(0, 0, 0, 0.6);
+  --fm-placeholder: var(--fm-steel);
+
+  --fm-tag-gray-bg: #373737;   --fm-tag-gray-fg: #d4d4d4;
+  --fm-tag-orange-bg: #5c3b23; --fm-tag-orange-fg: #ffc89e;
+  --fm-tag-yellow-bg: #564328; --fm-tag-yellow-fg: #f5d75e;
+  --fm-tag-green-bg: #243d30;  --fm-tag-green-fg: #9fdfb0;
+  --fm-tag-blue-bg: #143a4e;   --fm-tag-blue-fg: #9cc8ea;
+  --fm-tag-purple-bg: #3c2d49; --fm-tag-purple-fg: #d6b6f6;
+  --fm-tag-pink-bg: #4e2c3c;   --fm-tag-pink-fg: #f7b3d4;
+  --fm-tag-red-bg: #522e2a;    --fm-tag-red-fg: #ffb3ad;
+
+  --fm-shadow-subtle: rgba(0, 0, 0, 0.5) 0px 1px 2px 0px;
+  --fm-shadow-card: rgba(0, 0, 0, 0.5) 0px 4px 12px 0px;
+  --fm-shadow-modal: rgba(0, 0, 0, 0.6) 0px 16px 48px -8px;
+  --fm-ring-dark: 0 0 0 1px var(--fm-hairline);
+}
+
+/* "System" theme: no data-theme attribute, the OS decides (same values as above). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --fm-primary: #8b7ff0;
+    --fm-on-primary: #14112b;
+    --fm-primary-pressed: #a59bf4;
+    --fm-primary-container: #2e2752;
+    --fm-on-primary-container: #d6b6f6;
+    --fm-link: #529cca;
+    --fm-link-pressed: #7ab4da;
+    --fm-canvas: #191919;
+    --fm-sidebar: #202020;
+    --fm-surface: #252525;
+    --fm-surface-high: #2c2c2c;
+    --fm-surface-highest: #333333;
+    --fm-hairline: #2f2f2f;
+    --fm-border-input: #6b6b6b;
+    --fm-ink: #f1f1ef;
+    --fm-charcoal: #e3e2e0;
+    --fm-slate: #9b9a97;
+    --fm-steel: #8a8a8a;
+    --fm-stone: #5a5a5a;
+    --fm-success: #6fcf8a;
+    --fm-warning: #f0a35e;
+    --fm-error: #ff7b72;
+    --fm-scrim: rgba(0, 0, 0, 0.6);
+    --fm-placeholder: var(--fm-steel);
+
+    --fm-tag-gray-bg: #373737;   --fm-tag-gray-fg: #d4d4d4;
+    --fm-tag-orange-bg: #5c3b23; --fm-tag-orange-fg: #ffc89e;
+    --fm-tag-yellow-bg: #564328; --fm-tag-yellow-fg: #f5d75e;
+    --fm-tag-green-bg: #243d30;  --fm-tag-green-fg: #9fdfb0;
+    --fm-tag-blue-bg: #143a4e;   --fm-tag-blue-fg: #9cc8ea;
+    --fm-tag-purple-bg: #3c2d49; --fm-tag-purple-fg: #d6b6f6;
+    --fm-tag-pink-bg: #4e2c3c;   --fm-tag-pink-fg: #f7b3d4;
+    --fm-tag-red-bg: #522e2a;    --fm-tag-red-fg: #ffb3ad;
+
+    --fm-shadow-subtle: rgba(0, 0, 0, 0.5) 0px 1px 2px 0px;
+    --fm-shadow-card: rgba(0, 0, 0, 0.5) 0px 4px 12px 0px;
+    --fm-shadow-modal: rgba(0, 0, 0, 0.6) 0px 16px 48px -8px;
+    --fm-ring-dark: 0 0 0 1px var(--fm-hairline);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --fm-duration: 0ms; }
+
+  *, *::before, *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}
+
+/*
+ * MD3 role aliases (DESIGN.md § Implementation path): every screen moves to the new
+ * look at once. They point at --fm-* variables, so one block serves both themes.
+ * Removed in UI-10.
+ */
+:root {
+  --md-primary: var(--fm-primary);
+  --md-on-primary: var(--fm-on-primary);
+  --md-primary-container: var(--fm-primary-container);
+  --md-on-primary-container: var(--fm-on-primary-container);
+  --md-secondary: var(--fm-slate);
+  --md-on-secondary: var(--fm-canvas);
+  --md-secondary-container: var(--fm-surface-high);
+  --md-on-secondary-container: var(--fm-ink);
+  --md-tertiary: var(--fm-link);
+  --md-on-tertiary: var(--fm-canvas);
+  --md-tertiary-container: var(--fm-tag-blue-bg);
+  --md-on-tertiary-container: var(--fm-tag-blue-fg);
+  --md-error: var(--fm-error);
+  --md-on-error: var(--fm-canvas);
+  --md-error-container: var(--fm-tag-red-bg);
+  --md-on-error-container: var(--fm-tag-red-fg);
+  --md-background: var(--fm-canvas);
+  --md-on-background: var(--fm-charcoal);
+  --md-surface: var(--fm-canvas);
+  --md-on-surface: var(--fm-charcoal);
+  --md-surface-variant: var(--fm-surface);
+  --md-on-surface-variant: var(--fm-slate);
+  --md-outline: var(--fm-border-input);
+  --md-outline-variant: var(--fm-hairline);
+  --md-shadow: var(--fm-ink);
+  --md-scrim: var(--fm-scrim);
+  --md-inverse-surface: var(--fm-ink);
+  --md-inverse-on-surface: var(--fm-canvas);
+  --md-inverse-primary: var(--fm-primary-container);
+  --md-surface-container-lowest: var(--fm-canvas);
+  --md-surface-container-low: var(--fm-sidebar);
+  --md-surface-container: var(--fm-surface);
+  --md-surface-container-high: var(--fm-surface-high);
+  --md-surface-container-highest: var(--fm-surface-highest);
+}

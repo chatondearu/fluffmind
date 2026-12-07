@@ -13,11 +13,14 @@ interface Props {
   open?: boolean
   title: string
   description?: string
+  /** Accessible name of the × button; apps pass their translated "Close". */
+  closeLabel?: string
 }
 
 withDefaults(defineProps<Props>(), {
   open: false,
   description: '',
+  closeLabel: 'Close',
 })
 
 const emit = defineEmits<{
@@ -42,10 +45,10 @@ const emit = defineEmits<{
           <slot />
         </div>
         <DialogClose
-          class="absolute right-3 top-3 rounded-full p-2 text-on-surface-variant hover:bg-on-surface/8"
-          aria-label="Fermer"
+          class="absolute right-3 top-3 inline-flex rounded-sm p-1 text-on-surface-variant hover:bg-surface-high"
+          :aria-label="closeLabel"
         >
-          ×
+          <span class="i-lucide-x" aria-hidden="true" />
         </DialogClose>
       </DialogContent>
     </DialogPortal>

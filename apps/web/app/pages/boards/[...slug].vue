@@ -10,7 +10,10 @@ import {
   serializeKanbanMarkdown,
 } from '@fluffmind/kanban'
 import type { KanbanBoard as KanbanBoardModel } from '@fluffmind/kanban'
+import { useI18n } from 'vue-i18n'
 import type { NoteSummary, ResolvedLink } from '../../../server/vault/index'
+
+const { t } = useI18n()
 
 interface NoteDetailResponse {
   note: { id: string, title: string, frontmatter: Record<string, unknown>, content: string }
@@ -58,7 +61,7 @@ const isBoard = computed(() => {
 
 function extractErrorMessage(err: unknown): string {
   const asRecord = err as { data?: { message?: string, statusMessage?: string }, statusMessage?: string }
-  return asRecord?.data?.message ?? asRecord?.data?.statusMessage ?? asRecord?.statusMessage ?? 'Save failed.'
+  return asRecord?.data?.message ?? asRecord?.data?.statusMessage ?? asRecord?.statusMessage ?? t('board.saveFailed')
 }
 
 async function save() {
@@ -86,38 +89,38 @@ async function save() {
           {{ data.note.title }}
         </h1>
         <p class="mt-1 md3-body-md text-on-surface-variant">
-          Vue Kanban
+          {{ t('board.kanbanView') }}
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <NuxtLink to="/">
           <FluffmindButton variant="tonal" size="sm">
-            ← Notes
+            ← {{ t('board.notes') }}
           </FluffmindButton>
         </NuxtLink>
         <NuxtLink v-if="data" :to="`/notes/${id}`">
           <FluffmindButton variant="text" size="sm">
-            Markdown view
+            {{ t('board.markdownView') }}
           </FluffmindButton>
         </NuxtLink>
         <FluffmindButton v-if="isBoard" :disabled="saving || !dirty" @click="save">
-          {{ saving ? 'Saving…' : dirty ? 'Save' : 'Saved' }}
+          {{ saving ? t('board.saving') : dirty ? t('board.save') : t('board.saved') }}
         </FluffmindButton>
       </div>
     </header>
 
     <div v-if="error" class="md3-body-md text-error">
-      Board not found.
+      {{ t('board.notFound') }}
     </div>
 
     <template v-else-if="data && board">
       <FluffmindCard v-if="!isBoard" padding="lg" variant="outlined" class="mb-6">
         <p class="md3-body-md text-on-surface-variant">
-          This note is not a Kanban board (`kanban-plugin: board`).
+          {{ t('board.notABoard') }}
         </p>
         <NuxtLink :to="`/notes/${id}`" class="mt-4 inline-block">
           <FluffmindButton variant="outlined" size="sm">
-            Open as note
+            {{ t('board.openAsNote') }}
           </FluffmindButton>
         </NuxtLink>
       </FluffmindCard>
@@ -131,7 +134,7 @@ async function save() {
 
         <section v-if="data.backlinks.length" class="mt-10 border-t border-outline-variant pt-6">
           <h2 class="mb-3 md3-label-lg uppercase tracking-wide">
-            Linked from
+            {{ t('board.linkedFrom') }}
           </h2>
           <ul class="flex flex-col gap-1">
             <li v-for="backlink in data.backlinks" :key="backlink.id">

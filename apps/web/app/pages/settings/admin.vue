@@ -4,7 +4,10 @@ import {
   FluffmindCard,
   FluffmindChip,
 } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
 import { useAdminWorkspaceDanger } from '../../composables/useAdminWorkspaceDanger'
+
+const { t } = useI18n()
 
 interface AdminUser {
   id: string
@@ -136,8 +139,8 @@ const githubConfirmTitle = computed(() => {
   if (!githubPendingAction.value)
     return ''
   return githubPendingAction.value.kind === 'unlink-all'
-    ? 'Unlink tous les workspaces'
-    : 'Retirer l\'installation de la DB'
+    ? t('admin.github.unlinkAllTitle')
+    : t('admin.github.removeFromDbTitle')
 })
 
 const githubConfirmDescription = computed(() => {
@@ -145,14 +148,14 @@ const githubConfirmDescription = computed(() => {
   if (!pending)
     return ''
   const label = pending.kind === 'unlink-all'
-    ? 'Unlink tous les workspaces de cette installation ?'
-    : 'Retirer cette installation de la base de données ?'
-  return `${label} Tapez « ${pending.installation.installationId} » pour confirmer.`
+    ? t('admin.github.unlinkAllQuestion')
+    : t('admin.github.removeFromDbQuestion')
+  return t('admin.confirmAction.description', { question: label, value: pending.installation.installationId })
 })
 
 const githubConfirmInputLabel = computed(() => {
   const id = githubConfirmValue.value
-  return id ? `Tapez « ${id} »` : ''
+  return id ? t('admin.confirmAction.inputLabel', { value: id }) : ''
 })
 
 async function loadUsers() {
@@ -163,7 +166,7 @@ async function loadUsers() {
     users.value = response.users
   }
   catch (error) {
-    usersError.value = extractErrorMessage(error, 'Impossible de charger les utilisateurs.')
+    usersError.value = extractErrorMessage(error, t('admin.users.loadError'))
   }
   finally {
     usersLoading.value = false
@@ -179,7 +182,7 @@ async function loadWorkspaces() {
     orphans.value = response.orphans
   }
   catch (error) {
-    workspacesError.value = extractErrorMessage(error, 'Impossible de charger les workspaces.')
+    workspacesError.value = extractErrorMessage(error, t('admin.workspaces.loadError'))
   }
   finally {
     workspacesLoading.value = false
@@ -194,7 +197,7 @@ async function loadMembers() {
     memberGroups.value = response.workspaces
   }
   catch (error) {
-    membersError.value = extractErrorMessage(error, 'Impossible de charger les membres des workspaces.')
+    membersError.value = extractErrorMessage(error, t('admin.members.loadError'))
   }
   finally {
     membersLoading.value = false
@@ -208,7 +211,7 @@ async function loadGithub() {
     githubBundle.value = await $fetch<AdminGithubBundle>('/api/admin/github')
   }
   catch (error) {
-    githubError.value = extractErrorMessage(error, 'Impossible de charger les installations GitHub.')
+    githubError.value = extractErrorMessage(error, t('admin.github.loadError'))
   }
   finally {
     githubLoading.value = false
@@ -257,7 +260,7 @@ async function runGithubMutation(
     await loadGithub()
   }
   catch (error) {
-    githubActionError.value = extractErrorMessage(error, 'Action impossible.')
+    githubActionError.value = extractErrorMessage(error, t('admin.danger.actionFailed'))
   }
 }
 
@@ -305,20 +308,20 @@ async function onGithubConfirmAction() {
     <header class="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div>
         <h1 class="md3-display-sm">
-          Administration
+          {{ t('admin.page.title') }}
         </h1>
         <p class="mt-1 md3-body-md text-on-surface-variant">
-          Gestion des comptes, des sessions, des workspaces et des installations GitHub App.
+          {{ t('admin.page.subtitle') }}
         </p>
       </div>
     </header>
 
     <FluffmindCard padding="lg" variant="outlined" class="mb-6">
       <h2 class="md3-title-md mb-1">
-        Membres des workspaces
+        {{ t('admin.members.title') }}
       </h2>
       <p class="mb-4 md3-body-md text-on-surface-variant">
-        Vue d'ensemble en lecture seule. Pour inviter, modifier ou retirer des membres, ouvrez la console du workspace.
+        {{ t('admin.members.intro') }}
       </p>
 
       <FluffmindCard v-if="membersError" padding="md" variant="outlined" class="mb-4">
@@ -329,7 +332,7 @@ async function onGithubConfirmAction() {
 
       <template v-if="membersLoading">
         <p class="md3-body-md text-on-surface-variant">
-          Chargement des membres…
+          {{ t('admin.members.loading') }}
         </p>
       </template>
 
@@ -338,7 +341,7 @@ async function onGithubConfirmAction() {
           v-if="!memberGroups.length"
           class="md3-body-md text-on-surface-variant"
         >
-          Aucun workspace.
+          {{ t('admin.members.noWorkspaces') }}
         </p>
 
         <ul v-else class="divide-y divide-outline-variant">
@@ -358,7 +361,7 @@ async function onGithubConfirmAction() {
                   v-if="!group.members.length"
                   class="mt-2 md3-body-sm text-on-surface-variant"
                 >
-                  Aucun membre.
+                  {{ t('admin.members.noMembers') }}
                 </p>
                 <ul v-else class="mt-2 space-y-1">
                   <li
@@ -378,7 +381,7 @@ async function onGithubConfirmAction() {
                 :to="`/settings/admin/workspaces/${group.organizationId}`"
                 class="md3-body-md text-primary underline"
               >
-                Gérer dans la console
+                {{ t('admin.members.manage') }}
               </NuxtLink>
             </div>
           </li>
@@ -388,7 +391,7 @@ async function onGithubConfirmAction() {
 
     <FluffmindCard padding="lg" class="mb-6">
       <h2 class="md3-title-md mb-4">
-        Utilisateurs
+        {{ t('admin.users.title') }}
       </h2>
 
       <FluffmindCard v-if="usersError" padding="md" variant="outlined" class="mb-4">
@@ -399,7 +402,7 @@ async function onGithubConfirmAction() {
 
       <template v-if="usersLoading">
         <p class="md3-body-md text-on-surface-variant">
-          Chargement des utilisateurs…
+          {{ t('admin.users.loading') }}
         </p>
       </template>
 
@@ -419,27 +422,27 @@ async function onGithubConfirmAction() {
                     {{ user.role }}
                   </FluffmindChip>
                   <FluffmindChip v-if="user.disabledAt" variant="outlined">
-                    disabled
+                    {{ t('admin.users.disabled') }}
                   </FluffmindChip>
                   <FluffmindChip v-else variant="outlined">
-                    enabled
+                    {{ t('admin.users.enabled') }}
                   </FluffmindChip>
                 </div>
               </div>
 
               <div class="flex flex-wrap items-center justify-end gap-2">
                 <FluffmindButton variant="outlined" size="sm" @click="promoteOrDemote(user)">
-                  {{ user.role === 'admin' ? 'Rétrograder admin' : 'Promouvoir admin' }}
+                  {{ user.role === 'admin' ? t('admin.users.demote') : t('admin.users.promote') }}
                 </FluffmindButton>
                 <FluffmindButton
                   variant="outlined"
                   size="sm"
                   @click="setDisabled(user, !user.disabledAt)"
                 >
-                  {{ user.disabledAt ? 'Réactiver compte' : 'Désactiver compte' }}
+                  {{ user.disabledAt ? t('admin.users.enable') : t('admin.users.disable') }}
                 </FluffmindButton>
                 <FluffmindButton variant="tonal" size="sm" @click="revokeSessions(user)">
-                  Révoquer sessions
+                  {{ t('admin.users.revokeSessions') }}
                 </FluffmindButton>
               </div>
             </div>
@@ -450,10 +453,10 @@ async function onGithubConfirmAction() {
 
     <FluffmindCard padding="lg" variant="outlined" class="mb-6">
       <h2 class="md3-title-md mb-1">
-        Workspaces — zone dangereuse
+        {{ t('admin.workspaces.dangerTitle') }}
       </h2>
       <p class="mb-4 md3-body-md text-on-surface-variant">
-        Opérations destructives réservées aux administrateurs instance.
+        {{ t('admin.workspaces.dangerIntro') }}
       </p>
 
       <FluffmindCard v-if="workspaceActionError" padding="md" variant="outlined" class="mb-4">
@@ -470,7 +473,7 @@ async function onGithubConfirmAction() {
 
       <template v-if="workspacesLoading">
         <p class="md3-body-md text-on-surface-variant">
-          Chargement des workspaces…
+          {{ t('admin.workspaces.loading') }}
         </p>
       </template>
 
@@ -496,16 +499,16 @@ async function onGithubConfirmAction() {
                 </p>
                 <div class="mt-2 flex flex-wrap items-center gap-2">
                   <FluffmindChip :variant="workspace.vaultExists ? 'filled' : 'outlined'">
-                    {{ workspace.vaultExists ? 'Vault présent' : 'Vault absent' }}
+                    {{ workspace.vaultExists ? t('admin.workspaces.vaultPresent') : t('admin.workspaces.vaultMissing') }}
                   </FluffmindChip>
                   <FluffmindChip v-if="workspace.githubLinked" variant="outlined">
-                    GitHub : {{ workspace.githubOwner }}/{{ workspace.githubRepo }}
+                    {{ t('admin.workspaces.githubLinked', { owner: workspace.githubOwner, repo: workspace.githubRepo }) }}
                   </FluffmindChip>
                   <FluffmindChip v-else variant="outlined">
-                    GitHub non lié
+                    {{ t('admin.workspaces.githubNotLinked') }}
                   </FluffmindChip>
                   <FluffmindChip v-if="workspace.contentRoots.length" variant="outlined">
-                    Racines : {{ workspace.contentRoots.join(', ') }}
+                    {{ t('admin.workspaces.roots', { roots: workspace.contentRoots.join(', ') }) }}
                   </FluffmindChip>
                 </div>
               </div>
@@ -517,10 +520,10 @@ async function onGithubConfirmAction() {
                   size="sm"
                   @click="resetHard(workspace)"
                 >
-                  Réinitialiser sur origin
+                  {{ t('admin.workspaces.resetHard') }}
                 </FluffmindButton>
                 <FluffmindButton variant="outlined" size="sm" @click="invalidateIndex(workspace)">
-                  Invalider l'index
+                  {{ t('admin.workspaces.invalidateIndex') }}
                 </FluffmindButton>
                 <FluffmindButton
                   v-if="workspace.githubLinked"
@@ -528,10 +531,10 @@ async function onGithubConfirmAction() {
                   size="sm"
                   @click="unlinkGithub(workspace)"
                 >
-                  Forcer unlink GitHub
+                  {{ t('admin.workspaces.forceUnlinkGithub') }}
                 </FluffmindButton>
                 <FluffmindButton variant="tonal" size="sm" @click="deleteWorkspace(workspace)">
-                  Supprimer le workspace
+                  {{ t('admin.workspaces.delete') }}
                 </FluffmindButton>
               </div>
             </div>
@@ -540,10 +543,10 @@ async function onGithubConfirmAction() {
 
         <section v-if="orphans.length" class="mt-6 border-t border-outline-variant pt-4">
           <h3 class="md3-title-sm mb-2">
-            Dossiers orphelins
+            {{ t('admin.workspaces.orphansTitle') }}
           </h3>
           <p class="mb-3 md3-body-sm text-on-surface-variant">
-            Dossiers sous WORKSPACES_ROOT sans organisation correspondante.
+            {{ t('admin.workspaces.orphansIntro') }}
           </p>
           <ul class="divide-y divide-outline-variant">
             <li v-for="folder in orphans" :key="folder" class="flex flex-wrap items-center justify-between gap-4 py-3">
@@ -551,7 +554,7 @@ async function onGithubConfirmAction() {
                 {{ folder }}
               </p>
               <FluffmindButton variant="outlined" size="sm" @click="rebindOrphan(folder)">
-                Réassocier
+                {{ t('admin.workspaces.rebind') }}
               </FluffmindButton>
             </li>
           </ul>
@@ -561,10 +564,10 @@ async function onGithubConfirmAction() {
 
     <FluffmindCard padding="lg" variant="outlined">
       <h2 class="md3-title-md mb-1">
-        GitHub App
+        {{ t('admin.github.title') }}
       </h2>
       <p class="mb-4 md3-body-md text-on-surface-variant">
-        Inventaire des installations et actions de récupération (resync, unlink-all, retrait DB).
+        {{ t('admin.github.intro') }}
       </p>
 
       <FluffmindCard v-if="githubActionError" padding="md" variant="outlined" class="mb-4">
@@ -581,33 +584,33 @@ async function onGithubConfirmAction() {
 
       <template v-if="githubLoading">
         <p class="md3-body-md text-on-surface-variant">
-          Chargement des installations GitHub…
+          {{ t('admin.github.loading') }}
         </p>
       </template>
 
       <template v-else-if="!githubError && githubBundle">
         <section class="mb-6">
           <h3 class="md3-title-sm mb-2">
-            Statut de l'App
+            {{ t('admin.github.appStatus') }}
           </h3>
           <div class="flex flex-wrap items-center gap-2">
             <FluffmindChip :variant="githubBundle.appStatus.configured ? 'filled' : 'outlined'">
-              {{ githubBundle.appStatus.configured ? 'App configurée' : 'App non configurée' }}
+              {{ githubBundle.appStatus.configured ? t('admin.github.appConfigured') : t('admin.github.appNotConfigured') }}
             </FluffmindChip>
             <FluffmindChip :variant="githubBundle.appStatus.slugConfigured ? 'filled' : 'outlined'">
-              {{ githubBundle.appStatus.slugConfigured ? 'Slug OK' : 'Slug manquant' }}
+              {{ githubBundle.appStatus.slugConfigured ? t('admin.github.slugOk') : t('admin.github.slugMissing') }}
             </FluffmindChip>
             <FluffmindChip :variant="githubBundle.appStatus.webhookSecretConfigured ? 'filled' : 'outlined'">
-              {{ githubBundle.appStatus.webhookSecretConfigured ? 'Webhook OK' : 'Webhook manquant' }}
+              {{ githubBundle.appStatus.webhookSecretConfigured ? t('admin.github.webhookOk') : t('admin.github.webhookMissing') }}
             </FluffmindChip>
             <FluffmindChip :variant="githubBundle.appStatus.oauthLoginConfigured ? 'filled' : 'outlined'">
-              {{ githubBundle.appStatus.oauthLoginConfigured ? 'OAuth login OK' : 'OAuth login manquant' }}
+              {{ githubBundle.appStatus.oauthLoginConfigured ? t('admin.github.oauthOk') : t('admin.github.oauthMissing') }}
             </FluffmindChip>
             <FluffmindChip :variant="githubBundle.appStatus.requiredOk ? 'filled' : 'outlined'">
-              {{ githubBundle.appStatus.requiredOk ? 'Permissions requises OK' : 'Permissions requises KO' }}
+              {{ githubBundle.appStatus.requiredOk ? t('admin.github.requiredOk') : t('admin.github.requiredKo') }}
             </FluffmindChip>
             <FluffmindChip :variant="githubBundle.appStatus.recommendedOk ? 'filled' : 'outlined'">
-              {{ githubBundle.appStatus.recommendedOk ? 'Permissions recommandées OK' : 'Permissions recommandées KO' }}
+              {{ githubBundle.appStatus.recommendedOk ? t('admin.github.recommendedOk') : t('admin.github.recommendedKo') }}
             </FluffmindChip>
           </div>
           <p v-if="githubBundle.appStatus.permissionsError" class="mt-2 md3-body-sm text-error">
@@ -620,21 +623,21 @@ async function onGithubConfirmAction() {
               rel="noopener noreferrer"
               class="md3-body-md text-primary underline"
             >
-              Installer l'App
+              {{ t('admin.github.install') }}
             </a>
           </p>
         </section>
 
         <section>
           <h3 class="md3-title-sm mb-2">
-            Installations
+            {{ t('admin.github.installations') }}
           </h3>
 
           <p
             v-if="!githubBundle.installations.length"
             class="md3-body-md text-on-surface-variant"
           >
-            Aucune installation enregistrée en base.
+            {{ t('admin.github.noInstallations') }}
           </p>
 
           <ul v-else class="divide-y divide-outline-variant">
@@ -650,15 +653,15 @@ async function onGithubConfirmAction() {
                     <span class="text-on-surface-variant">({{ installation.accountType }})</span>
                   </p>
                   <p class="md3-body-md text-on-surface-variant break-all">
-                    installationId : {{ installation.installationId }}
+                    {{ t('admin.github.installationId', { id: installation.installationId }) }}
                   </p>
                   <p class="md3-body-sm text-on-surface-variant">
-                    Créée {{ installation.createdAt }} · Mise à jour {{ installation.updatedAt }}
+                    {{ t('admin.github.dates', { created: installation.createdAt, updated: installation.updatedAt }) }}
                   </p>
 
                   <div v-if="installation.linkedWorkspaces.length" class="mt-3">
                     <p class="md3-label-md text-on-surface-variant mb-1">
-                      Workspaces liés
+                      {{ t('admin.github.linkedWorkspaces') }}
                     </p>
                     <ul class="divide-y divide-outline-variant rounded-lg border border-outline-variant">
                       <li
@@ -677,7 +680,7 @@ async function onGithubConfirmAction() {
                     </ul>
                   </div>
                   <p v-else class="mt-2 md3-body-sm text-on-surface-variant">
-                    Aucun workspace lié.
+                    {{ t('admin.github.noLinkedWorkspaces') }}
                   </p>
                 </div>
 
@@ -687,21 +690,21 @@ async function onGithubConfirmAction() {
                     size="sm"
                     @click="resyncInstallation(installation)"
                   >
-                    Resynchroniser
+                    {{ t('admin.github.resync') }}
                   </FluffmindButton>
                   <FluffmindButton
                     variant="outlined"
                     size="sm"
                     @click="unlinkAllWorkspaces(installation)"
                   >
-                    Unlink tous les workspaces
+                    {{ t('admin.github.unlinkAll') }}
                   </FluffmindButton>
                   <FluffmindButton
                     variant="tonal"
                     size="sm"
                     @click="removeInstallationFromDb(installation)"
                   >
-                    Retirer de la DB
+                    {{ t('admin.github.removeFromDb') }}
                   </FluffmindButton>
                 </div>
               </div>

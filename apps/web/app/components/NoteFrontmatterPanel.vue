@@ -6,8 +6,11 @@ import {
   FluffmindDialog,
   FluffmindTextField,
 } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
 
 import { buildNoteSourceFile } from '../utils/note-source'
+
+const { t } = useI18n()
 
 const open = defineModel<boolean>('open', { default: false })
 const frontmatter = defineModel<Record<string, unknown>>('frontmatter', { required: true })
@@ -121,19 +124,20 @@ function removeCustomField(key: string) {
 <template>
   <FluffmindDialog
     :open="open"
-    title="Propriétés"
-    description="Tags, description et champs YAML personnalisés."
+    :title="t('note.properties.title')"
+    :description="t('note.properties.description')"
+    :close-label="t('common.close')"
     @update:open="open = $event"
   >
     <div class="flex max-h-[70vh] flex-col gap-5 overflow-y-auto">
       <div v-if="isKanban" class="flex items-center gap-2">
-        <FluffmindChip>Tableau kanban</FluffmindChip>
-        <span class="md3-body-sm text-on-surface-variant">Le frontmatter kanban est en lecture seule ici.</span>
+        <FluffmindChip>{{ t('note.properties.kanbanBoard') }}</FluffmindChip>
+        <span class="md3-body-sm text-on-surface-variant">{{ t('note.properties.kanbanReadonly') }}</span>
       </div>
 
       <section class="flex flex-col gap-2">
         <h3 class="md3-label-lg">
-          Tags
+          {{ t('note.properties.tags') }}
         </h3>
         <div class="flex flex-wrap gap-1">
           <FluffmindChip
@@ -142,40 +146,40 @@ function removeCustomField(key: string) {
             class="cursor-pointer"
             @click="removeTag(tag)"
           >
-            {{ tag }} ×
+            {{ tag }} <span class="i-lucide-x" aria-hidden="true" />
           </FluffmindChip>
         </div>
         <form class="flex gap-2" @submit.prevent="addTag">
           <FluffmindTextField
             v-model="tagInput"
-            placeholder="Ajouter un tag"
+            :placeholder="t('note.properties.addTagPlaceholder')"
             class="min-w-0 flex-1"
           />
           <FluffmindButton type="submit" variant="tonal" size="sm">
-            Ajouter
+            {{ t('note.properties.add') }}
           </FluffmindButton>
         </form>
       </section>
 
       <section class="flex flex-col gap-2">
         <h3 class="md3-label-lg">
-          Description
+          {{ t('note.properties.descriptionLabel') }}
         </h3>
         <textarea
           v-model="description"
           rows="3"
           class="md3-field min-h-20 resize-y md3-body-md"
-          placeholder="Résumé de la note…"
+          :placeholder="t('note.properties.descriptionPlaceholder')"
         />
       </section>
 
       <section class="flex flex-col gap-2">
         <div class="flex items-center justify-between gap-2">
           <h3 class="md3-label-lg">
-            Champs personnalisés
+            {{ t('note.properties.customFields') }}
           </h3>
           <FluffmindButton variant="text" size="sm" type="button" @click="addCustomField">
-            + Champ
+            + {{ t('note.properties.field') }}
           </FluffmindButton>
         </div>
         <div
@@ -185,23 +189,23 @@ function removeCustomField(key: string) {
         >
           <FluffmindTextField
             :model-value="field.key"
-            placeholder="Clé"
+            :placeholder="t('note.properties.key')"
             @update:model-value="updateCustomField(field.key, $event, field.value)"
           />
           <FluffmindTextField
             :model-value="field.value"
-            placeholder="Valeur"
+            :placeholder="t('note.properties.value')"
             @update:model-value="updateCustomField(field.key, field.key, $event)"
           />
           <FluffmindButton variant="text" size="sm" type="button" @click="removeCustomField(field.key)">
-            Suppr.
+            {{ t('note.properties.remove') }}
           </FluffmindButton>
         </div>
       </section>
 
       <section v-if="yamlPreview" class="flex flex-col gap-2">
         <h3 class="md3-label-lg">
-          Aperçu YAML
+          {{ t('note.properties.yamlPreview') }}
         </h3>
         <pre class="md3-card overflow-x-auto p-3 font-mono md3-body-sm">{{ yamlPreview }}</pre>
       </section>

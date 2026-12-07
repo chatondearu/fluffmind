@@ -24,7 +24,7 @@ const sizeClass: Record<'sm' | 'md' | 'lg', string> = {
   <button
     :type="type"
     :disabled="disabled"
-    class="inline-flex items-center justify-center gap-2 rounded-full font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-38"
+    class="inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-38"
     :class="[
       sizeClass[size],
       {

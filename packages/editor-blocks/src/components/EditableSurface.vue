@@ -169,7 +169,7 @@ defineExpose({
 .editable-surface.is-empty:empty::before,
 .editable-surface.is-empty:not(:focus):has(br:only-child)::before {
   content: attr(data-placeholder);
-  color: var(--md-on-surface-variant, #6b7280);
+  color: var(--fm-placeholder);
   pointer-events: none;
 }
 </style>

@@ -1,3 +1,5 @@
+import { usePreferredDark } from '@vueuse/core'
+
 export type ThemePreference = 'light' | 'dark' | 'system'
 
 const STORAGE_KEY = 'fluffmind-theme'
@@ -9,14 +11,17 @@ function applyTheme(pref: ThemePreference) {
 }
 
 /**
- * SSR-safe light/dark/system theme toggle. The actual data-theme attribute is only
- * ever touched client-side (SSR always renders the "system" default, matching
- * @media (prefers-color-scheme) — see md3.css). A tiny inline head script (see
- * nuxt.config.ts) applies the stored preference before Vue mounts, to avoid a flash
- * of the wrong theme.
+ * Light/dark/system theme. "System" sets no data-theme attribute and lets
+ * @media (prefers-color-scheme) decide (tokens/fluffmind.css). A tiny inline head
+ * script (see nuxt.config.ts) applies the stored preference before Vue mounts, to
+ * avoid a flash of the wrong theme.
  */
 export function useTheme() {
   const preference = useState<ThemePreference>('theme-preference', () => 'system')
+  const osDark = usePreferredDark()
+  /** The theme on screen: the preference, or the OS one under "System". */
+  const effective = computed<'light' | 'dark'>(() =>
+    preference.value === 'system' ? (osDark.value ? 'dark' : 'light') : preference.value)
 
   function setPreference(pref: ThemePreference) {
     preference.value = pref
@@ -26,10 +31,15 @@ export function useTheme() {
     }
   }
 
+  /** Sidebar Light/Dark toggle: an explicit choice, opposite of what is on screen. */
+  function toggle() {
+    setPreference(effective.value === 'dark' ? 'light' : 'dark')
+  }
+
   onMounted(() => {
     const stored = localStorage.getItem(STORAGE_KEY) as ThemePreference | null
     if (stored) preference.value = stored
   })
 
-  return { preference, setPreference }
+  return { preference, effective, setPreference, toggle }
 }

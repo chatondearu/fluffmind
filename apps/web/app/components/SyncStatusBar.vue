@@ -6,6 +6,9 @@ import {
   FluffmindIconButton,
   FluffmindTooltip,
 } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 interface GitSyncStatus {
   remoteConfigured: boolean
@@ -24,13 +27,16 @@ interface SnapshotStatus {
 
 type SyncStatus = GitSyncStatus | { snapshot: SnapshotStatus }
 
-const SNAPSHOT_LABELS: Record<SnapshotStatus['status'], string> = {
-  off: '',
-  unavailable: 'Snapshot unavailable',
-  clean: 'Snapshot saved',
-  pending: 'Snapshot pending',
-  diverged: 'Diverged from remote',
-  error: 'Snapshot failed',
+// `off` shows no label. Literal t() calls so the i18n lint sees every key.
+function snapshotLabel(status: SnapshotStatus['status']): string {
+  return {
+    off: '',
+    unavailable: t('sync.snapshot.unavailable'),
+    clean: t('sync.snapshot.clean'),
+    pending: t('sync.snapshot.pending'),
+    diverged: t('sync.snapshot.diverged'),
+    error: t('sync.snapshot.error'),
+  }[status]
 }
 
 const { data, refresh, pending } = await useFetch<SyncStatus>('/api/sync-status')
@@ -46,15 +52,17 @@ const visible = computed(() => snapshot.value
   : git.value?.remoteConfigured === true)
 
 const statusLabel = computed(() => {
-  if (snapshot.value) return SNAPSHOT_LABELS[snapshot.value.status]
+  if (snapshot.value) {
+    return snapshotLabel(snapshot.value.status)
+  }
   const status = git.value
   if (!status) return ''
   if (status.behind > 0 && status.ahead > 0) {
-    return `${status.behind} behind · ${status.ahead} ahead`
+    return `${t('sync.behind', { count: status.behind })} · ${t('sync.ahead', { count: status.ahead })}`
   }
-  if (status.behind > 0) return `${status.behind} behind`
-  if (status.ahead > 0) return `${status.ahead} ahead`
-  return 'Up to date'
+  if (status.behind > 0) return t('sync.behind', { count: status.behind })
+  if (status.ahead > 0) return t('sync.ahead', { count: status.ahead })
+  return t('sync.upToDate')
 })
 
 const alarming = computed(() => snapshot.value
@@ -84,7 +92,7 @@ async function pullLatest() {
     await refresh()
     await refreshNuxtData()
   } catch (error) {
-    actionError.value = errorMessage(error, 'Pull failed.')
+    actionError.value = errorMessage(error, t('sync.pullFailed'))
   } finally {
     pulling.value = false
   }
@@ -97,7 +105,7 @@ async function snapshotNow() {
     const result = await $fetch<{ snapshot: SnapshotStatus }>('/api/sync/snapshot', { method: 'POST', body: {} })
     data.value = result
   } catch (error) {
-    actionError.value = errorMessage(error, 'Snapshot failed.')
+    actionError.value = errorMessage(error, t('sync.snapshotFailed'))
   } finally {
     pulling.value = false
   }
@@ -112,7 +120,7 @@ async function snapshotNow() {
         size="sm"
         :class="alarming ? 'bg-error-container text-on-error-container' : ''"
       >
-        {{ pending ? 'Checking sync…' : statusLabel }}
+        {{ pending ? t('sync.checking') : statusLabel }}
       </FluffmindChip>
       <FluffmindButton
         v-if="snapshot && snapshot.status !== 'unavailable'"
@@ -121,7 +129,7 @@ async function snapshotNow() {
         :disabled="pulling || pending"
         @click="snapshotNow"
       >
-        {{ pulling ? 'Snapshotting…' : 'Snapshot now' }}
+        {{ pulling ? t('sync.snapshotting') : t('sync.snapshotNow') }}
       </FluffmindButton>
       <FluffmindButton
         v-else-if="(git?.behind ?? 0) > 0"
@@ -130,11 +138,11 @@ async function snapshotNow() {
         :disabled="pulling || pending"
         @click="pullLatest"
       >
-        {{ pulling ? 'Pulling…' : 'Pull' }}
+        {{ pulling ? t('sync.pulling') : t('sync.pull') }}
       </FluffmindButton>
-      <FluffmindTooltip v-else text="Refresh sync status">
+      <FluffmindTooltip v-else :text="t('sync.refresh')">
         <FluffmindIconButton
-          label="Refresh sync status"
+          :label="t('sync.refresh')"
           size="sm"
           :disabled="pending"
           @click="refresh()"
