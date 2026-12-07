@@ -298,7 +298,7 @@ impl Store {
     }
 
     /// `(account, disabled)` of `email` (case-insensitive), as forward-auth names it.
-    fn account(&self, email: &str) -> Result<Option<(Member, bool)>, ApiError> {
+    pub(crate) fn account(&self, email: &str) -> Result<Option<(Member, bool)>, ApiError> {
         self.conn()
             .query_row(
                 "SELECT id, email, name, admin, disabled FROM user WHERE email = ?1",

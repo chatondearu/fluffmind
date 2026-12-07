@@ -72,9 +72,17 @@ Example Cursor config (`.cursor/mcp.json`):
 The binary serves the same tools, the same `/api/mcp` URL and the same `/api/agent/*`
 routes, with tokens per vault:
 
-1. Open `/settings/agents` (you must own the vault; on a solo instance you always do).
-2. Enable agent access for the vault and create a `read` or `write` token.
-3. Use it as above. Only a Bearer agent token is accepted on `/api/mcp` and
+1. On the server, create a token (it turns agent access on for the vault and prints the
+   secret once; `--vault default` for `fluffmind serve --vault <folder>`):
+
+   ```sh
+   fluffmind token create --vault default --scope write --name cursor
+   fluffmind token list            # ids, scopes, last use; never the secrets
+   fluffmind token revoke <id>
+   ```
+
+   In team mode add `--user <email>` of an account that owns the vault: the token acts for it.
+2. Use it as above. Only a Bearer agent token is accepted on `/api/mcp` and
    `/api/agent/*`: no session cookie fallback, and v1 `fm_mcp_…` tokens must be re-issued.
    In team mode a token never does more than the account that created it can do now.
 

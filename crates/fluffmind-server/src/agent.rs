@@ -13,9 +13,11 @@
 //! (`{ content }`), `GET /api/agent/graph`, `POST /api/agent/tasks` (`{ content, noteId? }`).
 //! Vault owners: `GET|PATCH /api/vaults/{vault}/agent` (`{ agentEnabled }`),
 //! `POST /api/vaults/{vault}/agent/tokens` (`{ name, scope }`),
-//! `DELETE /api/vaults/{vault}/agent/tokens/{id}`.
+//! `DELETE /api/vaults/{vault}/agent/tokens/{id}` (the UI-9 Agents screen will call them).
+//! On the machine: `fluffmind token create|list|revoke` (`issue`, `list`, `revoke`).
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -30,6 +32,7 @@ use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 
 use crate::auth::{client_key, locked_out, random_token, token_key, unix_now, Limiter, Store};
+use crate::config::{load_auth, load_entries, Auth, DEFAULT_VAULT_ID};
 use crate::forward::client_ip;
 use crate::mcp;
 use crate::server::{json_body, ApiError, AppState, Shared};
@@ -109,7 +112,7 @@ struct Found {
 }
 
 /// The public fields of a token row (never its hash).
-const COLUMNS: &str = "id, name, scope, prefix, created_at, last_used_at, revoked_at";
+const COLUMNS: &str = "id, name, scope, prefix, created_at, last_used_at, revoked_at, vault";
 
 fn row_json(row: &rusqlite::Row) -> rusqlite::Result<Value> {
     let time = |i: usize| -> rusqlite::Result<Value> {
@@ -125,6 +128,7 @@ fn row_json(row: &rusqlite::Row) -> rusqlite::Result<Value> {
         "createdAt": time(4)?,
         "lastUsedAt": time(5)?,
         "revokedAt": time(6)?,
+        "vault": row.get::<_, String>(7)?,
     }))
 }
 
@@ -210,24 +214,24 @@ impl Store {
         Ok((row, token))
     }
 
-    /// Every token of `vault`, revoked ones included (the UI hides them), oldest first.
-    fn agent_tokens(&self, vault: &str) -> Result<Vec<Value>, ApiError> {
+    /// Every token of `vault` (`None`: of every vault), revoked ones included, oldest first.
+    pub fn agent_tokens(&self, vault: Option<&str>) -> Result<Vec<Value>, ApiError> {
         let conn = self.conn();
         let mut statement = conn
             .prepare(&format!(
-                "SELECT {COLUMNS} FROM agent_token WHERE vault = ?1 ORDER BY created_at, id"
+                "SELECT {COLUMNS} FROM agent_token WHERE ?1 IS NULL OR vault = ?1 ORDER BY created_at, id"
             ))
             .map_err(db)?;
         let rows = statement.query_map([vault], row_json).map_err(db)?;
         rows.collect::<Result<_, _>>().map_err(db)
     }
 
-    /// `false` when `vault` has no token `id`; revoking twice is fine.
-    pub fn revoke_agent_token(&self, vault: &str, id: &str) -> Result<bool, ApiError> {
+    /// `false` when there is no token `id` (of `vault`, when given); revoking twice is fine.
+    pub fn revoke_agent_token(&self, vault: Option<&str>, id: &str) -> Result<bool, ApiError> {
         let conn = self.conn();
         let found = conn
             .query_row(
-                "SELECT 1 FROM agent_token WHERE id = ?1 AND vault = ?2",
+                "SELECT 1 FROM agent_token WHERE id = ?1 AND (?2 IS NULL OR vault = ?2)",
                 params![id, vault],
                 |_| Ok(()),
             )
@@ -404,18 +408,34 @@ pub(crate) fn routes() -> Router<Shared> {
         )
 }
 
+/// REST answers are capped as MCP tool answers (`mcp::MAX_OUTPUT`): a bigger graph or note
+/// is a 422 to narrow.
+fn bounded(value: Value) -> Result<Json<Value>, ApiError> {
+    let size = serde_json::to_vec(&value).map_or(0, |bytes| bytes.len());
+    if size > mcp::MAX_OUTPUT {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &format!(
+                "The result is {size} bytes, over the {}-byte limit of an agent answer: narrow the request",
+                mcp::MAX_OUTPUT
+            ),
+        ));
+    }
+    Ok(Json(value))
+}
+
 async fn workspace(
     State(state): State<Shared>,
     Extension(auth): Extension<AgentAuth>,
 ) -> Result<Json<Value>, ApiError> {
-    Ok(Json(mcp::get_workspace(&state, &auth)?))
+    bounded(mcp::get_workspace(&state, &auth)?)
 }
 
 async fn graph(
     State(state): State<Shared>,
     Extension(auth): Extension<AgentAuth>,
 ) -> Result<Json<Value>, ApiError> {
-    Ok(Json(mcp::get_graph(&state, &auth).await?))
+    bounded(mcp::get_graph(&state, &auth).await?)
 }
 
 /// `limit` defaults to 20 and is clamped to 1–100, as the MCP tool.
@@ -429,7 +449,7 @@ async fn search(
         .get("limit")
         .and_then(|l| l.trim().parse().ok())
         .unwrap_or(20);
-    Ok(Json(mcp::search_notes(&state, &auth, query, limit).await?))
+    bounded(mcp::search_notes(&state, &auth, query, limit).await?)
 }
 
 /// `…/{id}/backlinks` lists the backlinks of `{id}` (as Node: a note named `backlinks` in a
@@ -443,8 +463,8 @@ async fn read_note(
         .strip_suffix("/backlinks")
         .filter(|note| !note.is_empty())
     {
-        Some(note) => Ok(Json(mcp::list_backlinks(&state, &auth, note).await?)),
-        None => Ok(Json(mcp::read_note(&state, &auth, &id).await?)),
+        Some(note) => bounded(mcp::list_backlinks(&state, &auth, note).await?),
+        None => bounded(mcp::read_note(&state, &auth, &id).await?),
     }
 }
 
@@ -477,7 +497,7 @@ async fn task(
         .filter(|c| !c.trim().is_empty())
         .ok_or_else(|| ApiError::bad_request("Missing \"content\" in request body"))?;
     let note = body.get("noteId").and_then(Value::as_str);
-    Ok(Json(mcp::create_task(&state, &auth, content, note).await?))
+    bounded(mcp::create_task(&state, &auth, content, note).await?)
 }
 
 fn store(state: &AppState) -> Result<&Store, ApiError> {
@@ -493,7 +513,7 @@ fn store(state: &AppState) -> Result<&Store, ApiError> {
 fn agent_status(store: &Store, vault: &str) -> Result<Json<Value>, ApiError> {
     Ok(Json(json!({
         "agentEnabled": store.agent_enabled(vault)?,
-        "tokens": store.agent_tokens(vault)?,
+        "tokens": store.agent_tokens(Some(vault))?,
     })))
 }
 
@@ -565,10 +585,80 @@ async fn revoke_token(
     UrlPath((vault, id)): UrlPath<(String, String)>,
 ) -> Result<Json<Value>, ApiError> {
     crate::server::vault(&state, &vault)?;
-    if !store(&state)?.revoke_agent_token(&vault, &id)? {
+    if !store(&state)?.revoke_agent_token(Some(&vault), &id)? {
         return Err(ApiError::not_found("Agent token not found for this vault"));
     }
     Ok(Json(json!({ "ok": true })))
+}
+
+// --- `fluffmind token` -----------------------------------------------------------------------
+// The owner's way to hand out tokens before the UI-9 Agents screen: the data dir's
+// `fluffmind.db`, edited in place (a running server sees changes at once).
+
+/// `fluffmind token create`: turns agent access on for `vault` and returns a new token (shown
+/// once). Team mode needs `user`, the email of an active account that owns the vault: the
+/// token acts for it (a token with no issuer opens nothing there).
+pub fn issue(
+    data_dir: &Path,
+    vault: &str,
+    scope: Role,
+    name: &str,
+    user: Option<&str>,
+) -> Result<String, String> {
+    let name = name.trim();
+    if !(1..=100).contains(&name.chars().count()) || name.chars().any(char::is_control) {
+        return Err("--name must have 1 to 100 characters".into());
+    }
+    let vaults: Vec<String> = load_entries(data_dir)?.into_iter().map(|e| e.id).collect();
+    // No `[[vaults]]`: `serve --vault <folder>` serves it as `default`.
+    let known = match vaults.is_empty() {
+        true => vault == DEFAULT_VAULT_ID,
+        false => vaults.iter().any(|v| v == vault),
+    };
+    if !known {
+        return Err(format!(
+            "Unknown vault \"{vault}\": use an id of fluffmind.toml ({})",
+            match vaults.is_empty() {
+                true => DEFAULT_VAULT_ID.to_string(),
+                false => vaults.join(", "),
+            }
+        ));
+    }
+    let store = Store::open(data_dir)?;
+    let by = match (load_auth(data_dir)?, user) {
+        (Auth::Users, Some(email)) => {
+            let member = match store.account(email.trim()).map_err(|e| e.1)? {
+                Some((member, false)) => member,
+                _ => return Err(format!("No active account {email}")),
+            };
+            if store.role(&member, vault) != Some(Role::Owner) {
+                return Err(format!("{email} does not own vault \"{vault}\""));
+            }
+            Some(member.id)
+        }
+        (Auth::Users, None) => {
+            return Err("Team mode: pass --user <email> of an account that owns the vault".into())
+        }
+        (_, Some(_)) => return Err("--user is for team mode (auth mode \"users\")".into()),
+        (_, None) => None,
+    };
+    store.set_agent_enabled(vault, true).map_err(|e| e.1)?;
+    let (_, token) = store
+        .create_agent_token(vault, name, scope, by)
+        .map_err(|e| e.1)?;
+    Ok(token)
+}
+
+/// `fluffmind token list`: the token rows (never a secret or a hash).
+pub fn list(data_dir: &Path, vault: Option<&str>) -> Result<Vec<Value>, String> {
+    Store::open(data_dir)?.agent_tokens(vault).map_err(|e| e.1)
+}
+
+/// `fluffmind token revoke`: `false` when no token has that id.
+pub fn revoke(data_dir: &Path, id: &str) -> Result<bool, String> {
+    Store::open(data_dir)?
+        .revoke_agent_token(None, id.trim())
+        .map_err(|e| e.1)
 }
 
 /// Unix seconds → `YYYY-MM-DDTHH:MM:SS.000Z`, the `Date.toISOString()` shape Node answered.
@@ -667,18 +757,21 @@ mod tests {
             .is_none());
         let id = row["id"].as_str().unwrap();
         assert!(
-            !store.revoke_agent_token("other", id).unwrap(),
+            !store.revoke_agent_token(Some("other"), id).unwrap(),
             "another vault's"
         );
-        assert!(store.revoke_agent_token("v", id).unwrap());
+        assert!(!store.revoke_agent_token(None, "nope").unwrap());
+        assert!(store.revoke_agent_token(Some("v"), id).unwrap());
         assert!(
             store.resolve_agent_token(&token).unwrap().is_none(),
             "revoked"
         );
         assert_eq!(
-            store.agent_tokens("v").unwrap().len(),
+            store.agent_tokens(Some("v")).unwrap().len(),
             1,
             "kept, marked revoked"
         );
+        assert_eq!(store.agent_tokens(Some("w")).unwrap().len(), 0);
+        assert_eq!(store.agent_tokens(None).unwrap()[0]["vault"], "v");
     }
 }
