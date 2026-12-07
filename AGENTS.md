@@ -35,6 +35,13 @@ pnpm workspaces + Turborepo.
   deliberately **outside** pnpm/Turborepo (`pnpm lint|test` do not cover it; CI has a
   separate `rust` job). Writer-prefix rules live in both TS (`apps/web/server/vault/`) and
   Rust and are pinned by one shared case table — change a rule in both.
+- `crates/fluffmind-server` — the Rust core of ADR-021 (binary `fluffmind`). Since R1:
+  `fluffmind serve` reads vaults from `<data dir>/fluffmind.toml` (`--data-dir` /
+  `FLUFFMIND_DATA_DIR`, default `~/.fluffmind`) or `--vault <path>` (vault `default`), and
+  serves note/folder writes under `/core/v1/vaults/{vault}/…` with no Git call. Guards and
+  atomic write are **copies** of the daemon's (the daemon stays frozen); no iroh here.
+  `FLUFFMIND_CORE_TOKEN` is required off-loopback. Nuxt forwards mutations to it when
+  `FLUFFMIND_CORE_URL` is set (`apps/web/server/vault/core.ts`).
 - `packages/editor-blocks`, `packages/db` — still empty shells on purpose (P0
   scaffolding to lock in the monorepo shape; `src/index.ts` says which phase fills
   each in — P3, P2). Don't add content there until that phase's plan says so.
@@ -74,6 +81,8 @@ The Rust daemon (Rust pinned in `mise.toml` / flake; iroh pinned to an exact ver
 `mise exec -- cargo fmt --check`,
 `mise exec -- cargo clippy --all-targets -- -D warnings`, `mise exec -- cargo test`,
 `mise exec -- cargo run -p fluffmind-daemon -- --self-check`.
+The core: `mise exec -- cargo run -p fluffmind-server -- serve --vault "$VAULT_PATH"`, then
+run Nuxt with `FLUFFMIND_CORE_URL=http://127.0.0.1:8788`.
 
 Or via Docker: `cp .env.example .env` (set `VAULT_PATH`), then `docker compose up` —
 see the Dockerfile/compose files' own comments for what each stage/service is for.

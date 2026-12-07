@@ -124,6 +124,12 @@ See the root `AGENTS.md` and `DESIGN.md` first. This file covers this app specif
 - `FLUFFMIND_DAEMON_URL` (optional) — server-side daemon base URL for the mesh peer
   (see `mesh-peer-bootstrap.ts`); with `FLUFFMIND_DAEMON_TOKEN` as bearer. Unset = no
   mesh peer. `FLUFFMIND_RELAY_URL` / `FLUFFMIND_MESH_DIRECT` are daemon-side only.
+- `FLUFFMIND_CORE_URL` (optional, PLAN-043 R1) — Rust core base URL (`fluffmind serve`).
+  When set, note and folder mutations are written by the core (`server/vault/core.ts`)
+  and **no Git call runs on save**, whatever the sync mode. The workspace id is the
+  core's vault id (auth-off `default` = `fluffmind serve --vault "$VAULT_PATH"`), and the
+  core must serve the same folder Nuxt reads. `FLUFFMIND_CORE_TOKEN` is sent as the
+  bearer (server-side only). Unset = unchanged behavior.
 - `NUXT_PUBLIC_DAEMON_URL` (optional) — portable mode: when set (e.g.
   `http://127.0.0.1:8787`), note autosave uses `useDaemonNotes` → Nitro
   `/__daemon` proxy → daemon `PUT /v1/notes` (no Nuxt Git vault write API).
