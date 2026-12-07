@@ -420,13 +420,16 @@ impl Snapshotter {
     async fn git(&self, git: &Path, args: &[&str]) -> Result<String, String> {
         let mut command = tokio::process::Command::new(git);
         command
-            // Hooks and fsmonitor are off for every call; any other repo config that could
-            // run a command makes `check_config` refuse the snapshot first.
+            // Hooks, fsmonitor and `ext::` remotes (a URL that runs a command) are off for
+            // every call; any other repo config that could run a command makes
+            // `check_config` refuse the snapshot first.
             .args([
                 "-c",
                 "core.hooksPath=/dev/null",
                 "-c",
                 "core.fsmonitor=false",
+                "-c",
+                "protocol.ext.allow=never",
             ])
             .args(args)
             .current_dir(&self.dir)
