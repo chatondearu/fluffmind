@@ -267,6 +267,66 @@ async fn a_vault_inside_another_repo_commits_only_its_subtree_and_never_nests() 
 }
 
 #[tokio::test]
+async fn sync_never_rebases_or_pushes_an_enclosing_repo() {
+    let dir = tempfile::tempdir().unwrap();
+    let (project, other) = remote_with_clones(dir.path());
+    write(&other.join("theirs.md"), "# Theirs\n");
+    git(&other, &["add", "."]);
+    git(&other, &["commit", "-q", "-m", "theirs"]);
+    git(&other, &["push", "-q", "origin", "HEAD:main"]);
+    let remote = dir.path().join("remote.git");
+    let remote_head = git(&remote, &["rev-parse", "main"]);
+    let project_head = git(&project, &["rev-parse", "HEAD"]);
+    std::fs::create_dir(project.join("foam")).unwrap();
+
+    let app = app(&project.join("foam"), GitMode::Sync, false, host_git());
+    save(&app, "n", "# N\n").await;
+    let body = snapshot_now(&app).await;
+    assert_eq!(body["status"], "error", "{body}");
+    assert!(
+        body["message"].as_str().unwrap().contains("top level"),
+        "{body}"
+    );
+
+    // The subtree commit ran on top of the old head; nothing was rebased or pushed.
+    assert_eq!(git(&project, &["rev-parse", "HEAD~1"]), project_head);
+    assert_eq!(
+        git(&project, &["show", "--name-only", "--format=", "HEAD"]),
+        "foam/n.md"
+    );
+    assert!(!project.join("theirs.md").exists());
+    assert_eq!(git(&remote, &["rev-parse", "main"]), remote_head);
+}
+
+/// A `pre-commit` hook and an fsmonitor hook that leave a marker when they run.
+#[cfg(unix)]
+#[tokio::test]
+async fn repository_hooks_never_run() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path().join("vault");
+    std::fs::create_dir(&vault).unwrap();
+    git(&vault, &["init", "-q", "-b", "main"]);
+    let marker = dir.path().join("hook-ran");
+    let hook = vault.join(".git/hooks/pre-commit");
+    write(&hook, &format!("#!/bin/sh\ntouch '{}'\n", marker.display()));
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    git(
+        &vault,
+        &["config", "core.fsmonitor", hook.to_str().unwrap()],
+    );
+
+    let app = app(&vault, GitMode::Commit, false, host_git());
+    save(&app, "n", "# N\n").await;
+    assert_eq!(snapshot_now(&app).await["status"], "clean");
+    assert_eq!(
+        git(&vault, &["log", "-1", "--format=%s"]),
+        "fluffmind snapshot"
+    );
+    assert!(!marker.exists(), "a repository hook ran");
+}
+
+#[tokio::test]
 async fn a_plain_folder_is_initialized_only_with_git_init() {
     let dir = tempfile::tempdir().unwrap();
     let app_without = app(dir.path(), GitMode::Commit, false, host_git());
