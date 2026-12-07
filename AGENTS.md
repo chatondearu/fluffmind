@@ -98,7 +98,9 @@ pnpm workspaces + Turborepo.
   vault read/write/owner, admin, any account) and answers 403 below it; a new route needs a
   class there and a row in `tests/team_mode.rs`. Admins edit `[[vaults]]` from
   `/api/admin/vaults` (`toml_edit`, comments kept, vaults open and close without a restart;
-  entry fields stay admin-only). Event streams send a member only the vaults they can read
+  entry fields stay admin-only). Vault roots pass `config::check_roots` at start and on
+  every edit: not `/`, the home folder or its parents, the data dir (or inside / above it), a
+  system folder, or a parent/child of another vault. Event streams send a member only the vaults they can read
   and end with their session. Team logins are limited per account and per client; the
   global ceiling is 300 failures a minute (the solo 20 stays). **A parser or index change on either side
   must keep `pnpm parity` clean** (`scripts/parity/`, CI job `parity`): add a fixture note
@@ -148,7 +150,8 @@ run Nuxt with `FLUFFMIND_CORE_URL=http://127.0.0.1:8788`. Solo without Node (R4a
 `http://127.0.0.1:8788`. Lock it (R4b): `mise exec -- cargo run -p fluffmind-server -- set-pin`
 (or `set-password`; `--data-dir` as for `serve`), then restart `serve`. Team mode (R5a): a
 first `serve` with `FLUFFMIND_ADMIN_EMAIL` and `FLUFFMIND_ADMIN_PASSWORD` set and a blank
-data dir, sign in at `/login`, add vaults with `PUT /api/admin/vaults/<id>` `{ "path": … }`.
+data dir, sign in at `/login`, add vaults with `PUT /api/admin/vaults/<id>` `{ "path": … }`
+(a folder outside the data dir).
 
 Or via Docker: `cp .env.example .env` (set `VAULT_PATH`), then `docker compose up` —
 see the Dockerfile/compose files' own comments for what each stage/service is for.

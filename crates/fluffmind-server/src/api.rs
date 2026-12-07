@@ -21,11 +21,10 @@ use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
 use serde_json::{json, Value};
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
-use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 
 use crate::server::{
-    delivery, json_body, required_str, ApiError, AppState, Delivery, Shared, UiVault,
+    delivery, json_body, required_str, ticks, ApiError, AppState, Delivery, Shared, UiVault,
 };
 use crate::team::Member;
 use crate::vault::{Save, Vault};
@@ -288,13 +287,18 @@ async fn events(
     member: Option<Extension<Member>>,
 ) -> Sse<impl Stream<Item = Result<Event, axum::Error>>> {
     let member = member.map(|m| m.0);
-    let stream = BroadcastStream::new(state.events.subscribe())
+    let stream = ticks(&state)
         .map(move |item| {
             let mut event = json!({ "type": "vault-invalidate", "workspaceId": vault_id });
             match item {
-                Ok(change) if change.vault != vault_id => return Some(None),
-                Ok(change) => {
-                    match delivery(&state, member.as_ref(), &vault_id) {
+                // A session ended somewhere: is it this one?
+                None => match delivery(&state, member.as_ref(), None) {
+                    Delivery::End => return None,
+                    _ => return Some(None),
+                },
+                Some(Ok(change)) if change.vault != vault_id => return Some(None),
+                Some(Ok(change)) => {
+                    match delivery(&state, member.as_ref(), Some(&vault_id)) {
                         Delivery::Send => {}
                         Delivery::Skip => return Some(None),
                         Delivery::End => return None,
@@ -307,7 +311,7 @@ async fn events(
                         None => event["reason"] = "index".into(),
                     }
                 }
-                Err(BroadcastStreamRecvError::Lagged(_)) => event["reason"] = "index".into(),
+                Some(Err(BroadcastStreamRecvError::Lagged(_))) => event["reason"] = "index".into(),
             }
             Some(Some(Event::default().json_data(event)))
         })

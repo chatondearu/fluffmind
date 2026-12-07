@@ -614,7 +614,7 @@ struct Strings {
     wrong_login: &'static str,
     disabled: &'static str,
     gone: &'static str,
-    taken: &'static str,
+    /// Any refused invitation form (a bad field or a taken email: never told apart).
     invalid: &'static str,
 }
 
@@ -642,8 +642,7 @@ const EN: Strings = Strings {
     wrong_login: "Wrong email or password.",
     disabled: "This account is disabled.",
     gone: "This invitation link has expired or was already used.",
-    taken: "An account already uses this email.",
-    invalid: "Check the fields: a password needs at least 8 characters.",
+    invalid: "This account cannot be created: check the fields (a password has 8+ characters) or use another email.",
 };
 
 const FR: Strings = Strings {
@@ -669,8 +668,7 @@ const FR: Strings = Strings {
     wrong_login: "E-mail ou mot de passe incorrect.",
     disabled: "Ce compte est désactivé.",
     gone: "Ce lien d’invitation a expiré ou a déjà servi.",
-    taken: "Un compte utilise déjà cet e-mail.",
-    invalid: "Vérifiez les champs : un mot de passe compte au moins 8 caractères.",
+    invalid: "Ce compte ne peut pas être créé : vérifiez les champs (un mot de passe compte 8 caractères ou plus) ou utilisez un autre e-mail.",
 };
 
 /// What the binary's own page asks for.
@@ -794,8 +792,7 @@ pub(crate) fn lock_page(
             .join("\n      "),
             t.join,
             format!(
-                r#"data-s401="{gone}" data-s410="{gone}" data-s409="{}" data-s400="{}""#,
-                t.taken,
+                r#"data-s401="{gone}" data-s410="{gone}" data-s400="{}""#,
                 t.invalid,
                 gone = t.gone
             ),

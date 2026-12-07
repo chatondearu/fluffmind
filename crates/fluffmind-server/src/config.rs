@@ -406,6 +406,102 @@ pub fn raw_entries(text: &str) -> Result<Vec<RawEntry>, String> {
         .collect())
 }
 
+/// The real path of `path` (symlinks and `..` resolved). A missing tail (a folder an admin
+/// is adding) is appended to its deepest existing ancestor; it may not contain `..`.
+pub fn canonical_root(path: &Path) -> Result<PathBuf, String> {
+    let absolute = std::path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut existing = absolute.as_path();
+    let mut tail = Vec::new();
+    loop {
+        if let Ok(mut real) = std::fs::canonicalize(existing) {
+            real.extend(tail.iter().rev());
+            return Ok(real);
+        }
+        let cannot = || format!("{}: cannot resolve this path", path.display());
+        tail.push(existing.file_name().ok_or_else(cannot)?.to_owned());
+        existing = existing.parent().ok_or_else(cannot)?;
+    }
+}
+
+/// Folders no vault may be or sit in: a write-role member could otherwise read or delete
+/// system files (a recursive folder delete).
+const SYSTEM_DIRS: [&str; 17] = [
+    "/bin",
+    "/boot",
+    "/dev",
+    "/etc",
+    "/lib",
+    "/lib32",
+    "/lib64",
+    "/proc",
+    "/root",
+    "/run",
+    "/sbin",
+    "/sys",
+    "/usr",
+    "/private/etc",
+    "/System",
+    "/Library",
+    "C:\\Windows",
+];
+
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .and_then(|home| std::fs::canonicalize(home).ok())
+}
+
+/// Refuses vault roots that would hand out more than a folder of notes: the filesystem
+/// root, the home folder or one of its parents, the data dir (`fluffmind.toml`, the
+/// sessions), one of its parents or a folder inside it, a system folder, and two vaults
+/// where one contains the other (a grant on one would open the other). Checked on the real
+/// paths, at start and on every admin edit.
+pub fn check_roots(entries: &[VaultEntry], data_dir: Option<&Path>) -> Result<(), String> {
+    let home = home_dir();
+    let data = data_dir.map(canonical_root).transpose()?;
+    let system: Vec<PathBuf> = SYSTEM_DIRS
+        .iter()
+        .flat_map(|d| {
+            [
+                PathBuf::from(d),
+                std::fs::canonicalize(d).unwrap_or_default(),
+            ]
+        })
+        .filter(|d| d.parent().is_some())
+        .collect();
+    let mut roots: Vec<(&str, PathBuf)> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let root =
+            canonical_root(&entry.path).map_err(|e| format!("vault \"{}\": {e}", entry.id))?;
+        let why = if root.parent().is_none() {
+            Some("it is the filesystem root".to_string())
+        } else if home.as_ref().is_some_and(|home| home.starts_with(&root)) {
+            Some("it is the home folder or one of its parents".into())
+        } else if data
+            .as_ref()
+            .is_some_and(|data| data.starts_with(&root) || root.starts_with(data))
+        {
+            Some("it is the data dir, inside it, or one of its parents".into())
+        } else if system.iter().any(|dir| root.starts_with(dir)) {
+            Some("it is a system folder".into())
+        } else {
+            roots
+                .iter()
+                .find(|(_, other)| other.starts_with(&root) || root.starts_with(other))
+                .map(|(id, _)| format!("it contains or sits inside vault \"{id}\""))
+        };
+        if let Some(why) = why {
+            return Err(format!(
+                "vault \"{}\" cannot use {}: {why}",
+                entry.id,
+                root.display()
+            ));
+        }
+        roots.push((&entry.id, root));
+    }
+    Ok(())
+}
+
 /// `localhost`, `127.0.0.0/8` or `::1` (the bind check and the `Host` guard share it).
 pub fn is_loopback(host: &str) -> bool {
     host.eq_ignore_ascii_case("localhost")
@@ -711,6 +807,76 @@ mod tests {
         assert_eq!(load_entries(dir.path()).unwrap(), vec![]);
         std::fs::write(dir.path().join(CONFIG_FILE), "[auth]\nmode = \"users\"\n").unwrap();
         assert_eq!(load_entries(dir.path()).unwrap(), vec![]);
+    }
+
+    fn entry(id: &str, path: &Path) -> VaultEntry {
+        VaultEntry {
+            id: id.into(),
+            path: path.to_path_buf(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn vault_roots_cannot_reach_beyond_a_folder_of_notes() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let vaults = root.path().join("vaults");
+        std::fs::create_dir_all(data.join("inside")).unwrap();
+        std::fs::create_dir_all(vaults.join("a/sub")).unwrap();
+        std::fs::create_dir_all(vaults.join("b")).unwrap();
+        let check = |entries: &[VaultEntry]| check_roots(entries, Some(&data));
+        let refused = |entries: &[VaultEntry], why: &str| {
+            let error = check(entries).unwrap_err();
+            assert!(error.contains(why), "{why}: {error}");
+        };
+
+        // Siblings, a folder still to create, a `..` that resolves: fine.
+        let a = entry("a", &vaults.join("a"));
+        let b = entry("b", &data.join("../vaults/b"));
+        let new = entry("new", &vaults.join("not/yet"));
+        assert!(check(&[a.clone(), b.clone(), new]).is_ok());
+        assert!(check(&[entry("x", &vaults.join("missing/../b"))]).is_err());
+
+        refused(&[entry("x", Path::new("/"))], "filesystem root");
+        for dir in ["/etc", "/usr/bin", "/proc", "/dev"] {
+            refused(&[entry("x", Path::new(dir))], "system folder");
+        }
+        if let Some(home) = home_dir() {
+            refused(&[entry("x", &home)], "home folder");
+            refused(&[entry("x", home.parent().unwrap())], "home folder");
+        }
+        for path in [
+            data.clone(),
+            data.join("inside"),
+            data.join("vaults/new"),
+            root.path().to_path_buf(),
+        ] {
+            refused(&[entry("x", &path)], "data dir");
+        }
+        // Overlapping vaults: one would open the other.
+        refused(
+            &[a.clone(), entry("sub", &vaults.join("a/sub"))],
+            "inside vault \"a\"",
+        );
+        refused(
+            &[entry("sub", &vaults.join("a/sub")), a.clone()],
+            "vault \"sub\"",
+        );
+        refused(
+            &[a.clone(), entry("same", &vaults.join("a/../a"))],
+            "vault \"a\"",
+        );
+        refused(&[a, entry("all", &vaults)], "vault \"a\"");
+        #[cfg(unix)]
+        {
+            let link = vaults.join("etc-link");
+            std::os::unix::fs::symlink("/etc", &link).unwrap();
+            refused(&[entry("x", &link)], "system folder");
+            let into_data = vaults.join("data-link");
+            std::os::unix::fs::symlink(&data, &into_data).unwrap();
+            refused(&[entry("x", &into_data.join("sub"))], "data dir");
+        }
     }
 
     #[tokio::test]
