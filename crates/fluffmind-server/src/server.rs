@@ -42,7 +42,7 @@ use tokio_stream::{Stream, StreamExt};
 
 use crate::api::{self, Legacy};
 use crate::auth::{self, Lock, Prompt, Secret, Solo};
-use crate::config::{is_loopback, VaultEntry};
+use crate::config::{check_roots, is_loopback, VaultEntry};
 use crate::snapshot::{Snapshotter, Status};
 use crate::team::{self, Member, Role, Team};
 use crate::vault::{Vault, VaultError};
@@ -110,11 +110,15 @@ pub(crate) struct AppState {
     vaults: RwLock<Vaults>,
     git: Option<PathBuf>,
     snapshot_idle: Duration,
+    /// No vault may be this folder, a parent of it or inside it (`check_roots`).
+    data_dir: Option<PathBuf>,
     token: Option<String>,
     allow_open: bool,
     pub(crate) legacy: Option<Legacy>,
     pub(crate) spa_dir: Option<PathBuf>,
     pub(crate) events: broadcast::Sender<VaultEvent>,
+    /// A session ended (logout, a disabled account): open event streams re-check theirs.
+    pub(crate) revoked: broadcast::Sender<()>,
     pub(crate) solo: Option<Solo>,
     pub(crate) team: Option<Team>,
 }
@@ -135,6 +139,7 @@ impl AppState {
     /// Opens (canonicalizes) every vault root of `entries`; an entry that did not change
     /// keeps its open vault (index, watcher, pending snapshot). A missing folder fails.
     pub(crate) fn open_vaults(&self, entries: Vec<VaultEntry>) -> Result<Vaults, String> {
+        check_roots(&entries, self.data_dir.as_deref())?;
         let current = self.vaults();
         let mut next = Vaults::default();
         for entry in &entries {
@@ -255,11 +260,13 @@ pub fn router(config: Config) -> Result<Router, String> {
         vaults: RwLock::default(),
         git: config.git,
         snapshot_idle: config.snapshot_idle,
+        data_dir: config.data_dir,
         token: config.token,
         allow_open: config.allow_open,
         legacy: config.legacy,
         spa_dir: config.spa_dir,
         events: broadcast::channel(EVENT_BUFFER).0,
+        revoked: broadcast::channel(16).0,
         solo,
         team,
     });
@@ -572,15 +579,30 @@ pub(crate) enum Delivery {
     End,
 }
 
-pub(crate) fn delivery(state: &AppState, member: Option<&Member>, vault: &str) -> Delivery {
+/// `vault: None` is a revocation tick (`ticks`): nothing to send, only the session to check.
+pub(crate) fn delivery(state: &AppState, member: Option<&Member>, vault: Option<&str>) -> Delivery {
     let (Some(team), Some(member)) = (&state.team, member) else {
-        return Delivery::Send;
+        return match vault {
+            Some(_) => Delivery::Send,
+            None => Delivery::Skip,
+        };
     };
-    match team.store.member(&member.session) {
-        None => Delivery::End,
-        Some(now) if team.store.role(&now, vault).is_some() => Delivery::Send,
-        Some(_) => Delivery::Skip,
+    match (team.store.member(&member.session), vault) {
+        (None, _) => Delivery::End,
+        (Some(now), Some(vault)) if team.store.role(&now, vault).is_some() => Delivery::Send,
+        (Some(_), _) => Delivery::Skip,
     }
+}
+
+/// The changes an event stream sees, merged with `None` each time a session ends somewhere,
+/// so an idle stream of that session closes at once rather than at the next change.
+pub(crate) fn ticks(
+    state: &AppState,
+) -> impl Stream<Item = Option<Result<VaultEvent, BroadcastStreamRecvError>>> {
+    let revoked = BroadcastStream::new(state.revoked.subscribe()).map(|_| None);
+    BroadcastStream::new(state.events.subscribe())
+        .map(Some)
+        .merge(revoked)
 }
 
 /// Empty body = `{}`. Keeps the `{ error }` shape for the 413 raised by the body limit.
@@ -616,16 +638,20 @@ async fn events(
     member: Option<Extension<Member>>,
 ) -> Sse<impl Stream<Item = Result<Event, axum::Error>>> {
     let member = member.map(|m| m.0);
-    let stream = BroadcastStream::new(state.events.subscribe())
-        .map(move |item| match item {
-            Ok(event) => match delivery(&state, member.as_ref(), &event.vault) {
-                Delivery::Send => Some(Some(Event::default().json_data(event))),
-                Delivery::Skip => Some(None),
-                Delivery::End => None,
-            },
-            Err(BroadcastStreamRecvError::Lagged(missed)) => Some(Some(
-                Event::default().json_data(json!({ "change": "lagged", "missed": missed })),
-            )),
+    let stream = ticks(&state)
+        .map(move |item| {
+            let vault = match &item {
+                Some(Ok(event)) => Some(event.vault.as_str()),
+                _ => None,
+            };
+            match (delivery(&state, member.as_ref(), vault), item) {
+                (Delivery::End, _) => None,
+                (Delivery::Send, Some(Ok(event))) => Some(Some(Event::default().json_data(event))),
+                (_, Some(Err(BroadcastStreamRecvError::Lagged(missed)))) => Some(Some(
+                    Event::default().json_data(json!({ "change": "lagged", "missed": missed })),
+                )),
+                _ => Some(None),
+            }
         })
         .take_while(Option::is_some)
         .filter_map(|item| item.flatten());

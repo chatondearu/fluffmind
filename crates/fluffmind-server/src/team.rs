@@ -414,8 +414,10 @@ impl Store {
             "INSERT INTO user (email, name, hash, created_at) VALUES (?1, ?2, ?3, ?4)",
             params![email, name, hash, now],
         )
+        // A taken email answers like bad input: an invitation link does not tell who has an
+        // account.
         .map_err(|e| match is_constraint(&e) {
-            true => ApiError::new(StatusCode::CONFLICT, "An account already uses this email"),
+            true => cannot_create(),
             false => db(e),
         })?;
         let user = tx.last_insert_rowid();
@@ -673,6 +675,11 @@ fn gone() -> ApiError {
     )
 }
 
+/// Every refused invitation form (bad field, taken email) gets this one answer.
+fn cannot_create() -> ApiError {
+    bad("This account cannot be created: check the fields (a password has 8+ characters) or use another email")
+}
+
 async fn login_page(State(state): State<Shared>, headers: HeaderMap) -> Result<Response, ApiError> {
     team(&state)?;
     Ok(auth::lock_page(Prompt::SignIn, &headers, StatusCode::OK))
@@ -741,7 +748,10 @@ async fn login(State(state): State<Shared>, request: Request) -> Result<Response
 
 async fn logout(State(state): State<Shared>, headers: HeaderMap) -> Result<Response, ApiError> {
     let team = team(&state)?;
-    Ok(auth::signed_out(&team.store, &headers, team.secure_cookie))
+    let response = auth::signed_out(&team.store, &headers, team.secure_cookie);
+    // No receiver (no open stream) is not an error.
+    let _ = state.revoked.send(());
+    Ok(response)
 }
 
 /// Tokens are 64 hex characters; anything else is no invitation.
@@ -775,10 +785,14 @@ async fn accept(
         return Err(gone());
     }
     let body = json_body(body)?;
-    let name = valid_name(str_field(&body, "name")?, "A name")?;
-    let email = valid_email(str_field(&body, "email")?)?;
-    let password = str_field(&body, "password")?.to_string();
-    check_secret(Secret::Password, &password).map_err(|e| bad(&e))?;
+    let fields = || -> Result<_, ApiError> {
+        let name = valid_name(str_field(&body, "name")?, "A name")?;
+        let email = valid_email(str_field(&body, "email")?)?;
+        let password = str_field(&body, "password")?.to_string();
+        check_secret(Secret::Password, &password).map_err(|e| bad(&e))?;
+        Ok((name, email, password))
+    };
+    let (name, email, password) = fields().map_err(|_| cannot_create())?;
     let hash = tokio::task::spawn_blocking(move || hash_secret(&password))
         .await
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?
@@ -939,6 +953,9 @@ async fn update_user(
     let disabled = optional_bool(&body, "disabled")?;
     team.store
         .update_user(id, name.as_deref(), admin, disabled)?;
+    if disabled == Some(true) {
+        let _ = state.revoked.send(());
+    }
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -1024,11 +1041,12 @@ fn not_editable() -> ApiError {
     )
 }
 
-/// Applies a new `fluffmind.toml` text: every vault it lists must open (an added one's
-/// folder is created first) before the file is written, then the server serves the new
-/// list at once.
+/// Applies a new `fluffmind.toml` text: every vault root must pass `config::check_roots`
+/// (before an added one's folder is created) and open before the file is written, then the
+/// server serves the new list at once.
 fn apply(state: &Shared, team: &Team, text: &str, created: Option<&str>) -> Result<(), ApiError> {
     let entries = config::parse_entries(text, &team.data_dir).map_err(|e| bad(&e))?;
+    config::check_roots(&entries, Some(&team.data_dir)).map_err(|e| bad(&e))?;
     if let Some(entry) = created.and_then(|id| entries.iter().find(|e| e.id == id)) {
         std::fs::create_dir_all(&entry.path)
             .map_err(|e| bad(&format!("{}: {e}", entry.path.display())))?;
@@ -1201,12 +1219,12 @@ mod tests {
                 .0,
             StatusCode::GONE
         );
-        // A taken email leaves the link usable.
+        // A taken email answers like bad input and leaves the link usable.
         let taken = store
             .create_invitation(Some(team), None, None, now + 60)
             .unwrap();
         let conflict = store.redeem(&taken, now, "BOB@x.org", "Bob 2", "hash");
-        assert_eq!(conflict.err().unwrap().0, StatusCode::CONFLICT);
+        assert_eq!(conflict.err().unwrap().1, cannot_create().1);
         assert!(store.invitation_open(&taken, now).unwrap());
     }
 

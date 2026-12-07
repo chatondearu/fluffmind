@@ -516,7 +516,7 @@ async fn events_reach_only_the_vaults_a_member_can_read() {
         [json!({ "vault": "archive", "change": "created", "id": "now-shared" })]
     );
 
-    // A disabled account's stream ends at the next event.
+    // A disabled account's stream ends at once, with no change to wait for.
     let disable = request(
         &Method::PATCH,
         &format!("/api/admin/users/{}", fixture.ids["reader"]),
@@ -524,8 +524,23 @@ async fn events_reach_only_the_vaults_a_member_can_read() {
         Some(&admin),
     );
     assert_eq!(call(app, disable).await.status, StatusCode::OK);
-    call(app, write("handbook", "after")).await;
     assert_eq!(next_events(&mut reader_stream, 1, quiet).await, None);
+    // Another member's stream lives on.
+    call(app, write("handbook", "after")).await;
+    assert_eq!(
+        next_events(&mut admin_stream, 1, quiet)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // A logout ends that session's idle stream too.
+    let owner = sign_in(app, "owner").await;
+    let mut owner_stream = app.clone().oneshot(open(&owner)).await.unwrap().into_body();
+    let logout = request(&Method::POST, "/logout", None, Some(&owner));
+    assert_eq!(call(app, logout).await.status, StatusCode::OK);
+    assert_eq!(next_events(&mut owner_stream, 1, quiet).await, None);
 
     // The UI stream (`/api/events`) follows the same rule.
     let writer = sign_in(app, "writer").await;
@@ -588,8 +603,11 @@ async fn an_invitation_link_is_single_use_expires_and_grants_what_it_names() {
     )
     .await;
     assert_eq!(short.status, StatusCode::BAD_REQUEST);
+    // A taken email gets the same answer as bad input: the link tells nobody who has an
+    // account.
     let taken = accept(app, &path, "reader").await;
-    assert_eq!(taken.status, StatusCode::CONFLICT);
+    assert_eq!(taken.status, StatusCode::BAD_REQUEST);
+    assert_eq!(taken.text, short.text);
 
     let joined = accept(app, &path, "newcomer").await;
     assert_eq!(joined.status, StatusCode::OK, "{}", joined.text);
@@ -739,13 +757,13 @@ async fn admins_edit_vault_entries_and_the_file_keeps_its_comments() {
         put(
             &admin,
             "notes",
-            json!({ "path": "vaults/notes", "git": "commit" }),
+            json!({ "path": "../vaults/notes", "git": "commit" }),
         ),
     )
     .await;
     assert_eq!(added.status, StatusCode::CREATED, "{}", added.text);
     assert!(
-        fixture.data.join("vaults/notes").is_dir(),
+        fixture.root.path().join("vaults/notes").is_dir(),
         "the folder is created"
     );
     let text = std::fs::read_to_string(fixture.data.join("fluffmind.toml")).unwrap();
@@ -764,13 +782,13 @@ async fn admins_edit_vault_entries_and_the_file_keeps_its_comments() {
         Some(&admin),
     );
     assert_eq!(call(app, note).await.status, StatusCode::CREATED);
-    assert!(fixture.data.join("vaults/notes/hello.md").exists());
+    assert!(fixture.root.path().join("vaults/notes/hello.md").exists());
     let listed = call(
         app,
         request(&Method::GET, "/api/admin/vaults", None, Some(&admin)),
     )
     .await;
-    assert_eq!(listed.json()["vaults"][2]["path"], "vaults/notes");
+    assert_eq!(listed.json()["vaults"][2]["path"], "../vaults/notes");
 
     // A bad entry changes nothing.
     let bad = call(
@@ -793,6 +811,35 @@ async fn admins_edit_vault_entries_and_the_file_keeps_its_comments() {
         StatusCode::BAD_REQUEST,
         "an edited entry's folder must exist"
     );
+    // Roots that would hand out more than a folder of notes: refused before any folder is
+    // created or the file written.
+    for (path, why) in [
+        ("/", "filesystem root"),
+        ("/etc", "system folder"),
+        (".", "data dir"),
+        ("vaults/inside-data", "data dir"),
+        ("..", "data dir"),
+        ("../vaults", "vault \"handbook\""),
+        ("../vaults/handbook/sub", "vault \"handbook\""),
+        ("../vaults/archive", "vault \"archive\""),
+    ] {
+        let answer = call(app, put(&admin, "evil", json!({ "path": path }))).await;
+        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{path}");
+        let error = answer.json()["error"].as_str().unwrap_or("").to_string();
+        assert!(error.contains(why), "{path}: {error}");
+    }
+    assert!(!fixture.data.join("vaults").exists());
+    assert!(!fixture.root.path().join("vaults/handbook/sub").exists());
+    let repoint = call(
+        app,
+        put(&admin, "archive", json!({ "path": "../vaults/handbook" })),
+    )
+    .await;
+    assert_eq!(
+        repoint.status,
+        StatusCode::BAD_REQUEST,
+        "an edit may not overlap either"
+    );
     assert_eq!(
         std::fs::read_to_string(fixture.data.join("fluffmind.toml")).unwrap(),
         text
@@ -813,7 +860,7 @@ async fn admins_edit_vault_entries_and_the_file_keeps_its_comments() {
         Some(&admin),
     );
     assert_eq!(call(app, delete).await.status, StatusCode::OK);
-    assert!(fixture.data.join("vaults/notes/hello.md").exists());
+    assert!(fixture.root.path().join("vaults/notes/hello.md").exists());
     let gone = request(
         &Method::GET,
         "/core/v1/vaults/notes/notes",
@@ -822,7 +869,11 @@ async fn admins_edit_vault_entries_and_the_file_keeps_its_comments() {
     );
     assert_eq!(call(app, gone).await.status, StatusCode::NOT_FOUND);
     // Re-created with the same id, it starts with no grant.
-    call(app, put(&admin, "notes", json!({ "path": "vaults/notes" }))).await;
+    call(
+        app,
+        put(&admin, "notes", json!({ "path": "../vaults/notes" })),
+    )
+    .await;
     let reader = sign_in(app, "reader").await;
     let read = request(
         &Method::GET,
@@ -831,6 +882,40 @@ async fn admins_edit_vault_entries_and_the_file_keeps_its_comments() {
         Some(&reader),
     );
     assert_eq!(call(app, read).await.status, StatusCode::FORBIDDEN);
+}
+
+/// The same roots are refused in a hand-edited `fluffmind.toml`: the server does not start.
+#[tokio::test]
+async fn a_config_with_overlapping_or_unsafe_roots_does_not_start() {
+    let fixture = team();
+    for (extra, why) in [
+        (
+            "[[vaults]]\nid = \"sub\"\npath = \"../vaults/handbook/sub\"\n",
+            "inside vault \"handbook\"",
+        ),
+        ("[[vaults]]\nid = \"data\"\npath = \".\"\n", "data dir"),
+        (
+            "[[vaults]]\nid = \"sys\"\npath = \"/etc\"\n",
+            "system folder",
+        ),
+    ] {
+        std::fs::create_dir_all(fixture.root.path().join("vaults/handbook/sub")).unwrap();
+        std::fs::write(
+            fixture.data.join("fluffmind.toml"),
+            format!("{TOML}\n{extra}"),
+        )
+        .unwrap();
+        let error = router(Config {
+            vaults: load_entries(&fixture.data).unwrap(),
+            users: true,
+            data_dir: Some(fixture.data.clone()),
+            editable_vaults: true,
+            ..Default::default()
+        })
+        .err()
+        .unwrap();
+        assert!(error.contains(why), "{why}: {error}");
+    }
 }
 
 #[tokio::test]
