@@ -14,6 +14,13 @@ describe('openInstanceReason', () => {
       .toMatch(/BETTER_AUTH_URL/)
   })
 
+  it('does not treat a 127.* hostname as loopback', () => {
+    expect(openInstanceReason({ HOST: '127.notes.example.com' }, false)).toMatch(/non-loopback host/)
+    expect(openInstanceReason({ HOST: '127.0.0.1', BETTER_AUTH_URL: 'https://127.notes.example.com' }, false))
+      .toMatch(/BETTER_AUTH_URL/)
+    expect(openInstanceReason({ HOST: '127.0.0.2' }, false)).toBeNull()
+  })
+
   it('refuses a built server with no host (binds every interface)', () => {
     expect(openInstanceReason({}, false)).toMatch(/all interfaces/)
   })
