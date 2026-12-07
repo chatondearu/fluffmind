@@ -238,6 +238,13 @@ Acceptance:
 - [ ] Laptop binary on each OS: start → save → stop smoke in `release-portable.yml`.
 - [ ] Image and binary sizes measured and written in PRD-043.
 
+### R9 — Embedded Git library for snapshots · M–L · blocked by R8 (backlog)
+
+Added 2026-12-07 (owner, "option D" of the PR #173 review). Card: `foam/board/rust-core-embedded-git.md`.
+
+- Replace the host `git` CLI in `snapshot.rs` with `gix` or `git2` (or a Fluffmind-owned shadow repository as fallback): no external program spawned by a snapshot, no host Git needed. Amends PRD-043 decision 7.
+- After R8, not in parallel: one Rust slice in progress at a time, R3's hardened CLI path is safe enough until then, and R8's image and binary sizes give the baseline to judge the library's cost against.
+
 ## Risks & mitigations
 
 | Risk | Mitigation |
