@@ -3,7 +3,7 @@ title: "feat(web): settings sections for vault, agents, security and team"
 status: backlog
 priority: P1
 updated: 2026-12-07
-blocked_by: [rust-core-r4a-spa-front-door, rust-core-r5a-team-mode, rust-core-r6-mcp-agent-api, ui-redesign-3-app-shell]
+blocked_by: [rust-core-r4a-spa-front-door, rust-core-r5a-team-mode, rust-core-r6-mcp-agent-api, ui-redesign-0-parity-suite, ui-redesign-3-app-shell]
 ---
 
 Slice UI-9 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **L**). Epic: [[epic-ui-redesign]].
@@ -25,3 +25,6 @@ Match the prototype settings `#/settings/appearance`, `/vault`, `/agents`, `/sec
 - [ ] Role checks mirror the R5a matrix in the UI (disabled controls say why).
 - [ ] A11y: every control labelled; tables have headers; role selects labelled with the person's name; destructive actions confirmed; status never by colour or ✓/○ glyph alone.
 - [ ] `cda-design-loop` at 375/768/1440 on each section in solo and team mode: PASS or PASS_WITH_NITS.
+- [ ] Starts only after owner checkpoints 1 and 2 ([[epic-ui-redesign]] § Owner checkpoints).
+- [ ] **Parity tests**: this card's items and the `settings-agents` and `settings-team` screens in `e2e/parity/status.json` set `done: true` and pass on the `app` target (`pnpm run test:parity --grep @ui-redesign-9-settings-team`, solo and team instances: `PARITY_APP_MODE`); each ticked epic checklist line names its passing test id.
+- [ ] **No silent deferral**: anything in this card's prototype reference that is not shipped has a new card linked from [[epic-ui-redesign]] § Deferred work; review blocks otherwise.

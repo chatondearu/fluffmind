@@ -19,6 +19,13 @@ responsive rules); `cda-design-loop`, `cda-design-md` and `cda-design-audit` rea
   a new token in `DESIGN.md` first.
 - Every UI string goes through i18n (English default, French shipped); no hard-coded text.
 - Run `cda-design-loop` before marking a UI card done.
+- **UI redesign parity** (`foam/board/epic-ui-redesign.md`): the prototype in `prototypes/ui-redesign/`
+  is the definition of done, checked by the Playwright suite in `e2e/parity/` (`pnpm run test:parity`,
+  CI job `parity-ui`). A UI card ticks a checklist item only when it sets the item `done: true` in
+  `e2e/parity/status.json` and the item's parity test (named by the id on the checklist line) passes on
+  the `app` target in the same PR. **No silent deferral:** anything a UI card does not ship gets a new
+  card linked from the epic's § Deferred work in the same PR, otherwise review blocks. Owner checkpoints
+  (demo + OK) after UI-3 and after UI-6 gate the next cards.
 
 ## What this is
 

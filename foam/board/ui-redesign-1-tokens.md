@@ -3,7 +3,7 @@ title: "feat(design-system): Notion-derived tokens, Inter, Lucide icons and them
 status: backlog
 priority: P1
 updated: 2026-12-07
-blocked_by: [rust-core-r4a-spa-front-door]
+blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-0-parity-suite]
 ---
 
 Slice UI-1 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[epic-ui-redesign]].
@@ -29,3 +29,5 @@ Match `prototypes/ui-redesign/` for colours, type, radii, shadows and icons on e
 - [ ] A11y: contrast of every text/background pair in the brief re-checked with a tool in both themes; `prefers-reduced-motion` sets transitions to 0.
 - [ ] `cda-design-loop` at 375/768/1440 on `/`, a note, `/graph`, settings (before/after screenshots in the PR): PASS or PASS_WITH_NITS.
 - [ ] SPA gzip size within +10% of the R4a build (measured, written here; the FR messages are lazy-loaded so they do not count against it).
+- [ ] **Parity tests**: this card's items in `e2e/parity/status.json` set `done: true` and pass on the `app` target (`pnpm run test:parity --grep @ui-redesign-1-tokens`); each ticked epic checklist line names its passing test id. The `app` target adapter in `e2e/parity/parity.ts` and the CI app step (start the binary on the fixture vault, set `PARITY_APP_URL`) land here, as the first UI card.
+- [ ] **No silent deferral**: anything in this card's prototype reference that is not shipped has a new card linked from [[epic-ui-redesign]] § Deferred work; review blocks otherwise.

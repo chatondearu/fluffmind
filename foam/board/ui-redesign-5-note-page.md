@@ -3,7 +3,7 @@ title: "feat(web): note page with properties, Rendered/Markdown toggle and right
 status: backlog
 priority: P1
 updated: 2026-12-07
-blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-3-app-shell]
+blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-0-parity-suite, ui-redesign-3-app-shell]
 ---
 
 Slice UI-5 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **L**). Epic: [[epic-ui-redesign]].
@@ -28,3 +28,6 @@ Match the prototype note page: `#/v/handbook/n/guides/onboarding` (icon, title, 
 - [ ] Save state shows Saved / Saving… / error with text (not colour only); errors announced (`role="alert"`).
 - [ ] A11y: slash menu is a `listbox` with `aria-activedescendant`; block handle and block menu reachable from the keyboard (`⌘/`); task checkboxes labelled; image blocks require alt text or mark decorative.
 - [ ] `cda-design-loop` at 375/768/1440 on a long note, a note with frontmatter, Markdown mode and a read-only vault: PASS or PASS_WITH_NITS.
+- [ ] Starts only after owner checkpoint 1 ([[epic-ui-redesign]] § Owner checkpoints).
+- [ ] **Parity tests**: this card's items and the `note` screen in `e2e/parity/status.json` set `done: true` and pass on the `app` target (`pnpm run test:parity --grep @ui-redesign-5-note-page`); each ticked epic checklist line names its passing test id. The Foam daily-note template branch gets its own app test with a Foam vault fixture (the prototype has no template).
+- [ ] **No silent deferral**: anything in this card's prototype reference that is not shipped has a new card linked from [[epic-ui-redesign]] § Deferred work; review blocks otherwise.

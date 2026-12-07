@@ -3,7 +3,7 @@ title: "feat(web): app shell with vault switcher, file explorer, tabs and breadc
 status: backlog
 priority: P1
 updated: 2026-12-07
-blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-2-components, rust-core-user-prefs]
+blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-0-parity-suite, ui-redesign-2-components, rust-core-user-prefs]
 ---
 
 Slice UI-3 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **L**). Epic: [[epic-ui-redesign]].
@@ -28,3 +28,6 @@ Match the prototype shell: `#/v/handbook/n/guides/onboarding` (sidebar, tabs, br
 - [ ] One shared page container (brief § Page containers) used by the note, tag view and missing-note pages, with a pane header and left-aligned content; the board uses it without a max width. No page sets its own width or centres its content.
 - [ ] `/` opens the vault's last note (or an empty state) — the static welcome page and its missing "+" button are gone.
 - [ ] `cda-design-loop` at 375/768/1440 on a note, a folder-deep note and the empty state: PASS or PASS_WITH_NITS.
+- [ ] **Parity tests**: this card's items and the `missing` screen in `e2e/parity/status.json` set `done: true` and pass on the `app` target (`pnpm run test:parity --grep @ui-redesign-3-app-shell`); each ticked epic checklist line names its passing test id.
+- [ ] **No silent deferral**: anything in this card's prototype reference that is not shipped has a new card linked from [[epic-ui-redesign]] § Deferred work; review blocks otherwise.
+- [ ] **Owner checkpoint 1**: demo of the shell next to the prototype, owner "OK" recorded in [[epic-ui-redesign]] § Owner checkpoints. UI-4…UI-9 do not start before it.
