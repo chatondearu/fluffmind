@@ -1,6 +1,7 @@
 //! HTTP contract of the vault file API (PLAN-043 R1) over a temp vault.
 
 use std::path::Path;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
@@ -22,8 +23,11 @@ fn app_with_roots(vault: &Path, token: Option<&str>, roots: &[&str]) -> Router {
             id: "default".into(),
             path: vault.to_path_buf(),
             content_roots: roots.iter().map(|r| r.to_string()).collect(),
+            ..Default::default()
         }],
         token: token.map(Into::into),
+        git: None,
+        snapshot_idle: Duration::from_secs(120),
     })
     .unwrap()
 }
@@ -526,9 +530,11 @@ fn a_missing_vault_folder_fails_startup() {
         vaults: vec![VaultEntry {
             id: "x".into(),
             path: dir.path().join("missing"),
-            content_roots: vec![],
+            ..Default::default()
         }],
         token: None,
+        git: None,
+        snapshot_idle: Duration::from_secs(120),
     });
     assert!(result.is_err());
 }

@@ -37,7 +37,8 @@ fn invalid(message: &str) -> VaultError {
 pub struct Vault {
     /// Canonical root: symlink checks compare canonical paths against it.
     root: PathBuf,
-    lock: Mutex<()>,
+    /// Shared with the vault's snapshot, so a commit never interleaves with a write.
+    lock: Arc<Mutex<()>>,
     index: Arc<Index>,
 }
 
@@ -99,8 +100,12 @@ impl Vault {
         Ok(Self {
             index: Arc::new(Index::open(root.clone(), content_roots)),
             root,
-            lock: Mutex::new(()),
+            lock: Arc::default(),
         })
+    }
+
+    pub fn write_lock(&self) -> Arc<Mutex<()>> {
+        self.lock.clone()
     }
 
     /// Runs blocking index work (directory walk, parsing) off the async runtime.

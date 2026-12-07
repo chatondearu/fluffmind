@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand};
 use fluffmind_server::config::{check_bind, load};
 use fluffmind_server::server::{router, Config};
+use fluffmind_server::snapshot::{find_git, GitMode, DEFAULT_IDLE};
 
 /// Fluffmind core server (ADR-021). Saves write files only; no Git on the save path.
 ///
@@ -36,6 +37,9 @@ struct ServeArgs {
     /// Bind address; a non-loopback address requires FLUFFMIND_CORE_TOKEN
     #[arg(long, default_value = "127.0.0.1")]
     host: String,
+    /// Git snapshot of the --vault folder: off, commit or sync (fluffmind.toml sets it per vault)
+    #[arg(long, default_value = "off", requires = "vault")]
+    git: GitMode,
 }
 
 fn env_token() -> Option<String> {
@@ -60,12 +64,14 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
     let token = env_token();
     check_bind(&args.host, token.as_deref())?;
     let vaults = match &args.vault {
-        Some(vault) => load(&PathBuf::new(), Some(vault))?,
-        None => load(&data_dir(&args)?, None)?,
+        Some(vault) => load(&PathBuf::new(), Some(vault), args.git)?,
+        None => load(&data_dir(&args)?, None, GitMode::Off)?,
     };
     let app = router(Config {
         vaults: vaults.clone(),
         token,
+        git: find_git(),
+        snapshot_idle: DEFAULT_IDLE,
     })?;
     let listener = tokio::net::TcpListener::bind((args.host.as_str(), args.port))
         .await
