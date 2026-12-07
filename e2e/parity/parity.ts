@@ -14,6 +14,12 @@ export interface OpenOptions {
   lock?: Lock
   /** OS colour scheme; the stored theme is "System" on both targets. */
   scheme?: 'light' | 'dark'
+  /**
+   * App only, team shape: who `open()` signs in as (README.md § Targets). `ada` (default) is the
+   * admin, who owns every vault; `linus` is a `core` member (Handbook owner, Archive read, no
+   * neomind), for the read-only checks. The prototype has one viewer and ignores it.
+   */
+  user?: keyof typeof TEAM_ACCOUNTS
 }
 
 interface Entry { card: string, done: boolean }
@@ -23,8 +29,8 @@ export const screens: Record<string, Entry> = status.screens
 /** A running app instance: one `app*` project of playwright.config.ts. */
 export interface Instance { name: string, mode: Mode, lock: Lock }
 
-/** The team instance's account that `open()` signs in with (e2e/parity/team-instance.mjs). */
-const TEAM_EMAIL = 'ada@example.org'
+/** Team instance accounts `open()` signs in with (data.js users, seeded by e2e/parity/team-instance.mjs). */
+const TEAM_ACCOUNTS = { ada: 'ada@example.org', linus: 'linus@example.org' }
 const TEAM_PASSWORD = 'fluffmind-parity'
 
 /**
@@ -90,8 +96,9 @@ export class UI {
     this.shared.opened = true
     if (signsIn(opts)) {
       // The request context shares the page's cookies, so the session cookie applies to goto().
-      const res = await this.page.request.post('/login', { data: { email: TEAM_EMAIL, password: TEAM_PASSWORD } })
-      expect(res.ok(), `sign in as ${TEAM_EMAIL}: ${res.status()}`).toBe(true)
+      const email = TEAM_ACCOUNTS[opts.user ?? 'ada']
+      const res = await this.page.request.post('/login', { data: { email, password: TEAM_PASSWORD } })
+      expect(res.ok(), `sign in as ${email}: ${res.status()}`).toBe(true)
     }
     await this.page.goto(path)
   }

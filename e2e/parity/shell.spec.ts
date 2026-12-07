@@ -42,7 +42,7 @@ test(...item('shell.vault-menu', 'vault menu: vaults with ✓ and hints, add, se
 })
 
 test(...item('shell.sidebar-rows', 'Search (⌘K), New note (not on read-only), Today\'s note, Graph'), async ({ page, ui }) => {
-  await ui.open(NOTE, { mode: 'team' })
+  await ui.open(NOTE, { mode: 'team', user: 'linus' })
   const sb = ui.sidebar()
   await expect(sb.getByRole('button', { name: /Search/ })).toContainText(/K$/)
   await expect(sb.getByRole('button', { name: 'New note' }).first()).toBeVisible()
@@ -196,7 +196,7 @@ test(...item('shell.split', 'split: button, Alt-click, menu; right pane links; o
 })
 
 test(...item('shell.pane-header', 'pane header: breadcrumb, Read-only badge'), async ({ page, ui }) => {
-  await ui.open(NOTE, { mode: 'team' })
+  await ui.open(NOTE, { mode: 'team', user: 'linus' })
   await expect(page.getByTestId('breadcrumb')).toHaveText(/Handbook\s*\/\s*guides\s*\/\s*Onboarding/)
   await expect(page.getByRole('main').getByText('Read-only', { exact: true })).toHaveCount(0)
   await ui.go('/v/archive/n/2025/retro')
