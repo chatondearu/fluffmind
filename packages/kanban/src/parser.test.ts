@@ -29,4 +29,16 @@ describe('parseKanbanMarkdown', () => {
     const output = serializeKanbanMarkdown(board)
     expect(output).toContain('kanban:settings')
   })
+
+  it('never evaluates ---js front matter', () => {
+    const g = globalThis as { __fmPwned?: boolean }
+    const raw = '---js\n{ "kanban-plugin": (globalThis.__fmPwned = true) }\n---\n## To Do\n'
+    try {
+      expect(() => parseKanbanMarkdown(raw)).toThrow(/JavaScript front matter/)
+      expect(g.__fmPwned).toBeUndefined()
+    }
+    finally {
+      delete g.__fmPwned
+    }
+  })
 })
