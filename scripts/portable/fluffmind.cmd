@@ -128,6 +128,8 @@ if defined VAULT_PATH (
   set "VAULT=%VAULT_PATH%"
 ) else (
   set "VAULT=%DEFAULT_VAULT%"
+  REM The package owns its own vault folder, which ships README.md: let Git adopt it.
+  set "VAULT_GIT_INIT=1"
 )
 
 :vault_ready
