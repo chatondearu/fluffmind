@@ -16,6 +16,7 @@ A VPS runs in auth mode `users`: an admin manages users, teams and vault entries
 
 - [ ] SQLite tables `user`, `team`, `team_member`, `grant`, `invitation`; first admin from `FLUFFMIND_ADMIN_PASSWORD`.
 - [ ] Role matrix test: each role × each route class gives the expected 2xx/403; vault list filtered by grants.
+- [ ] `GET /core/v1/events` sends only the events of the vaults the session is granted (per-vault event filter, from the R2b review; test).
 - [ ] Invitation link: single use, expires, grants the team/vault it names (test).
 - [ ] A disabled user's sessions stop working at once (test).
 - [ ] Admin UI edits vault entries in `fluffmind.toml` (comments kept).

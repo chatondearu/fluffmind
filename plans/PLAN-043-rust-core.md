@@ -141,11 +141,11 @@ Acceptance:
 - Node's git-live path is skipped for core-backed vaults; `SyncStatusBar` reads the Rust status.
 
 Acceptance:
-- [ ] Integration test on a temp repo: N saves → one commit after the debounce.
-- [ ] Rejected push (bare remote advanced) → local commit kept, status `diverged`, no file overwritten.
-- [ ] Folder inside another repo without `git_init` → no nested `.git` (test).
-- [ ] `git = off` → no `git` process is spawned (test with a missing `git` binary on `PATH`).
-- [ ] `git = commit` with no `git` on `PATH` → status `unavailable`, saves succeed (test).
+- [x] Integration test on a temp repo: N saves → one commit after the debounce.
+- [x] Rejected push (bare remote advanced) → local commit kept, status `diverged`, no file overwritten.
+- [x] Folder inside another repo without `git_init` → no nested `.git` (test).
+- [x] `git = off` → no `git` process is spawned (test with a missing `git` binary on `PATH`).
+- [x] `git = commit` with no `git` on `PATH` → status `unavailable`, saves succeed (test).
 
 ### R4a — SPA build + Rust front door for solo instances · L · blocked by R2b
 
@@ -173,6 +173,7 @@ Acceptance:
 
 - SQLite tables `user`, `team`, `team_member`, `grant`, `invitation`; mode `users`; first admin from `FLUFFMIND_ADMIN_PASSWORD`.
 - Role check per route (`read`, `write`, `owner`, admin); vault list filtered by grants.
+- Per-vault event filter: `GET /core/v1/events` sends a session only the events of the vaults it is granted (R2b streams every vault's events to any bearer).
 - UI: users, teams and vault access in settings; invitation link create/accept; vault entries managed by admins (writes `fluffmind.toml` with `toml_edit`).
 - Team instances can now switch to the Rust front door.
 
