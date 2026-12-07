@@ -19,8 +19,8 @@ A VPS runs in auth mode `users`: an admin manages users, teams and vault entries
 - [x] `GET /core/v1/events` sends only the events of the vaults the session is granted (per-vault event filter, from the R2b review; test).
 - [x] Invitation link: single use, expires, grants the team/vault it names (test).
 - [x] A disabled user's sessions stop working at once (test).
-- [x] Admin edits vault entries in `fluffmind.toml` (comments kept): the admin API `PUT|DELETE /api/admin/vaults/{id}`; the settings screen is [[ui-redesign-9-settings-team]].
-- [x] VPS dry run: ≤ 3 steps to a logged-in admin with two vaults (steps below; run locally from a blank data dir, as no Rust image exists before R8).
+- [x] Admin JSON API edits vault entries in `fluffmind.toml` (comments kept): `PUT|DELETE /api/admin/vaults/{id}`, plus the users, teams, grants and invitations endpoints; the binary serves its own sign-in and invitation-accept pages (no SPA before auth, like `lock.html`). The Vue settings, team and sign-in screens are [[ui-redesign-8-lock-onboarding]] and [[ui-redesign-9-settings-team]] (owner decision 2026-12-07: no throwaway Vue page here); both cards list the endpoints.
+- [x] VPS dry run: ≤ 3 steps to a logged-in admin with two vaults (steps below), run locally from a blank data dir. **Docker image gap:** no Rust image exists before R8, so the run on a real blank Coolify waits for R8.
 
 ## VPS dry run (blank Coolify)
 
