@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
+use fluffmind_server::agent;
 use fluffmind_server::api::Legacy;
 use fluffmind_server::auth::{tighten_data_dir, Lock, Secret, Store};
 use fluffmind_server::config::{
@@ -13,7 +14,7 @@ use fluffmind_server::config::{
 };
 use fluffmind_server::server::{router, Config};
 use fluffmind_server::snapshot::{find_git, GitMode, DEFAULT_IDLE};
-use fluffmind_server::team::bootstrap_admin;
+use fluffmind_server::team::{bootstrap_admin, Role};
 
 /// Fluffmind core server (ADR-021). Saves write files only; no Git on the save path.
 ///
@@ -33,9 +34,9 @@ use fluffmind_server::team::bootstrap_admin;
 /// Behind the Node server: set FLUFFMIND_CORE_TOKEN to require `Authorization: Bearer <token>`
 /// on every route except /health.
 ///
-/// Agents: a vault owner turns agent access on and creates tokens (`fm_agent_…`) for MCP at
-/// /api/mcp and the `fluffmind` CLI (/api/agent/*); `fluffmind mcp --vault …` serves MCP
-/// over stdio with no token.
+/// Agents: `fluffmind token create --vault <id> --scope read|write` prints a token
+/// (`fm_agent_…`) for MCP at /api/mcp and the `fluffmind` CLI (/api/agent/*);
+/// `fluffmind mcp --vault …` serves MCP over stdio with no token.
 #[derive(Parser)]
 #[command(name = "fluffmind", version)]
 struct Cli {
@@ -55,6 +56,42 @@ enum Command {
     SetPassword(SecretArgs),
     /// Serve one vault to an MCP client over stdin/stdout (write scope, no token needed)
     Mcp(McpArgs),
+    /// Agent tokens for MCP (/api/mcp) and the fluffmind CLI (/api/agent/*); a running
+    /// server sees changes at once
+    Token(TokenArgs),
+}
+
+#[derive(Args)]
+struct TokenArgs {
+    #[command(subcommand)]
+    action: TokenAction,
+    /// Directory holding fluffmind.toml and fluffmind.db [default: ~/.fluffmind]
+    #[arg(long, env = "FLUFFMIND_DATA_DIR", global = true)]
+    data_dir: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum TokenAction {
+    /// Create a token (turns agent access on for the vault); prints it once, on stdout
+    Create {
+        /// Vault id (`default` for `serve --vault <folder>`)
+        #[arg(long)]
+        vault: String,
+        #[arg(long, value_parser = ["read", "write"])]
+        scope: String,
+        #[arg(long, default_value = "cli")]
+        name: String,
+        /// Team mode: the email of an account that owns the vault (the token acts for it)
+        #[arg(long)]
+        user: Option<String>,
+    },
+    /// List tokens (revoked ones included), never their secrets
+    List {
+        #[arg(long)]
+        vault: Option<String>,
+    },
+    /// Revoke a token by its id (from `list`)
+    Revoke { id: String },
 }
 
 #[derive(Args)]
@@ -247,6 +284,53 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
     }
 }
 
+fn token(args: TokenArgs) -> Result<(), String> {
+    let dir = data_dir(args.data_dir.as_ref())?;
+    match args.action {
+        TokenAction::Create {
+            vault,
+            scope,
+            name,
+            user,
+        } => {
+            let scope = Role::parse(&scope).ok_or("--scope must be read or write")?;
+            let token = agent::issue(&dir, &vault, scope, &name, user.as_deref())?;
+            // stdout holds the token alone, for `$(fluffmind token create …)`.
+            println!("{token}");
+            eprintln!(
+                "Agent token for vault {vault} ({}): shown once, store it now.",
+                scope.name()
+            );
+        }
+        TokenAction::List { vault } => {
+            for row in agent::list(&dir, vault.as_deref())? {
+                let field = |key: &str| row[key].as_str().unwrap_or("-").to_string();
+                let state = match row["revokedAt"].as_str() {
+                    Some(at) => format!("revoked {at}"),
+                    None => "active".into(),
+                };
+                println!(
+                    "{}\t{}\t{}\tfm_agent_{}…\t{}\tcreated {}\tlast used {}\t{state}",
+                    field("id"),
+                    field("vault"),
+                    field("scope"),
+                    field("tokenPrefix"),
+                    field("name"),
+                    field("createdAt"),
+                    field("lastUsedAt"),
+                );
+            }
+        }
+        TokenAction::Revoke { id } => {
+            if !agent::revoke(&dir, &id)? {
+                return Err(format!("No agent token {id}"));
+            }
+            println!("Revoked {id}");
+        }
+    }
+    Ok(())
+}
+
 /// stdout carries the protocol: nothing else is printed there.
 async fn mcp(args: McpArgs) -> Result<(), String> {
     let folder = PathBuf::from(&args.vault);
@@ -287,6 +371,7 @@ async fn main() -> ExitCode {
         Command::SetPin(args) => set_secret(Secret::Pin, args).await,
         Command::SetPassword(args) => set_secret(Secret::Password, args).await,
         Command::Mcp(args) => mcp(args).await,
+        Command::Token(args) => token(args),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

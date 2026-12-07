@@ -901,6 +901,19 @@ async fn mcp_over_http_lists_the_seven_tools_and_calls_them() {
         .as_str()
         .unwrap()
         .contains("limit"));
+    // The REST API too.
+    let rest = get(app, "/api/agent/notes/big", &token).await;
+    assert_eq!(
+        rest.status,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "{}",
+        rest.text
+    );
+    assert!(rest.json()["error"].as_str().unwrap().contains("limit"));
+    assert_eq!(
+        get(app, "/api/agent/notes/beta", &token).await.status,
+        StatusCode::OK
+    );
 
     // Without a token: refused before MCP.
     let anonymous = call(
@@ -915,6 +928,112 @@ async fn mcp_over_http_lists_the_seven_tools_and_calls_them() {
     )
     .await;
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+}
+
+// --- `fluffmind token` ------------------------------------------------------------------------
+
+/// Runs the binary on `data`; returns (success, stdout, stderr).
+fn fluffmind(data: &Path, args: &[&str]) -> (bool, String, String) {
+    let home = tempfile::tempdir().unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_fluffmind"))
+        .args(args)
+        .arg("--data-dir")
+        .arg(data)
+        .env_clear()
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+    let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
+    (
+        output.status.success(),
+        text(output.stdout),
+        text(output.stderr),
+    )
+}
+
+#[tokio::test]
+async fn the_owner_creates_lists_and_revokes_tokens_from_the_command_line() {
+    let root = tempfile::tempdir().unwrap();
+    let (vault, data) = (root.path().join("vault"), root.path().join("data"));
+    write(&vault, "alpha.md", "# Alpha\n");
+    // `serve --vault <folder>`: the vault is `default`.
+    let (ok, _, error) = fluffmind(
+        &data,
+        &["token", "create", "--vault", "nope", "--scope", "read"],
+    );
+    assert!(!ok && error.contains("Unknown vault"), "{error}");
+    let (ok, stdout, error) = fluffmind(
+        &data,
+        &[
+            "token", "create", "--vault", "default", "--scope", "read", "--name", "laptop",
+        ],
+    );
+    assert!(ok, "{error}");
+    let token = stdout.trim().to_string();
+    assert!(
+        token.starts_with("fm_agent_") && !error.contains(&token),
+        "{stdout}"
+    );
+
+    let app = router(Config {
+        vaults: vec![entry("default", &vault)],
+        data_dir: Some(data.clone()),
+        ..Default::default()
+    })
+    .unwrap();
+    let workspace = get(&app, "/api/agent/workspace", &token).await;
+    assert_eq!(workspace.status, StatusCode::OK, "{}", workspace.text);
+    assert_eq!(workspace.json()["scope"], "read");
+
+    let (ok, listed, _) = fluffmind(&data, &["token", "list"]);
+    assert!(
+        ok && listed.contains("default\tread\t") && listed.contains("laptop"),
+        "{listed}"
+    );
+    assert!(!listed.contains(&token), "never the secret");
+    let id = listed.split('\t').next().unwrap();
+    let (ok, other, _) = fluffmind(&data, &["token", "list", "--vault", "other"]);
+    assert!(ok && other.is_empty());
+    let (ok, _, error) = fluffmind(&data, &["token", "revoke", "nope"]);
+    assert!(!ok && error.contains("No agent token"), "{error}");
+    assert!(fluffmind(&data, &["token", "revoke", id]).0);
+    assert_eq!(
+        get(&app, "/api/agent/workspace", &token).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let (_, listed, _) = fluffmind(&data, &["token", "list"]);
+    assert!(listed.contains("revoked "), "{listed}");
+}
+
+#[test]
+fn in_team_mode_a_command_line_token_acts_for_a_vault_owner() {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("data");
+    write(root.path(), "vaults/handbook/welcome.md", "# Welcome\n");
+    std::fs::create_dir_all(&data).unwrap();
+    let toml = "[auth]\nmode = \"users\"\n\n[[vaults]]\nid = \"handbook\"\npath = \"../vaults/handbook\"\n";
+    std::fs::write(data.join("fluffmind.toml"), toml).unwrap();
+    bootstrap_admin(&data, Some("admin@example.org"), Some(PASSWORD)).unwrap();
+    let store = Store::open(&data).unwrap();
+    let reader = store
+        .create_user("reader@example.org", "reader", None, false)
+        .unwrap();
+    store
+        .set_grant("handbook", Subject::User(reader), Role::Read)
+        .unwrap();
+    let create = |extra: &[&str]| {
+        let mut args = vec!["token", "create", "--vault", "handbook", "--scope", "write"];
+        args.extend_from_slice(extra);
+        fluffmind(&data, &args)
+    };
+    let (ok, _, error) = create(&[]);
+    assert!(!ok && error.contains("--user"), "{error}");
+    let (ok, _, error) = create(&["--user", "reader@example.org"]);
+    assert!(!ok && error.contains("does not own"), "{error}");
+    let (ok, _, error) = create(&["--user", "ghost@example.org"]);
+    assert!(!ok && error.contains("No active account"), "{error}");
+    let (ok, stdout, error) = create(&["--user", "admin@example.org"]);
+    assert!(ok && stdout.trim().starts_with("fm_agent_"), "{error}");
 }
 
 // --- Team mode: a token is never broader than its issuer --------------------------------------

@@ -2,7 +2,7 @@
 title: "epic: Rust core — one binary for VPS and laptop"
 status: backlog
 priority: P1
-updated: 2026-12-07
+updated: 2026-12-08
 ---
 
 PRD: [[../../prd/PRD-043-rust-core|PRD-043]] · Plan: [[../../plans/PLAN-043-rust-core|PLAN-043]] · ADR: [[../decisions/ADR-021-rust-core-single-binary|ADR-021]] · Decision: [[refactor-direction]]
@@ -32,7 +32,7 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks. Total about 9–12 weeks (not t
 | R8 | [[rust-core-r8-drop-node]] | M | R3, R5a, R5b, R6, R7 | 3: Rust only |
 | R9 | [[rust-core-embedded-git]] (embedded Git, PR #173 review option D, owner 2026-12-07) | M–L | R8 | after 3 |
 
-Sibling epic: [[epic-ui-redesign]] ([[../../prd/PRD-044-ui-redesign|PRD-044]]) — the UI redesign starts after R4a; its auth screens wait for R4b, R5a and R6, and its Pinned section (UI-3) for R5c.
+Sibling epic: [[epic-ui-redesign]] ([[../../prd/PRD-044-ui-redesign|PRD-044]]) — the UI redesign starts after R4a; its auth screens wait for R4b, R5a and R6, and its Pinned section (UI-3) for R5c. R6 ships the agent token API without a screen: until [[ui-redesign-9-settings-team]] (which lists the endpoints), owners use `fluffmind token create|list|revoke`.
 
 Rules (PLAN-043 § Avoiding a stall): one Rust slice in progress at a time; Node server feature-frozen (bug and security fixes only); each area moves to Rust only with a clean parity run. The server is the new crate `crates/fluffmind-server`; the daemon stays frozen.
 
