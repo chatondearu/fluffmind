@@ -1,5 +1,6 @@
 import { GitAuthError, isGitAuthErrorMessage } from '@fluffmind/integrations'
 import { ContentRootViolationError } from '../vault/content-roots'
+import { CoreHttpError } from '../vault/core'
 import { VaultConflictError } from '../vault/mutations'
 import { VaultReadOnlyError } from '../vault/readonly'
 import { PublishTargetError } from '../vault/publish'
@@ -44,6 +45,15 @@ export function rethrowVaultMutationError(error: unknown): never {
     throw createError({
       statusCode: 409,
       statusMessage: 'Conflict',
+      message: error.message,
+    })
+  }
+  if (error instanceof CoreHttpError) {
+    // Core 4xx (invalid path 400, missing 404, conflict 409) pass through; the rest is a bad gateway.
+    const clientError = error.status >= 400 && error.status < 500
+    throw createError({
+      statusCode: clientError ? error.status : 502,
+      statusMessage: clientError ? 'Rejected by core' : 'Core unavailable',
       message: error.message,
     })
   }

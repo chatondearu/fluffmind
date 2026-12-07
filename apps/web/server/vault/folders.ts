@@ -2,6 +2,7 @@ import { access, mkdir, readdir, writeFile } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
 import { commitAndPush, ensureWorkingCopy } from '@fluffmind/integrations'
 import { assertWithinContentRoots } from './content-roots'
+import { coreRequest, isCoreEnabled } from './core'
 import { InvalidNoteIdError } from './note-id'
 import { invalidateVaultIndex } from './service'
 import { publishVaultInvalidate } from './vault-invalidate'
@@ -72,12 +73,16 @@ export async function createVaultFolder(workspaceId: string, folderPath: string)
     const targetDir = join(config.path, ...segments)
     const markerPath = join(targetDir, FOLDER_MARKER)
 
-    await mkdir(targetDir, { recursive: true })
-    await writeFile(markerPath, '{}\n', 'utf-8')
+    if (isCoreEnabled()) {
+      await coreRequest('POST', workspaceId, 'folders', { path: segments.join('/') })
+    } else {
+      await mkdir(targetDir, { recursive: true })
+      await writeFile(markerPath, '{}\n', 'utf-8')
+    }
 
     // Mesh-live: persist files only — Git is export/backup, not the live path (ADR-016/018).
     // Same shape as mutations.commitMutation (no import — circular dep via FOLDER_MARKER).
-    if (config.syncMode === 'mesh-live') {
+    if (config.syncMode === 'mesh-live' || isCoreEnabled()) {
       invalidateVaultIndex(workspaceId)
       publishVaultInvalidate(workspaceId, { reason: 'index' })
       return
