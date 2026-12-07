@@ -1,3 +1,4 @@
+use std::future::IntoFuture;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -74,10 +75,19 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
     for vault in &vaults {
         println!("vault {} = {}", vault.id, vault.path.display());
     }
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .map_err(|e| e.to_string())
+    // An open event stream never ends by itself: give connections 1 s after the signal.
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
+        shutdown_signal().await;
+        let _ = stop.send(());
+    });
+    tokio::select! {
+        result = server.into_future() => result.map_err(|e| e.to_string()),
+        _ = async {
+            let _ = stopped.await;
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        } => Ok(()),
+    }
 }
 
 /// Ctrl+C, plus SIGTERM on unix (`docker stop`).

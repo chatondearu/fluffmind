@@ -96,7 +96,8 @@ async fn note_write_read_rename_delete_round_trip() {
         body,
         json!({
             "note": { "id": "a/b", "title": "B2", "frontmatter": {}, "content": "# B2\n" },
-            "links": []
+            "links": [],
+            "backlinks": []
         })
     );
 
@@ -690,4 +691,230 @@ async fn external_edits_show_up_within_one_second() {
     std::fs::remove_file(dir.path().join("a.md")).unwrap();
     let (status, _) = send(&app, Method::GET, &format!("{NOTES}/a"), None, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+const GRAPH: &str = "/core/v1/vaults/default/graph";
+const SEARCH: &str = "/core/v1/vaults/default/search";
+
+/// PLAN-043 R2b: the rules of Node's `buildVaultIndex` backlinks, `getGraph` and
+/// `searchNotes`.
+#[tokio::test]
+async fn backlinks_graph_and_search_follow_the_node_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    // `hub` is linked twice by `a`, once by short name from `x/b`, and links itself.
+    write(root, "hub.md", "# Hub\n[[hub]] [[a]]");
+    write(root, "a.md", "# Alpha\n[[hub]] and [[hub|again]] [[gone]]");
+    write(root, "x/b.md", "---\ntags: [t]\n---\n# Beta\n[[x/hub]]");
+    // Two notes named `dup`: a short link to it is dead.
+    write(root, "p/dup.md", "# Dup one\n[[dup]]");
+    write(root, "q/dup.md", "# Dup two");
+    write(root, "broken.md", "---\na: [\n---\n[[hub]]");
+    let app = app(root, None);
+
+    let (status, body) = send(&app, Method::GET, &format!("{NOTES}/hub"), None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["backlinks"],
+        json!([
+            { "id": "a", "title": "Alpha", "frontmatter": {} },
+            { "id": "a", "title": "Alpha", "frontmatter": {} },
+            { "id": "x/b", "title": "Beta", "frontmatter": { "tags": ["t"] } },
+        ])
+    );
+    let (_, body) = send(&app, Method::GET, &format!("{NOTES}/q/dup"), None, None).await;
+    assert_eq!(body["backlinks"], json!([]));
+
+    let (status, body) = send(&app, Method::GET, GRAPH, None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["nodes"],
+        json!([
+            { "id": "a", "title": "Alpha" },
+            { "id": "hub", "title": "Hub" },
+            { "id": "p/dup", "title": "Dup one" },
+            { "id": "q/dup", "title": "Dup two" },
+            { "id": "x/b", "title": "Beta" },
+        ])
+    );
+    assert_eq!(
+        body["edges"],
+        json!([
+            { "source": "a", "target": "hub" },
+            { "source": "a", "target": "hub" },
+            { "source": "hub", "target": "hub" },
+            { "source": "hub", "target": "a" },
+            { "source": "x/b", "target": "hub" },
+        ])
+    );
+
+    let search = |query: &str| format!("{SEARCH}?{query}");
+    let (status, body) = send(&app, Method::GET, &search("q=DUP"), None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!([{ "id": "p/dup", "title": "Dup one" }, { "id": "q/dup", "title": "Dup two" }])
+    );
+    // Title or id, case-insensitive; tags are not searched (the UI filters the list).
+    let (_, body) = send(&app, Method::GET, &search("q=%20x%2F"), None, None).await;
+    assert_eq!(body, json!([{ "id": "x/b", "title": "Beta" }]));
+    let (_, body) = send(&app, Method::GET, &search("q=t"), None, None).await;
+    assert_eq!(
+        body,
+        json!([{ "id": "x/b", "title": "Beta" }, { "id": "q/dup", "title": "Dup two" }])
+    );
+    for (query, expected) in [
+        ("q=u&limit=1", 1),
+        ("q=u&limit=0", 1),
+        ("q=u&limit=-3", 1),
+        ("q=u&limit=x", 3),
+    ] {
+        let (_, body) = send(&app, Method::GET, &search(query), None, None).await;
+        assert_eq!(body.as_array().unwrap().len(), expected, "{query}");
+    }
+    for query in ["q=%20%20", "", "q=zzz"] {
+        assert_eq!(
+            send(&app, Method::GET, &search(query), None, None).await.1,
+            json!([])
+        );
+    }
+
+    let (status, _) = send(&app, Method::GET, "/core/v1/vaults/nope/graph", None, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// Reads SSE `data:` lines from an open event stream until `count` arrived or `wait` ran out.
+async fn next_events(body: &mut Body, count: usize, wait: std::time::Duration) -> Vec<Value> {
+    let mut events = Vec::new();
+    let deadline = tokio::time::Instant::now() + wait;
+    while events.len() < count {
+        let Ok(Some(Ok(frame))) = tokio::time::timeout_at(deadline, body.frame()).await else {
+            break;
+        };
+        let Ok(bytes) = frame.into_data() else {
+            continue;
+        };
+        for line in String::from_utf8_lossy(&bytes).lines() {
+            if let Some(data) = line.strip_prefix("data:") {
+                events.push(serde_json::from_str(data.trim()).unwrap());
+            }
+        }
+    }
+    events
+}
+
+/// PLAN-043 R2b: a save emits one SSE event within 100 ms.
+#[tokio::test]
+async fn a_save_emits_one_event_within_100_ms() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), Some("secret"));
+
+    let request = |bearer: Option<&str>| {
+        let mut request = Request::builder().uri("/core/v1/events");
+        if let Some(token) = bearer {
+            request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        request.body(Body::empty()).unwrap()
+    };
+    let denied = app.clone().oneshot(request(None)).await.unwrap();
+    assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+    let response = app.clone().oneshot(request(Some("secret"))).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/event-stream"
+    );
+    let mut stream = response.into_body();
+    let quiet = std::time::Duration::from_millis(200);
+
+    let started = std::time::Instant::now();
+    let put = Some(json!({ "content": "# Hello" }));
+    let (status, _) = send(
+        &app,
+        Method::PUT,
+        &format!("{NOTES}/a/b"),
+        Some("secret"),
+        put,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let events = next_events(&mut stream, 1, std::time::Duration::from_millis(100)).await;
+    assert!(
+        started.elapsed().as_millis() < 100,
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(
+        events,
+        [json!({ "vault": "default", "change": "created", "id": "a/b" })]
+    );
+    assert_eq!(
+        next_events(&mut stream, 1, quiet).await,
+        Vec::<Value>::new(),
+        "one event per save"
+    );
+
+    let put = Some(json!({ "content": "# Again" }));
+    send(
+        &app,
+        Method::PUT,
+        &format!("{NOTES}/a/b"),
+        Some("secret"),
+        put,
+    )
+    .await;
+    let rename = Some(json!({ "newId": "c" }));
+    send(
+        &app,
+        Method::PATCH,
+        &format!("{NOTES}/a/b"),
+        Some("secret"),
+        rename,
+    )
+    .await;
+    send(
+        &app,
+        Method::DELETE,
+        &format!("{NOTES}/c"),
+        Some("secret"),
+        None,
+    )
+    .await;
+    // Deleting a missing note changes nothing: no event.
+    send(
+        &app,
+        Method::DELETE,
+        &format!("{NOTES}/c"),
+        Some("secret"),
+        None,
+    )
+    .await;
+    send(
+        &app,
+        Method::POST,
+        FOLDERS,
+        Some("secret"),
+        Some(json!({ "path": "f" })),
+    )
+    .await;
+    // A refused write sends nothing.
+    let bad = Some(json!({ "content": "x" }));
+    send(
+        &app,
+        Method::PUT,
+        &format!("{NOTES}/../x"),
+        Some("secret"),
+        bad,
+    )
+    .await;
+    assert_eq!(
+        next_events(&mut stream, 7, quiet).await,
+        [
+            json!({ "vault": "default", "change": "changed", "id": "a/b" }),
+            json!({ "vault": "default", "change": "deleted", "id": "a/b" }),
+            json!({ "vault": "default", "change": "created", "id": "c" }),
+            json!({ "vault": "default", "change": "deleted", "id": "c" }),
+            json!({ "vault": "default", "change": "tree" }),
+        ]
+    );
 }
