@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { simpleGit } from 'simple-git'
@@ -71,6 +71,45 @@ describe('ensureWorkingCopy with empty remote', () => {
     })
 
     expect(result).toEqual({ committed: true, pushed: true })
+  })
+})
+
+describe('ensureWorkingCopy inside an existing work tree', () => {
+  const dirs: string[] = []
+
+  afterEach(async () => {
+    await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
+  })
+
+  it.each([
+    ['non-empty', true],
+    ['missing', false],
+  ])('never git-inits a %s <repo>/foam vault and leaves the enclosing repo alone', async (_label, withNote) => {
+    const repo = await mkdtemp(join(tmpdir(), 'fluff-project-'))
+    dirs.push(repo)
+    const project = simpleGit(repo)
+    await project.init(['--initial-branch', 'main'])
+    await project.addConfig('user.name', 'Owner', false, 'local')
+    await project.addConfig('user.email', 'owner@example.com', false, 'local')
+    await writeFile(join(repo, 'README.md'), '# project\n', 'utf-8')
+    await project.add(['-A'])
+    await project.commit('Initial')
+
+    const vault = join(repo, 'foam')
+    if (withNote) {
+      await mkdir(vault)
+      await writeFile(join(vault, 'note.md'), '# note\n', 'utf-8')
+    }
+
+    const git = await ensureWorkingCopy({ path: vault, branch: 'main' })
+    expect(await readdir(vault)).not.toContain('.git')
+
+    await writeFile(join(vault, 'edit.md'), '# edit\n', 'utf-8')
+    expect(await commitAndPush(git, { branch: 'main', message: 'Update edit', remoteConfigured: false }))
+      .toEqual({ committed: false, pushed: false })
+    expect((await project.log()).total).toBe(1)
+    expect((await project.getConfig('user.name', 'local')).value).toBe('Owner')
+    await expect(resetHardToRemote(git, { branch: 'main' })).rejects.toBeInstanceOf(GitConflictError)
   })
 })
 

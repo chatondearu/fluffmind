@@ -90,6 +90,35 @@ async function remoteHasRefs(remoteUrl: string, accessToken?: string): Promise<b
   }
 }
 
+/**
+ * Working copies whose folder sits inside another repo's work tree (e.g. `<repo>/foam`).
+ * Git is skipped for them: no nested `git init`, and the exported helpers below never
+ * commit, push, pull or reset the enclosing repo — files are saved, the owner commits.
+ */
+const skippedGit = new WeakSet<SimpleGit>()
+
+async function isInsideWorkTree(path: string): Promise<boolean> {
+  try {
+    return (await createGit(path).raw(['rev-parse', '--is-inside-work-tree'])).trim() === 'true'
+  }
+  catch {
+    return false
+  }
+}
+
+/** `git init` the folder, unless it already belongs to an enclosing work tree. */
+async function initUnlessNested(path: string, branch: string): Promise<SimpleGit> {
+  await mkdir(path, { recursive: true })
+  const git = createGit(path)
+  if (await isInsideWorkTree(path)) {
+    console.warn(`[git] ${path} is inside an existing Git work tree — skipping Git for this vault (no nested repo).`)
+    skippedGit.add(git)
+    return git
+  }
+  await git.init(['--initial-branch', branch])
+  return git
+}
+
 async function ensureOriginRemote(git: SimpleGit, remoteUrl: string): Promise<void> {
   const remotes = await git.getRemotes(true)
   if (remotes.some(remote => remote.name === 'origin'))
@@ -108,6 +137,8 @@ async function ensureOriginRemote(git: SimpleGit, remoteUrl: string): Promise<vo
  *   Attaching a remote to a non-empty not-yet-a-repo directory isn't supported here —
  *   merging unrelated histories is out of scope for this spike.
  * - already a repo: fetch/checkout the target branch if a remote is configured.
+ * - any "init" case where the folder is inside another work tree: no init, Git skipped
+ *   (see `skippedGit`).
  */
 export async function ensureWorkingCopy(config: WorkingCopyConfig): Promise<SimpleGit> {
   const { path, remoteUrl, networkRemoteUrl, accessToken: explicitToken, branch } = config
@@ -115,37 +146,29 @@ export async function ensureWorkingCopy(config: WorkingCopyConfig): Promise<Simp
   let git: SimpleGit
 
   if (await isEmptyDir(path)) {
-    if (remoteUrl) {
-      const fetchUrl = remoteUrl
-      if (await remoteHasRefs(fetchUrl, accessToken)) {
-        await createGit().raw([
-          ...gitHttpsAuthArgs(accessToken),
-          'clone',
-          '--branch',
-          branch,
-          '--single-branch',
-          fetchUrl,
-          path,
-        ])
-        git = createGit(path)
-        await git.remote(['set-url', 'origin', remoteUrl])
-      }
-      else {
-        await mkdir(path, { recursive: true })
-        git = createGit(path)
-        await git.init(['--initial-branch', branch])
-        await git.addRemote('origin', remoteUrl)
-      }
+    if (remoteUrl && await remoteHasRefs(remoteUrl, accessToken)) {
+      await createGit().raw([
+        ...gitHttpsAuthArgs(accessToken),
+        'clone',
+        '--branch',
+        branch,
+        '--single-branch',
+        remoteUrl,
+        path,
+      ])
+      git = createGit(path)
+      await git.remote(['set-url', 'origin', remoteUrl])
     }
     else {
-      await mkdir(path, { recursive: true })
-      git = createGit(path)
-      await git.init(['--initial-branch', branch])
+      git = await initUnlessNested(path, branch)
+      // Never touch the enclosing repo's remotes or identity.
+      if (skippedGit.has(git)) return git
+      if (remoteUrl) await git.addRemote('origin', remoteUrl)
     }
   }
   else if (!hasGitDir(path)) {
-    git = createGit(path)
-    await git.init(['--initial-branch', branch])
+    git = await initUnlessNested(path, branch)
+    if (skippedGit.has(git)) return git
   }
   else {
     git = createGit(path)
@@ -255,7 +278,7 @@ export async function getSyncStatus(
 ): Promise<SyncStatus> {
   const { branch, remoteConfigured } = options
 
-  if (!remoteConfigured) {
+  if (!remoteConfigured || skippedGit.has(git)) {
     return { remoteConfigured: false, branch, ahead: 0, behind: 0, diverged: false }
   }
 
@@ -298,7 +321,7 @@ export async function pullFromRemote(
   options: { branch: string, remoteConfigured: boolean, networkRemoteUrl?: string, accessToken?: string },
 ): Promise<PullFromRemoteResult> {
   const { branch, remoteConfigured, networkRemoteUrl, accessToken } = options
-  if (!remoteConfigured) {
+  if (!remoteConfigured || skippedGit.has(git)) {
     return { updated: false, behindBefore: 0 }
   }
 
@@ -337,6 +360,9 @@ export async function resetHardToRemote(
   options: { branch: string, accessToken?: string, networkRemoteUrl?: string },
 ): Promise<void> {
   const { branch } = options
+  // A hard reset here would wipe the enclosing repo's work.
+  if (skippedGit.has(git))
+    throw new GitConflictError('Git is skipped for this vault: it sits inside another Git work tree.')
   try {
     await fetchRemote(git, branch, options)
     await git.raw(['reset', '--hard', `origin/${branch}`])
@@ -389,6 +415,8 @@ function isMissingRemoteRefError(error: unknown): boolean {
 export async function commitAndPush(git: SimpleGit, options: CommitPushOptions): Promise<CommitPushResult> {
   const { branch, message, remoteConfigured, networkRemoteUrl, accessToken } = options
   const auth = { networkRemoteUrl, accessToken }
+
+  if (skippedGit.has(git)) return { committed: false, pushed: false }
 
   await git.add(['-A'])
   const status = await git.status()
