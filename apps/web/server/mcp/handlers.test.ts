@@ -1,7 +1,9 @@
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ContentRootViolationError } from '../vault/content-roots'
 import { invalidateVaultIndex } from '../vault/service'
@@ -115,5 +117,63 @@ describe('mcp handlers', () => {
       mcpEnabled: true,
       contentRoots: [],
     })
+  })
+})
+
+describe('mcp read handlers through the Rust core (FLUFFMIND_CORE_URL)', () => {
+  let server: Server
+  let seen: string[]
+  let replies: Record<string, { status: number, body: unknown }>
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      seen.push(req.url!)
+      const reply = replies[req.url!] ?? { status: 404, body: { error: 'Note not found' } }
+      res.writeHead(reply.status, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(reply.body))
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  })
+
+  afterAll(() => new Promise<void>(resolve => server.close(() => resolve())))
+
+  beforeEach(() => {
+    seen = []
+    replies = {}
+    vi.stubEnv('FLUFFMIND_CORE_URL', `http://127.0.0.1:${(server.address() as AddressInfo).port}`)
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('graph, search and backlinks come from the core, not the local index', async () => {
+    const graph = { nodes: [{ id: 'core-only', title: 'Core' }], edges: [] }
+    replies['/core/v1/vaults/ws-1/graph'] = { status: 200, body: graph }
+    replies['/core/v1/vaults/ws-1/search?q=a+b&limit=5'] = { status: 200, body: [{ id: 'a b', title: 'A B' }] }
+    replies['/core/v1/vaults/ws-1/notes/dir/b%20c'] = {
+      status: 200,
+      body: { note: {}, links: [], backlinks: [{ id: 'alpha', title: 'Alpha', frontmatter: { tags: ['x'] } }] },
+    }
+
+    expect(await getVaultGraph('ws-1')).toEqual(graph)
+    expect(await searchNotes('a b', 5.7, 'ws-1')).toEqual([{ id: 'a b', title: 'A B' }])
+    expect(await listBacklinks('dir/b c', 'ws-1')).toEqual([{ id: 'alpha', title: 'Alpha' }])
+    // A note the core does not index has no backlinks, as without the core.
+    expect(await listBacklinks('missing', 'ws-1')).toEqual([])
+    // A blank query never reaches the core.
+    expect(await searchNotes('  ', 20, 'ws-1')).toEqual([])
+    expect(seen).toEqual([
+      '/core/v1/vaults/ws-1/graph',
+      '/core/v1/vaults/ws-1/search?q=a+b&limit=5',
+      '/core/v1/vaults/ws-1/notes/dir/b%20c',
+      '/core/v1/vaults/ws-1/notes/missing',
+    ])
+  })
+
+  it('a core failure is an error, not an empty answer', async () => {
+    replies['/core/v1/vaults/ws-1/notes/a'] = { status: 500, body: { error: 'boom' } }
+    await expect(listBacklinks('a', 'ws-1')).rejects.toMatchObject({ name: 'CoreHttpError', status: 500 })
+    await expect(getVaultGraph('ws-1')).rejects.toMatchObject({ name: 'CoreHttpError', status: 404 })
   })
 })
