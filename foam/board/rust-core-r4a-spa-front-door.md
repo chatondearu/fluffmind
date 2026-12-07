@@ -15,7 +15,7 @@ Nuxt builds as an SPA embedded in the binary; `fluffmind serve --vault <dir>` ru
 ## Acceptance
 
 - [x] Nuxt `ssr: false` + `nuxi generate`; SSR-only code removed (`auth.global.ts` server branch, `useAuth` cookie forwarding); `/ws/vault` → `EventSource`; note HTML rendered in the browser.
-- [ ] With no Node running: open, edit, create, rename, delete notes and folders; graph, backlinks, search and boards work. (API covered by `tests/front_door.rs`; browser walk-through still to do, see Notes.)
+- [ ] With no Node running: open, edit, create, rename, delete notes and folders; graph, backlinks, search and boards work. (API covered by `tests/front_door.rs`. Browser walk-through deferred: covered by the UI-0 parity suite app target once merged + owner smoke; commands in Notes.)
 - [x] Unported `/api/*` is proxied to `FLUFFMIND_LEGACY_URL` when set, else 404.
 - [x] `--host 0.0.0.0` in mode `none` exits with the S0 message unless `FLUFFMIND_ALLOW_OPEN=1`.
 - [x] `pnpm typecheck` and the SPA build green (CI step "SPA build", PR #175).
@@ -23,6 +23,11 @@ Nuxt builds as an SPA embedded in the binary; `fluffmind serve --vault <dir>` ru
 ## Notes
 
 - PR: https://github.com/chatondearu/fluffmind/pull/175
+- Owner smoke (no Node running), from the repo root:
+  1. `pnpm install` then `pnpm --filter @fluffmind/web run generate` (writes `apps/web/.output/public`).
+  2. `mise exec -- cargo run --release -p fluffmind-server -- serve --vault /path/to/a/copy/of/a/vault` (release embeds the SPA; a debug build reads the folder from disk).
+  3. Open `http://127.0.0.1:8788`: open, edit, create, rename, delete notes and folders; graph page, backlinks under a note, sidebar search, a board note (`kanban-plugin` frontmatter). Check the files in the vault folder after each step.
+  4. Optional: `FLUFFMIND_LEGACY_URL=http://127.0.0.1:3000` with the Node server on 3000 for Settings (unported routes).
 - SPA: `ssr: false`. `nuxi generate` writes `apps/web/.output/public`; `rust-embed` embeds it in release builds (`allow_missing`: without a build the binary still serves the API and answers `/` with "The UI is not built…"); debug builds read the folder from disk. `spa.rs` serves files (`_nuxt/` immutable, others `no-cache`, plain relative paths only), `200.html` then `index.html` as the shell for every other `GET` outside `/api`, `/core/` and `/health`; a missing `_nuxt/` file is a 404, never HTML. The Node server keeps serving the same SPA shell (team instances until R5a); `00-sync-auth-runtime` still sets `authEnabled` per request there. The generated shell is built without `DATABASE_URL`, so it is solo (`authEnabled: false`). The open-instance guard and the vault bootstrap skip `import.meta.prerender` (generate prerenders the shell, no server listens).
 - SSR-only code removed: the `import.meta.server` session fetch in `auth.global.ts`, the server origin and cookie forwarding in `useAuth.ts`, `nitro.experimental.websocket`, `/ws/vault` and `vault-ws-peers.ts`. Live updates: `GET /api/events` (SSE) on both stacks, one `vault-invalidate` JSON per message, scoped server-side to the active workspace (Node: session; Rust: the UI vault), so the client no longer filters by id. Node's note read drops `html` (`render.ts`, `wikilink-render.ts`, `remark-rehype`, `rehype-stringify`, `unified` removed): the page never used it, the editor renders the Markdown.
 - Rust `/api/*` (`api.rs`), Node's request and answer shapes (`committed`/`pushed` always false), on the **first configured vault** (`--vault` = `default`; shortcut until the vault switcher of UI-3): `GET|POST /api/notes`, `GET|PUT|PATCH|DELETE /api/notes/{*id}` (`{ newId }` or `{ folder }`), `POST /api/folders`, `PATCH|DELETE /api/folders/{*path}` (`?recursive`), `GET /api/graph`, `GET /api/sync-status` (`{ snapshot }`), `POST /api/sync/snapshot`, `GET /api/events`. Search is the sidebar's client-side filter over `GET /api/notes`; boards use the note read and a body-only `PUT`.
