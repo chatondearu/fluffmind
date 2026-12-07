@@ -3,35 +3,30 @@ export interface VaultInvalidateClientEvent {
   workspaceId: string
   reason: string
   noteId?: string
-  at: string
 }
 
 /**
- * Subscribe to vault invalidate events over `/ws/vault` (client-only).
- * Call refresh from the caller when an event arrives for the active workspace.
+ * Subscribe to vault invalidate events (client-only): Server-Sent Events on `/api/events`,
+ * served by the Node server and the Rust front door alike (PLAN-043 R4a). The stream only
+ * carries the active workspace; `workspaceId` reconnects it when that changes.
+ * Call refresh from the caller when an event arrives.
  */
 export function useVaultInvalidate(
   workspaceId: MaybeRefOrGetter<string>,
   onInvalidate: (event: VaultInvalidateClientEvent) => void,
 ) {
-  let socket: WebSocket | undefined
+  let source: EventSource | undefined
 
   function connect() {
-    if (!import.meta.client)
-      return
-    const id = toValue(workspaceId)
-    if (!id)
+    if (!import.meta.client || !toValue(workspaceId))
       return
 
-    const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
-    socket = new WebSocket(`${scheme}://${location.host}/ws/vault`)
-    socket.addEventListener('open', () => {
-      socket?.send(JSON.stringify({ type: 'subscribe', workspaceId: id }))
-    })
-    socket.addEventListener('message', (event) => {
+    // EventSource reconnects by itself after a dropped connection.
+    source = new EventSource('/api/events')
+    source.addEventListener('message', (event) => {
       try {
         const data = JSON.parse(String(event.data)) as VaultInvalidateClientEvent
-        if (data.type === 'vault-invalidate' && data.workspaceId === toValue(workspaceId))
+        if (data.type === 'vault-invalidate')
           onInvalidate(data)
       }
       catch {
@@ -41,8 +36,8 @@ export function useVaultInvalidate(
   }
 
   function disconnect() {
-    socket?.close()
-    socket = undefined
+    source?.close()
+    source = undefined
   }
 
   if (import.meta.client) {

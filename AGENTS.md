@@ -61,7 +61,14 @@ pnpm workspaces + Turborepo.
   graph, backlinks and MCP/agent search from it. Since R3 a vault entry may set
   `git = "commit" | "sync"` (and `git_init = true`; `--git` with `--vault`): a debounced
   snapshot (`snapshot.rs`, `GET|POST …/snapshot`) shells out to the host `git` if on
-  `PATH`, never `git init`s by itself, and fails closed on a probe error. **A parser or index change on either side
+  `PATH`, never `git init`s by itself, and fails closed on a probe error. Since R4a it is
+  the front door of a solo instance: the Nuxt SPA (`ssr: false`, `nuxi generate` output
+  embedded by `rust-embed` from `apps/web/.output/public`; debug builds read the folder)
+  and the UI's `/api/*` (`api.rs`, Node's shapes, first configured vault, SSE
+  `/api/events` instead of `/ws/vault`); unported `/api/*` goes to `FLUFFMIND_LEGACY_URL`,
+  else 404. Auth mode `none` only: no `FLUFFMIND_CORE_TOKEN` + non-loopback `--host` exits
+  with the S0 message unless `FLUFFMIND_ALLOW_OPEN=1`; every write must be JSON (CSRF
+  guard), so UI calls without a body send `body: {}`. **A parser or index change on either side
   must keep `pnpm parity` clean** (`scripts/parity/`, CI job `parity`): add a fixture note
   for the case, or list a known difference with its reason.
 - `packages/editor-blocks`, `packages/db` — still empty shells on purpose (P0
@@ -104,7 +111,9 @@ The Rust daemon (Rust pinned in `mise.toml` / flake; iroh pinned to an exact ver
 `mise exec -- cargo clippy --all-targets -- -D warnings`, `mise exec -- cargo test`,
 `mise exec -- cargo run -p fluffmind-daemon -- --self-check`.
 The core: `mise exec -- cargo run -p fluffmind-server -- serve --vault "$VAULT_PATH"`, then
-run Nuxt with `FLUFFMIND_CORE_URL=http://127.0.0.1:8788`.
+run Nuxt with `FLUFFMIND_CORE_URL=http://127.0.0.1:8788`. Solo without Node (R4a):
+`pnpm --filter @fluffmind/web run generate`, then the same `serve` and open
+`http://127.0.0.1:8788`.
 
 Or via Docker: `cp .env.example .env` (set `VAULT_PATH`), then `docker compose up` —
 see the Dockerfile/compose files' own comments for what each stage/service is for.

@@ -6,6 +6,9 @@
 //! `GET|PUT|PATCH|DELETE /core/v1/vaults/{vault}/notes/{*id}` ·
 //! `POST /core/v1/vaults/{vault}/folders` · `PATCH|DELETE /core/v1/vaults/{vault}/folders/{*path}` ·
 //! `GET|POST /core/v1/vaults/{vault}/snapshot` (R3: status, "Snapshot now")
+//!
+//! R4a, the front door for solo instances: the UI's `/api/*` (`api.rs`, unported routes to
+//! `FLUFFMIND_LEGACY_URL`) and the SPA (`spa.rs`) for every other `GET`.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -29,6 +32,7 @@ use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 
+use crate::api::{self, Legacy};
 use crate::config::{is_loopback, VaultEntry};
 use crate::snapshot::{Snapshotter, Status};
 use crate::vault::{Vault, VaultError};
@@ -36,10 +40,19 @@ use crate::vault::{Vault, VaultError};
 /// Notes are text; this only bounds a runaway client.
 const BODY_LIMIT: usize = 16 * 1024 * 1024;
 
+#[derive(Default)]
 pub struct Config {
+    /// The first one is the vault the UI edits (`api.rs`).
     pub vaults: Vec<VaultEntry>,
-    /// Bearer token; `None` disables the gate (loopback only, enforced at startup).
+    /// Bearer token; `None` disables the gate (auth mode `none`: loopback only unless
+    /// `allow_open`, enforced at startup).
     pub token: Option<String>,
+    /// `FLUFFMIND_ALLOW_OPEN=1`: without a token, also answer non-loopback `Host` headers.
+    pub allow_open: bool,
+    /// `FLUFFMIND_LEGACY_URL`: where unported `/api/*` requests go.
+    pub legacy: Option<Legacy>,
+    /// Serve the SPA from this folder instead of the build embedded in the binary (tests).
+    pub spa_dir: Option<PathBuf>,
     /// The host `git` (`snapshot::find_git`); `None` = snapshots `unavailable`.
     pub git: Option<PathBuf>,
     /// Idle time after the last save before a snapshot (`snapshot::DEFAULT_IDLE`).
@@ -50,27 +63,31 @@ pub struct Config {
 /// `created`, `changed` or `deleted` (with the note `id`), or `tree` after a folder
 /// change. Like Node's vault invalidate events, edits made outside the API send nothing.
 #[derive(Clone, Debug, Serialize)]
-struct VaultEvent {
-    vault: String,
+pub(crate) struct VaultEvent {
+    pub(crate) vault: String,
     change: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    id: Option<String>,
+    pub(crate) id: Option<String>,
 }
 
 /// Events buffered per subscriber; a slower one gets `{ "change": "lagged" }` and should
 /// refetch everything.
 const EVENT_BUFFER: usize = 256;
 
-struct AppState {
+pub(crate) struct AppState {
     vaults: HashMap<String, Vault>,
     snapshots: HashMap<String, Arc<Snapshotter>>,
+    pub(crate) ui_vault: Option<String>,
     token: Option<String>,
-    events: broadcast::Sender<VaultEvent>,
+    allow_open: bool,
+    pub(crate) legacy: Option<Legacy>,
+    pub(crate) spa_dir: Option<PathBuf>,
+    pub(crate) events: broadcast::Sender<VaultEvent>,
 }
 
 impl AppState {
     /// Every successful change goes through here: it also schedules the vault's snapshot.
-    fn emit(&self, vault: &str, change: &'static str, id: Option<&str>) {
+    pub(crate) fn emit(&self, vault: &str, change: &'static str, id: Option<&str>) {
         if let Some(snapshot) = self.snapshots.get(vault) {
             snapshot.touched();
         }
@@ -83,13 +100,21 @@ impl AppState {
     }
 }
 
-type Shared = Arc<AppState>;
+pub(crate) type Shared = Arc<AppState>;
 
 pub struct ApiError(StatusCode, String);
 
 impl ApiError {
-    fn bad_request(message: &str) -> Self {
-        Self(StatusCode::BAD_REQUEST, message.to_string())
+    pub(crate) fn new(status: StatusCode, message: &str) -> Self {
+        Self(status, message.to_string())
+    }
+
+    pub(crate) fn bad_request(message: &str) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, message)
+    }
+
+    pub(crate) fn not_found(message: &str) -> Self {
+        Self::new(StatusCode::NOT_FOUND, message)
     }
 }
 
@@ -130,10 +155,14 @@ pub fn router(config: Config) -> Result<Router, String> {
     let state: Shared = Arc::new(AppState {
         vaults,
         snapshots,
+        ui_vault: config.vaults.first().map(|entry| entry.id.clone()),
         token: config.token,
+        allow_open: config.allow_open,
+        legacy: config.legacy,
+        spa_dir: config.spa_dir,
         events: broadcast::channel(EVENT_BUFFER).0,
     });
-    Ok(Router::new()
+    Ok(api::routes()
         .route("/health", get(health))
         .route("/core/v1/events", get(events))
         .route("/core/v1/vaults/{vault}/notes", get(list_notes))
@@ -155,15 +184,11 @@ pub fn router(config: Config) -> Result<Router, String> {
             "/core/v1/vaults/{vault}/snapshot",
             get(snapshot_status).post(snapshot_now),
         )
-        .fallback(not_found)
-        .method_not_allowed_fallback(not_found)
+        .fallback(api::fallback)
+        .method_not_allowed_fallback(api::fallback)
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .layer(middleware::from_fn_with_state(state.clone(), gate))
         .with_state(state))
-}
-
-async fn not_found() -> Response {
-    (StatusCode::NOT_FOUND, Json(json!({ "error": "Not found" }))).into_response()
 }
 
 fn tokens_match(expected: &str, given: &str) -> bool {
@@ -202,10 +227,11 @@ fn is_json(request: &Request) -> bool {
         .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"))
 }
 
-/// Bearer gate on every route except `/health`; without a token, loopback `Host` only.
-/// Every write (DELETE included) must be JSON.
+/// Bearer gate on every route except `/health`; without a token, loopback `Host` only
+/// (unless `FLUFFMIND_ALLOW_OPEN=1`). Every write (DELETE included) must be JSON: with no
+/// CORS ever granted, that keeps other sites' pages from writing (the UI's CSRF guard).
 async fn gate(State(state): State<Shared>, request: Request, next: Next) -> Response {
-    if state.token.is_none() {
+    if state.token.is_none() && !state.allow_open {
         // A missing Host is not a browser (they always send it): HTTP/1.0 probes and
         // in-process tests.
         let host = request.headers().get(header::HOST);
@@ -239,7 +265,7 @@ async fn health() -> Json<Value> {
     Json(json!({ "ok": true }))
 }
 
-fn vault<'a>(state: &'a AppState, id: &str) -> Result<&'a Vault, ApiError> {
+pub(crate) fn vault<'a>(state: &'a AppState, id: &str) -> Result<&'a Vault, ApiError> {
     state
         .vaults
         .get(id)
@@ -247,7 +273,7 @@ fn vault<'a>(state: &'a AppState, id: &str) -> Result<&'a Vault, ApiError> {
 }
 
 /// Empty body = `{}`. Keeps the `{ error }` shape for the 413 raised by the body limit.
-fn json_body(body: Result<Bytes, BytesRejection>) -> Result<Value, ApiError> {
+pub(crate) fn json_body(body: Result<Bytes, BytesRejection>) -> Result<Value, ApiError> {
     let body = body.map_err(|e| ApiError(e.status(), e.body_text()))?;
     if body.iter().all(u8::is_ascii_whitespace) {
         return Ok(json!({}));
@@ -255,7 +281,7 @@ fn json_body(body: Result<Bytes, BytesRejection>) -> Result<Value, ApiError> {
     serde_json::from_slice(&body).map_err(|_| ApiError::bad_request("Invalid JSON body"))
 }
 
-fn required_str<'a>(body: &'a Value, field: &str) -> Result<&'a str, ApiError> {
+pub(crate) fn required_str<'a>(body: &'a Value, field: &str) -> Result<&'a str, ApiError> {
     body.get(field)
         .and_then(Value::as_str)
         .filter(|s| !s.trim().is_empty())
@@ -400,7 +426,7 @@ async fn rename_folder(
     Ok(Json(json!({ "path": new_path })))
 }
 
-fn snapshotter(state: &AppState, id: &str) -> Result<Arc<Snapshotter>, ApiError> {
+pub(crate) fn snapshotter(state: &AppState, id: &str) -> Result<Arc<Snapshotter>, ApiError> {
     state
         .snapshots
         .get(id)

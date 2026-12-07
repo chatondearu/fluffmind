@@ -8,10 +8,13 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
 use crate::fsio::write_atomic;
-use crate::index::{Graph, GraphNode, Index, NoteRead, NoteSummary};
+use crate::index::{in_content_roots, Graph, GraphNode, Index, NoteRead, NoteSummary};
+use crate::parser::{parse_note, serialize_note_file};
 
 /// Marks an explicit (possibly empty) folder; same name as the Node server's.
 pub const FOLDER_MARKER: &str = ".fluffmind-folder";
@@ -40,6 +43,25 @@ pub struct Vault {
     /// Shared with the vault's snapshot, so a commit never interleaves with a write.
     lock: Arc<Mutex<()>>,
     index: Arc<Index>,
+    /// ADR-012: no note or folder is written outside them; empty = the whole vault.
+    content_roots: Vec<String>,
+}
+
+/// sha256 hex of a file's bytes: the `contentHash` of the save API.
+pub fn content_hash(raw: &str) -> String {
+    format!("{:x}", Sha256::digest(raw.as_bytes()))
+}
+
+/// The UI's note save (`POST|PUT /api/notes`), as Node's `writeToWorkspace`.
+pub struct Save<'a> {
+    /// Markdown body, without frontmatter.
+    pub body: &'a str,
+    /// `None` keeps the frontmatter already in the file.
+    pub frontmatter: Option<&'a Map<String, Value>>,
+    /// sha256 of the file the client last saw: a different file on disk is a conflict.
+    pub expected_hash: Option<&'a str>,
+    /// Refuse an existing note (`POST`).
+    pub create_only: bool,
 }
 
 /// Vault-relative POSIX path → absolute path, rejecting anything that could leave the
@@ -98,9 +120,10 @@ impl Vault {
             return Err(format!("Vault {} is not a directory", path.display()));
         }
         Ok(Self {
-            index: Arc::new(Index::open(root.clone(), content_roots)),
+            index: Arc::new(Index::open(root.clone(), content_roots.clone())),
             root,
             lock: Arc::default(),
+            content_roots,
         })
     }
 
@@ -163,6 +186,18 @@ impl Vault {
         }
     }
 
+    /// `assertWithinContentRoots` of the Node server, for every mutation (reads of a note
+    /// outside the roots are already "not found": the index never sees it).
+    fn writable(&self, rel: &str) -> Result<(), VaultError> {
+        if in_content_roots(rel.trim(), &self.content_roots) {
+            return Ok(());
+        }
+        Err(VaultError::Invalid(format!(
+            "Path \"{}\" is outside configured content roots",
+            rel.trim()
+        )))
+    }
+
     async fn note_path(&self, id: &str) -> Result<PathBuf, VaultError> {
         if id.trim().ends_with(".md") {
             return Err(invalid("Note id must not include the .md extension"));
@@ -179,6 +214,7 @@ impl Vault {
 
     /// Returns whether the note was created.
     pub async fn write_note(&self, id: &str, content: &str) -> Result<bool, VaultError> {
+        self.writable(id)?;
         let _guard = self.lock.lock().await;
         let path = self.note_path(id).await?;
         let created = !exists(&path).await?;
@@ -187,8 +223,49 @@ impl Vault {
         Ok(created)
     }
 
+    /// Body + frontmatter into one file, checked and written under the vault lock.
+    /// Returns whether the note was created and the hash of the file written.
+    pub async fn save_note(&self, id: &str, save: Save<'_>) -> Result<(bool, String), VaultError> {
+        self.writable(id)?;
+        let _guard = self.lock.lock().await;
+        let path = self.note_path(id).await?;
+        let existing = match tokio::fs::read_to_string(&path).await {
+            Ok(raw) => Some(raw),
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        if let Some(raw) = &existing {
+            if save.create_only {
+                return Err(VaultError::Conflict("Note already exists".into()));
+            }
+            if save
+                .expected_hash
+                .is_some_and(|h| !h.eq_ignore_ascii_case(&content_hash(raw)))
+            {
+                return Err(VaultError::Conflict("Content hash mismatch".into()));
+            }
+        }
+        let kept = match (save.frontmatter, &existing) {
+            (None, Some(raw)) => match parse_note(raw).map(|note| note.frontmatter) {
+                Ok(Value::Object(map)) => map,
+                // A frontmatter the parser refuses is never dropped by a body-only save.
+                _ => {
+                    return Err(invalid(
+                        "The note's frontmatter cannot be kept: fix it first",
+                    ))
+                }
+            },
+            _ => Map::new(),
+        };
+        let raw = serialize_note_file(save.body, save.frontmatter.unwrap_or(&kept));
+        write_atomic(&path, raw.as_bytes()).await?;
+        self.index.note_changed(&path);
+        Ok((existing.is_none(), content_hash(&raw)))
+    }
+
     /// Returns whether a file was removed (a missing note is not an error).
     pub async fn delete_note(&self, id: &str) -> Result<bool, VaultError> {
+        self.writable(id)?;
         let _guard = self.lock.lock().await;
         let path = self.note_path(id).await?;
         let removed = match tokio::fs::remove_file(&path).await {
@@ -205,6 +282,8 @@ impl Vault {
         if new_id.trim().is_empty() || new_id.trim() == id.trim() {
             return Err(invalid("New note id is required"));
         }
+        self.writable(id)?;
+        self.writable(new_id)?;
         let _guard = self.lock.lock().await;
         let from = self.note_path(id).await?;
         let to = self.note_path(new_id).await?;
@@ -224,6 +303,7 @@ impl Vault {
     }
 
     pub async fn create_folder(&self, folder: &str) -> Result<(), VaultError> {
+        self.writable(folder)?;
         let _guard = self.lock.lock().await;
         let dir = self.folder_path(folder).await?;
         tokio::fs::create_dir_all(&dir).await?;
@@ -240,6 +320,8 @@ impl Vault {
         if new.starts_with(&format!("{old}/")) {
             return Err(invalid("A folder cannot move into itself"));
         }
+        self.writable(old)?;
+        self.writable(new)?;
         let _guard = self.lock.lock().await;
         let from = self.folder_path(old).await?;
         let to = self.folder_path(new).await?;
@@ -259,6 +341,7 @@ impl Vault {
 
     /// Without `recursive`, only a folder holding nothing but its marker is removed.
     pub async fn delete_folder(&self, folder: &str, recursive: bool) -> Result<(), VaultError> {
+        self.writable(folder)?;
         let _guard = self.lock.lock().await;
         let dir = self.folder_path(folder).await?;
         if !exists(&dir).await? {

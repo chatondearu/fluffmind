@@ -1,9 +1,7 @@
 /**
  * In-process vault invalidate fan-out (PRD-042 T5 / ADR-019).
- * WebSocket peers and unit tests subscribe here; writers publish after apply.
+ * `GET /api/events` streams and unit tests subscribe here; writers publish after apply.
  */
-
-import { broadcastVaultWs } from './vault-ws-peers'
 
 export type VaultInvalidateReason = 'note-write' | 'note-publish' | 'index'
 
@@ -53,7 +51,6 @@ export function publishVaultInvalidate(
     for (const listener of set)
       listener(event)
   }
-  broadcastVaultWs(workspaceId, JSON.stringify(event))
   return event
 }
 

@@ -3,13 +3,19 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
+use fluffmind_server::api::Legacy;
 use fluffmind_server::config::{check_bind, load};
 use fluffmind_server::server::{router, Config};
 use fluffmind_server::snapshot::{find_git, GitMode, DEFAULT_IDLE};
 
 /// Fluffmind core server (ADR-021). Saves write files only; no Git on the save path.
 ///
-/// Set FLUFFMIND_CORE_TOKEN to require `Authorization: Bearer <token>` on every route except /health.
+/// Solo: open http://127.0.0.1:8788 for the UI (auth mode none, loopback only unless
+/// FLUFFMIND_ALLOW_OPEN=1). FLUFFMIND_LEGACY_URL=http://host:port sends the /api/* routes
+/// not ported yet to the Node server.
+///
+/// Behind the Node server: set FLUFFMIND_CORE_TOKEN to require `Authorization: Bearer <token>`
+/// on every route except /health.
 #[derive(Parser)]
 #[command(name = "fluffmind", version)]
 struct Cli {
@@ -19,7 +25,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Serve the vault file API (/core/v1) for the Node server
+    /// Serve the UI and its API, and the vault file API (/core/v1) for the Node server
     Serve(ServeArgs),
 }
 
@@ -34,7 +40,7 @@ struct ServeArgs {
     /// Listen port
     #[arg(long, default_value_t = 8788, value_parser = clap::value_parser!(u16).range(1..))]
     port: u16,
-    /// Bind address; a non-loopback address requires FLUFFMIND_CORE_TOKEN
+    /// Bind address; a non-loopback address requires FLUFFMIND_CORE_TOKEN or FLUFFMIND_ALLOW_OPEN=1
     #[arg(long, default_value = "127.0.0.1")]
     host: String,
     /// Git snapshot of the --vault folder: off, commit or sync (fluffmind.toml sets it per vault)
@@ -62,7 +68,13 @@ fn data_dir(args: &ServeArgs) -> Result<PathBuf, String> {
 
 async fn serve(args: ServeArgs) -> Result<(), String> {
     let token = env_token();
-    check_bind(&args.host, token.as_deref())?;
+    // Exactly "1", as the Node server's S0 guard.
+    let allow_open = std::env::var("FLUFFMIND_ALLOW_OPEN").is_ok_and(|v| v == "1");
+    check_bind(&args.host, token.as_deref(), allow_open)?;
+    let legacy = match std::env::var("FLUFFMIND_LEGACY_URL") {
+        Ok(url) if !url.trim().is_empty() => Some(Legacy::new(&url)?),
+        _ => None,
+    };
     let vaults = match &args.vault {
         Some(vault) => load(&PathBuf::new(), Some(vault), args.git)?,
         None => load(&data_dir(&args)?, None, GitMode::Off)?,
@@ -70,6 +82,9 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
     let app = router(Config {
         vaults: vaults.clone(),
         token,
+        allow_open,
+        legacy,
+        spa_dir: None,
         git: find_git(),
         snapshot_idle: DEFAULT_IDLE,
     })?;

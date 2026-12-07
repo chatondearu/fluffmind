@@ -155,12 +155,16 @@ pub fn is_loopback(host: &str) -> bool {
         || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
-/// Without a token the API is open, so it may only listen on loopback.
-pub fn check_bind(host: &str, token: Option<&str>) -> Result<(), String> {
-    if token.is_none() && !is_loopback(host) {
-        return Err(format!(
-            "Refusing to bind {host} without FLUFFMIND_CORE_TOKEN (required off-loopback)"
-        ));
+/// Without a token (auth mode `none`) the UI and the API are open, so they may only listen
+/// on loopback unless `allow_open` (`FLUFFMIND_ALLOW_OPEN=1`): the Node server's S0 rule.
+pub fn check_bind(host: &str, token: Option<&str>, allow_open: bool) -> Result<(), String> {
+    if token.is_none() && !allow_open && !is_loopback(host) {
+        return Err([
+            format!("[fluffmind] Refusing to start: authentication is off and it binds a non-loopback host ({host}), so anyone who reaches this server can read and write the vault."),
+            "Listen on loopback only (--host 127.0.0.1). To run an open instance on purpose, set FLUFFMIND_ALLOW_OPEN=1.".into(),
+            "Behind the Node server (FLUFFMIND_CORE_URL), set FLUFFMIND_CORE_TOKEN instead.".into(),
+        ]
+        .join("\n"));
     }
     Ok(())
 }
@@ -236,11 +240,17 @@ mod tests {
     }
 
     #[test]
-    fn non_loopback_bind_needs_a_token() {
-        assert!(check_bind("127.0.0.1", None).is_ok());
-        assert!(check_bind("::1", None).is_ok());
-        assert!(check_bind("localhost", None).is_ok());
-        assert!(check_bind("0.0.0.0", None).is_err());
-        assert!(check_bind("0.0.0.0", Some("secret")).is_ok());
+    fn non_loopback_bind_needs_a_token_or_allow_open() {
+        assert!(check_bind("127.0.0.1", None, false).is_ok());
+        assert!(check_bind("::1", None, false).is_ok());
+        assert!(check_bind("localhost", None, false).is_ok());
+        let refused = check_bind("0.0.0.0", None, false).unwrap_err();
+        assert!(
+            refused.contains("Refusing to start: authentication is off"),
+            "{refused}"
+        );
+        assert!(refused.contains("FLUFFMIND_ALLOW_OPEN=1"), "{refused}");
+        assert!(check_bind("0.0.0.0", None, true).is_ok());
+        assert!(check_bind("0.0.0.0", Some("secret"), false).is_ok());
     }
 }
