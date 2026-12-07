@@ -3,8 +3,19 @@ import { unoColors } from './tokens/fluffmind.ts'
 
 const v = (name: string) => `var(--fm-${name})`
 
+// Without a `/N` modifier Uno writes `calc(var(--un-bg-opacity) * 100%)` (or `calc(1 * 100%)`),
+// and browsers compute that color-mix() as `color(srgb …)`, not the token's `rgb(…)` the
+// parity suite compares: unwrap it to the bare var. Cost: `bg-opacity-*` utilities do nothing.
+const FULL_OPACITY_MIX = /color-mix\(in srgb, (var\(--[\w-]+\)) calc\((?:1|var\(--un-[\w-]+-opacity\)) \* 100%\), transparent\)/g
+
 export const fluffmindPreset = definePreset(() => ({
   name: '@fluffmind/design-system',
+  postprocess: (util) => {
+    for (const entry of util.entries) {
+      if (typeof entry[1] === 'string')
+        entry[1] = entry[1].replace(FULL_OPACITY_MIX, '$1')
+    }
+  },
   theme: {
     colors: unoColors(),
     fontFamily: {

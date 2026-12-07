@@ -16,10 +16,20 @@ withDefaults(defineProps<Props>(), {
 
 const open = defineModel<boolean>('open', { default: false })
 const labelId = useId()
+
+// Opened by a click too, focus lands on the first item (Reka would focus the menu itself).
+function focusFirstItem(event: Event) {
+  const first = (event.target as HTMLElement | null)?.querySelector<HTMLElement>('[role="menuitem"]:not([data-disabled])')
+  if (first) {
+    event.preventDefault()
+    first.focus()
+  }
+}
 </script>
 
 <template>
-  <DropdownMenuRoot v-model:open="open">
+  <!-- Not modal: an outside click closes the menu and still reaches what it hits (prototype). -->
+  <DropdownMenuRoot v-model:open="open" :modal="false">
     <DropdownMenuTrigger as-child>
       <slot name="trigger" />
     </DropdownMenuTrigger>
@@ -31,6 +41,7 @@ const labelId = useId()
         :side-offset="4"
         :collision-padding="8"
         class="z-60 max-h-80 min-w-55 overflow-auto p-1 md3-menu font-sans"
+        @open-auto-focus="focusFirstItem"
       >
         <span :id="labelId" class="sr-only">{{ label }}</span>
         <slot />

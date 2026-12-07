@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Minimal Settings → Appearance (UI-1): theme and language. UI-9 restyles it into the
 // settings layout and adds "Open notes in" and "Note width".
+import { FluffmindRadioGroup } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 import { LOCALES, type Locale } from '../../composables/useLocale'
 import type { ThemePreference } from '../../composables/useTheme'
@@ -28,40 +29,18 @@ const localeLabel = (code: Locale) => ({
       {{ t('appearance.title') }}
     </h1>
 
-    <section class="flex flex-col gap-2">
-      <h2 id="appearance-theme" class="md3-title-sm">
-        {{ t('appearance.theme.label') }}
-      </h2>
-      <div role="radiogroup" aria-labelledby="appearance-theme" class="flex flex-col gap-1">
-        <label v-for="theme in themes" :key="theme" class="flex items-center gap-2 md3-body-md">
-          <input
-            type="radio"
-            name="theme"
-            :value="theme"
-            :checked="preference === theme"
-            @change="setPreference(theme)"
-          >
-          {{ themeLabel(theme) }}
-        </label>
-      </div>
-    </section>
+    <FluffmindRadioGroup
+      :model-value="preference"
+      :label="t('appearance.theme.label')"
+      :options="themes.map(theme => ({ value: theme, label: themeLabel(theme) }))"
+      @update:model-value="setPreference($event as ThemePreference)"
+    />
 
-    <section class="flex flex-col gap-2">
-      <h2 id="appearance-language" class="md3-title-sm">
-        {{ t('appearance.language.label') }}
-      </h2>
-      <div role="radiogroup" aria-labelledby="appearance-language" class="flex flex-col gap-1">
-        <label v-for="code in LOCALES" :key="code" class="flex items-center gap-2 md3-body-md" :lang="code">
-          <input
-            type="radio"
-            name="language"
-            :value="code"
-            :checked="locale === code"
-            @change="setLocale(code)"
-          >
-          {{ localeLabel(code) }}
-        </label>
-      </div>
-    </section>
+    <FluffmindRadioGroup
+      :model-value="locale"
+      :label="t('appearance.language.label')"
+      :options="LOCALES.map(code => ({ value: code, label: localeLabel(code), lang: code }))"
+      @update:model-value="setLocale($event as Locale)"
+    />
   </main>
 </template>
