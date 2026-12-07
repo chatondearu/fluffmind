@@ -30,6 +30,7 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks. Total about 9–12 weeks (not t
 | R6 | [[rust-core-r6-mcp-agent-api]] | M | R2b, R4b | 2 |
 | R7 | [[rust-core-r7-migrate-from-v1]] | M | R5a, R6 | 2 |
 | R8 | [[rust-core-r8-drop-node]] | M | R3, R5a, R5b, R6, R7 | 3: Rust only |
+| R9 | [[rust-core-embedded-git]] (embedded Git, PR #173 review option D, owner 2026-12-07) | M–L | R8 | after 3 |
 
 Sibling epic: [[epic-ui-redesign]] ([[../../prd/PRD-044-ui-redesign|PRD-044]]) — the UI redesign starts after R4a; its auth screens wait for R4b, R5a and R6, and its Pinned section (UI-3) for R5c.
 
@@ -37,5 +38,5 @@ Rules (PLAN-043 § Avoiding a stall): one Rust slice in progress at a time; Node
 
 ## Acceptance
 
-- [ ] Every slice card above is `done`.
+- [ ] Every slice card R0–R8 above is `done` (R9 is a follow-up, not part of the epic's exit).
 - [ ] PRD-043 success metrics measured and written in the PRD.
