@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Launcher lifecycle smoke for an unpacked portable package (PLAN-152 seam 1):
- * 1. default (no daemon): start → saving `smoke` changes `smoke.md` itself → stop.
+ * 1. default (no daemon, package's own vault): start → saving `smoke` changes `smoke.md`
+ *    itself and commits it → stop.
  * 2. --daemon: start → app + daemon healthy → note save through the daemon → stop → nothing left running.
  *
  * Usage: node scripts/portable-smoke.mjs <package dir>   (e.g. dist/portable/fluffmind-linux-x64)
@@ -10,7 +11,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 const pkg = resolve(process.argv[2] ?? '')
 const win = process.platform === 'win32'
@@ -42,17 +43,21 @@ async function until(check, what, tries = 120) {
 const files = dir => readdirSync(dir, { withFileTypes: true })
   .flatMap(e => e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)])
 
+// Default run: the package's own seeded vault (ships README.md, no .git), as a user gets it.
+const defaultVault = join(pkg, 'vault')
 const vault = mkdtempSync(join(tmpdir(), 'fluffmind-smoke-'))
 const [port, daemonPort] = [await freePort(), await freePort()]
 const run = (command, ...extra) => spawnSync(
   launcher,
-  [command, '--no-open', '--vault', vault, '--port', String(port), '--daemon-port', String(daemonPort), ...extra],
-  { cwd: pkg, stdio: 'inherit', shell: win },
+  [command, '--no-open', '--port', String(port), '--daemon-port', String(daemonPort), ...extra],
+  // CI unpacks the package inside the repo checkout (dist/portable/…): stop Git discovery at
+  // the package's parent, as for a user's download, or the vault counts as a nested work tree.
+  { cwd: pkg, stdio: 'inherit', shell: win, env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(pkg) } },
 )
 const [app, daemon] = [`http://127.0.0.1:${port}`, `http://127.0.0.1:${daemonPort}`]
 
 try {
-  // Default: no daemon, an edit of `smoke` changes `smoke.md` (not writers/device/solo/…).
+  // Default: no daemon, an edit of `smoke` changes `smoke.md` (not writers/device/solo/…) and commits it.
   assert(run('start').status === 0, 'launcher start failed')
   await until(() => up(`${app}/api/health`), 'the app')
   assert(!(await up(`${daemon}/health`)), 'daemon started without --daemon')
@@ -62,11 +67,13 @@ try {
     body: JSON.stringify({ content: 'portable-default-ok\n' }),
   })
   assert(save.ok, `PUT /api/notes/smoke returned ${save.status}`)
-  assert(readFileSync(join(vault, 'smoke.md'), 'utf8').includes('portable-default-ok'), 'smoke.md not updated')
+  assert(readFileSync(join(defaultVault, 'smoke.md'), 'utf8').includes('portable-default-ok'), 'smoke.md not updated')
+  const log = spawnSync('git', ['-C', defaultVault, 'log', '--format=%s'], { encoding: 'utf8' })
+  assert(log.status === 0 && /smoke/.test(log.stdout), 'save of smoke not committed in the default vault')
   assert(run('stop').status === 0, 'launcher stop failed')
   await until(async () => !(await up(`${app}/api/health`)), 'the app to stop', 20)
 
-  assert(run('start', '--daemon').status === 0, 'launcher start --daemon failed')
+  assert(run('start', '--daemon', '--vault', vault).status === 0, 'launcher start --daemon failed')
   await until(() => up(`${app}/api/health`), 'the app')
   assert(await up(`${daemon}/health`), 'daemon not healthy after start --daemon')
 

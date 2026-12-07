@@ -172,7 +172,9 @@ P2 env vars are now part of the standard environment shape:
   `fluffmind.cmd` (+ `fluffmind-daemon.ps1`). The launcher starts the daemon only with
   `--daemon` (S0: its saves fork into `writers/device/solo/` until a publish path exists);
   `node scripts/portable-smoke.mjs <package dir>` checks a default save into `smoke.md`, then
-  start `--daemon` → daemon save → stop.
+  start `--daemon` → daemon save → stop. The default run uses the package's own seeded
+  `vault/` and checks the save is committed: the launchers set `VAULT_GIT_INIT=1` only for
+  that default vault.
 
 ## Project memory
 

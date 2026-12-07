@@ -250,6 +250,8 @@ if [[ -z "$VAULT" ]]; then
     VAULT="$VAULT_PATH"
   else
     VAULT="$DEFAULT_VAULT"
+    # The package owns <package>/vault (it ships README.md): let Git adopt it.
+    export VAULT_GIT_INIT=1
   fi
 fi
 

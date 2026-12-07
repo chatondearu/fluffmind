@@ -34,8 +34,11 @@ Read-only (browse without writing):
   ./bin/fluffmind start --vault /path/to/your/vault --readonly
 
 Saving a note writes that note's file (editing foo changes foo.md) and commits it to the
-vault's Git repo. If the vault folder already sits inside a Git repo (e.g. a project's
-foam/ folder), Fluffmind only writes the files and leaves commits to you.
+vault's Git repo. The default ./vault and any empty folder become a Git repo on first
+start. A non-empty folder you point at with --vault is only turned into one with
+VAULT_GIT_INIT=1 (or run `git init` in it yourself). If the vault folder already sits
+inside a Git repo (e.g. a project's foam/ folder), Fluffmind only writes the files and
+leaves commits to you.
 
 Sync daemon (experimental, --daemon): bin/fluffmind-daemon starts on 127.0.0.1 before the
 app and stops with it. Notes you save then land under <vault>/writers/device/solo/…, and
