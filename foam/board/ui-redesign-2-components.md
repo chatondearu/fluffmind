@@ -1,6 +1,6 @@
 ---
 title: "feat(design-system): restyle primitives and add menu, toast, segmented control"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-07
 blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-0-parity-suite, ui-redesign-1-tokens]
