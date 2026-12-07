@@ -1,10 +1,11 @@
 /**
  * Parity runner (PLAN-043): asks the Node vault code and the Rust core (`fluffmind serve`)
- * the same list and read questions over `fixture/`, and diffs the JSON. Exits 1 on any
- * difference not listed in README.md § Known differences.
+ * the same list, read, graph and search questions over `fixture/`, and diffs the JSON.
+ * Exits 1 on any difference not listed in README.md § Known differences.
  *
- * The Node side calls the functions behind `GET /api/notes` and `GET /api/notes/:id`
- * in-process (booting Nuxt would need a full build) and shapes them like those routes.
+ * The Node side calls the functions behind `GET /api/notes`, `GET /api/notes/:id`,
+ * `GET /api/graph` and the MCP `search_notes` tool in-process (booting Nuxt would need a
+ * full build) and shapes them like those routes.
  *
  * Usage (after `cargo build -p fluffmind-server`): pnpm parity [path/to/fluffmind]
  */
@@ -16,7 +17,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import { listVaultFolders } from '../../apps/web/server/vault/folders.ts'
-import { buildVaultIndex } from '../../apps/web/server/vault/index.ts'
+import { buildVaultIndex, getGraph, searchIndex } from '../../apps/web/server/vault/index.ts'
 import { readNote } from '../../apps/web/server/vault/reader.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -36,13 +37,23 @@ async function nodeList(roots: string[]) {
   return { index, body: plain({ notes, folders: await listVaultFolders(fixture, roots) }) }
 }
 
-/** `GET /api/notes/:id` minus `html` and `backlinks` (known differences 2 and 3). */
+/** `GET /api/notes/:id` minus `html` and `filePath` (known differences 1 and 2). */
 async function nodeRead(index: Awaited<ReturnType<typeof buildVaultIndex>>, id: string) {
   const note = await readNote(index, id)
   if (!note) return { status: 404 }
   const { title, frontmatter, content } = note
-  return { status: 200, body: plain({ note: { id, title, frontmatter, content }, links: index.links.get(id) ?? [] }) }
+  const backlinks = (index.backlinks.get(id) ?? [])
+    .map(backlinkId => index.notes.get(backlinkId)!)
+    .sort((a, b) => a.title.localeCompare(b.title))
+    .map(({ id, title, frontmatter }) => ({ id, title, frontmatter }))
+  return { status: 200, body: plain({ note: { id, title, frontmatter, content }, links: index.links.get(id) ?? [], backlinks }) }
 }
+
+/** Order-free form of a list: Node follows `readdir` order, Rust id order (difference 4). */
+const unordered = (items: unknown[]) => items.map(x => JSON.stringify(x)).sort()
+
+/** Search queries: id and title, case, accents, blank, no hit, and the limit clamp. */
+const SEARCHES = ['q=note', 'q=CAF', 'q=caf%C3%A9', 'q=projets%2F', 'q=%20todo%20', 'q=%20', 'q=zzz', 'q=e&limit=3', 'q=e&limit=0', 'q=e&limit=500']
 
 function freePort(): Promise<number> {
   return new Promise((done, fail) => {
@@ -105,7 +116,20 @@ async function compare(label: string, roots: string[], args: string[]) {
     for (const id of ids) {
       check(`${label}: read ${id}`, await nodeRead(index, id), await get(`${base}/notes/${encode(id)}`))
     }
-    console.log(`${label}: ${n.notes.length} notes, ${n.folders.length} folders, ${ids.size} reads`)
+
+    const nodeGraph = plain(getGraph(index)) as any
+    const rustGraph = await get(`${base}/graph`)
+    check(`${label}: graph status`, 200, rustGraph.status)
+    check(`${label}: graph nodes`, unordered(nodeGraph.nodes), unordered(rustGraph.body.nodes))
+    check(`${label}: graph edges`, unordered(nodeGraph.edges), unordered(rustGraph.body.edges))
+
+    for (const query of SEARCHES) {
+      const params = new URLSearchParams(query)
+      const limit = params.has('limit') ? Number(params.get('limit')) : 20
+      const node = plain(searchIndex(index, params.get('q') ?? '', limit))
+      check(`${label}: search ${query}`, { status: 200, body: node }, await get(`${base}/search?${query}`))
+    }
+    console.log(`${label}: ${n.notes.length} notes, ${n.folders.length} folders, ${ids.size} reads, ${nodeGraph.edges.length} edges, ${SEARCHES.length} searches`)
   })
 }
 

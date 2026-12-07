@@ -130,9 +130,9 @@ Acceptance:
 - Node proxies these reads when `FLUFFMIND_CORE_URL` is set.
 
 Acceptance:
-- [ ] Parity clean on backlinks, graph and search.
-- [ ] A save emits one SSE event within 100 ms (test).
-- [ ] With the core enabled, the existing UI's graph, backlinks and search work unchanged (manual check written in the card).
+- [x] Parity clean on backlinks, graph and search.
+- [x] A save emits one SSE event within 100 ms (test).
+- [x] With the core enabled, the existing UI's graph, backlinks and search work unchanged (manual check written in the card).
 
 ### R3 — Git snapshot module in Rust (audit S1, part 2) · M · blocked by R1
 
