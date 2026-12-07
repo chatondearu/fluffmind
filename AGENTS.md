@@ -77,7 +77,10 @@ pnpm workspaces + Turborepo.
   (so serve a LAN/VPS bind over HTTPS). Every route except `/health` and `/login` needs a
   session or the bearer token; a page request gets the binary's own lock page (401), never
   the SPA. 5 failed logins lock out for 30 s, doubling to 1 h (PIN: one shared counter;
-  password: per client address). A `pin` lock with a non-loopback `--host` refuses to start.
+  password: per client address, IPv6 by /64); 20 failures a minute from all clients pause
+  every login. Each login re-reads the hash (a new secret of the same kind applies at once).
+  The data dir is 0700, `fluffmind.toml` and `fluffmind.db*` 0600 (tightened on start).
+  A `pin` lock with a non-loopback `--host` refuses to start.
   `tests/solo_lock.rs` holds the route-table test: list every new route there. **A parser or index change on either side
   must keep `pnpm parity` clean** (`scripts/parity/`, CI job `parity`): add a fixture note
   for the case, or list a known difference with its reason.
