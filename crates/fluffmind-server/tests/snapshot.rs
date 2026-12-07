@@ -172,6 +172,42 @@ async fn sync_rebases_on_the_remote_and_pushes() {
 }
 
 #[tokio::test]
+async fn a_rejected_push_keeps_the_local_commit_as_diverged() {
+    let dir = tempfile::tempdir().unwrap();
+    let (vault, other) = remote_with_clones(dir.path());
+    // The vault's fetch no longer sees `main`: nothing to rebase on, so the push is the
+    // first to learn that the remote moved on (as in a race with another device).
+    git(
+        &vault,
+        &[
+            "config",
+            "remote.origin.fetch",
+            "+refs/heads/none/*:refs/remotes/origin/none/*",
+        ],
+    );
+    git(&vault, &["update-ref", "-d", "refs/remotes/origin/main"]);
+    write(&other.join("theirs.md"), "# Theirs\n");
+    git(&other, &["add", "."]);
+    git(&other, &["commit", "-q", "-m", "theirs"]);
+    git(&other, &["push", "-q", "origin", "HEAD:main"]);
+
+    let app = app(&vault, GitMode::Sync, false, host_git());
+    save(&app, "mine", "# Mine\n").await;
+    let body = snapshot_now(&app).await;
+    assert_eq!(body["status"], "diverged", "{body}");
+    assert!(body["message"].as_str().unwrap().contains("Push rejected"));
+    assert_eq!(
+        git(&vault, &["log", "-1", "--format=%s"]),
+        "fluffmind snapshot"
+    );
+    assert_eq!(
+        std::fs::read_to_string(vault.join("mine.md")).unwrap(),
+        "# Mine\n"
+    );
+    assert!(!vault.join("theirs.md").exists());
+}
+
+#[tokio::test]
 async fn a_conflicting_remote_keeps_the_local_commit_as_diverged() {
     let dir = tempfile::tempdir().unwrap();
     let (vault, other) = remote_with_clones(dir.path());
