@@ -1,7 +1,8 @@
 // ESLint plugin `fluffmind`: rule `no-raw-tokens` (DESIGN.md § Rules for agents, UI-1).
 // Raw colours and raw px belong in the tokens file only (src/tokens/fluffmind.css).
-// It reads the file text, so one rule covers `.vue` styles and templates, `.css` files
-// (through `rawParser`) and Uno arbitrary values in scripts (`bg-[#fff]`, `p-[13px]`).
+// It reads the file text, so one rule covers `.vue` styles and templates (static and
+// bound `:style`), `.css` files (through `rawParser`), Uno arbitrary values in scripts
+// (`bg-[#fff]`, `p-[13px]`) and raw colours in scripts (`.ts`, `<script>` blocks).
 
 const COLOUR = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/gi
 const PX = /(?<![\w.-])-?(?:\d*\.)?\d+px\b/g
@@ -22,10 +23,18 @@ function styleRanges(text) {
   return ranges
 }
 
-/** [start, end) ranges of inline `style="…"` attribute values. */
+/** [start, end) ranges of `<script>` contents of a Vue SFC. */
+function scriptRanges(text) {
+  const ranges = []
+  for (const m of text.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g))
+    ranges.push([m.index + m[0].indexOf('>') + 1, m.index + m[0].length - '</script>'.length])
+  return ranges
+}
+
+/** [start, end) ranges of `style="…"`, `:style="…"` and `v-bind:style="…"` attribute values. */
 function styleAttrRanges(text) {
   const ranges = []
-  for (const m of text.matchAll(/\sstyle\s*=\s*(["'])([\s\S]*?)\1/g)) {
+  for (const m of text.matchAll(/\s(?::|v-bind:)?style\s*=\s*(["'])([\s\S]*?)\1/g)) {
     const start = m.index + m[0].indexOf(m[1]) + 1
     ranges.push([start, start + m[2].length])
   }
@@ -48,12 +57,23 @@ export function findRawTokens(filename, rawText) {
     scanCss(0, text.length)
     return found
   }
-  if (filename.endsWith('.vue')) {
+  const vue = filename.endsWith('.vue')
+  if (vue) {
     for (const [from, to] of [...styleRanges(text), ...styleAttrRanges(text)])
       scanCss(from, to)
   }
+  // Scripts: colours only (computed px positions are fine); `//` comments are skipped.
+  const code = text.replace(/(^|\s)\/\/[^\n]*/g, blank)
+  for (const [from, to] of vue ? scriptRanges(text) : [[0, text.length]]) {
+    for (const m of code.slice(from, to).matchAll(COLOUR))
+      found.push({ index: from + m.index, value: m[0], kind: 'colour' })
+  }
   scan(UNO_ARBITRARY, 0, text.length, 'arbitrary')
-  return found.sort((a, b) => a.index - b.index)
+  // A colour inside an arbitrary value is reported once, as the arbitrary value.
+  const arbitrary = found.filter(f => f.kind === 'arbitrary')
+  return found
+    .filter(f => f.kind === 'arbitrary' || !arbitrary.some(a => f.index >= a.index && f.index < a.index + a.value.length))
+    .sort((a, b) => a.index - b.index)
 }
 
 const MESSAGES = {

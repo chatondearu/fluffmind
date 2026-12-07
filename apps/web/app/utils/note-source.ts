@@ -1,5 +1,7 @@
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 
+import { i18n } from '../composables/useLocale'
+
 export interface ParsedNoteSource {
   frontmatter: Record<string, unknown>
   content: string
@@ -44,7 +46,7 @@ export function parseNoteSourceFile(raw: string): ParsedNoteSource {
       return {
         frontmatter: {},
         content: raw,
-        error: 'Frontmatter must be a YAML mapping',
+        error: i18n.global.t('note.frontmatterNotMapping'),
       }
     }
     return {
@@ -56,7 +58,7 @@ export function parseNoteSourceFile(raw: string): ParsedNoteSource {
     return {
       frontmatter: {},
       content: raw,
-      error: error instanceof Error ? error.message : 'Invalid YAML frontmatter',
+      error: error instanceof Error ? error.message : i18n.global.t('note.frontmatterInvalid'),
     }
   }
 }

@@ -14,14 +14,15 @@ export default tseslint.config(
     files: ['packages/**/*.ts'],
     rules: {}
   },
-  // Tokens only (DESIGN.md, UI-1): editor-blocks ships UI, so raw colours / px fail there.
+  // Tokens only (DESIGN.md, UI-1): editor-blocks and the design-system components ship UI,
+  // so raw colours / px fail there. The tokens folder is the one place values live.
   {
-    files: ['packages/editor-blocks/src/**/*.vue'],
+    files: ['packages/{editor-blocks,design-system}/src/**/*.vue'],
     languageOptions: { parser: rawParser },
   },
   {
-    files: ['packages/editor-blocks/src/**/*.{ts,vue}'],
-    ignores: ['**/*.test.ts'],
+    files: ['packages/{editor-blocks,design-system}/src/**/*.{ts,vue}'],
+    ignores: ['**/*.test.ts', 'packages/design-system/src/tokens/**'],
     plugins: { fluffmind },
     rules: { 'fluffmind/no-raw-tokens': 'error' }
   }

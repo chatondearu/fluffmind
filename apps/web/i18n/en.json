@@ -214,6 +214,8 @@
   "note": {
     "error": "Error",
     "folderPrefix": "Folder: {folder}",
+    "frontmatterInvalid": "Invalid YAML frontmatter",
+    "frontmatterNotMapping": "Frontmatter must be a YAML mapping",
     "linkUrl": "Link URL",
     "properties": {
       "add": "Add",
@@ -232,6 +234,7 @@
       "value": "Value",
       "yamlPreview": "YAML preview"
     },
+    "saveFailed": "Save failed.",
     "saved": "Saved",
     "saving": "Saving…",
     "untitled": "Untitled",

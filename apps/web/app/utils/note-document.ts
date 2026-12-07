@@ -1,6 +1,8 @@
 import type { BlockNode } from '@fluffmind/editor-blocks'
 import { blockPlainText } from '@fluffmind/editor-blocks'
 
+import { i18n } from '../composables/useLocale'
+
 export function slugifyNoteId(text: string): string {
   const slug = text
     .normalize('NFKD')
@@ -25,7 +27,7 @@ export function noteTitleFromBlocks(blocks: BlockNode[]): string {
     if (line && !line.startsWith('/')) return line
   }
 
-  return 'Sans titre'
+  return i18n.global.t('note.untitled')
 }
 
 export function noteIdFromBlocks(blocks: BlockNode[], folderPrefix: string | null = null): string {
