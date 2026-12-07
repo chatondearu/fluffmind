@@ -18,7 +18,7 @@ Nuxt builds as an SPA embedded in the binary; `fluffmind serve --vault <dir>` ru
 - [ ] With no Node running: open, edit, create, rename, delete notes and folders; graph, backlinks, search and boards work. (API covered by `tests/front_door.rs`; browser walk-through still to do, see Notes.)
 - [x] Unported `/api/*` is proxied to `FLUFFMIND_LEGACY_URL` when set, else 404.
 - [x] `--host 0.0.0.0` in mode `none` exits with the S0 message unless `FLUFFMIND_ALLOW_OPEN=1`.
-- [ ] `pnpm typecheck` and the SPA build green. (typecheck green locally; the SPA build runs in CI, step "SPA build".)
+- [x] `pnpm typecheck` and the SPA build green (CI step "SPA build", PR #175).
 
 ## Notes
 
