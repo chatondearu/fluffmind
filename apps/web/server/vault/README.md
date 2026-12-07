@@ -31,6 +31,9 @@ path. Reads always go through the in-memory index; writes go exclusively through
 - `write.ts` — `writeToWorkspace`: lock, create/update note, commit + optional push
   via `@fluffmind/integrations`.
 - `mutations.ts` — rename/delete note & folder (same lock).
+- `core.ts` — with `FLUFFMIND_CORE_URL` set, `write.ts`, `mutations.ts` and
+  `createVaultFolder` send the file change to the Rust core (`fluffmind serve`,
+  PLAN-043 R1) and skip Git; reads stay local.
 
 ## Read-only guarantee (P0-AC-6)
 
