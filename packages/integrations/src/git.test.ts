@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { simpleGit } from 'simple-git'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { commitAndPush, ensureWorkingCopy, GitConflictError, pullFromRemote, resetHardToRemote } from './git.ts'
 
 describe('ensureWorkingCopy with empty remote', () => {
@@ -78,6 +78,7 @@ describe('ensureWorkingCopy inside an existing work tree', () => {
   const dirs: string[] = []
 
   afterEach(async () => {
+    vi.unstubAllEnvs()
     await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
   })
 
@@ -85,6 +86,8 @@ describe('ensureWorkingCopy inside an existing work tree', () => {
     ['non-empty', true],
     ['missing', false],
   ])('never git-inits a %s <repo>/foam vault and leaves the enclosing repo alone', async (_label, withNote) => {
+    // Even with the opt-in, the work-tree probe must still block a nested repo.
+    vi.stubEnv('VAULT_GIT_INIT', '1')
     const repo = await mkdtemp(join(tmpdir(), 'fluff-project-'))
     dirs.push(repo)
     const project = simpleGit(repo)
@@ -110,6 +113,69 @@ describe('ensureWorkingCopy inside an existing work tree', () => {
     expect((await project.log()).total).toBe(1)
     expect((await project.getConfig('user.name', 'local')).value).toBe('Owner')
     await expect(resetHardToRemote(git, { branch: 'main' })).rejects.toBeInstanceOf(GitConflictError)
+  })
+})
+
+describe('ensureWorkingCopy on a plain folder', () => {
+  const dirs: string[] = []
+
+  afterEach(async () => {
+    vi.unstubAllEnvs()
+    await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
+  })
+
+  async function tempDir(prefix: string): Promise<string> {
+    const dir = await mkdtemp(join(tmpdir(), prefix))
+    dirs.push(dir)
+    return dir
+  }
+
+  async function saveNote(vault: string, git: Awaited<ReturnType<typeof ensureWorkingCopy>>) {
+    await writeFile(join(vault, 'edit.md'), '# edit\n', 'utf-8')
+    return commitAndPush(git, { branch: 'main', message: 'Update edit', remoteConfigured: false })
+  }
+
+  it('still git-inits an empty folder', async () => {
+    const vault = await tempDir('fluff-empty-')
+
+    const git = await ensureWorkingCopy({ path: vault, branch: 'main' })
+
+    expect(await readdir(vault)).toContain('.git')
+    expect(await saveNote(vault, git)).toEqual({ committed: true, pushed: false })
+  })
+
+  it('skips Git for a non-empty plain folder without VAULT_GIT_INIT', async () => {
+    const vault = await tempDir('fluff-plain-')
+    await writeFile(join(vault, 'note.md'), '# note\n', 'utf-8')
+
+    const git = await ensureWorkingCopy({ path: vault, branch: 'main' })
+
+    expect(await saveNote(vault, git)).toEqual({ committed: false, pushed: false })
+    expect(await readdir(vault)).not.toContain('.git')
+    expect(await readFile(join(vault, 'edit.md'), 'utf-8')).toBe('# edit\n')
+  })
+
+  it('adopts a non-empty plain folder with VAULT_GIT_INIT=1', async () => {
+    vi.stubEnv('VAULT_GIT_INIT', '1')
+    const vault = await tempDir('fluff-plain-')
+    await writeFile(join(vault, 'note.md'), '# note\n', 'utf-8')
+
+    const git = await ensureWorkingCopy({ path: vault, branch: 'main' })
+
+    expect(await readdir(vault)).toContain('.git')
+    expect(await saveNote(vault, git)).toEqual({ committed: true, pushed: false })
+  })
+
+  it('fails closed when the work-tree probe errors for another reason', async () => {
+    const vault = await tempDir('fluff-probe-')
+    // An empty PATH makes every git spawn fail with ENOENT (missing binary).
+    vi.stubEnv('PATH', await tempDir('fluff-nopath-'))
+
+    const git = await ensureWorkingCopy({ path: vault, branch: 'main' })
+    expect(await saveNote(vault, git)).toEqual({ committed: false, pushed: false })
+    vi.unstubAllEnvs()
+
+    expect(await readdir(vault)).toEqual(['edit.md'])
   })
 })
 

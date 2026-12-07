@@ -5,6 +5,10 @@
 #
 # Usage: copy .env.example to .env (set VAULT_PATH to a real markdown vault, e.g. this
 # Foam vault), then `docker compose up`. Optional: VAULT_READONLY=true to reject writes.
+#
+# Only VAULT_PATH is mounted (at /vault): the container cannot see a parent `.git`, so a
+# vault inside a repo (e.g. `<repo>/foam`) looks like a plain folder. A non-empty plain
+# folder is never `git init`ed (files are saved, no commit) unless VAULT_GIT_INIT=1.
 
 services:
   web:
@@ -26,6 +30,7 @@ services:
       FLUFFMIND_DAEMON_TOKEN: ${FLUFFMIND_DAEMON_TOKEN:?set FLUFFMIND_DAEMON_TOKEN in .env}
       GIT_REMOTE_URL: ${GIT_REMOTE_URL:-}
       GIT_BRANCH: ${GIT_BRANCH:-main}
+      VAULT_GIT_INIT: ${VAULT_GIT_INIT:-}
       AUTH_DISABLED: ${AUTH_DISABLED:-true}
       # Nuxt binds 0.0.0.0 inside the container, but the port is published on loopback only.
       FLUFFMIND_ALLOW_OPEN: ${FLUFFMIND_ALLOW_OPEN:-1}

@@ -110,10 +110,14 @@ See the root `AGENTS.md` and `DESIGN.md` first. This file covers this app specif
   `POST /api/webhooks/github` (installation + push events). Falls back to
   `GITHUB_WEBHOOK_SECRET`.
 - `POST /api/workspaces/adopt` lets an owner (or `workspace:manage`) copy legacy `VAULT_PATH` contents into the active workspace vault when it is still empty (or only has `.git`).
-- `GIT_REMOTE_URL` (optional) — if unset, writes still commit locally (`git init`'d
-  automatically), just never pushed. If set, `writeToWorkspace` pushes and rebases
-  automatically on a rejected push.
+- `GIT_REMOTE_URL` (optional) — if unset, writes still commit locally, just never
+  pushed. If set, `writeToWorkspace` pushes and rebases automatically on a rejected push.
 - `GIT_BRANCH` (optional, default `main`).
+- `VAULT_GIT_INIT` (optional) — `ensureWorkingCopy` `git init`s an empty vault folder
+  automatically, but a **non-empty** folder that is not a repo only when this is exactly
+  `1`; otherwise Git is skipped (files saved, no commit). A folder inside another work
+  tree, or a failed work-tree probe, always skips Git (PLAN-043 R0). So workspace
+  creation must leave the vault empty: `bootstrapWorkspace` seeds `welcome.md` after init.
 - `SYNC_MODE` (optional, default `git-live`) — auth-off live path: `git-live` commits
   via Git; `mesh-live` writes files only (no live commit/push). Per-workspace column
   `workspace_config.sync_mode` when auth is on.

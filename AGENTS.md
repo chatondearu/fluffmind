@@ -92,6 +92,9 @@ P2 env vars are now part of the standard environment shape:
 - `FLUFFMIND_ALLOW_OPEN` (optional) — `1` allows an auth-off server on a public bind/URL.
   The local `docker-compose.yml` sets it (port published on `127.0.0.1` only).
 - `VAULT_READONLY` (optional) — when exactly `true`, reject vault mutations (HTTP 403).
+- `VAULT_GIT_INIT` (optional) — `1` lets `ensureWorkingCopy` `git init` a **non-empty**
+  vault folder that is not a repo; otherwise Git is skipped for it (empty folders are
+  always init'd). Compose mounts only `/vault`, so it cannot see a parent `.git`.
 - `FLUFFMIND_DAEMON_TOKEN` (optional) — daemon bearer token (`Authorization: Bearer`, every
   route except `/health`); **required** when the daemon binds a non-loopback `--host`.
   Without it the daemon only answers loopback `Host` headers (403, DNS rebinding); writes
@@ -156,7 +159,7 @@ P2 env vars are now part of the standard environment shape:
   `docker-compose.yml`, and `docker-compose.coolify.yml` aligned whenever auth or
   workspace-related env vars change (`AUTH_DISABLED`, `FLUFFMIND_ALLOW_OPEN`, `WORKSPACES_ROOT`,
   `BETTER_AUTH_*`, `GITHUB_CLIENT_*`, `GITHUB_SYNC_TOKEN_SECRET`, `GITHUB_APP_*`,
-  `GITHUB_WEBHOOK_SECRET`, `VAULT_READONLY`, `SYNC_MODE`, `SYNC_WRITER_DEVICE`,
+  `GITHUB_WEBHOOK_SECRET`, `VAULT_READONLY`, `VAULT_GIT_INIT`, `SYNC_MODE`, `SYNC_WRITER_DEVICE`,
   `FLUFFMIND_DAEMON_URL`/`_TOKEN`, `FLUFFMIND_RELAY_URL`, `FLUFFMIND_MESH_DIRECT`,
   `FLUFFMIND_SYNC_INTERVAL_SECS`). The `sync` (and optional `relay`) service must exist in
   both compose files.

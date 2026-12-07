@@ -12,8 +12,9 @@
 #
 # Git sync (P1): set GIT_REMOTE_URL in Coolify's environment UI to clone/push a remote
 # vault repo into vault-data at boot (see .env.example for the HTTPS + token format).
-# Without it, the server still git-inits /data/vault locally — notes persist in the
-# vault-data volume, but nothing is pushed to GitHub.
+# Without it, the server still git-inits an empty /data/vault locally — notes persist in
+# the vault-data volume, but nothing is pushed to GitHub. Only that volume is mounted; a
+# non-empty /data/vault that is not a repo is never `git init`ed unless VAULT_GIT_INIT=1.
 #
 # P2 auth/workspaces env is wired here ahead of full feature rollout so deployment
 # shape does not need another compose change later.
@@ -35,6 +36,7 @@ services:
       - FLUFFMIND_DAEMON_TOKEN=${SERVICE_PASSWORD_SYNC}
       - GIT_REMOTE_URL=${GIT_REMOTE_URL:-}
       - GIT_BRANCH=${GIT_BRANCH:-main}
+      - VAULT_GIT_INIT=${VAULT_GIT_INIT:-}
       - GITHUB_WEBHOOK_SECRET=${GITHUB_WEBHOOK_SECRET:-}
       - GITHUB_APP_ID=${GITHUB_APP_ID:-}
       - GITHUB_APP_PRIVATE_KEY=${GITHUB_APP_PRIVATE_KEY:-}

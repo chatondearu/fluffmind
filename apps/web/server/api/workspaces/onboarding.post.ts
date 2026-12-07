@@ -1,5 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir } from 'node:fs/promises'
 
 import { getAuth, getDb, member, workspaceConfig } from '@fluffmind/db'
 import { eq } from 'drizzle-orm'
@@ -63,15 +62,10 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  // Left empty: bootstrapWorkspace git-inits it, then seeds and commits welcome.md.
+  // A non-empty plain folder would skip Git (VAULT_GIT_INIT, PLAN-043 R0).
   const vaultPath = getWorkspaceVaultPath(created.id)
   await mkdir(vaultPath, { recursive: true })
-
-  const welcomePath = join(vaultPath, 'welcome.md')
-  await writeFile(
-    welcomePath,
-    `# Welcome to Fluffmind\n\nYour vault is ready. Create notes from the home page or edit this file.\n`,
-    'utf-8',
-  )
 
   await db.insert(workspaceConfig).values({
     organizationId: created.id,
