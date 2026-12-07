@@ -1,10 +1,12 @@
 ---
 title: "ci(parity-ui): team-shape app instance (Archive read-only grant)"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-08
 blocked_by: [ui-redesign-1-tokens]
 ---
+
+PR: https://github.com/chatondearu/fluffmind/pull/186
 
 Deferred from [[ui-redesign-1-tokens|UI-1]] (epic [[epic-ui-redesign]] § Deferred work). Needed by the first card that sets a **team-shape** parity item `done` (`PARITY_APP_MODE=team`): UI-3 (`shell.vault-menu` read-only / role hints) at the latest.
 
