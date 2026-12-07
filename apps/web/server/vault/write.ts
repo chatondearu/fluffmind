@@ -4,6 +4,7 @@ import { dirname } from 'node:path'
 import { ensureWorkingCopy, commitAndPush, GitConflictError } from '@fluffmind/integrations'
 import { writeFileAtomic } from './atomic-write'
 import { assertWithinContentRoots } from './content-roots'
+import { coreRequest, encodeVaultPath, isCoreEnabled } from './core'
 import { withWorkspaceLock } from './lock'
 import { InvalidNoteIdError, resolveNoteFilePath } from './note-id'
 import { parseNote, serializeNoteFile } from './parser'
@@ -86,7 +87,8 @@ async function resolveFrontmatterForWrite(
 /**
  * The single write path for the vault: acquire the workspace lock, apply the change to
  * the server's working copy, then either commit+push (`syncMode=git-live`) or skip Git
- * (`syncMode=mesh-live`, PRD-042), invalidate the read index. Updates an existing note
+ * (`syncMode=mesh-live`, PRD-042, or `FLUFFMIND_CORE_URL` set: the Rust core writes the
+ * file, PLAN-043 R1), invalidate the read index. Updates an existing note
  * or creates a new one when `id` is not yet in the index.
  *
  * Assumes `VAULT_PATH` is set. The working copy is bootstrapped at server start (and
@@ -124,7 +126,6 @@ export async function writeToWorkspace(
     }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      await mkdir(dirname(filePath), { recursive: true })
       isCreate = true
     }
 
@@ -139,7 +140,14 @@ export async function writeToWorkspace(
     const raw = serializeNoteFile(content, frontmatter)
     const contentHash = sha256Hex(raw)
 
-    await writeFileAtomic(filePath, raw)
+    if (isCoreEnabled()) {
+      await coreRequest('PUT', workspaceId, `notes/${encodeVaultPath(id)}`, { content: raw })
+    }
+    else {
+      if (isCreate)
+        await mkdir(dirname(filePath), { recursive: true })
+      await writeFileAtomic(filePath, raw)
+    }
 
     // Mesh-live: persist files only — Git is export/backup, not the live path (ADR-016/018).
     if (config.syncMode === 'mesh-live') {
@@ -155,6 +163,13 @@ export async function writeToWorkspace(
       catch (error) {
         console.error(`[mesh-apply] publish failed for ${workspaceId}/${id}:`, error)
       }
+      return { committed: false, pushed: false, contentHash }
+    }
+
+    // Rust core: the save writes the file only (PLAN-043 R1, audit S1).
+    if (isCoreEnabled()) {
+      invalidateVaultIndex(workspaceId)
+      publishVaultInvalidate(workspaceId, { reason: 'note-write', noteId: id })
       return { committed: false, pushed: false, contentHash }
     }
 

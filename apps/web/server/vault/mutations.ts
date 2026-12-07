@@ -2,6 +2,7 @@ import { access, mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
 import { dirname, join, relative, sep } from 'node:path'
 import { commitAndPush, ensureWorkingCopy } from '@fluffmind/integrations'
 import { assertWithinContentRoots } from './content-roots'
+import { coreRequest, encodeVaultPath, isCoreEnabled } from './core'
 import { FOLDER_MARKER } from './folders'
 import { type MeshChange, publishMeshChanges } from './mesh-peer-bootstrap'
 import { InvalidNoteIdError, resolveNoteFilePath } from './note-id'
@@ -53,7 +54,8 @@ async function commitMutation(
   const config = await resolveWorkspaceConfig(workspaceId)
 
   // Mesh-live: persist files only — Git is export/backup, not the live path (ADR-016/018).
-  if (config.syncMode === 'mesh-live') {
+  // Same with the Rust core: no Git on the save path (PLAN-043 R1).
+  if (config.syncMode === 'mesh-live' || isCoreEnabled()) {
     invalidateVaultIndex(workspaceId)
     publishVaultInvalidate(workspaceId, invalidate)
     return { committed: false, pushed: false }
@@ -78,7 +80,10 @@ export async function deleteNoteFromWorkspace(workspaceId: string, id: string, w
     assertWithinContentRoots(id, config.contentRoots)
     assertMeshMutation(config.syncMode, writer, id)
     const filePath = resolveNoteFilePath(config.path, id)
-    await rm(filePath, { force: true })
+    if (isCoreEnabled())
+      await coreRequest('DELETE', workspaceId, `notes/${encodeVaultPath(id)}`)
+    else
+      await rm(filePath, { force: true })
     if (config.syncMode === 'mesh-live')
       await notifyMesh(workspaceId, writer, [{ noteId: id, deleted: true }])
     return commitMutation(workspaceId, `Delete ${id}`, { reason: 'note-write', noteId: id })
@@ -109,8 +114,12 @@ export async function renameNoteInWorkspace(workspaceId: string, id: string, new
       if (error instanceof VaultConflictError) throw error
     }
 
-    await mkdir(dirname(toPath), { recursive: true })
-    await rename(fromPath, toPath)
+    if (isCoreEnabled()) {
+      await coreRequest('PATCH', workspaceId, `notes/${encodeVaultPath(id)}`, { newId: trimmed })
+    } else {
+      await mkdir(dirname(toPath), { recursive: true })
+      await rename(fromPath, toPath)
+    }
     if (config.syncMode === 'mesh-live')
       await notifyMesh(workspaceId, writer, [{ noteId: id, deleted: true }, { noteId: trimmed }])
     const result = await commitMutation(workspaceId, `Rename ${id} -> ${trimmed}`, {
@@ -147,8 +156,12 @@ export async function renameVaultFolder(workspaceId: string, oldPath: string, ne
     }
 
     const meshNoteIds = config.syncMode === 'mesh-live' ? await listNoteIds(config.path, fromDir) : []
-    await mkdir(dirname(toDir), { recursive: true })
-    await rename(fromDir, toDir)
+    if (isCoreEnabled()) {
+      await coreRequest('PATCH', workspaceId, `folders/${encodeVaultPath(oldPath)}`, { newPath })
+    } else {
+      await mkdir(dirname(toDir), { recursive: true })
+      await rename(fromDir, toDir)
+    }
     await notifyMesh(workspaceId, writer, [
       ...meshNoteIds.map(noteId => ({ noteId, deleted: true })),
       ...meshNoteIds.map(noteId => ({ noteId: `${newPath}${noteId.slice(oldPath.length)}` })),
@@ -169,7 +182,9 @@ export async function deleteVaultFolder(workspaceId: string, folderPath: string,
     const noteIds = recursive ? await listNoteIds(config.path, dirPath) : []
     const noteCount = noteIds.length
 
-    if (recursive) {
+    if (isCoreEnabled()) {
+      await coreRequest('DELETE', workspaceId, `folders/${encodeVaultPath(folderPath)}${recursive ? '?recursive=1' : ''}`)
+    } else if (recursive) {
       await rm(dirPath, { recursive: true, force: true })
     } else {
       const entries = await readdir(dirPath)
