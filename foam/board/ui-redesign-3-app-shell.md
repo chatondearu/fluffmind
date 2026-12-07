@@ -24,5 +24,6 @@ Match the prototype shell: `#/v/handbook/n/guides/onboarding` (sidebar, tabs, br
 - [ ] Tabs: `⌘`/`Ctrl`-click opens a new tab, close buttons labelled, kept per vault in localStorage; split right (`Alt`-click, menu, button) with a closable second pane; no tabs/split below 768px.
 - [ ] Sidebar collapses with `⌘\`; on mobile a drawer with focus moved in, `Esc` and scrim close it, focus returns to ☰ (`aria-expanded`).
 - [ ] A11y: skip link, landmarks (`nav`, `main`, `aside`), one `h1` per view, route changes announced; keyboard-only walk-through: open vault → folder → note → new tab → split → close.
+- [ ] One shared page container (brief § Page containers) used by the note, tag view and missing-note pages, with a pane header and left-aligned content; the board uses it without a max width. No page sets its own width or centres its content.
 - [ ] `/` opens the vault's last note (or an empty state) — the static welcome page and its missing "+" button are gone.
 - [ ] `cda-design-loop` at 375/768/1440 on a note, a folder-deep note and the empty state: PASS or PASS_WITH_NITS.

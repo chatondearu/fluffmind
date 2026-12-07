@@ -119,7 +119,11 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--fm-primary); w
 .outline a:hover { background: var(--fm-surface); color: var(--fm-ink); }
 
 /* Note */
-.note { max-width: calc(var(--fm-note-max-width) + 2 * var(--fm-space-page)); margin: 0 auto; padding: 24px var(--fm-space-page) 120px; }
+/* The one page container: note, tag view, missing note, board. Content is left-aligned
+   inside it; only the column itself is centred, and only on wide screens. */
+.note { width: 100%; max-width: calc(var(--fm-note-max-width) + 2 * var(--fm-space-page)); margin: 0 auto; padding: 24px var(--fm-space-page) 120px; text-align: left; }
+.note-wide { max-width: none; padding-left: var(--fm-space-xl); padding-right: var(--fm-space-xl); }
+.page-spacer { height: 40px; }
 .page-icon { font-size: 56px; line-height: 1; margin: 16px 0 8px; }
 .page-title { font-size: 40px; font-weight: 600; line-height: 1.2; letter-spacing: -0.5px; color: var(--fm-ink); margin: 0 0 12px; outline: none; }
 .page-title:focus-visible { outline: 2px solid var(--fm-primary); outline-offset: 4px; }
@@ -195,7 +199,7 @@ dialog::backdrop { background: var(--fm-scrim); }
 .graph-list ul { columns: 2; padding-left: 18px; }
 
 /* Boards */
-.board { display: flex; gap: 12px; align-items: flex-start; padding: 8px 24px 40px; overflow-x: auto; }
+.board { display: flex; gap: 12px; align-items: flex-start; padding: 8px 0 40px; overflow-x: auto; }
 .col { width: 260px; flex: none; background: var(--fm-surface); border-radius: var(--fm-radius-md); padding: 8px; }
 .col h3 { margin: 4px 6px 8px; font-size: 14px; font-weight: 600; color: var(--fm-ink); display: flex; justify-content: space-between; }
 .card { background: var(--fm-canvas); border: 1px solid var(--fm-hairline); border-radius: var(--fm-radius-md); box-shadow: var(--fm-shadow-subtle); padding: 8px 10px; margin-bottom: 6px; display: grid; gap: 6px; }
@@ -221,9 +225,13 @@ dialog::backdrop { background: var(--fm-scrim); }
 .step { font-size: 13px; font-weight: 500; color: var(--fm-slate); margin: 24px 0 4px; }
 
 /* Settings (Obsidian-style: section list + pane) */
-.settings { display: flex; height: 100%; }
+/* Settings fill the whole main area; every section uses the same content container. */
+.settings { display: flex; flex: 1; min-width: 0; height: 100%; }
 .settings-nav { width: 220px; flex: none; padding: 16px 8px; border-right: 1px solid var(--fm-hairline); }
-.settings-pane { flex: 1; min-width: 0; overflow: auto; padding: 24px 40px 80px; max-width: 900px; }
+.settings-pane { flex: 1; min-width: 0; overflow: auto; padding: 24px 40px 80px; }
+.settings-content { width: 100%; max-width: var(--fm-settings-content-width); }
+.settings-content .toolbar .input { flex: 0 1 260px; height: 32px; }
+.table .select { height: 32px; width: auto; }
 .settings-pane h1 { font-size: 22px; font-weight: 600; color: var(--fm-ink); margin: 0 0 16px; }
 .settings-pane h2 { font-size: 16px; font-weight: 600; color: var(--fm-ink); margin: 28px 0 8px; }
 .setting { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 14px 0; border-bottom: 1px solid var(--fm-hairline); }
