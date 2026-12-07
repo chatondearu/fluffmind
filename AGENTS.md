@@ -68,7 +68,17 @@ pnpm workspaces + Turborepo.
   `/api/events` instead of `/ws/vault`); unported `/api/*` goes to `FLUFFMIND_LEGACY_URL`,
   else 404. Auth mode `none` only: no `FLUFFMIND_CORE_TOKEN` + non-loopback `--host` exits
   with the S0 message unless `FLUFFMIND_ALLOW_OPEN=1`; every write must be JSON (CSRF
-  guard), so UI calls without a body send `body: {}`. **A parser or index change on either side
+  guard), so UI calls without a body send `body: {}`. Since R4b (`auth.rs`) a solo instance
+  can be locked: `fluffmind set-pin` (6+ digits, loopback bind only) or `set-password` (8+
+  characters; `FLUFFMIND_ADMIN_PASSWORD` sets it on a first start without a lock) write an
+  argon2id hash to `[auth]` in `fluffmind.toml` and end every session. Sessions live in
+  `<data dir>/fluffmind.db` (SQLite, `schema_version` migrations at start, token stored as
+  SHA-256); cookie `fm_session` is `HttpOnly; SameSite=Strict`, plus `Secure` off loopback
+  (so serve a LAN/VPS bind over HTTPS). Every route except `/health` and `/login` needs a
+  session or the bearer token; a page request gets the binary's own lock page (401), never
+  the SPA. 5 failed logins lock out for 30 s, doubling to 1 h (PIN: one shared counter;
+  password: per client address). A `pin` lock with a non-loopback `--host` refuses to start.
+  `tests/solo_lock.rs` holds the route-table test: list every new route there. **A parser or index change on either side
   must keep `pnpm parity` clean** (`scripts/parity/`, CI job `parity`): add a fixture note
   for the case, or list a known difference with its reason.
 - `packages/editor-blocks`, `packages/db` — still empty shells on purpose (P0
@@ -113,7 +123,8 @@ The Rust daemon (Rust pinned in `mise.toml` / flake; iroh pinned to an exact ver
 The core: `mise exec -- cargo run -p fluffmind-server -- serve --vault "$VAULT_PATH"`, then
 run Nuxt with `FLUFFMIND_CORE_URL=http://127.0.0.1:8788`. Solo without Node (R4a):
 `pnpm --filter @fluffmind/web run generate`, then the same `serve` and open
-`http://127.0.0.1:8788`.
+`http://127.0.0.1:8788`. Lock it (R4b): `mise exec -- cargo run -p fluffmind-server -- set-pin`
+(or `set-password`; `--data-dir` as for `serve`), then restart `serve`.
 
 Or via Docker: `cp .env.example .env` (set `VAULT_PATH`), then `docker compose up` —
 see the Dockerfile/compose files' own comments for what each stage/service is for.

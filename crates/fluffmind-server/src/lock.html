@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{title}}</title>
+<script>
+  if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark'
+</script>
+<style>
+{{tokens}}
+* { box-sizing: border-box; }
+body { margin: 0; font: 400 14px/1.5 var(--fm-font-sans); color: var(--fm-charcoal); background: var(--fm-sidebar); }
+main { min-height: 100vh; display: grid; place-items: center; padding: var(--fm-space-md); }
+.lock-card { width: min(360px, 100%); padding: var(--fm-space-xxl) var(--fm-space-xl); background: var(--fm-canvas); border: 1px solid var(--fm-hairline); border-radius: var(--fm-radius-lg); text-align: center; }
+.logo { width: 40px; height: 40px; border-radius: var(--fm-radius-md); background: var(--fm-primary); color: var(--fm-on-primary); display: inline-grid; place-items: center; font-weight: 700; font-size: 20px; }
+h1 { font-size: 24px; font-weight: 600; line-height: 1.2; color: var(--fm-ink); margin: var(--fm-space-md) 0 var(--fm-space-xxs); }
+p { margin: 0; color: var(--fm-slate); }
+form { display: grid; gap: var(--fm-space-xs); margin-top: var(--fm-space-xl); text-align: left; }
+label { font-weight: 500; color: var(--fm-ink); }
+input { height: 40px; padding: 0 var(--fm-space-sm); font: inherit; font-size: 16px; color: var(--fm-ink); background: var(--fm-canvas); border: 1px solid var(--fm-border-input); border-radius: var(--fm-radius-md); }
+button { height: 40px; margin-top: var(--fm-space-xs); font: inherit; font-weight: 500; color: var(--fm-on-primary); background: var(--fm-primary); border: 0; border-radius: var(--fm-radius-md); cursor: pointer; transition: background var(--fm-duration) var(--fm-easing); }
+button:hover { background: var(--fm-primary-pressed); }
+button:disabled { cursor: progress; }
+input:focus-visible, button:focus-visible { outline: 2px solid var(--fm-primary); outline-offset: 2px; }
+.lock-msg { min-height: 20px; font-size: 13px; color: var(--fm-error); }
+@media (max-width: 767px) { input, button { height: 44px; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="lock-card">
+    <div class="logo" aria-hidden="true">F</div>
+    <h1>{{title}}</h1>
+    <p>{{hint}}</p>
+    <form id="unlock" data-wrong="{{wrong}}" data-locked="{{locked}}" data-offline="{{offline}}">
+      <label for="secret">{{label}}</label>
+      <input id="secret" name="secret" {{input}} required autofocus aria-describedby="lock-msg">
+      <p id="lock-msg" class="lock-msg" role="alert"></p>
+      <button type="submit">{{unlock}}</button>
+    </form>
+  </div>
+</main>
+<script>
+  const form = document.getElementById('unlock')
+  const message = document.getElementById('lock-msg')
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const button = form.querySelector('button')
+    button.disabled = true
+    message.textContent = ''
+    try {
+      // JSON only: the server refuses form posts (CSRF guard).
+      const response = await fetch('/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ secret: form.secret.value }),
+      })
+      if (response.ok) {
+        if (location.pathname === '/login') location.replace('/')
+        else location.reload()
+        return
+      }
+      message.textContent = response.status === 429
+        ? form.dataset.locked.replace('{s}', response.headers.get('retry-after') || '30')
+        : form.dataset.wrong
+      form.secret.value = ''
+      form.secret.focus()
+    }
+    catch {
+      message.textContent = form.dataset.offline
+    }
+    finally {
+      button.disabled = false
+    }
+  })
+</script>
+</body>
+</html>

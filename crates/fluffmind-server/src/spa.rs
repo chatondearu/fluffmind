@@ -38,12 +38,15 @@ fn content_type(path: &str) -> &'static str {
         Some("html") => "text/html; charset=utf-8",
         Some("js" | "mjs") => "text/javascript; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
-        Some("json" | "map") => "application/json",
+        Some("json") => "application/json",
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
         Some("ico") => "image/x-icon",
         Some("webp") => "image/webp",
         Some("woff2") => "font/woff2",
+        Some("woff") => "font/woff",
+        Some("wasm") => "application/wasm",
         Some("txt") => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
@@ -53,6 +56,10 @@ fn content_type(path: &str) -> &'static str {
 /// build (tests).
 pub async fn serve(dir: Option<&Path>, path: &str) -> Response {
     let path = path.trim_start_matches('/');
+    // Source maps would publish the app's source; never served, even if a build emits them.
+    if path.ends_with(".map") {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     if is_safe(path) {
         if let Some(data) = file(dir, path).await {
             // Nuxt hashes everything under `_nuxt/`.

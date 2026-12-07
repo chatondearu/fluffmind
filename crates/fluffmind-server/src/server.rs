@@ -9,6 +9,9 @@
 //!
 //! R4a, the front door for solo instances: the UI's `/api/*` (`api.rs`, unported routes to
 //! `FLUFFMIND_LEGACY_URL`) and the SPA (`spa.rs`) for every other `GET`.
+//!
+//! R4b, the solo lock (`auth.rs`): `GET|POST /login`, `POST /logout`; the gate asks every
+//! other route for a session.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -33,6 +36,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 
 use crate::api::{self, Legacy};
+use crate::auth::{self, Lock, Secret, Solo};
 use crate::config::{is_loopback, VaultEntry};
 use crate::snapshot::{Snapshotter, Status};
 use crate::vault::{Vault, VaultError};
@@ -57,6 +61,14 @@ pub struct Config {
     pub git: Option<PathBuf>,
     /// Idle time after the last save before a snapshot (`snapshot::DEFAULT_IDLE`).
     pub snapshot_idle: Duration,
+    /// Solo lock (R4b): every route except `/health` and `/login` needs a session (or the
+    /// bearer token, when set).
+    pub lock: Option<Lock>,
+    /// Holds `fluffmind.db` (sessions); required with `lock`.
+    pub data_dir: Option<PathBuf>,
+    /// `Secure` session cookie: the server is reached over the network (non-loopback bind),
+    /// which must be HTTPS.
+    pub secure_cookie: bool,
 }
 
 /// A change made through this API, sent on `GET /core/v1/events`. `change` is
@@ -83,6 +95,7 @@ pub(crate) struct AppState {
     pub(crate) legacy: Option<Legacy>,
     pub(crate) spa_dir: Option<PathBuf>,
     pub(crate) events: broadcast::Sender<VaultEvent>,
+    pub(crate) solo: Option<Solo>,
 }
 
 impl AppState {
@@ -152,6 +165,16 @@ pub fn router(config: Config) -> Result<Router, String> {
         vaults.insert(entry.id.clone(), vault);
         snapshots.insert(entry.id.clone(), Arc::new(snapshot));
     }
+    let solo = match config.lock {
+        Some(lock) => {
+            let dir = config
+                .data_dir
+                .as_deref()
+                .ok_or("A lock needs a data dir for its sessions")?;
+            Some(Solo::new(lock, dir, config.secure_cookie)?)
+        }
+        None => None,
+    };
     let state: Shared = Arc::new(AppState {
         vaults,
         snapshots,
@@ -161,8 +184,13 @@ pub fn router(config: Config) -> Result<Router, String> {
         legacy: config.legacy,
         spa_dir: config.spa_dir,
         events: broadcast::channel(EVENT_BUFFER).0,
+        solo,
     });
-    Ok(api::routes()
+    let routes = match state.solo {
+        Some(_) => api::routes().merge(auth::routes()),
+        None => api::routes(),
+    };
+    Ok(routes
         .route("/health", get(health))
         .route("/core/v1/events", get(events))
         .route("/core/v1/vaults/{vault}/notes", get(list_notes))
@@ -227,11 +255,24 @@ fn is_json(request: &Request) -> bool {
         .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"))
 }
 
-/// Bearer gate on every route except `/health`; without a token, loopback `Host` only
-/// (unless `FLUFFMIND_ALLOW_OPEN=1`). Every write (DELETE included) must be JSON: with no
-/// CORS ever granted, that keeps other sites' pages from writing (the UI's CSRF guard).
+fn has_bearer(token: &str, request: &Request) -> bool {
+    request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split_once(' '))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .is_some_and(|(_, given)| tokens_match(token, given))
+}
+
+/// Every route except `/health` (and `/login` when locked) needs the bearer token (when
+/// set) or a solo-lock session (when locked); a page request without either gets the lock
+/// page. Without a token or a password, loopback `Host` only (unless
+/// `FLUFFMIND_ALLOW_OPEN=1`). Every write (DELETE included) must be JSON: with no CORS ever
+/// granted, that keeps other sites' pages from writing (the UI's CSRF guard).
 async fn gate(State(state): State<Shared>, request: Request, next: Next) -> Response {
-    if state.token.is_none() && !state.allow_open {
+    let password = state.solo.as_ref().map(Solo::secret) == Some(Secret::Password);
+    if state.token.is_none() && !state.allow_open && !password {
         // A missing Host is not a browser (they always send it): HTTP/1.0 probes and
         // in-process tests.
         let host = request.headers().get(header::HOST);
@@ -239,16 +280,27 @@ async fn gate(State(state): State<Shared>, request: Request, next: Next) -> Resp
             return ApiError(StatusCode::FORBIDDEN, "Forbidden host".into()).into_response();
         }
     }
-    if let Some(token) = &state.token {
-        let given = request
-            .headers()
-            .get(header::AUTHORIZATION)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.split_once(' '))
-            .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
-            .map(|(_, token)| token);
-        if request.uri().path() != "/health" && !given.is_some_and(|g| tokens_match(token, g)) {
-            return ApiError(StatusCode::UNAUTHORIZED, "Unauthorized".into()).into_response();
+    let path = request.uri().path();
+    let public = path == "/health" || (state.solo.is_some() && path == "/login");
+    if !public && (state.token.is_some() || state.solo.is_some()) {
+        let allowed = state
+            .token
+            .as_deref()
+            .is_some_and(|token| has_bearer(token, &request))
+            || state
+                .solo
+                .as_ref()
+                .is_some_and(|solo| solo.has_session(request.headers()));
+        if !allowed {
+            let is_page = matches!(*request.method(), Method::GET | Method::HEAD)
+                && !path.starts_with("/api/")
+                && !path.starts_with("/core/");
+            return match &state.solo {
+                Some(solo) if is_page => {
+                    auth::lock_page(solo.secret(), request.headers(), StatusCode::UNAUTHORIZED)
+                }
+                _ => ApiError(StatusCode::UNAUTHORIZED, "Unauthorized".into()).into_response(),
+            };
         }
     }
     if !matches!(*request.method(), Method::GET | Method::HEAD) && !is_json(&request) {
