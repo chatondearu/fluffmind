@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use pulldown_cmark::{Event, Options, Parser as Markdown, Tag, TagEnd};
 use serde::Serialize;
 use serde_json::{Map, Number, Value};
-use yaml_rust2::parser::{Event as YamlEvent, EventReceiver, Parser as YamlParser, Tag as YamlTag};
+use yaml_rust2::parser::{Event as YamlEvent, Parser as YamlParser, Tag as YamlTag};
 use yaml_rust2::scanner::TScalarStyle;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -85,93 +85,138 @@ fn split_frontmatter(raw: &str) -> Result<(Value, String), String> {
 
 // --- YAML (js-yaml 3 DEFAULT_SAFE_SCHEMA as gray-matter uses it) -----------------------
 
-/// Builds JSON from parser events: unlike a loaded tree, events keep the scalar style, so a
-/// quoted `"2024-01-01"` stays a string while a plain one becomes a timestamp.
+/// Nesting cap: deeper frontmatter is refused (Node fails with a RangeError and skips it).
+const MAX_DEPTH: usize = 128;
+/// Node cap, aliases counted expanded: an alias bomb (billion laughs) is refused.
+const MAX_NODES: usize = 100_000;
+
+/// Size of a built value: (nodes, height).
+type Shape = (usize, usize);
+
+struct Frame {
+    anchor: usize,
+    value: Value,
+    /// Pending mapping key.
+    key: Option<String>,
+    nodes: usize,
+    child_height: usize,
+}
+
+/// Builds JSON from parser events, iteratively and within `MAX_DEPTH` / `MAX_NODES`. Unlike
+/// a loaded tree, events keep the scalar style, so a quoted `"2024-01-01"` stays a string
+/// while a plain one becomes a timestamp.
 #[derive(Default)]
 struct JsonBuilder {
-    /// Open collections: (anchor id, value, pending mapping key).
-    stack: Vec<(usize, Value, Option<String>)>,
-    anchors: HashMap<usize, Value>,
+    stack: Vec<Frame>,
+    anchors: HashMap<usize, (Value, Shape)>,
+    nodes: usize,
     documents: usize,
     root: Option<Value>,
-    error: Option<String>,
 }
 
 impl JsonBuilder {
-    fn push_value(&mut self, value: Value, anchor: usize) {
-        if anchor > 0 {
-            self.anchors.insert(anchor, value.clone());
+    fn count(&mut self, nodes: usize) -> Result<(), String> {
+        self.nodes += nodes;
+        if self.nodes > MAX_NODES {
+            return Err(format!("frontmatter has more than {MAX_NODES} nodes"));
         }
-        let Some((_, parent, key)) = self.stack.last_mut() else {
+        Ok(())
+    }
+
+    fn push_value(&mut self, value: Value, anchor: usize, shape: Shape) -> Result<(), String> {
+        if anchor > 0 {
+            self.anchors.insert(anchor, (value.clone(), shape));
+        }
+        let Some(frame) = self.stack.last_mut() else {
             self.root = Some(value);
-            return;
+            return Ok(());
         };
-        match parent {
+        frame.nodes += shape.0;
+        frame.child_height = frame.child_height.max(shape.1);
+        match &mut frame.value {
             Value::Array(items) => items.push(value),
-            Value::Object(map) => match key.take() {
-                None => match value {
-                    Value::String(k) => *key = Some(k),
-                    Value::Null => *key = Some("null".into()),
-                    Value::Bool(b) => *key = Some(b.to_string()),
-                    Value::Number(n) => *key = Some(n.to_string()),
-                    _ => self.error = Some("unsupported complex mapping key".into()),
-                },
+            Value::Object(map) => match frame.key.take() {
+                None => {
+                    frame.key = Some(match value {
+                        Value::String(k) => k,
+                        Value::Null => "null".into(),
+                        Value::Bool(b) => b.to_string(),
+                        Value::Number(n) => n.to_string(),
+                        _ => return Err("unsupported complex mapping key".into()),
+                    })
+                }
                 Some(k) => {
                     if map.insert(k.clone(), value).is_some() {
-                        self.error = Some(format!("duplicated mapping key \"{k}\""));
+                        return Err(format!("duplicated mapping key \"{k}\""));
                     }
                 }
             },
             _ => unreachable!("only collections are pushed on the stack"),
         }
+        Ok(())
     }
-}
 
-impl EventReceiver for JsonBuilder {
-    fn on_event(&mut self, event: YamlEvent) {
+    fn open(&mut self, anchor: usize, value: Value) -> Result<(), String> {
+        if self.stack.len() >= MAX_DEPTH {
+            return Err(format!("frontmatter nests deeper than {MAX_DEPTH} levels"));
+        }
+        self.count(1)?;
+        self.stack.push(Frame {
+            anchor,
+            value,
+            key: None,
+            nodes: 1,
+            child_height: 0,
+        });
+        Ok(())
+    }
+
+    fn on_event(&mut self, event: YamlEvent) -> Result<(), String> {
         match event {
             YamlEvent::DocumentStart => self.documents += 1,
             YamlEvent::Scalar(text, style, anchor, tag) => {
-                let value = match resolve_scalar(text, style, tag.as_ref()) {
-                    Ok(value) => value,
-                    Err(e) => {
-                        self.error.get_or_insert(e);
-                        Value::Null
-                    }
-                };
-                self.push_value(value, anchor);
+                self.count(1)?;
+                let value = resolve_scalar(text, style, tag.as_ref())?;
+                self.push_value(value, anchor, (1, 0))?;
             }
-            YamlEvent::SequenceStart(anchor, _) => self.stack.push((anchor, json_array(), None)),
-            YamlEvent::MappingStart(anchor, _) => self.stack.push((anchor, json_object(), None)),
+            YamlEvent::SequenceStart(anchor, _) => self.open(anchor, Value::Array(Vec::new()))?,
+            YamlEvent::MappingStart(anchor, _) => self.open(anchor, Value::Object(Map::new()))?,
             YamlEvent::SequenceEnd | YamlEvent::MappingEnd => {
-                if let Some((anchor, value, _)) = self.stack.pop() {
-                    self.push_value(value, anchor);
+                if let Some(frame) = self.stack.pop() {
+                    let shape = (frame.nodes, frame.child_height + 1);
+                    self.push_value(frame.value, frame.anchor, shape)?;
                 }
             }
             YamlEvent::Alias(id) => {
-                let value = self.anchors.get(&id).cloned().unwrap_or(Value::Null);
-                self.push_value(value, 0);
+                let shape = self.anchors.get(&id).map_or((1, 0), |(_, shape)| *shape);
+                // Checked before the copy: an expanded alias counts in full.
+                if self.stack.len() + shape.1 > MAX_DEPTH {
+                    return Err(format!("frontmatter nests deeper than {MAX_DEPTH} levels"));
+                }
+                self.count(shape.0)?;
+                let value = self
+                    .anchors
+                    .get(&id)
+                    .map_or(Value::Null, |(value, _)| value.clone());
+                self.push_value(value, 0, shape)?;
             }
             _ => {}
         }
+        Ok(())
     }
-}
-
-fn json_array() -> Value {
-    Value::Array(Vec::new())
-}
-
-fn json_object() -> Value {
-    Value::Object(Map::new())
 }
 
 fn yaml_to_json(text: &str) -> Result<Value, String> {
     let mut builder = JsonBuilder::default();
-    YamlParser::new_from_str(text)
-        .load(&mut builder, true)
-        .map_err(|e| e.to_string())?;
-    if let Some(error) = builder.error {
-        return Err(error);
+    // `Parser::load` recurses per nesting level (a deep block can overflow the stack):
+    // pull events one by one instead.
+    let mut parser = YamlParser::new_from_str(text);
+    loop {
+        let (event, _) = parser.next_token().map_err(|e| e.to_string())?;
+        if event == YamlEvent::StreamEnd {
+            break;
+        }
+        builder.on_event(event)?;
     }
     if builder.documents > 1 {
         return Err("expected a single document".into());
@@ -599,6 +644,53 @@ mod tests {
         assert!(parse_note("---\na: 1\na: 2\n---\n").is_err());
         assert!(parse_note("---\na: [\n---\n").is_err());
         assert!(parse_note("---\na: !custom x\n---\n").is_err());
+    }
+
+    /// A recursion bug aborts the whole process on a small stack instead of failing a test.
+    fn on_small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(f)
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    #[test]
+    fn deep_frontmatter_is_refused_without_overflowing() {
+        on_small_stack(|| {
+            let block = format!("---\n{}1\n---\n# T", "- ".repeat(5000));
+            assert!(parse_note(&block).unwrap_err().contains("deeper than 128"));
+            let flow = format!("---\nx: {}{}\n---\n", "[".repeat(5000), "]".repeat(5000));
+            assert!(parse_note(&flow).is_err());
+            let fine = format!("---\n{}1\n---\n", "- ".repeat(100));
+            assert!(parse_note(&fine).is_ok());
+            let deep_quote = format!("{}deep [[link]]\n", "> ".repeat(5000));
+            assert!(parse_note(&deep_quote).is_ok());
+        });
+    }
+
+    #[test]
+    fn alias_bombs_are_refused() {
+        // Billion laughs: 10 levels of 10 aliases expand to 10^10 scalars.
+        let mut yaml = String::from("---\na0: &a0 [x, x, x, x, x, x, x, x, x, x]\n");
+        for i in 1..10 {
+            let refs = vec![format!("*a{}", i - 1); 10].join(", ");
+            yaml.push_str(&format!("a{i}: &a{i} [{refs}]\n"));
+        }
+        yaml.push_str("---\n");
+        let started = std::time::Instant::now();
+        let error = on_small_stack(move || parse_note(&yaml).unwrap_err());
+        assert!(error.contains("more than 100000 nodes"), "{error}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        // Aliases deeper than the cap once expanded are refused too.
+        let mut deep = format!("---\nd: &d {}1{}\n", "[".repeat(100), "]".repeat(100));
+        deep.push_str(&format!(
+            "e: {}*d{}\n---\n",
+            "[".repeat(100),
+            "]".repeat(100)
+        ));
+        assert!(parse_note(&deep).unwrap_err().contains("deeper than 128"));
     }
 
     #[test]

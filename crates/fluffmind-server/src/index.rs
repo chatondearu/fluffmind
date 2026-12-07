@@ -129,9 +129,20 @@ pub fn collate(a: &str, b: &str) -> Ordering {
         .then_with(|| a.cmp(b))
 }
 
+/// Larger note files are skipped (the API refuses bodies over the same size).
+const MAX_NOTE_BYTES: u64 = 16 * 1024 * 1024;
+
 fn read_lossy(path: &Path) -> io::Result<String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(MAX_NOTE_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_NOTE_BYTES {
+        return Err(io::Error::other("note file is larger than 16 MB"));
+    }
     // Node's `readFile(…, 'utf-8')` replaces invalid bytes too.
-    Ok(String::from_utf8_lossy(&std::fs::read(path)?).into_owned())
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 impl Index {
@@ -382,6 +393,16 @@ mod tests {
                 "Zèbre"
             ]
         );
+    }
+
+    #[test]
+    fn oversized_note_files_are_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("big.md");
+        std::fs::write(&path, vec![b'x'; MAX_NOTE_BYTES as usize + 1]).unwrap();
+        assert!(read_lossy(&path).is_err());
+        std::fs::write(&path, vec![b'x'; MAX_NOTE_BYTES as usize]).unwrap();
+        assert_eq!(read_lossy(&path).unwrap().len(), MAX_NOTE_BYTES as usize);
     }
 
     #[test]

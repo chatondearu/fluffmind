@@ -24,7 +24,7 @@ CI runs it in the `parity` job. Add a fixture note for every parser edge case yo
 ## Known differences
 
 The runner removes 1–3 from the Node answer before diffing; 4–9 are not exercised by
-the fixture.
+the fixture; 10 is covered by `cargo test` (`parser.rs`, `index.rs`).
 
 1. **No `filePath` in list items.** It is an absolute server path; the core keeps it
    private. The UI does not read it.
@@ -48,3 +48,7 @@ the fixture.
    rebuild. Rust skips it every time.
 9. **Error bodies.** Node answers 404 with `Note not found: <id>`, Rust with
    `{ "error": "Note not found" }`; the runner compares the status only.
+10. **Hard caps.** Rust skips a note whose frontmatter nests deeper than 128 levels or
+    holds more than 100 000 nodes (aliases counted expanded), or whose file is over
+    16 MB. Node has no such cap: deep nesting ends in a RangeError (note skipped), an
+    alias bomb or a huge file can exhaust its memory.
