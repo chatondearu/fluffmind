@@ -241,7 +241,7 @@ Acceptance:
 ## Test plan
 
 - [ ] `cargo test` per slice (unit + integration on temp dirs and temp Git repos).
-- [ ] `scripts/parity/` in CI from R2a.
+- [x] `scripts/parity/` in CI from R2a (job `parity`).
 - [ ] Existing `pnpm test` stays green until R8 deletes the code it covers.
 - [ ] Ported MCP handler tests and the `packages/cli` suite against Rust (R6).
 - [ ] Portable smoke on each OS in R8.
