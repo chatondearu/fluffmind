@@ -126,7 +126,10 @@ See the root `AGENTS.md` and `DESIGN.md` first. This file covers this app specif
   mesh peer. `FLUFFMIND_RELAY_URL` / `FLUFFMIND_MESH_DIRECT` are daemon-side only.
 - `FLUFFMIND_CORE_URL` (optional, PLAN-043 R1) — Rust core base URL (`fluffmind serve`).
   When set, note and folder mutations are written by the core (`server/vault/core.ts`)
-  and **no Git call runs on save**, whatever the sync mode. The workspace id is the
+  and **no Git call runs on save**, whatever the sync mode. Since R2b, `GET /api/graph`,
+  the backlinks of `GET /api/notes/:id` and the MCP/agent `search_notes`,
+  `list_backlinks`, `get_graph` read from the core too (`server/mcp/handlers.ts`); the
+  note body, HTML and links still come from Nuxt's index. The workspace id is the
   core's vault id (auth-off `default` = `fluffmind serve --vault "$VAULT_PATH"`), and the
   core must serve the same folder Nuxt reads. `FLUFFMIND_CORE_TOKEN` is sent as the
   bearer (server-side only). Unset = unchanged behavior. Core saves stay uncommitted, so a

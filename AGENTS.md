@@ -43,9 +43,12 @@ pnpm workspaces + Turborepo.
   `FLUFFMIND_CORE_TOKEN` is required off-loopback. Nuxt forwards mutations to it when
   `FLUFFMIND_CORE_URL` is set (`apps/web/server/vault/core.ts`). Since R2a it also indexes
   (`parser.rs`, `index.rs`: gray-matter/js-yaml 3 frontmatter rules, first-heading title,
-  wikilinks, `content_roots`, a `notify` watcher) and serves list + read. **A parser change
-  on either side must keep `pnpm parity` clean** (`scripts/parity/`, CI job `parity`):
-  add a fixture note for the case, or list a known difference with its reason.
+  wikilinks, `content_roots`, a `notify` watcher) and serves list + read. Since R2b it
+  serves backlinks (on read), `…/graph`, `…/search` and an SSE stream `GET /core/v1/events`
+  (one event per change made through its API); with `FLUFFMIND_CORE_URL`, Nuxt reads the
+  graph, backlinks and MCP/agent search from it. **A parser or index change on either side
+  must keep `pnpm parity` clean** (`scripts/parity/`, CI job `parity`): add a fixture note
+  for the case, or list a known difference with its reason.
 - `packages/editor-blocks`, `packages/db` — still empty shells on purpose (P0
   scaffolding to lock in the monorepo shape; `src/index.ts` says which phase fills
   each in — P3, P2). Don't add content there until that phase's plan says so.
