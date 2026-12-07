@@ -132,8 +132,9 @@ pub(crate) fn random_token() -> Result<String, String> {
 
 /// Schema steps, applied in order once each (`schema_version`); never edit a shipped step.
 /// Steps 2–8 are team mode (R5a, `team.rs`): a grant names a user or a team, never both;
-/// invitations, like sessions, are stored by the SHA-256 of their token.
-const MIGRATIONS: [&str; 9] = [
+/// invitations, like sessions, are stored by the SHA-256 of their token. Steps 10–11 are
+/// per-user preferences (R5c, `prefs.rs`): a `NULL` user is the solo owner, as in `session`.
+const MIGRATIONS: [&str; 11] = [
     "CREATE TABLE session (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
     "CREATE TABLE user (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, hash TEXT, admin INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
     "CREATE TABLE team (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)",
@@ -144,6 +145,8 @@ const MIGRATIONS: [&str; 9] = [
     "CREATE TABLE invitation (id TEXT PRIMARY KEY, team_id INTEGER REFERENCES team(id) ON DELETE CASCADE, vault TEXT, role TEXT CHECK (role IN ('read', 'write', 'owner')), created_by INTEGER REFERENCES user(id) ON DELETE SET NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_by INTEGER REFERENCES user(id) ON DELETE SET NULL, used_at INTEGER, CHECK (team_id IS NOT NULL OR vault IS NOT NULL), CHECK ((vault IS NULL) = (role IS NULL)))",
     // A solo session has no user; a team session dies with its user.
     "ALTER TABLE session ADD COLUMN user_id INTEGER REFERENCES user(id) ON DELETE CASCADE",
+    "CREATE TABLE pref (user_id INTEGER REFERENCES user(id) ON DELETE CASCADE, vault TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL)",
+    "CREATE UNIQUE INDEX pref_key ON pref (IFNULL(user_id, 0), vault, key)",
 ];
 
 /// `fluffmind.db`. Queries are a few microseconds, so they run inline under the mutex.
@@ -388,7 +391,7 @@ pub(crate) fn client_key(ip: IpAddr) -> String {
 pub(crate) struct Solo {
     lock: Lock,
     data_dir: PathBuf,
-    store: Store,
+    pub(crate) store: Store,
     /// Never held across the argon2id check (`Limiter::attempt` reserves the try).
     limiter: Mutex<Limiter>,
     secure_cookie: bool,

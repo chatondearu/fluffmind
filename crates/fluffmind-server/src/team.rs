@@ -229,7 +229,7 @@ fn role_field(body: &Value) -> Result<Role, ApiError> {
         .ok_or_else(|| bad("\"role\" must be \"read\", \"write\" or \"owner\""))
 }
 
-fn db(e: rusqlite::Error) -> ApiError {
+pub(crate) fn db(e: rusqlite::Error) -> ApiError {
     ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string())
 }
 
@@ -386,11 +386,13 @@ impl Store {
             .map_err(db)
     }
 
-    /// A vault entry is gone: its grants and pending invitations go too, so a new vault
-    /// with the same id starts with no access.
+    /// A vault entry is gone: its grants, pending invitations and everyone's preferences go
+    /// too, so a new vault with the same id starts with no access and no pins.
     fn forget_vault(&self, vault: &str) -> Result<(), ApiError> {
         let conn = self.conn();
         conn.execute("DELETE FROM \"grant\" WHERE vault = ?1", [vault])
+            .map_err(db)?;
+        conn.execute("DELETE FROM pref WHERE vault = ?1", [vault])
             .map_err(db)?;
         conn.execute(
             "DELETE FROM invitation WHERE vault = ?1 AND used_at IS NULL",
