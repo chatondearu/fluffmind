@@ -80,6 +80,19 @@ Owner, 2026-12-07: if we go with the prototype, the shipped UI goes **all the wa
 
 Not in scope of parity: the dashed "Prototype controls" panel (review tool only) and the fake data in `data.js`.
 
+### Mobile rule
+
+Owner, 2026-12-07: **on mobile (< 768px), primary controls go at the bottom, near the thumbs** (root `DESIGN.md` § Responsive → Mobile: controls at the bottom). Every slice applies it to its screens; `graph.mobile` is the first item that asserts it. The prototype breaks the rule on these screens (at 375px; listed, not redesigned in UI-0). Each owning card fixes its screen on the app, with the owner's OK, or files a card in § Deferred work:
+
+- Top bar: ☰ "Open sidebar" and the note `⋯` menu sit at the top of every page → UI-3
+- Mobile drawer: Search, New note, Today's note, Graph rows sit at the top of the drawer → UI-3
+- Command palette and quick switcher open near the top, input first → UI-4
+- Rendered / Markdown switch is hidden on mobile (palette only), no bottom control → UI-5; same for the board's Board / Markdown switch → UI-7
+- Settings: the section list is a horizontal strip at the top, the Team tabs sit at the top → UI-9
+- Settings toolbars: "Invite people" and "Create token" sit at the top of their section → UI-9
+
+Already compliant: graph filters (below the graph) and zoom buttons (bottom-right), toasts (bottom), lock / onboarding primary buttons (end of the form).
+
 ### Foundations
 
 - [ ] `found.theme-tokens` Light and dark tokens (`tokens.css` values), no flash of the wrong theme on load → UI-1
@@ -153,7 +166,7 @@ Not in scope of parity: the dashed "Prototype controls" panel (review tool only)
 - [ ] `graph.zoom` Zoom out / in / fit; hover highlights the node's links; click opens the note → UI-6
 - [ ] `graph.list` "Linked notes (keyboard alternative)" list with link counts under the graph → UI-6
 - [ ] `graph.local` Local graph in the right rail (current note in the middle, neighbours around, click opens) + "Open graph" link → UI-6
-- [ ] `graph.mobile` Mobile: filters panel stacks above the graph (the prototype stacks it below: owner to settle) → UI-6
+- [ ] `graph.mobile` Mobile: filters panel stacks below the graph (owner, 2026-12-07: mobile controls at the bottom) → UI-6
 
 ### Boards
 

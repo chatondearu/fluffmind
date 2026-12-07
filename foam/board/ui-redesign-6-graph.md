@@ -20,7 +20,7 @@ Match the prototype graph `#/v/handbook/graph` (default, filtered by text, tag `
 
 - [ ] Filters panel: text filter (dims non-matches), tag, folder, show orphans, colour by tag / folder / none; zoom in/out/fit buttons.
 - [ ] Current note in `primary`; tag colours from the `tags` tokens (same colour as the chips); hover highlights links.
-- [ ] Height follows the viewport (no fixed 70vh); panel stacks above the graph on mobile.
+- [ ] Height follows the viewport (no fixed 70vh); panel stacks below the graph on mobile (owner, 2026-12-07: mobile controls at the bottom, root `DESIGN.md`).
 - [ ] A11y: the canvas has a text label; a "Linked notes" list with the same data is reachable by keyboard; under `prefers-reduced-motion` the layout settles without animation.
 - [ ] Keep `v-network-graph` unless it blocks a requirement (then a short ADR).
 - [ ] `cda-design-loop` at 375/768/1440 on `/v/<vault>/graph` with and without filters, both themes: PASS or PASS_WITH_NITS.

@@ -1,5 +1,5 @@
 // Epic § Command palette, quick switcher, tag view (UI-4).
-import { expect, item, test, UI } from './parity'
+import { expect, item, test } from './parity'
 
 const NOTE = '/v/handbook/n/guides/onboarding'
 
@@ -47,7 +47,7 @@ test(...item('palette.commands', 'the command list, with Lock now (lock set) and
     await expect(dialog.getByRole('option', { name })).toBeVisible()
   await expect(dialog.getByRole('option', { name: /Invite people/ })).toHaveCount(0)
 
-  const team = new UI(await page.context().newPage(), ui.target)
+  const team = ui.on(await page.context().newPage())
   await team.open(NOTE, { mode: 'team' })
   await team.page.getByRole('button', { name: /Search/ }).click()
   const d2 = team.page.getByRole('dialog', { name: 'Command palette' })

@@ -20,8 +20,30 @@ interface Entry { card: string, done: boolean }
 export const items: Record<string, Entry> = status.items
 export const screens: Record<string, Entry> = status.screens
 
+/**
+ * The app target is one running instance (PARITY_APP_MODE / PARITY_APP_LOCK). Returns null when
+ * a test's shape matches it, else the reason it cannot run. A `done` item must run, so for one
+ * (`required`) a mismatch throws instead: done items fail, they never skip.
+ */
+export function shapeGate (opts: OpenOptions, required: boolean, env: NodeJS.ProcessEnv = process.env): string | null {
+  const mode = env.PARITY_APP_MODE ?? 'solo'
+  const lock = env.PARITY_APP_LOCK ?? 'none'
+  let reason: string | null = null
+  if (opts.mode && opts.mode !== mode)
+    reason = `needs a ${opts.mode} instance (PARITY_APP_MODE=${mode})`
+  else if ((opts.lock ?? 'none') !== lock)
+    reason = `needs lock "${opts.lock ?? 'none'}" (PARITY_APP_LOCK=${lock})`
+  if (reason && required)
+    throw new Error(`done in status.json but cannot run on this app instance: ${reason}. Run an instance of that shape.`)
+  return reason
+}
+
 export class UI {
-  constructor (readonly page: Page, readonly target: Target) {}
+  /** `required`: the test's item or screen is done, so it must run on the app target. */
+  constructor (readonly page: Page, readonly target: Target, readonly required = false) {}
+
+  /** The same target and requirement on another page (a second tab of the same test). */
+  on (page: Page) { return new UI(page, this.target, this.required) }
 
   /** Opens an app path such as `/v/handbook/n/index` (the prototype serves it as a hash route). */
   async open (path: string, opts: OpenOptions = {}) {
@@ -40,11 +62,8 @@ export class UI {
       await this.page.goto(`#${path}`)
       return
     }
-    // The app target is one running instance: a test that needs another instance shape skips.
-    const mode = process.env.PARITY_APP_MODE ?? 'solo'
-    const lock = process.env.PARITY_APP_LOCK ?? 'none'
-    test.skip(!!opts.mode && opts.mode !== mode, `needs a ${opts.mode} instance (PARITY_APP_MODE=${mode})`)
-    test.skip((opts.lock ?? 'none') !== lock, `needs lock "${opts.lock ?? 'none'}" (PARITY_APP_LOCK=${lock})`)
+    const skip = shapeGate(opts, this.required)
+    test.skip(!!skip, skip ?? '')
     await this.page.goto(path)
   }
 
@@ -98,7 +117,9 @@ export const test = base.extend<{ ui: UI }>({
     const id = info.annotations.find(a => a.type === 'parity-item')?.description
     if (id && target === 'app' && !items[id].done)
       test.fixme(true, `${id}: to do on the app (card ${items[id].card})`)
-    await use(new UI(page, target))
+    const screen = info.annotations.find(a => a.type === 'parity-screen')?.description
+    const done = id ? items[id].done : screen ? screens[screen].done : false
+    await use(new UI(page, target, target === 'app' && done))
   },
 })
 

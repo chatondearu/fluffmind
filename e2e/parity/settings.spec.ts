@@ -1,5 +1,5 @@
 // Epic § Settings (UI-9).
-import { expect, item, test, UI } from './parity'
+import { expect, item, test } from './parity'
 
 const TEAM_TABS = ['Members', 'Teams', 'Vault access', 'Invitations']
 
@@ -18,7 +18,7 @@ test(...item('settings.layout', 'section list + pane; Team only in team mode; ho
   expect(Math.abs(a.y - v.y)).toBeLessThan(2)
   expect(v.x).toBeGreaterThan(a.x)
 
-  const solo = new UI(await page.context().newPage(), ui.target)
+  const solo = ui.on(await page.context().newPage())
   await solo.open('/settings/appearance', { mode: 'solo' })
   await expect(solo.page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link')).toHaveText(['Appearance', 'Vault', 'Agents', 'Security'])
   await solo.page.close()
@@ -150,10 +150,10 @@ test(...item('settings.team-members', 'Team → Members: filter, invite, disable
   await expect(menu.getByRole('menuitem')).toHaveText([/Reset password link/, /Sign out everywhere/, /Disable user/])
   await page.keyboard.press('Escape')
   const filter = page.getByRole('textbox', { name: 'Filter people' })
-  await expect(filter).toBeVisible()
+  await filter.fill('grace')
+  await expect(filter).toHaveValue('grace')
   if (ui.target === 'app') {
     // Prototype gap: its filter field does not filter.
-    await filter.fill('grace')
     await expect(page.getByRole('row', { name: /@example\.org/ })).toHaveCount(1)
   }
 })
