@@ -31,8 +31,8 @@ before diffing; 4–9 are not exercised by the fixture; 10 is covered by `cargo 
 
 1. **No `filePath` in list items and backlinks.** It is an absolute server path; the
    core keeps it private. The UI does not read it.
-2. **No `note.html` on read.** The core returns raw Markdown; the browser renders it
-   (ADR-021, PLAN-043 R4a).
+2. **No `note.html` on read.** Gone from both since PLAN-043 R4a: the browser renders
+   the raw Markdown (ADR-021). Kept so the numbers below stay stable.
 3. **Graph order.** Node lists graph nodes and edges in `readdir` order, Rust in id
    order. The graph view does not depend on it.
 4. **Sort order.** Node sorts titles and folders with ICU `localeCompare`; Rust

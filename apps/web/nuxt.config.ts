@@ -6,6 +6,9 @@ const authEnabled = process.env.AUTH_DISABLED !== 'true' && Boolean(process.env.
 
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
+  // SPA (PLAN-043 R4a): `nuxi generate` output is embedded in the Rust binary; the Node
+  // server still serves the same shell and the API until R8.
+  ssr: false,
   // Skip anonymous telemetry consent prompt (blocks non-interactive builds).
   telemetry: false,
   devtools: { enabled: true },
@@ -27,12 +30,6 @@ export default defineNuxtConfig({
       authPublicSignupEnabled: process.env.AUTH_PUBLIC_SIGNUP === 'true',
       // When set, note autosave prefers daemon PUT /v1/notes (portable, no Git API).
       daemonUrl,
-    },
-  },
-  nitro: {
-    experimental: {
-      // Vault invalidate push for mesh-live multi-browser (PRD-042 T5).
-      websocket: true,
     },
   },
   typescript: {

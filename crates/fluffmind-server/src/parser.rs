@@ -620,10 +620,108 @@ fn extract_wikilinks(text: &str, out: &mut Vec<WikiLink>) {
     }
 }
 
+// --- Writing (PLAN-043 R4a) ---------------------------------------------------------------
+
+/// `serializeNoteFile` of `apps/web/server/vault/parser.ts` (gray-matter `stringify`): the
+/// body as is without frontmatter, else a YAML block and the body with a final line ending.
+/// Block style like js-yaml; a scalar that would not read back as the same value is
+/// JSON-quoted (valid YAML; js-yaml single-quotes it).
+pub fn serialize_note_file(content: &str, frontmatter: &Map<String, Value>) -> String {
+    if frontmatter.is_empty() {
+        return content.to_string();
+    }
+    let yaml = yaml_node(&Value::Object(frontmatter.clone()), 0);
+    let newline = if content.ends_with('\n') { "" } else { "\n" };
+    format!("---\n{}\n---\n{content}{newline}", &yaml[1..])
+}
+
+/// `value` after `key:` or `-`: a scalar on the same line, or a block on the next lines
+/// at `indent`.
+fn yaml_node(value: &Value, indent: usize) -> String {
+    let pad = " ".repeat(indent);
+    match value {
+        Value::Array(items) if !items.is_empty() => items
+            .iter()
+            .map(|item| {
+                let node = yaml_node(item, indent + 2);
+                // A nested block starts on the dash's line: `- a: 1`, `- - x`.
+                match node.strip_prefix(&format!("\n{pad}  ")) {
+                    Some(rest) => format!("\n{pad}- {rest}"),
+                    None => format!("\n{pad}-{node}"),
+                }
+            })
+            .collect(),
+        Value::Object(map) if !map.is_empty() => map
+            .iter()
+            .map(|(key, v)| {
+                format!(
+                    "\n{pad}{}:{}",
+                    yaml_scalar(key, true),
+                    yaml_node(v, indent + 2)
+                )
+            })
+            .collect(),
+        Value::Array(_) => " []".into(),
+        Value::Object(_) => " {}".into(),
+        Value::String(s) => format!(" {}", yaml_scalar(s, false)),
+        // null, booleans and numbers: the JSON text is the YAML text.
+        other => format!(" {other}"),
+    }
+}
+
+/// Plain when it reads back (as a key or a value) as the same string, else JSON-quoted.
+fn yaml_scalar(text: &str, key: bool) -> String {
+    let (probe, name, value) = if key {
+        (format!("{text}: 0"), text, Value::from(0))
+    } else {
+        (format!("k: {text}"), "k", Value::from(text))
+    };
+    let expected = Value::Object(Map::from_iter([(name.to_string(), value)]));
+    if !text.is_empty() && !text.contains(['\n', '\r']) && yaml_to_json(&probe) == Ok(expected) {
+        text.to_string()
+    } else {
+        Value::String(text.to_string()).to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn serialized_frontmatter_reads_back_the_same() {
+        assert_eq!(serialize_note_file("Body", &Map::new()), "Body");
+        let fm = json!({
+            "title": "Home",
+            "tags": ["a", "b c"],
+            "empty": [],
+            "nested": { "x": 1, "list": [{ "k": "v", "n": null }, ["deep"]] },
+            "quoted": ["true", "12", "2024-01-01", "a: b", "a #b", " pad", "- x", "[x]", "'q'", "*a", "x\ny", ""],
+            "true": false,
+            "num": 1.5,
+        });
+        let raw = serialize_note_file("# Home\n", fm.as_object().unwrap());
+        assert!(
+            raw.starts_with("---\ntitle: Home\ntags:\n  - a\n  - b c\nempty: []\n"),
+            "{raw}"
+        );
+        assert!(
+            raw.contains("\n  list:\n    - k: v\n      n: null\n    - - deep\n"),
+            "{raw}"
+        );
+        assert!(raw.ends_with("\n---\n# Home\n"), "{raw}");
+        let note = parse_note(&raw).unwrap();
+        assert_eq!(note.frontmatter, fm);
+        assert_eq!(note.content, "# Home\n");
+        // gray-matter adds the final line ending after a frontmatter block.
+        assert_eq!(
+            serialize_note_file("x", fm.as_object().unwrap())
+                .chars()
+                .last(),
+            Some('\n')
+        );
+    }
 
     fn fm(raw: &str) -> Value {
         parse_note(raw).unwrap().frontmatter

@@ -122,7 +122,7 @@ fn relative_posix(root: &Path, path: &Path) -> Option<String> {
     Some(parts.join("/"))
 }
 
-fn in_content_roots(rel: &str, roots: &[String]) -> bool {
+pub(crate) fn in_content_roots(rel: &str, roots: &[String]) -> bool {
     roots.is_empty()
         || roots
             .iter()

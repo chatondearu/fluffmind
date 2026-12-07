@@ -7,16 +7,13 @@ path. Reads always go through the in-memory index; writes go exclusively through
 ## Read path
 
 - `parser.ts` — markdown + frontmatter parsing (gray-matter + remark), one mdast AST
-  reused for indexing and rendering.
+  for indexing.
 - `wikilinks.ts` — extracts raw `[[target]]` / `[[target|alias]]` references from an AST.
 - `index.ts` — walks `VAULT_PATH`, builds the in-memory index (notes, resolved links,
   backlinks, graph). A file that fails to parse is skipped with a `console.warn`, not
   fatal to the rest of the vault.
 - `reader.ts` — reads a single note fresh from disk by id.
-- `wikilink-render.ts` — turns `[[...]]` into real links (or a styled dead link) using
-  the index's resolved link data, right before rendering.
-- `render.ts` — generic mdast → HTML rendering (remark-rehype + rehype-stringify),
-  no wikilink awareness.
+- No HTML here: the SPA renders the Markdown in the browser (PLAN-043 R4a).
 - `service.ts` — memoized `getVaultIndex()`; awaits `bootstrapWorkspace()` before the
   first index build. In dev, a chokidar watcher invalidates the cache on file changes.
 - `note-id.ts` — validates caller-supplied note ids on create (path traversal guards).

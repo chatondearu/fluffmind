@@ -13,7 +13,7 @@ import type { KanbanBoard as KanbanBoardModel } from '@fluffmind/kanban'
 import type { NoteSummary, ResolvedLink } from '../../../server/vault/index'
 
 interface NoteDetailResponse {
-  note: { id: string, title: string, frontmatter: Record<string, unknown>, content: string, html: string }
+  note: { id: string, title: string, frontmatter: Record<string, unknown>, content: string }
   links: ResolvedLink[]
   backlinks: NoteSummary[]
 }

@@ -14,8 +14,12 @@ path = "src/main.rs"
 [dependencies]
 axum = "0.8"
 clap = { version = "4", features = ["derive", "env"] }
+# HTTP client of the legacy proxy (R4a); already in the tree through axum.
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 notify = "9.0.0"
 pulldown-cmark = { version = "0.13.6", default-features = false }
+# The Nuxt SPA, embedded in release builds (R4a).
+rust-embed = "8"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"

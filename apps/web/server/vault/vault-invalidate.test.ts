@@ -1,15 +1,13 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import {
   clearVaultInvalidateSubscribers,
   publishVaultInvalidate,
   subscribeVaultInvalidate,
 } from './vault-invalidate'
-import { clearVaultWsPeers, registerVaultWsPeer } from './vault-ws-peers'
 
 describe('vault invalidate hub', () => {
   afterEach(() => {
     clearVaultInvalidateSubscribers()
-    clearVaultWsPeers()
   })
 
   it('delivers an event to a second subscriber after publish', () => {
@@ -37,19 +35,11 @@ describe('vault invalidate hub', () => {
     expect(second[0]).toEqual(first[0])
   })
 
-  it('fans out to registered WebSocket peers', () => {
-    const send = vi.fn()
-    registerVaultWsPeer('ws-a', { id: 'peer-1', send })
-
+  it('stops delivering after unsubscribe (a closed event stream)', () => {
+    const seen: unknown[] = []
+    const unsubscribe = subscribeVaultInvalidate('ws-a', e => seen.push(e))
+    unsubscribe()
     publishVaultInvalidate('ws-a', { reason: 'note-publish', noteId: 'hello' })
-
-    expect(send).toHaveBeenCalledTimes(1)
-    const payload = JSON.parse(send.mock.calls[0]![0] as string)
-    expect(payload).toMatchObject({
-      type: 'vault-invalidate',
-      workspaceId: 'ws-a',
-      reason: 'note-publish',
-      noteId: 'hello',
-    })
+    expect(seen).toHaveLength(0)
   })
 })
