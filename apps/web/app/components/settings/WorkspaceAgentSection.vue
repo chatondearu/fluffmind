@@ -26,7 +26,7 @@ const props = withDefaults(defineProps<{
   canManage: true,
 })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 // Identifiers shown in <code>: never translated.
 const code = {
@@ -60,7 +60,7 @@ const agentEndpointUrl = computed(() => {
   return `${window.location.origin}/api/mcp`
 })
 
-const agentTokenSample = computed(() => agentCreatedSecret.value || 'fm_agent_<votre-token>')
+const agentTokenSample = computed(() => agentCreatedSecret.value || 'fm_agent_<your-token>')
 
 const agentCursorSnippet = computed(() => {
   return JSON.stringify({
@@ -94,7 +94,7 @@ function formatDate(value: string | null): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime()))
     return t('settings.agent.unknownDate')
-  return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+  return new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }
 
 async function loadAgentState(): Promise<void> {
