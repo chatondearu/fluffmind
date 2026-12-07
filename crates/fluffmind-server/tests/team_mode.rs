@@ -1,0 +1,891 @@
+//! Team mode (PLAN-043 R5a): accounts, per-vault roles, invitation links, the per-vault
+//! event filter, and admin edits of the vault entries in `fluffmind.toml`.
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{header, Method, Request, StatusCode};
+use axum::Router;
+use fluffmind_server::auth::{hash_secret, Store};
+use fluffmind_server::config::load_entries;
+use fluffmind_server::server::{router, Config};
+use fluffmind_server::team::{bootstrap_admin, Role, Subject};
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+const PASSWORD: &str = "correct horse battery";
+const TOML: &str = "# team instance\n[auth]\nmode = \"users\"\n\n[[vaults]]\nid = \"handbook\" # the team's notes\npath = \"../vaults/handbook\"\n\n[[vaults]]\nid = \"archive\"\npath = \"../vaults/archive\"\n";
+
+struct Fixture {
+    root: tempfile::TempDir,
+    data: PathBuf,
+    app: Router,
+    /// Account ids by short name: admin, reader, writer, owner, outsider.
+    ids: HashMap<&'static str, i64>,
+    writers: i64,
+}
+
+fn email(who: &str) -> String {
+    format!("{who}@example.org")
+}
+
+/// Two vaults; `reader` reads handbook (own grant), `writer` writes it (through the team
+/// Writers), `owner` owns it, `outsider` has no grant, `admin` is the first admin.
+fn team() -> Fixture {
+    team_with(None)
+}
+
+fn team_with(token: Option<&str>) -> Fixture {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("data");
+    for (vault, note) in [("handbook", "welcome"), ("archive", "old")] {
+        let dir = root.path().join("vaults").join(vault);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{note}.md")), format!("# {note}\n")).unwrap();
+    }
+    let spa = root.path().join("spa");
+    std::fs::create_dir_all(&spa).unwrap();
+    std::fs::write(spa.join("200.html"), "<div id=__nuxt>the app</div>").unwrap();
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("fluffmind.toml"), TOML).unwrap();
+
+    bootstrap_admin(&data, Some(&email("admin")), Some(PASSWORD)).unwrap();
+    let store = Store::open(&data).unwrap();
+    let hash = hash_secret(PASSWORD).unwrap();
+    let mut ids = HashMap::from([("admin", 1)]);
+    for who in ["reader", "writer", "owner", "outsider"] {
+        let id = store
+            .create_user(&email(who), who, Some(&hash), false)
+            .unwrap();
+        ids.insert(who, id);
+    }
+    let writers = store.create_team("Writers").unwrap();
+    store.add_member(writers, ids["writer"]).unwrap();
+    store
+        .set_grant("handbook", Subject::User(ids["reader"]), Role::Read)
+        .unwrap();
+    store
+        .set_grant("handbook", Subject::Team(writers), Role::Write)
+        .unwrap();
+    store
+        .set_grant("handbook", Subject::User(ids["owner"]), Role::Owner)
+        .unwrap();
+
+    let app = router(Config {
+        vaults: load_entries(&data).unwrap(),
+        users: true,
+        data_dir: Some(data.clone()),
+        editable_vaults: true,
+        spa_dir: Some(spa),
+        token: token.map(str::to_string),
+        ..Default::default()
+    })
+    .unwrap();
+    Fixture {
+        root,
+        data,
+        app,
+        ids,
+        writers,
+    }
+}
+
+struct Answer {
+    status: StatusCode,
+    headers: axum::http::HeaderMap,
+    text: String,
+}
+
+impl Answer {
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.text).unwrap_or(Value::Null)
+    }
+}
+
+async fn call(app: &Router, request: Request<Body>) -> Answer {
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    Answer {
+        status,
+        headers,
+        text: String::from_utf8_lossy(&bytes).into_owned(),
+    }
+}
+
+fn request(method: &Method, uri: &str, body: Option<Value>, cookie: Option<&str>) -> Request<Body> {
+    let mut builder = Request::builder().method(method.clone()).uri(uri);
+    if method != Method::GET && method != Method::HEAD {
+        builder = builder.header(header::CONTENT_TYPE, "application/json");
+    }
+    if let Some(cookie) = cookie {
+        builder = builder.header(header::COOKIE, cookie);
+    }
+    let body = body.map_or_else(Body::empty, |b| Body::from(b.to_string()));
+    builder.body(body).unwrap()
+}
+
+async fn login_from(app: &Router, email: &str, password: &str, peer: [u8; 4]) -> Answer {
+    let mut request = request(
+        &Method::POST,
+        "/login",
+        Some(json!({ "email": email, "password": password })),
+        None,
+    );
+    request
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from((peer, 50000))));
+    call(app, request).await
+}
+
+fn cookie_of(answer: &Answer) -> String {
+    let set = answer.headers[header::SET_COOKIE].to_str().unwrap();
+    set.split(';').next().unwrap().to_string()
+}
+
+/// `fm_session=…` of `who`.
+async fn sign_in(app: &Router, who: &str) -> String {
+    let answer = login_from(app, &email(who), PASSWORD, [127, 0, 0, 1]).await;
+    assert_eq!(answer.status, StatusCode::OK, "{who}: {}", answer.text);
+    cookie_of(&answer)
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Class {
+    VaultRead,
+    VaultWrite,
+    VaultOwner,
+    Admin,
+    UiRead,
+    UiWrite,
+    Signed,
+}
+
+/// Representative routes of each class, on the vault `handbook`. `who` keeps created names
+/// apart.
+fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
+    let core = "/core/v1/vaults/handbook";
+    match class {
+        Class::VaultRead => vec![
+            (Method::GET, format!("{core}/notes"), None),
+            (Method::GET, format!("{core}/notes/welcome"), None),
+            (Method::GET, format!("{core}/graph"), None),
+            (Method::GET, format!("{core}/search?q=wel"), None),
+            (Method::GET, format!("{core}/snapshot"), None),
+        ],
+        Class::VaultWrite => vec![
+            (
+                Method::PUT,
+                format!("{core}/notes/by-{who}"),
+                Some(json!({ "content": "# hi" })),
+            ),
+            (
+                Method::POST,
+                format!("{core}/folders"),
+                Some(json!({ "path": format!("dir-{who}") })),
+            ),
+            (Method::POST, format!("{core}/snapshot"), None),
+        ],
+        Class::VaultOwner => vec![
+            (Method::GET, "/api/vaults/handbook/grants".into(), None),
+            (
+                Method::POST,
+                "/api/vaults/handbook/invitations".into(),
+                Some(json!({ "role": "read" })),
+            ),
+        ],
+        Class::Admin => vec![
+            (Method::GET, "/api/admin/users".into(), None),
+            (Method::GET, "/api/admin/teams".into(), None),
+            (Method::GET, "/api/admin/vaults".into(), None),
+            (
+                Method::POST,
+                "/api/admin/teams".into(),
+                Some(json!({ "name": format!("team-{who}") })),
+            ),
+        ],
+        Class::UiRead => vec![
+            (Method::GET, "/api/notes".into(), None),
+            (Method::GET, "/api/notes/welcome".into(), None),
+            (Method::GET, "/api/graph".into(), None),
+            (Method::GET, "/api/sync-status".into(), None),
+        ],
+        Class::UiWrite => vec![
+            (
+                Method::POST,
+                "/api/notes".into(),
+                Some(json!({ "id": format!("ui-{who}"), "content": "x" })),
+            ),
+            (
+                Method::POST,
+                "/api/folders".into(),
+                Some(json!({ "path": format!("ui-dir-{who}") })),
+            ),
+        ],
+        Class::Signed => vec![
+            (Method::GET, "/api/session".into(), None),
+            (Method::GET, "/api/vaults".into(), None),
+            (Method::GET, "/".into(), None),
+        ],
+    }
+}
+
+#[tokio::test]
+async fn each_role_gets_its_route_classes_and_no_more() {
+    let fixture = team();
+    let app = &fixture.app;
+    use Class::*;
+    // Columns: no grant, read, write (team), owner, admin.
+    let who = ["outsider", "reader", "writer", "owner", "admin"];
+    let matrix = [
+        (VaultRead, [false, true, true, true, true]),
+        (VaultWrite, [false, false, true, true, true]),
+        (VaultOwner, [false, false, false, true, true]),
+        (Admin, [false, false, false, false, true]),
+        (UiRead, [false, true, true, true, true]),
+        (UiWrite, [false, false, true, true, true]),
+        (Signed, [true, true, true, true, true]),
+    ];
+    for (column, who) in who.iter().enumerate() {
+        let cookie = sign_in(app, who).await;
+        for (class, allowed) in matrix {
+            for (method, uri, body) in routes(class, who) {
+                let answer = call(app, request(&method, &uri, body, Some(&cookie))).await;
+                if allowed[column] {
+                    assert!(
+                        answer.status.is_success(),
+                        "{who} {class:?} {method} {uri}: {} {}",
+                        answer.status,
+                        answer.text
+                    );
+                } else {
+                    assert_eq!(
+                        answer.status,
+                        StatusCode::FORBIDDEN,
+                        "{who} {class:?} {method} {uri}: {}",
+                        answer.text
+                    );
+                }
+            }
+        }
+        // No grant on archive: only the admin reaches it.
+        let archive = call(
+            app,
+            request(
+                &Method::GET,
+                "/core/v1/vaults/archive/notes",
+                None,
+                Some(&cookie),
+            ),
+        )
+        .await;
+        let expected = if *who == "admin" {
+            StatusCode::OK
+        } else {
+            StatusCode::FORBIDDEN
+        };
+        assert_eq!(archive.status, expected, "{who} archive");
+    }
+    // No write got through for the roles without one.
+    let handbook = fixture.root.path().join("vaults/handbook");
+    for who in ["outsider", "reader"] {
+        assert!(!handbook.join(format!("by-{who}.md")).exists(), "{who}");
+        assert!(!handbook.join(format!("ui-{who}.md")).exists(), "{who}");
+    }
+    assert!(handbook.join("by-writer.md").exists());
+}
+
+#[tokio::test]
+async fn the_vault_list_and_the_session_follow_the_grants() {
+    let fixture = team();
+    let app = &fixture.app;
+    let vaults = |cookie: String| async move {
+        call(
+            app,
+            request(&Method::GET, "/api/vaults", None, Some(&cookie)),
+        )
+        .await
+        .json()
+    };
+    let reader = sign_in(app, "reader").await;
+    assert_eq!(
+        vaults(reader.clone()).await,
+        json!([{ "id": "handbook", "role": "read" }])
+    );
+    assert_eq!(
+        vaults(sign_in(app, "writer").await).await,
+        json!([{ "id": "handbook", "role": "write" }])
+    );
+    assert_eq!(vaults(sign_in(app, "outsider").await).await, json!([]));
+    assert_eq!(
+        vaults(sign_in(app, "admin").await).await,
+        json!([{ "id": "handbook", "role": "owner" }, { "id": "archive", "role": "owner" }])
+    );
+    let session = call(
+        app,
+        request(&Method::GET, "/api/session", None, Some(&reader)),
+    )
+    .await;
+    assert_eq!(
+        session.json(),
+        json!({ "mode": "users", "user": {
+            "id": fixture.ids["reader"], "email": "reader@example.org", "name": "reader", "admin": false
+        } })
+    );
+}
+
+/// Every route answers 401 without an account, except `/health`, the sign-in page and the
+/// invitation pages; pages get the sign-in page, never the app.
+#[tokio::test]
+async fn every_route_but_health_login_and_invitations_needs_an_account() {
+    let fixture = team();
+    let app = &fixture.app;
+    let mut every: Vec<(Method, String, Option<Value>)> = Vec::new();
+    for class in [
+        Class::VaultRead,
+        Class::VaultWrite,
+        Class::VaultOwner,
+        Class::Admin,
+        Class::UiRead,
+        Class::UiWrite,
+        Class::Signed,
+    ] {
+        every.extend(routes(class, "anon"));
+    }
+    let more = [
+        (
+            Method::PUT,
+            "/api/vaults/handbook/grants/users/2",
+            Some(json!({ "role": "owner" })),
+        ),
+        (Method::DELETE, "/api/vaults/handbook/grants/teams/1", None),
+        (
+            Method::PATCH,
+            "/api/admin/users/2",
+            Some(json!({ "admin": true })),
+        ),
+        (Method::DELETE, "/api/admin/teams/1", None),
+        (Method::PUT, "/api/admin/teams/1/members/5", None),
+        (Method::DELETE, "/api/admin/teams/1/members/5", None),
+        (
+            Method::POST,
+            "/api/admin/invitations",
+            Some(json!({ "team": 1 })),
+        ),
+        (
+            Method::PUT,
+            "/api/admin/vaults/x",
+            Some(json!({ "path": "/" })),
+        ),
+        (Method::DELETE, "/api/admin/vaults/handbook", None),
+        (Method::GET, "/core/v1/events", None),
+        (Method::GET, "/api/events", None),
+        (Method::POST, "/logout", None),
+        (Method::GET, "/notes/welcome", None),
+        (Method::GET, "/api/deployment-info", None),
+        // Only `/invite/{token}` is public, not a deeper path into the SPA fallback.
+        (Method::GET, "/invite/x/y", None),
+        (Method::GET, "/invite/x/_nuxt/app.js", None),
+    ];
+    every.extend(more.into_iter().map(|(m, u, b)| (m, u.to_string(), b)));
+    for (method, uri, body) in every {
+        for cookie in [None, Some("fm_session=forged")] {
+            let answer = call(app, request(&method, &uri, body.clone(), cookie)).await;
+            assert_eq!(
+                answer.status,
+                StatusCode::UNAUTHORIZED,
+                "{method} {uri} {cookie:?}"
+            );
+            assert!(!answer.text.contains("the app"), "{method} {uri}");
+            assert!(!answer.text.contains("# welcome"), "{method} {uri}");
+        }
+    }
+    let page = call(app, request(&Method::GET, "/notes/welcome", None, None)).await;
+    assert!(page.text.contains("name=\"email\""), "{}", page.text);
+    let login = call(app, request(&Method::GET, "/login", None, None)).await;
+    assert_eq!(login.status, StatusCode::OK);
+    let health = call(app, request(&Method::GET, "/health", None, None)).await;
+    assert_eq!(health.status, StatusCode::OK);
+    // An unknown invitation is public but gone.
+    let invite = call(
+        app,
+        request(
+            &Method::GET,
+            &format!("/invite/{}", "a".repeat(64)),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(invite.status, StatusCode::GONE);
+    // The vault entries are untouched.
+    let text = std::fs::read_to_string(fixture.data.join("fluffmind.toml")).unwrap();
+    assert_eq!(text, TOML);
+}
+
+/// Reads SSE `data:` lines from an open event stream until `count` arrived or `wait` ran
+/// out; `None` once the stream ended.
+async fn next_events(
+    body: &mut Body,
+    count: usize,
+    wait: std::time::Duration,
+) -> Option<Vec<Value>> {
+    let mut events = Vec::new();
+    let deadline = tokio::time::Instant::now() + wait;
+    while events.len() < count {
+        match tokio::time::timeout_at(deadline, body.frame()).await {
+            Ok(Some(Ok(frame))) => {
+                let Ok(bytes) = frame.into_data() else {
+                    continue;
+                };
+                for line in String::from_utf8_lossy(&bytes).lines() {
+                    if let Some(data) = line.strip_prefix("data:") {
+                        events.push(serde_json::from_str(data.trim()).unwrap());
+                    }
+                }
+            }
+            Ok(None) | Ok(Some(Err(_))) => return None,
+            Err(_) => break,
+        }
+    }
+    Some(events)
+}
+
+#[tokio::test]
+async fn events_reach_only_the_vaults_a_member_can_read() {
+    let fixture = team();
+    let app = &fixture.app;
+    let admin = sign_in(app, "admin").await;
+    let reader = sign_in(app, "reader").await;
+    let open = |cookie: &str| request(&Method::GET, "/core/v1/events", None, Some(cookie));
+    let mut reader_stream = app
+        .clone()
+        .oneshot(open(&reader))
+        .await
+        .unwrap()
+        .into_body();
+    let mut admin_stream = app.clone().oneshot(open(&admin)).await.unwrap().into_body();
+    let quiet = std::time::Duration::from_millis(200);
+
+    let write = |vault: &str, note: &str| {
+        request(
+            &Method::PUT,
+            &format!("/core/v1/vaults/{vault}/notes/{note}"),
+            Some(json!({ "content": "# x" })),
+            Some(&admin),
+        )
+    };
+    assert_eq!(
+        call(app, write("archive", "secret")).await.status,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        call(app, write("handbook", "shared")).await.status,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        next_events(&mut reader_stream, 2, quiet).await.unwrap(),
+        [json!({ "vault": "handbook", "change": "created", "id": "shared" })],
+        "the archive event is filtered out"
+    );
+    assert_eq!(
+        next_events(&mut admin_stream, 2, quiet)
+            .await
+            .unwrap()
+            .len(),
+        2,
+        "an admin sees both vaults"
+    );
+
+    // A grant given while connected applies to the next event.
+    let grant = request(
+        &Method::PUT,
+        &format!("/api/vaults/archive/grants/users/{}", fixture.ids["reader"]),
+        Some(json!({ "role": "read" })),
+        Some(&admin),
+    );
+    assert_eq!(call(app, grant).await.status, StatusCode::OK);
+    call(app, write("archive", "now-shared")).await;
+    assert_eq!(
+        next_events(&mut reader_stream, 1, quiet).await.unwrap(),
+        [json!({ "vault": "archive", "change": "created", "id": "now-shared" })]
+    );
+
+    // A disabled account's stream ends at the next event.
+    let disable = request(
+        &Method::PATCH,
+        &format!("/api/admin/users/{}", fixture.ids["reader"]),
+        Some(json!({ "disabled": true })),
+        Some(&admin),
+    );
+    assert_eq!(call(app, disable).await.status, StatusCode::OK);
+    call(app, write("handbook", "after")).await;
+    assert_eq!(next_events(&mut reader_stream, 1, quiet).await, None);
+
+    // The UI stream (`/api/events`) follows the same rule.
+    let writer = sign_in(app, "writer").await;
+    let ui = request(&Method::GET, "/api/events", None, Some(&writer));
+    let mut ui_stream = app.clone().oneshot(ui).await.unwrap().into_body();
+    call(app, write("archive", "hidden")).await;
+    call(app, write("handbook", "seen")).await;
+    let events = next_events(&mut ui_stream, 2, quiet).await.unwrap();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0]["workspaceId"], "handbook");
+    assert_eq!(events[0]["noteId"], "seen");
+}
+
+async fn accept(app: &Router, path: &str, who: &str) -> Answer {
+    call(
+        app,
+        request(
+            &Method::POST,
+            path,
+            Some(json!({ "name": who, "email": email(who), "password": PASSWORD })),
+            None,
+        ),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn an_invitation_link_is_single_use_expires_and_grants_what_it_names() {
+    let fixture = team();
+    let app = &fixture.app;
+    let admin = sign_in(app, "admin").await;
+    let invite = call(
+        app,
+        request(
+            &Method::POST,
+            "/api/admin/invitations",
+            Some(json!({ "team": fixture.writers, "vault": "archive", "role": "read", "expiresInHours": 2 })),
+            Some(&admin),
+        ),
+    )
+    .await;
+    assert_eq!(invite.status, StatusCode::OK, "{}", invite.text);
+    let path = invite.json()["path"].as_str().unwrap().to_string();
+    assert!(path.starts_with("/invite/") && path.len() == "/invite/".len() + 64);
+
+    let page = call(app, request(&Method::GET, &path, None, None)).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.text.contains("name=\"name\"") && page.text.contains("new-password"));
+    assert!(!page.text.contains(&path[8..]), "the token is not echoed");
+
+    // Bad input keeps the link usable.
+    let short = call(
+        app,
+        request(
+            &Method::POST,
+            &path,
+            Some(json!({ "name": "N", "email": "n@x.org", "password": "short" })),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(short.status, StatusCode::BAD_REQUEST);
+    let taken = accept(app, &path, "reader").await;
+    assert_eq!(taken.status, StatusCode::CONFLICT);
+
+    let joined = accept(app, &path, "newcomer").await;
+    assert_eq!(joined.status, StatusCode::OK, "{}", joined.text);
+    let newcomer = cookie_of(&joined);
+    // The team (write on handbook) and the vault grant (read on archive).
+    let put = |vault: &str| {
+        request(
+            &Method::PUT,
+            &format!("/core/v1/vaults/{vault}/notes/from-newcomer"),
+            Some(json!({ "content": "hi" })),
+            Some(&newcomer),
+        )
+    };
+    assert_eq!(call(app, put("handbook")).await.status, StatusCode::CREATED);
+    assert_eq!(
+        call(app, put("archive")).await.status,
+        StatusCode::FORBIDDEN
+    );
+    let read = request(
+        &Method::GET,
+        "/core/v1/vaults/archive/notes",
+        None,
+        Some(&newcomer),
+    );
+    assert_eq!(call(app, read).await.status, StatusCode::OK);
+
+    // Single use.
+    assert_eq!(accept(app, &path, "second").await.status, StatusCode::GONE);
+    assert_eq!(
+        call(app, request(&Method::GET, &path, None, None))
+            .await
+            .status,
+        StatusCode::GONE
+    );
+
+    // Expired.
+    let store = Store::open(&fixture.data).unwrap();
+    let expired = store
+        .create_invitation(Some(fixture.writers), None, None, 1)
+        .unwrap();
+    let path = format!("/invite/{expired}");
+    assert_eq!(
+        call(app, request(&Method::GET, &path, None, None))
+            .await
+            .status,
+        StatusCode::GONE
+    );
+    assert_eq!(accept(app, &path, "late").await.status, StatusCode::GONE);
+
+    // A vault owner invites onto their vault; a reader cannot.
+    let owner = sign_in(app, "owner").await;
+    let by_owner = request(
+        &Method::POST,
+        "/api/vaults/handbook/invitations",
+        Some(json!({ "role": "write" })),
+        Some(&owner),
+    );
+    let answer = call(app, by_owner).await;
+    assert_eq!(answer.status, StatusCode::OK);
+    let joined = accept(app, answer.json()["path"].as_str().unwrap(), "Émile").await;
+    assert_eq!(joined.status, StatusCode::OK, "{}", joined.text);
+    // A non-ASCII address signs in again, ASCII case aside.
+    let again = login_from(app, "ÉMILE@EXAMPLE.ORG", PASSWORD, [127, 0, 0, 1]).await;
+    assert_eq!(again.status, StatusCode::OK, "{}", again.text);
+    let guest = cookie_of(&joined);
+    let vaults = call(
+        app,
+        request(&Method::GET, "/api/vaults", None, Some(&guest)),
+    )
+    .await;
+    assert_eq!(
+        vaults.json(),
+        json!([{ "id": "handbook", "role": "write" }])
+    );
+    let reader = sign_in(app, "reader").await;
+    let by_reader = request(
+        &Method::POST,
+        "/api/vaults/handbook/invitations",
+        Some(json!({ "role": "owner" })),
+        Some(&reader),
+    );
+    assert_eq!(call(app, by_reader).await.status, StatusCode::FORBIDDEN);
+    // Team invitations are an admin's.
+    let team_invite = request(
+        &Method::POST,
+        "/api/admin/invitations",
+        Some(json!({ "team": fixture.writers })),
+        Some(&owner),
+    );
+    assert_eq!(call(app, team_invite).await.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_disabled_users_sessions_stop_working_at_once() {
+    let fixture = team();
+    let app = &fixture.app;
+    let admin = sign_in(app, "admin").await;
+    let writer = sign_in(app, "writer").await;
+    let notes = || request(&Method::GET, "/api/notes", None, Some(&writer));
+    assert_eq!(call(app, notes()).await.status, StatusCode::OK);
+
+    let disable = request(
+        &Method::PATCH,
+        &format!("/api/admin/users/{}", fixture.ids["writer"]),
+        Some(json!({ "disabled": true })),
+        Some(&admin),
+    );
+    assert_eq!(call(app, disable).await.status, StatusCode::OK);
+    assert_eq!(call(app, notes()).await.status, StatusCode::UNAUTHORIZED);
+    let again = login_from(app, &email("writer"), PASSWORD, [127, 0, 0, 1]).await;
+    assert_eq!(again.status, StatusCode::FORBIDDEN);
+    assert!(again.headers.get(header::SET_COOKIE).is_none());
+
+    // The last admin cannot lock themselves out.
+    let me = request(
+        &Method::PATCH,
+        &format!("/api/admin/users/{}", fixture.ids["admin"]),
+        Some(json!({ "disabled": true })),
+        Some(&admin),
+    );
+    assert_eq!(call(app, me).await.status, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn admins_edit_vault_entries_and_the_file_keeps_its_comments() {
+    let fixture = team();
+    let app = &fixture.app;
+    let admin = sign_in(app, "admin").await;
+    let owner = sign_in(app, "owner").await;
+    let put = |cookie: &str, id: &str, body: Value| {
+        request(
+            &Method::PUT,
+            &format!("/api/admin/vaults/{id}"),
+            Some(body),
+            Some(cookie),
+        )
+    };
+
+    let refused = call(app, put(&owner, "notes", json!({ "path": "/" }))).await;
+    assert_eq!(
+        refused.status,
+        StatusCode::FORBIDDEN,
+        "an owner is no admin"
+    );
+    let added = call(
+        app,
+        put(
+            &admin,
+            "notes",
+            json!({ "path": "vaults/notes", "git": "commit" }),
+        ),
+    )
+    .await;
+    assert_eq!(added.status, StatusCode::CREATED, "{}", added.text);
+    assert!(
+        fixture.data.join("vaults/notes").is_dir(),
+        "the folder is created"
+    );
+    let text = std::fs::read_to_string(fixture.data.join("fluffmind.toml")).unwrap();
+    for kept in ["# team instance", "# the team's notes", "mode = \"users\""] {
+        assert!(text.contains(kept), "{kept}: {text}");
+    }
+    assert!(
+        text.contains("id = \"notes\"") && text.contains("git = \"commit\""),
+        "{text}"
+    );
+    // Served at once, no restart.
+    let note = request(
+        &Method::PUT,
+        "/core/v1/vaults/notes/notes/hello",
+        Some(json!({ "content": "# Hello" })),
+        Some(&admin),
+    );
+    assert_eq!(call(app, note).await.status, StatusCode::CREATED);
+    assert!(fixture.data.join("vaults/notes/hello.md").exists());
+    let listed = call(
+        app,
+        request(&Method::GET, "/api/admin/vaults", None, Some(&admin)),
+    )
+    .await;
+    assert_eq!(listed.json()["vaults"][2]["path"], "vaults/notes");
+
+    // A bad entry changes nothing.
+    let bad = call(
+        app,
+        put(
+            &admin,
+            "bad",
+            json!({ "path": "x", "contentRoots": ["../up"] }),
+        ),
+    )
+    .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    let missing = call(
+        app,
+        put(&admin, "archive", json!({ "path": "/does/not/exist" })),
+    )
+    .await;
+    assert_eq!(
+        missing.status,
+        StatusCode::BAD_REQUEST,
+        "an edited entry's folder must exist"
+    );
+    assert_eq!(
+        std::fs::read_to_string(fixture.data.join("fluffmind.toml")).unwrap(),
+        text
+    );
+
+    // Removing an entry keeps its folder and drops its grants.
+    let grant = request(
+        &Method::PUT,
+        &format!("/api/vaults/notes/grants/users/{}", fixture.ids["reader"]),
+        Some(json!({ "role": "write" })),
+        Some(&admin),
+    );
+    assert_eq!(call(app, grant).await.status, StatusCode::OK);
+    let delete = request(
+        &Method::DELETE,
+        "/api/admin/vaults/notes",
+        None,
+        Some(&admin),
+    );
+    assert_eq!(call(app, delete).await.status, StatusCode::OK);
+    assert!(fixture.data.join("vaults/notes/hello.md").exists());
+    let gone = request(
+        &Method::GET,
+        "/core/v1/vaults/notes/notes",
+        None,
+        Some(&admin),
+    );
+    assert_eq!(call(app, gone).await.status, StatusCode::NOT_FOUND);
+    // Re-created with the same id, it starts with no grant.
+    call(app, put(&admin, "notes", json!({ "path": "vaults/notes" }))).await;
+    let reader = sign_in(app, "reader").await;
+    let read = request(
+        &Method::GET,
+        "/core/v1/vaults/notes/notes",
+        None,
+        Some(&reader),
+    );
+    assert_eq!(call(app, read).await.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn the_core_bearer_still_opens_every_vault_of_a_team_core() {
+    let fixture = team_with(Some("node-token"));
+    let bearer = |uri: &str| {
+        Request::get(uri)
+            .header(header::AUTHORIZATION, "Bearer node-token")
+            .body(Body::empty())
+            .unwrap()
+    };
+    for uri in [
+        "/core/v1/vaults/archive/notes",
+        "/api/admin/users",
+        "/api/notes",
+    ] {
+        assert_eq!(
+            call(&fixture.app, bearer(uri)).await.status,
+            StatusCode::OK,
+            "{uri}"
+        );
+    }
+    let vaults = call(&fixture.app, bearer("/api/vaults")).await.json();
+    assert_eq!(vaults.as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn logins_are_limited_per_account_and_one_guesser_pauses_nobody_else() {
+    let fixture = team();
+    let app = &fixture.app;
+    // Five wrong passwords for one account, each from another address: that account waits.
+    for i in 0..5 {
+        let answer = login_from(app, &email("reader"), "wrong password", [203, 0, 113, i]).await;
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+    }
+    let locked = login_from(app, &email("reader"), PASSWORD, [198, 51, 100, 9]).await;
+    assert_eq!(locked.status, StatusCode::TOO_MANY_REQUESTS);
+    // More failures in a minute than the solo ceiling (20), spread over accounts and
+    // addresses: the others still sign in.
+    let guesses = (0..21u8).map(|i| {
+        let app = app.clone();
+        tokio::spawn(async move {
+            login_from(
+                &app,
+                &format!("ghost{i}@example.org"),
+                "guess guess",
+                [192, 0, 2, i],
+            )
+            .await
+            .status
+        })
+    });
+    for guess in guesses {
+        assert_eq!(guess.await.unwrap(), StatusCode::UNAUTHORIZED);
+    }
+    let writer = login_from(app, &email("WRITER"), PASSWORD, [198, 51, 100, 10]).await;
+    assert_eq!(writer.status, StatusCode::OK, "email is case-insensitive");
+}

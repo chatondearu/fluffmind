@@ -4,6 +4,7 @@
 //! R3 adds the optional per-vault Git snapshot, off the save path.
 //! R4a makes it the front door of solo instances: the SPA and the UI's `/api/*`.
 //! R4b adds the solo lock: a PIN (loopback only) or a master password, sessions in SQLite.
+//! R5a adds team mode: users, teams, per-vault grants and invitation links.
 
 pub mod api;
 pub mod auth;
@@ -14,4 +15,5 @@ pub mod parser;
 pub mod server;
 pub mod snapshot;
 pub mod spa;
+pub mod team;
 pub mod vault;

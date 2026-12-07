@@ -89,7 +89,18 @@ pnpm workspaces + Turborepo.
   every login. Each login re-reads the hash (a new secret of the same kind applies at once).
   The data dir is 0700, `fluffmind.toml` and `fluffmind.db*` 0600 (tightened on start).
   A `pin` lock with a non-loopback `--host` refuses to start.
-  `tests/solo_lock.rs` holds the route-table test: list every new route there. **A parser or index change on either side
+  `tests/solo_lock.rs` holds the route-table test: list every new route there. Since R5a
+  (`team.rs`) `[auth] mode = "users"` is team mode: users, teams, per-vault grants
+  (`read`/`write`/`owner`, highest wins; admins own every vault) and single-use invitation
+  links (`/invite/<token>`, no email) in `fluffmind.db`. A first start with
+  `FLUFFMIND_ADMIN_EMAIL` + `FLUFFMIND_ADMIN_PASSWORD` switches to it and creates the first
+  admin; it may start with no vault. The gate gives every route a class (`server.rs::need`:
+  vault read/write/owner, admin, any account) and answers 403 below it; a new route needs a
+  class there and a row in `tests/team_mode.rs`. Admins edit `[[vaults]]` from
+  `/api/admin/vaults` (`toml_edit`, comments kept, vaults open and close without a restart;
+  entry fields stay admin-only). Event streams send a member only the vaults they can read
+  and end with their session. Team logins are limited per account and per client; the
+  global ceiling is 300 failures a minute (the solo 20 stays). **A parser or index change on either side
   must keep `pnpm parity` clean** (`scripts/parity/`, CI job `parity`): add a fixture note
   for the case, or list a known difference with its reason.
 - `packages/editor-blocks`, `packages/db` — still empty shells on purpose (P0
@@ -135,7 +146,9 @@ The core: `mise exec -- cargo run -p fluffmind-server -- serve --vault "$VAULT_P
 run Nuxt with `FLUFFMIND_CORE_URL=http://127.0.0.1:8788`. Solo without Node (R4a):
 `pnpm --filter @fluffmind/web run generate`, then the same `serve` and open
 `http://127.0.0.1:8788`. Lock it (R4b): `mise exec -- cargo run -p fluffmind-server -- set-pin`
-(or `set-password`; `--data-dir` as for `serve`), then restart `serve`.
+(or `set-password`; `--data-dir` as for `serve`), then restart `serve`. Team mode (R5a): a
+first `serve` with `FLUFFMIND_ADMIN_EMAIL` and `FLUFFMIND_ADMIN_PASSWORD` set and a blank
+data dir, sign in at `/login`, add vaults with `PUT /api/admin/vaults/<id>` `{ "path": … }`.
 
 Or via Docker: `cp .env.example .env` (set `VAULT_PATH`), then `docker compose up` —
 see the Dockerfile/compose files' own comments for what each stage/service is for.

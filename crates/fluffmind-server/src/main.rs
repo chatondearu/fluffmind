@@ -7,9 +7,12 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand};
 use fluffmind_server::api::Legacy;
 use fluffmind_server::auth::{tighten_data_dir, Lock, Secret, Store};
-use fluffmind_server::config::{check_bind, is_loopback, load, save_lock, start_lock};
+use fluffmind_server::config::{
+    check_bind, is_loopback, load, load_entries, save_lock, start_auth, Auth,
+};
 use fluffmind_server::server::{router, Config};
 use fluffmind_server::snapshot::{find_git, GitMode, DEFAULT_IDLE};
+use fluffmind_server::team::bootstrap_admin;
 
 /// Fluffmind core server (ADR-021). Saves write files only; no Git on the save path.
 ///
@@ -18,6 +21,10 @@ use fluffmind_server::snapshot::{find_git, GitMode, DEFAULT_IDLE};
 /// only), `set-password` with a master password (any bind; serve it over HTTPS).
 /// FLUFFMIND_LEGACY_URL=http://host:port sends the /api/* routes not ported yet to the
 /// Node server.
+///
+/// Team (auth mode users): on a first start, FLUFFMIND_ADMIN_EMAIL with
+/// FLUFFMIND_ADMIN_PASSWORD switches the instance to accounts and creates the first admin,
+/// who adds vaults and invites people by link (any bind; serve it over HTTPS).
 ///
 /// Behind the Node server: set FLUFFMIND_CORE_TOKEN to require `Authorization: Bearer <token>`
 /// on every route except /health.
@@ -126,27 +133,49 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
     let allow_open = std::env::var("FLUFFMIND_ALLOW_OPEN").is_ok_and(|v| v == "1");
     let dir = data_dir(args.data_dir.as_ref())?;
     let admin_password = std::env::var("FLUFFMIND_ADMIN_PASSWORD").ok();
-    let lock = start_lock(&dir, admin_password.as_deref()).await?;
-    if lock.is_some() {
+    let admin_email = std::env::var("FLUFFMIND_ADMIN_EMAIL").ok();
+    let (lock, users) =
+        match start_auth(&dir, admin_password.as_deref(), admin_email.as_deref()).await? {
+            Auth::Open => (None, false),
+            Auth::Solo(lock) => (Some(lock), false),
+            Auth::Users => (None, true),
+        };
+    if users {
+        if let Some(email) =
+            bootstrap_admin(&dir, admin_email.as_deref(), admin_password.as_deref())?
+        {
+            println!("created the first admin: {email}");
+        }
+    }
+    if lock.is_some() || users {
         for path in tighten_data_dir(&dir)? {
             println!("tightened permissions to owner-only: {}", path.display());
         }
     }
-    check_bind(
-        &args.host,
-        token.as_deref(),
-        allow_open,
-        lock.as_ref().map(|l| l.secret),
-    )?;
+    // Mode users binds anywhere, as a password lock does: every route needs an account.
+    if !users {
+        check_bind(
+            &args.host,
+            token.as_deref(),
+            allow_open,
+            lock.as_ref().map(|l| l.secret),
+        )?;
+    }
     let legacy = match std::env::var("FLUFFMIND_LEGACY_URL") {
         Ok(url) if !url.trim().is_empty() => Some(Legacy::new(&url)?),
         _ => None,
     };
     let vaults = match &args.vault {
         Some(vault) => load(&PathBuf::new(), Some(vault), args.git)?,
+        // A team instance may start empty: its admin adds the vaults.
+        None if users => load_entries(&dir)?,
         None => load(&dir, None, GitMode::Off)?,
     };
-    let locked = lock.as_ref().map(|l| l.secret.name());
+    let locked = match (&lock, users) {
+        (Some(lock), _) => Some(lock.secret.name()),
+        (None, true) => Some("users"),
+        (None, false) => None,
+    };
     let app = router(Config {
         vaults: vaults.clone(),
         token,
@@ -156,7 +185,9 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
         git: find_git(),
         snapshot_idle: DEFAULT_IDLE,
         lock,
+        users,
         data_dir: Some(dir),
+        editable_vaults: args.vault.is_none(),
         secure_cookie: !is_loopback(&args.host),
     })?;
     let listener = tokio::net::TcpListener::bind((args.host.as_str(), args.port))
