@@ -22,6 +22,8 @@ getrandom = "0.4"
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 notify = "9.0.0"
 pulldown-cmark = { version = "0.13.6", default-features = false }
+# MCP (R6): streamable HTTP at /api/mcp and stdio (`fluffmind mcp`); tools are hand-written.
+rmcp = { version = "3.12.1", default-features = false, features = ["server", "transport-io", "transport-streamable-http-server"] }
 rpassword = "7"
 rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
 # The Nuxt SPA, embedded in release builds (R4a).

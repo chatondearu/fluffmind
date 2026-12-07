@@ -152,7 +152,7 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
         (get.clone(), "/core/v1/vaults/default/graph", None),
         (get.clone(), "/core/v1/vaults/default/search?q=secret", None),
         (get.clone(), "/core/v1/vaults/default/notes/secret", None),
-        (Method::PUT, "/core/v1/vaults/default/notes/secret", note),
+        (Method::PUT, "/core/v1/vaults/default/notes/secret", note.clone()),
         (
             Method::PATCH,
             "/core/v1/vaults/default/notes/secret",
@@ -188,6 +188,35 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
             Method::PUT,
             "/api/vaults/default/prefs/pins",
             Some(json!({ "pins": ["secret"] })),
+        ),
+        // R6: agent access of a vault (its owner) and the agent routes (a token only).
+        (get.clone(), "/api/vaults/default/agent", None),
+        (
+            Method::PATCH,
+            "/api/vaults/default/agent",
+            Some(json!({ "agentEnabled": true })),
+        ),
+        (
+            Method::POST,
+            "/api/vaults/default/agent/tokens",
+            Some(json!({ "name": "n", "scope": "write" })),
+        ),
+        (Method::DELETE, "/api/vaults/default/agent/tokens/x", None),
+        (get.clone(), "/api/agent/workspace", None),
+        (get.clone(), "/api/agent/notes/search?q=secret", None),
+        (get.clone(), "/api/agent/notes/secret", None),
+        (get.clone(), "/api/agent/notes/secret/backlinks", None),
+        (Method::PUT, "/api/agent/notes/secret", note),
+        (get.clone(), "/api/agent/graph", None),
+        (
+            Method::POST,
+            "/api/agent/tasks",
+            Some(json!({ "content": "pwned" })),
+        ),
+        (
+            Method::POST,
+            "/api/mcp",
+            Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })),
         ),
         (get.clone(), "/api/admin/users", None),
         (
@@ -247,14 +276,20 @@ async fn every_route_but_health_and_login_needs_a_session() {
     let bad = call(app, request(&Method::POST, "/login", Some(json!({})), None)).await;
     assert_eq!(bad.status, StatusCode::BAD_REQUEST);
 
-    // With a session every route answers again.
+    // With a session every route answers again, except the agent routes: a token only.
     let cookie = session_cookie(&login(app, PIN).await);
     for (method, uri, body) in every_route() {
         if uri == "/logout" || uri.ends_with("events") {
             continue; // ends the session / never ends
         }
+        let agent = uri == "/api/mcp" || uri.starts_with("/api/agent/");
         let answer = call(app, request(&method, uri, body, Some(&cookie))).await;
-        assert_ne!(answer.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
+        assert_eq!(
+            answer.status == StatusCode::UNAUTHORIZED,
+            agent,
+            "{method} {uri}: {}",
+            answer.text
+        );
     }
     let app_page = call(app, request(&Method::GET, "/", None, Some(&cookie))).await;
     assert!(app_page.text.contains("the app"));

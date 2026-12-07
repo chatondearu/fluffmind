@@ -205,6 +205,18 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
                 "/api/vaults/handbook/invitations".into(),
                 Some(json!({ "role": "read" })),
             ),
+            // R6: the vault's agent access and tokens.
+            (Method::GET, "/api/vaults/handbook/agent".into(), None),
+            (
+                Method::PATCH,
+                "/api/vaults/handbook/agent".into(),
+                Some(json!({ "agentEnabled": true })),
+            ),
+            (
+                Method::POST,
+                "/api/vaults/handbook/agent/tokens".into(),
+                Some(json!({ "name": format!("by-{who}"), "scope": "read" })),
+            ),
         ],
         Class::Admin => vec![
             (Method::GET, "/api/admin/users".into(), None),
@@ -503,6 +515,28 @@ async fn every_route_but_health_login_and_invitations_needs_an_account() {
             Some(json!({ "path": "/" })),
         ),
         (Method::DELETE, "/api/admin/vaults/handbook", None),
+        (Method::DELETE, "/api/vaults/handbook/agent/tokens/x", None),
+        // R6: agent routes take an agent token, never a session.
+        (Method::GET, "/api/agent/workspace", None),
+        (Method::GET, "/api/agent/notes/search?q=w", None),
+        (Method::GET, "/api/agent/notes/welcome", None),
+        (Method::GET, "/api/agent/notes/welcome/backlinks", None),
+        (
+            Method::PUT,
+            "/api/agent/notes/welcome",
+            Some(json!({ "content": "x" })),
+        ),
+        (Method::GET, "/api/agent/graph", None),
+        (
+            Method::POST,
+            "/api/agent/tasks",
+            Some(json!({ "content": "x" })),
+        ),
+        (
+            Method::POST,
+            "/api/mcp",
+            Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })),
+        ),
         (Method::GET, "/core/v1/events", None),
         (Method::GET, "/api/events", None),
         (Method::POST, "/logout", None),

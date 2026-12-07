@@ -1,0 +1,684 @@
+//! Agent access (PLAN-043 R6, ADR-010/011): per-vault tokens for MCP (`/api/mcp`, `mcp.rs`)
+//! and the agent REST API that `packages/cli` calls, with Node's paths and answers.
+//!
+//! A token (`fm_agent_<prefix>_<secret>`) is shown once; `fluffmind.db` keeps its SHA-256,
+//! its vault and its scope (`read` or `write`). A vault accepts tokens only once its owner
+//! turns agent access on. A token is never broader than the account that issued it: team
+//! mode re-checks that account's role on each request (a disabled account or a lost grant
+//! stops its tokens; a downgrade to `read` makes them read-only). Agent routes take only an
+//! agent token, never a session (the gate, `server::need`).
+//!
+//! Agents (bearer token): `GET /api/agent/workspace`, `GET /api/agent/notes/search?q=&limit=`,
+//! `GET /api/agent/notes/{*id}` (`…/backlinks` for its backlinks), `PUT /api/agent/notes/{*id}`
+//! (`{ content }`), `GET /api/agent/graph`, `POST /api/agent/tasks` (`{ content, noteId? }`).
+//! Vault owners: `GET|PATCH /api/vaults/{vault}/agent` (`{ agentEnabled }`),
+//! `POST /api/vaults/{vault}/agent/tokens` (`{ name, scope }`),
+//! `DELETE /api/vaults/{vault}/agent/tokens/{id}`.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
+use axum::extract::{Path as UrlPath, Query, Request, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Extension, Json, Router};
+use rusqlite::{params, OptionalExtension};
+use serde_json::{json, Value};
+
+use crate::auth::{client_key, locked_out, random_token, token_key, unix_now, Limiter, Store};
+use crate::forward::client_ip;
+use crate::mcp;
+use crate::server::{json_body, ApiError, AppState, Shared};
+use crate::team::{db, Member, Role};
+
+const TOKEN_PREFIX: &str = "fm_agent_";
+/// Active tokens per vault: far more than anyone hands out.
+const MAX_TOKENS: i64 = 100;
+/// Requests per token per minute (`Agents::allow`).
+const RATE_PER_MINUTE: u32 = 600;
+const WINDOW: Duration = Duration::from_secs(60);
+/// Bounds the memory of the per-token counters.
+const MAX_TRACKED: usize = 10_000;
+/// Failed token checks from all clients per minute that pause every check. A token has 192
+/// random bits, so this only caps a flood; each client is locked out after 5 failures.
+const BAD_TOKEN_CEILING: usize = 100_000;
+
+/// What an agent request may do, inserted by the gate (or fixed by `fluffmind mcp`).
+#[derive(Clone, Debug)]
+pub struct AgentAuth {
+    pub vault: String,
+    /// `Read` or `Write`, already capped by the issuing account's role.
+    pub scope: Role,
+    /// `None` over stdio (no token).
+    pub token: Option<String>,
+}
+
+/// Rate limits of the agent routes.
+pub(crate) struct Agents {
+    /// Failed token checks, per client.
+    bad: Mutex<Limiter>,
+    /// Requests per token in the current window: (window start, count).
+    rates: Mutex<HashMap<String, (Instant, u32)>>,
+}
+
+impl Default for Agents {
+    fn default() -> Self {
+        Self {
+            bad: Mutex::new(Limiter::with_ceiling(BAD_TOKEN_CEILING)),
+            rates: Mutex::default(),
+        }
+    }
+}
+
+impl Agents {
+    fn bad(&self) -> std::sync::MutexGuard<'_, Limiter> {
+        self.bad.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// `Err(wait)` once `token` made `RATE_PER_MINUTE` requests in its window.
+    fn allow(&self, token: &str, now: Instant) -> Result<(), Duration> {
+        let mut rates = self.rates.lock().unwrap_or_else(|e| e.into_inner());
+        if rates.len() >= MAX_TRACKED && !rates.contains_key(token) {
+            rates.retain(|_, (start, _)| now.duration_since(*start) < WINDOW);
+        }
+        let (start, count) = rates.entry(token.to_string()).or_insert((now, 0));
+        if now.duration_since(*start) >= WINDOW {
+            (*start, *count) = (now, 0);
+        }
+        if *count >= RATE_PER_MINUTE {
+            return Err(WINDOW - now.duration_since(*start));
+        }
+        *count += 1;
+        Ok(())
+    }
+}
+
+// --- Store -----------------------------------------------------------------------------------
+
+/// A live token, as `fluffmind.db` holds it.
+struct Found {
+    id: String,
+    vault: String,
+    scope: Role,
+    created_by: Option<i64>,
+    enabled: bool,
+}
+
+/// The public fields of a token row (never its hash).
+const COLUMNS: &str = "id, name, scope, prefix, created_at, last_used_at, revoked_at";
+
+fn row_json(row: &rusqlite::Row) -> rusqlite::Result<Value> {
+    let time = |i: usize| -> rusqlite::Result<Value> {
+        Ok(row
+            .get::<_, Option<i64>>(i)?
+            .map_or(Value::Null, |t| iso(t).into()))
+    };
+    Ok(json!({
+        "id": row.get::<_, String>(0)?,
+        "name": row.get::<_, String>(1)?,
+        "scope": row.get::<_, String>(2)?,
+        "tokenPrefix": row.get::<_, String>(3)?,
+        "createdAt": time(4)?,
+        "lastUsedAt": time(5)?,
+        "revokedAt": time(6)?,
+    }))
+}
+
+impl Store {
+    pub fn agent_enabled(&self, vault: &str) -> Result<bool, ApiError> {
+        self.conn()
+            .query_row(
+                "SELECT 1 FROM agent_vault WHERE vault = ?1",
+                [vault],
+                |_| Ok(()),
+            )
+            .optional()
+            .map(|row| row.is_some())
+            .map_err(db)
+    }
+
+    pub fn set_agent_enabled(&self, vault: &str, enabled: bool) -> Result<(), ApiError> {
+        let sql = match enabled {
+            true => "INSERT OR IGNORE INTO agent_vault (vault) VALUES (?1)",
+            false => "DELETE FROM agent_vault WHERE vault = ?1",
+        };
+        self.conn().execute(sql, [vault]).map(|_| ()).map_err(db)
+    }
+
+    /// A new token for `vault` (agent access on); returns its row and the plaintext, which is
+    /// never stored. `by` is the issuing account (`None`: the solo owner).
+    pub fn create_agent_token(
+        &self,
+        vault: &str,
+        name: &str,
+        scope: Role,
+        by: Option<i64>,
+    ) -> Result<(Value, String), ApiError> {
+        let random =
+            random_token().map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+        let (prefix, secret) = random.split_at(8);
+        let token = format!("{TOKEN_PREFIX}{prefix}_{}", &secret[..48]);
+        let id = random_token()
+            .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?[..32]
+            .to_string();
+        let mut conn = self.conn();
+        let tx = conn.transaction().map_err(db)?;
+        let enabled = tx
+            .query_row(
+                "SELECT 1 FROM agent_vault WHERE vault = ?1",
+                [vault],
+                |_| Ok(()),
+            )
+            .optional()
+            .map_err(db)?
+            .is_some();
+        if !enabled {
+            return Err(ApiError::bad_request(
+                "Enable agent access for this vault before creating tokens",
+            ));
+        }
+        let active: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM agent_token WHERE vault = ?1 AND revoked_at IS NULL",
+                [vault],
+                |row| row.get(0),
+            )
+            .map_err(db)?;
+        if active >= MAX_TOKENS {
+            return Err(ApiError::bad_request(&format!(
+                "At most {MAX_TOKENS} active agent tokens per vault: revoke one first"
+            )));
+        }
+        tx.execute(
+            "INSERT INTO agent_token (id, vault, name, scope, prefix, hash, created_by, created_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![id, vault, name, scope.name(), prefix, token_key(&token), by, unix_now()],
+        )
+        .map_err(db)?;
+        let row = tx
+            .query_row(
+                &format!("SELECT {COLUMNS} FROM agent_token WHERE id = ?1"),
+                [&id],
+                row_json,
+            )
+            .map_err(db)?;
+        tx.commit().map_err(db)?;
+        Ok((row, token))
+    }
+
+    /// Every token of `vault`, revoked ones included (the UI hides them), oldest first.
+    fn agent_tokens(&self, vault: &str) -> Result<Vec<Value>, ApiError> {
+        let conn = self.conn();
+        let mut statement = conn
+            .prepare(&format!(
+                "SELECT {COLUMNS} FROM agent_token WHERE vault = ?1 ORDER BY created_at, id"
+            ))
+            .map_err(db)?;
+        let rows = statement.query_map([vault], row_json).map_err(db)?;
+        rows.collect::<Result<_, _>>().map_err(db)
+    }
+
+    /// `false` when `vault` has no token `id`; revoking twice is fine.
+    pub fn revoke_agent_token(&self, vault: &str, id: &str) -> Result<bool, ApiError> {
+        let conn = self.conn();
+        let found = conn
+            .query_row(
+                "SELECT 1 FROM agent_token WHERE id = ?1 AND vault = ?2",
+                params![id, vault],
+                |_| Ok(()),
+            )
+            .optional()
+            .map_err(db)?
+            .is_some();
+        if found {
+            conn.execute(
+                "UPDATE agent_token SET revoked_at = ?1 WHERE id = ?2 AND revoked_at IS NULL",
+                params![unix_now(), id],
+            )
+            .map_err(db)?;
+        }
+        Ok(found)
+    }
+
+    /// The live token `token` names; stamps its last use (at most once a minute).
+    fn resolve_agent_token(&self, token: &str) -> Result<Option<Found>, ApiError> {
+        let conn = self.conn();
+        let found = conn
+            .query_row(
+                "SELECT t.id, t.vault, t.scope, t.created_by, a.vault IS NOT NULL FROM agent_token t \
+                 LEFT JOIN agent_vault a ON a.vault = t.vault WHERE t.hash = ?1 AND t.revoked_at IS NULL",
+                [token_key(token)],
+                |row| {
+                    Ok(Found {
+                        id: row.get(0)?,
+                        vault: row.get(1)?,
+                        scope: Role::parse(&row.get::<_, String>(2)?).unwrap_or(Role::Read),
+                        created_by: row.get(3)?,
+                        enabled: row.get(4)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(db)?;
+        if let Some(found) = &found {
+            let now = unix_now();
+            conn.execute(
+                "UPDATE agent_token SET last_used_at = ?1 WHERE id = ?2 \
+                 AND (last_used_at IS NULL OR last_used_at <= ?1 - 60)",
+                params![now, found.id],
+            )
+            .map_err(db)?;
+        }
+        Ok(found)
+    }
+
+    /// The account `id` while it is active (team mode: the issuer of a token).
+    fn active_member(&self, id: i64) -> Result<Option<Member>, ApiError> {
+        self.conn()
+            .query_row(
+                "SELECT id, email, name, admin FROM user WHERE id = ?1 AND disabled = 0",
+                [id],
+                |row| {
+                    Ok(Member {
+                        id: row.get(0)?,
+                        email: row.get(1)?,
+                        name: row.get(2)?,
+                        admin: row.get(3)?,
+                        session: None,
+                    })
+                },
+            )
+            .optional()
+            .map_err(db)
+    }
+}
+
+// --- Gate ------------------------------------------------------------------------------------
+
+/// `Authorization: Bearer fm_agent_…`.
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, token) = value.trim().split_once(' ')?;
+    let token = token.trim();
+    (scheme.eq_ignore_ascii_case("bearer") && token.starts_with(TOKEN_PREFIX)).then_some(token)
+}
+
+/// The agent token of `request`, checked against `fluffmind.db`, its rate limits and (team
+/// mode) its issuer's role now. `Err` is the answer to send.
+// The refusal is the response itself (a 429 carries `Retry-After`), built once per request.
+#[allow(clippy::result_large_err)]
+pub(crate) fn authenticate(state: &AppState, request: &Request) -> Result<AgentAuth, Response> {
+    let refused = |status, message: &str| ApiError::new(status, message).into_response();
+    let store = state.store().ok_or_else(|| {
+        refused(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Agent tokens need a data dir (fluffmind.db)",
+        )
+    })?;
+    let Some(token) = bearer(request.headers()) else {
+        return Err(refused(
+            StatusCode::UNAUTHORIZED,
+            "Missing agent token: send Authorization: Bearer fm_agent_…",
+        ));
+    };
+    let client = client_ip(
+        state.forward.as_ref(),
+        request.extensions(),
+        request.headers(),
+    )
+    .map_or("unknown".into(), client_key);
+    let keys = [client.as_str()];
+    // A token presented is a guess until it checks out (counted first, as a login).
+    if let Err(wait) = state.agents.bad().attempt(&keys, Instant::now()) {
+        return Err(locked_out(wait));
+    }
+    let found = store
+        .resolve_agent_token(token)
+        .map_err(IntoResponse::into_response)?;
+    let Some(found) = found else {
+        return Err(refused(
+            StatusCode::UNAUTHORIZED,
+            "Invalid or revoked agent token",
+        ));
+    };
+    state.agents.bad().succeeded(&keys);
+    if let Err(wait) = state.agents.allow(&found.id, Instant::now()) {
+        return Err(locked_out(wait));
+    }
+    if !found.enabled {
+        return Err(refused(
+            StatusCode::FORBIDDEN,
+            "Agent access is disabled for this vault",
+        ));
+    }
+    let scope =
+        match (&state.team, found.created_by) {
+            (Some(_), Some(user)) => {
+                let role = store
+                    .active_member(user)
+                    .map_err(IntoResponse::into_response)?
+                    .and_then(|member| store.role(&member, &found.vault));
+                match role {
+                    Some(role) => found.scope.min(role),
+                    None => return Err(refused(
+                        StatusCode::FORBIDDEN,
+                        "The account that issued this agent token can no longer read this vault",
+                    )),
+                }
+            }
+            (None, None) => found.scope,
+            // A token of the other mode (the instance switched between solo and team): nobody
+            // here vouches for it.
+            _ => {
+                return Err(refused(
+                    StatusCode::UNAUTHORIZED,
+                    "Invalid or revoked agent token",
+                ))
+            }
+        };
+    Ok(AgentAuth {
+        vault: found.vault,
+        scope,
+        token: Some(found.id),
+    })
+}
+
+// --- HTTP ------------------------------------------------------------------------------------
+
+pub(crate) fn routes() -> Router<Shared> {
+    Router::new()
+        .route("/api/agent/workspace", get(workspace))
+        .route("/api/agent/graph", get(graph))
+        .route("/api/agent/tasks", post(task))
+        .route("/api/agent/notes/search", get(search))
+        .route("/api/agent/notes/{*id}", get(read_note).put(write_note))
+        .route("/api/vaults/{vault}/agent", get(status).patch(enable))
+        .route("/api/vaults/{vault}/agent/tokens", post(create_token))
+        .route(
+            "/api/vaults/{vault}/agent/tokens/{id}",
+            delete(revoke_token),
+        )
+}
+
+async fn workspace(
+    State(state): State<Shared>,
+    Extension(auth): Extension<AgentAuth>,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(mcp::get_workspace(&state, &auth)?))
+}
+
+async fn graph(
+    State(state): State<Shared>,
+    Extension(auth): Extension<AgentAuth>,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(mcp::get_graph(&state, &auth).await?))
+}
+
+/// `limit` defaults to 20 and is clamped to 1–100, as the MCP tool.
+async fn search(
+    State(state): State<Shared>,
+    Extension(auth): Extension<AgentAuth>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let query = params.get("q").map_or("", String::as_str);
+    let limit = params
+        .get("limit")
+        .and_then(|l| l.trim().parse().ok())
+        .unwrap_or(20);
+    Ok(Json(mcp::search_notes(&state, &auth, query, limit).await?))
+}
+
+/// `…/{id}/backlinks` lists the backlinks of `{id}` (as Node: a note named `backlinks` in a
+/// folder is not readable here).
+async fn read_note(
+    State(state): State<Shared>,
+    Extension(auth): Extension<AgentAuth>,
+    UrlPath(id): UrlPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    match id
+        .strip_suffix("/backlinks")
+        .filter(|note| !note.is_empty())
+    {
+        Some(note) => Ok(Json(mcp::list_backlinks(&state, &auth, note).await?)),
+        None => Ok(Json(mcp::read_note(&state, &auth, &id).await?)),
+    }
+}
+
+async fn write_note(
+    State(state): State<Shared>,
+    Extension(auth): Extension<AgentAuth>,
+    UrlPath(id): UrlPath<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    mcp::require_write(&auth)?;
+    let body = json_body(body)?;
+    let content = body
+        .get("content")
+        .and_then(Value::as_str)
+        .ok_or_else(|| ApiError::bad_request("Missing \"content\" in request body"))?;
+    mcp::write_note(&state, &auth, &id, content).await?;
+    Ok(Json(json!({ "committed": false, "pushed": false })))
+}
+
+async fn task(
+    State(state): State<Shared>,
+    Extension(auth): Extension<AgentAuth>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    mcp::require_write(&auth)?;
+    let body = json_body(body)?;
+    let content = body
+        .get("content")
+        .and_then(Value::as_str)
+        .filter(|c| !c.trim().is_empty())
+        .ok_or_else(|| ApiError::bad_request("Missing \"content\" in request body"))?;
+    let note = body.get("noteId").and_then(Value::as_str);
+    Ok(Json(mcp::create_task(&state, &auth, content, note).await?))
+}
+
+fn store(state: &AppState) -> Result<&Store, ApiError> {
+    state.store().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Agent tokens need a data dir (fluffmind.db)",
+        )
+    })
+}
+
+/// `{ agentEnabled, tokens }`, as Node's `GET /api/workspaces/agent`.
+fn agent_status(store: &Store, vault: &str) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!({
+        "agentEnabled": store.agent_enabled(vault)?,
+        "tokens": store.agent_tokens(vault)?,
+    })))
+}
+
+async fn status(
+    State(state): State<Shared>,
+    UrlPath(vault): UrlPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    crate::server::vault(&state, &vault)?;
+    agent_status(store(&state)?, &vault)
+}
+
+async fn enable(
+    State(state): State<Shared>,
+    UrlPath(vault): UrlPath<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    crate::server::vault(&state, &vault)?;
+    let enabled = json_body(body)?
+        .get("agentEnabled")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| ApiError::bad_request("\"agentEnabled\" boolean is required"))?;
+    let store = store(&state)?;
+    store.set_agent_enabled(&vault, enabled)?;
+    agent_status(store, &vault)
+}
+
+/// The row of the new token plus `token`, its plaintext: the only time it is shown. In team
+/// mode it belongs to the signed-in owner (the core's bearer is nobody: 403).
+async fn create_token(
+    State(state): State<Shared>,
+    UrlPath(vault): UrlPath<String>,
+    member: Option<Extension<Member>>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    crate::server::vault(&state, &vault)?;
+    let by = match (&state.team, member) {
+        (Some(_), Some(Extension(member))) => Some(member.id),
+        (Some(_), None) => {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "Agent tokens belong to an account: sign in",
+            ))
+        }
+        (None, _) => None,
+    };
+    let body = json_body(body)?;
+    let name = body
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if !(1..=100).contains(&name.chars().count()) || name.chars().any(char::is_control) {
+        return Err(ApiError::bad_request(
+            "Token name is required (1 to 100 characters)",
+        ));
+    }
+    let scope = match body.get("scope").and_then(Value::as_str) {
+        Some("read") => Role::Read,
+        Some("write") => Role::Write,
+        _ => return Err(ApiError::bad_request("Scope must be \"read\" or \"write\"")),
+    };
+    let (mut row, token) = store(&state)?.create_agent_token(&vault, name, scope, by)?;
+    row["token"] = token.into();
+    Ok(Json(row))
+}
+
+async fn revoke_token(
+    State(state): State<Shared>,
+    UrlPath((vault, id)): UrlPath<(String, String)>,
+) -> Result<Json<Value>, ApiError> {
+    crate::server::vault(&state, &vault)?;
+    if !store(&state)?.revoke_agent_token(&vault, &id)? {
+        return Err(ApiError::not_found("Agent token not found for this vault"));
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Unix seconds → `YYYY-MM-DDTHH:MM:SS.000Z`, the `Date.toISOString()` shape Node answered.
+fn iso(secs: i64) -> String {
+    // Days to civil date (H. Hinnant's algorithm), proleptic Gregorian, UTC.
+    let (days, rest) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    let z = days + 719_468;
+    let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.000Z",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn iso_dates_match_to_iso_string() {
+        assert_eq!(iso(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(iso(951_782_400), "2000-02-29T00:00:00.000Z");
+        assert_eq!(iso(1_700_000_000), "2023-11-14T22:13:20.000Z");
+        assert_eq!(iso(-1), "1969-12-31T23:59:59.000Z");
+    }
+
+    #[test]
+    fn a_token_gets_its_rate_per_window() {
+        let agents = Agents::default();
+        let start = Instant::now();
+        for _ in 0..RATE_PER_MINUTE {
+            assert_eq!(agents.allow("a", start), Ok(()));
+        }
+        assert_eq!(agents.allow("a", start), Err(WINDOW));
+        assert_eq!(agents.allow("b", start), Ok(()), "per token");
+        assert_eq!(agents.allow("a", start + WINDOW), Ok(()), "a new window");
+    }
+
+    #[test]
+    fn only_bearer_agent_tokens_are_read() {
+        let headers = |value: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::AUTHORIZATION, value.parse().unwrap());
+            headers
+        };
+        assert_eq!(
+            bearer(&headers("Bearer fm_agent_ab_cd")),
+            Some("fm_agent_ab_cd")
+        );
+        assert_eq!(bearer(&headers("bearer  fm_agent_x ")), Some("fm_agent_x"));
+        assert_eq!(bearer(&headers("Bearer core-token")), None);
+        assert_eq!(bearer(&headers("Basic fm_agent_x")), None);
+        assert_eq!(bearer(&HeaderMap::new()), None);
+    }
+
+    #[test]
+    fn tokens_are_hash_only_per_vault_and_revocable() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        assert!(
+            store
+                .create_agent_token("v", "n", Role::Read, None)
+                .is_err(),
+            "off"
+        );
+        store.set_agent_enabled("v", true).unwrap();
+        let (row, token) = store
+            .create_agent_token("v", "cursor", Role::Write, None)
+            .unwrap();
+        assert!(
+            token.starts_with(TOKEN_PREFIX) && token.len() == 9 + 8 + 1 + 48,
+            "{token}"
+        );
+        assert_eq!(row["tokenPrefix"], token[9..17]);
+        assert_eq!(row["revokedAt"], Value::Null);
+        // Only the hash is stored.
+        let stored: String = store
+            .conn()
+            .query_row("SELECT hash FROM agent_token", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(stored, token_key(&token));
+
+        let found = store.resolve_agent_token(&token).unwrap().unwrap();
+        assert_eq!((found.vault.as_str(), found.scope), ("v", Role::Write));
+        assert!(store
+            .resolve_agent_token("fm_agent_forged")
+            .unwrap()
+            .is_none());
+        let id = row["id"].as_str().unwrap();
+        assert!(
+            !store.revoke_agent_token("other", id).unwrap(),
+            "another vault's"
+        );
+        assert!(store.revoke_agent_token("v", id).unwrap());
+        assert!(
+            store.resolve_agent_token(&token).unwrap().is_none(),
+            "revoked"
+        );
+        assert_eq!(
+            store.agent_tokens("v").unwrap().len(),
+            1,
+            "kept, marked revoked"
+        );
+    }
+}

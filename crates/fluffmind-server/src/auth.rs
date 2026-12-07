@@ -134,7 +134,10 @@ pub(crate) fn random_token() -> Result<String, String> {
 /// Steps 2–8 are team mode (R5a, `team.rs`): a grant names a user or a team, never both;
 /// invitations, like sessions, are stored by the SHA-256 of their token. Steps 10–11 are
 /// per-user preferences (R5c, `prefs.rs`): a `NULL` user is the solo owner, as in `session`.
-const MIGRATIONS: [&str; 11] = [
+/// Steps 12–13 are agent access (R6, `agent.rs`): a vault listed in `agent_vault` accepts
+/// tokens; a token is stored by its SHA-256 and dies with the account that issued it (`NULL`:
+/// the solo owner).
+const MIGRATIONS: [&str; 13] = [
     "CREATE TABLE session (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
     "CREATE TABLE user (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, hash TEXT, admin INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
     "CREATE TABLE team (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)",
@@ -147,6 +150,8 @@ const MIGRATIONS: [&str; 11] = [
     "ALTER TABLE session ADD COLUMN user_id INTEGER REFERENCES user(id) ON DELETE CASCADE",
     "CREATE TABLE pref (user_id INTEGER REFERENCES user(id) ON DELETE CASCADE, vault TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL)",
     "CREATE UNIQUE INDEX pref_key ON pref (IFNULL(user_id, 0), vault, key)",
+    "CREATE TABLE agent_vault (vault TEXT PRIMARY KEY)",
+    "CREATE TABLE agent_token (id TEXT PRIMARY KEY, vault TEXT NOT NULL, name TEXT NOT NULL, scope TEXT NOT NULL CHECK (scope IN ('read', 'write')), prefix TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, created_by INTEGER REFERENCES user(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, last_used_at INTEGER, revoked_at INTEGER)",
 ];
 
 /// `fluffmind.db`. Queries are a few microseconds, so they run inline under the mutex.

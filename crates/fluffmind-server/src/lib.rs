@@ -7,13 +7,16 @@
 //! R5a adds team mode: users, teams, per-vault grants and invitation links.
 //! R5b adds forward-auth: an identity header believed from trusted proxies only.
 //! R5c adds per-user preferences (pinned notes) in SQLite.
+//! R6 adds agents: per-vault tokens, the agent REST API and MCP (HTTP and stdio).
 
+pub mod agent;
 pub mod api;
 pub mod auth;
 pub mod config;
 pub mod forward;
 pub mod fsio;
 pub mod index;
+pub mod mcp;
 pub mod parser;
 pub mod prefs;
 pub mod server;
