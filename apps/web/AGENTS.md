@@ -129,7 +129,10 @@ See the root `AGENTS.md` and `DESIGN.md` first. This file covers this app specif
   and **no Git call runs on save**, whatever the sync mode. The workspace id is the
   core's vault id (auth-off `default` = `fluffmind serve --vault "$VAULT_PATH"`), and the
   core must serve the same folder Nuxt reads. `FLUFFMIND_CORE_TOKEN` is sent as the
-  bearer (server-side only). Unset = unchanged behavior.
+  bearer (server-side only). Unset = unchanged behavior. Core saves stay uncommitted, so a
+  Git pull (webhook, "Sync now") on that vault is refused by Git (409, files untouched);
+  `pullFromRemote` passes `--no-autostash` so a `rebase.autoStash` config cannot stash
+  them. Snapshots that commit them are PLAN-043 R3.
 - `NUXT_PUBLIC_DAEMON_URL` (optional) — portable mode: when set (e.g.
   `http://127.0.0.1:8787`), note autosave uses `useDaemonNotes` → Nitro
   `/__daemon` proxy → daemon `PUT /v1/notes` (no Nuxt Git vault write API).
