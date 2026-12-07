@@ -170,6 +170,23 @@ export async function buildVaultIndex(
   return { notes, links, backlinks }
 }
 
+/** Case-insensitive search on note id and title, sorted by title, 1–100 results. */
+export function searchIndex(index: VaultIndex, query: string, limit = 20): GraphNode[] {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return []
+
+  const results: GraphNode[] = []
+  for (const note of index.notes.values()) {
+    if (note.id.toLowerCase().includes(needle) || note.title.toLowerCase().includes(needle)) {
+      results.push({ id: note.id, title: note.title })
+    }
+  }
+
+  return results
+    .sort((a, b) => a.title.localeCompare(b.title))
+    .slice(0, Math.max(1, Math.min(limit, 100)))
+}
+
 export function getGraph(index: VaultIndex): GraphData {
   const nodes = [...index.notes.values()].map((note) => ({ id: note.id, title: note.title }))
   const edges: GraphEdge[] = []

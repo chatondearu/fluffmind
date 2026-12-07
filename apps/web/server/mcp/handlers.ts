@@ -1,5 +1,6 @@
 import type { GraphData, NoteSummary, ResolvedLink } from '../vault/index'
-import { getGraph } from '../vault/index'
+import { getGraph, searchIndex } from '../vault/index'
+import { coreBacklinks, coreRequest, isCoreEnabled } from '../vault/core'
 import { readNote } from '../vault/reader'
 import { getVaultIndex, invalidateVaultIndex } from '../vault/service'
 import { ContentRootViolationError } from '../vault/content-roots'
@@ -73,22 +74,12 @@ export async function searchNotes(
   limit = 20,
   workspaceId = 'default',
 ): Promise<SearchNotesResult[]> {
-  const trimmed = query.trim()
-  if (!trimmed) return []
-
-  const index = await getVaultIndex(workspaceId)
-  const needle = trimmed.toLowerCase()
-  const results: SearchNotesResult[] = []
-
-  for (const note of index.notes.values()) {
-    if (note.id.toLowerCase().includes(needle) || note.title.toLowerCase().includes(needle)) {
-      results.push({ id: note.id, title: note.title })
-    }
+  if (!query.trim()) return []
+  if (isCoreEnabled()) {
+    const params = new URLSearchParams({ q: query, limit: String(Math.trunc(limit)) })
+    return coreRequest<SearchNotesResult[]>('GET', workspaceId, `search?${params}`)
   }
-
-  return results
-    .sort((a, b) => a.title.localeCompare(b.title))
-    .slice(0, Math.max(1, Math.min(limit, 100)))
+  return searchIndex(await getVaultIndex(workspaceId), query, limit)
 }
 
 /** Read a note's markdown body and metadata. */
@@ -116,6 +107,10 @@ export async function writeNoteContent(
 
 /** List notes that link to the given note id. */
 export async function listBacklinks(id: string, workspaceId = 'default'): Promise<ListBacklinksResult[]> {
+  if (isCoreEnabled()) {
+    const backlinks = await coreBacklinks(workspaceId, id)
+    return (backlinks ?? []).map(note => ({ id: note.id, title: note.title }))
+  }
   const index = await getVaultIndex(workspaceId)
   if (!index.notes.has(id)) return []
 
@@ -128,6 +123,7 @@ export async function listBacklinks(id: string, workspaceId = 'default'): Promis
 
 /** Return the vault wikilink graph. */
 export async function getVaultGraph(workspaceId = 'default'): Promise<GraphData> {
+  if (isCoreEnabled()) return coreRequest<GraphData>('GET', workspaceId, 'graph')
   const index = await getVaultIndex(workspaceId)
   return getGraph(index)
 }

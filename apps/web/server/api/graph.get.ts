@@ -1,6 +1,6 @@
+import { getVaultGraph } from '../mcp/handlers'
 import { isAuthEnabled, requireWorkspacePermission } from '../utils/auth'
-import { getGraph } from '../vault/index'
-import { getVaultIndex } from '../vault/service'
+import { rethrowVaultMutationError } from '../utils/vault-mutation-error'
 import { resolveActiveWorkspaceId } from '../vault/workspace'
 
 export default defineEventHandler(async (event) => {
@@ -12,6 +12,6 @@ export default defineEventHandler(async (event) => {
     await requireWorkspacePermission(event, 'note', 'read')
   }
 
-  const index = await getVaultIndex(workspaceId)
-  return getGraph(index)
+  // Read from the Rust core when FLUFFMIND_CORE_URL is set (PLAN-043 R2b).
+  return getVaultGraph(workspaceId).catch(rethrowVaultMutationError)
 })

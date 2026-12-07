@@ -1,4 +1,6 @@
 import { isAuthEnabled, requireWorkspacePermission } from '../../utils/auth'
+import { rethrowVaultMutationError } from '../../utils/vault-mutation-error'
+import { coreBacklinks, isCoreEnabled } from '../../vault/core'
 import { getVaultIndex } from '../../vault/service'
 import { readNote } from '../../vault/reader'
 import { renderNoteHtml } from '../../vault/render'
@@ -22,9 +24,12 @@ export default defineEventHandler(async (event) => {
   if (!note) throw createError({ statusCode: 404, statusMessage: `Note not found: ${id}` })
 
   const links = index.links.get(id) ?? []
-  const backlinks = (index.backlinks.get(id) ?? [])
-    .map((backlinkId) => index.notes.get(backlinkId)!)
-    .sort((a, b) => a.title.localeCompare(b.title))
+  // With the Rust core (PLAN-043 R2b) backlinks come from its index, without `filePath`.
+  const backlinks = isCoreEnabled()
+    ? (await coreBacklinks(workspaceId, id).catch(rethrowVaultMutationError)) ?? []
+    : (index.backlinks.get(id) ?? [])
+        .map((backlinkId) => index.notes.get(backlinkId)!)
+        .sort((a, b) => a.title.localeCompare(b.title))
 
   return {
     note: {
