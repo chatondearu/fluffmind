@@ -17,6 +17,7 @@ pub mod forward;
 pub mod fsio;
 pub mod index;
 pub mod mcp;
+pub mod migrate;
 pub mod parser;
 pub mod prefs;
 pub mod server;

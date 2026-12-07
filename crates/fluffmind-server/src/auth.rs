@@ -136,8 +136,9 @@ pub(crate) fn random_token() -> Result<String, String> {
 /// per-user preferences (R5c, `prefs.rs`): a `NULL` user is the solo owner, as in `session`.
 /// Steps 12–13 are agent access (R6, `agent.rs`): a vault listed in `agent_vault` accepts
 /// tokens; a token is stored by its SHA-256 and dies with the account that issued it (`NULL`:
-/// the solo owner).
-const MIGRATIONS: [&str; 13] = [
+/// the solo owner). Step 14 is the set-password links of migrated accounts (R7, `migrate.rs`),
+/// stored like invitations.
+const MIGRATIONS: [&str; 14] = [
     "CREATE TABLE session (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
     "CREATE TABLE user (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, hash TEXT, admin INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
     "CREATE TABLE team (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)",
@@ -152,6 +153,7 @@ const MIGRATIONS: [&str; 13] = [
     "CREATE UNIQUE INDEX pref_key ON pref (IFNULL(user_id, 0), vault, key)",
     "CREATE TABLE agent_vault (vault TEXT PRIMARY KEY)",
     "CREATE TABLE agent_token (id TEXT PRIMARY KEY, vault TEXT NOT NULL, name TEXT NOT NULL, scope TEXT NOT NULL CHECK (scope IN ('read', 'write')), prefix TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, created_by INTEGER REFERENCES user(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, last_used_at INTEGER, revoked_at INTEGER)",
+    "CREATE TABLE password_link (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES user(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL, used_at INTEGER)",
 ];
 
 /// `fluffmind.db`. Queries are a few microseconds, so they run inline under the mutex.
@@ -622,6 +624,11 @@ struct Strings {
     gone: &'static str,
     /// Any refused invitation form (a bad field or a taken email: never told apart).
     invalid: &'static str,
+    new_password_title: &'static str,
+    new_password_hint: &'static str,
+    save_password: &'static str,
+    link_gone: &'static str,
+    short_password: &'static str,
 }
 
 const EN: Strings = Strings {
@@ -649,6 +656,11 @@ const EN: Strings = Strings {
     disabled: "This account is disabled.",
     gone: "This invitation link has expired or was already used.",
     invalid: "This account cannot be created: check the fields (a password has 8+ characters) or use another email.",
+    new_password_title: "Set your password",
+    new_password_hint: "Choose the password of your FluffMind account.",
+    save_password: "Save and sign in",
+    link_gone: "This link has expired or was already used.",
+    short_password: "A password has 8+ characters.",
 };
 
 const FR: Strings = Strings {
@@ -675,6 +687,11 @@ const FR: Strings = Strings {
     disabled: "Ce compte est désactivé.",
     gone: "Ce lien d’invitation a expiré ou a déjà servi.",
     invalid: "Ce compte ne peut pas être créé : vérifiez les champs (un mot de passe compte 8 caractères ou plus) ou utilisez un autre e-mail.",
+    new_password_title: "Choisissez votre mot de passe",
+    new_password_hint: "Choisissez le mot de passe de votre compte FluffMind.",
+    save_password: "Enregistrer et se connecter",
+    link_gone: "Ce lien a expiré ou a déjà servi.",
+    short_password: "Un mot de passe compte 8 caractères ou plus.",
 };
 
 /// What the binary's own page asks for.
@@ -686,6 +703,8 @@ pub(crate) enum Prompt {
     SignIn,
     /// Team mode, `/invite/{token}`: name + email + new password.
     Invitation,
+    /// Team mode, `/password/{token}`: a new password for a migrated account (R7).
+    NewPassword,
 }
 
 impl From<Secret> for Prompt {
@@ -803,12 +822,27 @@ pub(crate) fn lock_page(
                 gone = t.gone
             ),
         ),
+        Prompt::NewPassword => (
+            t.new_password_title,
+            t.new_password_hint,
+            field(
+                "password",
+                t.password_label,
+                r#"type="password" autocomplete="new-password" minlength="8""#,
+                true,
+            ),
+            t.save_password,
+            format!(
+                r#"data-s401="{gone}" data-s410="{gone}" data-s400="{}""#,
+                t.short_password,
+                gone = t.link_gone
+            ),
+        ),
     };
-    // An invitation posts back to its own link (the token is never echoed into the page).
-    let action = if prompt == Prompt::Invitation {
-        ""
-    } else {
-        "/login"
+    // A link posts back to itself (the token is never echoed into the page).
+    let action = match prompt {
+        Prompt::Invitation | Prompt::NewPassword => "",
+        Prompt::Pin | Prompt::Password | Prompt::SignIn => "/login",
     };
     let html = PAGE
         .replace("{{tokens}}", TOKENS)

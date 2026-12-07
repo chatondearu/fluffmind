@@ -13,7 +13,8 @@
 //! check what the gate cannot see (a body, an id that must exist).
 //!
 //! Public: `GET|POST /login` (`{ email, password }`), `GET|POST /invite/{token}`
-//! (`{ name, email, password }`: creates the account, signs it in). Signed in:
+//! (`{ name, email, password }`: creates the account, signs it in), `GET|POST
+//! /password/{token}` (`{ password }`: a migrated account's first password, R7). Signed in:
 //! `POST /logout`. Vault owners: `GET …/grants`, `PUT|DELETE …/grants/{users|teams}/{id}`
 //! (`{ role }`), `POST …/invitations` (`{ role, expiresInHours? }`), all under
 //! `/api/vaults/{vault}`. Admins, under `/api/admin`: `GET users`, `PATCH users/{id}`
@@ -194,7 +195,7 @@ fn bad(message: &str) -> ApiError {
 }
 
 /// Trimmed; 3–254 characters with an `@`, no spaces or control characters.
-fn valid_email(raw: &str) -> Result<String, ApiError> {
+pub(crate) fn valid_email(raw: &str) -> Result<String, ApiError> {
     let email = raw.trim();
     let ok = (3..=254).contains(&email.chars().count())
         && email.contains('@')
@@ -207,7 +208,7 @@ fn valid_email(raw: &str) -> Result<String, ApiError> {
 }
 
 /// Trimmed; 1–100 characters, no control characters.
-fn valid_name(raw: &str, what: &str) -> Result<String, ApiError> {
+pub(crate) fn valid_name(raw: &str, what: &str) -> Result<String, ApiError> {
     let name = raw.trim();
     if (1..=100).contains(&name.chars().count()) && !name.chars().any(char::is_control) {
         Ok(name.to_string())
@@ -235,6 +236,21 @@ pub(crate) fn db(e: rusqlite::Error) -> ApiError {
 
 fn is_constraint(e: &rusqlite::Error) -> bool {
     matches!(e, rusqlite::Error::SqliteFailure(f, _) if f.code == ErrorCode::ConstraintViolation)
+}
+
+/// `Store::create_password_link` on an open connection (the migration's transaction).
+pub(crate) fn insert_password_link(
+    conn: &rusqlite::Connection,
+    user: i64,
+    expires_at: i64,
+) -> Result<String, String> {
+    let token = random_token()?;
+    conn.execute(
+        "INSERT INTO password_link (id, user_id, expires_at) VALUES (?1, ?2, ?3)",
+        params![token_key(&token), user, expires_at],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(token)
 }
 
 // --- Store -----------------------------------------------------------------------------------
@@ -511,6 +527,59 @@ impl Store {
         Ok(user)
     }
 
+    /// A single-use link that sets the password of account `user` (a migrated account has
+    /// none, R7); only its SHA-256 is stored.
+    pub fn create_password_link(&self, user: i64, expires_at: i64) -> Result<String, ApiError> {
+        insert_password_link(&self.conn(), user, expires_at)
+            .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))
+    }
+
+    fn password_link_open(&self, token: &str, now: i64) -> Result<bool, ApiError> {
+        self.conn()
+            .query_row(
+                "SELECT 1 FROM password_link l JOIN user u ON u.id = l.user_id \
+                 WHERE l.id = ?1 AND l.used_at IS NULL AND l.expires_at > ?2 AND u.disabled = 0",
+                params![token_key(token), now],
+                |_| Ok(()),
+            )
+            .optional()
+            .map(|row| row.is_some())
+            .map_err(db)
+    }
+
+    /// Uses the link once: sets the account's password and ends its other sessions. 410 when
+    /// it is used, expired, or its account is disabled.
+    fn use_password_link(&self, token: &str, now: i64, hash: &str) -> Result<i64, ApiError> {
+        let mut conn = self.conn();
+        let tx = conn.transaction().map_err(db)?;
+        let user: Option<i64> = tx
+            .query_row(
+                "SELECT l.user_id FROM password_link l JOIN user u ON u.id = l.user_id \
+                 WHERE l.id = ?1 AND l.used_at IS NULL AND l.expires_at > ?2 AND u.disabled = 0",
+                params![token_key(token), now],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db)?;
+        let Some(user) = user else {
+            return Err(link_gone());
+        };
+        tx.execute(
+            "UPDATE user SET hash = ?2 WHERE id = ?1",
+            params![user, hash],
+        )
+        .map_err(db)?;
+        tx.execute(
+            "UPDATE password_link SET used_at = ?2 WHERE id = ?1",
+            params![token_key(token), now],
+        )
+        .map_err(db)?;
+        tx.execute("DELETE FROM session WHERE user_id = ?1", [user])
+            .map_err(db)?;
+        tx.commit().map_err(db)?;
+        Ok(user)
+    }
+
     /// `(id, hash, disabled)` of the account `email` (case-insensitive).
     fn login(&self, email: &str) -> Result<Option<(i64, Option<String>, bool)>, ApiError> {
         self.conn()
@@ -703,6 +772,7 @@ pub(crate) fn routes() -> Router<Shared> {
         .route("/login", get(login_page).post(login))
         .route("/logout", post(logout))
         .route("/invite/{token}", get(invite_page).post(accept))
+        .route("/password/{token}", get(password_page).post(set_password))
         .route("/api/vaults/{vault}/grants", get(list_grants))
         .route(
             "/api/vaults/{vault}/grants/{kind}/{id}",
@@ -739,6 +809,13 @@ fn gone() -> ApiError {
     ApiError::new(
         StatusCode::GONE,
         "This invitation link has expired or was already used",
+    )
+}
+
+fn link_gone() -> ApiError {
+    ApiError::new(
+        StatusCode::GONE,
+        "This link has expired or was already used",
     )
 }
 
@@ -864,6 +941,46 @@ async fn accept(
     let user = team
         .store
         .redeem(&token, unix_now(), &email, &name, &hash)?;
+    let session = team
+        .store
+        .create_session(Some(user))
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+    Ok(auth::signed_in(&session, team.secure_cookie))
+}
+
+async fn password_page(
+    State(state): State<Shared>,
+    UrlPath(token): UrlPath<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let team = team(&state)?;
+    let open = is_token(&token) && team.store.password_link_open(&token, unix_now())?;
+    let status = if open {
+        StatusCode::OK
+    } else {
+        StatusCode::GONE
+    };
+    Ok(auth::lock_page(Prompt::NewPassword, &headers, status))
+}
+
+async fn set_password(
+    State(state): State<Shared>,
+    UrlPath(token): UrlPath<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let team = team(&state)?;
+    // A dead link costs no argon2id work.
+    if !is_token(&token) || !team.store.password_link_open(&token, unix_now())? {
+        return Err(link_gone());
+    }
+    let body = json_body(body)?;
+    let password = str_field(&body, "password")?.to_string();
+    check_secret(Secret::Password, &password).map_err(|e| bad(&e))?;
+    let hash = tokio::task::spawn_blocking(move || hash_secret(&password))
+        .await
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+    let user = team.store.use_password_link(&token, unix_now(), &hash)?;
     let session = team
         .store
         .create_session(Some(user))

@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
-use fluffmind_server::agent;
 use fluffmind_server::api::Legacy;
 use fluffmind_server::auth::{tighten_data_dir, Lock, Secret, Store};
 use fluffmind_server::config::{
@@ -15,6 +14,7 @@ use fluffmind_server::config::{
 use fluffmind_server::server::{router, Config};
 use fluffmind_server::snapshot::{find_git, GitMode, DEFAULT_IDLE};
 use fluffmind_server::team::{bootstrap_admin, Role};
+use fluffmind_server::{agent, migrate};
 
 /// Fluffmind core server (ADR-021). Saves write files only; no Git on the save path.
 ///
@@ -59,6 +59,37 @@ enum Command {
     /// Agent tokens for MCP (/api/mcp) and the fluffmind CLI (/api/agent/*); a running
     /// server sees changes at once
     Token(TokenArgs),
+    /// Move a v1 install (Node + Postgres) into fluffmind.toml and fluffmind.db, once: vault
+    /// entries, accounts, one team per organization, grants, and the mesh-live drafts
+    /// flattened. Run it with --dry-run first; it never deletes a file, and a second run
+    /// changes nothing
+    MigrateFromV1(MigrateArgs),
+}
+
+#[derive(Args)]
+struct MigrateArgs {
+    /// Plain dump of the v1 database, e.g. `docker compose exec -T postgres pg_dump -U
+    /// <user> --data-only <db> > v1.sql`
+    #[arg(long)]
+    dump: Option<PathBuf>,
+    /// The v1 auth-off vault: becomes vault "default"
+    #[arg(long, env = "VAULT_PATH")]
+    vault_path: Option<PathBuf>,
+    /// v1 SYNC_MODE of the auth-off vault (mesh-live turns its Git snapshot off)
+    #[arg(long, env = "SYNC_MODE", default_value = "git-live")]
+    sync_mode: String,
+    /// Where the v1 workspace folders are now [default: the paths v1 stored]
+    #[arg(long, env = "WORKSPACES_ROOT")]
+    workspaces_root: Option<PathBuf>,
+    /// Address of the new instance, for the set-password links
+    #[arg(long, default_value = "http://127.0.0.1:8788")]
+    url: String,
+    /// Print the report and change nothing
+    #[arg(long)]
+    dry_run: bool,
+    /// Directory holding fluffmind.toml and fluffmind.db [default: ~/.fluffmind]
+    #[arg(long, env = "FLUFFMIND_DATA_DIR")]
+    data_dir: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -138,7 +169,7 @@ fn env_token() -> Option<String> {
         .filter(|t| !t.trim().is_empty())
 }
 
-// shortcut: a home dotdir, not the OS app-data folder of PRD-043; move it with packaging (R7).
+// shortcut: a home dotdir, not the OS app-data folder of PRD-043; move it with packaging (R8).
 fn data_dir(dir: Option<&PathBuf>) -> Result<PathBuf, String> {
     if let Some(dir) = dir {
         return Ok(dir.clone());
@@ -331,6 +362,53 @@ fn token(args: TokenArgs) -> Result<(), String> {
     Ok(())
 }
 
+fn migrate_from_v1(args: MigrateArgs) -> Result<(), String> {
+    let dir = data_dir(args.data_dir.as_ref())?;
+    let source = migrate::Source {
+        dump: args.dump,
+        vault_path: args.vault_path,
+        sync_mode: args.sync_mode,
+        workspaces_root: args.workspaces_root,
+        url: args.url,
+    };
+    if args.dry_run {
+        let report = migrate::plan(&dir, &source)?;
+        println!(
+            "Dry run for {}: nothing was written.\n{report}",
+            dir.display()
+        );
+        let accounts = report
+            .changes
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c,
+                    migrate::Change::User {
+                        disabled: false,
+                        ..
+                    }
+                )
+            })
+            .count();
+        if accounts > 0 {
+            println!("Apply prints one set-password link per new active account ({accounts}).");
+        }
+        return Ok(());
+    }
+    let applied = migrate::apply(&dir, &source)?;
+    println!("Applied in {}.\n{}", dir.display(), applied.report);
+    if !applied.links.is_empty() {
+        println!("Set-password links (single use, 30 days; send each to its owner):");
+        for (email, link) in &applied.links {
+            println!("  {email}: {link}");
+        }
+    }
+    if !applied.report.changes.is_empty() {
+        println!("Restart `fluffmind serve` to load the changes.");
+    }
+    Ok(())
+}
+
 /// stdout carries the protocol: nothing else is printed there.
 async fn mcp(args: McpArgs) -> Result<(), String> {
     let folder = PathBuf::from(&args.vault);
@@ -372,6 +450,7 @@ async fn main() -> ExitCode {
         Command::SetPassword(args) => set_secret(Secret::Password, args).await,
         Command::Mcp(args) => mcp(args).await,
         Command::Token(args) => token(args),
+        Command::MigrateFromV1(args) => migrate_from_v1(args),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -379,5 +458,28 @@ async fn main() -> ExitCode {
             eprintln!("{message}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_token_scope_is_read_or_write_never_owner() {
+        let create = |scope: &str| {
+            Cli::try_parse_from([
+                "fluffmind",
+                "token",
+                "create",
+                "--vault",
+                "v",
+                "--scope",
+                scope,
+            ])
+        };
+        assert!(create("owner").is_err(), "as the API: tokens never own");
+        assert!(create("read").is_ok());
+        assert!(create("write").is_ok());
     }
 }

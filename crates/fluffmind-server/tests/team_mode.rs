@@ -545,6 +545,7 @@ async fn every_route_but_health_login_and_invitations_needs_an_account() {
         // Only `/invite/{token}` is public, not a deeper path into the SPA fallback.
         (Method::GET, "/invite/x/y", None),
         (Method::GET, "/invite/x/_nuxt/app.js", None),
+        (Method::GET, "/password/x/y", None),
     ];
     every.extend(more.into_iter().map(|(m, u, b)| (m, u.to_string(), b)));
     for (method, uri, body) in every {
@@ -577,6 +578,17 @@ async fn every_route_but_health_login_and_invitations_needs_an_account() {
     )
     .await;
     assert_eq!(invite.status, StatusCode::GONE);
+    let password = call(
+        app,
+        request(
+            &Method::GET,
+            &format!("/password/{}", "a".repeat(64)),
+            None,
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(password.status, StatusCode::GONE);
     // The vault entries are untouched.
     let text = std::fs::read_to_string(fixture.data.join("fluffmind.toml")).unwrap();
     assert_eq!(text, TOML);
@@ -852,6 +864,56 @@ async fn an_invitation_link_is_single_use_expires_and_grants_what_it_names() {
         Some(&owner),
     );
     assert_eq!(call(app, team_invite).await.status, StatusCode::FORBIDDEN);
+}
+
+/// R7: a migrated account (no password) gets one by link; the happy path is in
+/// `tests/migrate.rs`.
+#[tokio::test]
+async fn a_set_password_link_ends_old_sessions_expires_and_dies_with_a_disabled_account() {
+    let fixture = team();
+    let app = &fixture.app;
+    let store = Store::open(&fixture.data).unwrap();
+    let set = |path: &str| {
+        request(
+            &Method::POST,
+            path,
+            Some(json!({ "password": "a brand new password" })),
+            None,
+        )
+    };
+
+    // The reader's old session ends with the new password.
+    let old = sign_in(app, "reader").await;
+    let token = store
+        .create_password_link(fixture.ids["reader"], i64::MAX)
+        .unwrap();
+    let path = format!("/password/{token}");
+    assert_eq!(call(app, set(&path)).await.status, StatusCode::OK);
+    let notes = request(&Method::GET, "/api/notes", None, Some(&old));
+    assert_eq!(call(app, notes).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        login_from(app, &email("reader"), PASSWORD, [127, 0, 0, 1])
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let expired = store
+        .create_password_link(fixture.ids["writer"], 1)
+        .unwrap();
+    let path = format!("/password/{expired}");
+    let page = call(app, request(&Method::GET, &path, None, None)).await;
+    assert_eq!(page.status, StatusCode::GONE);
+    assert_eq!(call(app, set(&path)).await.status, StatusCode::GONE);
+
+    let token = store
+        .create_password_link(fixture.ids["outsider"], i64::MAX)
+        .unwrap();
+    store
+        .update_user(fixture.ids["outsider"], None, None, Some(true))
+        .unwrap();
+    let path = format!("/password/{token}");
+    assert_eq!(call(app, set(&path)).await.status, StatusCode::GONE);
 }
 
 #[tokio::test]

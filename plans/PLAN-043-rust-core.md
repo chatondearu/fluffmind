@@ -216,7 +216,7 @@ Acceptance:
 
 ### R7 — `fluffmind migrate-from-v1` · M · blocked by R5a, R6
 
-- Reads Postgres (`DATABASE_URL`) once and `VAULT_PATH`/`WORKSPACES_ROOT`; writes vault entries, users, teams and grants; flattens `writers/` drafts; prints set-password links and the list of vaults that need a Git credential or re-issued tokens.
+- Reads Postgres once and `VAULT_PATH`/`WORKSPACES_ROOT`; writes vault entries, users, teams and grants; flattens `writers/` drafts; prints set-password links and the list of vaults that need a Git credential or re-issued tokens. As built: Postgres is read from a plain `pg_dump --data-only` file (`--dump`), not `DATABASE_URL`, so the binary links no Postgres client and the dry run and the apply read the same rows.
 - `--dry-run` prints the full report; apply is idempotent and never deletes a file.
 - No path for other mesh users: only the owner used mesh-live (owner decision 6), so draft flattening covers the owner's vaults and daemon state is ignored.
 
