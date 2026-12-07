@@ -132,9 +132,10 @@
   }
   const backlinks = (id, v = vault()) => Object.keys(notes(v)).filter(o => o !== id && linksOf(o, v).some(l => resolve(l, v) === id))
   const isBoard = (id, v = vault()) => 'kanban-plugin' in parse(notes(v)[id]).fm
-  const defaultNote = v => S.lastNote[v.id] || (v.notes.index ? 'index' : Object.keys(v.notes)[0])
+  const defaultNote = v => (v.notes[S.lastNote[v.id]] && S.lastNote[v.id]) || (v.notes.index ? 'index' : Object.keys(v.notes)[0])
   const noteHref = (id, v = S.vaultId) => `#/v/${v}/n/${id.split('/').map(encodeURIComponent).join('/')}`
-  const go = h => { location.hash = h }
+  // Same hash = no hashchange event, so render directly.
+  const go = h => { if (location.hash === h) render(); else location.hash = h }
 
   function allTags (v = vault()) {
     const count = {}
@@ -166,6 +167,7 @@
     return out
   }
   const LISTY = t => t === 'task' || t === 'ul' || t === 'ol'
+  const prefixOf = b => ({ h1: '# ', h2: '## ', h3: '### ', task: b.checked ? '- [x] ' : '- [ ] ', ul: '- ', ol: (b.n || 1) + '. ', quote: '> ', p: '' })[b.type] || ''
   function serialize (blocks) {
     let out = ''
     let prev = null
@@ -173,8 +175,7 @@
     for (const b of blocks) {
       n = b.type === 'ol' ? n + 1 : 0
       b.n = n
-      const pre = { h1: '# ', h2: '## ', h3: '### ', task: b.checked ? '- [x] ' : '- [ ] ', ul: '- ', ol: n + '. ', quote: '> ', p: '' }[b.type]
-      const line = b.type === 'hr' ? '---' : pre + b.text
+      const line = b.type === 'hr' ? '---' : prefixOf(b) + b.text
       if (prev) out += LISTY(prev.type) && LISTY(b.type) ? '\n' : '\n\n'
       out += line
       prev = b
@@ -241,6 +242,7 @@
   }
 
   function render () {
+    flushSource()
     closeMenus()
     closeSlash()
     if (S.lock !== 'none' && !S.unlocked) return renderLock()
@@ -477,15 +479,17 @@
     sel.selectAllChildren(el)
     if (end) sel.collapseToEnd(); else sel.collapseToStart()
   }
-  // Markdown-as-you-type: a typed prefix turns the block into that type.
+  // Live preview: a focused block shows its whole Markdown line; the line's prefix
+  // decides the block type (removing "## " turns a heading back into text).
   function applyPrefix (b, text) {
     let m
     if ((m = /^(#{1,3}) (.*)$/s.exec(text))) { b.type = 'h' + m[1].length; return m[2] }
     if ((m = /^- \[( |x)\] (.*)$/s.exec(text))) { b.type = 'task'; b.checked = m[1] === 'x'; return m[2] }
-    if ((m = /^[-*] (.*)$/s.exec(text)) && b.type !== 'task') { b.type = 'ul'; return m[1] }
+    if ((m = /^[-*] (.*)$/s.exec(text))) { b.type = 'ul'; return m[1] }
     if ((m = /^\d+\. (.*)$/s.exec(text))) { b.type = 'ol'; return m[1] }
     if ((m = /^> (.*)$/s.exec(text))) { b.type = 'quote'; return m[1] }
     if (/^-{3,}$/.test(text)) { b.type = 'hr'; return '' }
+    b.type = 'p'
     return text
   }
 
@@ -553,7 +557,7 @@
   // ---------- Graph ----------
   function graphPageHtml () {
     const g = S.graph
-    return `<div class="graph-wrap" id="graphWrap" style="height:calc(100vh - var(--fm-top-bar-height) - 8px)">
+    return `<div class="pane"><div class="graph-wrap" id="graphWrap" style="height:calc(100vh - var(--fm-top-bar-height) - 8px)">
         <div id="graphSvg" style="height:100%"></div>
         <form class="graph-panel" aria-label="Graph filters" onsubmit="return false">
           <div class="field"><label for="gq">Filter notes</label><input class="input" id="gq" data-g="q" value="${esc(g.q)}" placeholder="Title or path"></div>
@@ -564,7 +568,7 @@
         </form>
         <div class="graph-zoom" role="group" aria-label="Zoom"><button class="icon-btn" data-act="zoom" data-z="0.8" aria-label="Zoom out">−</button><button class="icon-btn" data-act="zoom" data-z="1.25" aria-label="Zoom in">+</button><button class="icon-btn" data-act="zoom" data-z="0" aria-label="Fit">⤢</button></div>
       </div>
-      <section class="graph-list" aria-labelledby="gl-h"><h2 id="gl-h" class="micro">Linked notes (keyboard alternative)</h2><ul id="graphList"></ul></section>`
+      <section class="graph-list" aria-labelledby="gl-h"><h2 id="gl-h" class="micro">Linked notes (keyboard alternative)</h2><ul id="graphList"></ul></section></div>`
   }
   function graphData () {
     const ids = Object.keys(notes())
@@ -923,8 +927,7 @@
       return rerenderBlocks(pane, Math.max(0, i - 1))
     }
     const it = items[which == null ? sel : which]
-    const raw = el.classList.contains('raw') ? el.textContent : b.text
-    b.text = raw.replace(/^\/\S*\s?/, '')
+    b.text = b.text.replace(/^\/\S*\s?/, '')
     if (it.type === 'date') b.text += TODAY
     else if (it.type === 'link') {
       saveBlocks(pane)
@@ -945,7 +948,7 @@
       { label: 'Switch vault…', icon: 'folder', run: () => openPalette('vaults') },
       { label: 'Toggle theme', icon: 'moon', run: toggleTheme },
       { label: 'Toggle linked notes panel', icon: 'panelR', run: () => { S.rail = !S.rail; render() } },
-      { label: 'Split right', icon: 'split', run: () => openSplit(S.current.id || defaultNote(vault())) },
+      { label: 'Open a note to the right…', icon: 'split', run: () => openPalette('notes', { onPick: openSplit }) },
       { label: 'Snapshot now', icon: 'git', run: snapshot },
       { label: 'Open settings', icon: 'settings', run: () => go('#/settings/appearance') },
       { label: 'Add vault…', icon: 'plus', run: () => go('#/onboarding') },
@@ -1056,7 +1059,12 @@
     if (S.lock === 'none' || S.unlocked) render()
     renderProto()
   }
-  function openSplit (id) { S.split = id; if (S.current.kind !== 'note') go(noteHref(id)); else render() }
+  function openSplit (id) {
+    // Two editors on one note would overwrite each other; the prototype forbids it.
+    if (S.current.kind === 'note' && id === S.current.id) return toast('Already open on the left. Pick another note to open to the right.')
+    S.split = id
+    if (S.current.kind !== 'note') go(noteHref(id)); else render()
+  }
   function snapshot () { vault().snapshot = 'Snapshot just now'; toast('Snapshot committed (prototype).'); render() }
   function lockNow () { if (S.lock === 'none') { S.lock = 'pin'; store('lock', 'pin') } S.unlocked = false; render(); renderProto() }
   function copy (text) {
@@ -1082,6 +1090,7 @@
       { label: 'Rename', cls: 'btn-primary', primary: true, run: d => {
         const nid = $('#rn', d).value.trim()
         if (!nid || nid === id) return
+        if (notes()[nid]) { $('#rn-h', d).textContent = `${nid}.md already exists. Pick another path.`; $('#rn', d).setAttribute('aria-invalid', 'true'); return true }
         notes()[nid] = notes()[id]
         delete notes()[id]
         const T = tabsFor()
@@ -1229,7 +1238,10 @@
       'drawer': () => { S.drawer = true; renderShell(); const f = $('#sidebar button, #sidebar a'); if (f) f.focus() },
       'drawer-close': () => { S.drawer = false; renderShell(); const b = $('[data-act="drawer"]'); if (b) b.focus() },
       'view': () => { S.view = t.dataset.v; store('view', S.view); render() },
-      'split': () => { S.split = S.split ? null : tabsFor().list.find(x => x !== S.current.id) || S.current.id; render() },
+      'split': () => {
+        if (S.split) { S.split = null; return render() }
+        openSplit(tabsFor().list.find(x => x !== S.current.id) || Object.keys(notes()).find(x => x !== S.current.id))
+      },
       'close-split': () => { S.split = null; render() },
       'rail': () => { S.rail = !S.rail; render() },
       'rail-tab': () => { S.railTab = t.dataset.k; $('#rail').innerHTML = railHtml(); $('#rt-' + S.railTab).focus() },
@@ -1274,12 +1286,24 @@
     if (t.dataset.g) { S.graph[t.dataset.g] = t.type === 'checkbox' ? t.checked : t.value; drawGraph() }
   })
 
-  let srcTimer
+  let srcTimer, srcPending
+  // Write a pending Markdown-textarea edit before any re-render reads the note.
+  function flushSource () {
+    clearTimeout(srcTimer)
+    if (srcPending) { srcPending(); srcPending = null }
+  }
   document.addEventListener('input', e => {
     const t = e.target
     if (t.id === 'pq') { S.palette.q = t.value; S.palette.sel = 0; return renderPaletteList() }
     if (t.dataset.g === 'q') { S.graph.q = t.value; return drawGraph() }
-    if (t.dataset.src != null) { clearTimeout(srcTimer); const id = t.dataset.id; srcTimer = setTimeout(() => writeNote(id, t.value), 300); return markSaving() }
+    if (t.dataset.src != null) {
+      clearTimeout(srcTimer)
+      const id = t.dataset.id
+      const value = t.value
+      srcPending = () => writeNote(id, value)
+      srcTimer = setTimeout(flushSource, 300)
+      return markSaving()
+    }
     if (t.dataset.pin != null) {
       t.value = t.value.replace(/\D/g, '').slice(-1)
       const ins = $$('[data-pin]')
@@ -1297,10 +1321,9 @@
     if (t.classList && t.classList.contains('bt')) {
       const pane = paneOf(t)
       const b = S.blocks[pane].list[+t.dataset.i]
-      const txt = t.textContent
-      if (txt.startsWith('/')) openSlash(t, txt.slice(1).split(' ')[0])
+      b.text = applyPrefix(b, t.textContent)
+      if (b.text.startsWith('/')) openSlash(t, b.text.slice(1).split(' ')[0])
       else if (S.slash && S.slash.mode === 'slash') closeSlash()
-      b.text = txt
       saveBlocks(pane)
     }
   })
@@ -1325,7 +1348,7 @@
     const t = e.target
     if (t.classList && t.classList.contains('bt') && t.isContentEditable && !t.classList.contains('raw')) {
       const b = S.blocks[paneOf(t)].list[+t.dataset.i]
-      t.textContent = b.text
+      t.textContent = prefixOf(b) + b.text
       t.classList.add('raw')
       const sel = getSelection()
       sel.selectAllChildren(t)
@@ -1343,8 +1366,18 @@
     const b = B.list[i]
     b.text = applyPrefix(b, t.textContent)
     saveBlocks(pane)
+    // Update this block in place: replacing the wrapper would swallow a click on its
+    // checkbox or handle that caused this focusout. A type change re-renders the list.
     const wrap = t.closest('.block')
-    if (wrap && document.contains(wrap)) wrap.outerHTML = blockHtml(b, i, false)
+    if (!wrap.classList.contains(BLOCK_CLASS[b.type])) {
+      return setTimeout(() => {
+        const a = document.activeElement
+        const keep = a && a.classList.contains('bt') && a.closest(`[data-blocks="${pane}"]`) ? +a.dataset.i : null
+        rerenderBlocks(pane, keep)
+      }, 0)
+    }
+    t.classList.remove('raw')
+    t.innerHTML = inline(b.text)
   })
 
   document.addEventListener('submit', e => {
@@ -1388,6 +1421,7 @@
       }
       if (e.key === 'Enter') { e.preventDefault(); return pickSlash() }
       if (e.key === 'Escape') { e.preventDefault(); return closeSlash() }
+      if (e.key === 'Tab') closeSlash()
     }
     // Block editing keys
     if (t.classList && t.classList.contains('bt') && t.isContentEditable) {

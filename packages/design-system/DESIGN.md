@@ -20,7 +20,7 @@ colors:            # light theme
   link-pressed: "#005bab"
   canvas: "#ffffff"             # page background
   sidebar: "#f7f6f3"            # sidebar / secondary panes
-  surface: "#f6f5f4"            # inputs at rest, code blocks, hover fills
+  surface: "#f6f5f4"            # code blocks, hover fills, segmented track (inputs stay on canvas)
   surface-high: "#efeeec"       # active sidebar row, pressed fills
   surface-highest: "#e9e8e5"
   hairline: "#e5e3df"           # dividers, card borders (decorative only)
@@ -168,7 +168,8 @@ Light and dark values are in the front matter. Rules:
 
 - **Text**: titles `ink`, body `charcoal`, secondary `slate`. `steel` only for
   ≥ 18px text or icons; `stone` never for text (2.6:1).
-- **Placeholders** use `slate` in light and `steel` in dark (4.5:1+), never `stone`/`muted`.
+- **Placeholders** use `slate` in light and `steel` in dark (4.5:1+ on `canvas`; inputs
+  are always on `canvas`, dark `steel` is only 4.4:1 on `surface`), never `stone`/`muted`.
 - **Fills**: hover = `surface`, active/pressed/selected row = `surface-high`.
 - **Borders**: `hairline` for decorative dividers; `border-input` for anything that
   must be seen to be used (inputs, checkboxes, segmented control outline).
