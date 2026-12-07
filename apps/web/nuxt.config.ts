@@ -12,7 +12,15 @@ export default defineNuxtConfig({
   // Skip anonymous telemetry consent prompt (blocks non-interactive builds).
   telemetry: false,
   devtools: { enabled: true },
-  modules: ['@nuxt/eslint', '@unocss/nuxt'],
+  modules: [
+    '@nuxt/eslint',
+    '@unocss/nuxt',
+    // `pages/dev/*` (the components demo, UI-2) exists in `nuxi dev` only, never in a build.
+    (_options, nuxt) => {
+      if (!nuxt.options.dev)
+        nuxt.hook('pages:extend', pages => void pages.splice(0, pages.length, ...pages.filter(p => !p.path.startsWith('/dev/'))))
+    },
+  ],
   css: [
     // presetWind3 does not ship a preflight — without this, UA button chrome
     // (light gray fill + outset border) leaks through, especially in dark mode.

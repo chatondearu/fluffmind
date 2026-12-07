@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { BlockEditor, createEmptyBlock, stripTrailingEmptyBlocks } from '@fluffmind/editor-blocks'
 import type { BlockNode } from '@fluffmind/editor-blocks'
+import { FluffmindButton, FluffmindDialog, FluffmindTextField } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
 import { sanitizeFolderFromQuery } from '../../utils/note-document'
@@ -15,13 +16,14 @@ const title = ref(t('note.untitled'))
 const blocks = ref<BlockNode[]>([createEmptyBlock('paragraph')])
 const inlinePromptOpen = ref(false)
 const inlinePromptKind = ref<'link' | 'wikilink'>('link')
+const inlinePromptValue = ref('')
 let inlinePromptConfirm: ((value: string | null) => void) | null = null
 
 const inlinePromptTitle = computed(() =>
   inlinePromptKind.value === 'link' ? t('note.linkUrl') : t('note.wikilinkTarget'),
 )
 const inlinePromptPlaceholder = computed(() =>
-  inlinePromptKind.value === 'link' ? 'https://…' : t('note.wikilinkPlaceholder'),
+  inlinePromptKind.value === 'link' ? t('notePage.linkUrlPlaceholder') : t('note.wikilinkPlaceholder'),
 )
 
 function onInlinePrompt(payload: {
@@ -30,11 +32,15 @@ function onInlinePrompt(payload: {
 }) {
   inlinePromptKind.value = payload.kind
   inlinePromptConfirm = payload.confirm
+  inlinePromptValue.value = ''
   inlinePromptOpen.value = true
 }
 
-function onInlinePromptConfirm(value: string) {
+function onInlinePromptConfirm() {
+  const value = inlinePromptValue.value.trim()
+  if (!value) return
   inlinePromptConfirm?.(value)
+  inlinePromptOpen.value = false
 }
 
 watch(inlinePromptOpen, (open) => {
@@ -86,11 +92,26 @@ onBeforeUnmount(() => {
       {{ errorMessage }}
     </p>
 
-    <PromptDialog
+    <FluffmindDialog
       v-model:open="inlinePromptOpen"
       :title="inlinePromptTitle"
-      :placeholder="inlinePromptPlaceholder"
-      @confirm="onInlinePromptConfirm"
-    />
+      :close-label="t('common.close')"
+      @submit="onInlinePromptConfirm"
+    >
+      <FluffmindTextField
+        v-model="inlinePromptValue"
+        :aria-label="inlinePromptTitle"
+        :placeholder="inlinePromptPlaceholder"
+        autocomplete="off"
+      />
+      <template #actions>
+        <FluffmindButton variant="secondary" @click="inlinePromptOpen = false">
+          {{ t('dialog.cancel') }}
+        </FluffmindButton>
+        <FluffmindButton type="submit" :disabled="!inlinePromptValue.trim()">
+          {{ t('dialog.ok') }}
+        </FluffmindButton>
+      </template>
+    </FluffmindDialog>
   </main>
 </template>

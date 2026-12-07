@@ -155,7 +155,7 @@ function removeCustomField(key: string) {
             :placeholder="t('note.properties.addTagPlaceholder')"
             class="min-w-0 flex-1"
           />
-          <FluffmindButton type="submit" variant="tonal" size="sm">
+          <FluffmindButton type="submit" variant="secondary" size="sm">
             {{ t('note.properties.add') }}
           </FluffmindButton>
         </form>
@@ -178,7 +178,7 @@ function removeCustomField(key: string) {
           <h3 class="md3-label-lg">
             {{ t('note.properties.customFields') }}
           </h3>
-          <FluffmindButton variant="text" size="sm" type="button" @click="addCustomField">
+          <FluffmindButton variant="ghost" size="sm" type="button" @click="addCustomField">
             + {{ t('note.properties.field') }}
           </FluffmindButton>
         </div>
@@ -197,7 +197,7 @@ function removeCustomField(key: string) {
             :placeholder="t('note.properties.value')"
             @update:model-value="updateCustomField(field.key, field.key, $event)"
           />
-          <FluffmindButton variant="text" size="sm" type="button" @click="removeCustomField(field.key)">
+          <FluffmindButton variant="ghost" size="sm" type="button" @click="removeCustomField(field.key)">
             {{ t('note.properties.remove') }}
           </FluffmindButton>
         </div>

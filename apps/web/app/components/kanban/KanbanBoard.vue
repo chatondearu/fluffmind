@@ -275,7 +275,7 @@ function onColumnAppendDrop(columnIndex: number, event: DragEvent) {
 
         <FluffmindButton
           v-if="!readonly"
-          variant="outlined"
+          variant="secondary"
           size="sm"
           class="mt-3 self-start"
           @click="addCard(columnIndex)"
@@ -287,7 +287,7 @@ function onColumnAppendDrop(columnIndex: number, event: DragEvent) {
 
     <FluffmindButton
       v-if="!readonly"
-      variant="tonal"
+      variant="secondary"
       size="sm"
       class="self-start"
       @click="addColumn"

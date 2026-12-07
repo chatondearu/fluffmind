@@ -1,40 +1,50 @@
 <script setup lang="ts">
+import { Primitive } from 'reka-ui'
+
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'danger-fill'
+
 interface Props {
-  variant?: 'filled' | 'outlined' | 'text' | 'tonal'
+  /** `danger-fill` is for the confirm button of a destructive dialog only (DESIGN.md). */
+  variant?: ButtonVariant
   size?: 'sm' | 'md' | 'lg'
   disabled?: boolean
   type?: 'button' | 'submit' | 'reset'
+  /** Style the single child (a link) as the button instead of nesting a button in it. */
+  asChild?: boolean
 }
 
 withDefaults(defineProps<Props>(), {
-  variant: 'filled',
+  variant: 'primary',
   size: 'md',
   disabled: false,
   type: 'button',
+  asChild: false,
 })
 
 const sizeClass: Record<'sm' | 'md' | 'lg', string> = {
-  sm: 'h-8 px-4 text-xs',
-  md: 'h-10 px-6 text-sm',
-  lg: 'h-12 px-8 text-base',
+  sm: 'h-7 px-2 text-caption',
+  md: 'h-8 px-3 text-ui',
+  lg: 'h-10 px-4.5 text-ui',
+}
+
+const variantClass: Record<ButtonVariant, string> = {
+  'primary': 'bg-primary text-on-primary hover:bg-primary-pressed disabled:bg-surface-high disabled:text-slate',
+  'secondary': 'border-border-input text-charcoal hover:bg-surface-container',
+  'ghost': 'rounded-sm text-charcoal hover:bg-surface-container',
+  'danger': 'border-border-input text-error hover:bg-surface-container',
+  'danger-fill': 'bg-error text-canvas hover:bg-error/90',
 }
 </script>
 
 <template>
-  <button
-    :type="type"
-    :disabled="disabled"
-    class="inline-flex items-center justify-center gap-2 rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-38"
-    :class="[
-      sizeClass[size],
-      {
-        'bg-primary text-on-primary hover:bg-primary/92 active:bg-primary/88': variant === 'filled',
-        'border border-outline text-primary hover:bg-primary/8 active:bg-primary/12': variant === 'outlined',
-        'text-primary hover:bg-primary/8 active:bg-primary/12': variant === 'text',
-        'bg-secondary-container text-on-secondary-container hover:bg-secondary-container/92': variant === 'tonal',
-      },
-    ]"
+  <Primitive
+    as="button"
+    :as-child="asChild"
+    :type="asChild ? undefined : type"
+    :disabled="asChild ? undefined : disabled"
+    class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-solid border-transparent font-medium font-sans no-underline transition-colors disabled:cursor-not-allowed disabled:opacity-60"
+    :class="[sizeClass[size], variantClass[variant]]"
   >
     <slot />
-  </button>
+  </Primitive>
 </template>

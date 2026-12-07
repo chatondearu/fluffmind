@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { FluffmindButton } from '@fluffmind/design-system/src/components'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 
 import { SLASH_COMMANDS, type SlashCommand } from '../slash-commands'
@@ -50,56 +51,58 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <!-- Buttons keep the editor's focus (mousedown.prevent): the block stays the caret's home. -->
   <div
     ref="root"
-    class="absolute right-0 top-0 z-10 flex items-center gap-0.5 rounded-full border border-outline-variant bg-surface-container-low p-0.5 shadow-md3-1 transition-opacity"
+    class="absolute right-0 top-0 z-10 flex items-center gap-0.5 rounded-md border border-hairline bg-canvas p-0.5 shadow-subtle transition-opacity"
     :class="isInteractive ? 'opacity-100' : 'pointer-events-none opacity-0'"
   >
-    <button
-      type="button"
-      class="rounded-full px-2 py-1 text-xs text-on-surface-variant hover:bg-on-surface/8"
+    <FluffmindButton
+      variant="ghost"
+      size="sm"
       title="Copier le bloc"
       @mousedown.prevent
       @click="emit('copy')"
     >
       Copier
-    </button>
+    </FluffmindButton>
     <div class="relative">
-      <button
-        type="button"
-        class="rounded-full px-2 py-1 text-xs text-on-surface-variant hover:bg-on-surface/8"
+      <FluffmindButton
+        variant="ghost"
+        size="sm"
         title="Changer le type"
+        :aria-expanded="typeMenuOpen"
         @mousedown.prevent
         @click="toggleTypeMenu"
       >
-        Type ▾
-      </button>
+        Type <span class="i-lucide-chevron-down" aria-hidden="true" />
+      </FluffmindButton>
       <div
         v-if="typeMenuOpen"
         class="absolute right-0 top-full z-20 pt-1"
       >
-        <div class="md3-menu max-h-48 min-w-40 overflow-y-auto p-1">
-          <button
+        <div class="md3-menu flex max-h-48 min-w-40 flex-col overflow-y-auto p-1">
+          <FluffmindButton
             v-for="command in SLASH_COMMANDS"
             :key="`${command.type}-${command.level ?? 0}`"
-            type="button"
-            class="md3-nav-item w-full rounded-xl text-left"
+            variant="ghost"
+            class="justify-start"
             @mousedown.prevent
             @click="selectType(command)"
           >
             {{ command.label }}
-          </button>
+          </FluffmindButton>
         </div>
       </div>
     </div>
-    <button
-      type="button"
-      class="rounded-full px-2 py-1 text-xs text-error hover:bg-error/10"
+    <FluffmindButton
+      variant="danger"
+      size="sm"
       title="Supprimer le bloc"
       @mousedown.prevent
       @click="emit('delete')"
     >
       Suppr.
-    </button>
+    </FluffmindButton>
   </div>
 </template>

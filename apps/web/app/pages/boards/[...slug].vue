@@ -93,16 +93,16 @@ async function save() {
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <NuxtLink to="/">
-          <FluffmindButton variant="tonal" size="sm">
+        <FluffmindButton variant="secondary" size="sm" as-child>
+          <NuxtLink to="/">
             <span class="i-lucide-arrow-left" aria-hidden="true" /> {{ t('board.notes') }}
-          </FluffmindButton>
-        </NuxtLink>
-        <NuxtLink v-if="data" :to="`/notes/${id}`">
-          <FluffmindButton variant="text" size="sm">
+          </NuxtLink>
+        </FluffmindButton>
+        <FluffmindButton v-if="data" variant="ghost" size="sm" as-child>
+          <NuxtLink :to="`/notes/${id}`">
             {{ t('board.markdownView') }}
-          </FluffmindButton>
-        </NuxtLink>
+          </NuxtLink>
+        </FluffmindButton>
         <FluffmindButton v-if="isBoard" :disabled="saving || !dirty" @click="save">
           {{ saving ? t('board.saving') : dirty ? t('board.save') : t('board.saved') }}
         </FluffmindButton>
@@ -118,11 +118,11 @@ async function save() {
         <p class="md3-body-md text-on-surface-variant">
           {{ t('board.notABoard') }}
         </p>
-        <NuxtLink :to="`/notes/${id}`" class="mt-4 inline-block">
-          <FluffmindButton variant="outlined" size="sm">
+        <FluffmindButton variant="secondary" size="sm" as-child>
+          <NuxtLink :to="`/notes/${id}`" class="mt-4">
             {{ t('board.openAsNote') }}
-          </FluffmindButton>
-        </NuxtLink>
+          </NuxtLink>
+        </FluffmindButton>
       </FluffmindCard>
 
       <template v-else>

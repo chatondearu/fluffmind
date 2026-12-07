@@ -54,12 +54,13 @@ export const fluffmindPreset = definePreset(() => ({
     'md3-body-sm': 'text-caption text-slate font-sans',
     'md3-label-lg': 'text-ui font-medium text-slate font-sans',
     'md3-label-md': 'text-micro font-medium text-slate font-sans',
-    'md3-field': 'w-full rounded-md border border-border-input bg-canvas px-3 py-2 md3-body-md text-charcoal outline-none transition placeholder:text-placeholder focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/30',
+    // Focus: the app's global `:focus-visible` outline (2px `primary`), flush with the border.
+    'md3-field': 'w-full rounded-md border border-border-input bg-canvas px-3 py-2 md3-body-md text-charcoal transition placeholder:text-placeholder focus-visible:outline-offset-0',
     'md3-card': 'rounded-lg border border-hairline bg-canvas shadow-subtle',
     'md3-card-outlined': 'rounded-lg border border-hairline bg-canvas',
     // text-left overrides the UA button default (text-align: center) so folder/
     // file labels stay left-aligned when ListItem renders as <button>.
-    'md3-nav-item': 'flex min-w-0 items-center gap-2 rounded-sm px-2 py-1 text-left md3-body-md text-charcoal transition-colors hover:bg-surface-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+    'md3-nav-item': 'flex min-w-0 items-center gap-2 rounded-sm px-2 py-1 text-left md3-body-md text-charcoal transition-colors hover:bg-surface-high',
     'md3-nav-item-active': 'bg-surface-high text-ink font-medium hover:bg-surface-high',
     'md3-menu': 'overflow-hidden rounded-md border border-hairline bg-canvas shadow-card',
     'md3-state-layer': 'relative overflow-hidden before:absolute before:inset-0 before:bg-ink before:opacity-0 before:transition-opacity hover:before:opacity-5',

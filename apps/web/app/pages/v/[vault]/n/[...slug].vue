@@ -8,7 +8,12 @@ import {
   stripTrailingEmptyBlocks,
 } from '@fluffmind/editor-blocks'
 import type { BlockNode } from '@fluffmind/editor-blocks'
-import { FluffmindButton } from '@fluffmind/design-system/src/components'
+import {
+  FluffmindButton,
+  FluffmindDialog,
+  FluffmindIconButton,
+  FluffmindTextField,
+} from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
 import type { NoteSummary, ResolvedLink } from '../../../../../server/vault/index'
@@ -64,6 +69,7 @@ const shortcutsOpen = ref(false)
 const initialized = ref(false)
 const inlinePromptOpen = ref(false)
 const inlinePromptKind = ref<'link' | 'wikilink'>('link')
+const inlinePromptValue = ref('')
 let inlinePromptConfirm: ((value: string | null) => void) | null = null
 
 const inlinePromptTitle = computed(() =>
@@ -79,11 +85,15 @@ function onInlinePrompt(payload: {
 }) {
   inlinePromptKind.value = payload.kind
   inlinePromptConfirm = payload.confirm
+  inlinePromptValue.value = ''
   inlinePromptOpen.value = true
 }
 
-function onInlinePromptConfirm(value: string) {
+function onInlinePromptConfirm() {
+  const value = inlinePromptValue.value.trim()
+  if (!value) return
   inlinePromptConfirm?.(value)
+  inlinePromptOpen.value = false
 }
 
 watch(inlinePromptOpen, (open) => {
@@ -175,24 +185,22 @@ onBeforeUnmount(() => {
 <template>
   <main class="md3-page max-w-3xl">
     <div class="mb-6 flex flex-wrap items-center justify-end gap-2">
-      <FluffmindButton
-        variant="text"
-        size="sm"
-        :title="t('notePage.shortcuts')"
-        :aria-label="t('notePage.shortcuts')"
+      <FluffmindIconButton
+        :label="t('notePage.shortcuts')"
+        :aria-expanded="shortcutsOpen"
         @click="shortcutsOpen = !shortcutsOpen"
       >
         <span class="i-lucide-keyboard" aria-hidden="true" />
-      </FluffmindButton>
+      </FluffmindIconButton>
       <FluffmindButton
-        variant="tonal"
+        variant="secondary"
         size="sm"
         @click="frontmatterOpen = true"
       >
         {{ t('notePage.properties') }}
       </FluffmindButton>
       <FluffmindButton
-        variant="tonal"
+        variant="secondary"
         size="sm"
         @click="editorMode === 'blocks' ? switchToSource() : switchToBlocks()"
       >
@@ -262,11 +270,26 @@ onBeforeUnmount(() => {
       v-model:open="frontmatterOpen"
       v-model:frontmatter="frontmatter"
     />
-    <PromptDialog
+    <FluffmindDialog
       v-model:open="inlinePromptOpen"
       :title="inlinePromptTitle"
-      :placeholder="inlinePromptPlaceholder"
-      @confirm="onInlinePromptConfirm"
-    />
+      :close-label="t('common.close')"
+      @submit="onInlinePromptConfirm"
+    >
+      <FluffmindTextField
+        v-model="inlinePromptValue"
+        :aria-label="inlinePromptTitle"
+        :placeholder="inlinePromptPlaceholder"
+        autocomplete="off"
+      />
+      <template #actions>
+        <FluffmindButton variant="secondary" @click="inlinePromptOpen = false">
+          {{ t('dialog.cancel') }}
+        </FluffmindButton>
+        <FluffmindButton type="submit" :disabled="!inlinePromptValue.trim()">
+          {{ t('dialog.ok') }}
+        </FluffmindButton>
+      </template>
+    </FluffmindDialog>
   </main>
 </template>

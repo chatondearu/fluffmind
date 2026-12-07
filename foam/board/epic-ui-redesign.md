@@ -103,13 +103,15 @@ Also at the bottom: graph filters (below the graph) and zoom buttons (bottom-rig
 - [x] `found.icons` Lucide line icons (UnoCSS `preset-icons`, PRD-044 decision 6) everywhere instead of Unicode glyphs (search, plus, settings, chevrons, file, folder, graph, panels, split, lock, sun/moon, tag, ×, ⋯, menu, calendar, board, grip, code, users, key, star, check, link, copy, git, trash) → UI-1
 - [x] `found.font` Inter (prototype falls back to the system font) and the type scale of the brief → UI-1
 - [x] `found.i18n` Every UI string from the EN / FR message files (English default; the prototype is English only, French is added on top) → UI-1 (setup), each slice for its screens
-- [ ] `found.buttons` Buttons primary / secondary / ghost / danger / danger-fill, icon buttons with labels → UI-2
-- [ ] `found.fields` Text fields, selects, radio groups, checkboxes with label, help and error text → UI-2
-- [ ] `found.segmented-tabs` Segmented control (`aria-pressed`) and underline tabs (ARIA tabs) → UI-2
-- [ ] `found.menus` Menus: keyboard arrows, Esc returns focus to the trigger, outside click closes, opens above when no room below → UI-2
-- [ ] `found.dialog` Modal dialog (native-dialog behaviour: focus inside, Esc, backdrop, focus back to the trigger), Enter submits the primary action → UI-2
-- [ ] `found.toasts` Toasts at the bottom centre, `role="status"`, auto-dismiss; "Copied: …" after every copy button → UI-2
-- [ ] `found.secret` Secret/endpoint box with a copy button → UI-2
+- [ ] `found.buttons` Buttons primary / secondary / ghost / danger / danger-fill, icon buttons with labels → UI-9 (components: UI-2)
+- [ ] `found.fields` Text fields, selects, radio groups, checkboxes with label, help and error text → UI-8 (components: UI-2)
+- [ ] `found.segmented-tabs` Segmented control (`aria-pressed`) and underline tabs (ARIA tabs) → UI-5 (components: UI-2)
+- [ ] `found.menus` Menus: keyboard arrows, Esc returns focus to the trigger, outside click closes, opens above when no room below → UI-3 (components: UI-2)
+- [ ] `found.dialog` Modal dialog (native-dialog behaviour: focus inside, Esc, backdrop, focus back to the trigger), Enter submits the primary action → UI-3 (components: UI-2)
+- [ ] `found.toasts` Toasts at the bottom centre, `role="status"`, auto-dismiss; "Copied: …" after every copy button → UI-3 (components: UI-2)
+- [ ] `found.secret` Secret/endpoint box with a copy button → UI-9 (components: UI-2)
+
+The seven `found.*` items above test the components on the screens that use them (sidebar menus, Rename dialog, note top bar, onboarding form, graph filters, settings Agents/Vault), so each one is ticked by the card that ships its screen, not by UI-2 (orchestrator decision on the UI-2 scope ask, 2026-12-07). UI-2 ships the components and a dev-only demo route (`/dev/components`).
 
 ### App shell
 

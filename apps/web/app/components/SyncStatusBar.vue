@@ -124,7 +124,7 @@ async function snapshotNow() {
       </FluffmindChip>
       <FluffmindButton
         v-if="snapshot && snapshot.status !== 'unavailable'"
-        variant="outlined"
+        variant="secondary"
         size="sm"
         :disabled="pulling || pending"
         @click="snapshotNow"
@@ -133,7 +133,7 @@ async function snapshotNow() {
       </FluffmindButton>
       <FluffmindButton
         v-else-if="(git?.behind ?? 0) > 0"
-        variant="outlined"
+        variant="secondary"
         size="sm"
         :disabled="pulling || pending"
         @click="pullLatest"

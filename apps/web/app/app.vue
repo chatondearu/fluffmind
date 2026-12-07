@@ -3,6 +3,7 @@ import {
   FluffmindButton,
   FluffmindIconButton,
   FluffmindSelect,
+  FluffmindToaster,
 } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 import { ensureWorkspaceOnboarding } from './composables/useOnboarding'
@@ -281,15 +282,15 @@ watch(
             <div class="ml-auto flex flex-wrap items-center gap-1">
               <SyncStatusBar />
 
-              <NuxtLink v-if="showSettingsLink" to="/settings">
-                <FluffmindButton variant="text" size="sm">
+              <FluffmindButton v-if="showSettingsLink" variant="ghost" size="sm" as-child>
+                <NuxtLink to="/settings">
                   {{ t('shell.settings') }}
-                </FluffmindButton>
-              </NuxtLink>
+                </NuxtLink>
+              </FluffmindButton>
 
               <FluffmindButton
                 v-if="showWorkspaceCreate"
-                variant="text"
+                variant="ghost"
                 size="sm"
                 @click="workspaceCreateOpen = true"
               >
@@ -307,11 +308,11 @@ watch(
                 />
               </div>
 
-              <NuxtLink v-if="showWorkspaceSettingsLink" to="/settings/workspace">
-                <FluffmindButton variant="text" size="sm">
+              <FluffmindButton v-if="showWorkspaceSettingsLink" variant="ghost" size="sm" as-child>
+                <NuxtLink to="/settings/workspace">
                   {{ t('shell.workspace') }}
-                </FluffmindButton>
-              </NuxtLink>
+                </NuxtLink>
+              </FluffmindButton>
             </div>
           </div>
           <p v-if="workspaceError" class="mt-2 w-full px-1 text-sm text-error">
@@ -327,5 +328,6 @@ watch(
       v-model:open="workspaceCreateOpen"
       @created="handleWorkspaceCreated"
     />
+    <FluffmindToaster :close-label="t('common.close')" />
   </div>
 </template>

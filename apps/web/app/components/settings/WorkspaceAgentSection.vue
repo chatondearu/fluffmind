@@ -4,8 +4,11 @@ import {
   FluffmindCard,
   FluffmindCheckbox,
   FluffmindChip,
+  FluffmindConfirmDialog,
+  FluffmindSecretBox,
   FluffmindSelect,
   FluffmindTextField,
+  useToast,
 } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
@@ -46,8 +49,6 @@ const agentNewScope = ref<'read' | 'write'>('write')
 const agentCreatedSecret = ref<string | null>(null)
 const agentError = ref<string | null>(null)
 const agentSuccess = ref<string | null>(null)
-const copyingCursorSnippet = ref(false)
-const copyingCliSnippet = ref(false)
 
 const agentScopeOptions = computed(() => [
   { value: 'read' as const, label: t('settings.agent.scopeRead') },
@@ -199,35 +200,15 @@ async function revokeAgentToken(tokenId: string): Promise<void> {
   }
 }
 
-async function copyCursorSnippet(): Promise<void> {
-  copyingCursorSnippet.value = true
-  try {
-    await navigator.clipboard.writeText(agentCursorSnippet.value)
-    agentSuccess.value = t('settings.agent.cursorSnippetCopied')
-  }
-  catch (error) {
-    const asRecordError = error as { message?: string }
-    agentError.value = asRecordError.message || t('settings.agent.copyError')
-  }
-  finally {
-    copyingCursorSnippet.value = false
-  }
-}
-
-async function copyCliSnippet(): Promise<void> {
-  copyingCliSnippet.value = true
-  try {
-    await navigator.clipboard.writeText(agentCliSnippet.value)
-    agentSuccess.value = t('settings.agent.cliSnippetCopied')
-  }
-  catch (error) {
-    const asRecordError = error as { message?: string }
-    agentError.value = asRecordError.message || t('settings.agent.copyError')
-  }
-  finally {
-    copyingCliSnippet.value = false
-  }
-}
+const { copy } = useToast()
+const revokeTarget = ref<AgentTokenRow | null>(null)
+const revokeOpen = computed({
+  get: () => revokeTarget.value !== null,
+  set: (open: boolean) => {
+    if (!open)
+      revokeTarget.value = null
+  },
+})
 
 watch(() => props.workspaceId, () => {
   void loadAgentState()
@@ -273,21 +254,16 @@ watch(() => props.workspaceId, () => {
         {{ t('settings.agent.createTitle') }}
       </h3>
       <div class="mt-4 grid gap-4 md:grid-cols-[1fr_auto_auto]">
-        <label class="block">
-          <span class="mb-2 block md3-label-lg">{{ t('settings.agent.nameLabel') }}</span>
-          <FluffmindTextField
-            v-model="agentNewName"
-            type="text"
-            :placeholder="t('settings.agent.namePlaceholder')"
-          />
-        </label>
-        <label class="block">
-          <span class="mb-2 block md3-label-lg">{{ t('settings.agent.scopeLabel') }}</span>
-          <FluffmindSelect
-            v-model="agentNewScope"
-            :options="agentScopeOptions"
-          />
-        </label>
+        <FluffmindTextField
+          v-model="agentNewName"
+          :label="t('settings.agent.nameLabel')"
+          :placeholder="t('settings.agent.namePlaceholder')"
+        />
+        <FluffmindSelect
+          v-model="agentNewScope"
+          :label="t('settings.agent.scopeLabel')"
+          :options="agentScopeOptions"
+        />
         <div class="flex items-end">
           <FluffmindButton
             :disabled="agentCreating || !agentNewName.trim()"
@@ -299,25 +275,27 @@ watch(() => props.workspaceId, () => {
       </div>
 
       <div v-if="agentCreatedSecret" class="mt-4">
-        <p class="md3-body-md text-tertiary">
+        <p class="mb-1 md3-body-md">
           {{ t('settings.agent.secretOnce') }}
         </p>
-        <code class="mt-1 block break-all text-primary">
-          {{ agentCreatedSecret }}
-        </code>
+        <FluffmindSecretBox
+          :value="agentCreatedSecret"
+          :copy-label="t('settings.agent.copySecret')"
+          :copied-message="t('common.copied', { value: agentCreatedSecret })"
+          :copy-failed-message="t('common.copyFailed')"
+        />
 
         <p class="mt-4 md3-label-lg">
           {{ t('settings.agent.cursorExample') }}
         </p>
         <pre class="mt-2 overflow-x-auto rounded-lg bg-surface p-3 md3-body-sm">{{ agentCursorSnippet }}</pre>
         <FluffmindButton
-          variant="outlined"
+          variant="secondary"
           size="sm"
           class="mt-2"
-          :disabled="copyingCursorSnippet"
-          @click="copyCursorSnippet"
+          @click="copy(agentCursorSnippet, t('settings.agent.cursorSnippetCopied'), t('settings.agent.copyError'))"
         >
-          {{ copyingCursorSnippet ? t('settings.agent.copying') : t('settings.agent.copySnippet') }}
+          {{ t('settings.agent.copySnippet') }}
         </FluffmindButton>
 
         <p class="mt-4 md3-label-lg">
@@ -325,13 +303,12 @@ watch(() => props.workspaceId, () => {
         </p>
         <pre class="mt-2 overflow-x-auto rounded-lg bg-surface p-3 md3-body-sm">{{ agentCliSnippet }}</pre>
         <FluffmindButton
-          variant="outlined"
+          variant="secondary"
           size="sm"
           class="mt-2"
-          :disabled="copyingCliSnippet"
-          @click="copyCliSnippet"
+          @click="copy(agentCliSnippet, t('settings.agent.cliSnippetCopied'), t('settings.agent.copyError'))"
         >
-          {{ copyingCliSnippet ? t('settings.agent.copying') : t('settings.agent.copySnippet') }}
+          {{ t('settings.agent.copySnippet') }}
         </FluffmindButton>
 
         <i18n-t keypath="settings.agent.skillHint" tag="p" class="mt-4 md3-body-md text-on-surface-variant">
@@ -365,10 +342,10 @@ watch(() => props.workspaceId, () => {
           </p>
         </div>
         <FluffmindButton
-          variant="outlined"
+          variant="danger"
           size="sm"
           :disabled="!canManage"
-          @click="revokeAgentToken(token.id)"
+          @click="revokeTarget = token"
         >
           {{ t('settings.agent.revoke') }}
         </FluffmindButton>
@@ -387,5 +364,15 @@ watch(() => props.workspaceId, () => {
     <p v-if="agentError" class="mt-4 md3-body-md text-error">
       {{ agentError }}
     </p>
+    <FluffmindConfirmDialog
+      v-model:open="revokeOpen"
+      danger
+      :title="t('settings.agent.revokeTitle')"
+      :description="t('settings.agent.revokeConfirm', { name: revokeTarget?.name ?? '' })"
+      :confirm-label="t('settings.agent.revoke')"
+      :cancel-label="t('dialog.cancel')"
+      :close-label="t('common.close')"
+      @confirm="revokeTarget && revokeAgentToken(revokeTarget.id)"
+    />
   </FluffmindCard>
 </template>

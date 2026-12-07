@@ -184,6 +184,8 @@
   "common": {
     "close": "Fermer",
     "configured": "Configuré",
+    "copied": "Copié : {value}",
+    "copyFailed": "Copie impossible : sélectionnez le texte et copiez-le à la main.",
     "granted": "Accordée",
     "missing": "Manquante",
     "notConfigured": "Non configuré"
@@ -268,6 +270,7 @@
       "cliExample": "Exemple CLI",
       "cliSnippetCopied": "Snippet CLI copié.",
       "copyError": "Impossible de copier le snippet.",
+      "copySecret": "Copier le token",
       "copySnippet": "Copier le snippet",
       "copying": "Copie…",
       "create": "Créer",
@@ -289,7 +292,9 @@
       "noActiveToken": "Aucun token actif.",
       "ownersOnly": "Seuls les propriétaires peuvent gérer les agents.",
       "revoke": "Révoquer",
+      "revokeConfirm": "Les agents qui utilisent « {name} » perdent l’accès immédiatement.",
       "revokeError": "Révocation impossible.",
+      "revokeTitle": "Révoquer le token",
       "scopeLabel": "Portée",
       "scopeRead": "Lecture seule",
       "scopeWrite": "Lecture + écriture",
@@ -558,7 +563,7 @@
     "upToDate": "À jour"
   },
   "tree": {
-    "actions": "Actions",
+    "actionsFor": "Plus d’actions pour {name}",
     "deleteFolder": "Supprimer dossier…",
     "deleteNote": "Supprimer note…",
     "newNote": "Nouvelle note",

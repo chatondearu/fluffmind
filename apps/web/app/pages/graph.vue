@@ -26,11 +26,11 @@ function onSelectNode(id: string) {
           {{ t('graph.hint') }}
         </p>
       </div>
-      <NuxtLink to="/">
-        <FluffmindButton variant="tonal" size="sm">
+      <FluffmindButton variant="secondary" size="sm" as-child>
+        <NuxtLink to="/">
           <span class="i-lucide-arrow-left" aria-hidden="true" /> {{ t('graph.notes') }}
-        </FluffmindButton>
-      </NuxtLink>
+        </NuxtLink>
+      </FluffmindButton>
     </header>
     <GraphView v-if="data" :nodes="data.nodes" :edges="data.edges" @select-node="onSelectNode" />
   </main>
