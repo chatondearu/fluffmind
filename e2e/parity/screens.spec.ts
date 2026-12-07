@@ -34,8 +34,9 @@ for (const [name, entry] of Object.entries(screens)) {
   if (!screen)
     throw new Error(`screen ${name}: in status.json but not defined in screens.spec.ts`)
   for (const [width, height] of SIZES) {
-    test(`screen ${name} @ ${width}`, { tag: ['@screen', `@${entry.card}`] }, async ({ page, ui }, info) => {
-      test.skip(process.platform !== 'linux' && !process.env.PARITY_SCREENSHOTS, 'baselines are rendered on Linux (CI); set PARITY_SCREENSHOTS=1 to run anyway')
+    test(`screen ${name} @ ${width}`, { tag: ['@screen', `@${entry.card}`], annotation: { type: 'parity-screen', description: name } }, async ({ page, ui }, info) => {
+      // Local convenience only: CI (Linux) never skips, so a done screen always runs there.
+      test.skip(!process.env.CI && process.platform !== 'linux' && !process.env.PARITY_SCREENSHOTS, 'baselines are rendered on Linux (CI); set PARITY_SCREENSHOTS=1 to run anyway')
       await page.setViewportSize({ width, height })
       await ui.open(screen.path, screen.opts)
       await expect(await screen.ready(page)).toBeVisible()

@@ -280,7 +280,9 @@ test(...item('note.width', 'note width setting (Readable 720px / Full width) hon
   await ui.open('/settings/appearance')
   const width = page.getByRole('radiogroup', { name: 'Note width' })
   await expect(width.getByRole('radio', { name: 'Readable' })).toBeChecked()
-  await expect(width.getByRole('radio', { name: 'Full width' })).toBeVisible()
+  await width.getByRole('radio', { name: 'Full width' }).check()
+  await expect(width.getByRole('radio', { name: 'Readable' })).not.toBeChecked()
+  await width.getByRole('radio', { name: 'Readable' }).check()
   await ui.go(NOTE)
   expect(Math.round((await ui.title().boundingBox())!.width)).toBe(720)
   if (ui.target === 'app') {

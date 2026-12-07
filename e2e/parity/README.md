@@ -20,13 +20,18 @@ Checklist: [`foam/board/epic-ui-redesign.md`](../../foam/board/epic-ui-redesign.
 
 - **`prototype`** — `prototypes/ui-redesign/index.html` over `file://` (hash routes). Every test must pass:
   that is what proves the tests are right.
-- **`app`** — the running SPA, enabled by `PARITY_APP_URL` (for example `http://127.0.0.1:8788`). An item
-  is `fixme` on `app` until its card sets `done: true` in `status.json`; from then on its test must pass.
-  The app must serve the prototype's fake data (`data.js` written out as Markdown files: Handbook,
-  neomind, Archive) so both targets show the same notes; UI-1, the first card to flip an item, adds that
-  fixture and the CI step that starts the binary on it. One instance has one shape: `PARITY_APP_MODE` (`solo`, default, or
-  `team`) and `PARITY_APP_LOCK` (`none`, default, `pin`, `password`, `users`); a test that needs another
-  shape skips with that reason. Run one instance per shape the cards need.
+- **`app`** — the SPA served by `fluffmind serve` (R4a), enabled by `PARITY_APP_URL` (for example
+  `http://127.0.0.1:8788`). An item is `fixme` on `app` until its card sets `done: true` in `status.json`;
+  from then on its test must pass. Not wired in CI yet: **UI-1** adds the test vault (the prototype's
+  `data.js` written out as Markdown files: Handbook, neomind, Archive, so both targets show the same notes)
+  and, in the `parity-ui` job, the SPA build, the server build, `fluffmind serve --vault <test vault>` and
+  `PARITY_APP_URL`.
+  One instance has one shape: `PARITY_APP_MODE` (`solo`, default, or `team`) and `PARITY_APP_LOCK` (`none`,
+  default, `pin`, `password`, `users`). A test whose shape differs **skips only while its item is not done**;
+  a done item (or done screen) **fails** instead, so "done" always means "ran and passed on the app"
+  (`shapeGate` in `parity.ts`, proven by `meta.spec.ts`). Run one instance per shape the done items need.
+- **Clock**: `page.clock` fakes the browser's time only. On the app, the lockout (`lock.lockout`) is
+  counted by the server (R4b), so the app target needs a server-time hook (or real waits) for that test.
 
 Tests use only what both targets share: roles, accessible names, the `--fm-*` tokens, and a few
 `data-testid`s added to the prototype (`page`, `breadcrumb`, `block-<type>`, `block-text`, `tag-chip`,
@@ -55,23 +60,28 @@ summary) until its card sets the screen `done: true`; then it is required.
 ## Known prototype gaps
 
 The tests assert these parts on the `app` target only, because the prototype does not model them (each
-is marked `Prototype gap` in the test):
+is marked `Prototype gap` in the test). Next to each, what the same test still checks on the prototype:
 
-- `found.icons`: the app's icons come from UnoCSS `preset-icons` (`i-lucide-*`), the prototype inlines SVGs.
-- `found.font`: Inter loaded (the prototype falls back to the system font).
-- `found.i18n` / `settings.appearance`: Language setting and French strings (the prototype is English only
-  and has no Language row, although the checklist lists one).
-- `shell.tabs`: tabs survive a reload (the prototype keeps them in memory).
-- `note.width`: the Note width setting changes the note column (the prototype's radio is not wired).
-- `settings.team-members`: the people filter filters (the prototype's field does nothing).
-- `note.daily`: the Foam template branch (`.foam/templates/daily-note.md`) needs a Foam vault fixture: UI-5 adds it.
+| Item | App only | Also checked on the prototype |
+| ---- | -------- | ----------------------------- |
+| `found.icons` | `i-lucide-*` icons (UnoCSS `preset-icons`) | no Unicode glyph icons; line SVG icons in the sidebar |
+| `found.font` | Inter actually loaded | `font-family` starts with Inter; the type scale |
+| `found.i18n` | Language → Français, `lang="fr"`, French strings | `lang="en"`, English strings |
+| `settings.appearance` | Language row (English / Français) | Theme, Open notes in, Note width |
+| `shell.tabs` | tabs survive a reload | tabs kept per vault and across a settings round trip |
+| `note.width` | Full width widens the note column | the radio works; Readable gives a 720px column |
+| `settings.team-members` | the filter filters the rows | the filter field takes text |
+| `note.daily` | — | `journal/YYYY-MM-DD.md` with the journal tag; the Foam template branch is a UI-5 acceptance item (Foam vault fixture) |
 
-One checklist line disagrees with the prototype: `graph.mobile` says the filters panel stacks **above** the
-graph, the prototype stacks it **below**. The test only requires stacking until the owner settles it.
+## Mobile rule
+
+Owner, 2026-12-07: on mobile, primary controls go at the bottom, near the thumbs (root `DESIGN.md`
+§ Responsive). `graph.mobile` asserts it for the graph filters. Prototype screens that break the rule are
+listed in the epic (§ Mobile rule); they are not redesigned here.
 
 ## CI
 
 Job `parity-ui` in `.github/workflows/ci.yml`: installs Chromium, runs both targets in one run (only the
-prototype until `PARITY_APP_URL` is set; a notice says so), writes a summary, uploads the HTML report and
+prototype until UI-1 sets `PARITY_APP_URL`; a notice says so), writes a summary, uploads the HTML report and
 the baselines. With no committed baselines, it renders them (`--update-snapshots`) and asks for them to
 be committed from the `parity-ui-baselines` artifact.

@@ -29,5 +29,9 @@ Match `prototypes/ui-redesign/` for colours, type, radii, shadows and icons on e
 - [ ] A11y: contrast of every text/background pair in the brief re-checked with a tool in both themes; `prefers-reduced-motion` sets transitions to 0.
 - [ ] `cda-design-loop` at 375/768/1440 on `/`, a note, `/graph`, settings (before/after screenshots in the PR): PASS or PASS_WITH_NITS.
 - [ ] SPA gzip size within +10% of the R4a build (measured, written here; the FR messages are lazy-loaded so they do not count against it).
-- [ ] **Parity tests**: this card's items in `e2e/parity/status.json` set `done: true` and pass on the `app` target (`pnpm run test:parity --grep @ui-redesign-1-tokens`); each ticked epic checklist line names its passing test id. The `app` target adapter in `e2e/parity/parity.ts` and the CI app step (start the binary on the fixture vault, set `PARITY_APP_URL`) land here, as the first UI card.
+- [ ] **Parity app target wired** (first UI card, so it lands here; R4a is merged):
+  - [ ] Test vault: a script writes `prototypes/ui-redesign/data.js` out as Markdown files (one vault folder per prototype vault: Handbook, neomind, Archive) plus the `fluffmind.toml` that declares them (Archive read-only for the team shape); its output is what the `app` target serves.
+  - [ ] `parity-ui` CI steps before "Parity UI": SPA build (`pnpm --filter @fluffmind/web run generate`), `cargo build --locked -p fluffmind-server`, `fluffmind serve` on the test vault in the background with a readiness wait, `PARITY_APP_URL` (and `PARITY_APP_MODE` / `PARITY_APP_LOCK` per instance) written to `$GITHUB_ENV`; Rust toolchain + Cargo cache as in the `parity` job.
+  - [ ] The "app target not wired yet" notice in `parity-ui` removed.
+- [ ] **Parity tests**: this card's items in `e2e/parity/status.json` set `done: true` and pass on the `app` target (`pnpm run test:parity --grep @ui-redesign-1-tokens`); each ticked epic checklist line names its passing test id.
 - [ ] **No silent deferral**: anything in this card's prototype reference that is not shipped has a new card linked from [[epic-ui-redesign]] § Deferred work; review blocks otherwise.

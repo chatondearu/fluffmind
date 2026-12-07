@@ -158,6 +158,10 @@ test(...item('shell.tabs', 'tabs: one per note, close, ⌘-click new tab, kept p
   await expect(tabs.getByRole('link')).toHaveText(['Agent memory'])
   await ui.go('/v/handbook/n/roadmap')
   await expect(tabs.getByRole('link')).toHaveText(['Onboarding', 'Roadmap'])
+  // Both targets: tabs survive leaving the notes for another page.
+  await ui.go('/settings/appearance')
+  await ui.go('/v/handbook/n/roadmap')
+  await expect(tabs.getByRole('link')).toHaveText(['Onboarding', 'Roadmap'])
   if (ui.target === 'app') {
     // Prototype gap: its tabs live in memory; the app keeps them in localStorage (PRD-044 decision 5).
     await page.reload()

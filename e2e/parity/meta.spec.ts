@@ -1,7 +1,7 @@
 // Keeps the epic checklist, status.json and the tests in step (no silent deferral).
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { expect, items, test } from './parity'
+import { expect, items, shapeGate, test } from './parity'
 
 const EPIC = path.join(__dirname, '../../foam/board/epic-ui-redesign.md')
 
@@ -26,6 +26,23 @@ test('meta: a ticked checklist item is done in status.json, and the other way ro
   test.skip(test.info().project.name !== 'prototype', 'repository check, once per run')
   const mismatch = checklist().filter(r => r.ticked !== items[r.id!]?.done).map(r => r.id)
   expect(mismatch).toEqual([])
+})
+
+test('meta: on the app, a done item whose instance shape does not match fails, only a not-done one skips', () => {
+  const solo = { PARITY_APP_MODE: 'solo', PARITY_APP_LOCK: 'none' }
+  expect(() => shapeGate({ mode: 'team' }, true, solo)).toThrow(/done in status\.json/)
+  expect(() => shapeGate({ mode: 'solo', lock: 'pin' }, true, solo)).toThrow(/needs lock "pin"/)
+  expect(shapeGate({ mode: 'team' }, false, solo)).toMatch(/needs a team instance/)
+  expect(shapeGate({ mode: 'solo' }, true, solo)).toBeNull()
+  expect(shapeGate({}, true, solo)).toBeNull()
+})
+
+test('meta: item tests never skip on their own (the shape gate is the only way out)', () => {
+  test.skip(test.info().project.name !== 'prototype', 'repository check, once per run')
+  const offenders = readdirSync(__dirname)
+    .filter(f => f.endsWith('.spec.ts') && f !== 'meta.spec.ts' && f !== 'screens.spec.ts')
+    .filter(f => /test\.(?:skip|fixme|fail)\s*\(/.test(readFileSync(path.join(__dirname, f), 'utf8')))
+  expect(offenders).toEqual([])
 })
 
 test('meta: every status.json item has exactly one test', () => {

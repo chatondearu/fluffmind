@@ -81,14 +81,13 @@ test(...item('graph.local', 'local graph in the rail, click opens, "Open graph" 
   await expect(page.getByRole('img', { name: /^Graph of/ })).toBeVisible()
 })
 
-test(...item('graph.mobile', 'mobile: the filters panel stacks with the graph (no overlay)'), async ({ page, ui }) => {
+test(...item('graph.mobile', 'mobile: the filters panel stacks below the graph'), async ({ page, ui }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await ui.open('/v/handbook/graph')
   const form = (await page.getByRole('form', { name: 'Graph filters' }).boundingBox())!
   const svg = (await page.getByRole('img', { name: /^Graph of/ }).boundingBox())!
-  // The checklist says "above"; the prototype stacks it below the graph. Owner to settle (see PR).
-  const apart = form.y + form.height <= svg.y + 1 || svg.y + svg.height <= form.y + 1
-  expect(apart).toBe(true)
+  // Owner, 2026-12-07: primary controls go at the bottom on mobile, near the thumbs.
+  expect(form.y).toBeGreaterThanOrEqual(svg.y + svg.height - 1)
   expect(form.width).toBeGreaterThan(300)
 })
 

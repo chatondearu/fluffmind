@@ -310,6 +310,17 @@ App components specific to FluffMind:
 
 The `cda-design-loop` pass checks these three widths: **375, 768, 1440**.
 
+### Mobile: controls at the bottom (owner, 2026-12-07)
+
+Below 768px, **primary controls go at the bottom of the screen, near the thumbs**: the
+controls a view is for (filters, view switches, the main action, navigation between
+sections) sit at the bottom, or stack under the content, never as a bar at the top.
+The top keeps only the title and context (breadcrumb, read-only badge). Example: the
+graph's filters panel stacks **below** the graph and its zoom buttons sit bottom-right
+(parity test `graph.mobile`). Known prototype screens that break the rule are listed in
+`foam/board/epic-ui-redesign.md` § Mobile rule; each owning card fixes its screen or files
+a deferred card.
+
 ### Page containers (one rule each, no per-page widths)
 
 - **Content page** (note, tag view, missing note): pane header with breadcrumb, then
