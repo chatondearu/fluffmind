@@ -1,0 +1,50 @@
+# Parity runner (PLAN-043)
+
+`run.mts` asks the Node vault code and the Rust core (`fluffmind serve`) the same
+questions over `fixture/` and diffs the JSON: the note list (`GET /api/notes` ↔
+`GET /core/v1/vaults/{vault}/notes`) and every note read (`GET /api/notes/:id` ↔
+`GET /core/v1/vaults/{vault}/notes/{id}`), once for the whole vault and once with
+`content_roots = ["projets"]`. It exits 1 on any difference not listed below.
+
+The Node side calls the functions behind those routes in-process (`buildVaultIndex`,
+`readNote`, `listVaultFolders`) and shapes them like the routes do: booting Nuxt would
+need a full build.
+
+```sh
+cargo build -p fluffmind-server
+pnpm parity                      # default binary: target/debug/fluffmind
+pnpm parity /abs/path/fluffmind  # any other build (absolute: it runs from apps/web)
+```
+
+CI runs it in the `parity` job. Add a fixture note for every parser edge case you fix.
+
+`cold-start.mts` times a generated 5 000-note vault (Rust: spawn to first list; Node:
+`buildVaultIndex`); the result is recorded on the R2a board card.
+
+## Known differences
+
+The runner removes 1–3 from the Node answer before diffing; 4–9 are not exercised by
+the fixture.
+
+1. **No `filePath` in list items.** It is an absolute server path; the core keeps it
+   private. The UI does not read it.
+2. **No `note.html` on read.** The core returns raw Markdown; the browser renders it
+   (ADR-021, PLAN-043 R4a).
+3. **No `backlinks` on read.** Backlinks, graph and search are slice R2b.
+4. **Sort order.** Node sorts titles and folders with ICU `localeCompare`; Rust
+   approximates it (accents and case folded, then whitespace < punctuation < digits <
+   letters). Rare punctuation orders can differ. Notes with equal titles follow
+   `readdir` order in Node and id order in Rust. The tree view re-sorts client-side.
+5. **`---js` frontmatter.** gray-matter `eval`s a `---js` / `---javascript` block on the
+   Node server; Rust never runs note content and skips the note. Other languages than
+   YAML and JSON are skipped by both.
+6. **YAML corners.** Rust does not apply merge keys (`<<`), returns `null` for timestamps
+   outside years 0–9999, skips a note with a non-scalar mapping key, and writes a
+   timestamp key as an ISO string (Node: `Date#toString`).
+7. **GFM autolink literals.** remark splits text at a bare URL, pulldown-cmark does not:
+   a wikilink whose target is a bare URL can differ.
+8. **gray-matter cache.** gray-matter caches results by file content: in one Node process,
+   a note skipped for bad frontmatter is indexed with `{}` frontmatter on the next
+   rebuild. Rust skips it every time.
+9. **Error bodies.** Node answers 404 with `Note not found: <id>`, Rust with
+   `{ "error": "Note not found" }`; the runner compares the status only.
