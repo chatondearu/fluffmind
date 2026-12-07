@@ -13,10 +13,15 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 fn app(vault: &Path, token: Option<&str>) -> Router {
+    app_with_roots(vault, token, &[])
+}
+
+fn app_with_roots(vault: &Path, token: Option<&str>, roots: &[&str]) -> Router {
     router(Config {
         vaults: vec![VaultEntry {
             id: "default".into(),
             path: vault.to_path_buf(),
+            content_roots: roots.iter().map(|r| r.to_string()).collect(),
         }],
         token: token.map(Into::into),
     })
@@ -87,7 +92,13 @@ async fn note_write_read_rename_delete_round_trip() {
 
     let (status, body) = send(&app, Method::GET, &format!("{NOTES}/a/b"), None, None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, json!({ "id": "a/b", "content": "# B2\n" }));
+    assert_eq!(
+        body,
+        json!({
+            "note": { "id": "a/b", "title": "B2", "frontmatter": {}, "content": "# B2\n" },
+            "links": []
+        })
+    );
 
     let (status, body) = send(
         &app,
@@ -448,12 +459,26 @@ async fn guards_token_host_content_type_and_unknown_vault() {
     };
     let response = open.clone().oneshot(request("evil.example")).await.unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
-    let response = open
-        .clone()
-        .oneshot(request("127.0.0.1:8788"))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    // The Host guard accepts what the bind check accepts: localhost, 127.0.0.0/8, ::1.
+    for host in [
+        "127.0.0.1:8788",
+        "127.0.0.2",
+        "LOCALHOST:1",
+        "[::1]:8788",
+        "[::1]",
+    ] {
+        let response = open.clone().oneshot(request(host)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{host}");
+    }
+    for host in [
+        "127.0.0.1.evil.example",
+        "128.0.0.1",
+        "[::2]:1",
+        "localhost.evil:80",
+    ] {
+        let response = open.clone().oneshot(request(host)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN, "{host}");
+    }
 
     let text_plain = Request::builder()
         .method(Method::PUT)
@@ -475,6 +500,24 @@ async fn guards_token_host_content_type_and_unknown_vault() {
     );
 }
 
+#[tokio::test]
+async fn a_body_over_16_mb_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), None);
+    let content = "x".repeat(16 * 1024 * 1024);
+    let (status, body) = send(
+        &app,
+        Method::PUT,
+        &format!("{NOTES}/big"),
+        None,
+        Some(json!({ "content": content })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(body["error"].is_string(), "{body}");
+    assert!(!dir.path().join("big.md").exists());
+}
+
 #[test]
 fn a_missing_vault_folder_fails_startup() {
     let dir = tempfile::tempdir().unwrap();
@@ -482,8 +525,169 @@ fn a_missing_vault_folder_fails_startup() {
         vaults: vec![VaultEntry {
             id: "x".into(),
             path: dir.path().join("missing"),
+            content_roots: vec![],
         }],
         token: None,
     });
     assert!(result.is_err());
+}
+
+fn write(root: &Path, rel: &str, content: &str) {
+    let path = root.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, content).unwrap();
+}
+
+#[tokio::test]
+async fn list_and_read_follow_the_node_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "b.md",
+        "---\ntags: [x]\n---\n# Beta\nLinks [[a]], [[deep]], [[nope|Gone]].",
+    );
+    write(root, "z/a.md", "no heading");
+    write(root, "z/deep.md", "# Alpha deep");
+    write(root, "broken.md", "---\na: [\n---\n# Broken");
+    write(root, ".git/x.md", "# ignored");
+    write(root, "node_modules/y.md", "# ignored");
+    write(root, "notes.txt", "not a note");
+    write(root, "empty/.fluffmind-folder", "{}\n");
+    write(root, "z/inner/.fluffmind-folder", "{}\n");
+    let app = app(root, None);
+
+    let (status, body) = send(&app, Method::GET, NOTES, None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!({
+            "notes": [
+                { "id": "z/deep", "title": "Alpha deep", "frontmatter": {} },
+                { "id": "b", "title": "Beta", "frontmatter": { "tags": ["x"] } },
+                { "id": "z/a", "title": "z/a", "frontmatter": {} },
+            ],
+            "folders": ["empty", "z/inner"],
+        })
+    );
+
+    let (status, body) = send(&app, Method::GET, &format!("{NOTES}/b"), None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["note"]["content"],
+        "# Beta\nLinks [[a]], [[deep]], [[nope|Gone]]."
+    );
+    assert_eq!(
+        body["links"],
+        json!([
+            { "target": "a", "resolvedId": "z/a" },
+            { "target": "deep", "resolvedId": "z/deep" },
+            { "target": "nope", "alias": "Gone", "resolvedId": null },
+        ])
+    );
+    for missing in ["broken", ".git/x", "nothing"] {
+        let (status, _) = send(&app, Method::GET, &format!("{NOTES}/{missing}"), None, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{missing}");
+    }
+}
+
+#[tokio::test]
+async fn content_roots_limit_list_and_read() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "foam/in.md", "# In");
+    write(dir.path(), "foam-old/out.md", "# Out");
+    write(dir.path(), "src/.fluffmind-folder", "{}\n");
+    let app = app_with_roots(dir.path(), None, &["foam"]);
+
+    let (_, body) = send(&app, Method::GET, NOTES, None, None).await;
+    assert_eq!(
+        body,
+        json!({ "notes": [{ "id": "foam/in", "title": "In", "frontmatter": {} }], "folders": [] })
+    );
+    let (status, _) = send(
+        &app,
+        Method::GET,
+        &format!("{NOTES}/foam-old/out"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn core_writes_show_up_in_the_next_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), None);
+    assert_eq!(
+        send(&app, Method::GET, NOTES, None, None).await.1["notes"],
+        json!([])
+    );
+
+    let put = Some(json!({ "content": "# New" }));
+    send(&app, Method::PUT, &format!("{NOTES}/n"), None, put).await;
+    send(
+        &app,
+        Method::POST,
+        FOLDERS,
+        None,
+        Some(json!({ "path": "f" })),
+    )
+    .await;
+    let (_, body) = send(&app, Method::GET, NOTES, None, None).await;
+    assert_eq!(body["notes"][0]["title"], "New");
+    assert_eq!(body["folders"], json!(["f"]));
+
+    let rename = Some(json!({ "newId": "m" }));
+    send(&app, Method::PATCH, &format!("{NOTES}/n"), None, rename).await;
+    send(&app, Method::DELETE, &format!("{FOLDERS}/f"), None, None).await;
+    let (_, body) = send(&app, Method::GET, NOTES, None, None).await;
+    assert_eq!(
+        body["notes"],
+        json!([{ "id": "m", "title": "New", "frontmatter": {} }])
+    );
+    assert_eq!(body["folders"], json!([]));
+}
+
+/// PLAN-043 R2a: an external edit shows up in the next read within 1 s.
+#[tokio::test]
+async fn external_edits_show_up_within_one_second() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "a.md", "# Old");
+    let app = app(dir.path(), None);
+    assert_eq!(
+        send(&app, Method::GET, NOTES, None, None).await.1["notes"][0]["title"],
+        "Old"
+    );
+    // Let the platform watcher settle (FSEvents can replay the initial write).
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+
+    write(dir.path(), "a.md", "# New title");
+    write(dir.path(), "sub/b.md", "# Added");
+    write(dir.path(), "sub/dir/.fluffmind-folder", "{}\n");
+    let started = std::time::Instant::now();
+    let expected = json!({
+        "notes": [
+            { "id": "sub/b", "title": "Added", "frontmatter": {} },
+            { "id": "a", "title": "New title", "frontmatter": {} },
+        ],
+        "folders": ["sub/dir"],
+    });
+    loop {
+        let (_, body) = send(&app, Method::GET, NOTES, None, None).await;
+        if body == expected {
+            break;
+        }
+        assert!(
+            started.elapsed().as_millis() < 1000,
+            "stale after 1 s: {body}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let (_, body) = send(&app, Method::GET, &format!("{NOTES}/a"), None, None).await;
+    assert_eq!(body["note"]["title"], "New title");
+
+    std::fs::remove_file(dir.path().join("a.md")).unwrap();
+    let (status, _) = send(&app, Method::GET, &format!("{NOTES}/a"), None, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
