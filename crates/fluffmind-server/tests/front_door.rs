@@ -294,6 +294,41 @@ async fn the_ui_api_keeps_the_csrf_and_rebinding_guards() {
     );
 }
 
+#[tokio::test]
+async fn the_ui_api_and_the_spa_need_the_bearer_token_when_one_is_set() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = router(Config {
+        vaults: vec![entry("default", dir.path(), &[])],
+        token: Some("core-token".into()),
+        ..Default::default()
+    })
+    .unwrap();
+    for uri in [
+        "/api/notes",
+        "/api/graph",
+        "/api/events",
+        "/api/unported",
+        "/",
+    ] {
+        assert_eq!(
+            call(&app, get(uri)).await.status,
+            StatusCode::UNAUTHORIZED,
+            "{uri}"
+        );
+    }
+    let write = Request::put("/api/notes/x")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"content":"x"}"#))
+        .unwrap();
+    assert_eq!(call(&app, write).await.status, StatusCode::UNAUTHORIZED);
+    assert!(!dir.path().join("x.md").exists());
+    let with_token = Request::get("/api/notes")
+        .header(header::AUTHORIZATION, "Bearer core-token")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(call(&app, with_token).await.status, StatusCode::OK);
+}
+
 /// A stand-in for the Node server that echoes what it received.
 async fn echo_server() -> String {
     let echo = Router::new().fallback(|request: Request<Body>| async move {
@@ -410,6 +445,12 @@ async fn the_spa_is_served_with_a_shell_fallback() {
     assert!(script.content_type.starts_with("text/javascript"));
     assert_eq!(
         call(&app, get("/_nuxt/missing.js")).await.status,
+        StatusCode::NOT_FOUND
+    );
+    // Source maps never leave the build, even when one is there.
+    std::fs::write(spa.path().join("_nuxt/app.js.map"), "{}").unwrap();
+    assert_eq!(
+        call(&app, get("/_nuxt/app.js.map")).await.status,
         StatusCode::NOT_FOUND
     );
     // Nothing outside the build: the shell answers instead.

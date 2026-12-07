@@ -12,12 +12,18 @@ path = "src/main.rs"
 
 # No iroh here (PLAN-043 R1): the mesh stays in the frozen daemon crate.
 [dependencies]
+# Solo lock (R4b): argon2id hashes, sessions in SQLite, `set-pin` / `set-password` edit
+# fluffmind.toml in place (toml_edit keeps comments) and read the secret without echo.
+argon2 = "0.6"
 axum = "0.8"
 clap = { version = "4", features = ["derive", "env"] }
+getrandom = "0.4"
 # HTTP client of the legacy proxy (R4a); already in the tree through axum.
 hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 notify = "9.0.0"
 pulldown-cmark = { version = "0.13.6", default-features = false }
+rpassword = "7"
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
 # The Nuxt SPA, embedded in release builds (R4a).
 rust-embed = "8"
 serde = { version = "1", features = ["derive"] }
@@ -26,6 +32,7 @@ sha2 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "fs", "process", "signal", "sync", "time"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 toml = "1"
+toml_edit = "0.25"
 unicode-normalization = "0.1.26"
 yaml-rust2 = "0.13.2"
 

@@ -1,0 +1,394 @@
+//! The solo lock (PLAN-043 R4b): nothing but `/health` and the lock page answers without a
+//! session, the login sets a session cookie, failed logins lock out.
+
+use std::net::SocketAddr;
+
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::http::{header, Method, Request, StatusCode};
+use axum::Router;
+use fluffmind_server::auth::{hash_secret, Lock, Secret};
+use fluffmind_server::config::VaultEntry;
+use fluffmind_server::server::{router, Config};
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+const PIN: &str = "424242";
+const PASSWORD: &str = "correct horse";
+
+struct Fixture {
+    vault: tempfile::TempDir,
+    _data: tempfile::TempDir,
+    app: Router,
+}
+
+fn locked(secret: Secret, value: &str, token: Option<&str>, secure_cookie: bool) -> Fixture {
+    let vault = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let spa = vault.path().join(".spa");
+    std::fs::create_dir_all(spa.join("_nuxt")).unwrap();
+    std::fs::write(spa.join("200.html"), "<div id=__nuxt>the app</div>").unwrap();
+    std::fs::write(spa.join("_nuxt/app.js"), "console.log('the app')").unwrap();
+    std::fs::write(vault.path().join("secret.md"), "# Secret note\n").unwrap();
+    let app = router(Config {
+        vaults: vec![VaultEntry {
+            id: "default".into(),
+            path: vault.path().to_path_buf(),
+            ..Default::default()
+        }],
+        token: token.map(str::to_string),
+        spa_dir: Some(spa),
+        lock: Some(Lock {
+            secret,
+            hash: hash_secret(value).unwrap(),
+        }),
+        data_dir: Some(data.path().to_path_buf()),
+        secure_cookie,
+        ..Default::default()
+    })
+    .unwrap();
+    Fixture {
+        vault,
+        _data: data,
+        app,
+    }
+}
+
+struct Answer {
+    status: StatusCode,
+    headers: axum::http::HeaderMap,
+    text: String,
+}
+
+async fn call(app: &Router, request: Request<Body>) -> Answer {
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    Answer {
+        status,
+        headers,
+        text: String::from_utf8_lossy(&bytes).into_owned(),
+    }
+}
+
+/// A browser-like request: writes say JSON, `cookie` is sent when given.
+fn request(method: &Method, uri: &str, body: Option<Value>, cookie: Option<&str>) -> Request<Body> {
+    let mut builder = Request::builder().method(method.clone()).uri(uri);
+    if method != Method::GET && method != Method::HEAD {
+        builder = builder.header(header::CONTENT_TYPE, "application/json");
+    }
+    if let Some(cookie) = cookie {
+        builder = builder.header(header::COOKIE, cookie);
+    }
+    let body = body.map_or_else(Body::empty, |b| Body::from(b.to_string()));
+    builder.body(body).unwrap()
+}
+
+fn login_from(value: &str, peer: [u8; 4]) -> Request<Body> {
+    let mut request = request(
+        &Method::POST,
+        "/login",
+        Some(json!({ "secret": value })),
+        None,
+    );
+    request
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from((peer, 50000))));
+    request
+}
+
+async fn login(app: &Router, value: &str) -> Answer {
+    call(app, login_from(value, [127, 0, 0, 1])).await
+}
+
+/// `fm_session=<token>` from a successful login.
+fn session_cookie(answer: &Answer) -> String {
+    let set = answer.headers[header::SET_COOKIE].to_str().unwrap();
+    set.split(';').next().unwrap().to_string()
+}
+
+/// Every route the server has, ported or not, and the SPA paths. Keep this list complete:
+/// it is the proof that nothing answers without a session.
+fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
+    let note = Some(json!({ "content": "pwned" }));
+    let get = Method::GET;
+    vec![
+        (get.clone(), "/api/notes", None),
+        (
+            Method::POST,
+            "/api/notes",
+            Some(json!({ "id": "x", "content": "pwned" })),
+        ),
+        (get.clone(), "/api/notes/secret", None),
+        (Method::PUT, "/api/notes/secret", note.clone()),
+        (
+            Method::PATCH,
+            "/api/notes/secret",
+            Some(json!({ "newId": "moved" })),
+        ),
+        (Method::DELETE, "/api/notes/secret", None),
+        (Method::POST, "/api/folders", Some(json!({ "path": "f" }))),
+        (
+            Method::PATCH,
+            "/api/folders/f",
+            Some(json!({ "newPath": "g" })),
+        ),
+        (Method::DELETE, "/api/folders/f", None),
+        (get.clone(), "/api/graph", None),
+        (get.clone(), "/api/sync-status", None),
+        (Method::POST, "/api/sync/snapshot", None),
+        (get.clone(), "/api/events", None),
+        (get.clone(), "/api/deployment-info", None),
+        (
+            Method::POST,
+            "/api/notes/publish",
+            Some(json!({ "id": "secret" })),
+        ),
+        (get.clone(), "/core/v1/events", None),
+        (get.clone(), "/core/v1/vaults/default/notes", None),
+        (get.clone(), "/core/v1/vaults/default/graph", None),
+        (get.clone(), "/core/v1/vaults/default/search?q=secret", None),
+        (get.clone(), "/core/v1/vaults/default/notes/secret", None),
+        (Method::PUT, "/core/v1/vaults/default/notes/secret", note),
+        (
+            Method::PATCH,
+            "/core/v1/vaults/default/notes/secret",
+            Some(json!({ "newId": "moved" })),
+        ),
+        (Method::DELETE, "/core/v1/vaults/default/notes/secret", None),
+        (
+            Method::POST,
+            "/core/v1/vaults/default/folders",
+            Some(json!({ "path": "f" })),
+        ),
+        (
+            Method::PATCH,
+            "/core/v1/vaults/default/folders/f",
+            Some(json!({ "newPath": "g" })),
+        ),
+        (Method::DELETE, "/core/v1/vaults/default/folders/f", None),
+        (get.clone(), "/core/v1/vaults/default/snapshot", None),
+        (Method::POST, "/core/v1/vaults/default/snapshot", None),
+        (Method::POST, "/logout", None),
+        (get.clone(), "/", None),
+        (get.clone(), "/index.html", None),
+        (get.clone(), "/notes/secret", None),
+        (get.clone(), "/_nuxt/app.js", None),
+        (Method::HEAD, "/", None),
+    ]
+}
+
+#[tokio::test]
+async fn every_route_but_health_and_login_needs_a_session() {
+    let fixture = locked(Secret::Pin, PIN, None, false);
+    let app = &fixture.app;
+
+    for (method, uri, body) in every_route() {
+        for cookie in [None, Some("fm_session=forged")] {
+            let answer = call(app, request(&method, uri, body.clone(), cookie)).await;
+            assert_eq!(
+                answer.status,
+                StatusCode::UNAUTHORIZED,
+                "{method} {uri} {cookie:?}"
+            );
+            // Nothing of the vault or of the app leaks: pages get the lock screen.
+            assert!(!answer.text.contains("Secret note"), "{method} {uri}");
+            assert!(!answer.text.contains("the app"), "{method} {uri}");
+        }
+    }
+    let page = call(app, request(&Method::GET, "/notes/secret", None, None)).await;
+    assert!(page.text.contains("id=\"unlock\""), "{}", page.text);
+    assert_eq!(
+        call(app, request(&Method::GET, "/api/notes", None, None))
+            .await
+            .text,
+        r#"{"error":"Unauthorized"}"#
+    );
+    // No write got through.
+    let root = fixture.vault.path();
+    assert_eq!(
+        std::fs::read_to_string(root.join("secret.md")).unwrap(),
+        "# Secret note\n"
+    );
+    assert!(!root.join("x.md").exists() && !root.join("f").exists());
+
+    // The public ones.
+    let health = call(app, request(&Method::GET, "/health", None, None)).await;
+    assert_eq!(health.status, StatusCode::OK);
+    let page = call(app, request(&Method::GET, "/login", None, None)).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.text.contains("id=\"unlock\"") && page.text.contains("--fm-primary"));
+    let bad = call(app, request(&Method::POST, "/login", Some(json!({})), None)).await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+
+    // With a session every route answers again.
+    let cookie = session_cookie(&login(app, PIN).await);
+    for (method, uri, body) in every_route() {
+        if uri == "/logout" || uri.ends_with("events") {
+            continue; // ends the session / never ends
+        }
+        let answer = call(app, request(&method, uri, body, Some(&cookie))).await;
+        assert_ne!(answer.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
+    }
+    let app_page = call(app, request(&Method::GET, "/", None, Some(&cookie))).await;
+    assert!(app_page.text.contains("the app"));
+}
+
+#[tokio::test]
+async fn login_sets_a_strict_http_only_cookie_and_logout_ends_it() {
+    let fixture = locked(Secret::Password, PASSWORD, None, false);
+    let app = &fixture.app;
+
+    let wrong = login(app, "not the password").await;
+    assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
+    assert!(wrong.headers.get(header::SET_COOKIE).is_none());
+
+    let ok = login(app, PASSWORD).await;
+    assert_eq!(ok.status, StatusCode::OK);
+    let set = ok.headers[header::SET_COOKIE].to_str().unwrap();
+    for attribute in ["HttpOnly", "SameSite=Strict", "Path=/"] {
+        assert!(set.contains(attribute), "{set}");
+    }
+    assert!(
+        !set.contains("Secure"),
+        "loopback: plain HTTP must keep working"
+    );
+    let cookie = session_cookie(&ok);
+    let notes = call(
+        app,
+        request(&Method::GET, "/api/notes", None, Some(&cookie)),
+    )
+    .await;
+    assert_eq!(notes.status, StatusCode::OK);
+
+    let out = call(app, request(&Method::POST, "/logout", None, Some(&cookie))).await;
+    assert_eq!(out.status, StatusCode::OK);
+    assert!(out.headers[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .contains("Max-Age=0"));
+    let after = call(
+        app,
+        request(&Method::GET, "/api/notes", None, Some(&cookie)),
+    )
+    .await;
+    assert_eq!(after.status, StatusCode::UNAUTHORIZED);
+
+    // A login form post from another site is refused like any other write.
+    let form = Request::post("/login")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(format!("secret={PASSWORD}")))
+        .unwrap();
+    assert_eq!(
+        call(app, form).await.status,
+        StatusCode::UNSUPPORTED_MEDIA_TYPE
+    );
+
+    // Served over the network: the cookie is `Secure`.
+    let remote = locked(Secret::Password, PASSWORD, None, true);
+    let set = login(&remote.app, PASSWORD).await.headers[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .to_string();
+    assert!(set.ends_with("; Secure"), "{set}");
+}
+
+#[tokio::test]
+async fn five_wrong_pins_lock_out_even_the_right_pin() {
+    let fixture = locked(Secret::Pin, PIN, None, false);
+    let app = &fixture.app;
+    for _ in 0..5 {
+        assert_eq!(login(app, "000000").await.status, StatusCode::UNAUTHORIZED);
+    }
+    // Every client shares the PIN's lockout.
+    let locked_out = call(app, login_from(PIN, [10, 0, 0, 9])).await;
+    assert_eq!(locked_out.status, StatusCode::TOO_MANY_REQUESTS);
+    let wait: u64 = locked_out.headers[header::RETRY_AFTER]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((1..=31).contains(&wait), "{wait}");
+    assert!(locked_out.headers.get(header::SET_COOKIE).is_none());
+}
+
+#[tokio::test]
+async fn password_failures_lock_out_that_client_only() {
+    let fixture = locked(Secret::Password, PASSWORD, None, false);
+    let app = &fixture.app;
+    let stranger = [203, 0, 113, 7];
+    for _ in 0..5 {
+        let answer = call(app, login_from("guess guess", stranger)).await;
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+    }
+    let answer = call(app, login_from(PASSWORD, stranger)).await;
+    assert_eq!(answer.status, StatusCode::TOO_MANY_REQUESTS);
+    let owner = call(app, login_from(PASSWORD, [198, 51, 100, 2])).await;
+    assert_eq!(owner.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn the_host_guard_stays_for_a_pin_and_goes_for_a_password() {
+    let pin = locked(Secret::Pin, PIN, None, false);
+    let password = locked(Secret::Password, PASSWORD, None, true);
+    let from = |host: &str| {
+        Request::get("/login")
+            .header(header::HOST, host)
+            .body(Body::empty())
+            .unwrap()
+    };
+    // A rebound DNS name cannot even reach the PIN prompt (no lockout from another site).
+    assert_eq!(
+        call(&pin.app, from("evil.example:8788")).await.status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        call(&pin.app, from("127.0.0.1:8788")).await.status,
+        StatusCode::OK
+    );
+    // A password instance is meant to be reached by name.
+    assert_eq!(
+        call(&password.app, from("notes.example.org")).await.status,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn the_bearer_token_still_opens_a_locked_core() {
+    let fixture = locked(Secret::Password, PASSWORD, Some("node-token"), false);
+    let notes = Request::get("/core/v1/vaults/default/notes")
+        .header(header::AUTHORIZATION, "Bearer node-token")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(call(&fixture.app, notes).await.status, StatusCode::OK);
+    let wrong = Request::get("/core/v1/vaults/default/notes")
+        .header(header::AUTHORIZATION, "Bearer other")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        call(&fixture.app, wrong).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn a_lock_needs_a_data_dir() {
+    let vault = tempfile::tempdir().unwrap();
+    let error = router(Config {
+        vaults: vec![VaultEntry {
+            id: "default".into(),
+            path: vault.path().to_path_buf(),
+            ..Default::default()
+        }],
+        lock: Some(Lock {
+            secret: Secret::Pin,
+            hash: hash_secret(PIN).unwrap(),
+        }),
+        ..Default::default()
+    })
+    .err()
+    .unwrap();
+    assert!(error.contains("data dir"), "{error}");
+}

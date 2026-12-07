@@ -3,8 +3,10 @@
 //! R2a indexes the vaults and serves the note list and note reads.
 //! R3 adds the optional per-vault Git snapshot, off the save path.
 //! R4a makes it the front door of solo instances: the SPA and the UI's `/api/*`.
+//! R4b adds the solo lock: a PIN (loopback only) or a master password, sessions in SQLite.
 
 pub mod api;
+pub mod auth;
 pub mod config;
 pub mod fsio;
 pub mod index;

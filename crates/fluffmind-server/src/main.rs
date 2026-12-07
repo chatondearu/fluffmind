@@ -1,18 +1,23 @@
 use std::future::IntoFuture;
+use std::io::IsTerminal;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
 use fluffmind_server::api::Legacy;
-use fluffmind_server::config::{check_bind, load};
+use fluffmind_server::auth::{Lock, Secret, Store};
+use fluffmind_server::config::{check_bind, is_loopback, load, save_lock, start_lock};
 use fluffmind_server::server::{router, Config};
 use fluffmind_server::snapshot::{find_git, GitMode, DEFAULT_IDLE};
 
 /// Fluffmind core server (ADR-021). Saves write files only; no Git on the save path.
 ///
-/// Solo: open http://127.0.0.1:8788 for the UI (auth mode none, loopback only unless
-/// FLUFFMIND_ALLOW_OPEN=1). FLUFFMIND_LEGACY_URL=http://host:port sends the /api/* routes
-/// not ported yet to the Node server.
+/// Solo: open http://127.0.0.1:8788 for the UI. Unlocked (auth mode none) it listens on
+/// loopback only unless FLUFFMIND_ALLOW_OPEN=1; `set-pin` locks it with a PIN (loopback
+/// only), `set-password` with a master password (any bind; serve it over HTTPS).
+/// FLUFFMIND_LEGACY_URL=http://host:port sends the /api/* routes not ported yet to the
+/// Node server.
 ///
 /// Behind the Node server: set FLUFFMIND_CORE_TOKEN to require `Authorization: Bearer <token>`
 /// on every route except /health.
@@ -27,6 +32,19 @@ struct Cli {
 enum Command {
     /// Serve the UI and its API, and the vault file API (/core/v1) for the Node server
     Serve(ServeArgs),
+    /// Lock the instance with a PIN (6+ digits, loopback only), read from the terminal or
+    /// stdin; ends every session
+    SetPin(SecretArgs),
+    /// Lock the instance with a master password (8+ characters), read from the terminal or
+    /// stdin; ends every session
+    SetPassword(SecretArgs),
+}
+
+#[derive(Args)]
+struct SecretArgs {
+    /// Directory holding fluffmind.toml and fluffmind.db [default: ~/.fluffmind]
+    #[arg(long, env = "FLUFFMIND_DATA_DIR")]
+    data_dir: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -34,13 +52,14 @@ struct ServeArgs {
     /// Serve this one folder as vault "default" instead of the vaults in fluffmind.toml
     #[arg(long)]
     vault: Option<PathBuf>,
-    /// Directory holding fluffmind.toml [default: ~/.fluffmind]
+    /// Directory holding fluffmind.toml and fluffmind.db [default: ~/.fluffmind]
     #[arg(long, env = "FLUFFMIND_DATA_DIR")]
     data_dir: Option<PathBuf>,
     /// Listen port
     #[arg(long, default_value_t = 8788, value_parser = clap::value_parser!(u16).range(1..))]
     port: u16,
-    /// Bind address; a non-loopback address requires FLUFFMIND_CORE_TOKEN or FLUFFMIND_ALLOW_OPEN=1
+    /// Bind address; a non-loopback address requires a password lock, FLUFFMIND_CORE_TOKEN
+    /// or FLUFFMIND_ALLOW_OPEN=1
     #[arg(long, default_value = "127.0.0.1")]
     host: String,
     /// Git snapshot of the --vault folder: off, commit or sync (fluffmind.toml sets it per vault)
@@ -56,8 +75,8 @@ fn env_token() -> Option<String> {
 }
 
 // shortcut: a home dotdir, not the OS app-data folder of PRD-043; move it with packaging (R7).
-fn data_dir(args: &ServeArgs) -> Result<PathBuf, String> {
-    if let Some(dir) = &args.data_dir {
+fn data_dir(dir: Option<&PathBuf>) -> Result<PathBuf, String> {
+    if let Some(dir) = dir {
         return Ok(dir.clone());
     }
     std::env::var_os("HOME")
@@ -66,19 +85,63 @@ fn data_dir(args: &ServeArgs) -> Result<PathBuf, String> {
         .ok_or_else(|| "Set --data-dir or FLUFFMIND_DATA_DIR (no home directory)".into())
 }
 
+/// Never from argv (`ps`): typed twice without echo on a terminal, else one stdin line.
+fn read_secret(secret: Secret) -> Result<String, String> {
+    let label = match secret {
+        Secret::Pin => "PIN",
+        Secret::Password => "Password",
+    };
+    let stdin = std::io::stdin();
+    if !stdin.is_terminal() {
+        let mut line = String::new();
+        stdin.read_line(&mut line).map_err(|e| e.to_string())?;
+        return Ok(line.trim_end_matches(['\r', '\n']).to_string());
+    }
+    let first = rpassword::prompt_password(format!("{label}: ")).map_err(|e| e.to_string())?;
+    let again =
+        rpassword::prompt_password(format!("{label} again: ")).map_err(|e| e.to_string())?;
+    if first != again {
+        return Err(format!("The two entries differ: {label} not changed"));
+    }
+    Ok(first)
+}
+
+async fn set_secret(secret: Secret, args: SecretArgs) -> Result<(), String> {
+    let dir = data_dir(args.data_dir.as_ref())?;
+    let lock = Lock::new(secret, &read_secret(secret)?)?;
+    let file = save_lock(&dir, &lock).await?;
+    // A new secret ends the sessions the old one opened.
+    Store::open(&dir)?.revoke_all()?;
+    println!(
+        "Lock set ({}) in {}; every session ended. Restart `fluffmind serve` to apply it.",
+        secret.name(),
+        file.display()
+    );
+    Ok(())
+}
+
 async fn serve(args: ServeArgs) -> Result<(), String> {
     let token = env_token();
     // Exactly "1", as the Node server's S0 guard.
     let allow_open = std::env::var("FLUFFMIND_ALLOW_OPEN").is_ok_and(|v| v == "1");
-    check_bind(&args.host, token.as_deref(), allow_open)?;
+    let dir = data_dir(args.data_dir.as_ref())?;
+    let admin_password = std::env::var("FLUFFMIND_ADMIN_PASSWORD").ok();
+    let lock = start_lock(&dir, admin_password.as_deref()).await?;
+    check_bind(
+        &args.host,
+        token.as_deref(),
+        allow_open,
+        lock.as_ref().map(|l| l.secret),
+    )?;
     let legacy = match std::env::var("FLUFFMIND_LEGACY_URL") {
         Ok(url) if !url.trim().is_empty() => Some(Legacy::new(&url)?),
         _ => None,
     };
     let vaults = match &args.vault {
         Some(vault) => load(&PathBuf::new(), Some(vault), args.git)?,
-        None => load(&data_dir(&args)?, None, GitMode::Off)?,
+        None => load(&dir, None, GitMode::Off)?,
     };
+    let locked = lock.as_ref().map(|l| l.secret.name());
     let app = router(Config {
         vaults: vaults.clone(),
         token,
@@ -87,17 +150,25 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
         spa_dir: None,
         git: find_git(),
         snapshot_idle: DEFAULT_IDLE,
+        lock,
+        data_dir: Some(dir),
+        secure_cookie: !is_loopback(&args.host),
     })?;
     let listener = tokio::net::TcpListener::bind((args.host.as_str(), args.port))
         .await
         .map_err(|e| format!("Cannot listen on {}:{}: {e}", args.host, args.port))?;
 
     println!("fluffmind listening on http://{}:{}", args.host, args.port);
+    if let Some(secret) = locked {
+        println!("locked ({secret}): sessions in fluffmind.db");
+    }
     for vault in &vaults {
         println!("vault {} = {}", vault.id, vault.path.display());
     }
     // An open event stream never ends by itself: give connections 1 s after the signal.
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    // The peer address keys the per-client login limiter.
+    let app = app.into_make_service_with_connect_info::<SocketAddr>();
     let server = axum::serve(listener, app).with_graceful_shutdown(async move {
         shutdown_signal().await;
         let _ = stop.send(());
@@ -127,8 +198,12 @@ async fn shutdown_signal() {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let Command::Serve(args) = Cli::parse().command;
-    match serve(args).await {
+    let result = match Cli::parse().command {
+        Command::Serve(args) => serve(args).await,
+        Command::SetPin(args) => set_secret(Secret::Pin, args).await,
+        Command::SetPassword(args) => set_secret(Secret::Password, args).await,
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("{message}");
