@@ -1,16 +1,23 @@
-/* App-level MD3 baseline — tokens come from @fluffmind/design-system/src/tokens/md3.css */
+/* App baseline — tokens come from @fluffmind/design-system/src/tokens/fluffmind.css */
 
 html {
-  font-family: 'Roboto Flex', 'Segoe UI', system-ui, sans-serif;
+  font-family: var(--fm-font-sans);
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
 
 body {
-  background-color: var(--md-background);
-  color: var(--md-on-background);
+  font-size: var(--fm-text-ui);
+  line-height: 1.5;
+  background-color: var(--fm-canvas);
+  color: var(--fm-charcoal);
+}
+
+:focus-visible {
+  outline: var(--fm-focus-width) solid var(--fm-primary);
+  outline-offset: var(--fm-focus-width);
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--md-primary) 24%, transparent);
+  background: color-mix(in srgb, var(--fm-primary) 24%, transparent);
 }

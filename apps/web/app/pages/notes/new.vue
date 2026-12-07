@@ -1,25 +1,27 @@
 <script setup lang="ts">
 import { BlockEditor, createEmptyBlock, stripTrailingEmptyBlocks } from '@fluffmind/editor-blocks'
 import type { BlockNode } from '@fluffmind/editor-blocks'
+import { useI18n } from 'vue-i18n'
 
 import { sanitizeFolderFromQuery } from '../../utils/note-document'
 
+const { t } = useI18n()
 const route = useRoute()
 const folderPrefix = computed(() => sanitizeFolderFromQuery(route.query.folder))
 
 const noteId = ref('new')
 const isNew = ref(true)
-const title = ref('Sans titre')
+const title = ref(t('note.untitled'))
 const blocks = ref<BlockNode[]>([createEmptyBlock('paragraph')])
 const inlinePromptOpen = ref(false)
 const inlinePromptKind = ref<'link' | 'wikilink'>('link')
 let inlinePromptConfirm: ((value: string | null) => void) | null = null
 
 const inlinePromptTitle = computed(() =>
-  inlinePromptKind.value === 'link' ? 'URL du lien' : 'Cible du wikilink',
+  inlinePromptKind.value === 'link' ? t('note.linkUrl') : t('note.wikilinkTarget'),
 )
 const inlinePromptPlaceholder = computed(() =>
-  inlinePromptKind.value === 'link' ? 'https://…' : 'chemin de la note',
+  inlinePromptKind.value === 'link' ? 'https://…' : t('note.wikilinkPlaceholder'),
 )
 
 function onInlinePrompt(payload: {
@@ -65,11 +67,11 @@ onBeforeUnmount(() => {
     <div class="mb-6 flex items-center justify-end gap-4">
       <span class="md3-label-md">
         <template v-if="folderPrefix">
-          Dossier : {{ folderPrefix }} ·
+          {{ t('note.folderPrefix', { folder: folderPrefix }) }} ·
         </template>
-        <template v-if="status === 'saving'">Enregistrement…</template>
-        <template v-else-if="status === 'saved'">Enregistré</template>
-        <template v-else-if="status === 'error'">Erreur</template>
+        <template v-if="status === 'saving'">{{ t('note.saving') }}</template>
+        <template v-else-if="status === 'saved'">{{ t('note.saved') }}</template>
+        <template v-else-if="status === 'error'">{{ t('note.error') }}</template>
       </span>
     </div>
 

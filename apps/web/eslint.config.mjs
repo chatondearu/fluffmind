@@ -1,4 +1,43 @@
 // @ts-check
+import vueI18n from '@intlify/eslint-plugin-vue-i18n'
+import fluffmind, { rawParser } from '@fluffmind/design-system/eslint/no-raw-tokens.mjs'
 import withNuxt from './.nuxt/eslint.config.mjs'
 
-export default withNuxt()
+export default withNuxt(
+  // Tokens only (DESIGN.md): raw colours / px fail everywhere in the app.
+  {
+    files: ['app/**/*.{ts,vue}'],
+    plugins: { fluffmind },
+    rules: { 'fluffmind/no-raw-tokens': 'error' },
+  },
+  {
+    files: ['app/**/*.css'],
+    languageOptions: { parser: rawParser },
+    plugins: { fluffmind },
+    rules: { 'fluffmind/no-raw-tokens': 'error' },
+  },
+  // i18n (PRD-044 decision 1): every UI string comes from i18n/<locale>.json.
+  ...vueI18n.configs.recommended,
+  {
+    files: ['app/**/*.vue'],
+    rules: {
+      '@intlify/vue-i18n/no-raw-text': ['error', {
+        attributes: { '/.+/': ['title', 'aria-label', 'placeholder', 'label', 'alt', 'description', 'confirm-label'] },
+        // Symbols, punctuation and digits are not words to translate.
+        ignorePattern: '^[\\s\\d\\p{P}\\p{S}]+$',
+      }],
+      '@intlify/vue-i18n/no-missing-keys': 'error',
+      '@intlify/vue-i18n/no-missing-keys-in-other-locales': 'error',
+      '@intlify/vue-i18n/no-v-html': 'error',
+    },
+  },
+  {
+    files: ['i18n/*.json'],
+    rules: { '@intlify/vue-i18n/no-missing-keys-in-other-locales': 'error' },
+  },
+  {
+    settings: {
+      'vue-i18n': { localeDir: './i18n/*.json', messageSyntaxVersion: '^11.0.0' },
+    },
+  },
+)

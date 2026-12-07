@@ -4,7 +4,9 @@ import {
   FluffmindDialog,
   FluffmindTextField,
 } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
 
+const { t } = useI18n()
 const open = defineModel<boolean>('open', { default: false })
 
 const props = defineProps<{
@@ -38,21 +40,22 @@ function submit() {
 <template>
   <FluffmindDialog
     :open="open"
-    :title="title ?? 'Renommer'"
+    :title="title ?? t('dialog.rename')"
     :description="description"
+    :close-label="t('common.close')"
     @update:open="open = $event"
   >
     <form class="flex flex-col gap-4" @submit.prevent="submit">
       <FluffmindTextField
         v-model="value"
-        :placeholder="placeholder ?? 'Nouveau nom'"
+        :placeholder="placeholder ?? t('dialog.newName')"
       />
       <div class="flex justify-end gap-2">
         <FluffmindButton variant="text" type="button" @click="open = false">
-          Annuler
+          {{ t('dialog.cancel') }}
         </FluffmindButton>
         <FluffmindButton type="submit" :disabled="!value.trim()">
-          {{ confirmLabel ?? 'Valider' }}
+          {{ confirmLabel ?? t('dialog.ok') }}
         </FluffmindButton>
       </div>
     </form>

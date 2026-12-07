@@ -16,37 +16,55 @@ Re-exporting a `.vue` component from `index.ts` breaks `nuxt build` in any consu
 reproducing and fixing exactly this. If you add a new Vue component, export it from
 `components.ts`, never from `index.ts`.
 
-## MD3 tokens (`src/tokens/`)
+## Tokens (`src/tokens/`, ADR-022)
 
-- `md3.ts` — `generateMd3Tokens(seedColor)` wraps
-  `@material/material-color-utilities`' `themeFromSourceColor`. `cssVarName(role)`
-  converts a camelCase role (`onPrimaryContainer`) to its CSS custom property name
-  (`--md-on-primary-container`).
-- `css.ts` — renders the token set as `:root` / `:root[data-theme="dark"]` /
-  `prefers-color-scheme` blocks. The checked-in `md3.css` is generated output — after
-  changing the seed color, regenerate it with `pnpm generate:css`, don't hand-edit it.
+- `fluffmind.css` — **the tokens file**: the `--fm-*` variables of the root `DESIGN.md`
+  (light on `:root`, dark on `[data-theme="dark"]` and under `prefers-color-scheme: dark`
+  for "System"), the type scale, and the old `--md-*` role names aliased to `--fm-*`
+  (removed in UI-10). Hand-written; `tokens.test.mjs` keeps its values identical to
+  `prototypes/ui-redesign/tokens.css` and the System block equal to the dark one. It is
+  the only file where raw colours and `px` may appear.
+- `fluffmind.ts` — the token *names* the Uno preset exposes (`FM_COLOR_TOKENS`,
+  `MD3_ALIAS_ROLES`, `unoColors()`). Add a colour here and in the CSS file together.
+- `md3.ts`, `css.ts`, `md3.css`, `scripts/generate-tokens-css.ts` — the former MD3 seed
+  generator, no longer exported or loaded; UI-10 deletes them with
+  `@material/material-color-utilities`.
 
 ## Uno preset (`src/uno-preset.ts`)
 
 Color values are
-`color-mix(in srgb, var(--md-<role>) calc(%alpha * 100%), transparent)` —
-**not** a bare `var(--md-<role>)`. Verified empirically: with a bare CSS-var color,
+`color-mix(in srgb, var(--fm-<name>) calc(%alpha * 100%), transparent)` —
+**not** a bare `var(...)`. Verified empirically: with a bare CSS-var color,
 UnoCSS's built-in color parser doesn't recognize it as parseable, so `/50`-style
 opacity modifiers are silently dropped (`bg-primary/50` produced plain
 `background-color:var(--md-primary)`, no alpha at all). Uno's `%alpha` placeholder
 fixes the substitution, but it resolves to a 0–1 fraction, and `color-mix()` requires
 a `<percentage>` — hence the `calc(%alpha * 100%)` wrapper. If you touch this file,
-re-verify with an actual build (`nuxt build` + grep the output CSS for
+re-verify with an actual build (`nuxt generate` + grep the output CSS for
 `color-mix`), not just a read-through — this exact bug looked fine on paper.
 
-`fluffmindPreset()` only supplies `theme.colors` — it has no `bg-`/`text-`/`border-`
-rules of its own. Consuming apps must combine it with a base preset (e.g.
-`presetWind3()`) in their `uno.config.ts`, or nothing generates at all (verified: even
-unrelated built-in classes like `bg-red-500` produced no CSS without a base preset).
+On a shared name the MD3 alias wins until UI-10: `bg-surface` is the canvas, the
+`--fm-surface` fill is `bg-surface-container`. `md3-*` shortcuts keep their names until
+UI-10 but follow `DESIGN.md` (radii, type scale, no pill nav rows); `md3-body-sm` exists.
+
+`fluffmindPreset()` has no `bg-`/`text-`/`border-` rules of its own. Consuming apps
+must combine it with a base preset (e.g. `presetWind3()`) in their `uno.config.ts`, or
+nothing generates at all (verified: even unrelated built-in classes like `bg-red-500`
+produced no CSS without a base preset). Icons come from `presetIcons()` in the app's
+config (`i-lucide-<name>`, needs `@iconify-json/lucide` in the app); components here may
+use those classes.
+
+## Token lint rule (`eslint/no-raw-tokens.mjs`)
+
+ESLint plugin `fluffmind`, rule `no-raw-tokens`: raw hex/`rgb()`/`hsl()` and `px` in
+`.vue` `<style>`, inline `style`, `.css` files (via `rawParser`) and Uno arbitrary values
+(`bg-[#fff]`, `p-[13px]`) fail. Wired into `apps/web/eslint.config.mjs` and, for
+`packages/editor-blocks`, the root `eslint.config.mjs`. Fixtures:
+`eslint/no-raw-tokens.test.mjs` (`pnpm test` here). Don't silence it: add a token.
 
 ## Running scripts standalone
 
-`generate:css` and any other script in `scripts/` run via
-`node --experimental-strip-types`, not a bundler — imports between files in this
-package use **explicit `.ts` extensions** (`./md3.ts`), unlike `apps/web` (see root
-`AGENTS.md` for why this differs by context).
+`scripts/` and the tests run via plain `node` (`--experimental-strip-types` for `.ts`),
+not a bundler — imports between files in this package use **explicit `.ts`
+extensions** (`./fluffmind.ts`), unlike `apps/web` (see root `AGENTS.md` for why this
+differs by context).

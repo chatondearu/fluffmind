@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import EditableSurface from '@fluffmind/editor-blocks/src/components/EditableSurface.vue'
+import { useI18n } from 'vue-i18n'
 
 const model = defineModel<string>({ required: true })
 
-const placeholder = 'Sans titre'
+const { t } = useI18n()
 </script>
 
 <template>
-  <div class="mb-6 md3-display-sm text-on-surface">
+  <!-- The note title is the view's one h1 (DESIGN.md: page-title 40px / 600). -->
+  <div role="heading" aria-level="1" class="mb-6 fm-page-title">
     <EditableSurface
       v-model="model"
-      :placeholder="placeholder"
+      :placeholder="t('notePage.untitled')"
       :multiline="false"
     />
   </div>

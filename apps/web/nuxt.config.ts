@@ -17,11 +17,27 @@ export default defineNuxtConfig({
     // presetWind3 does not ship a preflight — without this, UA button chrome
     // (light gray fill + outset border) leaks through, especially in dark mode.
     '@unocss/reset/tailwind.css',
-    '@fluffmind/design-system/src/tokens/md3.css',
+    '@fluffmind/design-system/src/tokens/fluffmind.css',
+    '~/assets/css/fonts.css',
     '~/assets/css/app.css',
   ],
   build: {
     transpile: ['@fluffmind/editor-blocks', '@fluffmind/kanban', 'mermaid'],
+  },
+  postcss: {
+    plugins: {
+      // cssnano's colormin rewrites token values (#ffffff → #fff), so --fm-* variables
+      // would no longer read as DESIGN.md / tokens.css say (parity tests compare them).
+      cssnano: { preset: ['default', { colormin: false }] },
+    },
+  },
+  vite: {
+    // vue-i18n: Composition API only, no devtools hook in production (smaller bundle).
+    define: {
+      __VUE_I18N_FULL_INSTALL__: 'true',
+      __VUE_I18N_LEGACY_API__: 'false',
+      __INTLIFY_PROD_DEVTOOLS__: 'false',
+    },
   },
   runtimeConfig: {
     public: {
@@ -37,12 +53,8 @@ export default defineNuxtConfig({
   },
   app: {
     head: {
-      link: [
-        {
-          rel: 'stylesheet',
-          href: 'https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wght@8..144,100..1000&display=swap',
-        },
-      ],
+      // Inter is self-hosted (assets/css/fonts.css): no font request leaves the instance.
+      htmlAttrs: { lang: 'en' },
       script: [
         {
           // Applies a stored theme preference before Vue mounts, to avoid a flash of

@@ -4,6 +4,21 @@ import {
   FluffmindCard,
   FluffmindChip,
 } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
+
+// Env var names and routes shown in <code>: identifiers, never translated.
+const code = {
+  gitRemoteUrl: 'GIT_REMOTE_URL',
+  githubWebhookSecret: 'GITHUB_WEBHOOK_SECRET',
+  webhookRoute: 'POST /api/webhooks/github',
+  authDisabledFalse: 'AUTH_DISABLED=false',
+  betterAuthSecret: 'BETTER_AUTH_SECRET',
+  betterAuthUrl: 'BETTER_AUTH_URL',
+  githubClientId: 'GITHUB_CLIENT_ID',
+  githubClientSecret: 'GITHUB_CLIENT_SECRET',
+}
 
 interface SyncStatus {
   remoteConfigured: boolean
@@ -52,34 +67,34 @@ const {
   refresh: refreshGitHubApp,
 } = await useFetch<GitHubAppStatus>('/api/github/app/status')
 
-const permissionLabels: Record<string, string> = {
-  contents: 'Contents (contenu du dépôt)',
-  metadata: 'Metadata',
-  members: 'Members (membres / collaborateurs)',
-  administration: 'Administration',
-  emails: 'Email addresses (compte)',
-}
+const permissionLabels = computed<Record<string, string>>(() => ({
+  contents: t('settings.page.permissionContents'),
+  metadata: t('settings.page.permissionMetadata'),
+  members: t('settings.page.permissionMembers'),
+  administration: t('settings.page.permissionAdministration'),
+  emails: t('settings.page.permissionEmails'),
+}))
 
-const levelLabels: Record<string, string> = {
-  read: 'Lecture',
-  write: 'Lecture & écriture',
-}
+const levelLabels = computed<Record<string, string>>(() => ({
+  read: t('settings.page.levelRead'),
+  write: t('settings.page.levelWrite'),
+}))
 
 function syncLabel(status: SyncStatus | null | undefined): string {
-  if (!status) return 'Unknown'
-  if (!status.remoteConfigured) return 'Local only (no remote configured)'
-  if (status.behind > 0 && status.ahead > 0) return `${status.behind} behind · ${status.ahead} ahead`
-  if (status.behind > 0) return `${status.behind} commit(s) behind remote`
-  if (status.ahead > 0) return `${status.ahead} commit(s) ahead of remote`
-  return 'Up to date with remote'
+  if (!status) return t('settings.page.syncUnknown')
+  if (!status.remoteConfigured) return t('settings.page.syncLocalOnly')
+  if (status.behind > 0 && status.ahead > 0) return t('settings.page.syncBehindAhead', { behind: status.behind, ahead: status.ahead })
+  if (status.behind > 0) return t('settings.page.syncBehind', { n: status.behind })
+  if (status.ahead > 0) return t('settings.page.syncAhead', { n: status.ahead })
+  return t('settings.page.syncUpToDate')
 }
 
 function permissionTitle(check: GitHubAppPermissionCheck): string {
-  return permissionLabels[check.key] || check.label
+  return permissionLabels.value[check.key] || check.label
 }
 
 function permissionLevel(check: GitHubAppPermissionCheck): string {
-  return levelLabels[check.requiredLevel] || check.requiredLevel
+  return levelLabels.value[check.requiredLevel] || check.requiredLevel
 }
 
 async function refreshAll(): Promise<void> {
@@ -92,49 +107,49 @@ async function refreshAll(): Promise<void> {
     <header class="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div>
         <h1 class="md3-display-sm">
-          Paramètres
+          {{ t('settings.page.title') }}
         </h1>
         <p class="mt-1 md3-body-md text-on-surface-variant">
-          Déploiement, sync Git et compte.
+          {{ t('settings.page.subtitle') }}
         </p>
       </div>
       <NuxtLink to="/">
         <FluffmindButton variant="tonal" size="sm">
-          ← Notes
+          ← {{ t('settings.page.backToNotes') }}
         </FluffmindButton>
       </NuxtLink>
     </header>
 
     <p v-if="pending" class="md3-body-md text-on-surface-variant">
-      Chargement…
+      {{ t('settings.page.loading') }}
     </p>
 
     <FluffmindCard v-else-if="error" padding="lg" variant="outlined">
       <p class="md3-body-md text-error">
-        Impossible de charger les informations de déploiement.
+        {{ t('settings.page.loadError') }}
       </p>
       <FluffmindButton variant="outlined" class="mt-4" @click="refreshAll()">
-        Réessayer
+        {{ t('settings.page.retry') }}
       </FluffmindButton>
     </FluffmindCard>
 
     <template v-else-if="data">
       <FluffmindCard padding="lg" class="mb-6">
         <h2 class="mb-4 md3-title-md">
-          Déploiement
+          {{ t('settings.page.deployment') }}
         </h2>
         <dl class="grid gap-3">
           <div class="flex items-center justify-between gap-4">
             <dt class="md3-label-lg">
-              Mode auth
+              {{ t('settings.page.authMode') }}
             </dt>
             <dd>
-              <FluffmindChip>{{ data.authEnabled ? 'Multi-comptes' : 'Solo' }}</FluffmindChip>
+              <FluffmindChip>{{ data.authEnabled ? t('settings.page.authMulti') : t('settings.page.authSolo') }}</FluffmindChip>
             </dd>
           </div>
           <div class="flex items-center justify-between gap-4">
             <dt class="md3-label-lg">
-              Branche Git
+              {{ t('settings.page.gitBranch') }}
             </dt>
             <dd class="md3-body-md">
               {{ data.branch }}
@@ -142,15 +157,15 @@ async function refreshAll(): Promise<void> {
           </div>
           <div class="flex items-center justify-between gap-4">
             <dt class="md3-label-lg">
-              Remote Git
+              {{ t('settings.page.gitRemote') }}
             </dt>
             <dd class="md3-body-md">
-              {{ data.gitRemoteConfigured ? 'Configuré' : 'Non configuré' }}
+              {{ data.gitRemoteConfigured ? t('settings.page.configured') : t('settings.page.notConfigured') }}
             </dd>
           </div>
           <div class="flex items-center justify-between gap-4">
             <dt class="md3-label-lg">
-              Sync
+              {{ t('settings.page.sync') }}
             </dt>
             <dd class="md3-body-md text-right">
               {{ syncLabel(data.sync) }}
@@ -158,10 +173,10 @@ async function refreshAll(): Promise<void> {
           </div>
           <div class="flex items-center justify-between gap-4">
             <dt class="md3-label-lg">
-              Webhook GitHub
+              {{ t('settings.page.githubWebhook') }}
             </dt>
             <dd class="md3-body-md">
-              {{ data.webhookConfigured ? 'Configuré' : 'Non configuré' }}
+              {{ data.webhookConfigured ? t('settings.page.configured') : t('settings.page.notConfigured') }}
             </dd>
           </div>
         </dl>
@@ -170,7 +185,7 @@ async function refreshAll(): Promise<void> {
       <FluffmindCard padding="lg" class="mb-6">
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 class="md3-title-md">
-            GitHub App — permissions
+            {{ t('settings.page.githubAppTitle') }}
           </h2>
           <FluffmindButton
             variant="outlined"
@@ -178,44 +193,51 @@ async function refreshAll(): Promise<void> {
             :disabled="githubAppPending"
             @click="refreshGitHubApp()"
           >
-            {{ githubAppPending ? 'Vérification…' : 'Vérifier' }}
+            {{ githubAppPending ? t('settings.page.checking') : t('settings.page.check') }}
           </FluffmindButton>
         </div>
 
         <p class="mb-4 md3-body-md text-on-surface-variant">
-          Checklist des droits attendus sur l’App GitHub de cette instance. Après une
-          modification côté GitHub, ré-approuve l’installation puis clique sur Vérifier.
+          {{ t('settings.page.githubAppIntro') }}
         </p>
 
         <p v-if="githubAppError" class="mb-4 md3-body-md text-error">
-          Impossible de charger le statut GitHub App.
+          {{ t('settings.page.githubAppLoadError') }}
         </p>
 
         <template v-else-if="githubApp">
           <ul class="mb-4 grid gap-2">
             <li class="flex items-center justify-between gap-3 md3-body-md">
-              <span>Credentials App (`GITHUB_APP_ID` + private key)</span>
-              <span :class="githubApp.configured ? 'text-tertiary' : 'text-error'">
-                {{ githubApp.configured ? '✓' : '○' }}
-              </span>
+              <span>{{ t('settings.page.appCredentials') }}</span>
+              <span
+                role="img"
+                :aria-label="githubApp.configured ? t('common.configured') : t('common.notConfigured')"
+                :class="githubApp.configured ? 'i-lucide-check text-success' : 'i-lucide-circle text-error'"
+              />
             </li>
             <li class="flex items-center justify-between gap-3 md3-body-md">
-              <span>Slug install (`GITHUB_APP_SLUG`)</span>
-              <span :class="githubApp.slugConfigured ? 'text-tertiary' : 'text-on-surface-variant'">
-                {{ githubApp.slugConfigured ? '✓' : '○' }}
-              </span>
+              <span>{{ t('settings.page.appSlug') }}</span>
+              <span
+                role="img"
+                :aria-label="githubApp.slugConfigured ? t('common.configured') : t('common.notConfigured')"
+                :class="githubApp.slugConfigured ? 'i-lucide-check text-success' : 'i-lucide-circle text-on-surface-variant'"
+              />
             </li>
             <li class="flex items-center justify-between gap-3 md3-body-md">
-              <span>Webhook secret</span>
-              <span :class="githubApp.webhookSecretConfigured ? 'text-tertiary' : 'text-on-surface-variant'">
-                {{ githubApp.webhookSecretConfigured ? '✓' : '○' }}
-              </span>
+              <span>{{ t('settings.page.webhookSecret') }}</span>
+              <span
+                role="img"
+                :aria-label="githubApp.webhookSecretConfigured ? t('common.configured') : t('common.notConfigured')"
+                :class="githubApp.webhookSecretConfigured ? 'i-lucide-check text-success' : 'i-lucide-circle text-on-surface-variant'"
+              />
             </li>
             <li class="flex items-center justify-between gap-3 md3-body-md">
-              <span>Login OAuth (`GITHUB_CLIENT_ID` / `SECRET`)</span>
-              <span :class="githubApp.oauthLoginConfigured ? 'text-tertiary' : 'text-on-surface-variant'">
-                {{ githubApp.oauthLoginConfigured ? '✓' : '○' }}
-              </span>
+              <span>{{ t('settings.page.oauthLogin') }}</span>
+              <span
+                role="img"
+                :aria-label="githubApp.oauthLoginConfigured ? t('common.configured') : t('common.notConfigured')"
+                :class="githubApp.oauthLoginConfigured ? 'i-lucide-check text-success' : 'i-lucide-circle text-on-surface-variant'"
+              />
             </li>
           </ul>
 
@@ -224,8 +246,7 @@ async function refreshAll(): Promise<void> {
           </p>
 
           <p v-if="!githubApp.configured" class="mb-4 md3-body-md text-on-surface-variant">
-            App non configurée — les cases permissions restent vides jusqu’à ce que
-            `GITHUB_APP_ID` et `GITHUB_APP_PRIVATE_KEY` soient définis.
+            {{ t('settings.page.appNotConfigured') }}
           </p>
 
           <ul class="grid gap-3">
@@ -237,23 +258,33 @@ async function refreshAll(): Promise<void> {
               <div class="flex items-start justify-between gap-3">
                 <div class="min-w-0">
                   <p class="md3-label-lg">
-                    <span class="mr-2" :class="check.ok ? 'text-tertiary' : (check.required ? 'text-error' : 'text-on-surface-variant')">
-                      {{ check.ok ? '✓' : '○' }}
-                    </span>
+                    <span
+                      role="img"
+                      :aria-label="check.ok ? t('common.granted') : t('common.missing')"
+                      class="mr-2"
+                      :class="check.ok ? 'i-lucide-check text-success' : (check.required ? 'i-lucide-circle text-error' : 'i-lucide-circle text-on-surface-variant')"
+                    />
                     {{ permissionTitle(check) }}
                     <span class="text-on-surface-variant">— {{ permissionLevel(check) }}</span>
                   </p>
                   <p class="mt-1 md3-body-md text-on-surface-variant">
                     {{ check.why }}
-                    <span v-if="!check.required"> (recommandé)</span>
-                    <span v-else> (requis)</span>
+                    <span v-if="!check.required"> ({{ t('settings.page.recommended') }})</span>
+                    <span v-else> ({{ t('settings.page.required') }})</span>
                   </p>
-                  <p v-if="check.actual" class="mt-1 md3-body-md text-on-surface-variant">
-                    Actuel sur GitHub : <code class="text-on-surface">{{ check.actual }}</code>
-                  </p>
+                  <i18n-t
+                    v-if="check.actual"
+                    keypath="settings.page.actualOnGithub"
+                    tag="p"
+                    class="mt-1 md3-body-md text-on-surface-variant"
+                  >
+                    <template #value>
+                      <code class="text-on-surface">{{ check.actual }}</code>
+                    </template>
+                  </i18n-t>
                 </div>
                 <FluffmindChip variant="outlined">
-                  {{ check.scope === 'account' ? 'Compte' : 'Dépôt' }}
+                  {{ check.scope === 'account' ? t('settings.page.scopeAccount') : t('settings.page.scopeRepository') }}
                 </FluffmindChip>
               </div>
             </li>
@@ -263,21 +294,19 @@ async function refreshAll(): Promise<void> {
             v-if="githubApp.configured && githubApp.requiredOk && githubApp.recommendedOk"
             class="mt-4 md3-body-md text-tertiary"
           >
-            Toutes les permissions attendues sont actives.
+            {{ t('settings.page.allPermissionsOk') }}
           </p>
           <p
             v-else-if="githubApp.configured && githubApp.requiredOk"
             class="mt-4 md3-body-md text-on-surface-variant"
           >
-            Permissions requises OK. Les cases recommandées manquantes limitent la création
-            de dépôts ou la récupération d’emails GitHub.
+            {{ t('settings.page.requiredPermissionsOk') }}
           </p>
           <p
             v-else-if="githubApp.configured"
             class="mt-4 md3-body-md text-error"
           >
-            Des permissions requises manquent. Mets à jour l’App sur GitHub, puis
-            ré-approuve l’installation.
+            {{ t('settings.page.requiredPermissionsMissing') }}
           </p>
         </template>
       </FluffmindCard>
@@ -289,18 +318,24 @@ async function refreshAll(): Promise<void> {
         class="mb-6"
       >
         <h2 class="mb-2 md3-title-md">
-          Git sync (optionnel)
+          {{ t('settings.page.gitSyncTitle') }}
         </h2>
         <p class="md3-body-md text-on-surface-variant">
-          Les notes sont stockées localement dans le volume Docker. Pour synchroniser avec GitHub,
-          configure dans Coolify :
+          {{ t('settings.page.gitSyncIntro') }}
         </p>
         <ul class="mt-3 list-inside list-disc md3-body-md text-on-surface-variant">
-          <li><code class="text-on-surface">GIT_REMOTE_URL</code> — URL HTTPS avec token</li>
-          <li><code class="text-on-surface">GITHUB_WEBHOOK_SECRET</code> — secret pour <code class="text-on-surface">POST /api/webhooks/github</code></li>
+          <li><code class="text-on-surface">{{ code.gitRemoteUrl }}</code> — {{ t('settings.page.envGitRemoteUrl') }}</li>
+          <i18n-t keypath="settings.page.envWebhookSecret" tag="li">
+            <template #name>
+              <code class="text-on-surface">{{ code.githubWebhookSecret }}</code>
+            </template>
+            <template #route>
+              <code class="text-on-surface">{{ code.webhookRoute }}</code>
+            </template>
+          </i18n-t>
         </ul>
         <p class="mt-3 md3-body-md text-on-surface-variant">
-          Puis redéploie. La barre de sync apparaîtra dans l'en-tête quand le remote est actif.
+          {{ t('settings.page.gitSyncOutro') }}
         </p>
       </FluffmindCard>
 
@@ -311,46 +346,46 @@ async function refreshAll(): Promise<void> {
         class="mb-6"
       >
         <h2 class="mb-2 md3-title-md">
-          Passer en multi-comptes
+          {{ t('settings.page.multiAccountTitle') }}
         </h2>
         <p class="md3-body-md text-on-surface-variant">
-          Pour activer l'authentification sur Coolify, définis :
+          {{ t('settings.page.multiAccountIntro') }}
         </p>
         <ul class="mt-3 list-inside list-disc md3-body-md text-on-surface-variant">
-          <li><code class="text-on-surface">AUTH_DISABLED=false</code></li>
-          <li><code class="text-on-surface">BETTER_AUTH_SECRET</code> — 32+ octets aléatoires</li>
-          <li><code class="text-on-surface">BETTER_AUTH_URL</code> — URL publique (ex. https://fluffmind.example.com)</li>
-          <li><code class="text-on-surface">GITHUB_CLIENT_ID</code> / <code class="text-on-surface">GITHUB_CLIENT_SECRET</code> — optionnel, pour login GitHub</li>
+          <li><code class="text-on-surface">{{ code.authDisabledFalse }}</code></li>
+          <li><code class="text-on-surface">{{ code.betterAuthSecret }}</code> — {{ t('settings.page.envBetterAuthSecret') }}</li>
+          <li><code class="text-on-surface">{{ code.betterAuthUrl }}</code> — {{ t('settings.page.envBetterAuthUrl') }}</li>
+          <li><code class="text-on-surface">{{ code.githubClientId }}</code> / <code class="text-on-surface">{{ code.githubClientSecret }}</code> — {{ t('settings.page.envGithubClient') }}</li>
         </ul>
         <p class="mt-4 md3-body-md text-on-surface-variant">
-          Au premier signup, un workspace et une note de bienvenue sont créés automatiquement.
+          {{ t('settings.page.firstSignup') }}
         </p>
         <NuxtLink to="/signup" class="mt-4 inline-block">
           <FluffmindButton variant="outlined" size="sm">
-            Créer un compte (après activation auth)
+            {{ t('settings.page.createAccount') }}
           </FluffmindButton>
         </NuxtLink>
       </FluffmindCard>
 
       <FluffmindCard v-else padding="lg" class="mb-6">
         <h2 class="mb-2 md3-title-md">
-          Compte & workspace
+          {{ t('settings.page.accountTitle') }}
         </h2>
         <p class="mb-4 md3-body-md text-on-surface-variant">
-          Gère les membres, invitations et la liaison GitHub du workspace actif.
+          {{ t('settings.page.accountIntro') }}
         </p>
         <NuxtLink to="/settings/workspace">
           <FluffmindButton variant="tonal" size="sm">
-            Paramètres workspace →
+            {{ t('settings.page.workspaceSettingsLink') }} →
           </FluffmindButton>
         </NuxtLink>
         <NuxtLink to="/settings/admin" class="mt-4 inline-block">
           <FluffmindButton variant="tonal" size="sm">
-            Administration →
+            {{ t('settings.page.adminLink') }} →
           </FluffmindButton>
         </NuxtLink>
         <p v-if="!data.githubOAuthConfigured" class="mt-4 md3-body-md text-on-surface-variant">
-          Login GitHub non configuré — seule la connexion email est disponible.
+          {{ t('settings.page.githubLoginNotConfigured') }}
         </p>
       </FluffmindCard>
     </template>

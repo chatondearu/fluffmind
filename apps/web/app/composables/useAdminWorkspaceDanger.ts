@@ -3,6 +3,8 @@
  * Destructive confirms use ConfirmActionDialog (mounted by the caller).
  */
 
+import { useI18n } from 'vue-i18n'
+
 export interface AdminWorkspaceDangerTarget {
   organizationId: string
   slug: string
@@ -42,6 +44,7 @@ function extractErrorMessage(error: unknown, fallback: string): string {
 }
 
 export function useAdminWorkspaceDanger(options: UseAdminWorkspaceDangerOptions = {}) {
+  const { t } = useI18n()
   const actionError = ref<string | null>(null)
 
   const confirmAction = reactive<AdminConfirmActionState>({
@@ -49,7 +52,7 @@ export function useAdminWorkspaceDanger(options: UseAdminWorkspaceDangerOptions 
     title: '',
     description: '',
     confirmValue: '',
-    confirmLabel: 'Confirmer',
+    confirmLabel: t('admin.confirmAction.confirm'),
     inputLabel: '',
   })
 
@@ -58,7 +61,7 @@ export function useAdminWorkspaceDanger(options: UseAdminWorkspaceDangerOptions 
     title: '',
     description: '',
     placeholder: '',
-    confirmLabel: 'Valider',
+    confirmLabel: t('admin.confirmAction.submit'),
     initialValue: '',
   })
 
@@ -106,11 +109,11 @@ export function useAdminWorkspaceDanger(options: UseAdminWorkspaceDangerOptions 
   function requestSlugConfirmation(expected: string, label: string): Promise<string | null> {
     return new Promise((resolve) => {
       confirmResolve = resolve
-      confirmAction.title = 'Confirmation requise'
-      confirmAction.description = `${label} Tapez « ${expected} » pour confirmer.`
+      confirmAction.title = t('admin.danger.confirmTitle')
+      confirmAction.description = t('admin.confirmAction.description', { question: label, value: expected })
       confirmAction.confirmValue = expected
-      confirmAction.confirmLabel = 'Confirmer'
-      confirmAction.inputLabel = `Tapez « ${expected} »`
+      confirmAction.confirmLabel = t('admin.confirmAction.confirm')
+      confirmAction.inputLabel = t('admin.confirmAction.inputLabel', { value: expected })
       confirmAction.open = true
     })
   }
@@ -124,10 +127,10 @@ export function useAdminWorkspaceDanger(options: UseAdminWorkspaceDangerOptions 
   } | null> {
     const organizationId = await new Promise<string | null>((resolve) => {
       promptResolve = resolve
-      promptDialog.title = 'Réassocier un dossier orphelin'
-      promptDialog.description = `Réassocier le dossier « ${folderName} » à une organisation.`
-      promptDialog.placeholder = 'ID de l\'organisation cible'
-      promptDialog.confirmLabel = 'Continuer'
+      promptDialog.title = t('admin.danger.rebindTitle')
+      promptDialog.description = t('admin.danger.rebindDescription', { folder: folderName })
+      promptDialog.placeholder = t('admin.danger.rebindPlaceholder')
+      promptDialog.confirmLabel = t('admin.confirmAction.continue')
       promptDialog.initialValue = ''
       promptDialog.open = true
     })
@@ -136,7 +139,7 @@ export function useAdminWorkspaceDanger(options: UseAdminWorkspaceDangerOptions 
 
     const confirmSlug = await requestSlugConfirmation(
       folderName,
-      'Confirmer la réassociation du dossier orphelin ?',
+      t('admin.danger.rebindQuestion'),
     )
     if (!confirmSlug)
       return null
@@ -158,7 +161,7 @@ export function useAdminWorkspaceDanger(options: UseAdminWorkspaceDangerOptions 
       return true
     }
     catch (error) {
-      actionError.value = extractErrorMessage(error, 'Action impossible.')
+      actionError.value = extractErrorMessage(error, t('admin.danger.actionFailed'))
       return false
     }
   }
@@ -166,7 +169,7 @@ export function useAdminWorkspaceDanger(options: UseAdminWorkspaceDangerOptions 
   async function resetHard(workspace: AdminWorkspaceDangerTarget): Promise<void> {
     const confirmSlug = await requestSlugConfirmation(
       workspace.slug,
-      'Réinitialiser le workspace sur origin ?',
+      t('admin.danger.resetHardQuestion'),
     )
     if (!confirmSlug)
       return
@@ -193,7 +196,7 @@ export function useAdminWorkspaceDanger(options: UseAdminWorkspaceDangerOptions 
   async function deleteWorkspace(workspace: AdminWorkspaceDangerTarget): Promise<void> {
     const confirmSlug = await requestSlugConfirmation(
       workspace.slug,
-      'Supprimer définitivement ce workspace ?',
+      t('admin.danger.deleteQuestion'),
     )
     if (!confirmSlug)
       return
@@ -211,7 +214,7 @@ export function useAdminWorkspaceDanger(options: UseAdminWorkspaceDangerOptions 
         await options.onAfterMutation?.()
     }
     catch (error) {
-      actionError.value = extractErrorMessage(error, 'Action impossible.')
+      actionError.value = extractErrorMessage(error, t('admin.danger.actionFailed'))
     }
   }
 

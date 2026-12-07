@@ -48,7 +48,7 @@ function onFolderClick() {
         @click="onFolderClick"
       >
         <template #leading>
-          <span aria-hidden="true">{{ isFolderExpanded ? '▾' : '▸' }}</span>
+          <span aria-hidden="true" :class="isFolderExpanded ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" />
         </template>
         {{ node.name }}
       </FluffmindListItem>

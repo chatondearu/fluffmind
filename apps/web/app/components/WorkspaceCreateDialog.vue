@@ -7,6 +7,7 @@ import {
   FluffmindTextArea,
   FluffmindTextField,
 } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
 import {
   type WorkspaceCreateGithubMode,
   buildWorkspaceCreatePostBody,
@@ -30,6 +31,8 @@ const emit = defineEmits<{
   created: [payload: { organizationId: string, githubWarning?: string }]
 }>()
 
+const { t } = useI18n()
+
 const name = ref('')
 const githubMode = ref<WorkspaceCreateGithubMode>('none')
 const installationId = ref('')
@@ -48,15 +51,20 @@ const loadingGitHub = ref(false)
 const submitting = ref(false)
 const error = ref<string | null>(null)
 
-const githubModeOptions = [
-  { value: 'create', label: 'Créer un dépôt GitHub' },
-  { value: 'link', label: 'Lier un dépôt existant' },
-  { value: 'none', label: 'Sans GitHub (local)' },
-]
+const githubModeOptions = computed(() => [
+  { value: 'create', label: t('workspaceCreate.githubModeCreate') },
+  { value: 'link', label: t('workspaceCreate.githubModeLink') },
+  { value: 'none', label: t('workspaceCreate.githubModeNone') },
+])
 
 const installationOptions = computed(() => installations.value.map(installation => ({
   value: installation.installationId,
-  label: `${installation.accountLogin} (${installation.accountType === 'Organization' ? 'organisation' : 'compte personnel'})`,
+  label: t('workspaceCreate.installationOption', {
+    account: installation.accountLogin,
+    type: installation.accountType === 'Organization'
+      ? t('workspaceCreate.accountTypeOrganization')
+      : t('workspaceCreate.accountTypePersonal'),
+  }),
 })))
 
 const canSubmit = computed(() => {
@@ -122,7 +130,7 @@ async function loadRepositoriesForInstallation(id: string): Promise<void> {
     if (generation !== repositoriesLoadGeneration.value)
       return
     const asRecord = requestError as { data?: { message?: string }, message?: string }
-    repositoriesError.value = asRecord.data?.message || asRecord.message || 'Impossible de charger les dépôts.'
+    repositoriesError.value = asRecord.data?.message || asRecord.message || t('workspaceCreate.loadRepositoriesFailed')
   }
   finally {
     if (generation === repositoriesLoadGeneration.value)
@@ -213,7 +221,7 @@ async function submit(): Promise<void> {
       }
       catch (linkError) {
         const asRecord = linkError as { data?: { message?: string }, message?: string }
-        githubWarning = asRecord.data?.message || asRecord.message || 'Impossible de lier le dépôt GitHub.'
+        githubWarning = asRecord.data?.message || asRecord.message || t('workspaceCreate.linkFailed')
       }
     }
 
@@ -225,7 +233,7 @@ async function submit(): Promise<void> {
   }
   catch (requestError) {
     const asRecord = requestError as { data?: { message?: string }, message?: string }
-    error.value = asRecord.data?.message || asRecord.message || 'Impossible de créer le workspace.'
+    error.value = asRecord.data?.message || asRecord.message || t('workspaceCreate.createFailed')
   }
   finally {
     submitting.value = false
@@ -271,35 +279,36 @@ watch(() => props.open, (isOpen) => {
 <template>
   <FluffmindDialog
     :open="open"
-    title="Nouveau workspace"
-    description="Créez un espace de travail pour vos notes."
+    :title="t('workspaceCreate.title')"
+    :description="t('workspaceCreate.description')"
+    :close-label="t('common.close')"
     @update:open="emit('update:open', $event)"
   >
     <form class="flex flex-col gap-4" @submit.prevent="submit">
       <label class="block">
-        <span class="mb-2 block md3-label-lg">Nom du workspace</span>
+        <span class="mb-2 block md3-label-lg">{{ t('workspaceCreate.nameLabel') }}</span>
         <FluffmindTextField
           v-model="name"
-          placeholder="Mon workspace"
+          :placeholder="t('workspaceCreate.namePlaceholder')"
           :disabled="submitting"
           autofocus
         />
       </label>
       <label class="block">
-        <span class="mb-2 block md3-label-lg">Dossiers du vault (optionnel)</span>
+        <span class="mb-2 block md3-label-lg">{{ t('workspaceCreate.contentRootsLabel') }}</span>
         <FluffmindTextArea
           v-model="contentRootsText"
-          placeholder="foam, docs"
+          :placeholder="t('workspaceCreate.contentRootsPlaceholder')"
           :disabled="submitting"
         />
         <span class="mt-2 block md3-body-sm text-on-surface-variant">
-          Ex. foam, docs — laisser vide = dépôt entier
+          {{ t('workspaceCreate.contentRootsHint') }}
         </span>
       </label>
 
       <section v-if="githubAvailable" class="rounded-xl bg-surface-container-low p-4">
         <label class="block">
-          <span class="mb-2 block md3-label-lg">GitHub</span>
+          <span class="mb-2 block md3-label-lg">{{ t('workspaceCreate.githubLabel') }}</span>
           <FluffmindSelect
             v-model="githubMode"
             :options="githubModeOptions"
@@ -309,19 +318,19 @@ watch(() => props.open, (isOpen) => {
 
         <div v-if="githubMode === 'create'" class="mt-4 grid gap-4">
           <label class="block">
-            <span class="mb-2 block md3-label-lg">Installation GitHub App</span>
+            <span class="mb-2 block md3-label-lg">{{ t('workspaceCreate.installationLabel') }}</span>
             <FluffmindSelect
               v-model="installationId"
               :options="installationOptions"
-              placeholder="Choisir une installation"
+              :placeholder="t('workspaceCreate.installationPlaceholder')"
               :disabled="loadingGitHub || submitting"
             />
           </label>
           <label class="block">
-            <span class="mb-2 block md3-label-lg">Nom du dépôt</span>
+            <span class="mb-2 block md3-label-lg">{{ t('workspaceCreate.repoNameLabel') }}</span>
             <FluffmindTextField
               v-model="repoName"
-              placeholder="fluff-workspace"
+              :placeholder="t('workspaceCreate.repoNamePlaceholder')"
               :disabled="submitting"
             />
           </label>
@@ -330,36 +339,36 @@ watch(() => props.open, (isOpen) => {
             :disabled="submitting"
             @update:model-value="repoPrivate = $event"
           >
-            Dépôt privé
+            {{ t('workspaceCreate.repoPrivate') }}
           </FluffmindCheckbox>
         </div>
 
         <div v-else-if="githubMode === 'link'" class="mt-4 grid gap-4">
           <label class="block">
-            <span class="mb-2 block md3-label-lg">Installation GitHub App</span>
+            <span class="mb-2 block md3-label-lg">{{ t('workspaceCreate.installationLabel') }}</span>
             <FluffmindSelect
               v-model="installationId"
               :options="installationOptions"
-              placeholder="Choisir une installation"
+              :placeholder="t('workspaceCreate.installationPlaceholder')"
               :disabled="loadingGitHub || submitting"
             />
           </label>
           <label class="block">
-            <span class="mb-2 block md3-label-lg">Dépôt existant</span>
+            <span class="mb-2 block md3-label-lg">{{ t('workspaceCreate.existingRepoLabel') }}</span>
             <FluffmindSelect
               v-model="linkedRepository"
               :options="repositories"
-              placeholder="Choisir un dépôt"
+              :placeholder="t('workspaceCreate.existingRepoPlaceholder')"
               :disabled="loadingRepositories || submitting || !installationId"
             />
             <span v-if="loadingRepositories" class="mt-2 block md3-body-sm text-on-surface-variant">
-              Chargement des dépôts…
+              {{ t('workspaceCreate.loadingRepositories') }}
             </span>
             <span v-else-if="repositoriesError" class="mt-2 block md3-body-sm text-error">
               {{ repositoriesError }}
             </span>
             <span v-else-if="installationId && !repositories.length" class="mt-2 block md3-body-sm text-on-surface-variant">
-              Aucun dépôt accessible pour cette installation.
+              {{ t('workspaceCreate.noRepositories') }}
             </span>
           </label>
         </div>
@@ -371,10 +380,10 @@ watch(() => props.open, (isOpen) => {
 
       <div class="flex justify-end gap-2">
         <FluffmindButton variant="text" type="button" :disabled="submitting" @click="close">
-          Annuler
+          {{ t('workspaceCreate.cancel') }}
         </FluffmindButton>
         <FluffmindButton type="submit" :disabled="submitting || !canSubmit">
-          {{ submitting ? 'Création…' : 'Créer' }}
+          {{ submitting ? t('workspaceCreate.submitting') : t('workspaceCreate.submit') }}
         </FluffmindButton>
       </div>
     </form>

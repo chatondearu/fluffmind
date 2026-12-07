@@ -5,10 +5,12 @@ import {
   FluffmindDivider,
   FluffmindTextField,
 } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
 import { authClient } from '../composables/useAuth'
 import { ensureWorkspaceOnboarding } from '../composables/useOnboarding'
 import { getAuthCallbackUrl } from '../utils/auth-callback-url'
 
+const { t } = useI18n()
 const route = useRoute()
 const { public: { githubOAuthEnabled } } = useRuntimeConfig()
 const name = ref('')
@@ -20,7 +22,7 @@ const callbackUrl = computed(() => getAuthCallbackUrl(route.query.redirect, '/')
 
 function extractErrorMessage(error: unknown): string {
   const asRecord = error as { message?: string, statusText?: string }
-  return asRecord?.message ?? asRecord?.statusText ?? 'Signup failed.'
+  return asRecord?.message ?? asRecord?.statusText ?? t('auth.signup.failed')
 }
 
 async function signupWithEmail() {
@@ -68,15 +70,15 @@ async function signupWithGitHub() {
   <main class="flex min-h-[calc(100vh-4rem)] items-center justify-center p-6">
     <FluffmindCard padding="lg" class="w-full max-w-md">
       <h1 class="md3-headline-sm">
-        Créer un compte
+        {{ t('auth.signup.title') }}
       </h1>
       <p class="mt-2 mb-6 md3-body-md text-on-surface-variant">
-        Accède à Fluffmind avec un compte email ou GitHub.
+        {{ t('auth.signup.subtitle') }}
       </p>
 
       <form class="flex flex-col gap-4" @submit.prevent="signupWithEmail">
         <label class="block">
-          <span class="mb-2 block md3-label-lg">Nom</span>
+          <span class="mb-2 block md3-label-lg">{{ t('auth.signup.name') }}</span>
           <FluffmindTextField
             v-model="name"
             type="text"
@@ -85,7 +87,7 @@ async function signupWithGitHub() {
           />
         </label>
         <label class="block">
-          <span class="mb-2 block md3-label-lg">Email</span>
+          <span class="mb-2 block md3-label-lg">{{ t('auth.signup.email') }}</span>
           <FluffmindTextField
             v-model="email"
             type="email"
@@ -94,7 +96,7 @@ async function signupWithGitHub() {
           />
         </label>
         <label class="block">
-          <span class="mb-2 block md3-label-lg">Mot de passe</span>
+          <span class="mb-2 block md3-label-lg">{{ t('auth.signup.password') }}</span>
           <FluffmindTextField
             v-model="password"
             type="password"
@@ -108,7 +110,7 @@ async function signupWithGitHub() {
         </p>
 
         <FluffmindButton type="submit" class="w-full" :disabled="loading">
-          {{ loading ? 'Création en cours…' : 'Créer mon compte' }}
+          {{ loading ? t('auth.signup.submitting') : t('auth.signup.submit') }}
         </FluffmindButton>
       </form>
 
@@ -121,13 +123,13 @@ async function signupWithGitHub() {
         :disabled="loading"
         @click="signupWithGitHub"
       >
-        Continuer avec GitHub
+        {{ t('auth.signup.github') }}
       </FluffmindButton>
 
       <p class="mt-6 md3-body-md text-on-surface-variant">
-        Déjà inscrit ?
+        {{ t('auth.signup.haveAccount') }}
         <NuxtLink :to="{ path: '/login', query: route.query }" class="text-primary hover:underline">
-          Se connecter
+          {{ t('auth.signup.signIn') }}
         </NuxtLink>
       </p>
     </FluffmindCard>

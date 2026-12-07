@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { GraphData } from '../../server/vault/index'
 import { FluffmindButton } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
 
+const { t } = useI18n()
 const { data } = await useFetch<GraphData>('/api/graph')
 const router = useRouter()
 
@@ -15,18 +17,18 @@ function onSelectNode(id: string) {
     <header class="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
         <h1 class="md3-display-sm">
-          Graph
+          {{ t('graph.title') }}
         </h1>
         <p class="mt-1 md3-body-md text-on-surface-variant">
-          Visualise les liens entre tes notes.
+          {{ t('graph.subtitle') }}
         </p>
         <p class="mt-1 md3-label-md text-on-surface-variant">
-          Clic = focus · Double-clic = ouvrir
+          {{ t('graph.hint') }}
         </p>
       </div>
       <NuxtLink to="/">
         <FluffmindButton variant="tonal" size="sm">
-          ← Notes
+          ← {{ t('graph.notes') }}
         </FluffmindButton>
       </NuxtLink>
     </header>

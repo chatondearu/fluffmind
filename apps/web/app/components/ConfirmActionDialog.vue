@@ -4,6 +4,9 @@ import {
   FluffmindDialog,
   FluffmindTextField,
 } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n()
 
 const open = defineModel<boolean>('open', { default: false })
 
@@ -41,6 +44,7 @@ function submit() {
     :open="open"
     :title="title"
     :description="description"
+    :close-label="t('common.close')"
     @update:open="open = $event"
   >
     <form class="flex flex-col gap-4" @submit.prevent="submit">
@@ -62,14 +66,14 @@ function submit() {
       />
       <div class="flex justify-end gap-2">
         <FluffmindButton variant="text" type="button" @click="open = false">
-          Annuler
-        </FluffmindButton>
+          {{ t('admin.confirmAction.cancel') }}
+</FluffmindButton>
         <FluffmindButton
           type="submit"
           class="bg-error text-on-error"
           :disabled="!canConfirm"
         >
-          {{ confirmLabel ?? 'Confirmer' }}
+          {{ confirmLabel ?? t('admin.confirmAction.confirm') }}
         </FluffmindButton>
       </div>
     </form>

@@ -24,7 +24,7 @@ const sizeClass: Record<'sm' | 'md' | 'lg', string> = {
     :type="type"
     :disabled="disabled"
     :aria-label="label"
-    class="inline-flex shrink-0 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-on-surface/8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-38"
+    class="inline-flex shrink-0 items-center justify-center rounded-sm text-on-surface-variant transition-colors hover:bg-surface-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-38"
     :class="sizeClass[size]"
   >
     <slot />

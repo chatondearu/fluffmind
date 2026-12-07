@@ -8,6 +8,7 @@ import {
   FluffmindTextArea,
   FluffmindTextField,
 } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
 
 type GitHubSyncMode = 'app' | 'pat' | 'local'
 
@@ -54,6 +55,8 @@ const emit = defineEmits<{
   'members-changed': []
 }>()
 
+const { t } = useI18n()
+
 const githubRepository = ref('')
 const githubToken = ref('')
 const githubLinked = ref(false)
@@ -87,10 +90,10 @@ const members = ref<WorkspaceMember[]>([])
 const isLocalSync = computed(() => githubSyncMode.value === 'local')
 const githubModeLabel = computed(() => {
   if (githubSyncMode.value === 'app')
-    return 'GitHub App'
+    return t('settings.github.modeApp')
   if (githubSyncMode.value === 'pat')
-    return 'PAT'
-  return 'Local uniquement'
+    return t('settings.github.modePat')
+  return t('settings.github.modeLocal')
 })
 const showCreateGithubRepo = computed(() =>
   githubAppConfigured.value
@@ -106,7 +109,12 @@ const linkedRepositoryLabel = computed(() => {
 })
 const githubInstallationOptions = computed(() => githubInstallations.value.map(installation => ({
   value: installation.installationId,
-  label: `${installation.accountLogin} (${installation.accountType === 'Organization' ? 'organisation' : 'compte personnel'})`,
+  label: t('settings.github.installationOption', {
+    login: installation.accountLogin,
+    type: installation.accountType === 'Organization'
+      ? t('settings.github.accountOrganization')
+      : t('settings.github.accountPersonal'),
+  }),
 })))
 const githubRepositoryOptions = computed(() => githubInstallationRepositories.value.map(repository => ({
   value: repository.fullName,
@@ -124,10 +132,10 @@ watch(() => props.contentRoots, (roots) => {
 
 function formatDate(value: string | null): string {
   if (!value)
-    return 'Inconnue'
+    return t('settings.github.unknownDate')
   const date = new Date(value)
   if (Number.isNaN(date.getTime()))
-    return 'Inconnue'
+    return t('settings.github.unknownDate')
   return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }
 
@@ -154,7 +162,7 @@ function normalizeMembers(input: unknown): WorkspaceMember[] {
     return {
       id: asString(member.memberId, asString(member.id, `member-${index}`)),
       role: asString(member.role, 'read'),
-      name: asString(member.name, 'Membre'),
+      name: asString(member.name, t('settings.github.memberFallback')),
       email: asString(member.email, '—'),
     }
   })
@@ -239,7 +247,7 @@ async function loadMembersForOverrides(): Promise<void> {
 
 async function unlinkGitHubSync(): Promise<void> {
   if (!props.canManage) {
-    githubLinkError.value = 'Seul un propriétaire peut délier la synchronisation.'
+    githubLinkError.value = t('settings.github.unlinkOwnerOnly')
     githubLinkSuccess.value = null
     return
   }
@@ -255,11 +263,11 @@ async function unlinkGitHubSync(): Promise<void> {
     applyGitHubState(response)
     githubSetupChoice.value = null
     githubToken.value = ''
-    githubLinkSuccess.value = 'Synchronisation déliée. Le workspace est en mode local uniquement.'
+    githubLinkSuccess.value = t('settings.github.unlinked')
   }
   catch (error) {
     const asRecordError = error as { data?: { message?: string }, message?: string }
-    githubLinkError.value = asRecordError.data?.message || asRecordError.message || 'Déliaison impossible.'
+    githubLinkError.value = asRecordError.data?.message || asRecordError.message || t('settings.github.unlinkError')
   }
   finally {
     unlinkingGitHub.value = false
@@ -281,7 +289,7 @@ async function loadGitHubInstallations(): Promise<void> {
   }
   catch (error) {
     const asRecordError = error as { data?: { message?: string }, message?: string }
-    githubLinkError.value = asRecordError.data?.message || asRecordError.message || 'Impossible de charger les installations GitHub App.'
+    githubLinkError.value = asRecordError.data?.message || asRecordError.message || t('settings.github.installationsLoadError')
   }
   finally {
     loadingGitHubInstallations.value = false
@@ -308,7 +316,7 @@ async function loadGitHubState(): Promise<void> {
   }
   catch (error) {
     const asRecordError = error as { data?: { message?: string }, message?: string }
-    githubLinkError.value = asRecordError.data?.message || asRecordError.message || 'Impossible de charger l’état GitHub.'
+    githubLinkError.value = asRecordError.data?.message || asRecordError.message || t('settings.github.stateLoadError')
   }
 }
 
@@ -328,7 +336,7 @@ async function selectGitHubInstallation(installationId: string): Promise<void> {
   }
   catch (error) {
     const asRecordError = error as { data?: { message?: string }, message?: string }
-    githubLinkError.value = asRecordError.data?.message || asRecordError.message || 'Impossible de charger les dépôts de cette installation.'
+    githubLinkError.value = asRecordError.data?.message || asRecordError.message || t('settings.github.reposLoadError')
   }
   finally {
     loadingGitHubRepositories.value = false
@@ -337,7 +345,7 @@ async function selectGitHubInstallation(installationId: string): Promise<void> {
 
 async function linkGitHubAppRepository(): Promise<void> {
   if (!props.canManage) {
-    githubLinkError.value = 'Seul un propriétaire peut lier un dépôt GitHub.'
+    githubLinkError.value = t('settings.github.linkOwnerOnly')
     githubLinkSuccess.value = null
     return
   }
@@ -346,7 +354,7 @@ async function linkGitHubAppRepository(): Promise<void> {
   const installationId = githubInstallationId.value
 
   if (!installationId || !repository) {
-    githubLinkError.value = 'Choisissez une installation GitHub App et un dépôt.'
+    githubLinkError.value = t('settings.github.chooseInstallationAndRepo')
     githubLinkSuccess.value = null
     return
   }
@@ -369,11 +377,11 @@ async function linkGitHubAppRepository(): Promise<void> {
     applyGitHubState(response)
     if (contentRoots.length)
       workspaceContentRoots.value = contentRoots
-    githubLinkSuccess.value = 'Dépôt GitHub lié via GitHub App.'
+    githubLinkSuccess.value = t('settings.github.linkedViaApp')
   }
   catch (error) {
     const asRecordError = error as { data?: { message?: string }, message?: string }
-    githubLinkError.value = asRecordError.data?.message || asRecordError.message || 'Liaison GitHub App impossible.'
+    githubLinkError.value = asRecordError.data?.message || asRecordError.message || t('settings.github.linkAppError')
   }
   finally {
     linkingGitHub.value = false
@@ -382,7 +390,7 @@ async function linkGitHubAppRepository(): Promise<void> {
 
 async function linkGitHubRepository(): Promise<void> {
   if (!props.canManage) {
-    githubLinkError.value = 'Seul un propriétaire peut lier un dépôt GitHub.'
+    githubLinkError.value = t('settings.github.linkOwnerOnly')
     githubLinkSuccess.value = null
     return
   }
@@ -391,7 +399,7 @@ async function linkGitHubRepository(): Promise<void> {
   const syncToken = githubToken.value.trim()
 
   if (!repository || !syncToken) {
-    githubLinkError.value = 'Renseignez le dépôt (owner/repo) et le token GitHub.'
+    githubLinkError.value = t('settings.github.repoAndTokenRequired')
     githubLinkSuccess.value = null
     return
   }
@@ -415,11 +423,11 @@ async function linkGitHubRepository(): Promise<void> {
     githubToken.value = ''
     if (contentRoots.length)
       workspaceContentRoots.value = contentRoots
-    githubLinkSuccess.value = 'Dépôt GitHub lié avec le PAT.'
+    githubLinkSuccess.value = t('settings.github.linkedViaPat')
   }
   catch (error) {
     const asRecordError = error as { data?: { message?: string }, message?: string }
-    githubLinkError.value = asRecordError.data?.message || asRecordError.message || 'Liaison GitHub impossible.'
+    githubLinkError.value = asRecordError.data?.message || asRecordError.message || t('settings.github.linkPatError')
   }
   finally {
     linkingGitHub.value = false
@@ -451,11 +459,11 @@ async function createGithubRepositoryForWorkspace(): Promise<void> {
     }
 
     await loadGitHubState()
-    githubLinkSuccess.value = 'Dépôt GitHub créé et lié via GitHub App.'
+    githubLinkSuccess.value = t('settings.github.createdAndLinked')
   }
   catch (error) {
     const asRecordError = error as { data?: { message?: string }, message?: string }
-    githubLinkError.value = asRecordError.data?.message || asRecordError.message || 'Création du dépôt impossible.'
+    githubLinkError.value = asRecordError.data?.message || asRecordError.message || t('settings.github.createRepoError')
   }
   finally {
     creatingGithubRepo.value = false
@@ -464,7 +472,7 @@ async function createGithubRepositoryForWorkspace(): Promise<void> {
 
 async function syncNowFromGitHub(): Promise<void> {
   if (!props.canManage) {
-    githubSyncError.value = 'Seul un propriétaire peut lancer la synchronisation.'
+    githubSyncError.value = t('settings.github.syncOwnerOnly')
     githubSyncSuccess.value = null
     return
   }
@@ -486,17 +494,17 @@ async function syncNowFromGitHub(): Promise<void> {
     })
     applyGitHubState(response)
     const result = response.result
-    githubSyncSuccess.value = [
-      `${result.created} créé(s)`,
-      `${result.updated} mis à jour`,
-      `${result.deleted} supprimé(s)`,
-    ].join(' · ')
+    githubSyncSuccess.value = t('settings.github.syncResult', {
+      created: result.created,
+      updated: result.updated,
+      deleted: result.deleted,
+    })
     await loadMembersForOverrides()
     emit('members-changed')
   }
   catch (error) {
     const asRecordError = error as { data?: { message?: string }, message?: string }
-    githubSyncError.value = asRecordError.data?.message || asRecordError.message || 'Synchronisation GitHub impossible.'
+    githubSyncError.value = asRecordError.data?.message || asRecordError.message || t('settings.github.syncError')
   }
   finally {
     syncingGitHub.value = false
@@ -512,19 +520,19 @@ watch(() => props.workspaceId, () => {
   <FluffmindCard padding="lg" class="mb-6">
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
       <h2 class="md3-title-md">
-        Synchronisation GitHub
+        {{ t('settings.github.title') }}
       </h2>
       <FluffmindChip variant="outlined">
-        Mode : {{ githubModeLabel }}
+        {{ t('settings.github.modeChip', { mode: githubModeLabel }) }}
       </FluffmindChip>
     </div>
 
     <p class="mb-4 md3-body-md text-on-surface-variant">
-      Un seul mode actif par workspace (GitHub App, PAT ou local). Déliez d’abord pour en changer.
+      {{ t('settings.github.intro') }}
     </p>
     <section v-if="workspaceContentRoots.length > 0" class="mb-4">
       <h3 class="md3-title-sm">
-        Dossiers du vault
+        {{ t('settings.github.vaultFolders') }}
       </h3>
       <div class="mt-2 flex flex-wrap gap-2">
         <FluffmindChip v-for="root in workspaceContentRoots" :key="root" variant="outlined">
@@ -537,13 +545,15 @@ watch(() => props.workspaceId, () => {
     <template v-if="!isLocalSync">
       <section class="rounded-xl bg-surface-container-low p-4">
         <h3 class="md3-title-sm">
-          Mode actif : {{ githubModeLabel }}
+          {{ t('settings.github.activeMode', { mode: githubModeLabel }) }}
         </h3>
-        <p class="mt-2 md3-body-md">
-          Dépôt : <code class="text-primary">{{ linkedRepositoryLabel }}</code>
-        </p>
+        <i18n-t keypath="settings.github.repository" tag="p" class="mt-2 md3-body-md">
+          <template #repo>
+            <code class="text-primary">{{ linkedRepositoryLabel }}</code>
+          </template>
+        </i18n-t>
         <p class="mt-2 md3-body-md text-on-surface-variant">
-          Dernière synchro : {{ githubLastSyncedAt ? formatDate(githubLastSyncedAt) : 'Jamais' }}
+          {{ t('settings.github.lastSync', { date: githubLastSyncedAt ? formatDate(githubLastSyncedAt) : t('settings.github.never') }) }}
         </p>
         <div class="mt-4 flex flex-wrap gap-2">
           <FluffmindButton
@@ -551,14 +561,14 @@ watch(() => props.workspaceId, () => {
             :disabled="syncingGitHub || !githubLinked || !canManage"
             @click="syncNowFromGitHub"
           >
-            {{ syncingGitHub ? 'Synchro…' : 'Synchroniser maintenant' }}
+            {{ syncingGitHub ? t('settings.github.syncing') : t('settings.github.syncNow') }}
           </FluffmindButton>
           <FluffmindButton
             variant="outlined"
             :disabled="unlinkingGitHub || !canManage"
             @click="unlinkGitHubSync"
           >
-            {{ unlinkingGitHub ? 'Déliaison…' : 'Délier la synchronisation' }}
+            {{ unlinkingGitHub ? t('settings.github.unlinking') : t('settings.github.unlink') }}
           </FluffmindButton>
         </div>
 
@@ -580,7 +590,7 @@ watch(() => props.workspaceId, () => {
               :model-value="localOverrides[workspaceMember.id] ?? false"
               @update:model-value="setLocalOverride(workspaceMember.id, $event)"
             >
-              Priorité locale
+              {{ t('settings.github.localOverride') }}
             </FluffmindCheckbox>
           </li>
         </ul>
@@ -597,7 +607,7 @@ watch(() => props.workspaceId, () => {
           :disabled="!canManage"
           @click="selectSyncSetup('app')"
         >
-          GitHub App
+          {{ t('settings.github.modeApp') }}
         </FluffmindButton>
         <FluffmindButton
           :variant="githubSetupChoice === 'pat' ? 'filled' : 'outlined'"
@@ -605,7 +615,7 @@ watch(() => props.workspaceId, () => {
           :disabled="!canManage"
           @click="selectSyncSetup('pat')"
         >
-          PAT
+          {{ t('settings.github.modePat') }}
         </FluffmindButton>
         <FluffmindButton
           :variant="githubSetupChoice === 'local' ? 'filled' : 'outlined'"
@@ -613,20 +623,20 @@ watch(() => props.workspaceId, () => {
           :disabled="!canManage"
           @click="selectSyncSetup('local')"
         >
-          Local uniquement
+          {{ t('settings.github.modeLocal') }}
         </FluffmindButton>
       </div>
 
       <p v-if="!githubSetupChoice" class="md3-body-md text-on-surface-variant">
-        Choisissez un mode de synchronisation pour ce workspace.
+        {{ t('settings.github.chooseMode') }}
       </p>
 
       <section v-else-if="githubSetupChoice === 'local'" class="rounded-xl bg-surface-container-low p-4">
         <h3 class="md3-title-sm">
-          Local uniquement
+          {{ t('settings.github.modeLocal') }}
         </h3>
         <p class="mt-1 md3-body-md text-on-surface-variant">
-          Aucun dépôt GitHub distant. Les notes restent sur le stockage du workspace.
+          {{ t('settings.github.localDescription') }}
         </p>
       </section>
 
@@ -637,10 +647,10 @@ watch(() => props.workspaceId, () => {
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 class="md3-title-sm">
-              Lier via GitHub App
+              {{ t('settings.github.linkAppTitle') }}
             </h3>
             <p class="mt-1 md3-body-md text-on-surface-variant">
-              Installez l’application, puis choisissez une installation et un dépôt.
+              {{ t('settings.github.linkAppIntro') }}
             </p>
           </div>
           <div class="flex flex-wrap gap-2">
@@ -650,7 +660,7 @@ watch(() => props.workspaceId, () => {
               :disabled="!canManage || !githubAppInstallUrl"
               @click="openGitHubAppInstallUrl"
             >
-              Installer l’application
+              {{ t('settings.github.installApp') }}
             </FluffmindButton>
             <FluffmindButton
               variant="outlined"
@@ -658,78 +668,78 @@ watch(() => props.workspaceId, () => {
               :disabled="loadingGitHubInstallations || !canManage"
               @click="loadGitHubInstallations"
             >
-              {{ loadingGitHubInstallations ? 'Chargement…' : 'Actualiser les installations' }}
+              {{ loadingGitHubInstallations ? t('settings.github.loading') : t('settings.github.refreshInstallations') }}
             </FluffmindButton>
           </div>
         </div>
 
         <div class="mt-4 grid gap-4 md:grid-cols-2">
           <label class="block">
-            <span class="mb-2 block md3-label-lg">Installation GitHub App</span>
+            <span class="mb-2 block md3-label-lg">{{ t('settings.github.installationLabel') }}</span>
             <FluffmindSelect
               :model-value="githubInstallationId"
               :options="githubInstallationOptions"
-              placeholder="Choisir une installation"
+              :placeholder="t('settings.github.chooseInstallation')"
               :disabled="loadingGitHubInstallations || !canManage"
               @update:model-value="selectGitHubInstallation"
             />
           </label>
           <label class="block">
-            <span class="mb-2 block md3-label-lg">Dépôt</span>
+            <span class="mb-2 block md3-label-lg">{{ t('settings.github.repositoryLabel') }}</span>
             <FluffmindSelect
               v-model="githubAppRepository"
               :options="githubRepositoryOptions"
-              placeholder="Choisir un dépôt"
+              :placeholder="t('settings.github.chooseRepository')"
               :disabled="!githubInstallationId || loadingGitHubRepositories || !canManage"
             />
           </label>
         </div>
         <label v-if="workspaceContentRoots.length === 0" class="mt-4 block">
-          <span class="mb-2 block md3-label-lg">Dossiers du vault (optionnel)</span>
+          <span class="mb-2 block md3-label-lg">{{ t('settings.github.vaultFoldersOptional') }}</span>
           <FluffmindTextArea
             v-model="contentRootsText"
-            placeholder="foam, docs"
+            :placeholder="t('settings.github.vaultFoldersPlaceholder')"
             :disabled="!canManage"
           />
           <span class="mt-2 block md3-body-sm text-on-surface-variant">
-            Ex. foam, docs — laisser vide = dépôt entier
+            {{ t('settings.github.vaultFoldersHint') }}
           </span>
         </label>
         <p v-if="githubInstallationId && !loadingGitHubRepositories && githubInstallationRepositories.length === 0" class="mt-4 md3-body-md text-on-surface-variant">
-          Aucun dépôt disponible pour cette installation.
+          {{ t('settings.github.noRepositories') }}
         </p>
         <FluffmindButton
           class="mt-4"
           :disabled="linkingGitHub || !githubInstallationId || !githubAppRepository || !canManage"
           @click="linkGitHubAppRepository"
         >
-          {{ linkingGitHub ? 'Liaison…' : 'Lier via GitHub App' }}
+          {{ linkingGitHub ? t('settings.github.linking') : t('settings.github.linkAppTitle') }}
         </FluffmindButton>
 
         <section v-if="showCreateGithubRepo" class="mt-6 border-t border-outline-variant pt-6">
           <h3 class="md3-title-sm">
-            Créer un dépôt GitHub
+            {{ t('settings.github.createRepoTitle') }}
           </h3>
           <p class="mt-1 md3-body-md text-on-surface-variant">
-            Crée un dépôt via l’App et le lie à ce workspace (privé par défaut).
+            {{ t('settings.github.createRepoIntro') }}
           </p>
           <div class="mt-4 grid gap-4 md:grid-cols-2">
             <label class="block">
-              <span class="mb-2 block md3-label-lg">Installation GitHub App</span>
+              <span class="mb-2 block md3-label-lg">{{ t('settings.github.installationLabel') }}</span>
               <FluffmindSelect
                 :model-value="githubInstallationId"
                 :options="githubInstallationOptions"
-                placeholder="Choisir une installation"
+                :placeholder="t('settings.github.chooseInstallation')"
                 :disabled="loadingGitHubInstallations || !canManage"
                 @update:model-value="selectGitHubInstallation"
               />
             </label>
             <label class="block">
-              <span class="mb-2 block md3-label-lg">Nom du dépôt</span>
+              <span class="mb-2 block md3-label-lg">{{ t('settings.github.repoNameLabel') }}</span>
               <FluffmindTextField
                 v-model="createRepoName"
                 type="text"
-                placeholder="fluff-workspace"
+                :placeholder="t('settings.github.repoNamePlaceholder')"
               />
             </label>
             <div class="flex items-end">
@@ -737,7 +747,7 @@ watch(() => props.workspaceId, () => {
                 :model-value="createRepoPrivate"
                 @update:model-value="createRepoPrivate = $event"
               >
-                Dépôt privé
+                {{ t('settings.github.privateRepo') }}
               </FluffmindCheckbox>
             </div>
           </div>
@@ -746,7 +756,7 @@ watch(() => props.workspaceId, () => {
             :disabled="creatingGithubRepo || !githubInstallationId || !canManage"
             @click="createGithubRepositoryForWorkspace"
           >
-            {{ creatingGithubRepo ? 'Création…' : 'Créer un dépôt' }}
+            {{ creatingGithubRepo ? t('settings.github.creating') : t('settings.github.createRepo') }}
           </FluffmindButton>
         </section>
       </section>
@@ -756,48 +766,48 @@ watch(() => props.workspaceId, () => {
         class="rounded-xl bg-surface-container-low p-4"
       >
         <h3 class="md3-title-sm">
-          Lier avec un PAT
+          {{ t('settings.github.linkPatTitle') }}
         </h3>
         <p class="mt-1 md3-body-md text-on-surface-variant">
-          Utilisez un token d’accès personnel pour lier un dépôt existant.
+          {{ t('settings.github.linkPatIntro') }}
         </p>
         <div class="mt-4 grid gap-4 md:grid-cols-2">
           <label class="block">
-            <span class="mb-2 block md3-label-lg">Dépôt</span>
+            <span class="mb-2 block md3-label-lg">{{ t('settings.github.repositoryLabel') }}</span>
             <FluffmindTextField
               v-model="githubRepository"
               type="text"
-              placeholder="owner/repo"
+              :placeholder="t('settings.github.repositoryPlaceholder')"
             />
           </label>
           <label class="block">
-            <span class="mb-2 block md3-label-lg">Token GitHub (PAT)</span>
+            <span class="mb-2 block md3-label-lg">{{ t('settings.github.tokenLabel') }}</span>
             <FluffmindTextField
               v-model="githubToken"
               type="password"
-              placeholder="ghp_..."
+              :placeholder="t('settings.github.tokenPlaceholder')"
             />
           </label>
         </div>
         <label v-if="workspaceContentRoots.length === 0" class="mt-4 block">
-          <span class="mb-2 block md3-label-lg">Dossiers du vault (optionnel)</span>
+          <span class="mb-2 block md3-label-lg">{{ t('settings.github.vaultFoldersOptional') }}</span>
           <FluffmindTextArea
             v-model="contentRootsText"
-            placeholder="foam, docs"
+            :placeholder="t('settings.github.vaultFoldersPlaceholder')"
             :disabled="!canManage"
           />
           <span class="mt-2 block md3-body-sm text-on-surface-variant">
-            Ex. foam, docs — laisser vide = dépôt entier
+            {{ t('settings.github.vaultFoldersHint') }}
           </span>
         </label>
         <FluffmindButton class="mt-4" :disabled="linkingGitHub || !canManage" @click="linkGitHubRepository">
-          {{ linkingGitHub ? 'Liaison…' : 'Lier avec le PAT' }}
+          {{ linkingGitHub ? t('settings.github.linking') : t('settings.github.linkPat') }}
         </FluffmindButton>
       </section>
     </template>
 
     <p v-if="!canManage" class="mt-4 md3-body-md text-on-surface-variant">
-      Seuls les propriétaires peuvent gérer la liaison et la synchronisation GitHub.
+      {{ t('settings.github.ownersOnly') }}
     </p>
     <p v-if="githubLinkSuccess" class="mt-4 md3-body-md text-tertiary">
       {{ githubLinkSuccess }}

@@ -3,6 +3,7 @@ import {
   FluffmindButton,
   FluffmindCard,
 } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
 import WorkspaceAgentSection from '../../components/settings/WorkspaceAgentSection.vue'
 import WorkspaceGitHubSection from '../../components/settings/WorkspaceGitHubSection.vue'
 import WorkspaceMembersSection from '../../components/settings/WorkspaceMembersSection.vue'
@@ -16,7 +17,9 @@ interface ActiveWorkspaceResponse {
   config?: { contentRoots?: string[] } | null
 }
 
-const organizationName = ref('Workspace')
+const { t } = useI18n()
+
+const organizationName = ref(t('settings.workspace.defaultName'))
 const organizationSlug = ref('')
 const activeWorkspaceId = ref('')
 const loading = ref(true)
@@ -93,7 +96,7 @@ async function repairSession(): Promise<void> {
     const setActiveResponse = await authClient.organization.setActive({
       organizationId: result.workspaceId,
     })
-    const setActiveError = extractErrorMessage(setActiveResponse, 'Impossible de réactiver le workspace.')
+    const setActiveError = extractErrorMessage(setActiveResponse, t('settings.workspace.reactivateError'))
     if (setActiveError) {
       pageError.value = setActiveError
       return
@@ -103,7 +106,7 @@ async function repairSession(): Promise<void> {
   }
   catch (error) {
     const asRecordError = error as { message?: string, data?: { message?: string } }
-    pageError.value = asRecordError.data?.message || asRecordError.message || 'Réparation de session impossible.'
+    pageError.value = asRecordError.data?.message || asRecordError.message || t('settings.workspace.repairError')
   }
   finally {
     repairingSession.value = false
@@ -124,14 +127,14 @@ async function loadWorkspaceMeta(isManualReload = false): Promise<void> {
       $fetch<ActiveWorkspaceResponse>('/api/workspaces/active'),
     ])
 
-    const fullOrganizationError = extractErrorMessage(fullOrganizationResponse, 'Impossible de charger le workspace.')
+    const fullOrganizationError = extractErrorMessage(fullOrganizationResponse, t('settings.workspace.loadError'))
     if (fullOrganizationError) {
       pageError.value = fullOrganizationError
       return
     }
 
     const fullOrganization = asRecord(extractData(fullOrganizationResponse))
-    organizationName.value = asString(fullOrganization.name, 'Workspace')
+    organizationName.value = asString(fullOrganization.name, t('settings.workspace.defaultName'))
     organizationSlug.value = asString(fullOrganization.slug)
     activeWorkspaceId.value = asString(activeWorkspace.workspaceId)
       || asString(fullOrganization.id)
@@ -146,7 +149,7 @@ async function loadWorkspaceMeta(isManualReload = false): Promise<void> {
     pageError.value = asRecordError.data?.message
       || asRecordError.message
       || asRecordError.statusMessage
-      || 'Chargement du workspace impossible.'
+      || t('settings.workspace.loadFailed')
   }
   finally {
     loading.value = false
@@ -162,14 +165,14 @@ await loadWorkspaceMeta()
     <header class="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div>
         <h1 class="md3-display-sm">
-          Paramètres du workspace
+          {{ t('settings.workspace.title') }}
         </h1>
         <p class="mt-1 md3-body-md text-on-surface-variant">
           {{ organizationName }}
         </p>
       </div>
       <FluffmindButton variant="tonal" size="sm" :disabled="loading || reloading" @click="loadWorkspaceMeta(true)">
-        {{ reloading ? 'Actualisation…' : 'Actualiser' }}
+        {{ reloading ? t('settings.workspace.refreshing') : t('settings.workspace.refresh') }}
       </FluffmindButton>
     </header>
 
@@ -180,8 +183,8 @@ await loadWorkspaceMeta()
       <div v-if="canRepairSession" class="mt-3 flex flex-wrap items-center gap-3">
         <p class="md3-body-sm text-on-surface-variant">
           {{ recoveryNeedsOnboarding
-            ? 'Aucun workspace n’est associé à ce compte. Vous pouvez en créer un automatiquement.'
-            : 'La session pointe probablement vers un workspace supprimé.' }}
+            ? t('settings.workspace.noWorkspaceHint')
+            : t('settings.workspace.staleSessionHint') }}
         </p>
         <FluffmindButton
           variant="tonal"
@@ -190,14 +193,14 @@ await loadWorkspaceMeta()
           @click="repairSession"
         >
           {{ repairingSession
-            ? (recoveryNeedsOnboarding ? 'Création…' : 'Réparation…')
-            : (recoveryNeedsOnboarding ? 'Créer un workspace' : 'Réparer la session') }}
+            ? (recoveryNeedsOnboarding ? t('settings.workspace.creating') : t('settings.workspace.repairing'))
+            : (recoveryNeedsOnboarding ? t('settings.workspace.createWorkspace') : t('settings.workspace.repairSession')) }}
         </FluffmindButton>
       </div>
     </FluffmindCard>
 
     <p v-if="loading && !activeWorkspaceId" class="md3-body-md text-on-surface-variant">
-      Chargement du workspace…
+      {{ t('settings.workspace.loading') }}
     </p>
 
     <template v-else-if="activeWorkspaceId">
