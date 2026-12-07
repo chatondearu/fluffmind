@@ -57,10 +57,10 @@ export function shapeGate (opts: OpenOptions, required: boolean, here: Instance,
 
 export class UI {
   /** `required`: the test's item or screen is done, so it must run on the app target. */
-  constructor (readonly page: Page, readonly target: Target, readonly required = false) {}
+  constructor (readonly page: Page, readonly target: Target, readonly required = false, private readonly shared = { opened: false }) {}
 
   /** The same target and requirement on another page (a second tab of the same test). */
-  on (page: Page) { return new UI(page, this.target, this.required) }
+  on (page: Page) { return new UI(page, this.target, this.required, this.shared) }
 
   /** Opens an app path such as `/v/handbook/n/index` (the prototype serves it as a hash route). */
   async open (path: string, opts: OpenOptions = {}) {
@@ -81,8 +81,13 @@ export class UI {
     }
     const { project, config } = test.info()
     const instance = (p: typeof project): Instance => ({ name: p.name, ...p.metadata as { mode: Mode, lock: Lock } })
-    const skip = shapeGate(opts, this.required, instance(project), config.projects.filter(p => p.metadata.mode).map(instance))
+    const here = instance(project)
+    // Only a test's first open() may hand it to another instance: a later shape that this
+    // instance lacks (a test mixing solo and team pages) has no instance that runs it whole.
+    const run = this.shared.opened ? [here] : config.projects.filter(p => p.metadata.mode).map(instance)
+    const skip = shapeGate(opts, this.required, here, run)
     test.skip(!!skip, skip ?? '')
+    this.shared.opened = true
     if (signsIn(opts)) {
       // The request context shares the page's cookies, so the session cookie applies to goto().
       const res = await this.page.request.post('/login', { data: { email: TEAM_EMAIL, password: TEAM_PASSWORD } })

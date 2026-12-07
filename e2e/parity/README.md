@@ -38,7 +38,10 @@ Checklist: [`foam/board/epic-ui-redesign.md`](../../foam/board/epic-ui-redesign.
   test is a signed-in member: `open()` signs in as Ada (`ada@example.org`, the data.js admin) first;
   `{ mode: 'team', lock: 'users' }` gets the sign-in page. A test whose shape **no instance of the run**
   has skips only while its item is not done; a done item (or done screen) **fails** instead, so "done"
-  always means "ran and passed on the app" (`shapeGate` in `parity.ts`, proven by `meta.spec.ts`). Add an
+  always means "ran and passed on the app" (`shapeGate` in `parity.ts`, proven by `meta.spec.ts`). The
+  first `open()` of a test picks its instance; a later `open()` of another shape (a test with a solo page and
+  a team page, e.g. `settings.layout`, `palette.commands`) fails once its item is done, since no single
+  instance runs it whole: split the test or its shapes before setting it done. Add an
   instance (a project) when a done item needs a new shape. The `parity-ui` job builds the SPA and the
   server, starts both instances and sets both URLs.
 - **Clock**: `page.clock` fakes the browser's time only. On the app, the lockout (`lock.lockout`) is
