@@ -8,7 +8,7 @@
 //! locked out (`Retry-After`). `POST /logout` ends the session.
 
 use std::collections::{HashMap, VecDeque};
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 use argon2::Argon2;
-use axum::extract::{ConnectInfo, Request, State};
+use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
@@ -27,6 +27,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use crate::config::CONFIG_FILE;
+use crate::forward::client_ip;
 use crate::fsio::{create_private_dir, tighten, touch_private, PRIVATE_DIR, PRIVATE_FILE};
 use crate::server::{json_body, ApiError, Shared};
 
@@ -493,16 +494,13 @@ async fn login(State(state): State<Shared>, request: Request) -> Result<Response
     let solo = solo(&state)?;
     // A PIN guards one account on one machine: every client counts against the same
     // lockout. A password is reachable from the network: per client, so a stranger cannot
-    // lock the owner out (the global ceiling still caps the total rate).
-    // shortcut: behind a reverse proxy every client shares the proxy's address; trusted
-    // forwarded headers come with forward-auth (R5b).
+    // lock the owner out (the global ceiling still caps the total rate). Behind a proxy
+    // listed in [forward_auth], the client it names (`client_ip`).
     let (parts, body) = request.into_parts();
     let key = match solo.secret() {
         Secret::Pin => "owner".to_string(),
-        Secret::Password => parts
-            .extensions
-            .get::<ConnectInfo<SocketAddr>>()
-            .map_or("unknown".into(), |info| client_key(info.0.ip())),
+        Secret::Password => client_ip(state.forward.as_ref(), &parts.extensions, &parts.headers)
+            .map_or("unknown".into(), client_key),
     };
     let body = axum::body::to_bytes(body, LOGIN_BODY_LIMIT)
         .await

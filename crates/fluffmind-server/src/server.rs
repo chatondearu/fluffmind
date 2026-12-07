@@ -17,6 +17,8 @@
 //! route its class (vault read / write / owner, admin, any account). `GET /api/session`
 //! (who is signed in) and `GET /api/vaults` (the vaults the caller can read) answer in every
 //! mode. Vaults open and close while running (admins edit `fluffmind.toml`).
+//!
+//! R5b, forward-auth (`forward.rs`): a trusted proxy's identity header stands for a session.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -43,6 +45,7 @@ use tokio_stream::{Stream, StreamExt};
 use crate::api::{self, Legacy};
 use crate::auth::{self, Lock, Prompt, Secret, Solo};
 use crate::config::{check_roots, is_loopback, VaultEntry};
+use crate::forward::ForwardAuth;
 use crate::snapshot::{Snapshotter, Status};
 use crate::team::{self, Member, Role, Team};
 use crate::vault::{Vault, VaultError};
@@ -81,6 +84,8 @@ pub struct Config {
     /// `Secure` session cookie: the server is reached over the network (non-loopback bind),
     /// which must be HTTPS.
     pub secure_cookie: bool,
+    /// `[forward_auth]` (R5b): with `lock` or `users` only.
+    pub forward: Option<ForwardAuth>,
 }
 
 /// A change made through this API, sent on `GET /core/v1/events`. `change` is
@@ -121,6 +126,7 @@ pub(crate) struct AppState {
     pub(crate) revoked: broadcast::Sender<()>,
     pub(crate) solo: Option<Solo>,
     pub(crate) team: Option<Team>,
+    pub(crate) forward: Option<ForwardAuth>,
 }
 
 impl AppState {
@@ -256,6 +262,12 @@ pub fn router(config: Config) -> Result<Router, String> {
         }
         false => None,
     };
+    if config.forward.is_some() && solo.is_none() && team.is_none() {
+        return Err(
+            "[forward_auth] needs an [auth] mode: \"password\", \"pin\" or \"users\" (an open instance has no one to sign in)"
+                .into(),
+        );
+    }
     let state: Shared = Arc::new(AppState {
         vaults: RwLock::default(),
         git: config.git,
@@ -269,6 +281,7 @@ pub fn router(config: Config) -> Result<Router, String> {
         revoked: broadcast::channel(16).0,
         solo,
         team,
+        forward: config.forward,
     });
     state.install_vaults(state.open_vaults(config.vaults)?);
     let routes = if state.team.is_some() {
@@ -457,7 +470,14 @@ fn authorize(
 /// (`need`), else 403. Without a token, a password or accounts, loopback `Host` only (unless
 /// `FLUFFMIND_ALLOW_OPEN=1`). Every write (DELETE included) must be JSON: with no CORS ever
 /// granted, that keeps other sites' pages from writing (the UI's CSRF guard).
+///
+/// Forward-auth (R5b): the identity header is removed from every request and believed only
+/// from a trusted proxy; it then stands for a session (the owner, or the account it names).
 async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> Response {
+    let forwarded = state
+        .forward
+        .as_ref()
+        .and_then(|forward| forward.take_identity(&mut request));
     let password = state.solo.as_ref().map(Solo::secret) == Some(Secret::Password);
     if state.token.is_none() && !state.allow_open && !password && state.team.is_none() {
         // A missing Host is not a browser (they always send it): HTTP/1.0 probes and
@@ -481,9 +501,16 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
         let solo = state
             .solo
             .as_ref()
-            .is_some_and(|solo| solo.has_session(request.headers()));
-        let member = match (&state.team, bearer) {
-            (Some(team), false) => team.member(request.headers()),
+            .is_some_and(|solo| forwarded.is_some() || solo.has_session(request.headers()));
+        let member = match (&state.team, bearer, &forwarded) {
+            (Some(team), false, Some(identity)) => {
+                let auto_create = state.forward.as_ref().is_some_and(|f| f.auto_create);
+                match team.forwarded(identity, auto_create) {
+                    Ok(member) => Some(member),
+                    Err(forbidden) => return forbidden.into_response(),
+                }
+            }
+            (Some(team), false, None) => team.member(request.headers()),
             _ => None,
         };
         if let (Some(team), Some(member)) = (&state.team, member) {
@@ -587,7 +614,7 @@ pub(crate) fn delivery(state: &AppState, member: Option<&Member>, vault: Option<
             None => Delivery::Skip,
         };
     };
-    match (team.store.member(&member.session), vault) {
+    match (team.store.current(member), vault) {
         (None, _) => Delivery::End,
         (Some(now), Some(vault)) if team.store.role(&now, vault).is_some() => Delivery::Send,
         (Some(_), _) => Delivery::Skip,
