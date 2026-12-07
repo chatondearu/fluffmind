@@ -43,6 +43,11 @@ a `<percentage>` — hence the `calc(%alpha * 100%)` wrapper. If you touch this 
 re-verify with an actual build (`nuxt generate` + grep the output CSS for
 `color-mix`), not just a read-through — this exact bug looked fine on paper.
 
+A `postprocess` hook unwraps the full-opacity form (`bg-primary`, no `/N`) back to the
+bare `var(--…)`: browsers compute any `color-mix()` as `color(srgb …)`, so without it a
+button's computed colour is not the token's `rgb(…)` the parity suite compares
+(`uno-preset.test.mjs`). Consequence: `bg-opacity-*`-style utilities do nothing; use `/N`.
+
 On a shared name the MD3 alias wins until UI-10: `bg-surface` is the canvas, the
 `--fm-surface` fill is `bg-surface-container`. `md3-*` shortcuts keep their names until
 UI-10 but follow `DESIGN.md` (radii, type scale, no pill nav rows); `md3-body-sm` exists.
@@ -54,13 +59,40 @@ produced no CSS without a base preset). Icons come from `presetIcons()` in the a
 config (`i-lucide-<name>`, needs `@iconify-json/lucide` in the app); components here may
 use those classes.
 
+## Components (`src/components.ts`, UI-2)
+
+The one set every screen and `packages/editor-blocks` use; `/dev/components` (apps/web,
+`nuxi dev` only) shows each in its states.
+
+- `Button` (`primary` / `secondary` / `ghost` / `danger` / `danger-fill`, `as-child` to
+  style a link: never put a button inside a link), `IconButton` (`label` required, shown
+  as the tooltip).
+- `TextField`, `TextArea`, `Select` take `label` / `help` / `error` (via `Field`:
+  `aria-describedby`, `aria-invalid`); `Checkbox` and `RadioGroup` (native radios) too.
+- `Menu` + `MenuItem` / `MenuLabel` / `MenuSeparator` (Reka DropdownMenu, not modal,
+  first item focused on open, flips above when there is no room). `SegmentedControl`
+  (`aria-pressed`), `Tabs` (ARIA tabs, one slot per tab value).
+- `Dialog` (its body is a form: a `type="submit"` button in `#actions` + `@submit`, so
+  Enter submits; focus returns to the opener, or to the menu trigger when opened from a
+  menu item) and `ConfirmDialog` (`danger`, optional `confirm-value` type-to-confirm).
+- `Toaster` (mounted once in `app.vue`) + `useToast()` (`show`, `copy`), `SecretBox`.
+
+`components.ts` and the `.vue` files are type-checked by `apps/web` too, so their value
+imports of `.ts` files are extensionless (`../toast`; `import type` may keep `.ts`).
+Components hold no strings of their own: labels (Close, Cancel, Copied…) come in as
+props from the app's i18n. Give each property one value per element (variants own their
+border colour and radius): two Uno utilities for one property resolve by stylesheet
+order, not class order.
+
 ## Token lint rule (`eslint/no-raw-tokens.mjs`)
 
 ESLint plugin `fluffmind`, rule `no-raw-tokens`: raw hex/`rgb()`/`hsl()` and `px` in
-`.vue` `<style>`, inline `style`, `.css` files (via `rawParser`) and Uno arbitrary values
-(`bg-[#fff]`, `p-[13px]`) fail. Wired into `apps/web/eslint.config.mjs` and, for
-`packages/editor-blocks`, the root `eslint.config.mjs`. Fixtures:
-`eslint/no-raw-tokens.test.mjs` (`pnpm test` here). Don't silence it: add a token.
+`.vue` `<style>`, inline and bound (`:style`) styles, `.css` files (via `rawParser`) and
+Uno arbitrary values (`bg-[#fff]`, `p-[13px]`) fail, and so do raw colours in scripts
+(`.ts`, `<script>`). Wired into `apps/web/eslint.config.mjs` and, for
+`packages/editor-blocks` and this package's `src/` (not `src/tokens/`), the root
+`eslint.config.mjs`. Fixtures: `eslint/no-raw-tokens.test.mjs` (`pnpm test` here). Don't
+silence it: add a token.
 
 ## Running scripts standalone
 

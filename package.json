@@ -24,6 +24,7 @@
     "portable:start": "node scripts/run-portable.mjs start",
     "portable:stop": "node scripts/run-portable.mjs stop",
     "portable:status": "node scripts/run-portable.mjs status",
+    "web:dev": "pnpm --filter @fluffmind/web dev",
     "docs:dev": "pnpm --filter @fluffmind/docs dev",
     "docs:build": "pnpm --filter @fluffmind/docs build"
   },

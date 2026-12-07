@@ -287,7 +287,7 @@ App components specific to FluffMind:
 | `graph-canvas` | `canvas` bg; nodes `slate` 4–10px by degree; current note `primary` with a 2px ring; tag-group colours from `tags` fg; edges `hairline` (hover path `primary` 1.5px). Labels `caption` shown on hover/zoom ≥ 1.2. Controls in a floating `card` panel. |
 | `board` | Columns on `surface` with `md` radius; cards `canvas`, `hairline`, `subtle` shadow, `ui` title, tag chips. |
 | `lock-card` | Centered 360px card (`lg`, `hairline`, no shadow) on `sidebar` fill: logo, vault/instance name, PIN (6 boxes, `inputmode="numeric"`) or password field, `button-primary` "Unlock", lockout message. |
-| `toast` | Bottom-right (bottom on mobile), `card` shadow, `ui`, auto-dismiss 5s except errors; `role="status"` / `role="alert"`. |
+| `toast` | Bottom centre (above the bottom bar on mobile), `card` shadow, `ui`, auto-dismiss 5s except errors (closed by hand); `role="status"` / `role="alert"`. "Copied: …" after every copy button. |
 | `empty-state` | Icon 32px `stone`, `heading-3`, one `ui` sentence, one action. |
 
 ## Accessibility rules (non-negotiable)

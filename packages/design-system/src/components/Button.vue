@@ -27,12 +27,14 @@ const sizeClass: Record<'sm' | 'md' | 'lg', string> = {
   lg: 'h-10 px-4.5 text-ui',
 }
 
+// Border colour and radius per variant, never as a shared default: two values of one
+// property on an element resolve by stylesheet order, not class order.
 const variantClass: Record<ButtonVariant, string> = {
-  'primary': 'bg-primary text-on-primary hover:bg-primary-pressed disabled:bg-surface-high disabled:text-slate',
-  'secondary': 'border-border-input text-charcoal hover:bg-surface-container',
-  'ghost': 'rounded-sm text-charcoal hover:bg-surface-container',
-  'danger': 'border-border-input text-error hover:bg-surface-container',
-  'danger-fill': 'bg-error text-canvas hover:bg-error/90',
+  'primary': 'rounded-md border-transparent bg-primary text-on-primary hover:bg-primary-pressed disabled:bg-surface-high disabled:text-slate',
+  'secondary': 'rounded-md border-border-input text-charcoal hover:bg-surface-container',
+  'ghost': 'rounded-sm border-transparent text-charcoal hover:bg-surface-container',
+  'danger': 'rounded-md border-border-input text-error hover:bg-surface-container',
+  'danger-fill': 'rounded-md border-transparent bg-error text-canvas hover:bg-error/90',
 }
 </script>
 
@@ -42,7 +44,7 @@ const variantClass: Record<ButtonVariant, string> = {
     :as-child="asChild"
     :type="asChild ? undefined : type"
     :disabled="asChild ? undefined : disabled"
-    class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-solid border-transparent font-medium font-sans no-underline transition-colors disabled:cursor-not-allowed disabled:opacity-60"
+    class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap border border-solid font-medium font-sans no-underline transition-colors disabled:cursor-not-allowed disabled:opacity-60"
     :class="[sizeClass[size], variantClass[variant]]"
   >
     <slot />

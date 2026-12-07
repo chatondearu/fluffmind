@@ -4,7 +4,6 @@ import {
   FluffmindButton,
   FluffmindChip,
   FluffmindIconButton,
-  FluffmindTooltip,
 } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
@@ -140,16 +139,15 @@ async function snapshotNow() {
       >
         {{ pulling ? t('sync.pulling') : t('sync.pull') }}
       </FluffmindButton>
-      <FluffmindTooltip v-else :text="t('sync.refresh')">
-        <FluffmindIconButton
-          :label="t('sync.refresh')"
-          size="sm"
-          :disabled="pending"
-          @click="refresh()"
-        >
-          ↻
-        </FluffmindIconButton>
-      </FluffmindTooltip>
+      <FluffmindIconButton
+        v-else
+        :label="t('sync.refresh')"
+        size="sm"
+        :disabled="pending"
+        @click="refresh()"
+      >
+        <span class="i-lucide-refresh-cw" aria-hidden="true" />
+      </FluffmindIconButton>
     </div>
     <p v-if="snapshot?.message && alarming" class="max-w-xs text-right md3-label-md text-error">
       {{ snapshot.message }}

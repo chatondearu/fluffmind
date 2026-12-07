@@ -26,7 +26,7 @@ const emit = defineEmits<{
         v-for="tab in tabs"
         :key="tab.value"
         :value="tab.value"
-        class="-mb-px inline-flex items-center gap-1 border-0 border-b-2 border-solid border-transparent bg-transparent px-0 py-1.5 text-ui font-medium text-slate data-[state=active]:border-ink data-[state=active]:text-ink"
+        class="-mb-px inline-flex items-center gap-1 border-x-0 border-b-2 border-t-0 border-solid border-transparent bg-transparent px-0 py-1.5 text-ui font-medium text-slate data-[state=active]:border-ink data-[state=active]:text-ink"
       >
         <span v-if="tab.icon" :class="tab.icon" aria-hidden="true" />
         {{ tab.label }}
