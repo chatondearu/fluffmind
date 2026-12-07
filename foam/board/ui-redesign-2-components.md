@@ -1,12 +1,12 @@
 ---
 title: "feat(design-system): restyle primitives and add menu, toast, segmented control"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-07
 blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-0-parity-suite, ui-redesign-1-tokens]
 ---
 
-Slice UI-2 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[epic-ui-redesign]].
+Slice UI-2 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[epic-ui-redesign]]. PR: [#184](https://github.com/chatondearu/fluffmind/pull/184).
 
 ## Goal
 
