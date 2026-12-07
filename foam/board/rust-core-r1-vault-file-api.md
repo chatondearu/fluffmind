@@ -1,6 +1,6 @@
 ---
 title: "feat(core): Rust core skeleton and vault file API behind Node"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-07
 ---
@@ -20,6 +20,8 @@ A new crate `crates/fluffmind-server` (binary `fluffmind`, owner decision 2) ser
 - [x] Without it, behavior is unchanged (existing suites green).
 
 ## Notes
+
+- PR: https://github.com/chatondearu/fluffmind/pull/165
 
 - Route added beyond the plan's list: `PATCH …/notes/{id}` (`{ newId }`), needed for the rename round-trip.
 - Deferred: content-root enforcement in Rust (Node still enforces it before forwarding), publish (`POST /api/notes/publish`, mesh-only) still writes from Node, compose/packaging of the core (R7).
