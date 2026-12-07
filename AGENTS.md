@@ -5,13 +5,25 @@ expensive to discover once already — don't rediscover them. Package-specific d
 lives in nested `AGENTS.md` files (`apps/web/AGENTS.md`, `packages/design-system/AGENTS.md`)
 — read the closest one to whatever you're editing, in addition to this one.
 
-See `DESIGN.md` for *why* the architecture looks like this. This file is about *how* to
-work in the repo day to day.
+See `foam/product/design-rationale.md` for *why* the architecture looks like this. This
+file is about *how* to work in the repo day to day.
+
+## UI work and the design system
+
+The root `DESIGN.md` is the **design system** (tokens, type, components, accessibility,
+responsive rules); `cda-design-loop`, `cda-design-md` and `cda-design-audit` read it there.
+
+- UI work must follow the root `DESIGN.md`.
+- Use tokens (the `--fm-*` CSS variables from the tokens file in `packages/design-system`,
+  or the Uno classes that wrap them), never raw colours or sizes. A missing value means
+  a new token in `DESIGN.md` first.
+- Every UI string goes through i18n (English default, French shipped); no hard-coded text.
+- Run `cda-design-loop` before marking a UI card done.
 
 ## What this is
 
 Fluffmind is a self-hostable, git-backed PKM app (an open-source alternative to
-Obsidian). Full design rationale: `DESIGN.md`. Roadmap:
+Obsidian). Full design rationale: `foam/product/design-rationale.md`. Roadmap:
 [milestones](https://github.com/chatondearu/fluffmind/milestones) (P0 → P7). Execution
 status: `foam/board/` (one card per item, source of truth). GitHub issues stay the
 inbound/discussion surface.
@@ -163,8 +175,8 @@ P2 env vars are now part of the standard environment shape:
   if you add another such shared root file, do the same there.
 - Don't reach for a full rich-text/CRDT/ProseMirror-style editor engine for
   `editor-blocks` when that phase starts — the PRD deliberately scopes rich text down
-  to contenteditable + markdown-as-you-type to contain that risk. Check `DESIGN.md`
-  and the P3 milestone before expanding scope.
+  to contenteditable + markdown-as-you-type to contain that risk. Check
+  `foam/product/design-rationale.md` § Editor and the P3 milestone before expanding scope.
 - **`writeToWorkspace` (P1) shells out to a real `git` binary** via `simple-git` — the
   Alpine-based `dev` and `runner` Dockerfile stages install it explicitly
   (`apk add git`); a new stage that also runs writes needs the same. Every working

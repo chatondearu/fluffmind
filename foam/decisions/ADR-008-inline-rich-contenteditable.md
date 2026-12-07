@@ -47,5 +47,5 @@ broader DESIGN.md guardrail (no full rich-text engine) remains.
 
 - Spec: `docs/superpowers/specs/2026-07-21-inline-rich-editing-design.md`
 - PRD-030 non-goal superseded (scoped)
-- `DESIGN.md` § Editor
+- [[../product/design-rationale|Design rationale]] § Editor
 - Related: [[ADR-001-markdown-git-source-of-truth]]

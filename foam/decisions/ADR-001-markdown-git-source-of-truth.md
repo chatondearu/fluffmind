@@ -30,5 +30,5 @@ and sync bookkeeping — never note bodies.
 
 ## References
 
-- `DESIGN.md` § Founding principle
+- [[../product/design-rationale|Design rationale]] § Founding principle
 - Epic [#29](https://github.com/chatondearu/fluffmind/issues/29) (P0)

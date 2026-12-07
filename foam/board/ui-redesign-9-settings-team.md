@@ -18,6 +18,7 @@ Match the prototype settings `#/settings/appearance`, `/vault`, `/agents`, `/sec
 
 ## Acceptance
 
+- [ ] Appearance has a **Language** setting (English / Français, PRD-044 decision 1): switching applies at once without a reload, is remembered, and sets `<html lang>`; default English.
 - [ ] Sections: Appearance; Vault (name, folder, content roots, Git snapshot mode, "Snapshot now", status, remove entry — never deletes the folder); Agents (MCP endpoint, per-vault tokens: create shows the secret once, revoke **with** confirmation); Security (solo: lock mode, set/change PIN or password; team: own sessions, sign out everywhere); Team (admins: members, teams, vault access, invitation links copied by hand, no email). Sections hidden when the mode lacks them.
 - [ ] Layout: the settings page fills the main area; every section and every Team tab renders in one shared content container, left-aligned, max width `settings-content-width` (880px); fields, tables and tabs take its full width; no section sets its own width (checked by comparing all sections at 1440).
 - [ ] Removed: GitHub App/PAT sections (`WorkspaceGitHubSection.vue`), sync-mode select, deployment/GitHub permission checklist, instance repair tools, the admin link shown to non-admins.

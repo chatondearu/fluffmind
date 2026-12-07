@@ -6,7 +6,7 @@ updated: 2026-12-07
 blocked_by: [rust-core-r4a-spa-front-door]
 ---
 
-PRD: [[../../prd/PRD-044-ui-redesign|PRD-044]] · Visual brief: `packages/design-system/DESIGN.md` · Prototype: `prototypes/ui-redesign/` (temporary) · Sibling epic: [[epic-rust-core]]
+PRD: [[../../prd/PRD-044-ui-redesign|PRD-044]] (§ Decisions, 2026-12-07) · Design system: root `DESIGN.md` · Prototype: `prototypes/ui-redesign/` (temporary) · Sibling epic: [[epic-rust-core]]
 
 ## Goal
 
@@ -38,10 +38,11 @@ UI-4…UI-7 can run in parallel once UI-3 is done. Rule from PLAN-043: UI work r
 ## Definition of done for every slice
 
 - [ ] Its routes match the **prototype screens named in its card** (`prototypes/ui-redesign/`, opened locally): same layout, content, states and interactions, with the real data.
-- [ ] Its routes pass `cda-design-loop` at **375 / 768 / 1440** against `packages/design-system/DESIGN.md` (pass the path explicitly; the root `DESIGN.md` is architecture) **and side by side with the same prototype screen at the same widths**: PASS or PASS_WITH_NITS, both sets of screenshots in the PR, every difference listed (fixed, or accepted by the owner). SKIP_VISUAL does not count as done.
+- [ ] Its routes pass `cda-design-loop` at **375 / 768 / 1440** against the root `DESIGN.md` (the loop's default path) **and side by side with the same prototype screen at the same widths**: PASS or PASS_WITH_NITS, both sets of screenshots in the PR, every difference listed (fixed, or accepted by the owner). SKIP_VISUAL does not count as done.
 - [ ] The parity items it owns (below) are ticked in this file in the same PR.
 - [ ] A11y: keyboard-only walk-through of the slice's flows, visible focus everywhere, no axe-core serious/critical issue on its routes, both themes.
-- [ ] No new hex colour or arbitrary `bg-[…]`/`text-[…]` in `apps/web` or `packages/editor-blocks` (tokens only).
+- [ ] No new hex colour or arbitrary `bg-[…]`/`text-[…]` in `apps/web` or `packages/editor-blocks` (tokens only); the token lint rule from UI-1 passes.
+- [ ] i18n: every string the slice adds or touches is in the EN and FR message files, none hard-coded; its routes checked in both locales.
 - [ ] `pnpm lint`, `pnpm typecheck`, the SPA build and the existing tests green.
 
 ## Definition of done = prototype parity
@@ -54,8 +55,9 @@ Not in scope of parity: the dashed "Prototype controls" panel (review tool only)
 
 - [ ] Light and dark tokens (`tokens.css` values), no flash of the wrong theme on load → UI-1
 - [ ] System / Light / Dark follows the OS when "System" → UI-1
-- [ ] Line icons everywhere instead of Unicode glyphs (search, plus, settings, chevrons, file, folder, graph, panels, split, lock, sun/moon, tag, ×, ⋯, menu, calendar, board, grip, code, users, key, star, check, link, copy, git, trash) → UI-1
+- [ ] Lucide line icons (UnoCSS `preset-icons`, PRD-044 decision 6) everywhere instead of Unicode glyphs (search, plus, settings, chevrons, file, folder, graph, panels, split, lock, sun/moon, tag, ×, ⋯, menu, calendar, board, grip, code, users, key, star, check, link, copy, git, trash) → UI-1
 - [ ] Inter (prototype falls back to the system font) and the type scale of the brief → UI-1
+- [ ] Every UI string from the EN / FR message files (English default; the prototype is English only, French is added on top) → UI-1 (setup), each slice for its screens
 - [ ] Buttons primary / secondary / ghost / danger / danger-fill, icon buttons with labels → UI-2
 - [ ] Text fields, selects, radio groups, checkboxes with label, help and error text → UI-2
 - [ ] Segmented control (`aria-pressed`) and underline tabs (ARIA tabs) → UI-2
@@ -70,13 +72,13 @@ Not in scope of parity: the dashed "Prototype controls" panel (review tool only)
 - [ ] Sidebar head: vault button (letter avatar in a tag tint, name, chevron) → UI-3
 - [ ] Vault menu: "Vaults" heading, one row per vault with ✓ on the current one, read-only / role / "agents" hints, "Add vault…" (solo owner, admins), "Vault settings"; switching keeps the last note per vault → UI-3
 - [ ] Sidebar rows: Search (`⌘K` hint), New note (hidden on read-only vaults), Today's note, Graph (current state when on the graph) → UI-3
-- [ ] Pinned section → UI-3
+- [ ] Pinned section, pins stored per user (PRD-044 decision 4) → UI-3
 - [ ] Notes section: "+" button, file tree with folder rows (chevron + folder icon, `aria-expanded`), note rows (file or board icon, `aria-current`), indentation per level, expanded state remembered, the path to the current note auto-expanded → UI-3
 - [ ] Row `⋯` menu visible on hover **and** keyboard focus: Open in new tab, Open to the right, Copy link, Show Markdown, Rename… (dialog, refuses an existing path), Delete… (confirm dialog, danger) → UI-3
 - [ ] Tags section: coloured dot, name, count; current tag highlighted → UI-3
 - [ ] Sidebar footer: Settings, Light/Dark theme toggle, Lock (only when a lock is set), Git snapshot status with dot → UI-3
 - [ ] Top bar: sidebar toggle (`⌘\`, hides the sidebar), tab strip, note `⋯` menu (same items as the row menu) → UI-3
-- [ ] Tabs: one per open note, current highlighted, close button per tab, `⌘`/`Ctrl`-click opens a new tab, kept per vault → UI-3
+- [ ] Tabs: one per open note, current highlighted, close button per tab, `⌘`/`Ctrl`-click opens a new tab, kept per vault in localStorage (PRD-044 decision 5) → UI-3
 - [ ] Split: button, `Alt`-click and "Open to the right"; the right pane has its own header and a close button; links clicked in the right pane open there; one note is never open in both panes → UI-3
 - [ ] Pane header: breadcrumb `vault / folders / note`, Read-only badge → UI-3
 - [ ] Mobile (< 768px): ☰ opens the sidebar as a drawer with a scrim, Esc/scrim close it and focus returns to ☰; tabs and split hidden; the title shows in the top bar; 44px touch targets → UI-3
@@ -101,7 +103,7 @@ Not in scope of parity: the dashed "Prototype controls" panel (review tool only)
 - [ ] Properties toggle; rows for each frontmatter key, `tags` as coloured chips linking to the tag view, list values as badges, `path` row; "Add property" → UI-5
 - [ ] Blocks: paragraph, heading 1–3, bulleted, numbered (auto-numbered), to-do with checkbox (done = struck through), quote, divider → UI-5
 - [ ] Inline: wikilinks (resolved = link colour; unresolved = dashed, click creates the note), `#tags` as chips, `code`, **bold**, *italic* → UI-5
-- [ ] Focused block shows its whole Markdown line; the prefix sets the block type (subject to PRD-044 open question 3) → UI-5
+- [ ] Live preview: the focused block shows its whole Markdown line; the prefix sets the block type (PRD-044 decision 3: adopted) → UI-5
 - [ ] Slash menu on `/`: Text, Heading 1–3, Bulleted list, Numbered list, To-do, Quote, Divider, Link to note, Today's date; filter as you type; ↑ ↓ ↵ Esc; Tab closes it → UI-5
 - [ ] Block handle (hover/focus) and `⌘/`: "Turn into" menu + Delete block → UI-5
 - [ ] Enter splits (lists continue, empty list item turns into text), Backspace on an empty block removes it, ↑/↓ at the edges move between blocks, paste as plain text → UI-5
@@ -112,7 +114,7 @@ Not in scope of parity: the dashed "Prototype controls" panel (review tool only)
 - [ ] Read-only vault: no editing, no New note, badge → UI-5
 - [ ] Right rail tabs with counts: Backlinks (title + line of context), Outgoing (unresolved ones offer "click to create"), Outline (indented headings, click jumps to the block) → UI-5
 - [ ] Right rail toggle; below 1280px the rail renders under the note → UI-5
-- [ ] Today's note creates `journal/YYYY-MM-DD.md` with the journal tag → UI-5
+- [ ] Today's note creates the daily note from the vault's Foam template (`.foam/templates/daily-note.md`) when present, else `journal/YYYY-MM-DD.md` with the journal tag (PRD-044 decision 7) → UI-5
 - [ ] Note width setting (Readable 720px / Full width) honoured by the note column → UI-5
 
 ### Graph
@@ -141,7 +143,7 @@ Not in scope of parity: the dashed "Prototype controls" panel (review tool only)
 
 - [ ] Settings layout: section list (Appearance, Vault, Agents, Security, Team in team mode) + pane filling the rest of the main area; mobile: horizontal section list → UI-9
 - [ ] One settings content container: every section and every Team tab left-aligned with the same max width (`settings-content-width`); fields, tables and tabs take the container's full width; no per-section widths → UI-9
-- [ ] Appearance: Theme, Open notes in (Rendered/Markdown), Note width → UI-9
+- [ ] Appearance: Theme, Language (English / Français), Open notes in (Rendered/Markdown), Note width → UI-9
 - [ ] Vault: Name, Folder (read-only, help), Content roots, Git snapshots radios + status + "Snapshot now", owner-only notice, Danger zone "Remove vault…" with a confirm dialog that keeps the folder → UI-9
 - [ ] Agents: MCP endpoint with copy, tokens table (name, scope chip, created, last used, Revoke with confirm), "Create token" dialog (name, scope) showing the secret once with copy → UI-9
 - [ ] Security (solo): lock mode No lock / PIN / Master password with the loopback note, Change… dialog (new + repeat), Lock now → UI-9

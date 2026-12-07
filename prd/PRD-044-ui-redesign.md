@@ -1,11 +1,11 @@
 # PRD-044 — UI/UX redesign: a Notion-like shell for Markdown vaults
 
-- **Status**: draft (proposal for owner review; implementation starts after Rust-core slice R4a)
+- **Status**: draft (proposal; open questions answered 2026-12-07, see § Decisions; implementation starts after Rust-core slice R4a)
 - **GitHub**: none yet (execution status: [[../foam/board/epic-ui-redesign|epic card]])
 - **Date**: 2026-12-07
 - **Tags**: #product #ux #design
 - **Sibling epic**: [[../foam/board/epic-rust-core|Rust core]] ([[PRD-043-rust-core|PRD-043]], [[../foam/decisions/ADR-021-rust-core-single-binary|ADR-021]])
-- **Visual brief**: [`packages/design-system/DESIGN.md`](../packages/design-system/DESIGN.md)
+- **Design system (visual brief)**: root [`DESIGN.md`](../DESIGN.md) (decision 2; product/architecture rationale: [[../foam/product/design-rationale|design rationale]])
 
 ## Problem
 
@@ -46,6 +46,8 @@ that ships the behaviour (R4b lock, R5a team, R6 tokens).
   solo lock (PIN / password), first-vault onboarding, team settings (users, teams,
   grants, invitation links), agent tokens per vault.
 - [ ] WCAG 2.2 AA on every redesigned screen; usable at 375px.
+- [ ] The UI in **English and French** through i18n from the first slice (English
+  default, French shipped, locale switch in Settings → Appearance).
 
 ## Non-goals
 
@@ -55,7 +57,9 @@ that ships the behaviour (R4b lock, R5a team, R6 tokens).
 - Notion databases (tables/galleries over properties). Boards stay as today (`packages/kanban`).
 - Marketing site or landing page.
 - Theming beyond Light/Dark/System (no per-vault accent colour in this epic).
-- New server behaviour. Every slice uses the API the Rust core already exposes.
+- New server behaviour. Every slice uses the API the Rust core already exposes. One
+  known exception: per-user pinned notes (decision 4) need a per-user store in the
+  Rust core; UI-3 asks the Rust-core epic for it instead of inventing a client-side one.
 
 ## Users & scenarios
 
@@ -80,11 +84,16 @@ that ships the behaviour (R4b lock, R5a team, R6 tokens).
   split right, snapshot now, lock, invite), recent notes when empty, `>` for commands
   only. **Quick switcher** (`⌘O`): notes only, "Create note" fallback. The same
   component in "link" mode is the `[[` picker.
-- [ ] **Tabs and split**: one row of tabs (`⌘`-click opens a new tab), one vertical split.
-- [ ] **Daily note**: command and sidebar row open `journal/YYYY-MM-DD.md`, created from a template.
+- [ ] **Tabs and split**: one row of tabs (`⌘`-click opens a new tab), one vertical split;
+  open tabs kept per vault in the browser's localStorage (decision 5).
+- [ ] **Pinned notes**: per user (decision 4), not shared through the vault config.
+- [ ] **Daily note**: command and sidebar row open today's note, created the Foam way
+  (decision 7): Foam's `.foam/templates/daily-note.md` template when the vault has one,
+  else `journal/YYYY-MM-DD.md` from a built-in template.
 - [ ] **Note page**: title as `h1` (renames the file through the existing rename
   flow), properties block from frontmatter, editor in Rendered or Markdown mode
-  (choice remembered per user per vault), backlinks/outgoing/outline in the right rail,
+  (choice remembered per user per vault), Obsidian-style live preview in Rendered mode
+  (the focused block shows its raw Markdown; decision 3), backlinks/outgoing/outline in the right rail,
   unresolved wikilinks styled and creatable.
 - [ ] **Graph**: global view and a local view (current note, depth 1–2) in the right
   rail; filter by tag and folder; colour by tag; keyboard alternative list.
@@ -96,7 +105,8 @@ that ships the behaviour (R4b lock, R5a team, R6 tokens).
 - [ ] **Onboarding** (first run without vaults, or `users` mode with a new admin):
   add a vault (existing folder path, or empty folder, or Git remote for `sync`), pick
   Git snapshot mode, done → open the vault's index note or an empty-state.
-- [ ] **Settings** (one page, left section nav): Appearance; Vault (name, path,
+- [ ] **Settings** (one page, left section nav): Appearance (theme, language, note
+  mode, note width); Vault (name, path,
   content roots, Git snapshot); Agents (MCP endpoint, per-vault tokens); Security (solo: PIN/password; team:
   sessions); Team (admins: users, teams, grants, invitations). Sections hidden when
   the mode does not have them.
@@ -107,8 +117,13 @@ that ships the behaviour (R4b lock, R5a team, R6 tokens).
 - [ ] Accessibility: the rules in the visual brief § Accessibility; every slice card
   lists its a11y checks.
 - [ ] Visual pass: `cda-design-loop` at 375 / 768 / 1440 on the slice's routes against
-  `packages/design-system/DESIGN.md`, exit PASS or PASS_WITH_NITS.
-- [ ] No new runtime dependency except the self-hosted Inter font.
+  the root `DESIGN.md` (its default path), exit PASS or PASS_WITH_NITS.
+- [ ] Tokens only: a lint rule (stylelint or an ESLint plugin, added in UI-1) fails on raw
+  hex/`rgb()` colours and raw `px` spacing outside the tokens file.
+- [ ] i18n: every UI string in the EN and FR message files; no hard-coded text in
+  components (checked by a lint rule from UI-1).
+- [ ] No new runtime dependency except the self-hosted Inter font and the i18n library
+  (`@nuxtjs/i18n` / `vue-i18n`, decision 1).
 - [ ] SPA bundle: no regression over 10% in gzip size vs the R4a build (measured in UI-1 and UI-10).
 
 ## Audit of the current UI
@@ -174,7 +189,8 @@ onboarding, tag view, daily note command, Team settings section.
   two confirm dialogs and two prompt dialogs that duplicate each other; no toast
   system (success colour varies between `text-tertiary` and `text-primary`).
 - `packages/editor-blocks` builds its own buttons/inputs instead of the design system.
-- **Mixed languages**: boards, kanban and sync status in English; the rest in French.
+- **Mixed languages**: boards, kanban and sync status in English; the rest in French,
+  all hard-coded (no i18n) → EN + FR through i18n (decision 1).
 - Two save models: autosave (notes) and manual Save (boards).
 
 ### Accessibility (WCAG 2.2 AA, Web Interface Guidelines)
@@ -223,9 +239,9 @@ Obsidian, menus and features included, not only visuals.
 | Outline | Obsidian | **Keep** | Cheap (headings of the note), helps long notes. Right-rail tab. |
 | Tags pane | Obsidian | **Adapt** | A "Tags" sidebar section with counts and a tag view, not a separate pane. Tags = frontmatter `tags` + inline `#tag`. |
 | Graph view, global + local | Obsidian | **Keep** | Owner requirement. Global page with filters; local graph in the right rail. Keyboard list alternative. |
-| Daily notes | Obsidian | **Adapt** | One command + sidebar row "Today's note" → `journal/YYYY-MM-DD.md` from a template. Folder and format configurable later; no calendar plugin. |
+| Daily notes | Obsidian + Foam | **Adapt** | One command + sidebar row "Today's note", created the Foam way (decision 7): `.foam/templates/daily-note.md` when present (Foam template variables, `foam_template` filepath), else `journal/YYYY-MM-DD.md` from a built-in template. No calendar plugin. |
 | Settings layout (section list + pane) | Obsidian | **Keep** | Scales from solo (4 sections) to team (5) without nested pages. |
-| Live preview (Markdown shown on the focused line) | Obsidian | **Adapt** | The block editor shows a block's raw Markdown while it is focused (what the prototype does). Needs a spike on the ADR-008 editor before UI-5 commits to it. |
+| Live preview (Markdown shown on the focused line) | Obsidian | **Keep** (decision 3) | The block editor shows a block's raw Markdown while it is focused (what the prototype does), on the ADR-008 engine (no new editor). UI-5 starts with a spike to fit it into the editor. |
 | Plugins / community themes | Obsidian | **Skip** | Out of scope; agents use MCP instead. |
 | Canvas | Obsidian | **Skip** | Not requested; large feature. |
 | Block editor + slash menu | Notion | **Keep** | Already shipped (P3); restyle + listbox semantics. |
@@ -233,7 +249,7 @@ Obsidian, menus and features included, not only visuals.
 | Page header: cover image | Notion | **Skip** (for now) | Needs asset storage conventions in the vault; little value for memory/handbook notes. |
 | Properties under the title | Notion | **Keep** | Frontmatter as rows, tags as chips, path shown; edits write YAML. Replaces the Properties modal. |
 | Breadcrumbs | Notion | **Keep** | `vault / folder / note` in the pane header. |
-| Sidebar sections (Pinned, Notes, Tags, Boards) | Notion | **Keep** | Pinned = list in vault config (or a `pinned: true` key — open question). |
+| Sidebar sections (Pinned, Notes, Tags, Boards) | Notion | **Keep** | Pinned = per user (decision 4): each person's own list per vault, not in `fluffmind.toml` nor in the note. |
 | Share menu | Notion | **Adapt** | No public sharing. In team mode the note `…` menu shows "Who has access" (vault grants, read-only) and "Copy link"; access is managed per vault in Settings → Team. |
 | Team / members menus | Notion | **Adapt** | Settings → Team: Members, Teams, Vault access, Invitations (links, no email). |
 | Comments, mentions, presence | Notion | **Skip** | Non-goal (no real-time collaboration in PRD-043). |
@@ -469,27 +485,43 @@ Mobile (375px): sidebar is a drawer; right rail sections stack under the note.
 - PRDs: [[PRD-043-rust-core|PRD-043]] (the screens it removes and adds), [[PRD-029-vault-sidebar-navigation|PRD-029]] (sidebar it replaces), [[PRD-030-editor-vault-v2|PRD-030]] (editor it restyles)
 - Board: [[../foam/board/epic-ui-redesign|epic UI redesign]] · sibling [[../foam/board/epic-rust-core|epic Rust core]]
 
-## Open questions
+## Decisions
 
-1. **UI language.** Today the UI mixes French and English. Proposal: English UI
-   strings in a single message file (i18n-ready), French as a second locale later.
-   English only, or French first?
-2. **Where the brand brief lives.** Proposal (done in this PR): visual brief in
-   `packages/design-system/DESIGN.md`, product/architecture rationale stays in the root
-   `DESIGN.md`. `cda-design-loop` looks for a root `DESIGN.md` by default, so each card
-   passes the brief path explicitly. Alternative: rename the root file to
-   `ARCHITECTURE.md` and put the brief at the root (more churn: AGENTS.md, foam, docs link to it).
-3. **Live preview in the editor.** Showing a block's raw Markdown while it is focused
-   (Obsidian live preview, as in the prototype) changes how the ADR-008 editor feels.
-   Keep today's markdown-as-you-type + bubble toolbar, or adopt live preview (spike in UI-5)?
-4. **Pinned notes**: stored in the vault config (`fluffmind.toml`, per vault, shared by
-   the team) or per user (SQLite)? Proposal: per user in team mode, config in solo.
-5. **Tabs and split persistence**: remember open tabs per vault per browser
-   (localStorage) — enough, or per user on the server?
-6. **Icon set**: Lucide through UnoCSS `preset-icons` (build-time SVG, offline, no
-   runtime dependency). OK?
-7. **Daily notes**: folder `journal/` and `YYYY-MM-DD` by default, configurable per
-   vault later. OK, or follow Foam's `.foam/templates/daily-note.md` when present?
+The former open questions, answered by the owner on 2026-12-07 (decision 2 taken by the
+orchestrator on the owner's request: "what is best so agents always respect the DS").
+
+1. **UI language: English and French, with i18n from the start.** English is the
+   default locale; the French translation ships with it. Every UI string lives in the
+   message files (no hard-coded text, enforced by a lint rule); the locale is chosen in
+   Settings → Appearance. UI-1 sets up
+   i18n; every later slice extracts its own strings. Cards: UI-1 (setup), UI-9 (switch),
+   every slice (its strings).
+2. **The design system lives in the root `DESIGN.md`.** The kit's `cda-design-loop`
+   reads the root `DESIGN.md` first (then `docs/DESIGN.md`), and `cda-design-md` /
+   `cda-design-audit` assume the same, so agents find the brief without being told.
+   The brief moved there from `packages/design-system/DESIGN.md`; the former root
+   product/architecture rationale moved to
+   [[../foam/product/design-rationale|foam/product/design-rationale.md]] (content kept,
+   linked both ways); `packages/design-system/README.md` points to the root file.
+   Enforcement agents can't skip: an `AGENTS.md` rule (follow `DESIGN.md`, tokens only,
+   `cda-design-loop` before done) and a UI-1 lint rule that fails on raw colours and raw
+   `px` spacing outside the tokens file.
+3. **Live preview in the editor: yes.** Obsidian-style: the focused block shows its raw
+   Markdown, the other blocks stay rendered, as in the prototype. It stays on the ADR-008
+   engine (contenteditable + markdown-as-you-type, no ProseMirror); UI-5 starts with a
+   spike to fit it in.
+4. **Pinned notes: per user.** Each person pins their own notes per vault (solo: the
+   single owner); pins are not written to `fluffmind.toml` nor to the notes. Needs a
+   per-user store in the Rust core (see § Non-goals exception), tracked on UI-3.
+5. **Open tabs: localStorage for now.** Kept per vault per browser; no server state.
+   Moving them per user on the server is a later change if asked.
+6. **Icons: Lucide through UnoCSS `preset-icons`: yes.** Build-time SVG, offline, no
+   runtime dependency (UI-1).
+7. **Daily notes: the Foam template.** Compatible with existing Foam vaults: when the
+   vault has `.foam/templates/daily-note.md`, today's note is created from it (Foam
+   template variables such as `$FOAM_DATE_YEAR`, and its `foam_template.filepath` for
+   the location); otherwise `journal/YYYY-MM-DD.md` from a built-in template with the
+   same variables (UI-5).
 
 ## Slices
 
@@ -499,11 +531,11 @@ the Rust slice that ships their behaviour. Order and cards:
 
 | # | Slice | Size | Also waits for |
 | - | ----- | ---- | -------------- |
-| UI-1 | Tokens, Inter, Lucide, theme setting | M | — |
+| UI-1 | Tokens, Inter, Lucide, theme setting, i18n setup (EN + FR), token lint rule | M | — |
 | UI-2 | Design-system components (buttons, fields, menu, dialog, toast, tabs, segmented) | M | UI-1 |
 | UI-3 | App shell: sidebar, vault switcher, tabs, breadcrumb, drawer, landmarks | L | UI-2 |
 | UI-4 | Command palette, quick switcher, `[[` picker | M | UI-3 |
-| UI-5 | Note page: properties, Rendered ⇄ Markdown, right rail, daily note | L | UI-3 |
+| UI-5 | Note page: properties, live preview, Rendered ⇄ Markdown, right rail, Foam daily note | L | UI-3 |
 | UI-6 | Graph: global + local, filters, keyboard list | M | UI-3 |
 | UI-7 | Boards restyle + autosave + Markdown toggle fix | S | UI-3 |
 | UI-8 | Lock screen, sign-in and onboarding | M | UI-3, R4b |
@@ -516,7 +548,8 @@ the Rust slice that ships their behaviour. Order and cards:
 - Every screen in § Wireframes shipped; every screen in § Audit "removed" deleted.
 - `cda-design-loop` PASS (or PASS_WITH_NITS) at 375/768/1440 on every slice.
 - Zero axe-core serious/critical violations on the shell, note, palette, lock and settings routes.
-- No hard-coded colour in `apps/web/app` (grep for `#[0-9a-f]{3,6}` and arbitrary `bg-[`/`text-[` returns only documented exceptions).
+- No hard-coded colour in `apps/web/app` (grep for `#[0-9a-f]{3,6}` and arbitrary `bg-[`/`text-[` returns only documented exceptions), and the UI-1 token lint rule green.
+- No hard-coded UI string: every screen renders fully in English and in French.
 
 ## Implementation pointer
 

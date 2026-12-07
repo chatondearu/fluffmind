@@ -1,7 +1,7 @@
 # Agent instructions — packages/design-system
 
-See the root `AGENTS.md` and `DESIGN.md` first. This file covers this package
-specifically.
+See the root `AGENTS.md` and the root `DESIGN.md` (the design system this package
+implements) first. This file covers this package specifically.
 
 ## Two entry points, on purpose — do not merge them
 

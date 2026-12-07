@@ -18,7 +18,7 @@ Match the prototype board `#/v/handbook/n/sprint-board` in Board and Markdown mo
 
 ## Acceptance
 
-- [ ] Columns on `surface`, cards on `canvas` with tag chips; strings in the UI language (no English/French mix).
+- [ ] Columns on `surface`, cards on `canvas` with tag chips; every string through i18n in EN and FR (no hard-coded English/French mix, PRD-044 decision 1).
 - [ ] Autosave like notes (the manual Save button goes).
 - [ ] Board ⇄ Markdown uses the top-bar toggle; fixes today's loop where the board's Markdown view redirects back to `/boards/` (regression test).
 - [ ] A11y: drag handles labelled; a keyboard alternative to move a card (card menu "Move to column…"); column title fields labelled.

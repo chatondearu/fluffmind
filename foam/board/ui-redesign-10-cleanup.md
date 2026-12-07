@@ -24,4 +24,5 @@ The whole prototype. A final side-by-side walk-through of every item in [[epic-u
 - [ ] Only after the two items above: `prototypes/ui-redesign/` deleted and its `eslint.config.mjs` ignore removed.
 - [ ] MD3 role aliases, `md3-*` shortcuts, `generateMd3Tokens` and `@material/material-color-utilities` removed; `md3.css` replaced by the `--fm-*` file.
 - [ ] Unused components and pages removed (grep proves no imports).
-- [ ] Root `DESIGN.md`, `packages/design-system/AGENTS.md` and the brief say "shipped", not "proposed"; PRD-044 → shipped with its success metrics.
+- [ ] Root `DESIGN.md` (the design system), `foam/product/design-rationale.md` § Design system and `packages/design-system/AGENTS.md` say "shipped", not "proposed"; PRD-044 → shipped with its success metrics.
+- [ ] No hard-coded UI string left anywhere in `apps/web` and `packages/editor-blocks` (the i18n lint rule covers every file, no ignore list); every route checked in EN and FR.
