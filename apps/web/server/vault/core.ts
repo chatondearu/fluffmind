@@ -30,6 +30,13 @@ export function encodeVaultPath(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/')
 }
 
+/** A vault's Git snapshot (PLAN-043 R3): `GET|POST …/snapshot`; `off` never runs Git. */
+export interface CoreSnapshotStatus {
+  mode: 'off' | 'commit' | 'sync'
+  status: 'off' | 'unavailable' | 'clean' | 'pending' | 'diverged' | 'error'
+  message?: string
+}
+
 /** A backlink as the core returns it: `NoteSummary` without the private `filePath`. */
 export interface CoreNoteSummary {
   id: string
