@@ -1,8 +1,8 @@
 ---
 title: "ci(parity-ui): team-shape app instance (Archive read-only grant)"
-status: backlog
+status: in-progress
 priority: P1
-updated: 2026-12-07
+updated: 2026-12-08
 blocked_by: [ui-redesign-1-tokens]
 ---
 
