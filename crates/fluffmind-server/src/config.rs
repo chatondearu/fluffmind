@@ -4,6 +4,7 @@
 //! [[vaults]]
 //! id = "default"
 //! path = "/srv/notes"   # relative paths resolve against the data dir
+//! content_roots = ["foam"]   # optional (ADR-012); omitted or [] = the whole folder
 //! ```
 
 use std::io::ErrorKind;
@@ -21,10 +22,12 @@ pub const CONFIG_FILE: &str = "fluffmind.toml";
 pub struct VaultEntry {
     pub id: String,
     pub path: PathBuf,
+    /// Normalized vault-relative folders the index sees; empty = all.
+    pub content_roots: Vec<String>,
 }
 
-// Other entry fields of PRD-043 (name, content_roots, git, remote) belong to later
-// slices; serde ignores them until then.
+// Other entry fields of PRD-043 (name, git, remote) belong to later slices; serde
+// ignores them until then.
 #[derive(Deserialize)]
 struct RawConfig {
     #[serde(default)]
@@ -35,6 +38,37 @@ struct RawConfig {
 struct RawVault {
     id: String,
     path: PathBuf,
+    #[serde(default)]
+    content_roots: Vec<String>,
+}
+
+/// `normalizeContentRoots` of `apps/web/server/vault/content-roots.ts`: trimmed, no outer
+/// slashes, no empty / `.` / `..` segments, deduplicated.
+fn normalize_content_roots(roots: Vec<String>) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in roots {
+        let root = raw.trim().trim_matches('/');
+        if root.is_empty() {
+            return Err("content root must not be empty".into());
+        }
+        if root.contains('\\') || root.contains('\0') {
+            return Err(format!(
+                "content root \"{raw}\" must use forward slashes only"
+            ));
+        }
+        if root
+            .split('/')
+            .any(|s| s.is_empty() || s == "." || s == "..")
+        {
+            return Err(format!(
+                "content root \"{raw}\" contains invalid path segments"
+            ));
+        }
+        if !out.iter().any(|r| r == root) {
+            out.push(root.to_string());
+        }
+    }
+    Ok(out)
 }
 
 /// Vault ids appear in URLs and match Node workspace ids.
@@ -67,9 +101,12 @@ pub fn parse(text: &str, base: &Path) -> Result<Vec<VaultEntry>, String> {
                 vault.id
             ));
         }
+        let content_roots = normalize_content_roots(vault.content_roots)
+            .map_err(|e| format!("{CONFIG_FILE}: vault \"{}\": {e}", vault.id))?;
         entries.push(VaultEntry {
             id: vault.id,
             path: base.join(vault.path),
+            content_roots,
         });
     }
     Ok(entries)
@@ -81,6 +118,7 @@ pub fn load(data_dir: &Path, vault: Option<&Path>) -> Result<Vec<VaultEntry>, St
         return Ok(vec![VaultEntry {
             id: DEFAULT_VAULT_ID.into(),
             path: std::path::absolute(vault).map_err(|e| e.to_string())?,
+            content_roots: Vec::new(),
         }]);
     }
     let file = data_dir.join(CONFIG_FILE);
@@ -94,8 +132,10 @@ pub fn load(data_dir: &Path, vault: Option<&Path>) -> Result<Vec<VaultEntry>, St
     }
 }
 
-fn is_loopback(host: &str) -> bool {
-    host == "localhost" || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+/// `localhost`, `127.0.0.0/8` or `::1` (the bind check and the `Host` guard share it).
+pub fn is_loopback(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Without a token the API is open, so it may only listen on loopback.
@@ -115,7 +155,7 @@ mod tests {
     #[test]
     fn parses_vaults_and_resolves_relative_paths() {
         let entries = parse(
-            "[[vaults]]\nid = \"a\"\npath = \"/srv/a\"\nname = \"A\"\n\n[[vaults]]\nid = \"b\"\npath = \"b\"\n",
+            "[[vaults]]\nid = \"a\"\npath = \"/srv/a\"\nname = \"A\"\ncontent_roots = [\" /foam/ \", \"docs/x\", \"foam\"]\n\n[[vaults]]\nid = \"b\"\npath = \"b\"\n",
             Path::new("/data"),
         )
         .unwrap();
@@ -124,14 +164,30 @@ mod tests {
             vec![
                 VaultEntry {
                     id: "a".into(),
-                    path: "/srv/a".into()
+                    path: "/srv/a".into(),
+                    content_roots: vec!["foam".into(), "docs/x".into()],
                 },
                 VaultEntry {
                     id: "b".into(),
-                    path: "/data/b".into()
+                    path: "/data/b".into(),
+                    content_roots: vec![],
                 },
             ]
         );
+    }
+
+    #[test]
+    fn rejects_bad_content_roots() {
+        for roots in [
+            "[\"\"]",
+            "[\"/\"]",
+            "[\"a/../b\"]",
+            "[\"a//b\"]",
+            "[\"a\\\\b\"]",
+        ] {
+            let text = format!("[[vaults]]\nid = \"a\"\npath = \"p\"\ncontent_roots = {roots}\n");
+            assert!(parse(&text, Path::new("/data")).is_err(), "{roots}");
+        }
     }
 
     #[test]

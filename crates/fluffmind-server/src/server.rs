@@ -1,7 +1,8 @@
-//! HTTP API of the core (PLAN-043 R1). The Node server calls it with the workspace id as
-//! the vault id; the guards are copied from `fluffmind-daemon` (frozen).
+//! HTTP API of the core (PLAN-043 R1, R2a). The Node server calls it with the workspace id
+//! as the vault id; the guards are copied from `fluffmind-daemon` (frozen).
 //!
-//! `GET /health` · `GET|PUT|PATCH|DELETE /core/v1/vaults/{vault}/notes/{*id}` ·
+//! `GET /health` · `GET /core/v1/vaults/{vault}/notes` (list + folders) ·
+//! `GET|PUT|PATCH|DELETE /core/v1/vaults/{vault}/notes/{*id}` ·
 //! `POST /core/v1/vaults/{vault}/folders` · `PATCH|DELETE /core/v1/vaults/{vault}/folders/{*path}`
 
 use std::collections::HashMap;
@@ -18,7 +19,7 @@ use axum::{Json, Router};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use crate::config::VaultEntry;
+use crate::config::{is_loopback, VaultEntry};
 use crate::vault::{Vault, VaultError};
 
 /// Notes are text; this only bounds a runaway client.
@@ -67,7 +68,10 @@ pub fn router(config: Config) -> Result<Router, String> {
     let vaults = config
         .vaults
         .iter()
-        .map(|entry| Ok((entry.id.clone(), Vault::open(&entry.path)?)))
+        .map(|entry| {
+            let vault = Vault::open(&entry.path, entry.content_roots.clone())?;
+            Ok((entry.id.clone(), vault))
+        })
         .collect::<Result<_, String>>()?;
     let state: Shared = Arc::new(AppState {
         vaults,
@@ -75,6 +79,7 @@ pub fn router(config: Config) -> Result<Router, String> {
     });
     Ok(Router::new()
         .route("/health", get(health))
+        .route("/core/v1/vaults/{vault}/notes", get(list_notes))
         .route(
             "/core/v1/vaults/{vault}/notes/{*id}",
             get(get_note)
@@ -108,14 +113,19 @@ fn tokens_match(expected: &str, given: &str) -> bool {
             == 0
 }
 
-/// `Host` names a loopback address (port optional). Blocks DNS rebinding on the tokenless
-/// loopback server: a rebound page still sends its own hostname.
+/// `Host` names a loopback address (port optional): the same set the bind check accepts.
+/// Blocks DNS rebinding on the tokenless loopback server: a rebound page still sends its
+/// own hostname.
 fn is_loopback_host(host: &str) -> bool {
     let name = match host.rsplit_once(':') {
         Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => name,
         _ => host,
     };
-    name.eq_ignore_ascii_case("localhost") || name == "127.0.0.1" || name == "[::1]"
+    let name = name
+        .strip_prefix('[')
+        .and_then(|n| n.strip_suffix(']'))
+        .unwrap_or(name);
+    is_loopback(name)
 }
 
 /// Writes must be `application/json`: a cross-origin page can only send it after a CORS
@@ -189,12 +199,22 @@ fn required_str<'a>(body: &'a Value, field: &str) -> Result<&'a str, ApiError> {
         .ok_or_else(|| ApiError::bad_request(&format!("Body must include string \"{field}\"")))
 }
 
+/// `{ notes, folders }`: the shape of the Node `GET /api/notes`, without `filePath`.
+async fn list_notes(
+    State(state): State<Shared>,
+    UrlPath(vault_id): UrlPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let (notes, folders) = vault(&state, &vault_id)?.list_notes().await?;
+    Ok(Json(json!({ "notes": notes, "folders": folders })))
+}
+
+/// `{ note: { id, title, frontmatter, content }, links }`: no HTML, no backlinks (R2b).
 async fn get_note(
     State(state): State<Shared>,
     UrlPath((vault_id, id)): UrlPath<(String, String)>,
 ) -> Result<Json<Value>, ApiError> {
-    let content = vault(&state, &vault_id)?.read_note(&id).await?;
-    Ok(Json(json!({ "id": id, "content": content })))
+    let note = vault(&state, &vault_id)?.read_note(&id).await?;
+    Ok(Json(json!(note)))
 }
 
 async fn put_note(

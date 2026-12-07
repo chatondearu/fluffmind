@@ -1,0 +1,683 @@
+//! Note parsing (PLAN-043 R2a), ported from `apps/web/server/vault/{parser,wikilinks,index}.ts`:
+//! gray-matter frontmatter (js-yaml 3 scalar rules), first-heading title, `[[wikilinks]]`.
+//! `scripts/parity/` diffs the result against the Node server.
+
+use std::collections::HashMap;
+
+use pulldown_cmark::{Event, Options, Parser as Markdown, Tag, TagEnd};
+use serde::Serialize;
+use serde_json::{Map, Number, Value};
+use yaml_rust2::parser::{Event as YamlEvent, EventReceiver, Parser as YamlParser, Tag as YamlTag};
+use yaml_rust2::scanner::TScalarStyle;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WikiLink {
+    pub target: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParsedNote {
+    /// Usually an object; js-yaml lets a block be a list or a scalar, and Node keeps it.
+    pub frontmatter: Value,
+    /// Markdown body, frontmatter stripped.
+    pub content: String,
+    /// Text of the first heading, trimmed; `None` when absent or blank.
+    pub title: Option<String>,
+    pub links: Vec<WikiLink>,
+}
+
+/// Parse one note file. An error means "skip this note", as the Node index does.
+pub fn parse_note(raw: &str) -> Result<ParsedNote, String> {
+    let (frontmatter, content) = split_frontmatter(raw)?;
+    let (title, links) = scan_markdown(&content);
+    Ok(ParsedNote {
+        frontmatter,
+        content,
+        title,
+        links,
+    })
+}
+
+/// gray-matter 4 with default options: `---` fence, optional language after it,
+/// closing `\n---`, one line ending dropped after it.
+fn split_frontmatter(raw: &str) -> Result<(Value, String), String> {
+    let raw = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    let empty = || Value::Object(Map::new());
+    let Some(rest) = raw.strip_prefix("---") else {
+        return Ok((empty(), raw.to_string()));
+    };
+    if rest.starts_with('-') {
+        return Ok((empty(), raw.to_string()));
+    }
+    // gray-matter slices up to the first line ending; with none it drops the last char.
+    let line_end = rest
+        .find('\n')
+        .map(|i| if rest[..i].ends_with('\r') { i - 1 } else { i });
+    let language = match line_end {
+        Some(i) => &rest[..i],
+        None => &rest[..rest.char_indices().last().map_or(0, |(i, _)| i)],
+    };
+    let (language_name, body) = if language.trim().is_empty() {
+        ("yaml".to_string(), rest)
+    } else {
+        (language.trim().to_lowercase(), &rest[language.len()..])
+    };
+    let (block, content) = match body.find("\n---") {
+        Some(i) => {
+            let after = &body[i + 4..];
+            let after = after.strip_prefix('\r').unwrap_or(after);
+            (&body[..i], after.strip_prefix('\n').unwrap_or(after))
+        }
+        None => (body, ""),
+    };
+    let data = match language_name.as_str() {
+        "yaml" | "yml" => yaml_to_json(block)?,
+        "json" => serde_json::from_str(block).map_err(|e| e.to_string())?,
+        // gray-matter `eval`s `---js` blocks: never run note content here.
+        other => return Err(format!("unsupported frontmatter language \"{other}\"")),
+    };
+    // gray-matter turns a null/empty block into `{}`.
+    let data = if data.is_null() { empty() } else { data };
+    Ok((data, content.to_string()))
+}
+
+// --- YAML (js-yaml 3 DEFAULT_SAFE_SCHEMA as gray-matter uses it) -----------------------
+
+/// Builds JSON from parser events: unlike a loaded tree, events keep the scalar style, so a
+/// quoted `"2024-01-01"` stays a string while a plain one becomes a timestamp.
+#[derive(Default)]
+struct JsonBuilder {
+    /// Open collections: (anchor id, value, pending mapping key).
+    stack: Vec<(usize, Value, Option<String>)>,
+    anchors: HashMap<usize, Value>,
+    documents: usize,
+    root: Option<Value>,
+    error: Option<String>,
+}
+
+impl JsonBuilder {
+    fn push_value(&mut self, value: Value, anchor: usize) {
+        if anchor > 0 {
+            self.anchors.insert(anchor, value.clone());
+        }
+        let Some((_, parent, key)) = self.stack.last_mut() else {
+            self.root = Some(value);
+            return;
+        };
+        match parent {
+            Value::Array(items) => items.push(value),
+            Value::Object(map) => match key.take() {
+                None => match value {
+                    Value::String(k) => *key = Some(k),
+                    Value::Null => *key = Some("null".into()),
+                    Value::Bool(b) => *key = Some(b.to_string()),
+                    Value::Number(n) => *key = Some(n.to_string()),
+                    _ => self.error = Some("unsupported complex mapping key".into()),
+                },
+                Some(k) => {
+                    if map.insert(k.clone(), value).is_some() {
+                        self.error = Some(format!("duplicated mapping key \"{k}\""));
+                    }
+                }
+            },
+            _ => unreachable!("only collections are pushed on the stack"),
+        }
+    }
+}
+
+impl EventReceiver for JsonBuilder {
+    fn on_event(&mut self, event: YamlEvent) {
+        match event {
+            YamlEvent::DocumentStart => self.documents += 1,
+            YamlEvent::Scalar(text, style, anchor, tag) => {
+                let value = match resolve_scalar(text, style, tag.as_ref()) {
+                    Ok(value) => value,
+                    Err(e) => {
+                        self.error.get_or_insert(e);
+                        Value::Null
+                    }
+                };
+                self.push_value(value, anchor);
+            }
+            YamlEvent::SequenceStart(anchor, _) => self.stack.push((anchor, json_array(), None)),
+            YamlEvent::MappingStart(anchor, _) => self.stack.push((anchor, json_object(), None)),
+            YamlEvent::SequenceEnd | YamlEvent::MappingEnd => {
+                if let Some((anchor, value, _)) = self.stack.pop() {
+                    self.push_value(value, anchor);
+                }
+            }
+            YamlEvent::Alias(id) => {
+                let value = self.anchors.get(&id).cloned().unwrap_or(Value::Null);
+                self.push_value(value, 0);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn json_array() -> Value {
+    Value::Array(Vec::new())
+}
+
+fn json_object() -> Value {
+    Value::Object(Map::new())
+}
+
+fn yaml_to_json(text: &str) -> Result<Value, String> {
+    let mut builder = JsonBuilder::default();
+    YamlParser::new_from_str(text)
+        .load(&mut builder, true)
+        .map_err(|e| e.to_string())?;
+    if let Some(error) = builder.error {
+        return Err(error);
+    }
+    if builder.documents > 1 {
+        return Err("expected a single document".into());
+    }
+    Ok(builder.root.unwrap_or(Value::Null))
+}
+
+fn resolve_scalar(
+    text: String,
+    style: TScalarStyle,
+    tag: Option<&YamlTag>,
+) -> Result<Value, String> {
+    if let Some(tag) = tag {
+        if tag.handle != "tag:yaml.org,2002:" {
+            return Err(format!("unknown tag !{}", tag.suffix));
+        }
+        if tag.suffix == "str" {
+            return Ok(Value::String(text));
+        }
+    } else if style != TScalarStyle::Plain {
+        return Ok(Value::String(text));
+    }
+    Ok(resolve_plain(text))
+}
+
+/// js-yaml 3 implicit types, first match wins: null, bool, int, float, timestamp.
+fn resolve_plain(text: String) -> Value {
+    match text.as_str() {
+        "" | "~" | "null" | "Null" | "NULL" => return Value::Null,
+        "true" | "True" | "TRUE" => return Value::Bool(true),
+        "false" | "False" | "FALSE" => return Value::Bool(false),
+        _ => {}
+    }
+    if let Some(n) = yaml_int(&text).or_else(|| yaml_float(&text)) {
+        return number(n);
+    }
+    if let Some(ms) = yaml_timestamp(&text) {
+        return iso_string(ms).map_or(Value::Null, Value::String);
+    }
+    Value::String(text)
+}
+
+/// JSON number as `JSON.stringify` would write it (NaN and infinities become null).
+fn number(n: f64) -> Value {
+    if n.fract() == 0.0 && n.abs() < 9_007_199_254_740_992.0 {
+        return Value::Number(Number::from(n as i64));
+    }
+    Number::from_f64(n).map_or(Value::Null, Value::Number)
+}
+
+fn split_sign(text: &str) -> (f64, &str) {
+    match text.as_bytes().first() {
+        Some(b'-') => (-1.0, &text[1..]),
+        Some(b'+') => (1.0, &text[1..]),
+        _ => (1.0, text),
+    }
+}
+
+/// Digits (underscores allowed, not last) all in `radix`.
+fn radix_digits(digits: &str, radix: u32) -> Option<f64> {
+    if digits.is_empty() || digits.ends_with('_') {
+        return None;
+    }
+    let mut value = 0.0;
+    let mut any = false;
+    for c in digits.chars().filter(|&c| c != '_') {
+        value = value * f64::from(radix) + f64::from(c.to_digit(radix)?);
+        any = true;
+    }
+    any.then_some(value)
+}
+
+/// Base 60, summed from the last part up as js-yaml does (same float rounding).
+fn sexagesimal(parts: &str, parse: impl Fn(&str) -> Option<f64>) -> Option<f64> {
+    let (mut value, mut base) = (0.0, 1.0);
+    for part in parts.rsplit(':') {
+        value += parse(part)? * base;
+        base *= 60.0;
+    }
+    Some(value)
+}
+
+/// `0`, `0b…`, `0x…`, `0…` (octal), decimal, or base 60 (`1:30`).
+fn yaml_int(text: &str) -> Option<f64> {
+    let (sign, body) = split_sign(text);
+    if body == "0" {
+        return Some(0.0);
+    }
+    if let Some(rest) = body.strip_prefix('0') {
+        let value = if let Some(bin) = rest.strip_prefix('b') {
+            radix_digits(bin, 2)
+        } else if let Some(hex) = rest.strip_prefix('x') {
+            radix_digits(hex, 16)
+        } else {
+            radix_digits(rest, 8)
+        };
+        return value.map(|v| sign * v);
+    }
+    if body.starts_with('_') {
+        return None;
+    }
+    let (head, tail) = body.split_once(':').unwrap_or((body, ""));
+    let head_value = radix_digits(head, 10)?;
+    if tail.is_empty() {
+        return (!body.ends_with(':')).then_some(sign * head_value);
+    }
+    // Every base-60 part is `[0-5]?[0-9]`.
+    let base60 = tail.split(':').all(|p| {
+        let b = p.as_bytes();
+        match b {
+            [d] => d.is_ascii_digit(),
+            [h, d] => (b'0'..=b'5').contains(h) && d.is_ascii_digit(),
+            _ => false,
+        }
+    });
+    base60
+        .then(|| sexagesimal(body, |p| radix_digits(p, 10)))
+        .flatten()
+        .map(|v| sign * v)
+}
+
+fn is_digits(s: &str, allow_underscore: bool) -> bool {
+    s.bytes()
+        .all(|b| b.is_ascii_digit() || (allow_underscore && b == b'_'))
+}
+
+/// js-yaml 3 `YAML_FLOAT_PATTERN`.
+fn yaml_float(text: &str) -> Option<f64> {
+    if text.ends_with('_') {
+        return None;
+    }
+    let (sign, body) = split_sign(text);
+    let unsigned = body.len() == text.len();
+    match body {
+        ".inf" | ".Inf" | ".INF" => return Some(sign * f64::INFINITY),
+        ".nan" | ".NaN" | ".NAN" if unsigned => return Some(f64::NAN),
+        _ => {}
+    }
+    let clean = |s: &str| s.replace('_', "");
+    if body.contains(':') {
+        // `[0-9][0-9_]*(:[0-5]?[0-9])+\.[0-9_]*`
+        let (int_part, frac) = body.rsplit_once('.')?;
+        let mut parts = int_part.split(':');
+        let first = parts.next()?;
+        let ok = first.as_bytes().first().is_some_and(u8::is_ascii_digit)
+            && is_digits(first, true)
+            && parts.all(|p| matches!(p.as_bytes(), [d] | [b'0'..=b'5', d] if d.is_ascii_digit()))
+            && is_digits(frac, true);
+        if !ok {
+            return None;
+        }
+        return sexagesimal(&clean(body), |p| p.parse().ok()).map(|v| sign * v);
+    }
+    let (mantissa, exponent) = match body.find(['e', 'E']) {
+        Some(i) => (&body[..i], Some(&body[i + 1..])),
+        None => (body, None),
+    };
+    if let Some(exp) = exponent {
+        let digits = exp.strip_prefix(['-', '+']).unwrap_or(exp);
+        if digits.is_empty() || !is_digits(digits, false) {
+            return None;
+        }
+    }
+    let (int_part, frac) = match mantissa.split_once('.') {
+        Some((i, f)) => (i, Some(f)),
+        None => (mantissa, None),
+    };
+    let ok = if int_part.is_empty() {
+        // `\.[0-9_]+`, unsigned only
+        unsigned && frac.is_some_and(|f| !f.is_empty() && is_digits(f, true))
+    } else {
+        (int_part == "0" || (!int_part.starts_with(['0', '_']) && is_digits(int_part, true)))
+            && frac.is_none_or(|f| is_digits(f, true))
+    };
+    if !ok {
+        return None;
+    }
+    let cleaned = clean(mantissa);
+    let cleaned = if cleaned.starts_with('.') {
+        format!("0{cleaned}")
+    } else {
+        cleaned
+    };
+    let cleaned = cleaned.strip_suffix('.').unwrap_or(&cleaned).to_string();
+    let value: f64 = match exponent {
+        Some(exp) => format!("{cleaned}e{exp}").parse().ok()?,
+        None => cleaned.parse().ok()?,
+    };
+    Some(sign * value)
+}
+
+/// Days since 1970-01-01 of a proleptic Gregorian date (month 1-12).
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+fn civil_from_days(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(month <= 2), month, day)
+}
+
+/// `Date.prototype.toISOString` (years 0-9999 only; others are rare enough to return null).
+fn iso_string(ms: i64) -> Option<String> {
+    let days = ms.div_euclid(86_400_000);
+    let rem = ms.rem_euclid(86_400_000);
+    let (year, month, day) = civil_from_days(days);
+    if !(0..=9999).contains(&year) {
+        return None;
+    }
+    Some(format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        rem / 3_600_000,
+        rem / 60_000 % 60,
+        rem / 1000 % 60,
+        rem % 1000
+    ))
+}
+
+/// js-yaml 3 timestamp → epoch milliseconds, with `Date.UTC` overflow (Feb 30 → Mar 1).
+fn yaml_timestamp(text: &str) -> Option<i64> {
+    let num = |s: &str, min: usize, max: usize| -> Option<i64> {
+        (s.len() >= min && s.len() <= max && is_digits(s, false))
+            .then(|| s.parse().ok())
+            .flatten()
+    };
+    let (date, time) = match text.find(['T', 't', ' ', '\t']) {
+        Some(i) => (&text[..i], Some(text[i..].trim_start_matches([' ', '\t']))),
+        None => (text, None),
+    };
+    let time = match time {
+        Some(t) if text[date.len()..].starts_with(['T', 't']) => Some(&t[1..]),
+        other => other,
+    };
+    let mut parts = date.splitn(3, '-');
+    let year = num(parts.next()?, 4, 4)?;
+    // Date-only form needs two-digit month and day; with a time, one digit is enough.
+    let min = if time.is_some() { 1 } else { 2 };
+    let month = num(parts.next()?, min, 2)?;
+    let day = num(parts.next()?, min, 2)?;
+    let date_ms = |month: i64| {
+        let (y, m) = (
+            year + (month - 1).div_euclid(12),
+            (month - 1).rem_euclid(12) + 1,
+        );
+        (days_from_civil(y, m, 1) + day - 1) * 86_400_000
+    };
+    let Some(time) = time else {
+        return Some(date_ms(month));
+    };
+    // H?H:MM:SS(.fraction)?([ \t]*(Z|[-+]H?H(:MM)?))?
+    let zone_at = time.find(['Z', '+', '-', ' ', '\t']).unwrap_or(time.len());
+    let (clock, zone) = time.split_at(zone_at);
+    let (hms, fraction) = match clock.split_once('.') {
+        Some((hms, f)) => (hms, Some(f)),
+        None => (clock, None),
+    };
+    let mut hms = hms.split(':');
+    let hour = num(hms.next()?, 1, 2)?;
+    let minute = num(hms.next()?, 2, 2)?;
+    let second = num(hms.next()?, 2, 2)?;
+    if hms.next().is_some() || fraction.is_some_and(|f| !is_digits(f, false)) {
+        return None;
+    }
+    let millis = fraction.map_or(0, |f| {
+        let f = format!("{:0<3}", &f[..f.len().min(3)]);
+        f.parse().unwrap_or(0)
+    });
+    let zone = zone.trim_start_matches([' ', '\t']);
+    let offset_minutes = match zone {
+        "" | "Z" => 0,
+        _ => {
+            let negative = zone.starts_with('-');
+            let body = zone.strip_prefix(['-', '+'])?;
+            let (h, m) = body.split_once(':').unwrap_or((body, "0"));
+            let minutes = num(h, 1, 2)? * 60 + num(m, 1, 2)?;
+            if body.contains(':') && m.len() != 2 {
+                return None;
+            }
+            if negative {
+                -minutes
+            } else {
+                minutes
+            }
+        }
+    };
+    Some(date_ms(month) + ((hour * 60 + minute - offset_minutes) * 60 + second) * 1000 + millis)
+}
+
+// --- Markdown ---------------------------------------------------------------------------
+
+/// Markdown with the GFM extensions remark-gfm enables (autolink literals aside).
+fn markdown_options() -> Options {
+    Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_FOOTNOTES
+}
+
+/// First heading text (mdast `toString`: text, code, inline HTML, image alt) and the
+/// wikilinks found in text runs (an mdast `text` node = adjacent text + soft breaks).
+fn scan_markdown(content: &str) -> (Option<String>, Vec<WikiLink>) {
+    let mut title: Option<String> = None;
+    let mut heading: Option<String> = None;
+    let mut links = Vec::new();
+    let mut run = String::new();
+    // Code blocks and image alts are not mdast text nodes.
+    let mut skip_depth = 0usize;
+
+    for event in Markdown::new_ext(content, markdown_options()) {
+        let in_text = matches!(event, Event::Text(_) | Event::SoftBreak);
+        if !in_text || skip_depth > 0 {
+            extract_wikilinks(&run, &mut links);
+            run.clear();
+        }
+        match &event {
+            Event::Start(Tag::Heading { .. }) if title.is_none() && heading.is_none() => {
+                heading = Some(String::new());
+            }
+            Event::End(TagEnd::Heading(_)) => {
+                if let Some(text) = heading.take() {
+                    title = Some(text);
+                }
+            }
+            Event::Start(Tag::CodeBlock(_) | Tag::Image { .. }) => skip_depth += 1,
+            Event::End(TagEnd::CodeBlock | TagEnd::Image) => skip_depth -= 1,
+            _ => {}
+        }
+        if let Some(text) = heading.as_mut() {
+            match &event {
+                Event::Text(t) | Event::Code(t) | Event::InlineHtml(t) | Event::Html(t) => {
+                    text.push_str(t)
+                }
+                Event::SoftBreak => text.push('\n'),
+                _ => {}
+            }
+        }
+        if skip_depth == 0 {
+            match &event {
+                Event::Text(t) => run.push_str(t),
+                Event::SoftBreak => run.push('\n'),
+                _ => {}
+            }
+        }
+    }
+    extract_wikilinks(&run, &mut links);
+    let title = title
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty());
+    (title, links)
+}
+
+/// `/\[\[([^[\]|]+)(?:\|([^[\]]+))?\]\]/g` over one text run.
+fn extract_wikilinks(text: &str, out: &mut Vec<WikiLink>) {
+    let bytes = text.as_bytes();
+    let take = |from: usize, stop: &[u8]| {
+        bytes[from..]
+            .iter()
+            .position(|b| stop.contains(b))
+            .map_or(bytes.len(), |n| from + n)
+    };
+    let mut i = 0;
+    while let Some(found) = text[i..].find("[[") {
+        let start = i + found;
+        let target_end = take(start + 2, b"[]|");
+        let mut matched = None;
+        if target_end > start + 2 {
+            if bytes.get(target_end) == Some(&b'|') {
+                let alias_end = take(target_end + 1, b"[]");
+                if alias_end > target_end + 1 && text[alias_end..].starts_with("]]") {
+                    matched = Some((target_end, Some(alias_end), alias_end + 2));
+                }
+            } else if text[target_end..].starts_with("]]") {
+                matched = Some((target_end, None, target_end + 2));
+            }
+        }
+        match matched {
+            Some((target_end, alias_end, end)) => {
+                out.push(WikiLink {
+                    target: text[start + 2..target_end].trim().to_string(),
+                    alias: alias_end.map(|a| text[target_end + 1..a].trim().to_string()),
+                });
+                i = end;
+            }
+            None => i = start + 1,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn fm(raw: &str) -> Value {
+        parse_note(raw).unwrap().frontmatter
+    }
+
+    #[test]
+    fn frontmatter_follows_gray_matter() {
+        let note = parse_note("\u{feff}---\ntitle: Home\n---\n\nBody").unwrap();
+        assert_eq!(note.frontmatter, json!({ "title": "Home" }));
+        assert_eq!(note.content, "\nBody");
+        assert_eq!(parse_note("---\nx: 1\n---").unwrap().content, "");
+        assert_eq!(parse_note("---\r\nx: 1\r\n---\r\nB").unwrap().content, "B");
+        assert_eq!(fm("----\nx: 1\n---\n"), json!({}));
+        assert_eq!(fm("no fence"), json!({}));
+        assert_eq!(fm("---\n# only a comment\n---\nz"), json!({}));
+        assert_eq!(fm("---\n~\n---\nz"), json!({}));
+        assert_eq!(fm("---\n- a\n- b\n---\nz"), json!(["a", "b"]));
+        assert_eq!(fm("---json\n{\"a\": 1}\n---\n"), json!({ "a": 1 }));
+        assert!(parse_note("---js\n({ a: 1 })\n---\n").is_err());
+        assert!(parse_note("---\na: 1\na: 2\n---\n").is_err());
+        assert!(parse_note("---\na: [\n---\n").is_err());
+        assert!(parse_note("---\na: !custom x\n---\n").is_err());
+    }
+
+    #[test]
+    fn frontmatter_keeps_key_order() {
+        let keys: Vec<_> = fm("---\nz: 1\na: 2\nm: 3\n---\n")
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        assert_eq!(keys, ["z", "a", "m"]);
+    }
+
+    #[test]
+    fn scalars_follow_js_yaml_3() {
+        // Values checked against gray-matter 4.0.3 / js-yaml 3.15 in Node.
+        let data = fm(concat!(
+            "---\n",
+            "a: 0755\nb: 012\nc: 1:30\nd: 2024-01-02\ne: 2024-01-02 10:11:12\n",
+            "f: \"2024-01-02\"\ng: 1_000\nh: .5\ni: yes\nj: 0x1F\nk: +12\nl: 1e3\n",
+            "m: 1.0\nn: 2024-1-2 3:04:05.6 +02\no: .inf\np: 0o17\nq: 08\nr: 190:20:30.15\n",
+            "s: ~\nt: True\nu: !!str 12\nv: 'x'\nw: -0\nx: 2024-02-30\ny: 1.5e-3\n",
+            "anchor: &k [1, two]\nalias: *k\nempty:\n",
+            "---\n"
+        ));
+        assert_eq!(
+            data,
+            json!({
+                "a": 493, "b": 10, "c": 90, "d": "2024-01-02T00:00:00.000Z",
+                "e": "2024-01-02T10:11:12.000Z", "f": "2024-01-02", "g": 1000, "h": 0.5,
+                "i": "yes", "j": 31, "k": 12, "l": 1000, "m": 1,
+                "n": "2024-01-02T01:04:05.600Z", "o": null, "p": "0o17", "q": "08",
+                "r": 685_230.15, "s": null, "t": true, "u": "12", "v": "x", "w": 0,
+                "x": "2024-03-01T00:00:00.000Z", "y": 0.0015,
+                "anchor": [1, "two"], "alias": [1, "two"], "empty": null
+            })
+        );
+    }
+
+    #[test]
+    fn title_is_the_first_heading_text() {
+        let title = |md: &str| parse_note(md).unwrap().title;
+        assert_eq!(
+            title("intro\n\n## *Deep* `code` <b>x</b>\n# Later"),
+            Some("Deep code <b>x</b>".into())
+        );
+        assert_eq!(title("Setext\nline\n===\n"), Some("Setext\nline".into()));
+        assert_eq!(
+            title("> # Quoted ![alt](i.png)\n"),
+            Some("Quoted alt".into())
+        );
+        assert_eq!(title("```\n# not a heading\n```\n"), None);
+        assert_eq!(title("#   \n# Second"), None);
+        assert_eq!(title("---\ntitle: x\n---\nplain"), None);
+    }
+
+    #[test]
+    fn wikilinks_match_the_node_regex() {
+        let links = |md: &str| parse_note(md).unwrap().links;
+        let link = |target: &str, alias: Option<&str>| WikiLink {
+            target: target.into(),
+            alias: alias.map(Into::into),
+        };
+        assert_eq!(
+            links("See [[a/b]] and [[ c | Alias|x ]], [[]], [[d|]], [[e]\n[[f\n|g]]"),
+            vec![
+                link("a/b", None),
+                link("c", Some("Alias|x")),
+                link("f", Some("g"))
+            ]
+        );
+        assert_eq!(links("`[[code]]` ![[[img]]](x.png) [[*em*]]"), vec![]);
+        assert_eq!(
+            links("```\n[[fenced]]\n```\n- [[item]]\n\n| [[cell]] |\n|-|\n"),
+            vec![link("item", None), link("cell", None)]
+        );
+        assert_eq!(
+            links("[[a]][[b|B]]"),
+            vec![link("a", None), link("b", Some("B"))]
+        );
+    }
+}

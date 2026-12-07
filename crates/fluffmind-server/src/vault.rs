@@ -6,10 +6,12 @@
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use tokio::sync::Mutex;
 
 use crate::fsio::write_atomic;
+use crate::index::{Index, NoteRead, NoteSummary};
 
 /// Marks an explicit (possibly empty) folder; same name as the Node server's.
 pub const FOLDER_MARKER: &str = ".fluffmind-folder";
@@ -36,6 +38,7 @@ pub struct Vault {
     /// Canonical root: symlink checks compare canonical paths against it.
     root: PathBuf,
     lock: Mutex<()>,
+    index: Arc<Index>,
 }
 
 /// Vault-relative POSIX path → absolute path, rejecting anything that could leave the
@@ -86,16 +89,44 @@ async fn exists(path: &Path) -> Result<bool, VaultError> {
 }
 
 impl Vault {
-    pub fn open(path: &Path) -> Result<Self, String> {
+    /// Starts the vault's file watcher; the index itself is built on first use.
+    pub fn open(path: &Path, content_roots: Vec<String>) -> Result<Self, String> {
         let root =
             std::fs::canonicalize(path).map_err(|e| format!("Vault {}: {e}", path.display()))?;
         if !root.is_dir() {
             return Err(format!("Vault {} is not a directory", path.display()));
         }
         Ok(Self {
+            index: Arc::new(Index::open(root.clone(), content_roots)),
             root,
             lock: Mutex::new(()),
         })
+    }
+
+    /// Runs blocking index work (directory walk, parsing) off the async runtime.
+    async fn with_index<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Index) -> std::io::Result<T> + Send + 'static,
+    ) -> Result<T, VaultError> {
+        let index = self.index.clone();
+        tokio::task::spawn_blocking(move || work(&index))
+            .await
+            .map_err(std::io::Error::other)?
+            .map_err(VaultError::Io)
+    }
+
+    /// Notes sorted by title, and explicit folders.
+    pub async fn list_notes(&self) -> Result<(Vec<NoteSummary>, Vec<String>), VaultError> {
+        self.with_index(Index::list).await
+    }
+
+    /// An indexed note with its body and resolved links.
+    pub async fn read_note(&self, id: &str) -> Result<NoteRead, VaultError> {
+        let path = self.note_path(id).await?;
+        let id = id.trim().to_string();
+        self.with_index(move |index| index.read(&id, &path))
+            .await?
+            .ok_or_else(|| VaultError::NotFound("Note not found".into()))
     }
 
     /// The deepest existing part of `path` must resolve inside the root: a symlinked
@@ -132,23 +163,13 @@ impl Vault {
             .await
     }
 
-    pub async fn read_note(&self, id: &str) -> Result<String, VaultError> {
-        let path = self.note_path(id).await?;
-        match tokio::fs::read_to_string(&path).await {
-            Ok(content) => Ok(content),
-            Err(e) if e.kind() == ErrorKind::NotFound => {
-                Err(VaultError::NotFound("Note not found".into()))
-            }
-            Err(e) => Err(e.into()),
-        }
-    }
-
     /// Returns whether the note was created.
     pub async fn write_note(&self, id: &str, content: &str) -> Result<bool, VaultError> {
         let _guard = self.lock.lock().await;
         let path = self.note_path(id).await?;
         let created = !exists(&path).await?;
         write_atomic(&path, content.as_bytes()).await?;
+        self.index.note_changed(&path);
         Ok(created)
     }
 
@@ -156,11 +177,14 @@ impl Vault {
     pub async fn delete_note(&self, id: &str) -> Result<bool, VaultError> {
         let _guard = self.lock.lock().await;
         let path = self.note_path(id).await?;
-        match tokio::fs::remove_file(&path).await {
-            Ok(()) => Ok(true),
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
-            Err(e) => Err(e.into()),
-        }
+        let removed = match tokio::fs::remove_file(&path).await {
+            Ok(()) => true,
+            Err(e) if e.kind() == ErrorKind::NotFound => false,
+            Err(e) => return Err(e.into()),
+        };
+        // Marked after the change: a list racing it must not consume the mark early.
+        self.index.note_changed(&path);
+        Ok(removed)
     }
 
     pub async fn rename_note(&self, id: &str, new_id: &str) -> Result<(), VaultError> {
@@ -180,6 +204,8 @@ impl Vault {
             tokio::fs::create_dir_all(dir).await?;
         }
         tokio::fs::rename(&from, &to).await?;
+        self.index.note_changed(&from);
+        self.index.note_changed(&to);
         Ok(())
     }
 
@@ -188,6 +214,7 @@ impl Vault {
         let dir = self.folder_path(folder).await?;
         tokio::fs::create_dir_all(&dir).await?;
         tokio::fs::write(dir.join(FOLDER_MARKER), "{}\n").await?;
+        self.index.tree_changed();
         Ok(())
     }
 
@@ -212,6 +239,7 @@ impl Vault {
             tokio::fs::create_dir_all(dir).await?;
         }
         tokio::fs::rename(&from, &to).await?;
+        self.index.tree_changed();
         Ok(())
     }
 
@@ -225,6 +253,7 @@ impl Vault {
         if recursive {
             // Does not follow symlinks: a link to outside is unlinked, not emptied.
             tokio::fs::remove_dir_all(&dir).await?;
+            self.index.tree_changed();
             return Ok(());
         }
         let mut entries = tokio::fs::read_dir(&dir).await?;
@@ -239,6 +268,7 @@ impl Vault {
             Err(e) => return Err(e.into()),
         }
         tokio::fs::remove_dir(&dir).await?;
+        self.index.tree_changed();
         Ok(())
     }
 }
