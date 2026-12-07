@@ -8,7 +8,7 @@
  * Usage: node scripts/portable-smoke.mjs <package dir>   (e.g. dist/portable/fluffmind-linux-x64)
  */
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -47,12 +47,13 @@ const files = dir => readdirSync(dir, { withFileTypes: true })
 const defaultVault = join(pkg, 'vault')
 const vault = mkdtempSync(join(tmpdir(), 'fluffmind-smoke-'))
 const [port, daemonPort] = [await freePort(), await freePort()]
+// CI unpacks the package inside the repo checkout (dist/portable/…): stop Git discovery at
+// the package's parent, as for a user's download, or the vault counts as a nested work tree.
+const gitEnv = { ...process.env, GIT_CEILING_DIRECTORIES: dirname(pkg) }
 const run = (command, ...extra) => spawnSync(
   launcher,
   [command, '--no-open', '--port', String(port), '--daemon-port', String(daemonPort), ...extra],
-  // CI unpacks the package inside the repo checkout (dist/portable/…): stop Git discovery at
-  // the package's parent, as for a user's download, or the vault counts as a nested work tree.
-  { cwd: pkg, stdio: 'inherit', shell: win, env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(pkg) } },
+  { cwd: pkg, stdio: 'inherit', shell: win, env: gitEnv },
 )
 const [app, daemon] = [`http://127.0.0.1:${port}`, `http://127.0.0.1:${daemonPort}`]
 
@@ -68,7 +69,8 @@ try {
   })
   assert(save.ok, `PUT /api/notes/smoke returned ${save.status}`)
   assert(readFileSync(join(defaultVault, 'smoke.md'), 'utf8').includes('portable-default-ok'), 'smoke.md not updated')
-  const log = spawnSync('git', ['-C', defaultVault, 'log', '--format=%s'], { encoding: 'utf8' })
+  assert(existsSync(join(defaultVault, '.git')), 'default vault was not git-inited')
+  const log = spawnSync('git', ['-C', defaultVault, 'log', '--format=%s'], { encoding: 'utf8', env: gitEnv })
   assert(log.status === 0 && /smoke/.test(log.stdout), 'save of smoke not committed in the default vault')
   assert(run('stop').status === 0, 'launcher stop failed')
   await until(async () => !(await up(`${app}/api/health`)), 'the app to stop', 20)
