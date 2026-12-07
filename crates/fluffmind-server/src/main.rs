@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
 use fluffmind_server::api::Legacy;
-use fluffmind_server::auth::{Lock, Secret, Store};
+use fluffmind_server::auth::{tighten_data_dir, Lock, Secret, Store};
 use fluffmind_server::config::{check_bind, is_loopback, load, save_lock, start_lock};
 use fluffmind_server::server::{router, Config};
 use fluffmind_server::snapshot::{find_git, GitMode, DEFAULT_IDLE};
@@ -113,7 +113,7 @@ async fn set_secret(secret: Secret, args: SecretArgs) -> Result<(), String> {
     // A new secret ends the sessions the old one opened.
     Store::open(&dir)?.revoke_all()?;
     println!(
-        "Lock set ({}) in {}; every session ended. Restart `fluffmind serve` to apply it.",
+        "Lock set ({}) in {}; every session ended. A running server uses a new secret of the same kind at once; restart it to switch between PIN and password.",
         secret.name(),
         file.display()
     );
@@ -127,6 +127,11 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
     let dir = data_dir(args.data_dir.as_ref())?;
     let admin_password = std::env::var("FLUFFMIND_ADMIN_PASSWORD").ok();
     let lock = start_lock(&dir, admin_password.as_deref()).await?;
+    if lock.is_some() {
+        for path in tighten_data_dir(&dir)? {
+            println!("tightened permissions to owner-only: {}", path.display());
+        }
+    }
     check_bind(
         &args.host,
         token.as_deref(),

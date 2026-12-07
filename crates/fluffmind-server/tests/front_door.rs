@@ -338,11 +338,16 @@ async fn echo_server() -> String {
             .headers()
             .get(header::HOST)
             .map(|h| h.to_str().unwrap().to_string());
+        let cookie = request
+            .headers()
+            .get(header::COOKIE)
+            .map(|h| h.to_str().unwrap().to_string());
         let body = request.into_body().collect().await.unwrap().to_bytes();
         axum::Json(json!({
             "method": method,
             "uri": uri,
             "host": host,
+            "cookie": cookie,
             "body": String::from_utf8_lossy(&body),
         }))
     });
@@ -373,6 +378,15 @@ async fn unported_api_routes_go_to_the_legacy_server_or_404() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["uri"], "/api/deployment-info?x=1");
     assert_eq!(body["host"], legacy.trim_start_matches("http://"));
+    // Its own cookies go through; the solo-lock session never does.
+    let with_cookies = Request::get("/api/deployment-info")
+        .header(header::COOKIE, "better-auth=1; fm_session=secret")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        call(&app, with_cookies).await.json()["cookie"],
+        "better-auth=1"
+    );
     // A route ported for other methods: the missing method is proxied too.
     let (_, body) = send(
         &app,

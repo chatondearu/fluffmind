@@ -19,7 +19,7 @@ const PASSWORD: &str = "correct horse";
 
 struct Fixture {
     vault: tempfile::TempDir,
-    _data: tempfile::TempDir,
+    data: tempfile::TempDir,
     app: Router,
 }
 
@@ -31,6 +31,14 @@ fn locked(secret: Secret, value: &str, token: Option<&str>, secure_cookie: bool)
     std::fs::write(spa.join("200.html"), "<div id=__nuxt>the app</div>").unwrap();
     std::fs::write(spa.join("_nuxt/app.js"), "console.log('the app')").unwrap();
     std::fs::write(vault.path().join("secret.md"), "# Secret note\n").unwrap();
+    // As `fluffmind serve` does: the lock comes from the data dir's fluffmind.toml.
+    let lock = Lock::new(secret, value).unwrap();
+    let toml = format!(
+        "[auth]\nmode = \"{}\"\nhash = \"{}\"\n",
+        secret.name(),
+        lock.hash
+    );
+    std::fs::write(data.path().join("fluffmind.toml"), toml).unwrap();
     let app = router(Config {
         vaults: vec![VaultEntry {
             id: "default".into(),
@@ -39,20 +47,13 @@ fn locked(secret: Secret, value: &str, token: Option<&str>, secure_cookie: bool)
         }],
         token: token.map(str::to_string),
         spa_dir: Some(spa),
-        lock: Some(Lock {
-            secret,
-            hash: hash_secret(value).unwrap(),
-        }),
+        lock: Some(lock),
         data_dir: Some(data.path().to_path_buf()),
         secure_cookie,
         ..Default::default()
     })
     .unwrap();
-    Fixture {
-        vault,
-        _data: data,
-        app,
-    }
+    Fixture { vault, data, app }
 }
 
 struct Answer {
@@ -293,6 +294,56 @@ async fn login_sets_a_strict_http_only_cookie_and_logout_ends_it() {
         .unwrap()
         .to_string();
     assert!(set.ends_with("; Secure"), "{set}");
+}
+
+#[tokio::test]
+async fn parallel_guesses_get_five_checks_and_no_more() {
+    let fixture = locked(Secret::Pin, PIN, None, false);
+    let guesses = (0..20).map(|i| {
+        let app = fixture.app.clone();
+        tokio::spawn(async move {
+            call(&app, login_from(&format!("{:06}", i), [127, 0, 0, 1]))
+                .await
+                .status
+        })
+    });
+    let mut statuses = Vec::new();
+    for guess in guesses {
+        statuses.push(guess.await.unwrap());
+    }
+    let wrong = statuses
+        .iter()
+        .filter(|s| **s == StatusCode::UNAUTHORIZED)
+        .count();
+    let refused = statuses
+        .iter()
+        .filter(|s| **s == StatusCode::TOO_MANY_REQUESTS)
+        .count();
+    assert_eq!((wrong, refused), (5, 15), "{statuses:?}");
+}
+
+#[tokio::test]
+async fn a_new_pin_set_while_running_applies_at_once() {
+    let fixture = locked(Secret::Pin, PIN, None, false);
+    let new = Lock::new(Secret::Pin, "135790").unwrap();
+    fluffmind_server::config::save_lock(fixture.data.path(), &new)
+        .await
+        .unwrap();
+    assert_eq!(
+        login(&fixture.app, PIN).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(login(&fixture.app, "135790").await.status, StatusCode::OK);
+
+    // A switch to a password needs a restart (other bind rules): no login until then.
+    let password = Lock::new(Secret::Password, PASSWORD).unwrap();
+    fluffmind_server::config::save_lock(fixture.data.path(), &password)
+        .await
+        .unwrap();
+    for value in [PASSWORD, PIN, "135790"] {
+        let answer = login(&fixture.app, value).await;
+        assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE, "{value}");
+    }
 }
 
 #[tokio::test]

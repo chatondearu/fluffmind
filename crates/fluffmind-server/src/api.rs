@@ -331,6 +331,7 @@ impl Legacy {
         for name in HOP_HEADERS {
             request.headers_mut().remove(name);
         }
+        crate::auth::strip_session_cookie(request.headers_mut());
         match self.client.request(request).await {
             Ok(response) => {
                 let mut response = response.map(Body::new);

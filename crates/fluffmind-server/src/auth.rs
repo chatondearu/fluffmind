@@ -7,9 +7,9 @@
 //! `POST /login` `{ "secret": "…" }` → 200 + session cookie, 401 wrong secret, 429 while
 //! locked out (`Retry-After`). `POST /logout` ends the session.
 
-use std::collections::HashMap;
-use std::net::SocketAddr;
-use std::path::Path;
+use std::collections::{HashMap, VecDeque};
+use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -26,6 +26,8 @@ use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use crate::config::CONFIG_FILE;
+use crate::fsio::{create_private_dir, tighten, touch_private, PRIVATE_DIR, PRIVATE_FILE};
 use crate::server::{json_body, ApiError, Shared};
 
 pub const DB_FILE: &str = "fluffmind.db";
@@ -129,11 +131,12 @@ const MIGRATIONS: [&str; 1] = [
 pub struct Store(Mutex<Connection>);
 
 impl Store {
-    /// Creates the file (and the data dir) if needed and migrates it.
+    /// Creates the file (and the data dir) owner-only if needed and migrates it.
     pub fn open(data_dir: &Path) -> Result<Self, String> {
         let file = data_dir.join(DB_FILE);
         let fail = |e: &dyn std::fmt::Display| format!("{}: {e}", file.display());
-        std::fs::create_dir_all(data_dir).map_err(|e| fail(&e))?;
+        create_private_dir(data_dir).map_err(|e| fail(&e))?;
+        touch_private(&file).map_err(|e| fail(&e))?;
         let mut conn = Connection::open(&file).map_err(|e| fail(&e))?;
         conn.pragma_update(None, "journal_mode", "WAL")
             .map_err(|e| fail(&e))?;
@@ -190,6 +193,22 @@ impl Store {
     }
 }
 
+/// Run on start: the data dir owner-only (0700) and the files holding the hash or the
+/// sessions 0600, as `set-pin` and `Store::open` create them. Returns what it changed (an
+/// older install, a copied folder).
+pub fn tighten_data_dir(data_dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut changed = Vec::new();
+    let files = [CONFIG_FILE, DB_FILE, "fluffmind.db-wal", "fluffmind.db-shm"];
+    let paths = std::iter::once((data_dir.to_path_buf(), PRIVATE_DIR))
+        .chain(files.iter().map(|f| (data_dir.join(f), PRIVATE_FILE)));
+    for (path, mode) in paths {
+        if tighten(&path, mode).map_err(|e| format!("{}: {e}", path.display()))? {
+            changed.push(path);
+        }
+    }
+    Ok(changed)
+}
+
 fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
     let tx = conn.transaction()?;
     tx.execute(
@@ -219,6 +238,11 @@ const FIRST_LOCKOUT: Duration = Duration::from_secs(30);
 const MAX_LOCKOUT: Duration = Duration::from_secs(3600);
 /// Bounds the memory a flood of client addresses can take.
 const MAX_CLIENTS: usize = 10_000;
+/// Failures from all clients together within `GLOBAL_WINDOW` that pause every login until
+/// the window clears: many addresses cannot add up to a fast guessing rate, and at most
+/// this many argon2id checks (19 MiB each) run per window.
+const GLOBAL_MAX: usize = 20;
+const GLOBAL_WINDOW: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 struct Failures {
@@ -227,23 +251,56 @@ struct Failures {
 }
 
 /// After 5 failures in a row a key is locked out for 30 s, then each further failure
-/// doubles it (up to 1 h). A success clears the key.
+/// doubles it (up to 1 h); 20 failures from all keys in a minute pause everyone. A success
+/// clears the key.
 #[derive(Default)]
-pub struct Limiter(HashMap<String, Failures>);
+pub struct Limiter {
+    clients: HashMap<String, Failures>,
+    /// Times of the last failures from all keys (at most `GLOBAL_MAX`).
+    recent: VecDeque<Instant>,
+}
 
 impl Limiter {
-    /// How long `key` must still wait, if it is locked out.
+    /// How long `key` must still wait, if it (or everyone) is locked out.
     pub fn wait(&self, key: &str, now: Instant) -> Option<Duration> {
-        let until = self.0.get(key)?.until?;
+        let mine = self.clients.get(key).and_then(|f| f.until);
+        let everyone = (self.recent.len() >= GLOBAL_MAX)
+            .then(|| self.recent.front().map(|oldest| *oldest + GLOBAL_WINDOW))
+            .flatten();
+        let until = mine.into_iter().chain(everyone).max()?;
         (until > now).then(|| until - now)
     }
 
+    /// Reserves one login attempt: `Err(wait)` while locked out, else it counts as a
+    /// failure until `succeeded`. Counting before the argon2id check lets the check run
+    /// outside the lock without parallel guesses slipping past the lockout.
+    pub fn attempt(&mut self, key: &str, now: Instant) -> Result<(), Duration> {
+        match self.wait(key, now) {
+            Some(wait) => Err(wait),
+            None => {
+                self.failed(key, now);
+                Ok(())
+            }
+        }
+    }
+
     pub fn failed(&mut self, key: &str, now: Instant) {
-        if self.0.len() >= MAX_CLIENTS && !self.0.contains_key(key) {
-            self.0
+        while self
+            .recent
+            .front()
+            .is_some_and(|t| *t + GLOBAL_WINDOW <= now)
+        {
+            self.recent.pop_front();
+        }
+        if self.recent.len() >= GLOBAL_MAX {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(now);
+        if self.clients.len() >= MAX_CLIENTS && !self.clients.contains_key(key) {
+            self.clients
                 .retain(|_, f| f.until.is_some_and(|until| until > now));
         }
-        let entry = self.0.entry(key.to_string()).or_default();
+        let entry = self.clients.entry(key.to_string()).or_default();
         entry.count += 1;
         if entry.count >= FREE_TRIES {
             let doublings = (entry.count - FREE_TRIES).min(16);
@@ -254,8 +311,26 @@ impl Limiter {
         }
     }
 
+    /// The attempt `attempt` reserved was right: clears the key and takes that one failure
+    /// back from the global count.
     pub fn succeeded(&mut self, key: &str) {
-        self.0.remove(key);
+        self.clients.remove(key);
+        self.recent.pop_back();
+    }
+}
+
+/// The limiter key of a password login: the client address, an IPv6 client by its /64
+/// (one host usually owns the whole prefix and could rotate through it).
+fn client_key(ip: IpAddr) -> String {
+    match ip {
+        IpAddr::V4(v4) => v4.to_string(),
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => v4.to_string(),
+            None => {
+                let s = v6.segments();
+                format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+            }
+        },
     }
 }
 
@@ -264,10 +339,10 @@ impl Limiter {
 /// The lock of a running server.
 pub(crate) struct Solo {
     lock: Lock,
+    data_dir: PathBuf,
     store: Store,
-    /// Held across the whole check → verify → record of a login: parallel guesses cannot
-    /// slip past the lockout, and the owner's account sees one argon2id check at a time.
-    limiter: tokio::sync::Mutex<Limiter>,
+    /// Never held across the argon2id check (`Limiter::attempt` reserves the try).
+    limiter: Mutex<Limiter>,
     secure_cookie: bool,
 }
 
@@ -275,6 +350,7 @@ impl Solo {
     pub(crate) fn new(lock: Lock, data_dir: &Path, secure_cookie: bool) -> Result<Self, String> {
         Ok(Self {
             lock,
+            data_dir: data_dir.to_path_buf(),
             store: Store::open(data_dir)?,
             limiter: Default::default(),
             secure_cookie,
@@ -283,6 +359,20 @@ impl Solo {
 
     pub(crate) fn secret(&self) -> Secret {
         self.lock.secret
+    }
+
+    fn limiter(&self) -> std::sync::MutexGuard<'_, Limiter> {
+        self.limiter.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The hash in `fluffmind.toml` now, so `set-pin` / `set-password` apply without a
+    /// restart. `None` (no login at all, fail closed) after a switch between PIN and
+    /// password (the bind rules differ: restart), or when the file no longer reads.
+    fn current_hash(&self) -> Option<String> {
+        match crate::config::load_lock(&self.data_dir) {
+            Ok(Some(lock)) if lock.secret == self.lock.secret => Some(lock.hash),
+            _ => None,
+        }
     }
 
     pub(crate) fn has_session(&self, headers: &HeaderMap) -> bool {
@@ -309,6 +399,32 @@ fn session_token(headers: &HeaderMap) -> Option<String> {
         .map(str::to_string)
 }
 
+/// Drops the session cookie from requests leaving for the legacy server: it never needs it.
+pub(crate) fn strip_session_cookie(headers: &mut HeaderMap) {
+    let kept: Vec<String> = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .map(|v| {
+            v.split(';')
+                .map(str::trim)
+                .filter(|pair| {
+                    pair.split_once('=')
+                        .is_none_or(|(name, _)| name.trim() != COOKIE)
+                })
+                .collect::<Vec<_>>()
+                .join("; ")
+        })
+        .filter(|v| !v.is_empty())
+        .collect();
+    headers.remove(header::COOKIE);
+    for value in kept {
+        if let Ok(value) = HeaderValue::from_str(&value) {
+            headers.append(header::COOKIE, value);
+        }
+    }
+}
+
 pub(crate) fn routes() -> Router<Shared> {
     Router::new()
         .route("/login", get(page).post(login))
@@ -330,7 +446,7 @@ async fn login(State(state): State<Shared>, request: Request) -> Result<Response
     let solo = solo(&state)?;
     // A PIN guards one account on one machine: every client counts against the same
     // lockout. A password is reachable from the network: per client, so a stranger cannot
-    // lock the owner out.
+    // lock the owner out (the global ceiling still caps the total rate).
     // shortcut: behind a reverse proxy every client shares the proxy's address; trusted
     // forwarded headers come with forward-auth (R5b).
     let (parts, body) = request.into_parts();
@@ -339,7 +455,7 @@ async fn login(State(state): State<Shared>, request: Request) -> Result<Response
         Secret::Password => parts
             .extensions
             .get::<ConnectInfo<SocketAddr>>()
-            .map_or("unknown".into(), |info| info.0.ip().to_string()),
+            .map_or("unknown".into(), |info| client_key(info.0.ip())),
     };
     let body = axum::body::to_bytes(body, LOGIN_BODY_LIMIT)
         .await
@@ -352,20 +468,24 @@ async fn login(State(state): State<Shared>, request: Request) -> Result<Response
         .ok_or_else(|| ApiError::bad_request("Body must include string \"secret\""))?
         .to_string();
 
-    let mut limiter = solo.limiter.lock().await;
-    if let Some(wait) = limiter.wait(&key, Instant::now()) {
+    let reserved = solo.limiter().attempt(&key, Instant::now());
+    if let Err(wait) = reserved {
         return Ok(locked_out(wait));
     }
-    let hash = solo.lock.hash.clone();
+    let Some(hash) = solo.current_hash() else {
+        solo.limiter().succeeded(&key); // not a guess
+        return Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The lock changed kind or fluffmind.toml does not read: restart fluffmind",
+        ));
+    };
     let ok = tokio::task::spawn_blocking(move || verify(&hash, &value))
         .await
         .unwrap_or(false);
     if !ok {
-        limiter.failed(&key, Instant::now());
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Wrong secret"));
     }
-    limiter.succeeded(&key);
-    drop(limiter);
+    solo.limiter().succeeded(&key);
 
     let token = solo
         .store
@@ -539,6 +659,88 @@ mod tests {
 
         limiter.succeeded("owner");
         assert_eq!(limiter.wait("owner", later), None);
+    }
+
+    #[test]
+    fn many_clients_together_hit_the_global_ceiling() {
+        let mut limiter = Limiter::default();
+        let start = Instant::now();
+        for client in 0..GLOBAL_MAX - 1 {
+            limiter.failed(&format!("10.0.0.{client}"), start);
+        }
+        assert_eq!(limiter.wait("fresh", start), None);
+        limiter.failed("10.0.1.1", start);
+        assert_eq!(limiter.wait("fresh", start), Some(GLOBAL_WINDOW));
+        assert_eq!(limiter.wait("fresh", start + GLOBAL_WINDOW), None);
+        // Old failures leave the window: a slow trickle never trips it.
+        let later = start + GLOBAL_WINDOW;
+        limiter.failed("10.0.1.2", later);
+        assert_eq!(limiter.wait("fresh", later), None);
+    }
+
+    #[test]
+    fn an_attempt_is_counted_before_its_check() {
+        let mut limiter = Limiter::default();
+        let now = Instant::now();
+        // Five checks may be in flight at once; the sixth is refused before any ends.
+        for _ in 0..FREE_TRIES {
+            assert_eq!(limiter.attempt("owner", now), Ok(()));
+        }
+        assert_eq!(limiter.attempt("owner", now), Err(FIRST_LOCKOUT));
+        limiter.succeeded("owner");
+        assert_eq!(limiter.attempt("owner", now), Ok(()));
+        limiter.succeeded("owner");
+        assert_eq!(
+            limiter.recent.len(),
+            FREE_TRIES as usize - 1,
+            "successes are taken back"
+        );
+    }
+
+    #[test]
+    fn ipv6_clients_are_keyed_by_their_64() {
+        let key = |ip: &str| client_key(ip.parse().unwrap());
+        assert_eq!(key("203.0.113.7"), "203.0.113.7");
+        assert_eq!(key("::ffff:203.0.113.7"), "203.0.113.7");
+        assert_eq!(key("2001:db8:1:2::1"), "2001:db8:1:2::/64");
+        assert_eq!(key("2001:db8:1:2:ffff::9"), key("2001:db8:1:2::1"));
+        assert_ne!(key("2001:db8:1:3::1"), key("2001:db8:1:2::1"));
+    }
+
+    #[test]
+    fn the_session_cookie_never_reaches_the_legacy_server() {
+        let mut headers = HeaderMap::new();
+        headers.append(header::COOKIE, "a=1; fm_session=tok; b=2".parse().unwrap());
+        headers.append(header::COOKIE, "fm_session=tok".parse().unwrap());
+        strip_session_cookie(&mut headers);
+        let left: Vec<_> = headers.get_all(header::COOKIE).iter().collect();
+        assert_eq!(left, ["a=1; b=2"]);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_hash_and_the_sessions_are_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("data");
+        let lock = Lock::new(Secret::Pin, "123456").unwrap();
+        let file = crate::config::save_lock(&dir, &lock).await.unwrap();
+        Store::open(&dir).unwrap();
+        assert_eq!(mode(&dir), 0o700);
+        assert_eq!(mode(&file), 0o600);
+        assert_eq!(mode(&dir.join(DB_FILE)), 0o600);
+        assert_eq!(tighten_data_dir(&dir).unwrap(), Vec::<PathBuf>::new());
+
+        // An older install: loosened files are tightened on start, and reported.
+        let open = std::fs::Permissions::from_mode;
+        std::fs::set_permissions(&dir, open(0o755)).unwrap();
+        std::fs::set_permissions(&file, open(0o644)).unwrap();
+        std::fs::set_permissions(dir.join(DB_FILE), open(0o640)).unwrap();
+        let changed = tighten_data_dir(&dir).unwrap();
+        assert_eq!(changed, vec![dir.clone(), file.clone(), dir.join(DB_FILE)]);
+        assert_eq!((mode(&dir), mode(&file)), (0o700, 0o600));
+        assert_eq!(mode(&dir.join(DB_FILE)), 0o600);
     }
 
     #[test]

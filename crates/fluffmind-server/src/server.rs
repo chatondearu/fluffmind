@@ -62,7 +62,8 @@ pub struct Config {
     /// Idle time after the last save before a snapshot (`snapshot::DEFAULT_IDLE`).
     pub snapshot_idle: Duration,
     /// Solo lock (R4b): every route except `/health` and `/login` needs a session (or the
-    /// bearer token, when set).
+    /// bearer token, when set). It must be the lock of `data_dir`'s `fluffmind.toml`, which
+    /// each login reads again.
     pub lock: Option<Lock>,
     /// Holds `fluffmind.db` (sessions); required with `lock`.
     pub data_dir: Option<PathBuf>,

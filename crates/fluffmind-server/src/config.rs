@@ -215,11 +215,12 @@ fn with_lock(text: &str, lock: &Lock) -> Result<String, String> {
 }
 
 /// Writes the lock into `<data dir>/fluffmind.toml` (created if missing); returns its path.
+/// The file and the data dir end up owner-only: the hash of a 6-digit PIN is cracked
+/// offline in seconds by anyone who can read it.
 pub async fn save_lock(data_dir: &Path, lock: &Lock) -> Result<PathBuf, String> {
     let file = data_dir.join(CONFIG_FILE);
     let text = with_lock(&read_config(data_dir)?.unwrap_or_default(), lock)?;
-    crate::fsio::write_atomic(&file, text.as_bytes())
-        .await
+    crate::fsio::write_private(&file, text.as_bytes())
         .map_err(|e| format!("{}: {e}", file.display()))?;
     Ok(file)
 }
