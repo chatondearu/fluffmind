@@ -1,6 +1,6 @@
 ---
 title: "feat(core): backlinks, graph, search and SSE events in Rust"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-07
 blocked_by: [rust-core-r2a-index-read-api]
@@ -20,6 +20,7 @@ Rust serves backlinks, the graph, keyword/frontmatter search and an SSE change s
 
 ## Notes
 
+- PR: https://github.com/chatondearu/fluffmind/pull/170
 - Routes: `GET /core/v1/vaults/{vault}/graph` → `{ nodes, edges }` (as `GET /api/graph`); `GET …/search?q=&limit=` → `[{ id, title }]` (the MCP `search_notes` rules: id or title, case-insensitive, sorted by title, `limit` 1–100, default 20); the note read now has `backlinks` (sorted by title, one entry per link, like Node; no `filePath`); `GET /core/v1/events` (SSE).
 - Events: one `data:` JSON per change made through the core API: `{ vault, change: "created" | "changed" | "deleted", id }`, or `{ vault, change: "tree" }` after a folder change; a rename sends `deleted` + `created`; a subscriber that falls 256 events behind gets `{ "change": "lagged", missed }`. Like Node's vault invalidate events, external edits send nothing (the watcher still refreshes the index). Bearer-gated like every route. Test `a_save_emits_one_event_within_100_ms`; over a real socket the event arrived 4 ms after the PUT. `fluffmind serve` now gives open connections 1 s after SIGTERM (an event stream never ends by itself).
 - Search scope: "keyword and frontmatter search" = server search on id/title (parity with Node's MCP/agent search) plus the sidebar filter, which matches title, id and frontmatter `tags` client-side over the note list (frontmatter is in the list). No server-side frontmatter search exists in Node, so none is added here (PLAN-043 rule 5, no scope beyond parity).
