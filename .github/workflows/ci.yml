@@ -179,7 +179,8 @@ jobs:
       - name: Build core
         run: cargo build --locked -p fluffmind-server
 
-      # One instance per shape (e2e/parity/README.md § Targets): solo, no lock. A debug build
+      # One instance per shape (e2e/parity/README.md § Targets): solo, no lock (project `app`),
+      # and team mode on its own copy of the test vault (project `app-team`). A debug build
       # serves the SPA from apps/web/.output/public.
       - name: Serve app (solo)
         run: |
@@ -192,7 +193,13 @@ jobs:
             echo "PARITY_APP_LOCK=none"
           } >> "$GITHUB_ENV"
 
-      # One run covers both targets: the `app` project exists because PARITY_APP_URL is set.
+      # data.js's users, teams and grants through the R5a API (Archive `read` for `core`).
+      - name: Serve app (team)
+        run: |
+          node e2e/parity/team-instance.mjs target/debug/fluffmind "$RUNNER_TEMP/parity-vault-team" 8789
+          echo "PARITY_APP_TEAM_URL=http://127.0.0.1:8789" >> "$GITHUB_ENV"
+
+      # One run covers both targets: the `app` / `app-team` projects exist because their URLs are set.
       - name: Parity UI
         run: |
           update=""
