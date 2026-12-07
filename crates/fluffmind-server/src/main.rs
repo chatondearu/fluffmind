@@ -13,7 +13,7 @@ use fluffmind_server::config::{
 };
 use fluffmind_server::server::{router, Config};
 use fluffmind_server::snapshot::{find_git, GitMode, DEFAULT_IDLE};
-use fluffmind_server::team::{bootstrap_admin, Role};
+use fluffmind_server::team::{bootstrap_admin, issue_password_link, Role};
 use fluffmind_server::{agent, migrate};
 
 /// Fluffmind core server (ADR-021). Saves write files only; no Git on the save path.
@@ -64,6 +64,23 @@ enum Command {
     /// flattened. Run it with --dry-run first; it never deletes a file, and a second run
     /// changes nothing
     MigrateFromV1(MigrateArgs),
+    /// Print a new single-use set-password link (30 days) for an account (team mode): a
+    /// migrated account whose link was lost, or a forgotten password. Once used, it replaces
+    /// the password and ends the account's sessions
+    PasswordLink(PasswordLinkArgs),
+}
+
+#[derive(Args)]
+struct PasswordLinkArgs {
+    /// The account's email
+    #[arg(long)]
+    user: String,
+    /// Address of the instance, for the link
+    #[arg(long, default_value = "http://127.0.0.1:8788")]
+    url: String,
+    /// Directory holding fluffmind.toml and fluffmind.db [default: ~/.fluffmind]
+    #[arg(long, env = "FLUFFMIND_DATA_DIR")]
+    data_dir: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -398,7 +415,7 @@ fn migrate_from_v1(args: MigrateArgs) -> Result<(), String> {
     let applied = migrate::apply(&dir, &source)?;
     println!("Applied in {}.\n{}", dir.display(), applied.report);
     if !applied.links.is_empty() {
-        println!("Set-password links (single use, 30 days; send each to its owner):");
+        println!("Set-password links (single use, 30 days; send each to its owner; a lost one: `fluffmind password-link --user <email>`):");
         for (email, link) in &applied.links {
             println!("  {email}: {link}");
         }
@@ -406,6 +423,18 @@ fn migrate_from_v1(args: MigrateArgs) -> Result<(), String> {
     if !applied.report.changes.is_empty() {
         println!("Restart `fluffmind serve` to load the changes.");
     }
+    Ok(())
+}
+
+fn password_link(args: PasswordLinkArgs) -> Result<(), String> {
+    let dir = data_dir(args.data_dir.as_ref())?;
+    let token = issue_password_link(&dir, &args.user)?;
+    // stdout holds the link alone.
+    println!("{}/password/{token}", args.url.trim_end_matches('/'));
+    eprintln!(
+        "Set-password link for {}: single use, 30 days; send it to its owner.",
+        args.user
+    );
     Ok(())
 }
 
@@ -451,6 +480,7 @@ async fn main() -> ExitCode {
         Command::Mcp(args) => mcp(args).await,
         Command::Token(args) => token(args),
         Command::MigrateFromV1(args) => migrate_from_v1(args),
+        Command::PasswordLink(args) => password_link(args),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
