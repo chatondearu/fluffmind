@@ -6,13 +6,14 @@
 //!   or at once on "Snapshot now".
 //! - `sync` then fetches `origin`, rebases on `origin/<branch>` and pushes. A rebase
 //!   conflict or a rejected push keeps the local commit and reports `diverged`; no file is
-//!   overwritten.
+//!   overwritten. Only for a vault that is its repository's top level.
 //!
 //! No `git` on `PATH` → `unavailable`. Never `git init` unless the entry sets
 //! `git_init = true`, and only when the folder is outside any work tree; a probe error
 //! counts as "inside" (fail closed). A vault inside an enclosing repository commits only
-//! its own subtree. A container that mounts only the vault cannot see a parent `.git`, so
-//! that folder looks like a plain one and is not initialized either.
+//! its own subtree and is never rebased or pushed. A container that mounts only the vault
+//! cannot see a parent `.git`, so that folder looks like a plain one and is not
+//! initialized either. No repository hook or fsmonitor ever runs.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -227,7 +228,15 @@ impl Snapshotter {
                     .map_err(error)?;
                 // A pathspec commits only this subtree, never what else is staged in an
                 // enclosing repository.
-                let commit = ["commit", "-q", "-m", COMMIT_MESSAGE, "--", "."];
+                let commit = [
+                    "commit",
+                    "-q",
+                    "--no-verify",
+                    "-m",
+                    COMMIT_MESSAGE,
+                    "--",
+                    ".",
+                ];
                 self.git(git, &[&identity[..], &commit[..]].concat())
                     .await
                     .map_err(error)?;
@@ -235,9 +244,33 @@ impl Snapshotter {
             identity
         };
         if self.mode == GitMode::Sync {
+            self.ensure_repo_root(git).await?;
             self.sync(git, &identity).await?;
         }
         Ok(())
+    }
+
+    /// `sync` rebases and pushes the whole repository: refused when the vault is only a
+    /// subfolder of it (the subtree commit above still ran).
+    async fn ensure_repo_root(&self, git: &Path) -> Result<(), Problem> {
+        let top = self
+            .git(git, &["rev-parse", "--show-toplevel"])
+            .await
+            .map_err(error)?;
+        let same = match (
+            std::fs::canonicalize(top.trim()),
+            std::fs::canonicalize(&self.dir),
+        ) {
+            (Ok(top), Ok(dir)) => top == dir,
+            _ => false,
+        };
+        if same {
+            return Ok(());
+        }
+        Err(error(format!(
+            "git = \"sync\" needs the vault folder to be the repository's top level ({}): committed locally, nothing rebased or pushed; use git = \"commit\"",
+            top.trim()
+        )))
     }
 
     /// Fail closed: only Git's "not a git repository" answer means "outside a work tree".
@@ -323,6 +356,13 @@ impl Snapshotter {
     async fn git(&self, git: &Path, args: &[&str]) -> Result<String, String> {
         let mut command = tokio::process::Command::new(git);
         command
+            // A vault's `.git` may come from anyone: run none of its hooks or fsmonitor.
+            .args([
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "core.fsmonitor=false",
+            ])
             .args(args)
             .current_dir(&self.dir)
             .stdin(Stdio::null())
@@ -333,6 +373,10 @@ impl Snapshotter {
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
             .env_remove("GIT_INDEX_FILE");
+        // An SSH passphrase or host-key prompt fails at once instead of at the timeout.
+        if std::env::var_os("GIT_SSH_COMMAND").is_none() && std::env::var_os("GIT_SSH").is_none() {
+            command.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
+        }
         let output = match tokio::time::timeout(GIT_TIMEOUT, command.output()).await {
             Ok(Ok(output)) => output,
             Ok(Err(e)) => return Err(format!("git {}: {e}", args[0])),
