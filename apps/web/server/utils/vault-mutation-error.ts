@@ -50,10 +50,11 @@ export function rethrowVaultMutationError(error: unknown): never {
   }
   if (error instanceof CoreHttpError) {
     // Core 4xx (invalid path 400, missing 404, conflict 409) pass through; the rest is a bad gateway.
+    // The sidebar shows statusMessage, like VaultConflictError: core messages are fixed ASCII text.
     const clientError = error.status >= 400 && error.status < 500
     throw createError({
       statusCode: clientError ? error.status : 502,
-      statusMessage: clientError ? 'Rejected by core' : 'Core unavailable',
+      statusMessage: clientError ? error.message : 'Core unavailable',
       message: error.message,
     })
   }
