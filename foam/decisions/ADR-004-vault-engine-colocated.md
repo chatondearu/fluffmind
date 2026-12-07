@@ -28,4 +28,4 @@ Keep vault engine code in `apps/web/server/vault/`. Do **not** extract a
 ## References
 
 - `AGENTS.md` § Monorepo layout
-- `DESIGN.md` § Monorepo shape
+- [[../product/design-rationale|Design rationale]] § Monorepo shape

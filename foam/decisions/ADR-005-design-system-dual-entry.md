@@ -29,5 +29,5 @@ files. A single barrel exporting Vue components breaks production token generati
 
 ## References
 
-- `DESIGN.md` § Design system
+- [[../product/design-rationale|Design rationale]] § Design system; tokens and components spec: root `DESIGN.md`
 - `packages/design-system/AGENTS.md`

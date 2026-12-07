@@ -29,5 +29,5 @@ Commits always happen **before** push is attempted so rejected pushes never lose
 
 ## References
 
-- `DESIGN.md` § Git sync
+- [[../product/design-rationale|Design rationale]] § Git sync
 - Issue [#46](https://github.com/chatondearu/fluffmind/issues/46)

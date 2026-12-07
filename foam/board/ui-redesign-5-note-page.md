@@ -20,10 +20,10 @@ Match the prototype note page: `#/v/handbook/n/guides/onboarding` (icon, title, 
 
 - [ ] Properties: frontmatter rows (tags as coloured chips, path shown), add/edit/remove writes YAML; the Properties modal is removed.
 - [ ] Rendered ⇄ Markdown toggle in the top bar (`⌘⇧M`), remembered per vault; both modes share the save state.
-- [ ] Owner decision on live preview (PRD-044 open question 3) recorded here; if adopted, a spike on the ADR-008 editor first.
+- [ ] Live preview (owner, 2026-12-07, PRD-044 decision 3: **yes**): the focused block shows its raw Markdown line, the others stay rendered, the line prefix sets the block type. A spike on the ADR-008 editor comes first (findings written here); no new editor engine.
 - [ ] Wikilinks: resolved = link colour; unresolved = dashed, click creates the note. Tag chips link to the tag view.
 - [ ] Right rail tabs with context snippets; local graph (depth 1); below 1280px the rail renders under the note.
-- [ ] "Today's note" command and sidebar row create `journal/YYYY-MM-DD.md` from a template.
+- [ ] "Today's note" command and sidebar row follow the Foam daily-note convention (PRD-044 decision 7): when the vault has `.foam/templates/daily-note.md`, the note is created from it (Foam template variables such as `$FOAM_DATE_YEAR`, location from its `foam_template.filepath`); otherwise `journal/YYYY-MM-DD.md` from a built-in template. Opens the existing note when it already exists. Test with a Foam vault fixture.
 - [ ] Note width setting (Readable 720px / Full width, set in UI-9's Appearance) applied to the note column.
 - [ ] Save state shows Saved / Saving… / error with text (not colour only); errors announced (`role="alert"`).
 - [ ] A11y: slash menu is a `listbox` with `aria-activedescendant`; block handle and block menu reachable from the keyboard (`⌘/`); task checkboxes labelled; image blocks require alt text or mark decorative.

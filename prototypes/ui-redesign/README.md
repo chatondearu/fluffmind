@@ -25,7 +25,7 @@ self-hosts Inter).
 
 | File | What it is |
 | ---- | ---------- |
-| `tokens.css` | The design tokens from `packages/design-system/DESIGN.md` as `--fm-*` CSS variables, light and dark. **The one file the real implementation reuses** (slice UI-1). |
+| `tokens.css` | The design tokens from the root `DESIGN.md` as `--fm-*` CSS variables, light and dark. **The one file the real implementation reuses** (slice UI-1). |
 | `styles.css` | Prototype component styles, using only the tokens. |
 | `data.js` | Fake vaults (Handbook, neomind agent memory, a read-only Archive), users, teams, tokens. |
 | `app.js` | Hash-routed screens and interactions. Throwaway code. |
@@ -38,7 +38,7 @@ type, the lock mode and the theme, and links to every screen. It is not part of 
 1. [ ] **Shell** — sidebar (vault switcher, Search, New note, Today’s note, Graph,
    Pinned, Notes tree, Tags), tabs in the top bar, breadcrumb, save state. Does it feel calm enough?
 2. [ ] **Editor** — open *Onboarding*. Click a line: it shows its whole Markdown line,
-   prefix included (Obsidian-style live preview; PRD-044 open question 3). Typing or
+   prefix included (Obsidian-style live preview; adopted, PRD-044 decision 3). Typing or
    removing `## `, `- `, `- [ ] `, `> ` changes the line's type. Type `/` on an empty
    line for the slash menu; `⌘/` / `Ctrl+/` turns the current line into another type.
    `Enter` / `Backspace` / arrows between lines. Click a blue wikilink to follow it; a

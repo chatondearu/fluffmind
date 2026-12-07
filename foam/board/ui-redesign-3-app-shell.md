@@ -21,7 +21,8 @@ Match the prototype shell: `#/v/handbook/n/guides/onboarding` (sidebar, tabs, br
 - [ ] A `layouts/default.vue` holds the shell; auth/lock/onboarding pages use a bare layout (no top bar).
 - [ ] Vault switcher menu lists the session's vaults (PRD-043 URL `/v/<vault>/…`), shows read-only badges, "Add vault…" and "Vault settings"; single-vault mode shows name + settings only. Last note per vault remembered.
 - [ ] File explorer: folder rows are buttons with `aria-expanded`; note rows are links with `aria-current="page"`; row `…` menu reachable by keyboard (not hover-only); expanded state per vault kept.
-- [ ] Tabs: `⌘`/`Ctrl`-click opens a new tab, close buttons labelled, kept per vault in localStorage; split right (`Alt`-click, menu, button) with a closable second pane; no tabs/split below 768px.
+- [ ] Pinned section: pins are **per user** (PRD-044 decision 4), per vault, not written to `fluffmind.toml` or the notes. Needs a per-user store in the Rust core: before starting, check the Rust-core epic has it, else ask the owner to add it there (no localStorage stand-in).
+- [ ] Tabs (PRD-044 decision 5: localStorage for now): `⌘`/`Ctrl`-click opens a new tab, close buttons labelled, kept per vault in localStorage; split right (`Alt`-click, menu, button) with a closable second pane; no tabs/split below 768px.
 - [ ] Sidebar collapses with `⌘\`; on mobile a drawer with focus moved in, `Esc` and scrim close it, focus returns to ☰ (`aria-expanded`).
 - [ ] A11y: skip link, landmarks (`nav`, `main`, `aside`), one `h1` per view, route changes announced; keyboard-only walk-through: open vault → folder → note → new tab → split → close.
 - [ ] One shared page container (brief § Page containers) used by the note, tag view and missing-note pages, with a pane header and left-aligned content; the board uses it without a max width. No page sets its own width or centres its content.

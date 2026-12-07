@@ -1,190 +1,334 @@
-# Design — Fluffmind
+---
+version: proposal
+name: FluffMind — Notion-derived app design system
+description: >-
+  Visual brief for the FluffMind web UI (the SPA served by the Rust binary after
+  slice R4a). Derived from the kit's Notion brand brief (ai-dev-kit
+  `cda-design-md`, brands/notion), adapted from a marketing site to a calm,
+  document-first app: warm neutrals, charcoal ink, one purple accent, blue links,
+  pastel tag tints, 8px rectangles. Light and dark are both specified. Product
+  and architecture rationale lives in foam/product/design-rationale.md.
+status: proposal (PRD-044, not implemented; implementation starts after R4a)
 
-Why the architecture looks the way it does. For day-to-day conventions and gotchas,
-see `AGENTS.md`. For current status, see the
-[Project board](https://github.com/users/chatondearu/projects/3) and
-[milestones](https://github.com/chatondearu/fluffmind/milestones).
+colors:            # light theme
+  primary: "#5645d4"            # Notion purple: primary CTA, focus ring, current graph node
+  on-primary: "#ffffff"
+  primary-pressed: "#4534b3"
+  primary-container: "#e6e0f5"  # selected row in palette / lavender tint
+  on-primary-container: "#391c57"
+  link: "#0075de"               # inline links and resolved wikilinks (Notion link-blue)
+  link-pressed: "#005bab"
+  canvas: "#ffffff"             # page background
+  sidebar: "#f7f6f3"            # sidebar / secondary panes
+  surface: "#f6f5f4"            # code blocks, hover fills, segmented track (inputs stay on canvas)
+  surface-high: "#efeeec"       # active sidebar row, pressed fills
+  surface-highest: "#e9e8e5"
+  hairline: "#e5e3df"           # dividers, card borders (decorative only)
+  border-input: "#8f8b84"       # FluffMind deviation: 3.4:1 on canvas (WCAG 1.4.11); brand #c8c4be is 1.7:1
+  ink: "#1a1a1a"                # titles
+  charcoal: "#37352f"           # body text
+  slate: "#5d5b54"              # secondary text (6.8:1 on canvas)
+  steel: "#787671"              # tertiary: ≥ 18px text or icons only (4.5:1 on canvas, 4.2:1 on surface)
+  stone: "#a4a097"              # decorative / disabled icons only (2.6:1, never text)
+  success: "#1c7c34"            # FluffMind deviation: brand #1aae39 is 2.9:1 as text
+  warning: "#b54a00"            # FluffMind deviation: brand #dd5b00 is 3.6:1 as text
+  error: "#d42a2a"
+  scrim: "rgba(15, 15, 15, 0.45)"
 
-**Visual design** (colours, type, components, accessibility rules — the brief UI work
-and the `cda-design-loop` pass check against) lives in
-[`packages/design-system/DESIGN.md`](packages/design-system/DESIGN.md). This file stays
-about product and architecture rationale.
+colors-dark:
+  primary: "#8b7ff0"            # lighter purple: 5.3:1 on canvas-dark as focus ring and accent
+  on-primary: "#14112b"
+  primary-pressed: "#a59bf4"
+  primary-container: "#2e2752"
+  on-primary-container: "#d6b6f6"
+  link: "#529cca"
+  link-pressed: "#7ab4da"
+  canvas: "#191919"
+  sidebar: "#202020"
+  surface: "#252525"
+  surface-high: "#2c2c2c"
+  surface-highest: "#333333"
+  hairline: "#2f2f2f"
+  border-input: "#6b6b6b"       # 3.3:1 on canvas-dark
+  ink: "#f1f1ef"
+  charcoal: "#e3e2e0"
+  slate: "#9b9a97"
+  steel: "#8a8a8a"
+  stone: "#5a5a5a"
+  success: "#6fcf8a"
+  warning: "#f0a35e"
+  error: "#ff7b72"
+  scrim: "rgba(0, 0, 0, 0.6)"
 
-## Founding principle
+tags:              # keyword / tag chips, board labels, graph groups: [light bg, light fg, dark bg, dark fg]
+  gray:   ["#f0eeec", "#5d5b54", "#373737", "#d4d4d4"]
+  orange: ["#ffe8d4", "#793400", "#5c3b23", "#ffc89e"]
+  yellow: ["#fef7d6", "#6b5300", "#564328", "#f5d75e"]
+  green:  ["#d9f3e1", "#1c6b30", "#243d30", "#9fdfb0"]
+  blue:   ["#dcecfa", "#005bab", "#143a4e", "#9cc8ea"]
+  purple: ["#e6e0f5", "#391c57", "#3c2d49", "#d6b6f6"]
+  pink:   ["#fde0ec", "#a02e6d", "#4e2c3c", "#f7b3d4"]
+  red:    ["#fde0e0", "#a51d1d", "#522e2a", "#ffb3ad"]
 
-> Plain markdown files + frontmatter, stored in a Git repo, are the **only** source of
-> truth for note content.
+typography:
+  family-sans: '"Inter Variable", Inter, -apple-system, system-ui, "Segoe UI", Helvetica, sans-serif'
+  family-mono: 'ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace'
+  page-title:   { size: 40px, weight: 600, line: 1.20, tracking: -0.5px }   # note title
+  heading-1:    { size: 28px, weight: 600, line: 1.25 }                     # brand heading-3
+  heading-2:    { size: 22px, weight: 600, line: 1.30 }                     # brand heading-4
+  heading-3:    { size: 18px, weight: 600, line: 1.40 }                     # brand heading-5
+  display:      { size: 36px, weight: 600, line: 1.20, tracking: -0.5px }   # onboarding / lock only
+  body:         { size: 16px, weight: 400, line: 1.55 }                     # note text
+  ui:           { size: 14px, weight: 400, line: 1.50 }                     # sidebar, menus, forms
+  ui-medium:    { size: 14px, weight: 500, line: 1.50 }                     # buttons, active row
+  caption:      { size: 13px, weight: 400, line: 1.40 }
+  micro:        { size: 12px, weight: 500, line: 1.40 }                     # section labels, meta
+  code:         { size: 14px, weight: 400, line: 1.60, family: mono }       # Markdown mode, code blocks
 
-Everything else follows from this:
+rounded: { xs: 4px, sm: 6px, md: 8px, lg: 12px, full: 9999px }
 
-- Compatible with existing Foam/Obsidian vaults out of the box — no migration.
-- Always possible to walk away from the app and keep using the files in any other
-  editor — no lock-in.
-- Git stays the real history (readable diffs), never a proprietary database.
+spacing: { xxs: 4px, xs: 8px, sm: 12px, md: 16px, lg: 20px, xl: 24px, xxl: 32px, xxxl: 40px, page: 96px }
 
-This does **not** rule out Postgres (see Auth & workspaces below) — Postgres holds
-identity, workspace membership, and sync bookkeeping, but **never note content**. If
-the database is lost, notes are still fully recoverable from Git; only accounts and
-permissions need reconstructing.
+shadow:
+  subtle: "rgba(15, 15, 15, 0.04) 0px 1px 2px 0px"        # hover-raised rows, board cards
+  card:   "rgba(15, 15, 15, 0.08) 0px 4px 12px 0px"       # popovers, toasts
+  modal:  "rgba(15, 15, 15, 0.16) 0px 16px 48px -8px"     # dialogs, command palette
+  # dark: same offsets, rgba(0,0,0,.5) and a 1px hairline ring instead of relying on shadow
 
-## Monorepo shape
+motion: { duration: 150ms, easing: ease-out, reduced: 0ms }
 
-```
-apps/web/                 Nuxt app (UI + Nitro server)
-packages/design-system/   Reka UI + UnoCSS + Material Design 3 tokens
-packages/editor-blocks/   Custom block editor (P3)
-packages/integrations/    GitHub OAuth/API, Git plumbing, MCP SDK (P1)
-packages/db/              Drizzle schema + Better Auth (P2)
-```
+layout:
+  sidebar-width: 260px
+  sidebar-collapsed: 0px          # hidden; reopened from the top bar
+  right-rail-width: 300px         # backlinks / keywords / outline
+  note-max-width: 720px
+  settings-content-width: 880px   # one max width for every settings section
+  top-bar-height: 44px
+  breakpoints: { mobile: "< 768px", tablet: "768–1279px", desktop: "≥ 1280px" }
+---
 
-No separate `vault-engine` package: the markdown/frontmatter parsing, wikilink
-extraction, and the in-memory index (`apps/web/server/vault/`) have exactly one
-consumer today. It gets extracted into its own package the day a second consumer
-(e.g. a standalone MCP process, see below) actually needs it — not before.
+# FluffMind visual design (proposal)
 
-## Git sync (P1 — shipped, spike scope)
+This is the visual brief for the FluffMind UI. It is the input for UI work and for
+the `cda-design-loop` visual pass, which reads this root file by default. Product and
+architecture rationale lives in
+[`foam/product/design-rationale.md`](foam/product/design-rationale.md); the redesign
+scope, audit and wireframes live in [PRD-044](prd/PRD-044-ui-redesign.md). The code
+lives in [`packages/design-system`](packages/design-system/README.md).
 
-The naive model — every client (browser tab, MCP agent) does its own `git` operations
-— doesn't survive multi-account/multi-device: concurrent writers on the same repo risk
-corruption or endless conflicts.
+Status: **proposal**. Today's UI still runs on the MD3 seed tokens; this brief applies
+from the first slice of the [UI redesign epic](foam/board/epic-ui-redesign.md),
+which starts after Rust-core slice R4a (the UI becomes an SPA served by the binary).
 
-Instead: **only the server ever touches Git.** One working copy per workspace, on
-persistent disk. Every write (from the web UI, a local MCP agent, or a remote MCP
-agent) goes through a single server-side function — `writeToWorkspace` — that:
+## Rules for agents
 
-1. acquires a lock scoped to that workspace,
-2. applies the change to the working copy,
-3. commits, pushes, and rebases automatically on a rejected push,
-4. releases the lock and updates the read index incrementally.
+- UI work follows this file. Colours, sizes, radii, shadows and spacing come from the
+  `--fm-*` CSS variables of the tokens file (or the Uno classes that wrap them), never
+  raw hex/`rgb()` values or raw `px` spacing. Need a new value? Add a token here first.
+- A lint rule (UI-1) fails the build on raw colours and raw `px` spacing outside the
+  tokens file; do not silence it, add a token.
+- Every UI string comes from the i18n message files (English default, French shipped);
+  no hard-coded text in components.
+- Run `cda-design-loop` (375 / 768 / 1440) before marking a UI card done.
 
-Clients are thin HTTP callers, never a second Git writer. This also makes multi-device
-"free": there's nothing device-specific to reconcile, because the server is the only
-stateful Git actor.
+## Source and adaptation
 
-**Known MVP→P7a limit evolution:** P1 assumed one server instance owns a given
-workspace at a time. **P7a (ADR-007)** adds a distributed lock for **shared-volume**
-multi-instance: Postgres session advisory locks when `DATABASE_URL` is set, else a
-cross-process file lock. Multi-disk / Git-remote-only scale-out remains a later
-slice (P7b).
+Source: the kit's Notion brand brief (`cda-design-md`, `brands/notion/DESIGN.md`). That
+file describes Notion's **marketing site**. FluffMind is a document app, so we keep the
+brand's *product* language and drop its marketing language:
 
-**P1 shipped** (spike scope): `writeToWorkspace` exists (`apps/web/server/vault/write.ts` +
-`packages/integrations/src/git.ts`), validated against a disposable GitHub repo —
-concurrent writes serialize without loss, a clean external edit rebases automatically,
-a real conflict aborts the rebase and surfaces a 409 with the local commit intact
-(never lost, only unpushed). Remaining MVP limits until P2/P7: a single hardcoded
-workspace (real multi-workspace resolution needs P2's Postgres), no distributed lock
-across server instances (P7), and a minimal textarea editor rather than the real block
-editor (P3). Boot-time `bootstrapWorkspace` clones or adopts the working copy before the
-read index is built; `GET /api/sync-status` surfaces unpushed commits after a restart.
+| Kept from the brand | Dropped (marketing only) |
+| ------------------- | ------------------------ |
+| Warm neutrals (canvas, surface, hairline), charcoal body text | Navy hero bands, sticky-note dots, mesh wires |
+| One purple accent (`primary`), distinct blue for links | 80px hero type, display-lg, pricing cards, logo walls |
+| 8px rectangular buttons, 12px cards, 4–6px chips | Bold yellow banners and pastel *feature cards* |
+| Pastel tints, re-used as **tag/keyword colours** (as in Notion's databases) | Workspace mockup card with Level-3 shadow |
+| Shadow levels 1, 2 and 4 | Footer, top marketing nav |
 
-- **`simple-git` (shells to the real `git` binary), not `isomorphic-git`.** Rebase-on-
-  rejected-push needs to be reliable — a real, battle-tested `git` beats trusting
-  isomorphic-git's lower-level rebase support. Cost: the runtime image needs the `git`
-  binary installed (`apk add git` in the `dev`/`runner` Dockerfile stages), and every
-  working copy gets a repo-local `user.name`/`user.email` set explicitly (the server
-  commits on behalf of users — it can't assume a human's global git config exists in
-  whatever environment it runs in).
-- **Commit always happens before push is attempted.** This is what makes "no data
-  loss" simple: a rejected push or a real rebase conflict (`git rebase --abort`) never
-  discards the commit, it only leaves the workspace unsynced with the remote.
+FluffMind deviations, each for a reason:
 
-## Auth & workspaces (P2)
+- **Inter, not Notion Sans.** Notion Sans is proprietary. Inter Variable is self-hosted
+  (`@fontsource-variable/inter`, Latin subset, about 100 KB) because the SPA is
+  embedded in the binary and must work offline; no Google Fonts call.
+- **Darker input border** (`border-input` #8f8b84). The brand's #c8c4be is 1.7:1 on
+  white and fails WCAG 1.4.11 for form fields.
+- **Darker success/warning text** colours. The brand greens and oranges fail 4.5:1 as text.
+- **Obsidian app patterns on top** (owner direction): file explorer, tabs and one
+  split, quick switcher, tags section, local graph, settings as section list + pane.
+  The look stays Notion; the navigation borrows from Obsidian. See PRD-044 § Notion and Obsidian.
+- **Icons: Lucide** through UnoCSS `preset-icons` (build-time SVG, works offline),
+  16px, 1.8 stroke, `slate`. Replaces today's Unicode glyphs.
+- **A dark theme.** The brand brief has none ("Known gaps"); `colors-dark` follows
+  Notion's own app (#191919 page, #202020 sidebar) and is contrast-checked.
 
-Better Auth + Drizzle + Postgres, using Better Auth's `organization` plugin rather
-than a hand-rolled workspace schema.
+## Principles
 
-- **Bootstrap:** the first account created on any instance (local or hosted) becomes
-  that instance's admin — detected by "no user exists yet," not a separate setup
-  wizard.
-- **Roles:** three per workspace — `read` / `write` / `owner`.
-- **Permission source:** when linked to GitHub, collaborator roles are synced
-  automatically. Owners may also invite members manually (`source: manual`) and pin
-  roles (`localOverride`) so sync does not overwrite them. If not linked, an
-  owner/admin manages permissions manually.
-- **GitHub credentials:** OAuth App (`GITHUB_CLIENT_*`) is for **login** only. Repo
-  access uses a per-instance **GitHub App** (installation tokens) when configured,
-  with **PAT** linking as fallback (`authMode=app|pat`). See ADR-009 / PRD-033.
+1. **The note is the page.** Chrome recedes: no top bar colour, no card around the
+   note, no shadows on flat content. The title is the biggest thing on screen.
+2. **Files stay visible.** FluffMind is Markdown on disk. The raw Markdown mode, the
+   file path, the frontmatter (as properties) and the save state are first-class UI,
+   not hidden settings (Foam/Obsidian users trust what they can see).
+3. **One accent.** Purple marks the primary action, keyboard focus and "you are here"
+   (current note in the graph, selected palette row). Links are blue. Everything else
+   is neutral or a tag tint.
+4. **Keyboard first.** Every action reachable from the command palette (`⌘K` / `Ctrl+K`);
+   every interactive element focusable with a visible ring.
+5. **Same UI, every mode.** Solo laptop, locked solo, VPS team: the shell is the same;
+   only the vault switcher contents and the settings sections change.
 
-## Editor (P3 — the project's #2 technical risk)
+## Colour roles
 
-A from-scratch block editor (`packages/editor-blocks`), not a third-party library —
-deliberately, to avoid inheriting a generalist editor's compatibility risk. Design:
+Light and dark values are in the front matter. Rules:
 
-- **One block = one Vue component**, registered via `defineBlock()` — block drag &
-  drop, custom block types (wikilink, backlinks embed, Kanban card, transclusion) all
-  go through the same registry.
-- **Rich text scope kept deliberately small**: `contenteditable` + markdown-as-you-type
-  parsing for common marks (bold, italic, inline code, links, wikilinks), *not* a full
-  ProseMirror-style rich-text engine. That's the single biggest hidden-cost trap for a
-  "simple" custom editor — scope it down on purpose. Inline editing-in-render + input
-  rules + selection bubble are in scope via
-  `docs/superpowers/specs/2026-07-21-inline-rich-editing-design.md` and ADR-008; still
-  no TipTap/ProseMirror/CRDT.
-- Markdown round-trip has to stay clean enough that a file edited through the block
-  UI still opens sanely in VS Code/Obsidian afterwards.
+- **Text**: titles `ink`, body `charcoal`, secondary `slate`. `steel` only for
+  ≥ 18px text or icons; `stone` never for text (2.6:1).
+- **Placeholders** use `slate` in light and `steel` in dark (4.5:1+ on `canvas`; inputs
+  are always on `canvas`, dark `steel` is only 4.4:1 on `surface`), never `stone`/`muted`.
+- **Fills**: hover = `surface`, active/pressed/selected row = `surface-high`.
+- **Borders**: `hairline` for decorative dividers; `border-input` for anything that
+  must be seen to be used (inputs, checkboxes, segmented control outline).
+- **Focus**: `2px solid primary` ring with 2px offset on `:focus-visible` only.
+- **Tags**: a tag's colour is stable per name (hash of the tag → one of the 8 tints)
+  unless the vault config pins it. Same colour in chips, board labels and graph groups.
+- **Primary is never** body text, a large background, or a sidebar fill.
 
-## Design system
+### Implementation path
 
-Reka UI (headless components) + UnoCSS (styling) + design tokens, all in
-`packages/design-system`.
+The tokens ship as `--fm-<name>` CSS variables (names as in the front matter:
+`--fm-canvas`, `--fm-slate`, `--fm-tag-blue-bg`…). The prototype's
+[`prototypes/ui-redesign/tokens.css`](prototypes/ui-redesign/tokens.css) is the
+reference file; slice UI-1 moves it into `packages/design-system` as the
+generated/checked-in CSS (the **tokens file**).
 
-- **Today**: Material Design 3 tokens generated from a seed color into CSS custom
-  properties (`--md-<role>`), light and dark variants both emitted.
-- **Proposed** ([PRD-044](prd/PRD-044-ui-redesign.md), after Rust-core slice R4a): a
-  Notion-derived static token set (`--fm-*`) with Obsidian-style navigation, specified in
-  [`packages/design-system/DESIGN.md`](packages/design-system/DESIGN.md). The MD3 role
-  names stay as aliases during the migration; the implementation notes below still apply.
-- **Transparency needed a real fix, not the obvious one.** UnoCSS's built-in color
-  parser only understands literal color syntax (hex, `rgb()`, ...) — a bare
-  `var(--md-primary)` theme color makes opacity modifiers (`bg-primary/50`) silently
-  no-op. The preset instead uses
-  `color-mix(in srgb, var(--md-x) calc(%alpha * 100%), transparent)`, using Uno's
-  `%alpha` placeholder (a 0–1 fraction, hence the `* 100%` to satisfy `color-mix()`'s
-  percentage requirement).
-- `packages/design-system` has **two entry points on purpose**: `index.ts` (tokens,
-  Uno preset — Node-safe) and `components.ts` (the Vue components). `uno.config.ts` is
-  loaded by `unconfig`/`jiti` in a plain Node context that can't parse `.vue` files —
-  mixing both exports in one barrel file breaks the production build. See
-  `packages/design-system/AGENTS.md`.
+The UnoCSS preset keeps the `color-mix()` transparency trick (see
+`packages/design-system/AGENTS.md`) and exposes the new names as colours (`bg-canvas`, `text-slate`,
+`border-hairline`). So that every screen moves at once with a small diff, UI-1 also
+points the old MD3 role names at the new variables (table below); UI-10 removes the
+aliases and `@material/material-color-utilities`.
 
-## Agent surfaces (P5 / PRD-037)
+| Old Uno / `--md-*` role (alias until UI-10) | Light | Dark |
+| ------------------- | ----- | ---- |
+| `primary` / `on-primary` | primary / on-primary | primary / on-primary (dark) |
+| `primary-container` / `on-primary-container` | lavender / deep purple | |
+| `secondary-container` / `on-secondary-container` (active nav row) | surface-high / ink | |
+| `tertiary` (links) | link | link (dark) |
+| `background`, `surface`, `surface-container-lowest` | canvas | canvas (dark) |
+| `surface-container-low` (sidebar) | sidebar | sidebar (dark) |
+| `surface-container` / `-high` / `-highest` | surface / surface-high / surface-highest | |
+| `on-surface` / `on-background` | charcoal | charcoal (dark) |
+| `on-surface-variant` | slate | slate (dark) |
+| `outline` / `outline-variant` | border-input / hairline | |
+| `error` and containers | error / red tag tint | |
+| new: `tag-<name>-bg` / `tag-<name>-fg` | `tags` table | `tags` table |
 
-Vault handlers (`search_notes`, `read_note`, `write_note`, `list_backlinks`,
-`create_task`, `get_graph`) are written **once**, in `apps/web/server/mcp/handlers.ts`,
-and reused by three transports so an agent's write is indistinguishable from a
-user's, including the single-writer-per-workspace guarantee (`writeToWorkspace`):
+## Typography
 
-1. **stdio MCP** — a local bridge for agents on the same machine (e.g. Claude Code,
-   Cursor via `mcp:stdio`), no network hop, no token (trusts the local process).
-2. **HTTP MCP** (`/api/mcp`) — Streamable HTTP for remote MCP clients, authenticated
-   by a workspace **agent token** (Bearer) or session cookie fallback. Best for
-   native MCP tool-calling UIs that already pay the tool-schema context cost.
-3. **REST agent API + CLI** (`/api/agent/*` + `packages/cli`'s `fluffmind`) — a thin
-   JSON mirror of the same handlers, Bearer-only (no session fallback), built for
-   shell/CI use and for agents that prefer a low-context skill over loaded MCP tool
-   schemas. `skills/fluffmind/SKILL.md` documents this path and tells agents to
-   prefer it over MCP unless the client is a native tool-calling UI.
+- Inter Variable for all UI and note text; mono stack for Markdown mode and code.
+- Note column: `body` 16/1.55, max 720px wide. In-note headings use `heading-1..3`
+  (28/22/18), never the marketing display sizes.
+- App chrome (sidebar, menus, forms, settings): `ui` 14px. Buttons `ui-medium`.
+- `display` (36px) only on onboarding and the lock screen.
+- Section labels in the sidebar and settings: `micro` (12px, 500, `slate`), sentence case,
+  no uppercase tracking (Notion's app does not shout).
 
-All three share one token model: **agent tokens** (`fm_agent_…`, table
-`workspace_agent_token`), generalized from the original MCP-only tokens
-(`fm_mcp_…`, still accepted for compatibility). One token, one revoke list, one
-workspace binding — see [ADR-011](foam/decisions/ADR-011-agent-tokens-and-cli.md)
-and docs → [Agent access: MCP, CLI & skill](apps/docs/guide/agents.md).
+## Shape, depth, motion
 
-## Deployment
+- Radius: tags `xs`; sidebar rows, menu items, ghost buttons `sm`; buttons, inputs,
+  popovers, palette rows `md`; cards, dialogs, palette panel `lg`; avatars and status
+  dots `full`. **No pill nav items** (today's `rounded-full` sidebar rows go).
+- Depth: flat by default (`hairline` borders). `subtle` on board cards; `card` on
+  menus, popovers, toasts; `modal` on dialogs and the palette. Dark theme adds a
+  1px `hairline` ring because shadows barely read on #191919.
+- Motion: 150ms ease-out for hover, menus, sidebar collapse; nothing animates under
+  `prefers-reduced-motion: reduce`. The graph's physics settle without animation in
+  that case.
 
-100% web, no native app. The same Docker image runs locally or on a public server
-(e.g. Coolify) — see `docker-compose.yml` / `docker-compose.coolify.yml`. Postgres is
-part of the stack in both modes, even before P2 lands, so the deployment shape doesn't
-need reworking later.
+## Components
 
-## Roadmap
+Buttons (all `md` radius, `ui-medium`, 32px tall in chrome, 40px in forms, 44px
+touch target on mobile):
 
-P0–P6 and the MVP ship (PRD-028) are done, plus post-MVP UX (PRD-029 sidebar,
-PRD-030 editor/vault v2). **Next:** P7 stretch — multi-instance scale-out
-(distributed lock; see `foam/architecture/vault-engine.md`) and optional static
-publishing. P1 was sequenced before P3 despite being less visible, because it was
-the higher technical risk of the two.
+| Name | Use | Style |
+| ---- | --- | ----- |
+| `button-primary` | one per view: "Create vault", "Unlock", "Invite" | `primary` fill, `on-primary` text |
+| `button-secondary` | "Cancel", secondary dialog actions | transparent, `border-input` 1px, `charcoal` |
+| `button-ghost` | toolbar and row actions | transparent, `surface` on hover, `sm` radius |
+| `button-danger` | delete vault entry, revoke token | `error` text, `border-input`; filled `error` only inside a confirm dialog |
+| `icon-button` | sidebar/top-bar icons | 28px ghost, **always** `aria-label` + tooltip |
 
-Live status: `foam/architecture/roadmap.md` and the
-[Project board](https://github.com/users/chatondearu/projects/3).
+Forms: `text-input` 40px, `canvas` fill, `border-input` 1px, `md` radius, focus ring;
+labels above (`ui-medium`), help text below (`caption`, `slate`), error text `error`
+with `aria-describedby`. `segmented-control` (Rendered | Markdown, Local | Global):
+`surface` track, `canvas` selected segment with `subtle` shadow, `ui-medium`.
+
+App components specific to FluffMind:
+
+| Component | Spec |
+| --------- | ---- |
+| `sidebar` | `sidebar` fill, 260px, right `hairline`. Header = vault switcher; then "Search" (opens palette), "New note", "Today's note", "Graph" rows; sections "Pinned", "Notes" (file explorer), "Tags" (with counts); footer = settings, theme, lock, snapshot status. Collapses to 0 with `⌘\`; on mobile it is a modal drawer. |
+| `tab` | Top-bar tab strip (Obsidian): 30px, `sm` radius, `ui`; active = `surface-high` + `ink`; close button 20px with `aria-label`. Links with `aria-current`, not ARIA tabs (each tab is a page). |
+| `pane-head` | Sticky line at the top of each pane: breadcrumb (`caption`, `slate`), read-only badge, close button on the split pane. |
+| `page-icon` | Optional emoji from the `icon:` frontmatter key, 56px, above the title (Notion page header). No cover images. |
+| `sidebar-row` | 28px, `ui`, `slate` icon 16px, `sm` radius, hover `surface-high`, current = `surface-high` + `ink` text + `aria-current="page"`. Tree rows indent 12px per level, chevron button separate from the link. |
+| `vault-switcher` | Row with a 20px letter-avatar (tag tint from vault id), vault name `ui-medium`, chevron. Opens a menu: vault list with check on current, "Add vault…" (admin/solo), "Vault settings". |
+| `top-bar` | 44px, `canvas`, no border until scrolled (then `hairline`). Left: sidebar toggle (when collapsed), breadcrumb (`vault / folder / note`). Right: save state, mode toggle, right-rail toggle, `…` menu. |
+| `save-state` | `caption`, `slate`: "Saved", "Saving…", "Offline — changes kept locally"; snapshot state "Snapshot 2 min ago" / "Snapshot unavailable" with a dot (`success` / `warning` / `error`). Text, not colour alone. |
+| `properties` | Frontmatter shown under the title as rows: key (`slate`, 120px) and value; `tags`/`keywords` render as `tag-chip`s. Collapsible; edits write YAML. |
+| `tag-chip` | `xs` radius, 2px 8px, `caption` 500, tag tint bg/fg. Clickable → search `tag:<name>`. |
+| `wikilink` | resolved: `link` colour, no underline until hover; unresolved: `slate` with dashed underline, title "Create note". |
+| `right-rail` | 300px, `canvas`, left `hairline`. Tabs (`segmented-tab`): Backlinks, Outgoing, Outline. Backlink item = note title + 2-line context snippet with the link highlighted. Below 1280px it becomes a bottom section of the note. |
+| `command-palette` | 640px max, `lg` radius, `modal` shadow, top 15vh. Input 52px with no border; results grouped (Recent/Notes, Tags, Commands, Vaults) with `micro` headers; selected row `primary-container`. `combobox` + `listbox` ARIA, `aria-activedescendant`. Modes: all (`⌘K`, `>` = commands), notes (quick switcher `⌘O`), link (`[[` picker), vaults. |
+| `slash-menu` / `menu` | `menu` surface, `card` shadow, `md` radius, 32px items. Slash menu = `listbox` with focus kept in the block; other menus = `menu`/`menuitem` with arrow keys, `Esc` returns focus to the trigger. |
+| `graph-canvas` | `canvas` bg; nodes `slate` 4–10px by degree; current note `primary` with a 2px ring; tag-group colours from `tags` fg; edges `hairline` (hover path `primary` 1.5px). Labels `caption` shown on hover/zoom ≥ 1.2. Controls in a floating `card` panel. |
+| `board` | Columns on `surface` with `md` radius; cards `canvas`, `hairline`, `subtle` shadow, `ui` title, tag chips. |
+| `lock-card` | Centered 360px card (`lg`, `hairline`, no shadow) on `sidebar` fill: logo, vault/instance name, PIN (6 boxes, `inputmode="numeric"`) or password field, `button-primary` "Unlock", lockout message. |
+| `toast` | Bottom-right (bottom on mobile), `card` shadow, `ui`, auto-dismiss 5s except errors; `role="status"` / `role="alert"`. |
+| `empty-state` | Icon 32px `stone`, `heading-3`, one `ui` sentence, one action. |
+
+## Accessibility rules (non-negotiable)
+
+- Contrast: text ≥ 4.5:1 (≥ 3:1 at ≥ 18px), UI boundaries and focus ring ≥ 3:1; the
+  values above are checked for both themes.
+- Every icon-only control has an `aria-label`; no `div`/`span` with click handlers.
+- Landmarks: `nav` (sidebar), `main` (note), `aside` (right rail); a "Skip to content"
+  link; one `h1` per view (the note title).
+- Tree: `role="tree"` with arrow-key navigation, or plain nested lists of links with
+  separate toggle buttons. Graph: a keyboard-reachable alternative (the "Linked notes"
+  list in the right rail) because a canvas is not navigable.
+- Focus moves into dialogs/palette and back to the trigger on close; `Esc` closes.
+- `prefers-reduced-motion` and `prefers-color-scheme` respected; theme override in
+  Settings → Appearance (System / Light / Dark).
+- Touch targets ≥ 44px on mobile; no `user-scalable=no`.
+
+## Responsive
+
+| Width | Shell |
+| ----- | ----- |
+| < 768px | Sidebar = modal drawer (hamburger in top bar); no tabs (title only), no split; right rail → sections under the note; palette full-width; note padding 16px; touch targets 44px. |
+| 768–1279px | Sidebar visible (collapsible); tabs; right rail renders under the note. |
+| ≥ 1280px | Sidebar + tabs + note (720px column, centred, or two panes when split) + optional right rail. |
+
+The `cda-design-loop` pass checks these three widths: **375, 768, 1440**.
+
+### Page containers (one rule each, no per-page widths)
+
+- **Content page** (note, tag view, missing note): pane header with breadcrumb, then
+  the page container — `note-max-width` column plus `spacing.page` side padding,
+  centred in the pane on wide screens; **everything inside is left-aligned** (title,
+  captions, lists). Only empty states centre their own text.
+- **Wide page** (board, graph list): same pane header and left edge as a content page,
+  no max width.
+- **Settings**: the section list plus a pane that fills the rest of the main area; every
+  section (and every Team tab) renders in the same content container, left-aligned,
+  `settings-content-width` max. Fields, tables and tabs take the container's full width;
+  no section sets its own width.
+- **Full-screen card** (lock, sign-in, onboarding): centred card, by design.
+
+## Do / Don't
+
+Do: keep the note column calm; use tag tints for meaning (tags, statuses); show the
+file truth (path, Markdown, save state); use one `button-primary` per view.
+
+Don't: marketing hero bands or illustrations inside the app; purple on large areas;
+pill-shaped buttons or nav rows; colour as the only signal (always text or icon too);
+new one-off hex values in components (add a token here first).

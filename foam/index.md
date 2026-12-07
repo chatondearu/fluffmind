@@ -13,6 +13,7 @@ Map of Content (MOC). Start here before product or architecture decisions.
 ## Product
 
 - [[product/vision|Vision & positioning]]
+- [[product/design-rationale|Design rationale]] (why the architecture looks like this)
 - [[architecture/roadmap|Roadmap P0–P7]]
 
 ## Features
@@ -28,7 +29,7 @@ Map of Content (MOC). Start here before product or architecture decisions.
 - [[architecture/sync-architecture|Sync architecture — portable vs hosted]] — **resume map** (diagrams, liaisons, gaps)
 - [[architecture/rethink-sync|Rethink: simplify sync (Rust + mesh)]] — PLAN-042 T1–T10 shipped; ADR-016…019; map [#141](https://github.com/chatondearu/fluffmind/issues/141)
 - [[architecture/refactor-direction-2026-12|Refactor direction 2026-12]] — setup-cost audit + options A/B/C; owner chose **B (Rust core)** on [[board/refactor-direction|board card]] → [[decisions/ADR-021-rust-core-single-binary|ADR-021]]
-- User-facing rationale: `DESIGN.md` (link, do not duplicate); visual brief: `packages/design-system/DESIGN.md`
+- Design system for UI work: root `DESIGN.md` (link, do not duplicate); the architecture rationale that used to live there is [[product/design-rationale|Design rationale]]
 
 ## Decisions (ADRs)
 

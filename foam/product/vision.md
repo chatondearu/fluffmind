@@ -16,7 +16,7 @@ GitHub interop**, not the live write path once a vault is on mesh-live
 ([[../decisions/ADR-018-sync-transition-dual-mode|ADR-018]] dual-mode during
 transition). Today many vaults still use legacy Git-live ([[../decisions/ADR-002-server-side-git-sync|ADR-002]]).
 
-See also [[../architecture/roadmap|Roadmap]] and `DESIGN.md` for architecture rationale.
+See also [[../architecture/roadmap|Roadmap]] and [[design-rationale|Design rationale]] for architecture rationale.
 
 ## Audience
 
@@ -32,7 +32,7 @@ See also [[../architecture/roadmap|Roadmap]] and `DESIGN.md` for architecture ra
   [[../../prd/PRD-032-portable-solo-package|PRD-032]].
 - Storing note content in Postgres (identity and membership only — see
   [[../decisions/ADR-001-markdown-git-source-of-truth|ADR-001]]).
-- Third-party block editor frameworks (custom editor in P3 — see `DESIGN.md`).
+- Third-party block editor frameworks (custom editor in P3 — see [[design-rationale|Design rationale]] § Editor).
 - Multi-disk scale-out (P7b) and static publishing (P7c) under epic [#28](https://github.com/chatondearu/fluffmind/issues/28).
 - Character-level same-note CRDT collab in the first sync rethink (PRD-042 non-goal).
 

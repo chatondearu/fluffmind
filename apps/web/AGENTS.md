@@ -1,6 +1,8 @@
 # Agent instructions — apps/web
 
-See the root `AGENTS.md` and `DESIGN.md` first. This file covers this app specifically.
+See the root `AGENTS.md` first, the root `DESIGN.md` (design system) for any UI work,
+and `foam/product/design-rationale.md` for the architecture rationale. This file covers
+this app specifically.
 
 ## Vault engine (`server/vault/`)
 

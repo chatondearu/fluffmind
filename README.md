@@ -365,7 +365,8 @@ MVP + post-MVP UX are shipped, including distributed workspace lock (P7a) and po
 
 | Doc | Purpose |
 | --- | ------- |
-| [`DESIGN.md`](./DESIGN.md) | Why the architecture looks like this |
+| [`design-rationale.md`](./foam/product/design-rationale.md) | Why the architecture looks like this |
+| [`DESIGN.md`](./DESIGN.md) | Design system for the UI (tokens, components, accessibility) |
 | [`AGENTS.md`](./AGENTS.md) | Conventions and gotchas for humans & agents |
 | [Project board](https://github.com/users/chatondearu/projects/3) | Current work |
 | [Milestones](https://github.com/chatondearu/fluffmind/milestones) | P0 → P7 history |
