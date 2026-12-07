@@ -321,6 +321,13 @@ graph's filters panel stacks **below** the graph and its zoom buttons sit bottom
 the command palette included. The prototype applies it at 375px; the screens and their
 parity tests are listed in `foam/board/epic-ui-redesign.md` § Mobile rule.
 
+On real phones: size the shell with `100dvh` (`100vh` fallback) so the bottom bar is never
+behind the browser toolbar; the viewport meta sets `viewport-fit=cover,
+interactive-widget=resizes-content`; bottom bars pad by `env(safe-area-inset-bottom)`.
+**Keyboard rule**: anything pinned to the bottom (palette sheet, its input) stays above the
+on-screen keyboard: `resizes-content` covers Android, a `visualViewport` resize offset covers
+iOS Safari.
+
 ### Page containers (one rule each, no per-page widths)
 
 - **Content page** (note, tag view, missing note): pane header with breadcrumb, then
