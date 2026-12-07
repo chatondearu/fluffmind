@@ -30,6 +30,8 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks. Total about 9–12 weeks (not t
 | R7 | [[rust-core-r7-migrate-from-v1]] | M | R5a, R6 | 2 |
 | R8 | [[rust-core-r8-drop-node]] | M | R3, R5a, R5b, R6, R7 | 3: Rust only |
 
+Sibling epic: [[epic-ui-redesign]] ([[../../prd/PRD-044-ui-redesign|PRD-044]]) — the UI redesign starts after R4a; its auth screens wait for R4b, R5a and R6.
+
 Rules (PLAN-043 § Avoiding a stall): one Rust slice in progress at a time; Node server feature-frozen (bug and security fixes only); each area moves to Rust only with a clean parity run. The server is the new crate `crates/fluffmind-server`; the daemon stays frozen.
 
 ## Acceptance

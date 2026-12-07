@@ -1,0 +1,21 @@
+---
+title: "feat(web): settings sections for vault, agents, security and team"
+status: backlog
+priority: P1
+updated: 2026-12-07
+blocked_by: [rust-core-r4a-spa-front-door, rust-core-r5a-team-mode, rust-core-r6-mcp-agent-api, ui-redesign-3-app-shell]
+---
+
+Slice UI-9 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **L**). Epic: [[epic-ui-redesign]].
+
+## Goal
+
+One settings page (Obsidian layout: section list + pane, wireframe 7) replacing `/settings`, `/settings/workspace`, `/settings/admin` and the per-workspace admin console.
+
+## Acceptance
+
+- [ ] Sections: Appearance; Vault (name, folder, content roots, Git snapshot mode, "Snapshot now", status, remove entry — never deletes the folder); Agents (MCP endpoint, per-vault tokens: create shows the secret once, revoke **with** confirmation); Security (solo: lock mode, set/change PIN or password; team: own sessions, sign out everywhere); Team (admins: members, teams, vault access, invitation links copied by hand, no email). Sections hidden when the mode lacks them.
+- [ ] Removed: GitHub App/PAT sections (`WorkspaceGitHubSection.vue`), sync-mode select, deployment/GitHub permission checklist, instance repair tools, the admin link shown to non-admins.
+- [ ] Role checks mirror the R5a matrix in the UI (disabled controls say why).
+- [ ] A11y: every control labelled; tables have headers; role selects labelled with the person's name; destructive actions confirmed; status never by colour or ✓/○ glyph alone.
+- [ ] `cda-design-loop` at 375/768/1440 on each section in solo and team mode: PASS or PASS_WITH_NITS.

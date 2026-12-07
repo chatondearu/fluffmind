@@ -5,6 +5,11 @@ see `AGENTS.md`. For current status, see the
 [Project board](https://github.com/users/chatondearu/projects/3) and
 [milestones](https://github.com/chatondearu/fluffmind/milestones).
 
+**Visual design** (colours, type, components, accessibility rules — the brief UI work
+and the `cda-design-loop` pass check against) lives in
+[`packages/design-system/DESIGN.md`](packages/design-system/DESIGN.md). This file stays
+about product and architecture rationale.
+
 ## Founding principle
 
 > Plain markdown files + frontmatter, stored in a Git repo, are the **only** source of
@@ -120,11 +125,15 @@ deliberately, to avoid inheriting a generalist editor's compatibility risk. Desi
 
 ## Design system
 
-Reka UI (headless components) + UnoCSS (styling) + Material Design 3 (color tokens),
-all in `packages/design-system`.
+Reka UI (headless components) + UnoCSS (styling) + design tokens, all in
+`packages/design-system`.
 
-- MD3 tokens are generated from a seed color into CSS custom properties
-  (`--md-<role>`), light and dark variants both emitted.
+- **Today**: Material Design 3 tokens generated from a seed color into CSS custom
+  properties (`--md-<role>`), light and dark variants both emitted.
+- **Proposed** ([PRD-044](prd/PRD-044-ui-redesign.md), after Rust-core slice R4a): a
+  Notion-derived static token set (`--fm-*`) with Obsidian-style navigation, specified in
+  [`packages/design-system/DESIGN.md`](packages/design-system/DESIGN.md). The MD3 role
+  names stay as aliases during the migration; the implementation notes below still apply.
 - **Transparency needed a real fix, not the obvious one.** UnoCSS's built-in color
   parser only understands literal color syntax (hex, `rgb()`, ...) — a bare
   `var(--md-primary)` theme color makes opacity modifiers (`bg-primary/50`) silently

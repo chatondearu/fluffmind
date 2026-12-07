@@ -1,0 +1,21 @@
+---
+title: "feat(web): lock screen, sign-in and first-vault onboarding"
+status: backlog
+priority: P1
+updated: 2026-12-07
+blocked_by: [rust-core-r4a-spa-front-door, rust-core-r4b-solo-lock, ui-redesign-3-app-shell]
+---
+
+Slice UI-8 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[epic-ui-redesign]].
+
+## Goal
+
+The full-screen flows from wireframes 6 and 8: solo lock (PIN or master password), team sign-in, and adding the first vault.
+
+## Acceptance
+
+- [ ] Lock: PIN as 6 one-digit fields (`inputmode="numeric"`, paste fills all, auto-submit) or a password field with show/hide; lockout message with a live countdown from the R4b API; nothing else renders before unlock.
+- [ ] Sign-in (`users` mode, after R5a): email + password, "ask an admin for an invitation link"; `login.vue`/`signup.vue` and GitHub buttons removed.
+- [ ] Onboarding: existing folder / new empty folder / Git remote, name, path, snapshot mode (options disabled with a reason when no `git`); opens the new vault. Replaces the auto-opening `WorkspaceCreateDialog`.
+- [ ] A11y: labels on every field, errors linked with `aria-describedby` + `aria-invalid`, focus on the first field (no other autofocus), lockout message `aria-live="polite"`, `autocomplete` set (`current-password`, `new-password`, `username`).
+- [ ] `cda-design-loop` at 375/768/1440 on the PIN lock, password lock, a lockout state, sign-in and onboarding, both themes: PASS or PASS_WITH_NITS.

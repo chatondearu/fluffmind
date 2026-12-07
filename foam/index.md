@@ -28,7 +28,7 @@ Map of Content (MOC). Start here before product or architecture decisions.
 - [[architecture/sync-architecture|Sync architecture — portable vs hosted]] — **resume map** (diagrams, liaisons, gaps)
 - [[architecture/rethink-sync|Rethink: simplify sync (Rust + mesh)]] — PLAN-042 T1–T10 shipped; ADR-016…019; map [#141](https://github.com/chatondearu/fluffmind/issues/141)
 - [[architecture/refactor-direction-2026-12|Refactor direction 2026-12]] — setup-cost audit + options A/B/C; owner chose **B (Rust core)** on [[board/refactor-direction|board card]] → [[decisions/ADR-021-rust-core-single-binary|ADR-021]]
-- User-facing rationale: `DESIGN.md` (link, do not duplicate)
+- User-facing rationale: `DESIGN.md` (link, do not duplicate); visual brief: `packages/design-system/DESIGN.md`
 
 ## Decisions (ADRs)
 
@@ -49,6 +49,7 @@ Index: [[decisions/index|All ADRs]]
 | [[../prd/PRD-034-github-repo-on-workspace-create|PRD-034 create GitHub repo]] | [[../plans/PLAN-034-github-repo-on-workspace-create|PLAN-034]] | in progress |
 | [[../prd/PRD-042-sync-rethink|PRD-042 sync rethink]] | [[../plans/PLAN-042-sync-rethink|PLAN-042]] | frozen (ADR-021, owner D4) |
 | [[../prd/PRD-043-rust-core|PRD-043 Rust core]] | [[../plans/PLAN-043-rust-core|PLAN-043]] | approved; slices R0–R8 on [[board/epic-rust-core|epic card]] |
+| [[../prd/PRD-044-ui-redesign|PRD-044 UI redesign]] | _(slices on the epic card)_ | draft (proposal + prototype); UI-1…UI-10 on [[board/epic-ui-redesign|epic card]], after R4a |
 
 **Next / resume (2026-12-07):** direction B decided — [[board/epic-rust-core|epic Rust core]], first slice [[board/rust-core-r0-no-nested-git-init|R0]] is ready. Mesh (daemon + iroh) is frozen.
 

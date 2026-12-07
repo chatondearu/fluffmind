@@ -1,0 +1,22 @@
+---
+title: "feat(web): graph view with filters, colour by tag and a keyboard list"
+status: backlog
+priority: P2
+updated: 2026-12-07
+blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-3-app-shell]
+---
+
+Slice UI-6 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[epic-ui-redesign]].
+
+## Goal
+
+Global graph (wireframe 3) and the local graph component used by the right rail, styled with tokens, usable without a mouse.
+
+## Acceptance
+
+- [ ] Filters panel: text filter (dims non-matches), tag, folder, show orphans, colour by tag / folder / none; zoom in/out/fit buttons.
+- [ ] Current note in `primary`; tag colours from the `tags` tokens (same colour as the chips); hover highlights links.
+- [ ] Height follows the viewport (no fixed 70vh); panel stacks above the graph on mobile.
+- [ ] A11y: the canvas has a text label; a "Linked notes" list with the same data is reachable by keyboard; under `prefers-reduced-motion` the layout settles without animation.
+- [ ] Keep `v-network-graph` unless it blocks a requirement (then a short ADR).
+- [ ] `cda-design-loop` at 375/768/1440 on `/v/<vault>/graph` with and without filters, both themes: PASS or PASS_WITH_NITS.
