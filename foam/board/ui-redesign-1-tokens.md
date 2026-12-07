@@ -12,6 +12,10 @@ Slice UI-1 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[ep
 
 Every screen switches to the new look at once: the `--fm-*` tokens from `packages/design-system/DESIGN.md` replace the MD3 seed palette, with the old role names kept as aliases.
 
+## Prototype reference
+
+Match `prototypes/ui-redesign/` for colours, type, radii, shadows and icons on every screen, light and dark (`tokens.css` is the source of the values). Parity items: [[epic-ui-redesign]] § Foundations (UI-1 lines). The `cda-design-loop` pass compares the restyled routes with the prototype's note, graph and settings screens at the same widths.
+
 ## Acceptance
 
 - [ ] `--fm-*` variables (light, dark, `prefers-color-scheme`, `[data-theme]`) shipped from `packages/design-system`, values identical to `prototypes/ui-redesign/tokens.css`; Uno exposes them as colours (`bg-canvas`, `text-slate`, `bg-tag-blue-bg`…) with the `color-mix()` alpha trick (verified with a real `nuxt build` grep, per the package AGENTS.md).

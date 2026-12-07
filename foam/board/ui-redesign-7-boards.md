@@ -12,6 +12,10 @@ Slice UI-7 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **S**). Epic: [[ep
 
 Boards (Obsidian Kanban files) look and save like notes.
 
+## Prototype reference
+
+Match the prototype board `#/v/handbook/n/sprint-board` in Board and Markdown modes. Parity items: [[epic-ui-redesign]] § Boards. The `cda-design-loop` pass compares both modes with the app at 375/768/1440.
+
 ## Acceptance
 
 - [ ] Columns on `surface`, cards on `canvas` with tag chips; strings in the UI language (no English/French mix).

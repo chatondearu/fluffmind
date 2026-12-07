@@ -4,6 +4,12 @@
 > ([PRD-044](../../prd/PRD-044-ui-redesign.md), [epic](../../foam/board/epic-ui-redesign.md)).
 > It is **deleted in slice UI-10**, once the redesign ships. Do not import from it,
 > link to it from the app, or add it to CI.
+>
+> It is also the **definition of done**: the shipped UI must match it all the way. Every
+> screen, menu, interaction and state here is listed in the epic's
+> "Definition of done = prototype parity" checklist with the card that ships it. UI-10
+> deletes this folder only when that checklist is fully ticked and the owner signs off.
+> A change to the prototype must update that checklist in the same PR.
 
 A clickable, UI-only prototype of the Notion + Obsidian redesign, for the owner to
 validate the screens before any app code changes. Plain HTML/CSS/JS: no build step,

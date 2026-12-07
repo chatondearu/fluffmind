@@ -12,6 +12,10 @@ Slice UI-5 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **L**). Epic: [[ep
 
 The note page from wireframes 1–2: optional icon, title as `h1`, properties under the title, the ADR-008 block editor restyled, a Rendered ⇄ Markdown toggle, and a right rail with Backlinks / Outgoing / Outline and the local graph.
 
+## Prototype reference
+
+Match the prototype note page: `#/v/handbook/n/guides/onboarding` (icon, title, properties, tasks, wikilinks, unresolved link, tags, quote), editing a line, the slash menu, the `⌘/` "Turn into" menu, Markdown mode, the right rail tabs and local graph, `#/v/archive/n/index` in team mode (read-only), and "Today's note". Parity items: [[epic-ui-redesign]] § Note page. The `cda-design-loop` pass compares these states with the app at 375/768/1440.
+
 ## Acceptance
 
 - [ ] Properties: frontmatter rows (tags as coloured chips, path shown), add/edit/remove writes YAML; the Properties modal is removed.
@@ -20,6 +24,7 @@ The note page from wireframes 1–2: optional icon, title as `h1`, properties un
 - [ ] Wikilinks: resolved = link colour; unresolved = dashed, click creates the note. Tag chips link to the tag view.
 - [ ] Right rail tabs with context snippets; local graph (depth 1); below 1280px the rail renders under the note.
 - [ ] "Today's note" command and sidebar row create `journal/YYYY-MM-DD.md` from a template.
+- [ ] Note width setting (Readable 720px / Full width, set in UI-9's Appearance) applied to the note column.
 - [ ] Save state shows Saved / Saving… / error with text (not colour only); errors announced (`role="alert"`).
 - [ ] A11y: slash menu is a `listbox` with `aria-activedescendant`; block handle and block menu reachable from the keyboard (`⌘/`); task checkboxes labelled; image blocks require alt text or mark decorative.
 - [ ] `cda-design-loop` at 375/768/1440 on a long note, a note with frontmatter, Markdown mode and a read-only vault: PASS or PASS_WITH_NITS.
