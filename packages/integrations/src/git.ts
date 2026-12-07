@@ -231,7 +231,9 @@ async function pullRemote(
   const accessToken = resolveAccessToken(options)
   // Always rebase: matches commitAndPush and avoids Git's "divergent branches"
   // prompt when pull.rebase is unset (common in Alpine/Docker images).
-  await git.raw([...gitHttpsAuthArgs(accessToken), 'pull', '--rebase', 'origin', branch])
+  // --no-autostash: uncommitted saves (FLUFFMIND_CORE_URL writes files only) make Git
+  // refuse the pull instead of a `rebase.autoStash` config stashing and conflicting them.
+  await git.raw([...gitHttpsAuthArgs(accessToken), 'pull', '--rebase', '--no-autostash', 'origin', branch])
 }
 
 /** Thrown when a rebase-on-push-rejected hits a real conflict. The local commit is

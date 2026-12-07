@@ -279,6 +279,40 @@ describe('pullFromRemote with divergent branches', () => {
       remoteConfigured: true,
     })).rejects.toBeInstanceOf(GitConflictError)
   })
+
+  it('refuses to pull onto uncommitted saves even with rebase.autoStash', async () => {
+    const bare = await tempDir('fluff-pull-dirty-bare-')
+    const remoteWork = await tempDir('fluff-pull-dirty-remote-')
+    const localWork = await tempDir('fluff-pull-dirty-local-')
+    await simpleGit().init(['--bare', '--initial-branch', 'main', bare])
+
+    const seed = simpleGit(remoteWork)
+    await seed.clone(bare, remoteWork)
+    await initIdentity(remoteWork)
+    await writeFile(join(remoteWork, 'note.md'), '# base\n', 'utf-8')
+    await seed.add(['-A'])
+    await seed.commit('Base')
+    await seed.push('origin', 'main')
+
+    await simpleGit().clone(bare, localWork)
+    const local = await initIdentity(localWork)
+    await local.addConfig('rebase.autoStash', 'true', false, 'local')
+    // A core save (PLAN-043 R1): the file changes, nothing is committed.
+    await writeFile(join(localWork, 'note.md'), '# saved, not committed\n', 'utf-8')
+
+    await writeFile(join(remoteWork, 'note.md'), '# remote edit\n', 'utf-8')
+    await seed.add(['-A'])
+    await seed.commit('Remote edit')
+    await seed.push('origin', 'main')
+
+    const git = await ensureWorkingCopy({ path: localWork, remoteUrl: bare, branch: 'main' })
+    await expect(pullFromRemote(git, {
+      branch: 'main',
+      remoteConfigured: true,
+    })).rejects.toBeInstanceOf(GitConflictError)
+    expect(await readFile(join(localWork, 'note.md'), 'utf-8')).toBe('# saved, not committed\n')
+    expect(await local.stashList()).toMatchObject({ total: 0 })
+  })
 })
 
 describe('resetHardToRemote', () => {
