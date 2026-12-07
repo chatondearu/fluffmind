@@ -20,7 +20,8 @@ if not defined HOST set "HOST=127.0.0.1"
 set "OPEN_BROWSER=1"
 set "READONLY=0"
 set "CMD=run"
-set "USE_DAEMON=1"
+REM Off by default: daemon saves fork into writers\device\solo\ with no publish back yet.
+set "USE_DAEMON=0"
 if not defined FLUFFMIND_DAEMON_PORT set "FLUFFMIND_DAEMON_PORT=8787"
 set "DAEMON_PORT=%FLUFFMIND_DAEMON_PORT%"
 
@@ -74,6 +75,11 @@ if /I "%~1"=="--readonly" (
   shift
   goto parse
 )
+if /I "%~1"=="--daemon" (
+  set "USE_DAEMON=1"
+  shift
+  goto parse
+)
 if /I "%~1"=="--no-daemon" (
   set "USE_DAEMON=0"
   shift
@@ -95,7 +101,7 @@ echo Fluffmind portable ^(solo mode — no Docker, no Postgres^)
 echo.
 echo Usage:
 echo   fluffmind [command] [--vault path] [--port n] [--host addr] [--readonly] [--no-open]
-echo             [--no-daemon] [--daemon-port n] [--help]
+echo             [--daemon] [--daemon-port n] [--help]
 echo.
 echo Commands:
 echo   run      Foreground ^(default; Ctrl+C stops^)
@@ -104,8 +110,10 @@ echo   stop     Stop background instance
 echo   status   Show background status
 echo.
 echo Vault: --vault, else VAULT_PATH env, else ^<package^>\vault
-echo Options: --readonly rejects vault mutations ^(VAULT_READONLY=true; implies --no-daemon^)
-echo          --no-daemon skips the sync daemon sidecar ^(Git-live solo^); --daemon-port sets its port ^(8787^)
+echo Options: --readonly rejects vault mutations ^(VAULT_READONLY=true; never starts the daemon^)
+echo          --daemon starts the sync daemon sidecar ^(experimental: saves land under writers\device\solo\^)
+echo          --no-daemon ^(default^) saves write the note itself; --daemon-port sets the daemon port ^(8787^)
+echo          --host: auth is off, so a non-loopback address is refused unless FLUFFMIND_ALLOW_OPEN=1
 echo Requires: git on PATH
 exit /b 1
 

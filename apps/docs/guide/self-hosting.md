@@ -4,18 +4,20 @@ Use `docker-compose.coolify.yml` as a Coolify **Docker Compose** resource.
 `DATABASE_URL` is wired automatically to the Compose Postgres service, so you normally
 only set the variables below in Coolify’s Environment UI.
 
-## Solo mode
+## Auth is on by default
 
-For the fastest deployment, leave `AUTH_DISABLED=true` (the default), optionally set
-`GIT_REMOTE_URL`, then deploy.
+A Coolify instance has a public domain. With auth off, anyone who finds it can read and
+write the vault, so `AUTH_DISABLED` defaults to `false`. With auth off, the server refuses
+to start on a non-loopback host or a public URL, and logs how to enable auth.
+`FLUFFMIND_ALLOW_OPEN=1` overrides that check; set it only when something else (a VPN, an
+auth proxy) already guards the domain. For a single-user setup without auth, run the
+portable package on your own machine instead.
 
-## Multi-account mode
-
-To enable Better Auth, configure the following variables:
+## Better Auth variables
 
 | Variable | Required | Notes |
 | -------- | -------- | ----- |
-| `AUTH_DISABLED` | yes | `false` |
+| `AUTH_DISABLED` | default `false` | Keep `false` on a public domain |
 | `BETTER_AUTH_SECRET` | yes | ≥ 32 random bytes (`openssl rand -base64 32`) |
 | `BETTER_AUTH_URL` | yes | Public URL, for example `https://fluffmind.example.com` (no trailing slash) |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | for GitHub login | GitHub **OAuth App** (identity) |

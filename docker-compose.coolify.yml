@@ -40,11 +40,14 @@ services:
       - GITHUB_APP_PRIVATE_KEY=${GITHUB_APP_PRIVATE_KEY:-}
       - GITHUB_APP_SLUG=${GITHUB_APP_SLUG:-}
       - GITHUB_APP_WEBHOOK_SECRET=${GITHUB_APP_WEBHOOK_SECRET:-}
-      - AUTH_DISABLED=${AUTH_DISABLED:-true}
+      # Auth on by default: with auth off, `web` refuses to start on this public domain
+      # unless FLUFFMIND_ALLOW_OPEN=1 (anyone could read and write the vault).
+      - AUTH_DISABLED=${AUTH_DISABLED:-false}
+      - FLUFFMIND_ALLOW_OPEN=${FLUFFMIND_ALLOW_OPEN:-}
       - AUTH_PUBLIC_SIGNUP=${AUTH_PUBLIC_SIGNUP:-}
       - WORKSPACES_ROOT=/data/workspaces
       - LOCK_WAIT_MS=${LOCK_WAIT_MS:-}
-      # Required when AUTH_DISABLED=false — set in Coolify UI to your public app URL.
+      # Required (auth is on by default) — set in Coolify UI; BETTER_AUTH_URL = your public app URL.
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET:-}
       - BETTER_AUTH_URL=${BETTER_AUTH_URL:-}
       - GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID:-}

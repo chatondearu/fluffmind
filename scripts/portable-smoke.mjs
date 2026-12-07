@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Launcher lifecycle smoke for an unpacked portable package (PLAN-152 seam 1):
- * start → app + daemon healthy → note save through the daemon → stop → nothing left running.
+ * 1. default (no daemon): start → saving `smoke` changes `smoke.md` itself → stop.
+ * 2. --daemon: start → app + daemon healthy → note save through the daemon → stop → nothing left running.
  *
  * Usage: node scripts/portable-smoke.mjs <package dir>   (e.g. dist/portable/fluffmind-linux-x64)
  */
@@ -43,17 +44,31 @@ const files = dir => readdirSync(dir, { withFileTypes: true })
 
 const vault = mkdtempSync(join(tmpdir(), 'fluffmind-smoke-'))
 const [port, daemonPort] = [await freePort(), await freePort()]
-const run = command => spawnSync(
+const run = (command, ...extra) => spawnSync(
   launcher,
-  [command, '--no-open', '--vault', vault, '--port', String(port), '--daemon-port', String(daemonPort)],
+  [command, '--no-open', '--vault', vault, '--port', String(port), '--daemon-port', String(daemonPort), ...extra],
   { cwd: pkg, stdio: 'inherit', shell: win },
 )
+const [app, daemon] = [`http://127.0.0.1:${port}`, `http://127.0.0.1:${daemonPort}`]
 
 try {
+  // Default: no daemon, an edit of `smoke` changes `smoke.md` (not writers/device/solo/…).
   assert(run('start').status === 0, 'launcher start failed')
-  const [app, daemon] = [`http://127.0.0.1:${port}`, `http://127.0.0.1:${daemonPort}`]
   await until(() => up(`${app}/api/health`), 'the app')
-  assert(await up(`${daemon}/health`), 'daemon not healthy after start')
+  assert(!(await up(`${daemon}/health`)), 'daemon started without --daemon')
+  const save = await fetch(`${app}/api/notes/smoke`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ content: 'portable-default-ok\n' }),
+  })
+  assert(save.ok, `PUT /api/notes/smoke returned ${save.status}`)
+  assert(readFileSync(join(vault, 'smoke.md'), 'utf8').includes('portable-default-ok'), 'smoke.md not updated')
+  assert(run('stop').status === 0, 'launcher stop failed')
+  await until(async () => !(await up(`${app}/api/health`)), 'the app to stop', 20)
+
+  assert(run('start', '--daemon').status === 0, 'launcher start --daemon failed')
+  await until(() => up(`${app}/api/health`), 'the app')
+  assert(await up(`${daemon}/health`), 'daemon not healthy after start --daemon')
 
   // Through the Nitro /__daemon proxy, as the browser does when NUXT_PUBLIC_DAEMON_URL is set.
   const put = await fetch(`${app}/__daemon/v1/notes`, {

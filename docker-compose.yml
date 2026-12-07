@@ -14,7 +14,8 @@ services:
       target: dev
     command: pnpm --filter @fluffmind/web dev
     ports:
-      - '3000:3000'
+      # Loopback only: with auth off, the vault is open to anyone who reaches this port.
+      - '127.0.0.1:3000:3000'
     environment:
       VAULT_PATH: /vault
       VAULT_READONLY: ${VAULT_READONLY:-}
@@ -26,6 +27,8 @@ services:
       GIT_REMOTE_URL: ${GIT_REMOTE_URL:-}
       GIT_BRANCH: ${GIT_BRANCH:-main}
       AUTH_DISABLED: ${AUTH_DISABLED:-true}
+      # Nuxt binds 0.0.0.0 inside the container, but the port is published on loopback only.
+      FLUFFMIND_ALLOW_OPEN: ${FLUFFMIND_ALLOW_OPEN:-1}
       AUTH_PUBLIC_SIGNUP: ${AUTH_PUBLIC_SIGNUP:-}
       WORKSPACES_ROOT: /data/workspaces
       LOCK_WAIT_MS: ${LOCK_WAIT_MS:-}
