@@ -1,6 +1,6 @@
 ---
 title: "feat(core): Rust core skeleton and vault file API behind Node"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-07
 ---
