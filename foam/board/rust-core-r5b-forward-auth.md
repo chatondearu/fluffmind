@@ -1,6 +1,6 @@
 ---
 title: "feat(core): opt-in forward-auth header from trusted proxies"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-07
 blocked_by: [rust-core-r4b-solo-lock]
@@ -29,6 +29,7 @@ auto_create = false                  # team mode: an unknown email gets an accou
 
 ## Notes
 
+- PR: https://github.com/chatondearu/fluffmind/pull/179
 - `forward.rs`; the gate calls `ForwardAuth::take_identity` first on every request: the header is removed whatever the peer (no handler and no legacy request ever sees a spoofed one) and believed only when the TCP peer (`ConnectInfo`) is in `trusted_proxies` and it holds exactly one non-empty value. No peer address = untrusted (fail closed). `X-Forwarded-For` never makes a peer trusted. Header names the server itself needs (`Cookie`, `Authorization`, `Host`, `Content-Type`, `X-Forwarded-For`) are refused at start.
 - Team mode: the identity is matched with an account email (case-insensitive). Unknown → 403 "Your proxy sign-in matches no FluffMind account: ask an admin to invite this email"; with `auto_create`, an account with that email, no password and no grant (an identity that is no email → 403). Disabled → 403. Roles apply as for a session. The header wins over a session cookie (the proxy guards every request). No session row: event streams re-check the account itself (`Store::current`), so disabling it ends them.
 - Solo lock (PIN or password): any identity from a trusted proxy opens it as the owner (one owner; the proxy's policy decides who passes).
