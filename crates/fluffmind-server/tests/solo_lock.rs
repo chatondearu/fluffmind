@@ -173,6 +173,22 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
         (get.clone(), "/core/v1/vaults/default/snapshot", None),
         (Method::POST, "/core/v1/vaults/default/snapshot", None),
         (Method::POST, "/logout", None),
+        // R5a: answered in every mode, or team-mode routes that a solo lock still gates.
+        (get.clone(), "/api/session", None),
+        (get.clone(), "/api/vaults", None),
+        (get.clone(), "/api/vaults/default/grants", None),
+        (
+            Method::POST,
+            "/api/vaults/default/invitations",
+            Some(json!({ "role": "read" })),
+        ),
+        (get.clone(), "/api/admin/users", None),
+        (
+            Method::PUT,
+            "/api/admin/vaults/x",
+            Some(json!({ "path": "/" })),
+        ),
+        (get.clone(), "/invite/0000", None),
         (get.clone(), "/", None),
         (get.clone(), "/index.html", None),
         (get.clone(), "/notes/secret", None),

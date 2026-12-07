@@ -9,9 +9,12 @@
 //! git_init = true  # optional: allow `git init` when the folder is in no repository
 //!
 //! [auth]               # optional solo lock (R4b), written by `fluffmind set-pin|set-password`
-//! mode = "password"    # "none" (default) | "pin" (loopback only) | "password"
-//! hash = "$argon2id$…"
+//! mode = "password"    # "none" (default) | "pin" (loopback only) | "password" | "users"
+//! hash = "$argon2id$…"   # pin / password only; `users` keeps accounts in fluffmind.db (R5a)
 //! ```
+//!
+//! In mode `users` an admin edits the `[[vaults]]` entries from the API (`team.rs`):
+//! `with_vault` / `without_vault` change one entry and keep the rest of the file.
 
 use std::io::ErrorKind;
 use std::net::IpAddr;
@@ -98,10 +101,17 @@ fn is_valid_id(id: &str) -> bool {
 
 /// Parse `fluffmind.toml` text; relative vault paths resolve against `base`.
 pub fn parse(text: &str, base: &Path) -> Result<Vec<VaultEntry>, String> {
-    let raw: RawConfig = toml::from_str(text).map_err(|e| format!("{CONFIG_FILE}: {e}"))?;
-    if raw.vaults.is_empty() {
+    let entries = parse_entries(text, base)?;
+    if entries.is_empty() {
         return Err(format!("{CONFIG_FILE} lists no [[vaults]]"));
     }
+    Ok(entries)
+}
+
+/// `parse`, but no `[[vaults]]` is valid: a team instance starts empty and its admin adds
+/// the vaults.
+pub fn parse_entries(text: &str, base: &Path) -> Result<Vec<VaultEntry>, String> {
+    let raw: RawConfig = toml::from_str(text).map_err(|e| format!("{CONFIG_FILE}: {e}"))?;
     let mut entries: Vec<VaultEntry> = Vec::with_capacity(raw.vaults.len());
     for vault in raw.vaults {
         if !is_valid_id(&vault.id) {
@@ -127,6 +137,14 @@ pub fn parse(text: &str, base: &Path) -> Result<Vec<VaultEntry>, String> {
         });
     }
     Ok(entries)
+}
+
+/// The vaults of a team instance: those of `fluffmind.toml`, none without one.
+pub fn load_entries(data_dir: &Path) -> Result<Vec<VaultEntry>, String> {
+    match read_config(data_dir)? {
+        Some(text) => parse_entries(&text, data_dir),
+        None => Ok(Vec::new()),
+    }
 }
 
 /// `--vault` (snapshot mode `git`, no `git_init`) wins over the config file.
@@ -175,20 +193,32 @@ fn read_config(data_dir: &Path) -> Result<Option<String>, String> {
     }
 }
 
+/// The auth mode of an instance: `[auth] mode` in `fluffmind.toml`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Auth {
+    /// `none`: no login (loopback only unless a token or `FLUFFMIND_ALLOW_OPEN=1`).
+    Open,
+    /// `pin` / `password`: one owner (R4b).
+    Solo(Lock),
+    /// `users`: accounts, teams and per-vault grants in `fluffmind.db` (R5a).
+    Users,
+}
+
 /// The `[auth]` table of `<data dir>/fluffmind.toml`, read even with `--vault`: the lock
-/// belongs to the instance, not to a vault. No file, no table or mode `none` = no lock.
-pub fn load_lock(data_dir: &Path) -> Result<Option<Lock>, String> {
+/// belongs to the instance, not to a vault. No file, no table or mode `none` = open.
+pub fn load_auth(data_dir: &Path) -> Result<Auth, String> {
     let Some(text) = read_config(data_dir)? else {
-        return Ok(None);
+        return Ok(Auth::Open);
     };
     let raw: RawAuthFile = toml::from_str(&text).map_err(|e| format!("{CONFIG_FILE}: {e}"))?;
     let secret = match raw.auth.mode.as_deref() {
-        None | Some("none") => return Ok(None),
+        None | Some("none") => return Ok(Auth::Open),
+        Some("users") => return Ok(Auth::Users),
         Some("pin") => Secret::Pin,
         Some("password") => Secret::Password,
         Some(other) => {
             return Err(format!(
-                "{CONFIG_FILE}: [auth] mode \"{other}\" must be \"none\", \"pin\" or \"password\""
+                "{CONFIG_FILE}: [auth] mode \"{other}\" must be \"none\", \"pin\", \"password\" or \"users\""
             ))
         }
     };
@@ -197,47 +227,90 @@ pub fn load_lock(data_dir: &Path) -> Result<Option<Lock>, String> {
         format!("{CONFIG_FILE}: [auth] mode \"{name}\" needs a hash: run `fluffmind set-{name}`")
     })?;
     check_hash(&hash).map_err(|e| format!("{CONFIG_FILE}: {e}"))?;
-    Ok(Some(Lock { secret, hash }))
+    Ok(Auth::Solo(Lock { secret, hash }))
 }
 
-/// `text` with `[auth] mode` and `hash` set; everything else (comments too) is kept.
-fn with_lock(text: &str, lock: &Lock) -> Result<String, String> {
-    let mut doc: toml_edit::DocumentMut =
-        text.parse().map_err(|e| format!("{CONFIG_FILE}: {e}"))?;
+/// The solo lock of `fluffmind.toml`, if its mode is `pin` or `password`.
+pub fn load_lock(data_dir: &Path) -> Result<Option<Lock>, String> {
+    Ok(match load_auth(data_dir)? {
+        Auth::Solo(lock) => Some(lock),
+        Auth::Open | Auth::Users => None,
+    })
+}
+
+fn edit(text: &str) -> Result<toml_edit::DocumentMut, String> {
+    text.parse().map_err(|e| format!("{CONFIG_FILE}: {e}"))
+}
+
+/// `text` with `[auth] mode` (and `hash`, or none) set; everything else (comments too) is
+/// kept.
+fn with_auth(text: &str, mode: &str, hash: Option<&str>) -> Result<String, String> {
+    let mut doc = edit(text)?;
     let auth = doc
         .entry("auth")
         .or_insert(toml_edit::table())
         .as_table_like_mut()
         .ok_or_else(|| format!("{CONFIG_FILE}: auth must be a table"))?;
-    auth.insert("mode", toml_edit::value(lock.secret.name()));
-    auth.insert("hash", toml_edit::value(lock.hash.as_str()));
+    auth.insert("mode", toml_edit::value(mode));
+    match hash {
+        Some(hash) => auth.insert("hash", toml_edit::value(hash)),
+        None => auth.remove("hash"),
+    };
     Ok(doc.to_string())
 }
 
-/// Writes the lock into `<data dir>/fluffmind.toml` (created if missing); returns its path.
-/// The file and the data dir end up owner-only: the hash of a 6-digit PIN is cracked
-/// offline in seconds by anyone who can read it.
-pub async fn save_lock(data_dir: &Path, lock: &Lock) -> Result<PathBuf, String> {
+/// Replaces `<data dir>/fluffmind.toml` with `text`; returns its path. The file and the data
+/// dir end up owner-only: the hash of a 6-digit PIN is cracked offline in seconds by anyone
+/// who can read it.
+pub fn save_config(data_dir: &Path, text: &str) -> Result<PathBuf, String> {
     let file = data_dir.join(CONFIG_FILE);
-    let text = with_lock(&read_config(data_dir)?.unwrap_or_default(), lock)?;
     crate::fsio::write_private(&file, text.as_bytes())
         .map_err(|e| format!("{}: {e}", file.display()))?;
     Ok(file)
 }
 
-/// The lock `serve` starts with: the one in `fluffmind.toml`, else, on a first start,
-/// `admin_password` (`FLUFFMIND_ADMIN_PASSWORD`, for a container with no shell) is saved as
-/// a password lock. Once a lock exists the variable is ignored.
-pub async fn start_lock(
+/// The current text of `<data dir>/fluffmind.toml`, empty when there is none.
+pub fn config_text(data_dir: &Path) -> Result<String, String> {
+    Ok(read_config(data_dir)?.unwrap_or_default())
+}
+
+/// Writes the lock into `<data dir>/fluffmind.toml` (created if missing); returns its path.
+pub async fn save_lock(data_dir: &Path, lock: &Lock) -> Result<PathBuf, String> {
+    let text = with_auth(
+        &config_text(data_dir)?,
+        lock.secret.name(),
+        Some(&lock.hash),
+    )?;
+    save_config(data_dir, &text)
+}
+
+/// The auth mode `serve` starts with: the one in `fluffmind.toml`, else, on a first start
+/// (for a container with no shell), `FLUFFMIND_ADMIN_PASSWORD` alone is saved as a password
+/// lock, and with `FLUFFMIND_ADMIN_EMAIL` it switches the instance to mode `users` (the
+/// first admin is created by `team::bootstrap_admin`). Once a mode is saved both variables
+/// are ignored here.
+pub async fn start_auth(
     data_dir: &Path,
     admin_password: Option<&str>,
-) -> Result<Option<Lock>, String> {
-    if let Some(lock) = load_lock(data_dir)? {
-        return Ok(Some(lock));
+    admin_email: Option<&str>,
+) -> Result<Auth, String> {
+    let auth = load_auth(data_dir)?;
+    if auth != Auth::Open {
+        return Ok(auth);
     }
     let Some(password) = admin_password.filter(|p| !p.is_empty()) else {
-        return Ok(None);
+        return Ok(Auth::Open);
     };
+    if admin_email.is_some_and(|e| !e.trim().is_empty()) {
+        // The password is checked when the admin is created.
+        let text = with_auth(&config_text(data_dir)?, "users", None)?;
+        let file = save_config(data_dir, &text)?;
+        println!(
+            "FLUFFMIND_ADMIN_EMAIL set auth mode \"users\" in {}",
+            file.display()
+        );
+        return Ok(Auth::Users);
+    }
     let lock = Lock::new(Secret::Password, password)
         .map_err(|e| format!("FLUFFMIND_ADMIN_PASSWORD: {e}"))?;
     let file = save_lock(data_dir, &lock).await?;
@@ -245,7 +318,92 @@ pub async fn start_lock(
         "FLUFFMIND_ADMIN_PASSWORD set the master password in {}",
         file.display()
     );
-    Ok(Some(lock))
+    Ok(Auth::Solo(lock))
+}
+
+/// A `[[vaults]]` entry as an admin sends it (`path` as typed: a relative one resolves
+/// against the data dir).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RawEntry {
+    pub id: String,
+    pub path: String,
+    pub content_roots: Vec<String>,
+    pub git: GitMode,
+    pub git_init: bool,
+}
+
+fn vault_tables(doc: &mut toml_edit::DocumentMut) -> Result<&mut toml_edit::ArrayOfTables, String> {
+    doc.entry("vaults")
+        .or_insert(toml_edit::Item::ArrayOfTables(Default::default()))
+        .as_array_of_tables_mut()
+        .ok_or_else(|| format!("{CONFIG_FILE}: vaults must be [[vaults]] tables: edit it by hand"))
+}
+
+/// `text` with the entry `raw.id` added, or changed in place (its comments and unknown keys
+/// stay); every other line is kept. Default values are left out of the file.
+pub fn with_vault(text: &str, raw: &RawEntry) -> Result<String, String> {
+    let mut doc = edit(text)?;
+    let tables = vault_tables(&mut doc)?;
+    let index = tables
+        .iter()
+        .position(|t| t.get("id").and_then(|v| v.as_str()) == Some(raw.id.as_str()));
+    let table = match index {
+        Some(i) => tables.get_mut(i).expect("position is in range"),
+        None => {
+            let mut table = toml_edit::Table::new();
+            table.insert("id", toml_edit::value(raw.id.as_str()));
+            tables.push(table);
+            tables.get_mut(tables.len() - 1).expect("just pushed")
+        }
+    };
+    table.insert("path", toml_edit::value(raw.path.as_str()));
+    if raw.content_roots.is_empty() {
+        table.remove("content_roots");
+    } else {
+        let roots: toml_edit::Array = raw.content_roots.iter().map(String::as_str).collect();
+        table.insert("content_roots", toml_edit::value(roots));
+    }
+    match raw.git {
+        GitMode::Off => table.remove("git"),
+        GitMode::Commit => table.insert("git", toml_edit::value("commit")),
+        GitMode::Sync => table.insert("git", toml_edit::value("sync")),
+    };
+    if raw.git_init {
+        table.insert("git_init", toml_edit::value(true));
+    } else {
+        table.remove("git_init");
+    }
+    Ok(doc.to_string())
+}
+
+/// `text` without the entry `id` (`None` when there is no such entry). The folder stays.
+pub fn without_vault(text: &str, id: &str) -> Result<Option<String>, String> {
+    let mut doc = edit(text)?;
+    let tables = vault_tables(&mut doc)?;
+    let Some(index) = tables
+        .iter()
+        .position(|t| t.get("id").and_then(|v| v.as_str()) == Some(id))
+    else {
+        return Ok(None);
+    };
+    tables.remove(index);
+    Ok(Some(doc.to_string()))
+}
+
+/// The entries of `text` as written (paths unresolved), for the admin API.
+pub fn raw_entries(text: &str) -> Result<Vec<RawEntry>, String> {
+    let raw: RawConfig = toml::from_str(text).map_err(|e| format!("{CONFIG_FILE}: {e}"))?;
+    Ok(raw
+        .vaults
+        .into_iter()
+        .map(|v| RawEntry {
+            id: v.id,
+            path: v.path.to_string_lossy().into_owned(),
+            content_roots: v.content_roots,
+            git: v.git,
+            git_init: v.git_init,
+        })
+        .collect())
 }
 
 /// `localhost`, `127.0.0.0/8` or `::1` (the bind check and the `Host` guard share it).
@@ -405,9 +563,16 @@ mod tests {
                 hash
             })
         );
+        write("[auth]\nmode = \"users\"\n");
+        assert_eq!(load_auth(dir.path()).unwrap(), Auth::Users);
+        assert_eq!(
+            load_lock(dir.path()).unwrap(),
+            None,
+            "users is no solo lock"
+        );
         for (text, error) in [
             ("[auth]\nmode = \"password\"\n", "set-password"),
-            ("[auth]\nmode = \"users\"\n", "must be"),
+            ("[auth]\nmode = \"team\"\n", "must be"),
             ("[auth]\nmode = \"pin\"\nhash = \"plain\"\n", "argon2id"),
         ] {
             write(text);
@@ -419,23 +584,133 @@ mod tests {
     #[tokio::test]
     async fn the_admin_password_locks_a_first_start_only() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(start_lock(dir.path(), None).await.unwrap(), None);
-        assert_eq!(start_lock(dir.path(), Some("")).await.unwrap(), None);
-        let short = start_lock(dir.path(), Some("short")).await.unwrap_err();
+        assert_eq!(
+            start_auth(dir.path(), None, None).await.unwrap(),
+            Auth::Open
+        );
+        assert_eq!(
+            start_auth(dir.path(), Some(""), None).await.unwrap(),
+            Auth::Open
+        );
+        let short = start_auth(dir.path(), Some("short"), None)
+            .await
+            .unwrap_err();
         assert!(short.contains("FLUFFMIND_ADMIN_PASSWORD"), "{short}");
         assert_eq!(load_lock(dir.path()).unwrap(), None, "nothing written");
 
-        let first = start_lock(dir.path(), Some("first password"))
+        let Auth::Solo(first) = start_auth(dir.path(), Some("first password"), None)
             .await
             .unwrap()
-            .unwrap();
+        else {
+            panic!("a password lock")
+        };
         assert_eq!(first.secret, Secret::Password);
         assert_eq!(load_lock(dir.path()).unwrap(), Some(first.clone()));
-        // Later starts keep the saved lock, whatever the variable says.
-        let later = start_lock(dir.path(), Some("other password"))
+        // Later starts keep the saved lock, whatever the variables say.
+        let later = start_auth(dir.path(), Some("other password"), Some("a@b.c"))
             .await
             .unwrap();
-        assert_eq!(later, Some(first));
+        assert_eq!(later, Auth::Solo(first));
+    }
+
+    #[tokio::test]
+    async fn an_admin_email_on_a_first_start_switches_to_users() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(CONFIG_FILE);
+        std::fs::write(&file, "# mine\n[[vaults]]\nid = \"a\"\npath = \"p\"\n").unwrap();
+        let auth = start_auth(dir.path(), Some("long enough"), Some("admin@example.org"))
+            .await
+            .unwrap();
+        assert_eq!(auth, Auth::Users);
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.starts_with("# mine\n"), "{text}");
+        assert!(!text.contains("hash"), "{text}");
+        assert_eq!(load_auth(dir.path()).unwrap(), Auth::Users);
+        // An email without a password changes nothing.
+        let fresh = tempfile::tempdir().unwrap();
+        let open = start_auth(fresh.path(), None, Some("admin@example.org"))
+            .await
+            .unwrap();
+        assert_eq!(open, Auth::Open);
+    }
+
+    #[test]
+    fn vault_entries_are_edited_in_place_with_comments_kept() {
+        let text = "# instance\n[[vaults]]\n# the handbook\nid = \"handbook\" # kept\npath = \"vaults/handbook\"\nname = \"Handbook\"\ngit = \"commit\"\n\n[auth]\nmode = \"users\"\n";
+        let added = with_vault(
+            text,
+            &RawEntry {
+                id: "archive".into(),
+                path: "/srv/archive".into(),
+                content_roots: vec!["docs".into()],
+                git: GitMode::Sync,
+                git_init: true,
+            },
+        )
+        .unwrap();
+        let entries = parse(&added, Path::new("/data")).unwrap();
+        assert_eq!(
+            entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            ["handbook", "archive"]
+        );
+        assert_eq!(entries[1].content_roots, ["docs"]);
+        assert_eq!((entries[1].git, entries[1].git_init), (GitMode::Sync, true));
+        assert_eq!(load_auth_text(&added), "users");
+
+        let changed = with_vault(
+            &added,
+            &RawEntry {
+                id: "handbook".into(),
+                path: "vaults/hb".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        for kept in [
+            "# instance",
+            "# the handbook",
+            "# kept",
+            "name = \"Handbook\"",
+        ] {
+            assert!(changed.contains(kept), "{kept}: {changed}");
+        }
+        let entries = parse(&changed, Path::new("/data")).unwrap();
+        assert_eq!(entries[0].path, Path::new("/data/vaults/hb"));
+        assert_eq!(entries[0].git, GitMode::Off, "a default is left out");
+        assert!(!changed.contains("git = \"commit\""), "{changed}");
+        assert_eq!(raw_entries(&changed).unwrap()[0].path, "vaults/hb");
+
+        let removed = without_vault(&changed, "handbook").unwrap().unwrap();
+        assert_eq!(parse(&removed, Path::new("/")).unwrap()[0].id, "archive");
+        // Comments above an entry go with it; the rest stays.
+        assert!(!removed.contains("handbook"), "{removed}");
+        assert_eq!(load_auth_text(&removed), "users");
+        assert_eq!(without_vault(&removed, "nope").unwrap(), None);
+        // A blank file gets its first entry.
+        let first = with_vault(
+            "",
+            &RawEntry {
+                id: "a".into(),
+                path: "a".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(parse(&first, Path::new("/d")).unwrap()[0].id, "a");
+        assert!(with_vault("vaults = []\n", &RawEntry::default()).is_err());
+    }
+
+    fn load_auth_text(text: &str) -> String {
+        let raw: RawAuthFile = toml::from_str(text).unwrap();
+        raw.auth.mode.unwrap()
+    }
+
+    #[test]
+    fn a_team_instance_may_start_without_vaults() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(load_entries(dir.path()).unwrap(), vec![]);
+        std::fs::write(dir.path().join(CONFIG_FILE), "[auth]\nmode = \"users\"\n").unwrap();
+        assert_eq!(load_entries(dir.path()).unwrap(), vec![]);
     }
 
     #[tokio::test]

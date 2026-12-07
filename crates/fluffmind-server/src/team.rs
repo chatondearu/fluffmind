@@ -1,0 +1,1259 @@
+//! Team mode (PLAN-043 R5a): `[auth] mode = "users"`. Accounts, teams, per-vault grants and
+//! invitation links live in `fluffmind.db` (the R4b store); vault entries stay in
+//! `fluffmind.toml`, which admins edit from here (comments kept). No email is ever sent: an
+//! invitation is a link the inviter copies.
+//!
+//! Roles (PRD-043): `read` (browse, search), `write` (+ edit notes and folders), `owner`
+//! (+ the vault's grants and invitations). The highest grant wins, a user's own or one of
+//! their teams'. Admins manage users, teams and vault entries, and own every vault. Vault
+//! entry fields (a folder on the server) are admin-only: an owner could otherwise point a
+//! vault at any folder the server can read.
+//!
+//! The gate (`server.rs::need`) decides who may call each route; the handlers here only
+//! check what the gate cannot see (a body, an id that must exist).
+//!
+//! Public: `GET|POST /login` (`{ email, password }`), `GET|POST /invite/{token}`
+//! (`{ name, email, password }`: creates the account, signs it in). Signed in:
+//! `POST /logout`. Vault owners: `GET …/grants`, `PUT|DELETE …/grants/{users|teams}/{id}`
+//! (`{ role }`), `POST …/invitations` (`{ role, expiresInHours? }`), all under
+//! `/api/vaults/{vault}`. Admins, under `/api/admin`: `GET users`, `PATCH users/{id}`
+//! (`{ name?, admin?, disabled? }`), `GET|POST teams`, `DELETE teams/{id}`,
+//! `PUT|DELETE teams/{id}/members/{user}`, `POST invitations` (`{ team?, vault?, role? }`),
+//! `GET vaults`, `PUT|DELETE vaults/{id}`.
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
+
+use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
+use axum::extract::{ConnectInfo, Path as UrlPath, Request, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, patch, post, put};
+use axum::{Extension, Json, Router};
+use rusqlite::{params, ErrorCode, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::auth::{
+    self, check_secret, client_key, hash_secret, random_token, token_key, unix_now, verify,
+    Limiter, Prompt, Secret, Store,
+};
+use crate::config::{self, RawEntry};
+use crate::server::{json_body, ApiError, Shared};
+use crate::snapshot::GitMode;
+
+/// Failures from all clients together per minute that pause every login. Logins are
+/// limited per account and per client (IPv6 by /64); this ceiling only caps the argon2id
+/// work (19 MiB per check) under a flood, high enough that one guesser cannot pause a team
+/// (the R4b solo ceiling of 20 could).
+pub const TEAM_GLOBAL_MAX: usize = 300;
+const DEFAULT_INVITE_HOURS: i64 = 7 * 24;
+const MAX_INVITE_HOURS: i64 = 30 * 24;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Read,
+    Write,
+    Owner,
+}
+
+impl Role {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Write => "write",
+            Self::Owner => "owner",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "read" => Some(Self::Read),
+            "write" => Some(Self::Write),
+            "owner" => Some(Self::Owner),
+            _ => None,
+        }
+    }
+}
+
+/// The signed-in account of a request (inserted by the gate). `session` is the stored key of
+/// its session, for the event streams to re-check it.
+#[derive(Clone, Debug)]
+pub struct Member {
+    pub id: i64,
+    pub email: String,
+    pub name: String,
+    pub admin: bool,
+    pub(crate) session: String,
+}
+
+/// Team mode of a running server.
+pub(crate) struct Team {
+    pub(crate) data_dir: PathBuf,
+    pub(crate) store: Store,
+    /// Never held across the argon2id check (`Limiter::attempt` reserves the try).
+    limiter: Mutex<Limiter>,
+    pub(crate) secure_cookie: bool,
+    /// Vault entries come from `fluffmind.toml` (not `--vault`), so admins may edit them.
+    editable: bool,
+    /// One `fluffmind.toml` edit at a time.
+    config: Mutex<()>,
+}
+
+impl Team {
+    pub(crate) fn new(
+        data_dir: &Path,
+        secure_cookie: bool,
+        editable: bool,
+    ) -> Result<Self, String> {
+        Ok(Self {
+            data_dir: data_dir.to_path_buf(),
+            store: Store::open(data_dir)?,
+            limiter: Mutex::new(Limiter::with_ceiling(TEAM_GLOBAL_MAX)),
+            secure_cookie,
+            editable,
+            config: Mutex::new(()),
+        })
+    }
+
+    fn limiter(&self) -> std::sync::MutexGuard<'_, Limiter> {
+        self.limiter.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn member(&self, headers: &HeaderMap) -> Option<Member> {
+        auth::session_token(headers).and_then(|token| self.store.member(&token_key(&token)))
+    }
+}
+
+/// Creates the first admin on a start with no admin yet (`FLUFFMIND_ADMIN_EMAIL` +
+/// `FLUFFMIND_ADMIN_PASSWORD`); once an admin exists both are ignored. Returns the email of
+/// the account it created.
+pub fn bootstrap_admin(
+    data_dir: &Path,
+    email: Option<&str>,
+    password: Option<&str>,
+) -> Result<Option<String>, String> {
+    let store = Store::open(data_dir)?;
+    if store.has_admin().map_err(|e| e.1)? {
+        return Ok(None);
+    }
+    let (Some(email), Some(password)) = (email, password.filter(|p| !p.is_empty())) else {
+        return Err("Auth mode \"users\" has no admin yet: set FLUFFMIND_ADMIN_EMAIL and FLUFFMIND_ADMIN_PASSWORD for the first start".into());
+    };
+    let email = valid_email(email).map_err(|e| format!("FLUFFMIND_ADMIN_EMAIL: {}", e.1))?;
+    check_secret(Secret::Password, password)
+        .map_err(|e| format!("FLUFFMIND_ADMIN_PASSWORD: {e}"))?;
+    let hash = hash_secret(password)?;
+    let name = email.split('@').next().unwrap_or("admin").to_string();
+    store
+        .create_user(&email, &name, Some(&hash), true)
+        .map_err(|e| e.1)?;
+    Ok(Some(email))
+}
+
+// --- Validation ------------------------------------------------------------------------------
+
+fn bad(message: &str) -> ApiError {
+    ApiError::bad_request(message)
+}
+
+/// Trimmed; 3–254 characters with an `@`, no spaces or control characters.
+fn valid_email(raw: &str) -> Result<String, ApiError> {
+    let email = raw.trim();
+    let ok = (3..=254).contains(&email.chars().count())
+        && email.contains('@')
+        && !email.chars().any(|c| c.is_whitespace() || c.is_control());
+    if ok {
+        Ok(email.to_string())
+    } else {
+        Err(bad("A valid email is required"))
+    }
+}
+
+/// Trimmed; 1–100 characters, no control characters.
+fn valid_name(raw: &str, what: &str) -> Result<String, ApiError> {
+    let name = raw.trim();
+    if (1..=100).contains(&name.chars().count()) && !name.chars().any(char::is_control) {
+        Ok(name.to_string())
+    } else {
+        Err(bad(&format!("{what} must have 1 to 100 characters")))
+    }
+}
+
+fn str_field<'a>(body: &'a Value, field: &str) -> Result<&'a str, ApiError> {
+    body.get(field)
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad(&format!("Body must include string \"{field}\"")))
+}
+
+fn role_field(body: &Value) -> Result<Role, ApiError> {
+    body.get("role")
+        .and_then(Value::as_str)
+        .and_then(Role::parse)
+        .ok_or_else(|| bad("\"role\" must be \"read\", \"write\" or \"owner\""))
+}
+
+fn db(e: rusqlite::Error) -> ApiError {
+    ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string())
+}
+
+fn is_constraint(e: &rusqlite::Error) -> bool {
+    matches!(e, rusqlite::Error::SqliteFailure(f, _) if f.code == ErrorCode::ConstraintViolation)
+}
+
+// --- Store -----------------------------------------------------------------------------------
+
+/// What a grant names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Subject {
+    User(i64),
+    Team(i64),
+}
+
+impl Store {
+    pub(crate) fn has_admin(&self) -> Result<bool, ApiError> {
+        self.conn()
+            .query_row("SELECT 1 FROM user WHERE admin = 1 LIMIT 1", [], |_| Ok(()))
+            .optional()
+            .map(|row| row.is_some())
+            .map_err(db)
+    }
+
+    /// 409 when the email is taken.
+    pub fn create_user(
+        &self,
+        email: &str,
+        name: &str,
+        hash: Option<&str>,
+        admin: bool,
+    ) -> Result<i64, ApiError> {
+        let conn = self.conn();
+        conn.execute(
+            "INSERT INTO user (email, name, hash, admin, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![email, name, hash, admin, unix_now()],
+        )
+        .map_err(|e| match is_constraint(&e) {
+            true => ApiError::new(StatusCode::CONFLICT, "An account already uses this email"),
+            false => db(e),
+        })?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    /// The active account of a live session. A database error counts as none (fail closed).
+    pub(crate) fn member(&self, session: &str) -> Option<Member> {
+        self.conn()
+            .query_row(
+                "SELECT u.id, u.email, u.name, u.admin FROM session s JOIN user u ON u.id = s.user_id \
+                 WHERE s.id = ?1 AND s.expires_at > ?2 AND u.disabled = 0",
+                params![session, unix_now()],
+                |row| {
+                    Ok(Member {
+                        id: row.get(0)?,
+                        email: row.get(1)?,
+                        name: row.get(2)?,
+                        admin: row.get(3)?,
+                        session: session.to_string(),
+                    })
+                },
+            )
+            .optional()
+            .ok()
+            .flatten()
+    }
+
+    /// The highest role of `member` on `vault`: their own grant or one of their teams'.
+    /// Admins own every vault. A database error counts as none.
+    pub(crate) fn role(&self, member: &Member, vault: &str) -> Option<Role> {
+        if member.admin {
+            return Some(Role::Owner);
+        }
+        let conn = self.conn();
+        let mut statement = conn
+            .prepare(
+                "SELECT role FROM \"grant\" WHERE vault = ?1 AND (user_id = ?2 OR team_id IN \
+                 (SELECT team_id FROM team_member WHERE user_id = ?2))",
+            )
+            .ok()?;
+        let roles = statement
+            .query_map(params![vault, member.id], |row| row.get::<_, String>(0))
+            .ok()?;
+        roles.filter_map(|r| Role::parse(&r.ok()?)).max()
+    }
+
+    pub fn set_grant(&self, vault: &str, subject: Subject, role: Role) -> Result<(), ApiError> {
+        let (user, team) = match subject {
+            Subject::User(id) => (Some(id), None),
+            Subject::Team(id) => (None, Some(id)),
+        };
+        let mut conn = self.conn();
+        let tx = conn.transaction().map_err(db)?;
+        tx.execute(
+            "DELETE FROM \"grant\" WHERE vault = ?1 AND (user_id = ?2 OR team_id = ?3)",
+            params![vault, user, team],
+        )
+        .map_err(db)?;
+        tx.execute(
+            "INSERT INTO \"grant\" (vault, user_id, team_id, role) VALUES (?1, ?2, ?3, ?4)",
+            params![vault, user, team, role.name()],
+        )
+        .map_err(|e| match is_constraint(&e) {
+            true => ApiError::not_found("Unknown user or team"),
+            false => db(e),
+        })?;
+        tx.commit().map_err(db)
+    }
+
+    fn remove_grant(&self, vault: &str, subject: Subject) -> Result<bool, ApiError> {
+        let (column, id) = match subject {
+            Subject::User(id) => ("user_id", id),
+            Subject::Team(id) => ("team_id", id),
+        };
+        self.conn()
+            .execute(
+                &format!("DELETE FROM \"grant\" WHERE vault = ?1 AND {column} = ?2"),
+                params![vault, id],
+            )
+            .map(|n| n > 0)
+            .map_err(db)
+    }
+
+    /// A vault entry is gone: its grants and pending invitations go too, so a new vault
+    /// with the same id starts with no access.
+    fn forget_vault(&self, vault: &str) -> Result<(), ApiError> {
+        let conn = self.conn();
+        conn.execute("DELETE FROM \"grant\" WHERE vault = ?1", [vault])
+            .map_err(db)?;
+        conn.execute(
+            "DELETE FROM invitation WHERE vault = ?1 AND used_at IS NULL",
+            [vault],
+        )
+        .map_err(db)?;
+        Ok(())
+    }
+
+    /// A single-use link (the token; only its SHA-256 is stored) that expires at
+    /// `expires_at` (unix seconds).
+    pub fn create_invitation(
+        &self,
+        team: Option<i64>,
+        vault: Option<(&str, Role)>,
+        created_by: Option<i64>,
+        expires_at: i64,
+    ) -> Result<String, ApiError> {
+        let token =
+            random_token().map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+        self.conn()
+            .execute(
+                "INSERT INTO invitation (id, team_id, vault, role, created_by, created_at, expires_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    token_key(&token),
+                    team,
+                    vault.map(|v| v.0),
+                    vault.map(|v| v.1.name()),
+                    created_by,
+                    unix_now(),
+                    expires_at
+                ],
+            )
+            .map_err(|e| match is_constraint(&e) {
+                true => ApiError::not_found("Unknown team"),
+                false => db(e),
+            })?;
+        Ok(token)
+    }
+
+    fn invitation_open(&self, token: &str, now: i64) -> Result<bool, ApiError> {
+        self.conn()
+            .query_row(
+                "SELECT 1 FROM invitation WHERE id = ?1 AND used_at IS NULL AND expires_at > ?2",
+                params![token_key(token), now],
+                |_| Ok(()),
+            )
+            .optional()
+            .map(|row| row.is_some())
+            .map_err(db)
+    }
+
+    /// Uses the invitation once: creates the account and gives it the team and/or vault
+    /// grant the link names, all or nothing. 410 when it is used or expired, 409 when the
+    /// email is taken (the link stays usable).
+    fn redeem(
+        &self,
+        token: &str,
+        now: i64,
+        email: &str,
+        name: &str,
+        hash: &str,
+    ) -> Result<i64, ApiError> {
+        let mut conn = self.conn();
+        let tx = conn.transaction().map_err(db)?;
+        let invitation = tx
+            .query_row(
+                "SELECT team_id, vault, role FROM invitation \
+                 WHERE id = ?1 AND used_at IS NULL AND expires_at > ?2",
+                params![token_key(token), now],
+                |row| {
+                    Ok((
+                        row.get::<_, Option<i64>>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(db)?;
+        let Some((team, vault, role)) = invitation else {
+            return Err(gone());
+        };
+        tx.execute(
+            "INSERT INTO user (email, name, hash, created_at) VALUES (?1, ?2, ?3, ?4)",
+            params![email, name, hash, now],
+        )
+        .map_err(|e| match is_constraint(&e) {
+            true => ApiError::new(StatusCode::CONFLICT, "An account already uses this email"),
+            false => db(e),
+        })?;
+        let user = tx.last_insert_rowid();
+        tx.execute(
+            "UPDATE invitation SET used_at = ?2, used_by = ?3 WHERE id = ?1",
+            params![token_key(token), now, user],
+        )
+        .map_err(db)?;
+        if let Some(team) = team {
+            tx.execute(
+                "INSERT OR IGNORE INTO team_member (team_id, user_id) VALUES (?1, ?2)",
+                params![team, user],
+            )
+            .map_err(db)?;
+        }
+        if let (Some(vault), Some(role)) = (vault, role) {
+            tx.execute(
+                "INSERT INTO \"grant\" (vault, user_id, role) VALUES (?1, ?2, ?3)",
+                params![vault, user, role],
+            )
+            .map_err(db)?;
+        }
+        tx.commit().map_err(db)?;
+        Ok(user)
+    }
+
+    /// `(id, hash, disabled)` of the account `email` (case-insensitive).
+    fn login(&self, email: &str) -> Result<Option<(i64, Option<String>, bool)>, ApiError> {
+        self.conn()
+            .query_row(
+                "SELECT id, hash, disabled FROM user WHERE email = ?1",
+                [email],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()
+            .map_err(db)
+    }
+
+    /// Changes an account. Disabling one ends its sessions; the instance always keeps one
+    /// active admin (409).
+    pub fn update_user(
+        &self,
+        id: i64,
+        name: Option<&str>,
+        admin: Option<bool>,
+        disabled: Option<bool>,
+    ) -> Result<(), ApiError> {
+        let mut conn = self.conn();
+        let tx = conn.transaction().map_err(db)?;
+        let current: Option<(bool, bool)> = tx
+            .query_row(
+                "SELECT admin, disabled FROM user WHERE id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(db)?;
+        let Some((was_admin, was_disabled)) = current else {
+            return Err(ApiError::not_found("Unknown user"));
+        };
+        let active_admin = admin.unwrap_or(was_admin) && !disabled.unwrap_or(was_disabled);
+        if was_admin && !was_disabled && !active_admin {
+            let others: i64 = tx
+                .query_row(
+                    "SELECT COUNT(*) FROM user WHERE admin = 1 AND disabled = 0 AND id != ?1",
+                    [id],
+                    |row| row.get(0),
+                )
+                .map_err(db)?;
+            if others == 0 {
+                return Err(ApiError::new(
+                    StatusCode::CONFLICT,
+                    "The instance needs at least one active admin",
+                ));
+            }
+        }
+        tx.execute(
+            "UPDATE user SET name = COALESCE(?2, name), admin = COALESCE(?3, admin), \
+             disabled = COALESCE(?4, disabled) WHERE id = ?1",
+            params![id, name, admin, disabled],
+        )
+        .map_err(db)?;
+        if disabled == Some(true) {
+            tx.execute("DELETE FROM session WHERE user_id = ?1", [id])
+                .map_err(db)?;
+        }
+        tx.commit().map_err(db)
+    }
+
+    fn users(&self) -> Result<Vec<Value>, ApiError> {
+        let conn = self.conn();
+        let mut statement = conn
+            .prepare("SELECT id, email, name, admin, disabled FROM user ORDER BY email")
+            .map_err(db)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok(json!({
+                    "id": row.get::<_, i64>(0)?,
+                    "email": row.get::<_, String>(1)?,
+                    "name": row.get::<_, String>(2)?,
+                    "admin": row.get::<_, bool>(3)?,
+                    "disabled": row.get::<_, bool>(4)?,
+                }))
+            })
+            .map_err(db)?;
+        rows.collect::<Result<_, _>>().map_err(db)
+    }
+
+    fn teams(&self) -> Result<Vec<Value>, ApiError> {
+        let conn = self.conn();
+        let mut statement = conn
+            .prepare(
+                "SELECT t.id, t.name, (SELECT json_group_array(user_id) FROM team_member WHERE team_id = t.id) \
+                 FROM team t ORDER BY t.name",
+            )
+            .map_err(db)?;
+        let rows = statement
+            .query_map([], |row| {
+                let members: String = row.get(2)?;
+                Ok(json!({
+                    "id": row.get::<_, i64>(0)?,
+                    "name": row.get::<_, String>(1)?,
+                    "members": serde_json::from_str::<Value>(&members).unwrap_or(json!([])),
+                }))
+            })
+            .map_err(db)?;
+        rows.collect::<Result<_, _>>().map_err(db)
+    }
+
+    pub fn create_team(&self, name: &str) -> Result<i64, ApiError> {
+        let conn = self.conn();
+        conn.execute("INSERT INTO team (name) VALUES (?1)", [name])
+            .map_err(|e| match is_constraint(&e) {
+                true => ApiError::new(StatusCode::CONFLICT, "A team already has this name"),
+                false => db(e),
+            })?;
+        Ok(conn.last_insert_rowid())
+    }
+
+    /// Its memberships, grants and pending invitations go with it.
+    fn delete_team(&self, id: i64) -> Result<bool, ApiError> {
+        self.conn()
+            .execute("DELETE FROM team WHERE id = ?1", [id])
+            .map(|n| n > 0)
+            .map_err(db)
+    }
+
+    pub fn add_member(&self, team: i64, user: i64) -> Result<(), ApiError> {
+        self.conn()
+            .execute(
+                "INSERT OR IGNORE INTO team_member (team_id, user_id) VALUES (?1, ?2)",
+                params![team, user],
+            )
+            .map(|_| ())
+            .map_err(|e| match is_constraint(&e) {
+                true => ApiError::not_found("Unknown team or user"),
+                false => db(e),
+            })
+    }
+
+    fn remove_member(&self, team: i64, user: i64) -> Result<bool, ApiError> {
+        self.conn()
+            .execute(
+                "DELETE FROM team_member WHERE team_id = ?1 AND user_id = ?2",
+                params![team, user],
+            )
+            .map(|n| n > 0)
+            .map_err(db)
+    }
+
+    fn grants(&self, vault: &str) -> Result<Value, ApiError> {
+        let conn = self.conn();
+        let mut users = conn
+            .prepare(
+                "SELECT u.id, u.email, u.name, g.role FROM \"grant\" g JOIN user u ON u.id = g.user_id \
+                 WHERE g.vault = ?1 ORDER BY u.email",
+            )
+            .map_err(db)?;
+        let users: Vec<Value> = users
+            .query_map([vault], |row| {
+                Ok(json!({
+                    "id": row.get::<_, i64>(0)?,
+                    "email": row.get::<_, String>(1)?,
+                    "name": row.get::<_, String>(2)?,
+                    "role": row.get::<_, String>(3)?,
+                }))
+            })
+            .map_err(db)?
+            .collect::<Result<_, _>>()
+            .map_err(db)?;
+        let mut teams = conn
+            .prepare(
+                "SELECT t.id, t.name, g.role FROM \"grant\" g JOIN team t ON t.id = g.team_id \
+                 WHERE g.vault = ?1 ORDER BY t.name",
+            )
+            .map_err(db)?;
+        let teams: Vec<Value> = teams
+            .query_map([vault], |row| {
+                Ok(json!({
+                    "id": row.get::<_, i64>(0)?,
+                    "name": row.get::<_, String>(1)?,
+                    "role": row.get::<_, String>(2)?,
+                }))
+            })
+            .map_err(db)?
+            .collect::<Result<_, _>>()
+            .map_err(db)?;
+        Ok(json!({ "users": users, "teams": teams }))
+    }
+}
+
+// --- HTTP ------------------------------------------------------------------------------------
+
+pub(crate) fn routes() -> Router<Shared> {
+    Router::new()
+        .route("/login", get(login_page).post(login))
+        .route("/logout", post(logout))
+        .route("/invite/{token}", get(invite_page).post(accept))
+        .route("/api/vaults/{vault}/grants", get(list_grants))
+        .route(
+            "/api/vaults/{vault}/grants/{kind}/{id}",
+            put(set_grant).delete(remove_grant),
+        )
+        .route("/api/vaults/{vault}/invitations", post(invite_to_vault))
+        .route("/api/admin/users", get(list_users))
+        .route("/api/admin/users/{id}", patch(update_user))
+        .route("/api/admin/teams", get(list_teams).post(create_team))
+        .route("/api/admin/teams/{id}", axum::routing::delete(delete_team))
+        .route(
+            "/api/admin/teams/{id}/members/{user}",
+            put(add_member).delete(remove_member),
+        )
+        .route("/api/admin/invitations", post(admin_invite))
+        .route("/api/admin/vaults", get(list_vaults))
+        .route(
+            "/api/admin/vaults/{id}",
+            put(put_vault).delete(delete_vault),
+        )
+}
+
+fn team(state: &Shared) -> Result<&Team, ApiError> {
+    state
+        .team
+        .as_ref()
+        .ok_or_else(|| ApiError::not_found("Not found"))
+}
+
+/// The caller, `None` for the core's bearer token (a service, not an account).
+type Caller = Option<Extension<Member>>;
+
+fn gone() -> ApiError {
+    ApiError::new(
+        StatusCode::GONE,
+        "This invitation link has expired or was already used",
+    )
+}
+
+async fn login_page(State(state): State<Shared>, headers: HeaderMap) -> Result<Response, ApiError> {
+    team(&state)?;
+    Ok(auth::lock_page(Prompt::SignIn, &headers, StatusCode::OK))
+}
+
+/// A hash to check unknown accounts against, so an unknown email takes as long as a wrong
+/// password.
+fn dummy_hash() -> &'static str {
+    static DUMMY: OnceLock<String> = OnceLock::new();
+    DUMMY.get_or_init(|| hash_secret("not a password of anyone").unwrap_or_default())
+}
+
+async fn login(State(state): State<Shared>, request: Request) -> Result<Response, ApiError> {
+    let team = team(&state)?;
+    let (parts, body) = request.into_parts();
+    // shortcut: behind a reverse proxy every client shares the proxy's address; trusted
+    // forwarded headers come with forward-auth (R5b). The per-account key still holds.
+    let client = parts
+        .extensions
+        .get::<ConnectInfo<SocketAddr>>()
+        .map_or("unknown".into(), |info| client_key(info.0.ip()));
+    let body = axum::body::to_bytes(body, auth::LOGIN_BODY_LIMIT)
+        .await
+        .map_err(|_| bad("Invalid body"))?;
+    let body = json_body(Ok(body))?;
+    let email = str_field(&body, "email")?.trim().to_string();
+    let password = str_field(&body, "password")?.to_string();
+    if email.is_empty() || password.is_empty() {
+        return Err(bad("Email and password are required"));
+    }
+    // The lookup folds ASCII case only (`COLLATE NOCASE`); the limiter key folds every case,
+    // so case variants of one address share its lockout.
+    let account = format!("account:{}", email.to_lowercase());
+    let client = format!("client:{client}");
+    let keys = [account.as_str(), client.as_str()];
+    if let Err(wait) = team.limiter().attempt(&keys, Instant::now()) {
+        return Ok(auth::locked_out(wait));
+    }
+    let found = team.store.login(&email)?;
+    let hash = found
+        .as_ref()
+        .and_then(|(_, hash, _)| hash.clone())
+        .unwrap_or_else(|| dummy_hash().to_string());
+    let ok = tokio::task::spawn_blocking(move || verify(&hash, &password))
+        .await
+        .unwrap_or(false);
+    let Some((user, _, disabled)) = found.filter(|_| ok) else {
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "Wrong email or password",
+        ));
+    };
+    team.limiter().succeeded(&keys);
+    if disabled {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "This account is disabled",
+        ));
+    }
+    let token = team
+        .store
+        .create_session(Some(user))
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+    Ok(auth::signed_in(&token, team.secure_cookie))
+}
+
+async fn logout(State(state): State<Shared>, headers: HeaderMap) -> Result<Response, ApiError> {
+    let team = team(&state)?;
+    Ok(auth::signed_out(&team.store, &headers, team.secure_cookie))
+}
+
+/// Tokens are 64 hex characters; anything else is no invitation.
+fn is_token(token: &str) -> bool {
+    token.len() == 64 && token.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+async fn invite_page(
+    State(state): State<Shared>,
+    UrlPath(token): UrlPath<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let team = team(&state)?;
+    let open = is_token(&token) && team.store.invitation_open(&token, unix_now())?;
+    let status = if open {
+        StatusCode::OK
+    } else {
+        StatusCode::GONE
+    };
+    Ok(auth::lock_page(Prompt::Invitation, &headers, status))
+}
+
+async fn accept(
+    State(state): State<Shared>,
+    UrlPath(token): UrlPath<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let team = team(&state)?;
+    // A dead link costs no argon2id work.
+    if !is_token(&token) || !team.store.invitation_open(&token, unix_now())? {
+        return Err(gone());
+    }
+    let body = json_body(body)?;
+    let name = valid_name(str_field(&body, "name")?, "A name")?;
+    let email = valid_email(str_field(&body, "email")?)?;
+    let password = str_field(&body, "password")?.to_string();
+    check_secret(Secret::Password, &password).map_err(|e| bad(&e))?;
+    let hash = tokio::task::spawn_blocking(move || hash_secret(&password))
+        .await
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+    let user = team
+        .store
+        .redeem(&token, unix_now(), &email, &name, &hash)?;
+    let session = team
+        .store
+        .create_session(Some(user))
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+    Ok(auth::signed_in(&session, team.secure_cookie))
+}
+
+/// 404 for a vault that is not configured (the gate already checked the caller owns it).
+fn known_vault(state: &Shared, vault: &str) -> Result<(), ApiError> {
+    match state.vault_ids().iter().any(|id| id == vault) {
+        true => Ok(()),
+        false => Err(ApiError::not_found("Unknown vault")),
+    }
+}
+
+async fn list_grants(
+    State(state): State<Shared>,
+    UrlPath(vault): UrlPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let team = team(&state)?;
+    known_vault(&state, &vault)?;
+    Ok(Json(team.store.grants(&vault)?))
+}
+
+fn subject(kind: &str, id: i64) -> Result<Subject, ApiError> {
+    match kind {
+        "users" => Ok(Subject::User(id)),
+        "teams" => Ok(Subject::Team(id)),
+        _ => Err(ApiError::not_found("Not found")),
+    }
+}
+
+async fn set_grant(
+    State(state): State<Shared>,
+    UrlPath((vault, kind, id)): UrlPath<(String, String, i64)>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let team = team(&state)?;
+    known_vault(&state, &vault)?;
+    let role = role_field(&json_body(body)?)?;
+    team.store.set_grant(&vault, subject(&kind, id)?, role)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn remove_grant(
+    State(state): State<Shared>,
+    UrlPath((vault, kind, id)): UrlPath<(String, String, i64)>,
+) -> Result<Json<Value>, ApiError> {
+    let removed = team(&state)?
+        .store
+        .remove_grant(&vault, subject(&kind, id)?)?;
+    Ok(Json(json!({ "removed": removed })))
+}
+
+fn expiry(body: &Value) -> Result<i64, ApiError> {
+    let hours = match body.get("expiresInHours") {
+        None => DEFAULT_INVITE_HOURS,
+        Some(v) => v
+            .as_i64()
+            .filter(|h| (1..=MAX_INVITE_HOURS).contains(h))
+            .ok_or_else(|| bad("\"expiresInHours\" must be 1 to 720"))?,
+    };
+    Ok(unix_now() + hours * 3600)
+}
+
+fn invitation(token: &str, expires_at: i64) -> Json<Value> {
+    Json(json!({ "path": format!("/invite/{token}"), "expiresAt": expires_at }))
+}
+
+/// A vault owner invites someone onto their vault (a team invitation is an admin's: it
+/// carries every grant of the team).
+async fn invite_to_vault(
+    State(state): State<Shared>,
+    caller: Caller,
+    UrlPath(vault): UrlPath<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let team = team(&state)?;
+    known_vault(&state, &vault)?;
+    let body = json_body(body)?;
+    let role = role_field(&body)?;
+    let expires_at = expiry(&body)?;
+    let by = caller.map(|c| c.0.id);
+    let token = team
+        .store
+        .create_invitation(None, Some((&vault, role)), by, expires_at)?;
+    Ok(invitation(&token, expires_at))
+}
+
+async fn admin_invite(
+    State(state): State<Shared>,
+    caller: Caller,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let team = team(&state)?;
+    let body = json_body(body)?;
+    let team_id = match body.get("team") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_i64()
+                .ok_or_else(|| bad("\"team\" must be a team id"))?,
+        ),
+    };
+    let vault = match body.get("vault") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let vault = v
+                .as_str()
+                .ok_or_else(|| bad("\"vault\" must be a vault id"))?;
+            known_vault(&state, vault)?;
+            Some((vault, role_field(&body)?))
+        }
+    };
+    if team_id.is_none() && vault.is_none() {
+        return Err(bad("An invitation names a team, a vault, or both"));
+    }
+    let expires_at = expiry(&body)?;
+    let by = caller.map(|c| c.0.id);
+    let token = team
+        .store
+        .create_invitation(team_id, vault, by, expires_at)?;
+    Ok(invitation(&token, expires_at))
+}
+
+async fn list_users(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!(team(&state)?.store.users()?)))
+}
+
+fn optional_bool(body: &Value, field: &str) -> Result<Option<bool>, ApiError> {
+    match body.get(field) {
+        None => Ok(None),
+        Some(v) => v
+            .as_bool()
+            .map(Some)
+            .ok_or_else(|| bad(&format!("\"{field}\" must be true or false"))),
+    }
+}
+
+async fn update_user(
+    State(state): State<Shared>,
+    UrlPath(id): UrlPath<i64>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let team = team(&state)?;
+    let body = json_body(body)?;
+    let name = match body.get("name") {
+        None => None,
+        Some(v) => Some(valid_name(v.as_str().unwrap_or(""), "A name")?),
+    };
+    let admin = optional_bool(&body, "admin")?;
+    let disabled = optional_bool(&body, "disabled")?;
+    team.store
+        .update_user(id, name.as_deref(), admin, disabled)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn list_teams(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!(team(&state)?.store.teams()?)))
+}
+
+async fn create_team(
+    State(state): State<Shared>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let team = team(&state)?;
+    let name = valid_name(str_field(&json_body(body)?, "name")?, "A team name")?;
+    let id = team.store.create_team(&name)?;
+    Ok((StatusCode::CREATED, Json(json!({ "id": id, "name": name }))).into_response())
+}
+
+async fn delete_team(
+    State(state): State<Shared>,
+    UrlPath(id): UrlPath<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let deleted = team(&state)?.store.delete_team(id)?;
+    Ok(Json(json!({ "deleted": deleted })))
+}
+
+async fn add_member(
+    State(state): State<Shared>,
+    UrlPath((id, user)): UrlPath<(i64, i64)>,
+) -> Result<Json<Value>, ApiError> {
+    team(&state)?.store.add_member(id, user)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn remove_member(
+    State(state): State<Shared>,
+    UrlPath((id, user)): UrlPath<(i64, i64)>,
+) -> Result<Json<Value>, ApiError> {
+    let removed = team(&state)?.store.remove_member(id, user)?;
+    Ok(Json(json!({ "removed": removed })))
+}
+
+fn entry_json(entry: &RawEntry) -> Value {
+    json!({
+        "id": entry.id,
+        "path": entry.path,
+        "contentRoots": entry.content_roots,
+        "git": entry.git,
+        "gitInit": entry.git_init,
+    })
+}
+
+/// `{ editable, vaults: [{ id, path, contentRoots, git, gitInit }] }`, paths as written in
+/// `fluffmind.toml` (`editable: false` when the server runs a `--vault` folder).
+async fn list_vaults(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
+    let team = team(&state)?;
+    let entries = match team.editable {
+        true => config::raw_entries(&config::config_text(&team.data_dir).map_err(server_error)?)
+            .map_err(server_error)?,
+        false => state
+            .vault_entries()
+            .into_iter()
+            .map(|e| RawEntry {
+                id: e.id,
+                path: e.path.to_string_lossy().into_owned(),
+                content_roots: e.content_roots,
+                git: e.git,
+                git_init: e.git_init,
+            })
+            .collect(),
+    };
+    let vaults: Vec<Value> = entries.iter().map(entry_json).collect();
+    Ok(Json(json!({ "editable": team.editable, "vaults": vaults })))
+}
+
+fn server_error(message: String) -> ApiError {
+    ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &message)
+}
+
+fn not_editable() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "This server serves one --vault folder: vault entries live in fluffmind.toml",
+    )
+}
+
+/// Applies a new `fluffmind.toml` text: every vault it lists must open (an added one's
+/// folder is created first) before the file is written, then the server serves the new
+/// list at once.
+fn apply(state: &Shared, team: &Team, text: &str, created: Option<&str>) -> Result<(), ApiError> {
+    let entries = config::parse_entries(text, &team.data_dir).map_err(|e| bad(&e))?;
+    if let Some(entry) = created.and_then(|id| entries.iter().find(|e| e.id == id)) {
+        std::fs::create_dir_all(&entry.path)
+            .map_err(|e| bad(&format!("{}: {e}", entry.path.display())))?;
+    }
+    let vaults = state.open_vaults(entries).map_err(|e| bad(&e))?;
+    config::save_config(&team.data_dir, text).map_err(server_error)?;
+    state.install_vaults(vaults);
+    Ok(())
+}
+
+/// Adds or replaces the entry `id` (`{ path, contentRoots?, git?, gitInit? }`).
+async fn put_vault(
+    State(state): State<Shared>,
+    UrlPath(id): UrlPath<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let team = team(&state)?;
+    if !team.editable {
+        return Err(not_editable());
+    }
+    let body = json_body(body)?;
+    let path = str_field(&body, "path")?.trim();
+    if path.is_empty() {
+        return Err(bad("\"path\" must not be empty"));
+    }
+    let content_roots = match body.get("contentRoots") {
+        None => Vec::new(),
+        Some(Value::Array(roots)) => roots
+            .iter()
+            .map(|r| r.as_str().map(str::to_string))
+            .collect::<Option<_>>()
+            .ok_or_else(|| bad("\"contentRoots\" must be a list of folders"))?,
+        Some(_) => return Err(bad("\"contentRoots\" must be a list of folders")),
+    };
+    let git = match body.get("git") {
+        None => GitMode::Off,
+        Some(v) => v
+            .as_str()
+            .ok_or_else(|| bad("\"git\" must be off, commit or sync"))?
+            .parse()
+            .map_err(|e: String| bad(&e))?,
+    };
+    let raw = RawEntry {
+        id: id.clone(),
+        path: path.to_string(),
+        content_roots,
+        git,
+        git_init: optional_bool(&body, "gitInit")?.unwrap_or(false),
+    };
+    let _edit = team.config.lock().unwrap_or_else(|e| e.into_inner());
+    let text = config::config_text(&team.data_dir).map_err(server_error)?;
+    let created = !config::raw_entries(&text)
+        .map_err(|e| bad(&e))?
+        .iter()
+        .any(|e| e.id == id);
+    let text = config::with_vault(&text, &raw).map_err(|e| bad(&e))?;
+    apply(&state, team, &text, created.then_some(id.as_str()))?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(entry_json(&raw))).into_response())
+}
+
+/// Removes the entry, its grants and pending invitations; the folder stays.
+async fn delete_vault(
+    State(state): State<Shared>,
+    UrlPath(id): UrlPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let team = team(&state)?;
+    if !team.editable {
+        return Err(not_editable());
+    }
+    let _edit = team.config.lock().unwrap_or_else(|e| e.into_inner());
+    let text = config::config_text(&team.data_dir).map_err(server_error)?;
+    let text = config::without_vault(&text, &id)
+        .map_err(|e| bad(&e))?
+        .ok_or_else(|| ApiError::not_found("Unknown vault"))?;
+    apply(&state, team, &text, None)?;
+    team.store.forget_vault(&id)?;
+    Ok(Json(json!({ "id": id, "deleted": true })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn store() -> (tempfile::TempDir, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        (dir, store)
+    }
+
+    fn member(store: &Store, id: i64) -> Member {
+        let token = store.create_session(Some(id)).unwrap();
+        store.member(&token_key(&token)).unwrap()
+    }
+
+    #[test]
+    fn the_highest_grant_wins_own_or_team() {
+        let (_dir, store) = store();
+        let alice = store
+            .create_user("alice@x.org", "Alice", None, false)
+            .unwrap();
+        let team = store.create_team("Writers").unwrap();
+        store.add_member(team, alice).unwrap();
+        let alice = member(&store, alice);
+        assert_eq!(store.role(&alice, "handbook"), None);
+        store
+            .set_grant("handbook", Subject::User(alice.id), Role::Read)
+            .unwrap();
+        assert_eq!(store.role(&alice, "handbook"), Some(Role::Read));
+        store
+            .set_grant("handbook", Subject::Team(team), Role::Write)
+            .unwrap();
+        assert_eq!(store.role(&alice, "handbook"), Some(Role::Write));
+        // A new grant replaces the old one for the same subject.
+        store
+            .set_grant("handbook", Subject::User(alice.id), Role::Owner)
+            .unwrap();
+        assert_eq!(store.role(&alice, "handbook"), Some(Role::Owner));
+        assert_eq!(store.role(&alice, "archive"), None);
+        assert!(store.remove_member(team, alice.id).unwrap());
+        assert!(store
+            .remove_grant("handbook", Subject::User(alice.id))
+            .unwrap());
+        assert_eq!(store.role(&alice, "handbook"), None);
+        assert!(store
+            .set_grant("handbook", Subject::Team(999), Role::Read)
+            .is_err());
+        let admin = store.create_user("root@x.org", "Root", None, true).unwrap();
+        assert_eq!(store.role(&member(&store, admin), "any"), Some(Role::Owner));
+    }
+
+    #[test]
+    fn an_invitation_is_single_use_and_expires() {
+        let (_dir, store) = store();
+        let team = store.create_team("Handbook").unwrap();
+        let now = unix_now();
+        let token = store
+            .create_invitation(Some(team), Some(("handbook", Role::Write)), None, now + 60)
+            .unwrap();
+        assert!(store.invitation_open(&token, now).unwrap());
+        let user = store
+            .redeem(&token, now, "bob@x.org", "Bob", "hash")
+            .unwrap();
+        let bob = member(&store, user);
+        assert_eq!(store.role(&bob, "handbook"), Some(Role::Write));
+        let teams = store.teams().unwrap();
+        assert_eq!(teams[0]["members"], json!([user]));
+        assert_eq!(
+            store
+                .redeem(&token, now, "eve@x.org", "Eve", "hash")
+                .err()
+                .unwrap()
+                .0,
+            StatusCode::GONE
+        );
+
+        let late = store
+            .create_invitation(Some(team), None, None, now + 60)
+            .unwrap();
+        assert!(!store.invitation_open(&late, now + 60).unwrap());
+        assert_eq!(
+            store
+                .redeem(&late, now + 61, "eve@x.org", "Eve", "hash")
+                .err()
+                .unwrap()
+                .0,
+            StatusCode::GONE
+        );
+        // A taken email leaves the link usable.
+        let taken = store
+            .create_invitation(Some(team), None, None, now + 60)
+            .unwrap();
+        let conflict = store.redeem(&taken, now, "BOB@x.org", "Bob 2", "hash");
+        assert_eq!(conflict.err().unwrap().0, StatusCode::CONFLICT);
+        assert!(store.invitation_open(&taken, now).unwrap());
+    }
+
+    #[test]
+    fn disabling_ends_sessions_and_one_admin_always_stays() {
+        let (_dir, store) = store();
+        let root = store.create_user("root@x.org", "Root", None, true).unwrap();
+        let user = store.create_user("u@x.org", "U", None, false).unwrap();
+        let token = store.create_session(Some(user)).unwrap();
+        assert!(store.member(&token_key(&token)).is_some());
+        store.update_user(user, None, None, Some(true)).unwrap();
+        assert!(store.member(&token_key(&token)).is_none());
+        let refused = store.update_user(root, None, None, Some(true));
+        assert_eq!(refused.err().unwrap().0, StatusCode::CONFLICT);
+        let refused = store.update_user(root, None, Some(false), None);
+        assert_eq!(refused.err().unwrap().0, StatusCode::CONFLICT);
+        store
+            .update_user(user, None, Some(true), Some(false))
+            .unwrap();
+        store
+            .update_user(root, Some("Old root"), Some(false), None)
+            .unwrap();
+        assert!(
+            !store.has_session(&token),
+            "a team session never opens a solo lock"
+        );
+    }
+
+    #[test]
+    fn the_first_admin_is_created_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = bootstrap_admin(dir.path(), None, Some("long enough")).unwrap_err();
+        assert!(missing.contains("FLUFFMIND_ADMIN_EMAIL"), "{missing}");
+        let short = bootstrap_admin(dir.path(), Some("a@x.org"), Some("short")).unwrap_err();
+        assert!(short.contains("FLUFFMIND_ADMIN_PASSWORD"), "{short}");
+        assert!(bootstrap_admin(dir.path(), Some("nope"), Some("long enough")).is_err());
+        assert_eq!(
+            bootstrap_admin(dir.path(), Some(" a@x.org "), Some("long enough")).unwrap(),
+            Some("a@x.org".into())
+        );
+        assert_eq!(
+            bootstrap_admin(dir.path(), Some("b@x.org"), Some("other password")).unwrap(),
+            None
+        );
+        assert_eq!(bootstrap_admin(dir.path(), None, None).unwrap(), None);
+        let store = Store::open(dir.path()).unwrap();
+        let (_, hash, disabled) = store.login("A@X.ORG").unwrap().unwrap();
+        assert!(verify(&hash.unwrap(), "long enough") && !disabled);
+    }
+}

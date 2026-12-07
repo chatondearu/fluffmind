@@ -36,7 +36,7 @@ const SESSION_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
 /// PRD-043: a PIN has 6+ digits.
 const MIN_PIN: usize = 6;
 const MIN_PASSWORD: usize = 8;
-const LOGIN_BODY_LIMIT: usize = 64 * 1024;
+pub(crate) const LOGIN_BODY_LIMIT: usize = 64 * 1024;
 
 /// What unlocks the instance: `[auth] mode` in `fluffmind.toml`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -103,28 +103,46 @@ pub fn check_hash(hash: &str) -> Result<(), String> {
 }
 
 /// The output comparison inside `verify_password` is constant-time.
-fn verify(hash: &str, value: &str) -> bool {
+pub(crate) fn verify(hash: &str, value: &str) -> bool {
     Argon2::default()
         .verify_password(value.as_bytes(), hash)
         .is_ok()
 }
 
-fn unix_now() -> i64 {
+pub(crate) fn unix_now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
 }
 
 /// Sessions are stored by the SHA-256 of their token: a copy of the database opens nothing.
-fn token_key(token: &str) -> String {
+pub(crate) fn token_key(token: &str) -> String {
     format!("{:x}", Sha256::digest(token.as_bytes()))
+}
+
+/// 32 random bytes as hex: a session or invitation token.
+pub(crate) fn random_token() -> Result<String, String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 // --- SQLite store ---------------------------------------------------------------------------
 
 /// Schema steps, applied in order once each (`schema_version`); never edit a shipped step.
-const MIGRATIONS: [&str; 1] = [
+/// Steps 2–8 are team mode (R5a, `team.rs`): a grant names a user or a team, never both;
+/// invitations, like sessions, are stored by the SHA-256 of their token.
+const MIGRATIONS: [&str; 9] = [
     "CREATE TABLE session (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
+    "CREATE TABLE user (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, hash TEXT, admin INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
+    "CREATE TABLE team (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)",
+    "CREATE TABLE team_member (team_id INTEGER NOT NULL REFERENCES team(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES user(id) ON DELETE CASCADE, PRIMARY KEY (team_id, user_id))",
+    "CREATE TABLE \"grant\" (vault TEXT NOT NULL, user_id INTEGER REFERENCES user(id) ON DELETE CASCADE, team_id INTEGER REFERENCES team(id) ON DELETE CASCADE, role TEXT NOT NULL CHECK (role IN ('read', 'write', 'owner')), CHECK ((user_id IS NULL) <> (team_id IS NULL)))",
+    "CREATE UNIQUE INDEX grant_user ON \"grant\" (vault, user_id) WHERE user_id IS NOT NULL",
+    "CREATE UNIQUE INDEX grant_team ON \"grant\" (vault, team_id) WHERE team_id IS NOT NULL",
+    "CREATE TABLE invitation (id TEXT PRIMARY KEY, team_id INTEGER REFERENCES team(id) ON DELETE CASCADE, vault TEXT, role TEXT CHECK (role IN ('read', 'write', 'owner')), created_by INTEGER REFERENCES user(id) ON DELETE SET NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, used_by INTEGER REFERENCES user(id) ON DELETE SET NULL, used_at INTEGER, CHECK (team_id IS NOT NULL OR vault IS NOT NULL), CHECK ((vault IS NULL) = (role IS NULL)))",
+    // A solo session has no user; a team session dies with its user.
+    "ALTER TABLE session ADD COLUMN user_id INTEGER REFERENCES user(id) ON DELETE CASCADE",
 ];
 
 /// `fluffmind.db`. Queries are a few microseconds, so they run inline under the mutex.
@@ -140,37 +158,45 @@ impl Store {
         let mut conn = Connection::open(&file).map_err(|e| fail(&e))?;
         conn.pragma_update(None, "journal_mode", "WAL")
             .map_err(|e| fail(&e))?;
+        conn.pragma_update(None, "foreign_keys", "ON")
+            .map_err(|e| fail(&e))?;
         migrate(&mut conn).map_err(|e| fail(&e))?;
         Ok(Self(Mutex::new(conn)))
     }
 
-    fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
-        // A panic while holding the lock leaves SQLite consistent (each call is one statement).
+    pub(crate) fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+        // A panic while holding the lock leaves SQLite consistent (each call is one
+        // statement or one transaction).
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// A new session; also drops the expired ones. Returns the token for the cookie.
-    pub fn create_session(&self) -> Result<String, String> {
-        let mut bytes = [0u8; 32];
-        getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
-        let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    /// A new session (`user` in team mode, none for the solo owner); also drops the expired
+    /// ones. Returns the token for the cookie.
+    pub fn create_session(&self, user: Option<i64>) -> Result<String, String> {
+        let token = random_token()?;
         let now = unix_now();
         let conn = self.conn();
         conn.execute("DELETE FROM session WHERE expires_at <= ?1", [now])
             .map_err(|e| e.to_string())?;
         conn.execute(
-            "INSERT INTO session (id, created_at, expires_at) VALUES (?1, ?2, ?3)",
-            params![token_key(&token), now, now + SESSION_TTL.as_secs() as i64],
+            "INSERT INTO session (id, created_at, expires_at, user_id) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                token_key(&token),
+                now,
+                now + SESSION_TTL.as_secs() as i64,
+                user
+            ],
         )
         .map_err(|e| e.to_string())?;
         Ok(token)
     }
 
-    /// A database error counts as no session (fail closed).
+    /// A solo session; a team account's session never opens the solo lock (a database that
+    /// switched modes). A database error counts as no session (fail closed).
     pub fn has_session(&self, token: &str) -> bool {
         self.conn()
             .query_row(
-                "SELECT 1 FROM session WHERE id = ?1 AND expires_at > ?2",
+                "SELECT 1 FROM session WHERE id = ?1 AND expires_at > ?2 AND user_id IS NULL",
                 params![token_key(token), unix_now()],
                 |_| Ok(()),
             )
@@ -238,10 +264,10 @@ const FIRST_LOCKOUT: Duration = Duration::from_secs(30);
 const MAX_LOCKOUT: Duration = Duration::from_secs(3600);
 /// Bounds the memory a flood of client addresses can take.
 const MAX_CLIENTS: usize = 10_000;
-/// Failures from all clients together within `GLOBAL_WINDOW` that pause every login until
-/// the window clears: many addresses cannot add up to a fast guessing rate, and at most
-/// this many argon2id checks (19 MiB each) run per window.
-const GLOBAL_MAX: usize = 20;
+/// Solo: failures from all clients together within `GLOBAL_WINDOW` that pause every login
+/// until the window clears: many addresses cannot add up to a fast guessing rate on the one
+/// secret, and at most this many argon2id checks (19 MiB each) run per window.
+pub const SOLO_GLOBAL_MAX: usize = 20;
 const GLOBAL_WINDOW: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
@@ -251,40 +277,57 @@ struct Failures {
 }
 
 /// After 5 failures in a row a key is locked out for 30 s, then each further failure
-/// doubles it (up to 1 h); 20 failures from all keys in a minute pause everyone. A success
-/// clears the key.
-#[derive(Default)]
+/// doubles it (up to 1 h); `global_max` failures from all keys in a minute pause everyone.
+/// A success clears the key. One attempt may count against several keys (team mode: the
+/// account and the client).
 pub struct Limiter {
     clients: HashMap<String, Failures>,
-    /// Times of the last failures from all keys (at most `GLOBAL_MAX`).
+    /// Times of the last failures from all keys (at most `global_max`).
     recent: VecDeque<Instant>,
+    global_max: usize,
+}
+
+impl Default for Limiter {
+    fn default() -> Self {
+        Self::with_ceiling(SOLO_GLOBAL_MAX)
+    }
 }
 
 impl Limiter {
-    /// How long `key` must still wait, if it (or everyone) is locked out.
-    pub fn wait(&self, key: &str, now: Instant) -> Option<Duration> {
-        let mine = self.clients.get(key).and_then(|f| f.until);
-        let everyone = (self.recent.len() >= GLOBAL_MAX)
+    pub fn with_ceiling(global_max: usize) -> Self {
+        Self {
+            clients: HashMap::new(),
+            recent: VecDeque::new(),
+            global_max,
+        }
+    }
+
+    /// How long `keys` must still wait, if one of them (or everyone) is locked out.
+    pub fn wait(&self, keys: &[&str], now: Instant) -> Option<Duration> {
+        let mine = keys
+            .iter()
+            .filter_map(|key| self.clients.get(*key).and_then(|f| f.until));
+        let everyone = (self.recent.len() >= self.global_max)
             .then(|| self.recent.front().map(|oldest| *oldest + GLOBAL_WINDOW))
             .flatten();
-        let until = mine.into_iter().chain(everyone).max()?;
+        let until = mine.chain(everyone).max()?;
         (until > now).then(|| until - now)
     }
 
     /// Reserves one login attempt: `Err(wait)` while locked out, else it counts as a
     /// failure until `succeeded`. Counting before the argon2id check lets the check run
     /// outside the lock without parallel guesses slipping past the lockout.
-    pub fn attempt(&mut self, key: &str, now: Instant) -> Result<(), Duration> {
-        match self.wait(key, now) {
+    pub fn attempt(&mut self, keys: &[&str], now: Instant) -> Result<(), Duration> {
+        match self.wait(keys, now) {
             Some(wait) => Err(wait),
             None => {
-                self.failed(key, now);
+                self.failed(keys, now);
                 Ok(())
             }
         }
     }
 
-    pub fn failed(&mut self, key: &str, now: Instant) {
+    pub fn failed(&mut self, keys: &[&str], now: Instant) {
         while self
             .recent
             .front()
@@ -292,36 +335,40 @@ impl Limiter {
         {
             self.recent.pop_front();
         }
-        if self.recent.len() >= GLOBAL_MAX {
+        if self.recent.len() >= self.global_max {
             self.recent.pop_front();
         }
         self.recent.push_back(now);
-        if self.clients.len() >= MAX_CLIENTS && !self.clients.contains_key(key) {
-            self.clients
-                .retain(|_, f| f.until.is_some_and(|until| until > now));
-        }
-        let entry = self.clients.entry(key.to_string()).or_default();
-        entry.count += 1;
-        if entry.count >= FREE_TRIES {
-            let doublings = (entry.count - FREE_TRIES).min(16);
-            let delay = FIRST_LOCKOUT
-                .saturating_mul(1 << doublings)
-                .min(MAX_LOCKOUT);
-            entry.until = Some(now + delay);
+        for key in keys {
+            if self.clients.len() >= MAX_CLIENTS && !self.clients.contains_key(*key) {
+                self.clients
+                    .retain(|_, f| f.until.is_some_and(|until| until > now));
+            }
+            let entry = self.clients.entry(key.to_string()).or_default();
+            entry.count += 1;
+            if entry.count >= FREE_TRIES {
+                let doublings = (entry.count - FREE_TRIES).min(16);
+                let delay = FIRST_LOCKOUT
+                    .saturating_mul(1 << doublings)
+                    .min(MAX_LOCKOUT);
+                entry.until = Some(now + delay);
+            }
         }
     }
 
-    /// The attempt `attempt` reserved was right: clears the key and takes that one failure
+    /// The attempt `attempt` reserved was right: clears the keys and takes that one failure
     /// back from the global count.
-    pub fn succeeded(&mut self, key: &str) {
-        self.clients.remove(key);
+    pub fn succeeded(&mut self, keys: &[&str]) {
+        for key in keys {
+            self.clients.remove(*key);
+        }
         self.recent.pop_back();
     }
 }
 
 /// The limiter key of a password login: the client address, an IPv6 client by its /64
 /// (one host usually owns the whole prefix and could rotate through it).
-fn client_key(ip: IpAddr) -> String {
+pub(crate) fn client_key(ip: IpAddr) -> String {
     match ip {
         IpAddr::V4(v4) => v4.to_string(),
         IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
@@ -378,17 +425,17 @@ impl Solo {
     pub(crate) fn has_session(&self, headers: &HeaderMap) -> bool {
         session_token(headers).is_some_and(|token| self.store.has_session(&token))
     }
-
-    fn cookie(&self, token: &str, max_age: u64) -> HeaderValue {
-        let secure = if self.secure_cookie { "; Secure" } else { "" };
-        let value = format!(
-            "{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}"
-        );
-        HeaderValue::from_str(&value).expect("token and attributes are ASCII")
-    }
 }
 
-fn session_token(headers: &HeaderMap) -> Option<String> {
+/// `fm_session`: `HttpOnly; SameSite=Strict`, `Secure` off loopback.
+pub(crate) fn session_cookie(token: &str, max_age: u64, secure: bool) -> HeaderValue {
+    let secure = if secure { "; Secure" } else { "" };
+    let value =
+        format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}");
+    HeaderValue::from_str(&value).expect("token and attributes are ASCII")
+}
+
+pub(crate) fn session_token(headers: &HeaderMap) -> Option<String> {
     headers
         .get_all(header::COOKIE)
         .iter()
@@ -468,12 +515,13 @@ async fn login(State(state): State<Shared>, request: Request) -> Result<Response
         .ok_or_else(|| ApiError::bad_request("Body must include string \"secret\""))?
         .to_string();
 
-    let reserved = solo.limiter().attempt(&key, Instant::now());
+    let keys = [key.as_str()];
+    let reserved = solo.limiter().attempt(&keys, Instant::now());
     if let Err(wait) = reserved {
         return Ok(locked_out(wait));
     }
     let Some(hash) = solo.current_hash() else {
-        solo.limiter().succeeded(&key); // not a guess
+        solo.limiter().succeeded(&keys); // not a guess
         return Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "The lock changed kind or fluffmind.toml does not read: restart fluffmind",
@@ -485,23 +533,28 @@ async fn login(State(state): State<Shared>, request: Request) -> Result<Response
     if !ok {
         return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Wrong secret"));
     }
-    solo.limiter().succeeded(&key);
+    solo.limiter().succeeded(&keys);
 
     let token = solo
         .store
-        .create_session()
+        .create_session(None)
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
-    Ok((
+    Ok(signed_in(&token, solo.secure_cookie))
+}
+
+/// 200 + the session cookie.
+pub(crate) fn signed_in(token: &str, secure: bool) -> Response {
+    (
         [(
             header::SET_COOKIE,
-            solo.cookie(&token, SESSION_TTL.as_secs()),
+            session_cookie(token, SESSION_TTL.as_secs(), secure),
         )],
         Json(json!({ "ok": true })),
     )
-        .into_response())
+        .into_response()
 }
 
-fn locked_out(wait: Duration) -> Response {
+pub(crate) fn locked_out(wait: Duration) -> Response {
     let seconds = wait.as_secs() + 1;
     (
         StatusCode::TOO_MANY_REQUESTS,
@@ -514,14 +567,19 @@ fn locked_out(wait: Duration) -> Response {
 /// Reached only with a session (the gate).
 async fn logout(State(state): State<Shared>, headers: HeaderMap) -> Result<Response, ApiError> {
     let solo = solo(&state)?;
-    if let Some(token) = session_token(&headers) {
-        solo.store.delete_session(&token);
+    Ok(signed_out(&solo.store, &headers, solo.secure_cookie))
+}
+
+/// Ends the request's session and clears the cookie.
+pub(crate) fn signed_out(store: &Store, headers: &HeaderMap, secure: bool) -> Response {
+    if let Some(token) = session_token(headers) {
+        store.delete_session(&token);
     }
-    Ok((
-        [(header::SET_COOKIE, solo.cookie("", 0))],
+    (
+        [(header::SET_COOKIE, session_cookie("", 0, secure))],
         Json(json!({ "ok": true })),
     )
-        .into_response())
+        .into_response()
 }
 
 // --- Lock page ------------------------------------------------------------------------------
@@ -545,6 +603,19 @@ struct Strings {
     /// `{s}` = seconds.
     locked: &'static str,
     offline: &'static str,
+    signin_title: &'static str,
+    signin_hint: &'static str,
+    invite_title: &'static str,
+    invite_hint: &'static str,
+    email_label: &'static str,
+    name_label: &'static str,
+    sign_in: &'static str,
+    join: &'static str,
+    wrong_login: &'static str,
+    disabled: &'static str,
+    gone: &'static str,
+    taken: &'static str,
+    invalid: &'static str,
 }
 
 const EN: Strings = Strings {
@@ -559,6 +630,20 @@ const EN: Strings = Strings {
     wrong_password: "Wrong password.",
     locked: "Too many attempts. Try again in {s} s.",
     offline: "Cannot reach the server.",
+    signin_title: "Sign in to FluffMind",
+    signin_hint:
+        "Sign in with your email and password. No account? Ask an admin for an invitation link.",
+    invite_title: "Join FluffMind",
+    invite_hint: "Choose your name, email and password.",
+    email_label: "Email",
+    name_label: "Name",
+    sign_in: "Sign in",
+    join: "Create my account",
+    wrong_login: "Wrong email or password.",
+    disabled: "This account is disabled.",
+    gone: "This invitation link has expired or was already used.",
+    taken: "An account already uses this email.",
+    invalid: "Check the fields: a password needs at least 8 characters.",
 };
 
 const FR: Strings = Strings {
@@ -573,7 +658,48 @@ const FR: Strings = Strings {
     wrong_password: "Mot de passe incorrect.",
     locked: "Trop de tentatives. Réessayez dans {s} s.",
     offline: "Serveur injoignable.",
+    signin_title: "Connexion à FluffMind",
+    signin_hint: "Connectez-vous avec votre e-mail et votre mot de passe. Pas de compte ? Demandez un lien d’invitation à un admin.",
+    invite_title: "Rejoindre FluffMind",
+    invite_hint: "Choisissez votre nom, votre e-mail et votre mot de passe.",
+    email_label: "E-mail",
+    name_label: "Nom",
+    sign_in: "Se connecter",
+    join: "Créer mon compte",
+    wrong_login: "E-mail ou mot de passe incorrect.",
+    disabled: "Ce compte est désactivé.",
+    gone: "Ce lien d’invitation a expiré ou a déjà servi.",
+    taken: "Un compte utilise déjà cet e-mail.",
+    invalid: "Vérifiez les champs : un mot de passe compte au moins 8 caractères.",
 };
+
+/// What the binary's own page asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Prompt {
+    Pin,
+    Password,
+    /// Team mode: email + password.
+    SignIn,
+    /// Team mode, `/invite/{token}`: name + email + new password.
+    Invitation,
+}
+
+impl From<Secret> for Prompt {
+    fn from(secret: Secret) -> Self {
+        match secret {
+            Secret::Pin => Self::Pin,
+            Secret::Password => Self::Password,
+        }
+    }
+}
+
+fn field(id: &str, label: &str, attributes: &str, first: bool) -> String {
+    let autofocus = if first { " autofocus" } else { "" };
+    format!(
+        r#"<label for="{id}">{label}</label>
+      <input id="{id}" name="{id}" {attributes} required{autofocus} aria-describedby="lock-msg">"#
+    )
+}
 
 /// The first language of `Accept-Language` we ship (q-values are ignored: browsers list
 /// languages in preference order).
@@ -595,25 +721,101 @@ fn strings(headers: &HeaderMap) -> &'static Strings {
 }
 
 /// Only constant strings go into the page: nothing from the request is echoed.
-pub(crate) fn lock_page(secret: Secret, headers: &HeaderMap, status: StatusCode) -> Response {
+pub(crate) fn lock_page(
+    prompt: impl Into<Prompt>,
+    headers: &HeaderMap,
+    status: StatusCode,
+) -> Response {
     let t = strings(headers);
-    let pin = secret == Secret::Pin;
+    let prompt: Prompt = prompt.into();
+    const EMAIL: &str = r#"type="email" autocomplete="username" maxlength="254""#;
+    let (title, hint, fields, button, messages) = match prompt {
+        Prompt::Pin => (
+            t.title,
+            t.pin_hint,
+            field(
+                "secret",
+                t.pin_label,
+                r#"type="password" inputmode="numeric" pattern="[0-9]*" minlength="6" autocomplete="off""#,
+                true,
+            ),
+            t.unlock,
+            format!(r#"data-s401="{}""#, t.wrong_pin),
+        ),
+        Prompt::Password => (
+            t.title,
+            t.password_hint,
+            field(
+                "secret",
+                t.password_label,
+                r#"type="password" autocomplete="current-password""#,
+                true,
+            ),
+            t.unlock,
+            format!(r#"data-s401="{}""#, t.wrong_password),
+        ),
+        Prompt::SignIn => (
+            t.signin_title,
+            t.signin_hint,
+            [
+                field("email", t.email_label, EMAIL, true),
+                field(
+                    "password",
+                    t.password_label,
+                    r#"type="password" autocomplete="current-password""#,
+                    false,
+                ),
+            ]
+            .join("\n      "),
+            t.sign_in,
+            format!(
+                r#"data-s401="{}" data-s403="{}""#,
+                t.wrong_login, t.disabled
+            ),
+        ),
+        Prompt::Invitation => (
+            t.invite_title,
+            t.invite_hint,
+            [
+                field(
+                    "name",
+                    t.name_label,
+                    r#"type="text" autocomplete="name" maxlength="100""#,
+                    true,
+                ),
+                field("email", t.email_label, EMAIL, false),
+                field(
+                    "password",
+                    t.password_label,
+                    r#"type="password" autocomplete="new-password" minlength="8""#,
+                    false,
+                ),
+            ]
+            .join("\n      "),
+            t.join,
+            format!(
+                r#"data-s401="{gone}" data-s410="{gone}" data-s409="{}" data-s400="{}""#,
+                t.taken,
+                t.invalid,
+                gone = t.gone
+            ),
+        ),
+    };
+    // An invitation posts back to its own link (the token is never echoed into the page).
+    let action = if prompt == Prompt::Invitation {
+        ""
+    } else {
+        "/login"
+    };
     let html = PAGE
         .replace("{{tokens}}", TOKENS)
         .replace("{{lang}}", t.lang)
-        .replace("{{title}}", t.title)
-        .replace("{{hint}}", if pin { t.pin_hint } else { t.password_hint })
-        .replace("{{label}}", if pin { t.pin_label } else { t.password_label })
-        .replace(
-            "{{input}}",
-            if pin {
-                r#"type="password" inputmode="numeric" pattern="[0-9]*" minlength="6" autocomplete="off""#
-            } else {
-                r#"type="password" autocomplete="current-password""#
-            },
-        )
-        .replace("{{unlock}}", t.unlock)
-        .replace("{{wrong}}", if pin { t.wrong_pin } else { t.wrong_password })
+        .replace("{{title}}", title)
+        .replace("{{hint}}", hint)
+        .replace("{{fields}}", &fields)
+        .replace("{{action}}", action)
+        .replace("{{messages}}", &messages)
+        .replace("{{unlock}}", button)
         .replace("{{locked}}", t.locked)
         .replace("{{offline}}", t.offline);
     (
@@ -636,60 +838,87 @@ mod tests {
     fn five_failures_lock_out_with_an_increasing_delay() {
         let mut limiter = Limiter::default();
         let start = Instant::now();
+        let owner = &["owner"];
         for _ in 0..4 {
-            limiter.failed("owner", start);
-            assert_eq!(limiter.wait("owner", start), None);
+            limiter.failed(owner, start);
+            assert_eq!(limiter.wait(owner, start), None);
         }
-        limiter.failed("owner", start);
-        assert_eq!(limiter.wait("owner", start), Some(FIRST_LOCKOUT));
-        assert_eq!(limiter.wait("someone-else", start), None);
+        limiter.failed(owner, start);
+        assert_eq!(limiter.wait(owner, start), Some(FIRST_LOCKOUT));
+        assert_eq!(limiter.wait(&["someone-else"], start), None);
 
         // Once the lockout ends, each new failure doubles it.
         let later = start + FIRST_LOCKOUT;
-        assert_eq!(limiter.wait("owner", later), None);
-        limiter.failed("owner", later);
-        assert_eq!(limiter.wait("owner", later), Some(FIRST_LOCKOUT * 2));
+        assert_eq!(limiter.wait(owner, later), None);
+        limiter.failed(owner, later);
+        assert_eq!(limiter.wait(owner, later), Some(FIRST_LOCKOUT * 2));
         let later = later + FIRST_LOCKOUT * 2;
-        limiter.failed("owner", later);
-        assert_eq!(limiter.wait("owner", later), Some(FIRST_LOCKOUT * 4));
+        limiter.failed(owner, later);
+        assert_eq!(limiter.wait(owner, later), Some(FIRST_LOCKOUT * 4));
         for _ in 0..20 {
-            limiter.failed("owner", later);
+            limiter.failed(owner, later);
         }
-        assert_eq!(limiter.wait("owner", later), Some(MAX_LOCKOUT));
+        assert_eq!(limiter.wait(owner, later), Some(MAX_LOCKOUT));
 
-        limiter.succeeded("owner");
-        assert_eq!(limiter.wait("owner", later), None);
+        limiter.succeeded(owner);
+        assert_eq!(limiter.wait(owner, later), None);
     }
 
     #[test]
     fn many_clients_together_hit_the_global_ceiling() {
         let mut limiter = Limiter::default();
         let start = Instant::now();
-        for client in 0..GLOBAL_MAX - 1 {
-            limiter.failed(&format!("10.0.0.{client}"), start);
+        for client in 0..SOLO_GLOBAL_MAX - 1 {
+            limiter.failed(&[&format!("10.0.0.{client}")], start);
         }
-        assert_eq!(limiter.wait("fresh", start), None);
-        limiter.failed("10.0.1.1", start);
-        assert_eq!(limiter.wait("fresh", start), Some(GLOBAL_WINDOW));
-        assert_eq!(limiter.wait("fresh", start + GLOBAL_WINDOW), None);
+        assert_eq!(limiter.wait(&["fresh"], start), None);
+        limiter.failed(&["10.0.1.1"], start);
+        assert_eq!(limiter.wait(&["fresh"], start), Some(GLOBAL_WINDOW));
+        assert_eq!(limiter.wait(&["fresh"], start + GLOBAL_WINDOW), None);
         // Old failures leave the window: a slow trickle never trips it.
         let later = start + GLOBAL_WINDOW;
-        limiter.failed("10.0.1.2", later);
-        assert_eq!(limiter.wait("fresh", later), None);
+        limiter.failed(&["10.0.1.2"], later);
+        assert_eq!(limiter.wait(&["fresh"], later), None);
+    }
+
+    #[test]
+    fn an_attempt_counts_against_each_of_its_keys() {
+        // Team mode: the account and the client. A guesser rotating accounts from one
+        // address is stopped by the address; one rotating addresses, by the account.
+        let mut limiter = Limiter::with_ceiling(1000);
+        let now = Instant::now();
+        for i in 0..FREE_TRIES {
+            let account = format!("acct:user{i}");
+            assert_eq!(limiter.attempt(&[&account, "ip:203.0.113.7"], now), Ok(()));
+        }
+        assert!(limiter
+            .wait(&["acct:other", "ip:203.0.113.7"], now)
+            .is_some());
+        assert_eq!(limiter.wait(&["acct:other", "ip:198.51.100.2"], now), None);
+        for i in 0..FREE_TRIES {
+            let ip = format!("ip:10.0.0.{i}");
+            limiter.failed(&["acct:alice", &ip], now);
+        }
+        assert!(limiter.wait(&["acct:alice", "ip:10.9.9.9"], now).is_some());
+        // Well under the team ceiling: nobody else is paused.
+        assert_eq!(limiter.wait(&["acct:bob", "ip:10.9.9.9"], now), None);
+        limiter.succeeded(&["acct:alice", "ip:10.0.0.0"]);
+        assert_eq!(limiter.wait(&["acct:alice", "ip:10.9.9.9"], now), None);
     }
 
     #[test]
     fn an_attempt_is_counted_before_its_check() {
         let mut limiter = Limiter::default();
         let now = Instant::now();
+        let owner = &["owner"];
         // Five checks may be in flight at once; the sixth is refused before any ends.
         for _ in 0..FREE_TRIES {
-            assert_eq!(limiter.attempt("owner", now), Ok(()));
+            assert_eq!(limiter.attempt(owner, now), Ok(()));
         }
-        assert_eq!(limiter.attempt("owner", now), Err(FIRST_LOCKOUT));
-        limiter.succeeded("owner");
-        assert_eq!(limiter.attempt("owner", now), Ok(()));
-        limiter.succeeded("owner");
+        assert_eq!(limiter.attempt(owner, now), Err(FIRST_LOCKOUT));
+        limiter.succeeded(owner);
+        assert_eq!(limiter.attempt(owner, now), Ok(()));
+        limiter.succeeded(owner);
         assert_eq!(
             limiter.recent.len(),
             FREE_TRIES as usize - 1,
@@ -765,14 +994,14 @@ mod tests {
     fn sessions_survive_a_reopen_and_can_be_revoked() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path()).unwrap();
-        let token = store.create_session().unwrap();
+        let token = store.create_session(None).unwrap();
         assert!(store.has_session(&token));
         assert!(!store.has_session("forged"));
         drop(store);
 
         let store = Store::open(dir.path()).unwrap();
         assert!(store.has_session(&token), "migrations run once");
-        let other = store.create_session().unwrap();
+        let other = store.create_session(None).unwrap();
         store.delete_session(&token);
         assert!(!store.has_session(&token) && store.has_session(&other));
         store.revoke_all().unwrap();

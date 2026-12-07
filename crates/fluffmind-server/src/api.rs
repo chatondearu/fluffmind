@@ -1,18 +1,21 @@
 //! The front door's `/api/*` (PLAN-043 R4a): the Node routes the SPA calls in solo mode,
-//! with the same request and answer shapes, on the first configured vault (auth mode `none`
-//! only). There is no Git on the save path, so `committed` and `pushed` are always false.
-//! Any other `/api/*` request goes to `FLUFFMIND_LEGACY_URL` when it is set, else 404.
+//! with the same request and answer shapes, on the first configured vault (in team mode, the
+//! first one the member can read). There is no Git on the save path, so `committed` and
+//! `pushed` are always false. Any other `/api/*` request goes to `FLUFFMIND_LEGACY_URL`
+//! when it is set, else 404.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use axum::body::{Body, Bytes};
 use axum::extract::rejection::BytesRejection;
-use axum::extract::{Path as UrlPath, Query, Request, State};
+use axum::extract::{FromRequestParts, Path as UrlPath, Query, Request, State};
+use axum::http::request::Parts;
 use axum::http::{Method, StatusCode, Uri, Version};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
@@ -21,7 +24,10 @@ use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 
-use crate::server::{json_body, required_str, ApiError, AppState, Shared};
+use crate::server::{
+    delivery, json_body, required_str, ApiError, AppState, Delivery, Shared, UiVault,
+};
+use crate::team::Member;
 use crate::vault::{Save, Vault};
 
 pub(crate) fn routes() -> Router<Shared> {
@@ -45,14 +51,24 @@ pub(crate) fn routes() -> Router<Shared> {
         .route("/api/events", get(events))
 }
 
-/// The vault the UI edits: the first one configured (`--vault` = `default`).
+/// The vault the UI edits: the one the gate chose for a team member (`UiVault`), else the
+/// first one configured (`--vault` = `default`).
 // shortcut: one vault per UI; the vault switcher (PRD-044 UI-3) picks among them.
-fn ui_vault(state: &AppState) -> Result<(&str, &Vault), ApiError> {
-    let id = state
-        .ui_vault
-        .as_deref()
-        .ok_or_else(|| ApiError::not_found("No vault configured"))?;
-    Ok((id, crate::server::vault(state, id)?))
+pub(crate) struct Ui(String, Arc<Vault>);
+
+impl FromRequestParts<Shared> for Ui {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &Shared) -> Result<Self, ApiError> {
+        let id = match parts.extensions.get::<UiVault>() {
+            Some(ui) => ui.0.clone(),
+            None => state
+                .first_vault()
+                .ok_or_else(|| ApiError::not_found("No vault configured"))?,
+        };
+        let vault = crate::server::vault(state, &id)?;
+        Ok(Self(id, vault))
+    }
 }
 
 fn written(extra: Value) -> Json<Value> {
@@ -68,16 +84,16 @@ fn folder_path(raw: &str) -> &str {
     raw.trim().trim_matches('/')
 }
 
-async fn list_notes(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
-    let (notes, folders) = ui_vault(&state)?.1.list_notes().await?;
+async fn list_notes(Ui(_, vault): Ui) -> Result<Json<Value>, ApiError> {
+    let (notes, folders) = vault.list_notes().await?;
     Ok(Json(json!({ "notes": notes, "folders": folders })))
 }
 
 async fn read_note(
-    State(state): State<Shared>,
+    Ui(_, vault): Ui,
     UrlPath(id): UrlPath<String>,
 ) -> Result<Json<Value>, ApiError> {
-    Ok(Json(json!(ui_vault(&state)?.1.read_note(&id).await?)))
+    Ok(Json(json!(vault.read_note(&id).await?)))
 }
 
 /// `{ content, frontmatter?, expectedContentHash? }`, checked as Node checks it.
@@ -116,14 +132,15 @@ fn save_fields(body: &Value, create_only: bool) -> Result<Save<'_>, ApiError> {
 
 async fn save(
     state: &AppState,
+    ui: Ui,
     id: &str,
     body: &Value,
     create_only: bool,
 ) -> Result<Json<Value>, ApiError> {
-    let (vault_id, vault) = ui_vault(state)?;
+    let Ui(vault_id, vault) = ui;
     let (created, hash) = vault.save_note(id, save_fields(body, create_only)?).await?;
     state.emit(
-        vault_id,
+        &vault_id,
         if created { "created" } else { "changed" },
         Some(id),
     );
@@ -133,28 +150,30 @@ async fn save(
 /// Creates a note; an existing id is a 409 (updates go through `PUT`).
 async fn create_note(
     State(state): State<Shared>,
+    ui: Ui,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let body = json_body(body)?;
     let id = required_str(&body, "id")?.trim().to_string();
-    save(&state, &id, &body, true).await
+    save(&state, ui, &id, &body, true).await
 }
 
 async fn save_note(
     State(state): State<Shared>,
+    ui: Ui,
     UrlPath(id): UrlPath<String>,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    save(&state, &id, &json_body(body)?, false).await
+    save(&state, ui, &id, &json_body(body)?, false).await
 }
 
 /// `{ newId }`, or `{ folder }` to move the note under that folder with its own name.
 async fn rename_note(
     State(state): State<Shared>,
+    Ui(vault_id, vault): Ui,
     UrlPath(id): UrlPath<String>,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let (vault_id, vault) = ui_vault(&state)?;
     let body = json_body(body)?;
     let mut target = body
         .get("newId")
@@ -177,106 +196,124 @@ async fn rename_note(
         ));
     }
     vault.rename_note(&id, &target).await?;
-    state.emit(vault_id, "deleted", Some(&id));
-    state.emit(vault_id, "created", Some(&target));
+    state.emit(&vault_id, "deleted", Some(&id));
+    state.emit(&vault_id, "created", Some(&target));
     Ok(written(json!({ "id": target })))
 }
 
 async fn delete_note(
     State(state): State<Shared>,
+    Ui(vault_id, vault): Ui,
     UrlPath(id): UrlPath<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let (vault_id, vault) = ui_vault(&state)?;
     if vault.delete_note(&id).await? {
-        state.emit(vault_id, "deleted", Some(&id));
+        state.emit(&vault_id, "deleted", Some(&id));
     }
     Ok(written(json!({})))
 }
 
 async fn create_folder(
     State(state): State<Shared>,
+    Ui(vault_id, vault): Ui,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let (vault_id, vault) = ui_vault(&state)?;
     let body = json_body(body)?;
     let path = folder_path(body.get("path").and_then(Value::as_str).unwrap_or(""));
     if path.is_empty() {
         return Err(ApiError::bad_request("Folder path is required."));
     }
     vault.create_folder(path).await?;
-    state.emit(vault_id, "tree", None);
+    state.emit(&vault_id, "tree", None);
     Ok(Json(json!({ "path": path })))
 }
 
 async fn rename_folder(
     State(state): State<Shared>,
+    Ui(vault_id, vault): Ui,
     UrlPath(path): UrlPath<String>,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let (vault_id, vault) = ui_vault(&state)?;
     let body = json_body(body)?;
     let new_path = folder_path(body.get("newPath").and_then(Value::as_str).unwrap_or(""));
     if new_path.is_empty() {
         return Err(ApiError::bad_request("Missing \"newPath\" in request body"));
     }
     vault.rename_folder(folder_path(&path), new_path).await?;
-    state.emit(vault_id, "tree", None);
+    state.emit(&vault_id, "tree", None);
     Ok(written(json!({ "path": new_path })))
 }
 
 async fn delete_folder(
     State(state): State<Shared>,
+    Ui(vault_id, vault): Ui,
     UrlPath(path): UrlPath<String>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
-    let (vault_id, vault) = ui_vault(&state)?;
     let recursive = params
         .get("recursive")
         .is_some_and(|v| v == "1" || v == "true");
     vault.delete_folder(folder_path(&path), recursive).await?;
-    state.emit(vault_id, "tree", None);
+    state.emit(&vault_id, "tree", None);
     Ok(written(json!({})))
 }
 
-async fn graph(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
-    Ok(Json(json!(ui_vault(&state)?.1.graph().await?)))
+async fn graph(Ui(_, vault): Ui) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!(vault.graph().await?)))
 }
 
 /// `{ snapshot }`, as Node answers for a core-backed vault (R3).
-async fn sync_status(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
-    let (vault_id, _) = ui_vault(&state)?;
-    let snapshot = crate::server::snapshotter(&state, vault_id)?.status();
+async fn sync_status(
+    State(state): State<Shared>,
+    Ui(vault_id, _): Ui,
+) -> Result<Json<Value>, ApiError> {
+    let snapshot = crate::server::snapshotter(&state, &vault_id)?.status();
     Ok(Json(json!({ "snapshot": snapshot })))
 }
 
-async fn snapshot_now(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
-    let (vault_id, _) = ui_vault(&state)?;
-    let snapshot = crate::server::snapshotter(&state, vault_id)?.run().await;
+async fn snapshot_now(
+    State(state): State<Shared>,
+    Ui(vault_id, _): Ui,
+) -> Result<Json<Value>, ApiError> {
+    let snapshot = crate::server::snapshotter(&state, &vault_id)?.run().await;
     Ok(Json(json!({ "snapshot": snapshot })))
 }
 
 /// The UI vault's changes as Server-Sent Events in Node's `vault-invalidate` shape (the
-/// SPA's `useVaultInvalidate`); a lagged subscriber gets one `index` event.
+/// SPA's `useVaultInvalidate`); a lagged subscriber gets one `index` event. A team member's
+/// stream ends with their session and skips the vault once they lose access
+/// (`server::delivery`).
 async fn events(
     State(state): State<Shared>,
-) -> Result<Sse<impl Stream<Item = Result<Event, axum::Error>>>, ApiError> {
-    let vault_id = ui_vault(&state)?.0.to_string();
-    let stream = BroadcastStream::new(state.events.subscribe()).filter_map(move |item| {
-        let mut event = json!({ "type": "vault-invalidate", "workspaceId": vault_id });
-        match item {
-            Ok(change) if change.vault != vault_id => return None,
-            Ok(change) => match change.id {
-                Some(id) => {
-                    event["reason"] = "note-write".into();
-                    event["noteId"] = id.into();
+    Ui(vault_id, _): Ui,
+    member: Option<Extension<Member>>,
+) -> Sse<impl Stream<Item = Result<Event, axum::Error>>> {
+    let member = member.map(|m| m.0);
+    let stream = BroadcastStream::new(state.events.subscribe())
+        .map(move |item| {
+            let mut event = json!({ "type": "vault-invalidate", "workspaceId": vault_id });
+            match item {
+                Ok(change) if change.vault != vault_id => return Some(None),
+                Ok(change) => {
+                    match delivery(&state, member.as_ref(), &vault_id) {
+                        Delivery::Send => {}
+                        Delivery::Skip => return Some(None),
+                        Delivery::End => return None,
+                    }
+                    match change.id {
+                        Some(id) => {
+                            event["reason"] = "note-write".into();
+                            event["noteId"] = id.into();
+                        }
+                        None => event["reason"] = "index".into(),
+                    }
                 }
-                None => event["reason"] = "index".into(),
-            },
-            Err(BroadcastStreamRecvError::Lagged(_)) => event["reason"] = "index".into(),
-        }
-        Some(Event::default().json_data(event))
-    });
-    Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
+                Err(BroadcastStreamRecvError::Lagged(_)) => event["reason"] = "index".into(),
+            }
+            Some(Some(Event::default().json_data(event)))
+        })
+        .take_while(Option::is_some)
+        .filter_map(|item| item.flatten());
+    Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
 // --- Legacy proxy ---------------------------------------------------------------------------

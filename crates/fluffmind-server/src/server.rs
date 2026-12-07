@@ -12,10 +12,15 @@
 //!
 //! R4b, the solo lock (`auth.rs`): `GET|POST /login`, `POST /logout`; the gate asks every
 //! other route for a session.
+//!
+//! R5a, team mode (`team.rs`): accounts and per-vault roles; the gate (`need`) gives each
+//! route its class (vault read / write / owner, admin, any account). `GET /api/session`
+//! (who is signed in) and `GET /api/vaults` (the vaults the caller can read) answer in every
+//! mode. Vaults open and close while running (admins edit `fluffmind.toml`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -26,7 +31,7 @@ use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -36,9 +41,10 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 
 use crate::api::{self, Legacy};
-use crate::auth::{self, Lock, Secret, Solo};
+use crate::auth::{self, Lock, Prompt, Secret, Solo};
 use crate::config::{is_loopback, VaultEntry};
 use crate::snapshot::{Snapshotter, Status};
+use crate::team::{self, Member, Role, Team};
 use crate::vault::{Vault, VaultError};
 
 /// Notes are text; this only bounds a runaway client.
@@ -65,8 +71,13 @@ pub struct Config {
     /// bearer token, when set). It must be the lock of `data_dir`'s `fluffmind.toml`, which
     /// each login reads again.
     pub lock: Option<Lock>,
-    /// Holds `fluffmind.db` (sessions); required with `lock`.
+    /// Auth mode `users` (R5a): accounts, teams and grants in `data_dir`'s `fluffmind.db`.
+    pub users: bool,
+    /// Holds `fluffmind.db` (sessions); required with `lock` or `users`.
     pub data_dir: Option<PathBuf>,
+    /// `vaults` are `data_dir`'s `fluffmind.toml` entries (not `--vault`): team admins may
+    /// edit them.
+    pub editable_vaults: bool,
     /// `Secure` session cookie: the server is reached over the network (non-loopback bind),
     /// which must be HTTPS.
     pub secure_cookie: bool,
@@ -87,22 +98,85 @@ pub(crate) struct VaultEvent {
 /// refetch everything.
 const EVENT_BUFFER: usize = 256;
 
-pub(crate) struct AppState {
-    vaults: HashMap<String, Vault>,
+/// The open vaults, in `fluffmind.toml` order.
+#[derive(Default)]
+pub(crate) struct Vaults {
+    entries: Vec<VaultEntry>,
+    open: HashMap<String, Arc<Vault>>,
     snapshots: HashMap<String, Arc<Snapshotter>>,
-    pub(crate) ui_vault: Option<String>,
+}
+
+pub(crate) struct AppState {
+    vaults: RwLock<Vaults>,
+    git: Option<PathBuf>,
+    snapshot_idle: Duration,
     token: Option<String>,
     allow_open: bool,
     pub(crate) legacy: Option<Legacy>,
     pub(crate) spa_dir: Option<PathBuf>,
     pub(crate) events: broadcast::Sender<VaultEvent>,
     pub(crate) solo: Option<Solo>,
+    pub(crate) team: Option<Team>,
 }
 
 impl AppState {
+    fn vaults(&self) -> std::sync::RwLockReadGuard<'_, Vaults> {
+        self.vaults.read().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn vault_entries(&self) -> Vec<VaultEntry> {
+        self.vaults().entries.clone()
+    }
+
+    pub(crate) fn vault_ids(&self) -> Vec<String> {
+        self.vaults().entries.iter().map(|e| e.id.clone()).collect()
+    }
+
+    /// Opens (canonicalizes) every vault root of `entries`; an entry that did not change
+    /// keeps its open vault (index, watcher, pending snapshot). A missing folder fails.
+    pub(crate) fn open_vaults(&self, entries: Vec<VaultEntry>) -> Result<Vaults, String> {
+        let current = self.vaults();
+        let mut next = Vaults::default();
+        for entry in &entries {
+            let unchanged = current.entries.iter().any(|e| e == entry);
+            if let (true, Some(vault), Some(snapshot)) = (
+                unchanged,
+                current.open.get(&entry.id),
+                current.snapshots.get(&entry.id),
+            ) {
+                next.open.insert(entry.id.clone(), vault.clone());
+                next.snapshots.insert(entry.id.clone(), snapshot.clone());
+                continue;
+            }
+            let vault = Vault::open(&entry.path, entry.content_roots.clone())?;
+            let snapshot = Snapshotter::new(
+                entry.git,
+                self.git.clone(),
+                entry.git_init,
+                entry.path.clone(),
+                self.snapshot_idle,
+                vault.write_lock(),
+            );
+            next.open.insert(entry.id.clone(), Arc::new(vault));
+            next.snapshots.insert(entry.id.clone(), Arc::new(snapshot));
+        }
+        next.entries = entries;
+        Ok(next)
+    }
+
+    /// Requests already holding a vault finish on it.
+    pub(crate) fn install_vaults(&self, vaults: Vaults) {
+        *self.vaults.write().unwrap_or_else(|e| e.into_inner()) = vaults;
+    }
+
+    /// The vault the UI edits when none is chosen: the first one configured.
+    pub(crate) fn first_vault(&self) -> Option<String> {
+        self.vaults().entries.first().map(|e| e.id.clone())
+    }
+
     /// Every successful change goes through here: it also schedules the vault's snapshot.
     pub(crate) fn emit(&self, vault: &str, change: &'static str, id: Option<&str>) {
-        if let Some(snapshot) = self.snapshots.get(vault) {
+        if let Some(snapshot) = self.vaults().snapshots.get(vault) {
             snapshot.touched();
         }
         // No subscriber is not an error.
@@ -116,7 +190,8 @@ impl AppState {
 
 pub(crate) type Shared = Arc<AppState>;
 
-pub struct ApiError(StatusCode, String);
+#[derive(Debug)]
+pub struct ApiError(pub(crate) StatusCode, pub(crate) String);
 
 impl ApiError {
     pub(crate) fn new(status: StatusCode, message: &str) -> Self {
@@ -151,21 +226,6 @@ impl IntoResponse for ApiError {
 
 /// Opens (canonicalizes) every vault root; a missing folder fails startup.
 pub fn router(config: Config) -> Result<Router, String> {
-    let mut vaults = HashMap::new();
-    let mut snapshots = HashMap::new();
-    for entry in &config.vaults {
-        let vault = Vault::open(&entry.path, entry.content_roots.clone())?;
-        let snapshot = Snapshotter::new(
-            entry.git,
-            config.git.clone(),
-            entry.git_init,
-            entry.path.clone(),
-            config.snapshot_idle,
-            vault.write_lock(),
-        );
-        vaults.insert(entry.id.clone(), vault);
-        snapshots.insert(entry.id.clone(), Arc::new(snapshot));
-    }
     let solo = match config.lock {
         Some(lock) => {
             let dir = config
@@ -176,22 +236,44 @@ pub fn router(config: Config) -> Result<Router, String> {
         }
         None => None,
     };
+    let team = match config.users {
+        true if solo.is_some() => return Err("Auth mode users takes no PIN or password".into()),
+        true => {
+            let dir = config
+                .data_dir
+                .as_deref()
+                .ok_or("Auth mode users needs a data dir for its accounts")?;
+            Some(Team::new(
+                dir,
+                config.secure_cookie,
+                config.editable_vaults,
+            )?)
+        }
+        false => None,
+    };
     let state: Shared = Arc::new(AppState {
-        vaults,
-        snapshots,
-        ui_vault: config.vaults.first().map(|entry| entry.id.clone()),
+        vaults: RwLock::default(),
+        git: config.git,
+        snapshot_idle: config.snapshot_idle,
         token: config.token,
         allow_open: config.allow_open,
         legacy: config.legacy,
         spa_dir: config.spa_dir,
         events: broadcast::channel(EVENT_BUFFER).0,
         solo,
+        team,
     });
-    let routes = match state.solo {
-        Some(_) => api::routes().merge(auth::routes()),
-        None => api::routes(),
+    state.install_vaults(state.open_vaults(config.vaults)?);
+    let routes = if state.team.is_some() {
+        api::routes().merge(team::routes())
+    } else if state.solo.is_some() {
+        api::routes().merge(auth::routes())
+    } else {
+        api::routes()
     };
     Ok(routes
+        .route("/api/session", get(session))
+        .route("/api/vaults", get(list_vaults))
         .route("/health", get(health))
         .route("/core/v1/events", get(events))
         .route("/core/v1/vaults/{vault}/notes", get(list_notes))
@@ -266,14 +348,111 @@ fn has_bearer(token: &str, request: &Request) -> bool {
         .is_some_and(|(_, given)| tokens_match(token, given))
 }
 
-/// Every route except `/health` (and `/login` when locked) needs the bearer token (when
-/// set) or a solo-lock session (when locked); a page request without either gets the lock
-/// page. Without a token or a password, loopback `Host` only (unless
+/// What a route asks of a team-mode caller (`gate`). Classified from the method and the raw
+/// path only: the vault id is the same first segment the router extracts, and a granted id
+/// never contains `%`, so an encoded path cannot name another vault (it fails closed).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Need {
+    Public,
+    /// Any signed-in account.
+    Signed,
+    /// At least this role on the vault named in the path.
+    Vault(String, Role),
+    /// At least this role on the caller's UI vault (`api.rs`, no vault in the path).
+    Ui(Role),
+    Admin,
+}
+
+pub(crate) fn need(method: &Method, path: &str) -> Need {
+    let read_or_write = if matches!(*method, Method::GET | Method::HEAD) {
+        Role::Read
+    } else {
+        Role::Write
+    };
+    let first = |rest: &str| rest.split('/').next().unwrap_or("").to_string();
+    // `/invite/{token}` only: a deeper path would reach the SPA fallback without a session.
+    let invitation = path
+        .strip_prefix("/invite/")
+        .is_some_and(|token| !token.contains('/'));
+    if path == "/health" || path == "/login" || invitation {
+        return Need::Public;
+    }
+    if let Some(rest) = path.strip_prefix("/core/v1/vaults/") {
+        return Need::Vault(first(rest), read_or_write);
+    }
+    if let Some(rest) = path.strip_prefix("/api/vaults/") {
+        // Grants and invitations of one vault.
+        return Need::Vault(first(rest), Role::Owner);
+    }
+    if path == "/api/admin" || path.starts_with("/api/admin/") {
+        return Need::Admin;
+    }
+    let ui = ["/api/notes", "/api/folders"]
+        .iter()
+        .any(|p| path == *p || path.starts_with(&format!("{p}/")))
+        || matches!(
+            path,
+            "/api/graph" | "/api/sync-status" | "/api/sync/snapshot" | "/api/events"
+        );
+    if ui {
+        return Need::Ui(read_or_write);
+    }
+    if path == "/api" || path.starts_with("/api/") {
+        return match path {
+            "/api/session" | "/api/vaults" => Need::Signed,
+            // Unported routes go to the legacy server, which knows nothing of team roles.
+            _ => Need::Admin,
+        };
+    }
+    // `/logout`, `/core/v1/events` (filtered per event), the SPA.
+    Need::Signed
+}
+
+/// The vault the UI edits for a team member: the first configured one they can read.
+#[derive(Clone, Debug)]
+pub(crate) struct UiVault(pub(crate) String);
+
+/// Checks `need` for `member`; `Err` is the 403 to answer.
+fn authorize(
+    state: &AppState,
+    team: &Team,
+    member: &Member,
+    need: &Need,
+) -> Result<Option<UiVault>, ApiError> {
+    let forbidden = || ApiError(StatusCode::FORBIDDEN, "Forbidden".into());
+    match need {
+        Need::Public | Need::Signed => Ok(None),
+        Need::Admin if member.admin => Ok(None),
+        Need::Admin => Err(forbidden()),
+        Need::Vault(vault, role) => match team.store.role(member, vault) {
+            Some(granted) if granted >= *role => Ok(None),
+            _ => Err(forbidden()),
+        },
+        Need::Ui(role) => {
+            let (vault, granted) = state
+                .vault_ids()
+                .into_iter()
+                .find_map(|id| team.store.role(member, &id).map(|role| (id, role)))
+                .ok_or_else(|| {
+                    ApiError(StatusCode::FORBIDDEN, "No vault is shared with you".into())
+                })?;
+            if granted < *role {
+                return Err(forbidden());
+            }
+            Ok(Some(UiVault(vault)))
+        }
+    }
+}
+
+/// Every route except `/health` (and `/login` when locked, `/invite/*` in team mode) needs
+/// the bearer token (when set) or a session (when locked or in team mode); a page request
+/// without either gets the lock or sign-in page. A team session also needs the route's role
+/// (`need`), else 403. Without a token, a password or accounts, loopback `Host` only (unless
 /// `FLUFFMIND_ALLOW_OPEN=1`). Every write (DELETE included) must be JSON: with no CORS ever
 /// granted, that keeps other sites' pages from writing (the UI's CSRF guard).
-async fn gate(State(state): State<Shared>, request: Request, next: Next) -> Response {
+async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> Response {
     let password = state.solo.as_ref().map(Solo::secret) == Some(Secret::Password);
-    if state.token.is_none() && !state.allow_open && !password {
+    if state.token.is_none() && !state.allow_open && !password && state.team.is_none() {
         // A missing Host is not a browser (they always send it): HTTP/1.0 probes and
         // in-process tests.
         let host = request.headers().get(header::HOST);
@@ -282,23 +461,46 @@ async fn gate(State(state): State<Shared>, request: Request, next: Next) -> Resp
         }
     }
     let path = request.uri().path();
-    let public = path == "/health" || (state.solo.is_some() && path == "/login");
-    if !public && (state.token.is_some() || state.solo.is_some()) {
-        let allowed = state
+    let need = need(request.method(), path);
+    let public = path == "/health"
+        || (path == "/login" && (state.solo.is_some() || state.team.is_some()))
+        || (need == Need::Public && state.team.is_some());
+    let locked = state.token.is_some() || state.solo.is_some() || state.team.is_some();
+    if !public && locked {
+        let bearer = state
             .token
             .as_deref()
-            .is_some_and(|token| has_bearer(token, &request))
-            || state
-                .solo
-                .as_ref()
-                .is_some_and(|solo| solo.has_session(request.headers()));
-        if !allowed {
+            .is_some_and(|token| has_bearer(token, &request));
+        let solo = state
+            .solo
+            .as_ref()
+            .is_some_and(|solo| solo.has_session(request.headers()));
+        let member = match (&state.team, bearer) {
+            (Some(team), false) => team.member(request.headers()),
+            _ => None,
+        };
+        if let (Some(team), Some(member)) = (&state.team, member) {
+            match authorize(&state, team, &member, &need) {
+                Ok(ui) => {
+                    if let Some(ui) = ui {
+                        request.extensions_mut().insert(ui);
+                    }
+                    request.extensions_mut().insert(member);
+                }
+                Err(forbidden) => return forbidden.into_response(),
+            }
+        } else if !bearer && !solo {
             let is_page = matches!(*request.method(), Method::GET | Method::HEAD)
                 && !path.starts_with("/api/")
                 && !path.starts_with("/core/");
-            return match &state.solo {
-                Some(solo) if is_page => {
-                    auth::lock_page(solo.secret(), request.headers(), StatusCode::UNAUTHORIZED)
+            let prompt = match (&state.solo, &state.team) {
+                (Some(solo), _) => Some(Prompt::from(solo.secret())),
+                (None, Some(_)) => Some(Prompt::SignIn),
+                (None, None) => None,
+            };
+            return match prompt {
+                Some(prompt) if is_page => {
+                    auth::lock_page(prompt, request.headers(), StatusCode::UNAUTHORIZED)
                 }
                 _ => ApiError(StatusCode::UNAUTHORIZED, "Unauthorized".into()).into_response(),
             };
@@ -318,11 +520,67 @@ async fn health() -> Json<Value> {
     Json(json!({ "ok": true }))
 }
 
-pub(crate) fn vault<'a>(state: &'a AppState, id: &str) -> Result<&'a Vault, ApiError> {
+pub(crate) fn vault(state: &AppState, id: &str) -> Result<Arc<Vault>, ApiError> {
     state
-        .vaults
+        .vaults()
+        .open
         .get(id)
+        .cloned()
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown vault".into()))
+}
+
+/// `{ mode, user? }`: the auth mode, and in team mode the signed-in account.
+async fn session(State(state): State<Shared>, member: Option<Extension<Member>>) -> Json<Value> {
+    let mode = match (&state.solo, &state.team) {
+        (Some(solo), _) => solo.secret().name(),
+        (None, Some(_)) => "users",
+        (None, None) => "none",
+    };
+    let mut body = json!({ "mode": mode });
+    if let Some(Extension(m)) = member {
+        body["user"] = json!({ "id": m.id, "email": m.email, "name": m.name, "admin": m.admin });
+    }
+    Json(body)
+}
+
+/// `[{ id, role }]` in `fluffmind.toml` order: in team mode only the vaults the caller can
+/// read; otherwise (one owner, or the core's bearer) every vault, as `owner`.
+async fn list_vaults(
+    State(state): State<Shared>,
+    member: Option<Extension<Member>>,
+) -> Json<Value> {
+    let vaults: Vec<Value> = state
+        .vault_ids()
+        .into_iter()
+        .filter_map(|id| {
+            let role = match (&state.team, &member) {
+                (Some(team), Some(Extension(m))) => team.store.role(m, &id)?,
+                _ => Role::Owner,
+            };
+            Some(json!({ "id": id, "role": role }))
+        })
+        .collect();
+    Json(json!(vaults))
+}
+
+/// Whether an event stream still sends `vault`'s events: always without an account (the
+/// bearer, one owner); for a team member, while their session lives (`End` once it is gone:
+/// logged out, disabled) and only for vaults they can read now.
+pub(crate) enum Delivery {
+    Send,
+    Skip,
+    End,
+}
+
+pub(crate) fn delivery(state: &AppState, member: Option<&Member>, vault: &str) -> Delivery {
+    let (Some(team), Some(member)) = (&state.team, member) else {
+        return Delivery::Send;
+    };
+    match team.store.member(&member.session) {
+        None => Delivery::End,
+        Some(now) if team.store.role(&now, vault).is_some() => Delivery::Send,
+        Some(_) => Delivery::Skip,
+    }
 }
 
 /// Empty body = `{}`. Keeps the `{ error }` shape for the 413 raised by the body limit.
@@ -350,16 +608,27 @@ async fn list_notes(
     Ok(Json(json!({ "notes": notes, "folders": folders })))
 }
 
-/// Every vault's changes as Server-Sent Events, one JSON `VaultEvent` per message.
+/// Vaults' changes as Server-Sent Events, one JSON `VaultEvent` per message: every vault's
+/// for the bearer or one owner, only the vaults a team member can read (`delivery`; the
+/// stream ends when their session does).
 async fn events(
     State(state): State<Shared>,
+    member: Option<Extension<Member>>,
 ) -> Sse<impl Stream<Item = Result<Event, axum::Error>>> {
-    let stream = BroadcastStream::new(state.events.subscribe()).map(|item| match item {
-        Ok(event) => Event::default().json_data(event),
-        Err(BroadcastStreamRecvError::Lagged(missed)) => {
-            Event::default().json_data(json!({ "change": "lagged", "missed": missed }))
-        }
-    });
+    let member = member.map(|m| m.0);
+    let stream = BroadcastStream::new(state.events.subscribe())
+        .map(move |item| match item {
+            Ok(event) => match delivery(&state, member.as_ref(), &event.vault) {
+                Delivery::Send => Some(Some(Event::default().json_data(event))),
+                Delivery::Skip => Some(None),
+                Delivery::End => None,
+            },
+            Err(BroadcastStreamRecvError::Lagged(missed)) => Some(Some(
+                Event::default().json_data(json!({ "change": "lagged", "missed": missed })),
+            )),
+        })
+        .take_while(Option::is_some)
+        .filter_map(|item| item.flatten());
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
@@ -481,6 +750,7 @@ async fn rename_folder(
 
 pub(crate) fn snapshotter(state: &AppState, id: &str) -> Result<Arc<Snapshotter>, ApiError> {
     state
+        .vaults()
         .snapshots
         .get(id)
         .cloned()

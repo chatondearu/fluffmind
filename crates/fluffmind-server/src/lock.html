@@ -34,9 +34,8 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--fm-primary)
     <div class="logo" aria-hidden="true">F</div>
     <h1>{{title}}</h1>
     <p>{{hint}}</p>
-    <form id="unlock" data-wrong="{{wrong}}" data-locked="{{locked}}" data-offline="{{offline}}">
-      <label for="secret">{{label}}</label>
-      <input id="secret" name="secret" {{input}} required autofocus aria-describedby="lock-msg">
+    <form id="unlock" data-action="{{action}}" {{messages}} data-locked="{{locked}}" data-offline="{{offline}}">
+      {{fields}}
       <p id="lock-msg" class="lock-msg" role="alert"></p>
       <button type="submit">{{unlock}}</button>
     </form>
@@ -51,22 +50,24 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--fm-primary)
     button.disabled = true
     message.textContent = ''
     try {
-      // JSON only: the server refuses form posts (CSRF guard).
-      const response = await fetch('/login', {
+      // JSON only: the server refuses form posts (CSRF guard). An invitation posts back to
+      // its own link.
+      const response = await fetch(form.dataset.action || location.pathname, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ secret: form.secret.value }),
+        body: JSON.stringify(Object.fromEntries(new FormData(form))),
       })
       if (response.ok) {
-        if (location.pathname === '/login') location.replace('/')
+        if (location.pathname === '/login' || location.pathname.startsWith('/invite/')) location.replace('/')
         else location.reload()
         return
       }
       message.textContent = response.status === 429
         ? form.dataset.locked.replace('{s}', response.headers.get('retry-after') || '30')
-        : form.dataset.wrong
-      form.secret.value = ''
-      form.secret.focus()
+        : form.dataset['s' + response.status] || form.dataset.s401
+      const secret = form.querySelector('input[type=password]')
+      secret.value = ''
+      secret.focus()
     }
     catch {
       message.textContent = form.dataset.offline
