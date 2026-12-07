@@ -24,6 +24,7 @@
 | [[ADR-018-sync-transition-dual-mode|ADR-018]] | Sync transition: dual-mode then supersede live Git | accepted |
 | [[ADR-019-hosted-multi-browser-coherence|ADR-019]] | Hosted multi-browser vault coherence | accepted |
 | [[ADR-020-rust-daemon-iroh-transport|ADR-020]] | Rust sync daemon + iroh transport (amends ADR-016) | accepted |
+| [[ADR-021-lean-core-files-first|ADR-021]] | Lean core: files first, one process, Git as optional snapshot | proposed |
 
 Template: [[ADR-template|ADR-template]]
 
