@@ -1,6 +1,6 @@
 ---
 title: "feat(core): per-user preferences store (pinned notes first)"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-07
 blocked_by: [rust-core-r4b-solo-lock, rust-core-r5a-team-mode]
@@ -22,6 +22,7 @@ Owner decision 2026-12-07 ([[../../prd/PRD-044-ui-redesign|PRD-044]] decision 4)
 
 ## Notes
 
+- PR: https://github.com/chatondearu/fluffmind/pull/181
 - `prefs.rs`. Table `pref (user_id, vault, key, value)`, migration steps 10–11; `key = "pins"`, `value` a JSON array of note ids in order. A `NULL` user is the solo owner (as a solo session), unique on `(IFNULL(user_id, 0), vault, key)`; a team row dies with its account. A lock set later keeps the open instance's pins (same owner). An open instance (auth mode `none`) now opens `fluffmind.db` in its data dir too; a data dir it cannot write only turns the pins off (503, a warning at start).
 - Route: `GET|PUT /api/vaults/{vault}/prefs/pins`, body and answer `{ "pins": ["id", …] }`, next to the vault's grants (`/api/vaults/{vault}/…`). The gate classifies exactly that path as `read` on the vault, for writes too (pinning changes no note); 403 without a grant, 401 without a session. The core's bearer token in team mode is no account: 403. A `PUT` keeps only ids of existing notes, once each, in order (at most 500); a `GET` drops ids whose note is gone (an edit outside the API).
 - A rename or delete through either API (`/api/*` or `/core/v1/*`, notes or folders) moves or drops every user's pins on that vault (`AppState::pins_moved`); removing a vault entry (team admin) drops its pins with its grants.
