@@ -61,7 +61,7 @@ function onFolderClick() {
       >
         <FluffmindListItem :active="isActive">
           <template #leading>
-            <span aria-hidden="true">📄</span>
+            <span aria-hidden="true" class="i-lucide-file-text text-slate" />
           </template>
           {{ node.title }}
         </FluffmindListItem>

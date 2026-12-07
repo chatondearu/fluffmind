@@ -115,7 +115,7 @@ async function refreshAll(): Promise<void> {
       </div>
       <NuxtLink to="/">
         <FluffmindButton variant="tonal" size="sm">
-          ← {{ t('settings.page.backToNotes') }}
+          <span class="i-lucide-arrow-left" aria-hidden="true" /> {{ t('settings.page.backToNotes') }}
         </FluffmindButton>
       </NuxtLink>
     </header>
@@ -376,12 +376,12 @@ async function refreshAll(): Promise<void> {
         </p>
         <NuxtLink to="/settings/workspace">
           <FluffmindButton variant="tonal" size="sm">
-            {{ t('settings.page.workspaceSettingsLink') }} →
+            {{ t('settings.page.workspaceSettingsLink') }} <span class="i-lucide-arrow-right" aria-hidden="true" />
           </FluffmindButton>
         </NuxtLink>
         <NuxtLink to="/settings/admin" class="mt-4 inline-block">
           <FluffmindButton variant="tonal" size="sm">
-            {{ t('settings.page.adminLink') }} →
+            {{ t('settings.page.adminLink') }} <span class="i-lucide-arrow-right" aria-hidden="true" />
           </FluffmindButton>
         </NuxtLink>
         <p v-if="!data.githubOAuthConfigured" class="mt-4 md3-body-md text-on-surface-variant">
