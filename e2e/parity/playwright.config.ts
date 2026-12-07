@@ -1,0 +1,43 @@
+// UI parity suite (foam/board/ui-redesign-0-parity-suite.md): the same tests run against
+// the validated prototype and, once R4a's SPA exists, against the app.
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { defineConfig, devices } from '@playwright/test'
+
+const appUrl = process.env.PARITY_APP_URL
+const report = path.join(__dirname, '../../playwright-report')
+
+export default defineConfig({
+  testDir: '.',
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 1 : 0,
+  workers: process.env.CI ? 4 : undefined,
+  reporter: process.env.CI
+    ? [['list'], ['html', { open: 'never', outputFolder: report }], ['json', { outputFile: path.join(report, 'results.json') }]]
+    : 'list',
+  outputDir: path.join(__dirname, '../../test-results/parity'),
+  // One baseline per screen and width, shared by both targets: the prototype is the reference.
+  snapshotPathTemplate: '{testDir}/__screenshots__/{arg}{ext}',
+  expect: {
+    toHaveScreenshot: {
+      animations: 'disabled',
+      caret: 'hide',
+      threshold: 0.2,
+      maxDiffPixelRatio: 0.01,
+      stylePath: path.join(__dirname, 'screenshot.css'),
+    },
+  },
+  use: {
+    ...devices['Desktop Chrome'],
+    viewport: { width: 1440, height: 900 },
+    locale: 'en-US',
+    timezoneId: 'UTC',
+    trace: 'retain-on-failure',
+  },
+  projects: [
+    { name: 'prototype', use: { baseURL: pathToFileURL(path.resolve(__dirname, '../../prototypes/ui-redesign/index.html')).href } },
+    // The app target exists only when a running SPA is given (R4a); see README.md.
+    ...(appUrl ? [{ name: 'app', use: { baseURL: appUrl } }] : []),
+  ],
+})

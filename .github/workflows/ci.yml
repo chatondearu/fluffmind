@@ -120,3 +120,66 @@ jobs:
 
       - name: Parity
         run: pnpm parity
+
+  # UI parity gate (foam/board/ui-redesign-0-parity-suite.md): one Playwright test per
+  # epic-ui-redesign checklist item, against the prototype (always) and the app (once R4a's
+  # SPA exists). Screenshots compare each key screen with the prototype baselines.
+  parity-ui:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      # One run covers both targets: the `app` project exists only when PARITY_APP_URL is set.
+      # The UI card that first ships an item (UI-1) starts the binary on the fixture vault in a
+      # step before this one and exports PARITY_APP_URL (see e2e/parity/README.md).
+      - name: Parity UI
+        run: |
+          if [ -z "${PARITY_APP_URL:-}" ]; then
+            echo "::notice::UI parity app target skipped: the SPA served by the Rust binary (R4a) does not exist yet. Prototype target only."
+          fi
+          update=""
+          if ! compgen -G "e2e/parity/__screenshots__/*.png" > /dev/null; then
+            # First run: render the prototype baselines and ship them as an artifact to commit.
+            echo "::warning::No prototype baselines committed yet. Download the parity-ui-baselines artifact and commit it under e2e/parity/__screenshots__/."
+            update="--project=prototype --update-snapshots"
+          fi
+          pnpm exec playwright test -c e2e/parity $update
+
+      - name: Summary
+        if: always()
+        run: node e2e/parity/summary.mjs playwright-report/results.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-ui-report
+          path: |
+            playwright-report/
+            test-results/parity/
+          retention-days: 14
+
+      - name: Upload baselines
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity-ui-baselines
+          path: e2e/parity/__screenshots__/
+          if-no-files-found: ignore
+          retention-days: 14

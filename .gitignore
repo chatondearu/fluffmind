@@ -26,6 +26,10 @@ logs
 # Turborepo
 .turbo
 
+# Playwright (UI parity suite, e2e/parity)
+playwright-report/
+test-results/
+
 # pnpm local store (seen created at repo root when running pnpm inside Docker)
 .pnpm-store
 # pnpm home when using `nix develop` (flake shellHook sets PNPM_HOME=$PWD/.pnpm)

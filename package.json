@@ -15,6 +15,9 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "parity": "pnpm --filter @fluffmind/web exec tsx ../../scripts/parity/run.mts",
+    "test:parity": "playwright test -c e2e/parity",
+    "test:parity:update": "playwright test -c e2e/parity --project=prototype --update-snapshots",
+    "test:parity:install": "playwright install chromium",
     "package:portable": "node scripts/package-portable.mjs",
     "portable:start": "node scripts/run-portable.mjs start",
     "portable:stop": "node scripts/run-portable.mjs stop",
@@ -23,6 +26,7 @@
     "docs:build": "pnpm --filter @fluffmind/docs build"
   },
   "devDependencies": {
+    "@playwright/test": "1.56.1",
     "eslint": "^10.6.0",
     "turbo": "^2.5.0",
     "typescript": "^5.7.0",
