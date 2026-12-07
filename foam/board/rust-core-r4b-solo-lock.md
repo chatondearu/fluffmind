@@ -1,6 +1,6 @@
 ---
 title: "feat(core): solo lock with PIN or master password, SQLite sessions"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-07
 blocked_by: [rust-core-r4a-spa-front-door]
