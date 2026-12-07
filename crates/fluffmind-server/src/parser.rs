@@ -125,6 +125,8 @@ impl JsonBuilder {
 
     fn push_value(&mut self, value: Value, anchor: usize, shape: Shape) -> Result<(), String> {
         if anchor > 0 {
+            // The stored copy costs memory too: charge it before cloning.
+            self.count(shape.0)?;
             self.anchors.insert(anchor, (value.clone(), shape));
         }
         let Some(frame) = self.stack.last_mut() else {
@@ -681,6 +683,17 @@ mod tests {
         yaml.push_str("---\n");
         let started = std::time::Instant::now();
         let error = on_small_stack(move || parse_note(&yaml).unwrap_err());
+        assert!(error.contains("more than 100000 nodes"), "{error}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        // Nested anchors copy their subtree once per level: 120 levels around ~99k scalars.
+        let opens: String = (0..120).map(|i| format!("&n{i} [")).collect();
+        let nested = format!(
+            "---\na: {opens}{}x{}\n---\n",
+            "x, ".repeat(99_000),
+            "]".repeat(120)
+        );
+        let started = std::time::Instant::now();
+        let error = on_small_stack(move || parse_note(&nested).unwrap_err());
         assert!(error.contains("more than 100000 nodes"), "{error}");
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
         // Aliases deeper than the cap once expanded are refused too.

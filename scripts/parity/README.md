@@ -49,6 +49,6 @@ the fixture; 10 is covered by `cargo test` (`parser.rs`, `index.rs`).
 9. **Error bodies.** Node answers 404 with `Note not found: <id>`, Rust with
    `{ "error": "Note not found" }`; the runner compares the status only.
 10. **Hard caps.** Rust skips a note whose frontmatter nests deeper than 128 levels or
-    holds more than 100 000 nodes (aliases counted expanded), or whose file is over
+    holds more than 100 000 nodes (anchored copies and expanded aliases count), or whose file is over
     16 MB. Node has no such cap: deep nesting ends in a RangeError (note skipped), an
     alias bomb or a huge file can exhaust its memory.
