@@ -1,6 +1,6 @@
 # ADR-015 — Instance-admin authority over any workspace
 
-- **Status**: accepted
+- **Status**: superseded 2026-12-07 by [[ADR-021-rust-core-single-binary|ADR-021]] (instance `admin` flag sees every vault; v1 code follows this ADR until PLAN-043 R8)
 - **Date**: 2026-09-07
 - **Tags**: #architecture #admin #workspaces #authz
 

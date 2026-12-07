@@ -1,7 +1,7 @@
 # ADR-002 — Server-side Git sync (single writer per workspace)
 
-- **Status**: accepted — *live path to be superseded after dual-mode migration*
-  ([[ADR-018-sync-transition-dual-mode|ADR-018]]; target live: [[ADR-016-live-sync-transport|ADR-016]])
+- **Status**: accepted — amended 2026-12-07 by [[ADR-021-rust-core-single-binary|ADR-021]]: Git leaves the save path and becomes an optional, debounced per-vault snapshot (`off | commit | sync`); no automatic nested `git init`.
+  The earlier plan to supersede the live path with mesh ([[ADR-018-sync-transition-dual-mode|ADR-018]], [[ADR-016-live-sync-transport|ADR-016]]) is frozen with the mesh.
 - **Date**: 2026-07-07
 - **Tags**: #architecture #data
 

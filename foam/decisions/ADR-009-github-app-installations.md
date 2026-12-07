@@ -1,6 +1,6 @@
 # ADR-009 — GitHub App installations for repo access (self-hosted)
 
-- **Status**: accepted
+- **Status**: superseded 2026-12-07 by [[ADR-021-rust-core-single-binary|ADR-021]] (no GitHub integration; a Git remote + deploy key or credential helper; v1 code follows this ADR until PLAN-043 R8)
 - **Date**: 2026-07-24
 - **Tags**: #architecture #auth #github
 

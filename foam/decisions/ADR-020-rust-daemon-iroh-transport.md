@@ -1,6 +1,6 @@
 # ADR-020 — Rust sync daemon + iroh transport
 
-- **Status**: accepted (owner decision 2026-11-17: daemon in Rust; iroh = working choice)
+- **Status**: accepted (owner decision 2026-11-17: daemon in Rust; iroh = working choice) — **frozen** 2026-12-07 by [[ADR-021-rust-core-single-binary|ADR-021]] (owner D4: `crates/fluffmind-daemon` stays in the tree, not developed, outside CI if it breaks)
 - **Date**: 2026-11-17
 - **Tags**: #architecture #sync #deployment
 - **Amends**: [[ADR-016-live-sync-transport|ADR-016]] §1 (concrete library + runtime, explore 6C)

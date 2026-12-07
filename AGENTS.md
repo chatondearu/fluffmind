@@ -16,6 +16,11 @@ Obsidian). Full design rationale: `DESIGN.md`. Roadmap:
 status: `foam/board/` (one card per item, source of truth). GitHub issues stay the
 inbound/discussion surface.
 
+**Direction (ADR-021, 2026-12-07):** the Node server, Postgres and the daemon sidecar are
+being replaced by one Rust binary (`prd/PRD-043-rust-core.md`, `plans/PLAN-043-rust-core.md`,
+epic `foam/board/epic-rust-core.md`). Until slice R8 lands, the layout below still
+describes `main`. `crates/fluffmind-daemon` (mesh, iroh) is **frozen**: don't develop it.
+
 ## Monorepo layout
 
 pnpm workspaces + Turborepo.
