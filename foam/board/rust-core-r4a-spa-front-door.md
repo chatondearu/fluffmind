@@ -6,7 +6,7 @@ updated: 2026-12-07
 blocked_by: [rust-core-r2b-links-graph-search]
 ---
 
-Slice R4a of [[../../plans/PLAN-043-rust-core|PLAN-043]] (size **M**). Epic: [[epic-rust-core]].
+Slice R4a of [[../../plans/PLAN-043-rust-core|PLAN-043]] (size **L**). Epic: [[epic-rust-core]].
 
 ## Goal
 

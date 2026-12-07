@@ -16,7 +16,7 @@
 5. **Recommendation: option A, "lean core".** One Node process serves N vault folders. A save writes the file and nothing else. Git becomes an optional, debounced snapshot. There is a single owner secret. Postgres, Better Auth orgs, the GitHub App, the admin panels and the mesh are parked.
 6. Result: 1 image or 1 archive for both shapes. **VPS: 3 steps, 1 container, 1 secret. Laptop: 2 steps, Git optional.**
 7. Before any refactor, ship **slice S0** (3 small safety fixes). It is worth doing under any option.
-8. The Rust daemon and iroh are **parked, not deleted**: tag `archive/mesh-2026-11`. Revive them as an optional sidecar only when a real multi-device need shows up.
+8. The Rust daemon and iroh are **frozen in the tree (D4)**: not deleted, not developed. Mesh sync returns later as an optional module, only when a real multi-device need shows up.
 9. Owner decisions needed: [[../board/refactor-direction|board card]] D1–D5.
 
 ---
@@ -289,7 +289,7 @@ Order: S0 → S1 → S2 → S3 → S4 → S5a → S5b. S0 is a few hours and is 
 - No new GitHub integration (App, OAuth, webhook). A git remote + credential is enough.
 - No admin console, invitations or roles.
 - No CRDT or same-note collaboration.
-- ~~No porting the server to Rust (option B) while the core UX gaps are open.~~ Overridden 2026-12-07: the owner chose option B; the port follows [[../../plans/PLAN-043-rust-core|PLAN-043]] (strangler, parity gates, kill criterion).
+- ~~No porting the server to Rust (option B) while the core UX gaps are open.~~ Overridden 2026-12-07: the owner chose option B; the port follows [[../../plans/PLAN-043-rust-core|PLAN-043]] (strangler, parity gates, Node feature freeze).
 - No new sync protocol in S1–S5. The snapshot is `git add -A && commit && pull --rebase && push`, nothing more.
 - No Electron/Tauri shell (vision non-goal stays).
 

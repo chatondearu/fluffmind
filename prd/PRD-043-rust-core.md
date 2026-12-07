@@ -1,6 +1,6 @@
 # PRD-043 — Rust core: one binary for VPS and laptop
 
-- **Status**: approved (direction approved by the owner 2026-12-07; open questions below still need answers)
+- **Status**: approved (direction and the 7 follow-up questions decided by the owner 2026-12-07; see "Decisions")
 - **GitHub**: none yet (execution status: [[../foam/board/epic-rust-core|epic card]])
 - **Date**: 2026-12-07
 - **Tags**: #product #architecture #deployment #auth
@@ -27,27 +27,29 @@ The owner wants one program that runs the same way on a VPS (centralise vaults, 
 - [ ] **Laptop in about 2 steps, 1 file**:
   1. Download the binary for your OS.
   2. Run `fluffmind serve --vault ~/notes` (opens the browser).
-- [ ] **Solo mode needs no account.** The owner can optionally lock it with a master password or a PIN.
-- [ ] **Team mode on a VPS**: users, teams, per-vault roles, invitations.
+- [ ] **Solo mode needs no account.** The owner can optionally lock it with a master password or a PIN (PIN on loopback only).
+- [ ] **Team mode on a FluffMind server**: users, teams, per-vault roles, invitations. Accounts and teams exist only on a server; without one, FluffMind is a local app with no accounts.
 - [ ] **Forward-auth** from a reverse proxy (Coolify, Authelia, Tailscale), opt-in by config.
 - [ ] **A save writes the file only.** Git is an optional per-vault snapshot, never a nested `git init`.
 - [ ] **No lost data in migration** from v1: workspaces, vault configs, users and drafts are carried over by a tool with a dry run.
 
 ## Non-goals
 
-- Live multi-device sync. The iroh mesh is frozen (owner D4) and comes back later as an optional module through its own PRD. Meanwhile: Git snapshots (`sync` mode) or an external file sync (Syncthing).
+- Live multi-device sync. The iroh mesh is frozen (owner D4) and comes back later as an optional module through its own PRD. Meanwhile: Git snapshots (`sync` mode) or an external file sync (Syncthing). Only the owner uses mesh-live today, so freezing it breaks no other user.
+- OIDC or any third-party login (owner decision 4). Forward-auth (D3) covers SSO setups.
+- A bundled Git. Snapshots use the host's `git` when present (owner decision 7).
 - Same-note real-time collaboration, CRDT.
 - GitHub integration of any kind: OAuth login, GitHub App, webhooks, collaborator sync, repo creation. A Git remote + credential (deploy key or credential helper) replaces it.
 - Sending email. Invitations are links that the inviter copies.
 - An instance-admin console beyond user, team and vault management (no repair tools: reset-hard, rebind orphan, session repair).
 - A desktop shell (Electron/Tauri). The browser is the UI.
-- New editor, board or graph features during the port (see "Risks").
+- New features on the Node server during the port: it is feature-frozen, bug and security fixes only (owner decision 1).
 
 ## Users & scenarios
 
 | Persona | Scenario |
 | ------- | -------- |
-| Solo, laptop | Downloads one file, runs `fluffmind serve --vault ~/notes`, edits notes in the browser. No account. Optionally sets a PIN so other local users cannot open it. |
+| Solo, laptop | Downloads one file, runs `fluffmind serve --vault ~/notes`, edits notes in the browser. No account. Optionally sets a PIN or a master password so other local users cannot open it. |
 | Solo, VPS | Deploys one container with an admin password, adds three vaults (one cloned from a Git remote with `git = "sync"`), reaches them from any browser. |
 | Team, VPS | The admin creates a team, invites three people by link, gives the team `write` on the "handbook" vault and `read` on "archive". |
 | Team behind SSO | Coolify/Authelia/Tailscale authenticates people; FluffMind trusts the `Remote-User` header from the proxy and auto-creates users. |
@@ -64,7 +66,7 @@ The owner wants one program that runs the same way on a VPS (centralise vaults, 
 | Processes / ports | 1 / 1 | 1 / 1 (loopback) |
 | Volumes | 1 data volume (config, SQLite, vaults by default) | Data dir in the OS app-data folder; vaults anywhere |
 | Secrets | `FLUFFMIND_ADMIN_PASSWORD` once (bootstraps the first admin), or none behind forward-auth | none (optional PIN/password) |
-| Git | optional, only for vaults with a snapshot mode | optional |
+| Git | optional, only for vaults with a snapshot mode (the image may include `git`) | the host's `git` if present; otherwise no snapshot (nothing bundled) |
 | Setup target | about 3 steps | about 2 steps |
 
 - [ ] The binary refuses a non-loopback bind in auth mode `none` (S0 guard kept, `FLUFFMIND_ALLOW_OPEN=1` override).
@@ -75,7 +77,7 @@ The owner wants one program that runs the same way on a VPS (centralise vaults, 
 - [ ] `fluffmind.toml` in the data dir lists vaults: `id`, `name`, `path`, `content_roots`, `git` (`off` | `commit` | `sync`), optional `remote`. `--vault <path>` builds a one-vault config in memory.
 - [ ] The admin UI adds, renames and removes vault entries (it never deletes folders).
 - [ ] Save = atomic write + index update + SSE event. No Git call on the save path.
-- [ ] Git snapshot: debounced (default 2 min idle), "Snapshot now" action, `diverged` status on a rejected push (local commit kept), no automatic `git init`; probe errors count as "inside a work tree" (fail closed).
+- [ ] Git snapshot: debounced (default 2 min idle), "Snapshot now" action, `diverged` status on a rejected push (local commit kept), no automatic `git init`; probe errors count as "inside a work tree" (fail closed). When no `git` is on `PATH`, a vault with a snapshot mode shows "snapshot unavailable" and saves still work.
 - [ ] The URL scheme carries the vault id (`/v/<vault>/notes/<id>`), so links survive switching.
 
 ### Auth modes
@@ -103,7 +105,7 @@ The owner wants one program that runs the same way on a VPS (centralise vaults, 
 - [ ] **Invitations**: an admin or a vault owner creates a link (team and/or vault grant, expiry, single use). The invitee sets a name and password. No email is sent.
 - [ ] **Agent tokens**: per vault, scoped `read` or `write`, hash-only (ADR-010/011 semantics).
 
-**Not carried over from Better Auth**: GitHub social login and GitHub-login invitations (`github_invitation`), the organization plugin's "active organization" in the session (replaced by the vault id in the URL), email invitation sending (it was a `console.log` placeholder), per-org custom access-control statements beyond `read`/`write`/`owner`, the public-signup policy (signup is by invitation only), and the instance-admin repair tools (ADR-013/014/015). OIDC login can be added later if forward-auth is not enough (open question 4).
+**Not carried over from Better Auth**: GitHub social login and GitHub-login invitations (`github_invitation`), the organization plugin's "active organization" in the session (replaced by the vault id in the URL), email invitation sending (it was a `console.log` placeholder), per-org custom access-control statements beyond `read`/`write`/`owner`, the public-signup policy (signup is by invitation only), and the instance-admin repair tools (ADR-013/014/015). No OIDC either (owner decision 4): accounts and teams are managed by the FluffMind server itself, and forward-auth covers SSO setups.
 
 ### Data model (no Postgres)
 
@@ -136,7 +138,7 @@ Why SQLite and not files only: sessions and invitations change on every login an
 - [ ] Auth-off vault (`VAULT_PATH`) → vault entry `default`; its `.git`, if any, is used for snapshots.
 - [ ] Workspaces (`WORKSPACES_ROOT/<orgId>` + `workspace_config`) → vault entries (id = org slug, path unchanged, content roots, Git mode from sync mode, remote from the GitHub link without credentials).
 - [ ] Users → users (no password: each gets a set-password link in the report, or logs in through forward-auth); org members → one team per org with the same members, and a grant on that vault with the mapped role (`owner`/`write`/`read`).
-- [ ] Mesh-live drafts under `writers/` → flattened into the canonical path; when both exist and differ, the draft is kept as `name.conflict-<writer>.md`. Each case is listed.
+- [ ] Mesh-live drafts under `writers/` → flattened into the canonical path; when both exist and differ, the draft is kept as `name.conflict-<writer>.md`. Each case is listed. Only the owner uses mesh-live (owner decision 6), so there is no path for other mesh users: no device or peer mapping, daemon state is ignored.
 - [ ] Agent tokens → re-issued; the report lists which vaults had tokens.
 - [ ] GitHub App / PAT links → dropped; the report lists vaults that need a Git credential for `sync` mode.
 
@@ -154,15 +156,21 @@ Why SQLite and not files only: sessions and invitations change on every login an
 - Decision card: [[../foam/board/refactor-direction|refactor-direction]]
 - Earlier PRDs replaced or frozen by this one: PRD-023, PRD-031, PRD-033, PRD-034, PRD-035, PRD-039, PRD-040, PRD-041 (replaced); PRD-042 (frozen with the mesh); PRD-032 (portable: superseded by the single binary)
 
+## Decisions (owner, 2026-12-07)
+
+These were the PRD's open questions; the owner answered all seven.
+
+1. **Node feature freeze: yes.** No feature work on the Node server during the port, except bug and security fixes. UI work continues against the shared API contract.
+2. **New crate.** The server is a new crate, `crates/fluffmind-server` (binary `fluffmind`). It reuses the daemon's modules (axum skeleton, Host/bearer/content-type guards, `fsio` atomic write) by copying them in; `crates/fluffmind-daemon` stays frozen and unchanged (D4), and iroh is not linked into the server.
+3. **No kill criterion.** The port is not time-boxed; the strangler slices, parity gates and the Node freeze are the stall guards.
+4. **No OIDC.** Team and account management go through the FluffMind server. Without a server, FluffMind is a local app only: no accounts, optional PIN or master password (D2). Forward-auth (D3) stays.
+5. **No PIN on the LAN.** A PIN is loopback-only; a LAN or VPS bind needs a password (or `users` / forward-auth).
+6. **Only the owner uses mesh-live.** Freezing it breaks nobody; the migration (R7) needs no path for other mesh users.
+7. **Laptop Git: host only.** A Git snapshot uses the host's `git` if present; otherwise there is no snapshot. No Git is bundled.
+
 ## Open questions
 
-1. **Node feature freeze.** May feature work on the Node server stop until R8 (bug and security fixes only)? Recommended: yes; UI work continues.
-2. **New crate or grow the daemon?** Recommended: a new crate `crates/fluffmind` that starts from a copy of the daemon's axum skeleton, guards and atomic write; the daemon stays untouched (frozen). Alternative: grow `fluffmind-daemon` and put iroh behind a `mesh` cargo feature (touches the frozen crate now).
-3. **Kill criterion.** If R1 and R2 are not shipped within about 4 weeks of starting, stop and re-decide (fallback: option A on the Node side, reusing what was ported). Is 4 weeks the right bound?
-4. **Login without forward-auth.** Is password + invitation link enough for team mode, or is an OIDC provider (GitHub, Google) needed in the first team release?
-5. **PIN on the LAN.** A PIN is loopback-only here. Should a PIN be allowed on a LAN bind (e.g. a home server), with the lockout as the only defence?
-6. **Mesh-live users today.** Is anyone besides the owner on mesh-live? If not, R7 can treat draft flattening as a one-off script instead of a polished command.
-7. **Laptop Git.** Should the laptop binary bundle a Git (e.g. via `gix`) for `commit` snapshots, or keep requiring a host `git` only for vaults that opt in? Recommended: host `git`, only on opt-in.
+None at the moment.
 
 ## Success metrics
 
