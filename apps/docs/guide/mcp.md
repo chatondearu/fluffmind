@@ -67,5 +67,29 @@ Example Cursor config (`.cursor/mcp.json`):
 }
 ```
 
+## With the Rust binary (`fluffmind serve`)
+
+The binary serves the same tools, the same `/api/mcp` URL and the same `/api/agent/*`
+routes, with tokens per vault:
+
+1. Open `/settings/agents` (you must own the vault; on a solo instance you always do).
+2. Enable agent access for the vault and create a `read` or `write` token.
+3. Use it as above. Only a Bearer agent token is accepted on `/api/mcp` and
+   `/api/agent/*`: no session cookie fallback, and v1 `fm_mcp_…` tokens must be re-issued.
+   In team mode a token never does more than the account that created it can do now.
+
+Local stdio, no token (write scope), a folder or a vault id of `fluffmind.toml`:
+
+```json
+{
+  "mcpServers": {
+    "fluffmind": {
+      "command": "fluffmind",
+      "args": ["mcp", "--vault", "/absolute/path/to/your/vault"]
+    }
+  }
+}
+```
+
 See [PRD-036](https://github.com/chatondearu/fluffmind/blob/main/prd/PRD-036-mcp-workspace-tokens.md)
 and [ADR-010](https://github.com/chatondearu/fluffmind/blob/main/foam/decisions/ADR-010-mcp-workspace-tokens.md).

@@ -1,6 +1,6 @@
 # ADR-011 — Agent tokens, REST surface & CLI
 
-- **Status**: accepted — amended 2026-12-07 by [[ADR-021-rust-core-single-binary|ADR-021]] (same REST paths and CLI, served by the Rust core; tokens in SQLite)
+- **Status**: accepted — amended 2026-12-07 by [[ADR-021-rust-core-single-binary|ADR-021]] (same REST paths and CLI, served by the Rust core; tokens in SQLite; shipped in PLAN-043 R6 with `fm_agent_` tokens only: v1 tokens are re-issued, R7)
 - **Date**: 2026-07-30
 - **Tags**: #auth #agents #cli
 

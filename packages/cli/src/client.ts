@@ -18,11 +18,14 @@ function encodeNoteId(id: string): string {
 
 async function extractErrorMessage(response: Response): Promise<string> {
   try {
-    const body = await response.json() as { message?: unknown, statusMessage?: unknown }
+    // Node (h3) answers `{ message, statusMessage }`, the Rust core `{ error }`.
+    const body = await response.json() as { message?: unknown, statusMessage?: unknown, error?: unknown }
     if (typeof body?.message === 'string' && body.message)
       return body.message
     if (typeof body?.statusMessage === 'string' && body.statusMessage)
       return body.statusMessage
+    if (typeof body?.error === 'string' && body.error)
+      return body.error
   }
   catch {
     // Error body wasn't JSON (or was empty) — fall through to statusText.
