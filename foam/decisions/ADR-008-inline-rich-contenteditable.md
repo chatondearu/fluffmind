@@ -12,7 +12,7 @@ edited by switching the surface to raw markdown (`InlineEditable` preview →
 styled render.
 
 PRD-030 listed « Éditeur WYSIWYG inline » as a non-goal to avoid accidental
-adoption of a full ProseMirror-class engine. `DESIGN.md` still warns that rich
+adoption of a full ProseMirror-class engine. `foam/product/design-rationale.md` (formerly the root `DESIGN.md`) still warns that rich
 text is the largest hidden-cost trap for a custom editor — but also says to
 expand when a real limitation shows up in use. That limitation is now confirmed.
 
@@ -27,7 +27,7 @@ Adopt a **bounded** inline rich surface in `packages/editor-blocks`:
 - **Do not** introduce TipTap / ProseMirror / CRDT for this.
 
 This **supersedes** the PRD-030 non-goal for this scoped feature only. The
-broader DESIGN.md guardrail (no full rich-text engine) remains.
+broader design-rationale guardrail (`foam/product/design-rationale.md` § Editor: no full rich-text engine) remains.
 
 ## Alternatives considered
 

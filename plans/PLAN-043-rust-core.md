@@ -84,7 +84,7 @@ flowchart LR
 
 ### Sizes
 
-S ≤ 1 day, M = 2–5 days, L = 1–2 weeks of focused, agent-assisted work. Total: 2 S + 8 M + 2 L, about **9 to 12 weeks**. The port is not time-boxed (owner decision 3: no kill criterion).
+S ≤ 1 day, M = 2–5 days, L = 1–2 weeks of focused, agent-assisted work. Total: 2 S + 8 M + 2 L, about **9 to 12 weeks**, plus R5c (S–M, added 2026-12-07). The port is not time-boxed (owner decision 3: no kill criterion).
 
 ## Tasks (slices)
 
@@ -190,6 +190,18 @@ Acceptance:
 Acceptance:
 - [ ] Test: header from a trusted address → logged in; same header from another address → ignored (401).
 - [ ] Test: auto-create off + unknown user → 403 with a clear message.
+
+### R5c — Per-user preferences store (pinned notes) · S–M · blocked by R4b, R5a
+
+Added 2026-12-07 (owner decision, PRD-044 decision 4: pinned notes are per user). Card: `foam/board/rust-core-user-prefs.md`; needed by UI-3.
+
+- A table in the R4b SQLite store keyed by user and vault, pinned note ids first. Solo modes: one implicit local user; team mode: per account (R5a); forward-auth maps to the same user.
+- Session routes to read and write the caller's own pins, on vaults they can read.
+
+Acceptance:
+- [ ] Two users pin different notes on one vault and each sees only their own (test).
+- [ ] No grant on the vault → 403; no session → 401 (test).
+- [ ] A renamed or deleted pinned note is updated or dropped (test).
 
 ### R6 — MCP + agent API in Rust · M · blocked by R2b, R4b
 

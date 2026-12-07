@@ -35,4 +35,4 @@ Issue: [#55](https://github.com/chatondearu/fluffmind/issues/55)
 
 1. Promote `BlockNode` / `InlineNode` from spike types into the canonical model (#56).
 2. Move mdast (de)serializer into dedicated modules; add unknown-node fallback tests (#57–#58).
-3. Do **not** add ProseMirror or third-party editor deps — keep pipeline remark-based per `DESIGN.md`.
+3. Do **not** add ProseMirror or third-party editor deps — keep pipeline remark-based per `foam/product/design-rationale.md` § Editor.
