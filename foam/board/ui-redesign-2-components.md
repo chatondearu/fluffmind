@@ -3,7 +3,7 @@ title: "feat(design-system): restyle primitives and add menu, toast, segmented c
 status: backlog
 priority: P1
 updated: 2026-12-07
-blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-1-tokens]
+blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-0-parity-suite, ui-redesign-1-tokens]
 ---
 
 Slice UI-2 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[epic-ui-redesign]].
@@ -25,3 +25,5 @@ Match the prototype's buttons, fields, segmented control, tabs, menus (vault and
 - [ ] `packages/editor-blocks` buttons/inputs (`BlockToolbar`, `TableBlock`, `CalloutBlock`, `ImageBlock`) use the components.
 - [ ] A11y: no link wrapping a button anywhere (11 today); every focusable element has a visible `:focus-visible` ring (4 `outline-none` cases today); Escape closes menus/dialogs and returns focus to the trigger.
 - [ ] `cda-design-loop` at 375/768/1440 on a components demo route (dev only) and one settings page: PASS or PASS_WITH_NITS.
+- [ ] **Parity tests**: this card's items in `e2e/parity/status.json` set `done: true` and pass on the `app` target (`pnpm run test:parity --grep @ui-redesign-2-components`); each ticked epic checklist line names its passing test id.
+- [ ] **No silent deferral**: anything in this card's prototype reference that is not shipped has a new card linked from [[epic-ui-redesign]] § Deferred work; review blocks otherwise.

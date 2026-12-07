@@ -6,7 +6,7 @@ updated: 2026-12-07
 blocked_by: [rust-core-r4a-spa-front-door]
 ---
 
-PRD: [[../../prd/PRD-044-ui-redesign|PRD-044]] (§ Decisions, 2026-12-07) · Design system: root `DESIGN.md` · Prototype: `prototypes/ui-redesign/` (temporary) · Sibling epic: [[epic-rust-core]]
+PRD: [[../../prd/PRD-044-ui-redesign|PRD-044]] (§ Decisions, 2026-12-07) · Design system: root `DESIGN.md` · Prototype: `prototypes/ui-redesign/` (temporary) · Parity suite: `e2e/parity/` ([[ui-redesign-0-parity-suite]]) · Sibling epic: [[epic-rust-core]]
 
 ## Goal
 
@@ -22,24 +22,53 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks.
 
 | # | Card | Size | Blocked by |
 | - | ---- | ---- | ---------- |
-| UI-1 | [[ui-redesign-1-tokens]] | M | R4a |
+| UI-0 | [[ui-redesign-0-parity-suite]] | M | — |
+| UI-1 | [[ui-redesign-1-tokens]] | M | R4a, UI-0 |
 | UI-2 | [[ui-redesign-2-components]] | M | UI-1 |
 | UI-3 | [[ui-redesign-3-app-shell]] | L | UI-2, R5c ([[rust-core-user-prefs]]) |
-| UI-4 | [[ui-redesign-4-command-palette]] | M | UI-3 |
-| UI-5 | [[ui-redesign-5-note-page]] | L | UI-3 |
-| UI-6 | [[ui-redesign-6-graph]] | M | UI-3 |
-| UI-7 | [[ui-redesign-7-boards]] | S | UI-3 |
-| UI-8 | [[ui-redesign-8-lock-onboarding]] | M | UI-3, R4b |
-| UI-9 | [[ui-redesign-9-settings-team]] | L | UI-3, R5a, R6 |
+| UI-4 | [[ui-redesign-4-command-palette]] | M | UI-3 + owner checkpoint 1 |
+| UI-5 | [[ui-redesign-5-note-page]] | L | UI-3 + owner checkpoint 1 |
+| UI-6 | [[ui-redesign-6-graph]] | M | UI-3 + owner checkpoint 1 |
+| UI-7 | [[ui-redesign-7-boards]] | S | UI-3 + owner checkpoint 1, owner checkpoint 2 |
+| UI-8 | [[ui-redesign-8-lock-onboarding]] | M | UI-3, R4b, owner checkpoint 2 |
+| UI-9 | [[ui-redesign-9-settings-team]] | L | UI-3, R5a, R6, owner checkpoint 2 |
 | UI-10 | [[ui-redesign-10-cleanup]] | S | UI-1…UI-9 |
 
-UI-4…UI-7 can run in parallel once UI-3 is done. Rule from PLAN-043: UI work runs alongside Rust slices and targets the API contract shared by both stacks.
+Every UI-n card is blocked by UI-0: the parity suite exists, and passes on the prototype, before any app work starts. UI-4…UI-6 can run in parallel once UI-3 and owner checkpoint 1 are done. Rule from PLAN-043: UI work runs alongside Rust slices and targets the API contract shared by both stacks.
+
+## Owner checkpoints (owner decision, 2026-12-07)
+
+The next card does not start until the owner has seen a demo of the running app and written "OK" (PR comment or this file):
+
+1. **After UI-3** (shell and navigation): demo of the app shell next to the prototype, the UI-3 parity tests green on the `app` target. Blocks UI-4…UI-9.
+2. **After UI-6** (editor and graph: UI-4, UI-5, UI-6 merged): demo of the note page, palette and graph next to the prototype, their parity tests green on `app`. Blocks UI-7…UI-9.
+3. **UI-10**: the whole parity suite green on the `app` target (`pnpm run test:parity`, no `fixme` left, every screen required) **and** the owner signs off on parity.
+
+| Checkpoint | Demo | Owner OK |
+| ---------- | ---- | -------- |
+| 1 — after UI-3 | — | — |
+| 2 — after UI-6 | — | — |
+| 3 — UI-10 sign-off | — | — |
+
+## Parity suite (UI-0)
+
+`e2e/parity/` (Playwright, Chromium) has **one test per checklist item below**; the item's id (`shell.tabs`, …) is the test id. The suite runs against two targets: `prototype` (must always pass) and `app` (the running SPA, from R4a). `e2e/parity/status.json` maps each item to its card and a `done` flag: an item is `fixme` on `app` until its card sets `done: true`, and then its test must pass. Screens are compared with the prototype at 375 / 768 / 1440 (baselines in `e2e/parity/__screenshots__/`); a screen's comparison is reported until its card is done, then required. Details: `e2e/parity/README.md`.
+
+## No silent deferral
+
+- A UI card ticks a checklist item only when it sets that item `done: true` in `status.json` and the item's parity test passes on `app` in the same PR. The ticked line already names its test id; `meta` tests in the suite fail if a ticked item is not `done` or the other way round.
+- Anything a UI card does not ship (a prototype behaviour, a state, a width, a string) gets **a new card linked from this epic** (§ Deferred work) in the same PR. Review blocks a PR that drops or weakens scope without such a card.
+
+## Deferred work
+
+Cards created by UI slices for work they did not ship. None yet.
 
 ## Definition of done for every slice
 
 - [ ] Its routes match the **prototype screens named in its card** (`prototypes/ui-redesign/`, opened locally): same layout, content, states and interactions, with the real data.
 - [ ] Its routes pass `cda-design-loop` at **375 / 768 / 1440** against the root `DESIGN.md` (the loop's default path) **and side by side with the same prototype screen at the same widths**: PASS or PASS_WITH_NITS, both sets of screenshots in the PR, every difference listed (fixed, or accepted by the owner). SKIP_VISUAL does not count as done.
-- [ ] The parity items it owns (below) are ticked in this file in the same PR.
+- [ ] The parity items it owns (below) are ticked in this file in the same PR, each with `done: true` in `e2e/parity/status.json` and its parity test (named by the item's id) green on the `app` target; its screens in `status.json` are `done` and their screenshot comparison passes.
+- [ ] Nothing deferred silently: anything not shipped has a new card linked from § Deferred work (review blocks otherwise).
 - [ ] A11y: keyboard-only walk-through of the slice's flows, visible focus everywhere, no axe-core serious/critical issue on its routes, both themes.
 - [ ] No new hex colour or arbitrary `bg-[…]`/`text-[…]` in `apps/web` or `packages/editor-blocks` (tokens only); the token lint rule from UI-1 passes.
 - [ ] i18n: every string the slice adds or touches is in the EN and FR message files, none hard-coded; its routes checked in both locales.
@@ -53,110 +82,111 @@ Not in scope of parity: the dashed "Prototype controls" panel (review tool only)
 
 ### Foundations
 
-- [ ] Light and dark tokens (`tokens.css` values), no flash of the wrong theme on load → UI-1
-- [ ] System / Light / Dark follows the OS when "System" → UI-1
-- [ ] Lucide line icons (UnoCSS `preset-icons`, PRD-044 decision 6) everywhere instead of Unicode glyphs (search, plus, settings, chevrons, file, folder, graph, panels, split, lock, sun/moon, tag, ×, ⋯, menu, calendar, board, grip, code, users, key, star, check, link, copy, git, trash) → UI-1
-- [ ] Inter (prototype falls back to the system font) and the type scale of the brief → UI-1
-- [ ] Every UI string from the EN / FR message files (English default; the prototype is English only, French is added on top) → UI-1 (setup), each slice for its screens
-- [ ] Buttons primary / secondary / ghost / danger / danger-fill, icon buttons with labels → UI-2
-- [ ] Text fields, selects, radio groups, checkboxes with label, help and error text → UI-2
-- [ ] Segmented control (`aria-pressed`) and underline tabs (ARIA tabs) → UI-2
-- [ ] Menus: keyboard arrows, Esc returns focus to the trigger, outside click closes, opens above when no room below → UI-2
-- [ ] Modal dialog (native-dialog behaviour: focus inside, Esc, backdrop, focus back to the trigger), Enter submits the primary action → UI-2
-- [ ] Toasts at the bottom centre, `role="status"`, auto-dismiss; "Copied: …" after every copy button → UI-2
-- [ ] Secret/endpoint box with a copy button → UI-2
+- [ ] `found.theme-tokens` Light and dark tokens (`tokens.css` values), no flash of the wrong theme on load → UI-1
+- [ ] `found.system-theme` System / Light / Dark follows the OS when "System" → UI-1
+- [ ] `found.icons` Lucide line icons (UnoCSS `preset-icons`, PRD-044 decision 6) everywhere instead of Unicode glyphs (search, plus, settings, chevrons, file, folder, graph, panels, split, lock, sun/moon, tag, ×, ⋯, menu, calendar, board, grip, code, users, key, star, check, link, copy, git, trash) → UI-1
+- [ ] `found.font` Inter (prototype falls back to the system font) and the type scale of the brief → UI-1
+- [ ] `found.i18n` Every UI string from the EN / FR message files (English default; the prototype is English only, French is added on top) → UI-1 (setup), each slice for its screens
+- [ ] `found.buttons` Buttons primary / secondary / ghost / danger / danger-fill, icon buttons with labels → UI-2
+- [ ] `found.fields` Text fields, selects, radio groups, checkboxes with label, help and error text → UI-2
+- [ ] `found.segmented-tabs` Segmented control (`aria-pressed`) and underline tabs (ARIA tabs) → UI-2
+- [ ] `found.menus` Menus: keyboard arrows, Esc returns focus to the trigger, outside click closes, opens above when no room below → UI-2
+- [ ] `found.dialog` Modal dialog (native-dialog behaviour: focus inside, Esc, backdrop, focus back to the trigger), Enter submits the primary action → UI-2
+- [ ] `found.toasts` Toasts at the bottom centre, `role="status"`, auto-dismiss; "Copied: …" after every copy button → UI-2
+- [ ] `found.secret` Secret/endpoint box with a copy button → UI-2
 
 ### App shell
 
-- [ ] Skip link, landmarks (`nav` sidebar, `main`, `aside` rail), route changes announced → UI-3
-- [ ] Sidebar head: vault button (letter avatar in a tag tint, name, chevron) → UI-3
-- [ ] Vault menu: "Vaults" heading, one row per vault with ✓ on the current one, read-only / role / "agents" hints, "Add vault…" (solo owner, admins), "Vault settings"; switching keeps the last note per vault → UI-3
-- [ ] Sidebar rows: Search (`⌘K` hint), New note (hidden on read-only vaults), Today's note, Graph (current state when on the graph) → UI-3
-- [ ] Pinned section, pins stored per user (PRD-044 decision 4) → UI-3
-- [ ] Notes section: "+" button, file tree with folder rows (chevron + folder icon, `aria-expanded`), note rows (file or board icon, `aria-current`), indentation per level, expanded state remembered, the path to the current note auto-expanded → UI-3
-- [ ] Row `⋯` menu visible on hover **and** keyboard focus: Open in new tab, Open to the right, Copy link, Show Markdown, Rename… (dialog, refuses an existing path), Delete… (confirm dialog, danger) → UI-3
-- [ ] Tags section: coloured dot, name, count; current tag highlighted → UI-3
-- [ ] Sidebar footer: Settings, Light/Dark theme toggle, Lock (only when a lock is set), Git snapshot status with dot → UI-3
-- [ ] Top bar: sidebar toggle (`⌘\`, hides the sidebar), tab strip, note `⋯` menu (same items as the row menu) → UI-3
-- [ ] Tabs: one per open note, current highlighted, close button per tab, `⌘`/`Ctrl`-click opens a new tab, kept per vault in localStorage (PRD-044 decision 5) → UI-3
-- [ ] Split: button, `Alt`-click and "Open to the right"; the right pane has its own header and a close button; links clicked in the right pane open there; one note is never open in both panes → UI-3
-- [ ] Pane header: breadcrumb `vault / folders / note`, Read-only badge → UI-3
-- [ ] Mobile (< 768px): ☰ opens the sidebar as a drawer with a scrim, Esc/scrim close it and focus returns to ☰; tabs and split hidden; the title shows in the top bar; 44px touch targets → UI-3
-- [ ] One page container for every content page (note, tag view, missing note): pane header with breadcrumb, then the note column; title, captions and lists left-aligned, never centred; the board uses the same container and left edge without a max width (brief § Page containers) → UI-3
-- [ ] Missing note: empty state "This note does not exist" with "Create it", inside the page container → UI-3
-- [ ] `/` opens the vault's last note, or its index → UI-3
+- [ ] `shell.a11y` Skip link, landmarks (`nav` sidebar, `main`, `aside` rail), route changes announced → UI-3
+- [ ] `shell.vault-button` Sidebar head: vault button (letter avatar in a tag tint, name, chevron) → UI-3
+- [ ] `shell.vault-menu` Vault menu: "Vaults" heading, one row per vault with ✓ on the current one, read-only / role / "agents" hints, "Add vault…" (solo owner, admins), "Vault settings"; switching keeps the last note per vault → UI-3
+- [ ] `shell.sidebar-rows` Sidebar rows: Search (`⌘K` hint), New note (hidden on read-only vaults), Today's note, Graph (current state when on the graph) → UI-3
+- [ ] `shell.pinned` Pinned section, pins stored per user (PRD-044 decision 4) → UI-3
+- [ ] `shell.tree` Notes section: "+" button, file tree with folder rows (chevron + folder icon, `aria-expanded`), note rows (file or board icon, `aria-current`), indentation per level, expanded state remembered, the path to the current note auto-expanded → UI-3
+- [ ] `shell.row-menu` Row `⋯` menu visible on hover **and** keyboard focus: Open in new tab, Open to the right, Copy link, Show Markdown, Rename… (dialog, refuses an existing path), Delete… (confirm dialog, danger) → UI-3
+- [ ] `shell.tags` Tags section: coloured dot, name, count; current tag highlighted → UI-3
+- [ ] `shell.footer` Sidebar footer: Settings, Light/Dark theme toggle, Lock (only when a lock is set), Git snapshot status with dot → UI-3
+- [ ] `shell.topbar` Top bar: sidebar toggle (`⌘\`, hides the sidebar), tab strip, note `⋯` menu (same items as the row menu) → UI-3
+- [ ] `shell.tabs` Tabs: one per open note, current highlighted, close button per tab, `⌘`/`Ctrl`-click opens a new tab, kept per vault in localStorage (PRD-044 decision 5) → UI-3
+- [ ] `shell.split` Split: button, `Alt`-click and "Open to the right"; the right pane has its own header and a close button; links clicked in the right pane open there; one note is never open in both panes → UI-3
+- [ ] `shell.pane-header` Pane header: breadcrumb `vault / folders / note`, Read-only badge → UI-3
+- [ ] `shell.mobile` Mobile (< 768px): ☰ opens the sidebar as a drawer with a scrim, Esc/scrim close it and focus returns to ☰; tabs and split hidden; the title shows in the top bar; 44px touch targets → UI-3
+- [ ] `shell.page-container` One page container for every content page (note, tag view, missing note): pane header with breadcrumb, then the note column; title, captions and lists left-aligned, never centred; the board uses the same container and left edge without a max width (brief § Page containers) → UI-3
+- [ ] `shell.missing-note` Missing note: empty state "This note does not exist" with "Create it", inside the page container → UI-3
+- [ ] `shell.root-route` `/` opens the vault's last note, or its index → UI-3
 
 ### Command palette, quick switcher, tag view
 
-- [ ] `⌘K` palette: empty = Recent notes + commands; typing = Notes (title, path and content snippet), Tags (with counts), Commands → UI-4
-- [ ] `>` prefix = commands only → UI-4
-- [ ] Commands: New note, Today's daily note, Toggle Markdown / Rendered (`⌘⇧M`), Open graph, Switch vault…, Toggle theme, Toggle linked notes panel, Open a note to the right…, Snapshot now, Open settings, Add vault…, Lock now (when a lock is set), Invite people… (team) → UI-4
-- [ ] `⌘O` quick switcher: notes only, "Create note "…"" when no title matches → UI-4
-- [ ] Vault mode ("Switch vault…") and link mode (picker for "Link to note" / `[[`) → UI-4
-- [ ] Keyboard: ↑ ↓ ↵, `⌘↵` opens to the right, Esc closes and returns focus, Tab stays inside; footer hints → UI-4
-- [ ] Tag view (`/v/<vault>/tag/<tag>`): breadcrumb `vault / Tags / #tag`, `#tag` title, chip + note count line, one row per note with path and tags, all in the shared page container and left-aligned like a note → UI-4
+- [ ] `palette.open` `⌘K` palette: empty = Recent notes + commands; typing = Notes (title, path and content snippet), Tags (with counts), Commands → UI-4
+- [ ] `palette.commands-prefix` `>` prefix = commands only → UI-4
+- [ ] `palette.commands` Commands: New note, Today's daily note, Toggle Markdown / Rendered (`⌘⇧M`), Open graph, Switch vault…, Toggle theme, Toggle linked notes panel, Open a note to the right…, Snapshot now, Open settings, Add vault…, Lock now (when a lock is set), Invite people… (team) → UI-4
+- [ ] `palette.quick-switcher` `⌘O` quick switcher: notes only, "Create note "…"" when no title matches → UI-4
+- [ ] `palette.modes` Vault mode ("Switch vault…") and link mode (picker for "Link to note" / `[[`) → UI-4
+- [ ] `palette.keyboard` Keyboard: ↑ ↓ ↵, `⌘↵` opens to the right, Esc closes and returns focus, Tab stays inside; footer hints → UI-4
+- [ ] `palette.tag-view` Tag view (`/v/<vault>/tag/<tag>`): breadcrumb `vault / Tags / #tag`, `#tag` title, chip + note count line, one row per note with path and tags, all in the shared page container and left-aligned like a note → UI-4
 
 ### Note page
 
-- [ ] Page icon from the `icon:` frontmatter key, above the title → UI-5
-- [ ] Editable title (`h1`); Enter moves to the first block; renaming the title updates the `# ` heading → UI-5
-- [ ] Properties toggle; rows for each frontmatter key, `tags` as coloured chips linking to the tag view, list values as badges, `path` row; "Add property" → UI-5
-- [ ] Blocks: paragraph, heading 1–3, bulleted, numbered (auto-numbered), to-do with checkbox (done = struck through), quote, divider → UI-5
-- [ ] Inline: wikilinks (resolved = link colour; unresolved = dashed, click creates the note), `#tags` as chips, `code`, **bold**, *italic* → UI-5
-- [ ] Live preview: the focused block shows its whole Markdown line; the prefix sets the block type (PRD-044 decision 3: adopted) → UI-5
-- [ ] Slash menu on `/`: Text, Heading 1–3, Bulleted list, Numbered list, To-do, Quote, Divider, Link to note, Today's date; filter as you type; ↑ ↓ ↵ Esc; Tab closes it → UI-5
-- [ ] Block handle (hover/focus) and `⌘/`: "Turn into" menu + Delete block → UI-5
-- [ ] Enter splits (lists continue, empty list item turns into text), Backspace on an empty block removes it, ↑/↓ at the edges move between blocks, paste as plain text → UI-5
-- [ ] Placeholder "Type '/' for commands" on the focused empty block; "Add a block" button → UI-5
-- [ ] Markdown mode: the whole file (frontmatter included) in a monospace editor, with the file path under it → UI-5
-- [ ] Rendered / Markdown segmented control in the top bar, remembered → UI-5
-- [ ] Save state: "Saving…" / "Saved" with a dot → UI-5
-- [ ] Read-only vault: no editing, no New note, badge → UI-5
-- [ ] Right rail tabs with counts: Backlinks (title + line of context), Outgoing (unresolved ones offer "click to create"), Outline (indented headings, click jumps to the block) → UI-5
-- [ ] Right rail toggle; below 1280px the rail renders under the note → UI-5
-- [ ] Today's note creates the daily note from the vault's Foam template (`.foam/templates/daily-note.md`) when present, else `journal/YYYY-MM-DD.md` with the journal tag (PRD-044 decision 7) → UI-5
-- [ ] Note width setting (Readable 720px / Full width) honoured by the note column → UI-5
+- [ ] `note.icon` Page icon from the `icon:` frontmatter key, above the title → UI-5
+- [ ] `note.title` Editable title (`h1`); Enter moves to the first block; renaming the title updates the `# ` heading → UI-5
+- [ ] `note.properties` Properties toggle; rows for each frontmatter key, `tags` as coloured chips linking to the tag view, list values as badges, `path` row; "Add property" → UI-5
+- [ ] `note.blocks` Blocks: paragraph, heading 1–3, bulleted, numbered (auto-numbered), to-do with checkbox (done = struck through), quote, divider → UI-5
+- [ ] `note.inline` Inline: wikilinks (resolved = link colour; unresolved = dashed, click creates the note), `#tags` as chips, `code`, **bold**, *italic* → UI-5
+- [ ] `note.live-preview` Live preview: the focused block shows its whole Markdown line; the prefix sets the block type (PRD-044 decision 3: adopted) → UI-5
+- [ ] `note.slash` Slash menu on `/`: Text, Heading 1–3, Bulleted list, Numbered list, To-do, Quote, Divider, Link to note, Today's date; filter as you type; ↑ ↓ ↵ Esc; Tab closes it → UI-5
+- [ ] `note.block-handle` Block handle (hover/focus) and `⌘/`: "Turn into" menu + Delete block → UI-5
+- [ ] `note.editing-keys` Enter splits (lists continue, empty list item turns into text), Backspace on an empty block removes it, ↑/↓ at the edges move between blocks, paste as plain text → UI-5
+- [ ] `note.placeholder` Placeholder "Type '/' for commands" on the focused empty block; "Add a block" button → UI-5
+- [ ] `note.markdown-mode` Markdown mode: the whole file (frontmatter included) in a monospace editor, with the file path under it → UI-5
+- [ ] `note.view-toggle` Rendered / Markdown segmented control in the top bar, remembered → UI-5
+- [ ] `note.save-state` Save state: "Saving…" / "Saved" with a dot → UI-5
+- [ ] `note.read-only` Read-only vault: no editing, no New note, badge → UI-5
+- [ ] `note.rail-tabs` Right rail tabs with counts: Backlinks (title + line of context), Outgoing (unresolved ones offer "click to create"), Outline (indented headings, click jumps to the block) → UI-5
+- [ ] `note.rail-toggle` Right rail toggle; below 1280px the rail renders under the note → UI-5
+- [ ] `note.daily` Today's note creates the daily note from the vault's Foam template (`.foam/templates/daily-note.md`) when present, else `journal/YYYY-MM-DD.md` with the journal tag (PRD-044 decision 7) → UI-5
+- [ ] `note.width` Note width setting (Readable 720px / Full width) honoured by the note column → UI-5
 
 ### Graph
 
-- [ ] Global graph: node size by link count, label under each node, current note in primary, colours by tag / folder / none → UI-6
-- [ ] Filters panel: Filter notes (dims non-matches), Tag, Colour by, Show orphans, help line → UI-6
-- [ ] Zoom out / in / fit; hover highlights the node's links; click opens the note → UI-6
-- [ ] "Linked notes (keyboard alternative)" list with link counts under the graph → UI-6
-- [ ] Local graph in the right rail (current note in the middle, neighbours around, click opens) + "Open graph" link → UI-6
-- [ ] Mobile: filters panel stacks above the graph → UI-6
+- [ ] `graph.global` Global graph: node size by link count, label under each node, current note in primary, colours by tag / folder / none → UI-6
+- [ ] `graph.filters` Filters panel: Filter notes (dims non-matches), Tag, Colour by, Show orphans, help line → UI-6
+- [ ] `graph.zoom` Zoom out / in / fit; hover highlights the node's links; click opens the note → UI-6
+- [ ] `graph.list` "Linked notes (keyboard alternative)" list with link counts under the graph → UI-6
+- [ ] `graph.local` Local graph in the right rail (current note in the middle, neighbours around, click opens) + "Open graph" link → UI-6
+- [ ] `graph.mobile` Mobile: filters panel stacks above the graph (the prototype stacks it below: owner to settle) → UI-6
 
 ### Boards
 
-- [ ] Board view: title, caption explaining it is a Markdown file, columns with card counts, cards with inline tags, done cards struck through, "Add card" → UI-7
-- [ ] Top-bar control reads "Board | Markdown"; Markdown shows the file → UI-7
+- [ ] `board.view` Board view: title, caption explaining it is a Markdown file, columns with card counts, cards with inline tags, done cards struck through, "Add card" → UI-7
+- [ ] `board.toggle` Top-bar control reads "Board | Markdown"; Markdown shows the file → UI-7
 
 ### Lock, sign-in, onboarding
 
-- [ ] Lock card: logo, "Unlock FluffMind", location line, PIN as 6 one-digit fields (auto-advance, Backspace goes back, paste fills, auto-submit) → UI-8
-- [ ] Password lock: field + Show/Hide button (`aria-pressed`) → UI-8
-- [ ] Wrong attempts: "Wrong PIN. N attempts left."; after 5, "Too many attempts. Try again in N s." live countdown with fields disabled, delay doubling each lockout → UI-8
-- [ ] Team sign-in: email + password, "No account? Ask an admin for an invitation link." → UI-8
-- [ ] Onboarding: welcome, step 1 cards (Existing folder / New empty folder / Git remote), Name (error "Give the vault a name."), Folder path with solo/server help, step 2 snapshot radios + "no git" note, Back / Open vault; opens the new vault with a first note → UI-8
+- [ ] `lock.pin` Lock card: logo, "Unlock FluffMind", location line, PIN as 6 one-digit fields (auto-advance, Backspace goes back, paste fills, auto-submit) → UI-8
+- [ ] `lock.password` Password lock: field + Show/Hide button (`aria-pressed`) → UI-8
+- [ ] `lock.lockout` Wrong attempts: "Wrong PIN. N attempts left."; after 5, "Too many attempts. Try again in N s." live countdown with fields disabled, delay doubling each lockout → UI-8
+- [ ] `lock.team-signin` Team sign-in: email + password, "No account? Ask an admin for an invitation link." → UI-8
+- [ ] `lock.onboarding` Onboarding: welcome, step 1 cards (Existing folder / New empty folder / Git remote), Name (error "Give the vault a name."), Folder path with solo/server help, step 2 snapshot radios + "no git" note, Back / Open vault; opens the new vault with a first note → UI-8
 
 ### Settings
 
-- [ ] Settings layout: section list (Appearance, Vault, Agents, Security, Team in team mode) + pane filling the rest of the main area; mobile: horizontal section list → UI-9
-- [ ] One settings content container: every section and every Team tab left-aligned with the same max width (`settings-content-width`); fields, tables and tabs take the container's full width; no per-section widths → UI-9
-- [ ] Appearance: Theme, Language (English / Français), Open notes in (Rendered/Markdown), Note width → UI-9
-- [ ] Vault: Name, Folder (read-only, help), Content roots, Git snapshots radios + status + "Snapshot now", owner-only notice, Danger zone "Remove vault…" with a confirm dialog that keeps the folder → UI-9
-- [ ] Agents: MCP endpoint with copy, tokens table (name, scope chip, created, last used, Revoke with confirm), "Create token" dialog (name, scope) showing the secret once with copy → UI-9
-- [ ] Security (solo): lock mode No lock / PIN / Master password with the loopback note, Change… dialog (new + repeat), Lock now → UI-9
-- [ ] Security (team): own sessions table, Sign out per session, Sign out everywhere, Change password… → UI-9
-- [ ] Team → Members: filter, Invite people, table (disabled badge, teams chips, role select, `⋯` menu: reset-password link, sign out everywhere, disable user) → UI-9
-- [ ] Team → Teams: table with members and vaults, New team → UI-9
-- [ ] Team → Vault access: vault select, grants table (team chip or person, access select, Remove), Add team or person, role legend → UI-9
-- [ ] Team → Invitations: pending links (grants, expiry, uses, Copy link, Revoke) → UI-9
-- [ ] Invite dialog: team, vault + access, expiry, single use, "Create link" shows the link with copy and "no email is sent" → UI-9
+- [ ] `settings.layout` Settings layout: section list (Appearance, Vault, Agents, Security, Team in team mode) + pane filling the rest of the main area; mobile: horizontal section list → UI-9
+- [ ] `settings.container` One settings content container: every section and every Team tab left-aligned with the same max width (`settings-content-width`); fields, tables and tabs take the container's full width; no per-section widths → UI-9
+- [ ] `settings.appearance` Appearance: Theme, Language (English / Français; not in the prototype yet), Open notes in (Rendered/Markdown), Note width → UI-9
+- [ ] `settings.vault` Vault: Name, Folder (read-only, help), Content roots, Git snapshots radios + status + "Snapshot now", owner-only notice, Danger zone "Remove vault…" with a confirm dialog that keeps the folder → UI-9
+- [ ] `settings.agents` Agents: MCP endpoint with copy, tokens table (name, scope chip, created, last used, Revoke with confirm), "Create token" dialog (name, scope) showing the secret once with copy → UI-9
+- [ ] `settings.security-solo` Security (solo): lock mode No lock / PIN / Master password with the loopback note, Change… dialog (new + repeat), Lock now → UI-9
+- [ ] `settings.security-team` Security (team): own sessions table, Sign out per session, Sign out everywhere, Change password… → UI-9
+- [ ] `settings.team-members` Team → Members: filter, Invite people, table (disabled badge, teams chips, role select, `⋯` menu: reset-password link, sign out everywhere, disable user) → UI-9
+- [ ] `settings.team-teams` Team → Teams: table with members and vaults, New team → UI-9
+- [ ] `settings.team-access` Team → Vault access: vault select, grants table (team chip or person, access select, Remove), Add team or person, role legend → UI-9
+- [ ] `settings.team-invites` Team → Invitations: pending links (grants, expiry, uses, Copy link, Revoke) → UI-9
+- [ ] `settings.invite-dialog` Invite dialog: team, vault + access, expiry, single use, "Create link" shows the link with copy and "no email is sent" → UI-9
 
 ## Acceptance
 
 - [ ] Every slice card above is `done`.
-- [ ] Every item of § Definition of done = prototype parity is ticked, and the owner signed off on parity (UI-10).
+- [ ] Every item of § Definition of done = prototype parity is ticked, the whole parity suite is green on the `app` target (no `fixme`, every screen required), and the owner signed off on parity (UI-10).
+- [ ] Owner checkpoints 1 and 2 recorded in § Owner checkpoints.
 - [ ] PRD-044 success metrics checked and written in the PRD; PRD-044 → shipped.
 - [ ] `prototypes/ui-redesign/` deleted, only in UI-10.

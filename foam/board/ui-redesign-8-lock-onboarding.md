@@ -3,7 +3,7 @@ title: "feat(web): lock screen, sign-in and first-vault onboarding"
 status: backlog
 priority: P1
 updated: 2026-12-07
-blocked_by: [rust-core-r4a-spa-front-door, rust-core-r4b-solo-lock, ui-redesign-3-app-shell]
+blocked_by: [rust-core-r4a-spa-front-door, rust-core-r4b-solo-lock, ui-redesign-0-parity-suite, ui-redesign-3-app-shell]
 ---
 
 Slice UI-8 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[epic-ui-redesign]].
@@ -23,3 +23,6 @@ Match the prototype lock screens (Prototype controls → Lock / sign-in: PIN, Pa
 - [ ] Onboarding: existing folder / new empty folder / Git remote, name, path, snapshot mode (options disabled with a reason when no `git`); opens the new vault. Replaces the auto-opening `WorkspaceCreateDialog`.
 - [ ] A11y: labels on every field, errors linked with `aria-describedby` + `aria-invalid`, focus on the first field (no other autofocus), lockout message `aria-live="polite"`, `autocomplete` set (`current-password`, `new-password`, `username`).
 - [ ] `cda-design-loop` at 375/768/1440 on the PIN lock, password lock, a lockout state, sign-in and onboarding, both themes: PASS or PASS_WITH_NITS.
+- [ ] Starts only after owner checkpoints 1 and 2 ([[epic-ui-redesign]] § Owner checkpoints).
+- [ ] **Parity tests**: this card's items and the `lock` and `onboarding` screens in `e2e/parity/status.json` set `done: true` and pass on the `app` target (`pnpm run test:parity --grep @ui-redesign-8-lock-onboarding`, with app instances in the lock modes the tests need: `PARITY_APP_LOCK`); each ticked epic checklist line names its passing test id.
+- [ ] **No silent deferral**: anything in this card's prototype reference that is not shipped has a new card linked from [[epic-ui-redesign]] § Deferred work; review blocks otherwise.
