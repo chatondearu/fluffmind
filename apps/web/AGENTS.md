@@ -134,10 +134,13 @@ this app specifically.
   note body, HTML and links still come from Nuxt's index. The workspace id is the
   core's vault id (auth-off `default` = `fluffmind serve --vault "$VAULT_PATH"`), and the
   core must serve the same folder Nuxt reads. `FLUFFMIND_CORE_TOKEN` is sent as the
-  bearer (server-side only). Unset = unchanged behavior. Core saves stay uncommitted, so a
-  Git pull (webhook, "Sync now") on that vault is refused by Git (409, files untouched);
-  `pullFromRemote` passes `--no-autostash` so a `rebase.autoStash` config cannot stash
-  them. Snapshots that commit them are PLAN-043 R3.
+  bearer (server-side only). Unset = unchanged behavior. Core saves are committed only by
+  the core's own Git snapshot (PLAN-043 R3: per vault `git = off | commit | sync`, `off`
+  by default); until one runs, a Git pull (webhook, "Sync now") on that vault is refused
+  by Git (409, files untouched); `pullFromRemote` passes `--no-autostash` so a
+  `rebase.autoStash` config cannot stash them. With the core, `GET /api/sync-status`
+  returns `{ snapshot: { mode, status, message? } }` and `POST /api/sync/snapshot`
+  ("Snapshot now", `note:write`) forwards to the core; `SyncStatusBar` shows that status.
 - `NUXT_PUBLIC_DAEMON_URL` (optional) — portable mode: when set (e.g.
   `http://127.0.0.1:8787`), note autosave uses `useDaemonNotes` → Nitro
   `/__daemon` proxy → daemon `PUT /v1/notes` (no Nuxt Git vault write API).

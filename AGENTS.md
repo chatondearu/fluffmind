@@ -58,7 +58,10 @@ pnpm workspaces + Turborepo.
   wikilinks, `content_roots`, a `notify` watcher) and serves list + read. Since R2b it
   serves backlinks (on read), `…/graph`, `…/search` and an SSE stream `GET /core/v1/events`
   (one event per change made through its API); with `FLUFFMIND_CORE_URL`, Nuxt reads the
-  graph, backlinks and MCP/agent search from it. **A parser or index change on either side
+  graph, backlinks and MCP/agent search from it. Since R3 a vault entry may set
+  `git = "commit" | "sync"` (and `git_init = true`; `--git` with `--vault`): a debounced
+  snapshot (`snapshot.rs`, `GET|POST …/snapshot`) shells out to the host `git` if on
+  `PATH`, never `git init`s by itself, and fails closed on a probe error. **A parser or index change on either side
   must keep `pnpm parity` clean** (`scripts/parity/`, CI job `parity`): add a fixture note
   for the case, or list a known difference with its reason.
 - `packages/editor-blocks`, `packages/db` — still empty shells on purpose (P0
