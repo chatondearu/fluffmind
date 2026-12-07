@@ -289,7 +289,7 @@ Order: S0 → S1 → S2 → S3 → S4 → S5a → S5b. S0 is a few hours and is 
 - No new GitHub integration (App, OAuth, webhook). A git remote + credential is enough.
 - No admin console, invitations or roles.
 - No CRDT or same-note collaboration.
-- No porting the server to Rust (option B) while the core UX gaps are open.
+- ~~No porting the server to Rust (option B) while the core UX gaps are open.~~ Overridden 2026-12-07: the owner chose option B; the port follows [[../../plans/PLAN-043-rust-core|PLAN-043]] (strangler, parity gates, kill criterion).
 - No new sync protocol in S1–S5. The snapshot is `git add -A && commit && pull --rebase && push`, nothing more.
 - No Electron/Tauri shell (vision non-goal stays).
 
