@@ -311,10 +311,8 @@ async fn repository_hooks_never_run() {
     let hook = vault.join(".git/hooks/pre-commit");
     write(&hook, &format!("#!/bin/sh\ntouch '{}'\n", marker.display()));
     std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
-    git(
-        &vault,
-        &["config", "core.fsmonitor", hook.to_str().unwrap()],
-    );
+    // An allowlisted key does not block the snapshot.
+    git(&vault, &["config", "core.autocrlf", "false"]);
 
     let app = app(&vault, GitMode::Commit, false, host_git());
     save(&app, "n", "# N\n").await;
@@ -324,6 +322,84 @@ async fn repository_hooks_never_run() {
         "fluffmind snapshot"
     );
     assert!(!marker.exists(), "a repository hook ran");
+}
+
+/// An executable script that leaves `<dir>/<name>.ran` when run; returns (script, marker).
+#[cfg(unix)]
+fn marker_script(dir: &Path, name: &str) -> (PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let script = dir.join(name);
+    let marker = dir.join(format!("{name}.ran"));
+    write(
+        &script,
+        &format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
+    );
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (script, marker)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn repo_config_that_could_run_a_command_refuses_the_snapshot() {
+    let cases: &[&[&str]] = &[&["commit.gpgsign", "gpg.program"], &["core.fsmonitor"]];
+    for keys in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = dir.path().join("vault");
+        std::fs::create_dir(&vault).unwrap();
+        git(&vault, &["init", "-q", "-b", "main"]);
+        let (script, marker) = marker_script(dir.path(), "cmd");
+        for key in *keys {
+            let value = if *key == "commit.gpgsign" {
+                "true"
+            } else {
+                script.to_str().unwrap()
+            };
+            git(&vault, &["config", key, value]);
+        }
+
+        let app = app(&vault, GitMode::Commit, false, host_git());
+        save(&app, "n", "# N\n").await;
+        let body = snapshot_now(&app).await;
+        assert_eq!(body["status"], "error", "{keys:?} {body}");
+        let message = body["message"].as_str().unwrap();
+        assert!(message.contains("Snapshot refused"), "{message}");
+        assert!(keys.iter().any(|k| message.contains(k)), "{message}");
+        // No command ran (checked first: the test's own `git` below honours the config),
+        // nothing added, nothing committed.
+        assert!(!marker.exists(), "{keys:?} ran a command");
+        assert_eq!(git(&vault, &["rev-list", "--all", "--count"]), "0");
+        assert_eq!(git(&vault, &["ls-files"]), "");
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_credential_helper_refuses_a_sync_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let (vault, _) = remote_with_clones(dir.path());
+    let (script, marker) = marker_script(dir.path(), "helper");
+    git(
+        &vault,
+        &["config", "credential.helper", script.to_str().unwrap()],
+    );
+    let head = git(&vault, &["rev-parse", "HEAD"]);
+    let remote = dir.path().join("remote.git");
+    let remote_head = git(&remote, &["rev-parse", "main"]);
+
+    let app = app(&vault, GitMode::Sync, false, host_git());
+    save(&app, "n", "# N\n").await;
+    let body = snapshot_now(&app).await;
+    assert_eq!(body["status"], "error", "{body}");
+    assert!(
+        body["message"]
+            .as_str()
+            .unwrap()
+            .contains("credential.helper"),
+        "{body}"
+    );
+    assert_eq!(git(&vault, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git(&remote, &["rev-parse", "main"]), remote_head);
+    assert!(!marker.exists());
 }
 
 #[tokio::test]

@@ -13,7 +13,8 @@
 //! counts as "inside" (fail closed). A vault inside an enclosing repository commits only
 //! its own subtree and is never rebased or pushed. A container that mounts only the vault
 //! cannot see a parent `.git`, so that folder looks like a plain one and is not
-//! initialized either. No repository hook or fsmonitor ever runs.
+//! initialized either. No repository hook or fsmonitor ever runs, and a repository whose
+//! own config sets any key outside a short allowlist is refused before any git action.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -51,6 +52,52 @@ pub const DEFAULT_IDLE: Duration = Duration::from_secs(120);
 /// Bounds a hung remote or credential prompt; the vault write lock may be held meanwhile.
 const GIT_TIMEOUT: Duration = Duration::from_secs(60);
 const COMMIT_MESSAGE: &str = "fluffmind snapshot";
+
+/// Removed from every `git` child's environment, with every `GIT_CONFIG*` variable.
+const INHERITED_GIT_ENV: &[&str] = &[
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+];
+
+/// The only repository-local config keys a snapshot accepts (lowercase, as
+/// `git config --name-only --list` prints them); see `allowed_config_key`.
+/// `core.autocrlf` is allowed: it only converts line endings and runs nothing, and Windows
+/// clones often set it.
+const ALLOWED_CONFIG: &[&str] = &[
+    "core.repositoryformatversion",
+    "core.filemode",
+    "core.bare",
+    "core.logallrefupdates",
+    "core.ignorecase",
+    "core.precomposeunicode",
+    "core.symlinks",
+    "core.autocrlf",
+    "user.name",
+    "user.email",
+];
+
+/// Anything else in a vault's `.git/config` could make git run a command (filters,
+/// `gpg.program`, credential helpers, `core.sshCommand`, `include.path`…): refused.
+fn allowed_config_key(key: &str) -> bool {
+    if ALLOWED_CONFIG.contains(&key) {
+        return true;
+    }
+    // `remote.<name>.url|fetch`, `branch.<name>.remote|merge` (the name may hold dots).
+    let Some((section, rest)) = key.split_once('.') else {
+        return false;
+    };
+    let Some((_, name)) = rest.rsplit_once('.') else {
+        return false;
+    };
+    matches!(
+        (section, name),
+        ("remote", "url" | "fetch") | ("branch", "remote" | "merge")
+    )
+}
 
 /// First `git` on `PATH`. A file lookup: no process is spawned.
 pub fn find_git() -> Option<PathBuf> {
@@ -217,6 +264,7 @@ impl Snapshotter {
         let identity = {
             let _writes = self.writes.lock().await;
             self.ensure_repo(git).await?;
+            self.check_config(git).await?;
             let identity = self.identity(git).await;
             let dirty = self
                 .git(git, &["status", "--porcelain", "--", "."])
@@ -295,6 +343,22 @@ impl Snapshotter {
         }
     }
 
+    /// Refuses the snapshot, before any add, commit or network call, when the repository's
+    /// own config has a key outside `ALLOWED_CONFIG`.
+    async fn check_config(&self, git: &Path) -> Result<(), Problem> {
+        let keys = self
+            .git(git, &["config", "--local", "--name-only", "--list"])
+            .await
+            .map_err(error)?;
+        match keys.lines().find(|key| !allowed_config_key(key.trim())) {
+            Some(key) => Err(error(format!(
+                "Snapshot refused: the repository config sets \"{}\", which Fluffmind does not allow (it could run a command); remove it or use git = \"off\"",
+                key.trim()
+            ))),
+            None => Ok(()),
+        }
+    }
+
     /// `-c user.*` only for what the repo and the host leave unset: never override theirs.
     async fn identity(&self, git: &Path) -> Vec<&'static str> {
         let set = self
@@ -356,7 +420,8 @@ impl Snapshotter {
     async fn git(&self, git: &Path, args: &[&str]) -> Result<String, String> {
         let mut command = tokio::process::Command::new(git);
         command
-            // A vault's `.git` may come from anyone: run none of its hooks or fsmonitor.
+            // Hooks and fsmonitor are off for every call; any other repo config that could
+            // run a command makes `check_config` refuse the snapshot first.
             .args([
                 "-c",
                 "core.hooksPath=/dev/null",
@@ -367,12 +432,18 @@ impl Snapshotter {
             .current_dir(&self.dir)
             .stdin(Stdio::null())
             .kill_on_drop(true)
-            // English messages for the probe; never prompt; never follow a caller's repo.
+            // English messages for the probe; never prompt.
             .env("LC_ALL", "C")
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_WORK_TREE")
-            .env_remove("GIT_INDEX_FILE");
+            .env("GIT_TERMINAL_PROMPT", "0");
+        // Nothing inherited may point git at another repository, object store or config.
+        for (key, _) in std::env::vars_os() {
+            let key_str = key.to_string_lossy();
+            if key_str.starts_with("GIT_CONFIG") || INHERITED_GIT_ENV.contains(&key_str.as_ref()) {
+                command.env_remove(&key);
+            }
+        }
+        // No system config (set after the strip above, which also drops an inherited one).
+        command.env("GIT_CONFIG_NOSYSTEM", "1");
         // An SSH passphrase or host-key prompt fails at once instead of at the timeout.
         if std::env::var_os("GIT_SSH_COMMAND").is_none() && std::env::var_os("GIT_SSH").is_none() {
             command.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
@@ -404,6 +475,35 @@ mod tests {
         assert_eq!("commit".parse(), Ok(GitMode::Commit));
         assert_eq!("sync".parse(), Ok(GitMode::Sync));
         assert!("live".parse::<GitMode>().is_err());
+    }
+
+    #[test]
+    fn config_allowlist() {
+        for key in [
+            "core.autocrlf",
+            "user.email",
+            "remote.origin.url",
+            "remote.my.mirror.fetch",
+            "branch.feature/x.merge",
+        ] {
+            assert!(allowed_config_key(key), "{key}");
+        }
+        for key in [
+            "core.sshcommand",
+            "core.fsmonitor",
+            "core.hookspath",
+            "gpg.program",
+            "commit.gpgsign",
+            "credential.helper",
+            "include.path",
+            "filter.lfs.clean",
+            "remote.origin.uploadpack",
+            "remote.origin.pushurl",
+            "remote.url",
+            "user",
+        ] {
+            assert!(!allowed_config_key(key), "{key}");
+        }
     }
 
     #[test]
