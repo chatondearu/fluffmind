@@ -50,15 +50,15 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--fm-primary)
     button.disabled = true
     message.textContent = ''
     try {
-      // JSON only: the server refuses form posts (CSRF guard). An invitation posts back to
-      // its own link.
+      // JSON only: the server refuses form posts (CSRF guard). An invitation or a
+      // set-password link posts back to its own link.
       const response = await fetch(form.dataset.action || location.pathname, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(Object.fromEntries(new FormData(form))),
       })
       if (response.ok) {
-        if (location.pathname === '/login' || location.pathname.startsWith('/invite/')) location.replace('/')
+        if (location.pathname === '/login' || /^\/(invite|password)\//.test(location.pathname)) location.replace('/')
         else location.reload()
         return
       }

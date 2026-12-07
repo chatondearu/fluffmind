@@ -124,6 +124,14 @@ pnpm workspaces + Turborepo.
   issuer's role on each request. Every tool goes through the vault guards; answers over 1 MiB
   are refused (MCP tool error, REST 422). `packages/cli/src/core.test.ts` runs the
   CLI against `target/debug/fluffmind` (skipped without it, required in CI job `parity`).
+  Since R7 (`migrate.rs`) `fluffmind migrate-from-v1` moves a v1 install in once: it reads a
+  plain `pg_dump` (COPY format, no Postgres client in the binary) and `VAULT_PATH` /
+  `WORKSPACES_ROOT`, writes vault entries (id = org slug, absolute paths, remote without
+  credentials), accounts with no password, one team per org and per-user grants, and flattens
+  `writers/` drafts (never deletes; a differing canonical keeps the draft as
+  `name.conflict-<kind>-<id>.md`). `plan` (`--dry-run`) and `apply` share one plan, so the
+  report is what apply does and a second apply changes nothing; each new active account gets
+  a single-use set-password link (`/password/{token}`, table `password_link`).
   **A parser or index change on either side
   must keep `pnpm parity` clean** (`scripts/parity/`, CI job `parity`): add a fixture note
   for the case, or list a known difference with its reason.
@@ -177,7 +185,11 @@ data dir, sign in at `/login`, add vaults with `PUT /api/admin/vaults/<id>` `{ "
 token create --vault default --scope write` (team mode: `--user <owner email>`; `token list`,
 `token revoke <id>`), then point MCP at `http://127.0.0.1:8788/api/mcp` with
 `Authorization: Bearer fm_agent_…` (or `FLUFFMIND_URL`/`FLUFFMIND_TOKEN` for the CLI); local
-stdio: `mise exec -- cargo run -p fluffmind-server -- mcp --vault "$VAULT_PATH"`.
+stdio: `mise exec -- cargo run -p fluffmind-server -- mcp --vault "$VAULT_PATH"`. From v1
+(R7): `pg_dump --data-only` the v1 database to a file, then `mise exec -- cargo run -p
+fluffmind-server -- migrate-from-v1 --dump v1.sql --dry-run` (with `VAULT_PATH` /
+`WORKSPACES_ROOT` set as in v1, `--url` the new address), read the report, run it again
+without `--dry-run`.
 
 Or via Docker: `cp .env.example .env` (set `VAULT_PATH`), then `docker compose up` —
 see the Dockerfile/compose files' own comments for what each stage/service is for.

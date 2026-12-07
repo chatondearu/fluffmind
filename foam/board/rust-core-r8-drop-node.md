@@ -15,7 +15,7 @@ Slice R8 of [[../../plans/PLAN-043-rust-core|PLAN-043]] (size **M**, mostly dele
 ## Acceptance
 
 - [ ] Deleted: `apps/web/server`, `packages/db`, `packages/integrations`, Better Auth, the `/__daemon` proxy, portable Node launchers.
-- [ ] `Dockerfile` (SPA build → Rust build → small runtime, `runner` last); compose and Coolify files with one service and one volume; `release-portable.yml` builds one binary per OS with a start → save → stop smoke.
+- [ ] `Dockerfile` (SPA build → Rust build → small runtime, `runner` last); compose and Coolify files with one service and one volume; `release-portable.yml` builds one binary per OS with a start → save → stop smoke. Today it builds only the daemon, not `fluffmind-server` (R4a review, carried by R7): the binary ships with `migrate-from-v1`, so v1 operators need it in the release.
 - [ ] `.env.example` ≤ 6 variables; README, `apps/docs`, AGENTS.md and `foam/architecture/monorepo.md` match the tree.
 - [ ] `pnpm lint typecheck test build` and `cargo fmt/clippy/test` green.
 - [ ] Image and binary sizes measured and written in PRD-043; PRD-043 → shipped.

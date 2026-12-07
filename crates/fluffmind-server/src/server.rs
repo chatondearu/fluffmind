@@ -444,10 +444,12 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
         Role::Write
     };
     let first = |rest: &str| rest.split('/').next().unwrap_or("").to_string();
-    // `/invite/{token}` only: a deeper path would reach the SPA fallback without a session.
-    let invitation = path
-        .strip_prefix("/invite/")
-        .is_some_and(|token| !token.contains('/'));
+    // `/invite/{token}` and `/password/{token}` only: a deeper path would reach the SPA
+    // fallback without a session.
+    let invitation = ["/invite/", "/password/"].iter().any(|prefix| {
+        path.strip_prefix(prefix)
+            .is_some_and(|token| !token.contains('/'))
+    });
     if path == "/health" || path == "/login" || invitation {
         return Need::Public;
     }
@@ -526,7 +528,8 @@ fn authorize(
     }
 }
 
-/// Every route except `/health` (and `/login` when locked, `/invite/*` in team mode) needs
+/// Every route except `/health` (and `/login` when locked, `/invite/*` and `/password/*` in
+/// team mode) needs
 /// the bearer token (when set) or a session (when locked or in team mode); a page request
 /// without either gets the lock or sign-in page. A team session also needs the route's role
 /// (`need`), else 403. Without a token, a password or accounts, loopback `Host` only (unless

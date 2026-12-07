@@ -67,7 +67,7 @@ struct RawVault {
 
 /// `normalizeContentRoots` of `apps/web/server/vault/content-roots.ts`: trimmed, no outer
 /// slashes, no empty / `.` / `..` segments, deduplicated.
-fn normalize_content_roots(roots: Vec<String>) -> Result<Vec<String>, String> {
+pub(crate) fn normalize_content_roots(roots: Vec<String>) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = Vec::new();
     for raw in roots {
         let root = raw.trim().trim_matches('/');
@@ -95,7 +95,7 @@ fn normalize_content_roots(roots: Vec<String>) -> Result<Vec<String>, String> {
 }
 
 /// Vault ids appear in URLs and match Node workspace ids.
-fn is_valid_id(id: &str) -> bool {
+pub(crate) fn is_valid_id(id: &str) -> bool {
     !id.is_empty()
         && id
             .chars()
@@ -275,7 +275,7 @@ fn edit(text: &str) -> Result<toml_edit::DocumentMut, String> {
 
 /// `text` with `[auth] mode` (and `hash`, or none) set; everything else (comments too) is
 /// kept.
-fn with_auth(text: &str, mode: &str, hash: Option<&str>) -> Result<String, String> {
+pub(crate) fn with_auth(text: &str, mode: &str, hash: Option<&str>) -> Result<String, String> {
     let mut doc = edit(text)?;
     let auth = doc
         .entry("auth")

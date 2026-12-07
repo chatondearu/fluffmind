@@ -229,6 +229,7 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
             Some(json!({ "path": "/" })),
         ),
         (get.clone(), "/invite/0000", None),
+        (get.clone(), "/password/0000", None),
         (get.clone(), "/", None),
         (get.clone(), "/index.html", None),
         (get.clone(), "/notes/secret", None),
