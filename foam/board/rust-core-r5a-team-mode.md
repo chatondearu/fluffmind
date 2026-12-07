@@ -1,6 +1,6 @@
 ---
 title: "feat(core): team mode with users, teams, vault grants and invitation links"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-07
 blocked_by: [rust-core-r4b-solo-lock]
@@ -32,6 +32,7 @@ Local run (debug binary, blank temp data dir, `--host 0.0.0.0`): step 1 printed 
 
 ## Notes
 
+- PR: https://github.com/chatondearu/fluffmind/pull/178
 - `team.rs`, migrations 2–9 in `auth.rs`. Grants name a user or a team (CHECK), unique per vault and subject; invitations are stored by the SHA-256 of their token, like sessions. A solo session has no user; a team session has one and dies with it (`ON DELETE CASCADE`), and a team session never opens a solo lock.
 - Roles: the highest of the user's own grant and their teams' wins; admins own every vault. Owners manage their vault's grants and invite onto it; team invitations and vault entry fields are admin-only (an entry is a folder on the server: an owner could otherwise serve any folder the server can read). PRD-043 lets owners "manage the vault entry"; this slice keeps that to grants and invitations.
 - Gate: `server.rs::need` gives each route a class from the method and raw path (vault read/write/owner, admin, any account, the UI's vault); 403 below it. In team mode the UI's `/api/*` works on the first configured vault the member can read (writes need `write` there; shortcut until the vault switcher of UI-3). Only `/invite/{token}` is public, never a deeper path (it would reach the SPA fallback). Unported `/api/*` (legacy proxy) is admin-only in team mode: Node knows nothing of team roles. The core bearer still opens everything.
