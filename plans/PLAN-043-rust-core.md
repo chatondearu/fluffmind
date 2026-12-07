@@ -26,7 +26,7 @@ Do not violate accepted ADRs without superseding them.
 
 ### In scope
 
-- New crate `crates/fluffmind` (binary `fluffmind`): config, vault file API, index/links/graph/search, SSE, Git snapshot, auth modes, SQLite store, team model, MCP (`rmcp`) + agent REST, embedded SPA, `migrate-from-v1`.
+- New crate `crates/fluffmind-server` (binary `fluffmind`; owner decision 2): config, vault file API, index/links/graph/search, SSE, Git snapshot, auth modes, SQLite store, team model, MCP (`rmcp`) + agent REST, embedded SPA, `migrate-from-v1`.
 - Nuxt switched to SPA mode; SSR-only code removed; note HTML rendered in the browser.
 - Node-side safety follow-up from S0 (R0), because Node stays live for weeks.
 - Packaging: one container image, one binary per OS; compose and Coolify files with one service.
@@ -68,8 +68,8 @@ flowchart LR
 
 ### Key files
 
-- New: `crates/fluffmind/src/{main,config,vault,index,links,graph,search,events,snapshot,auth,store,mcp,agent,spa,migrate}.rs`
-- Start from (copy, do not edit): `crates/fluffmind-daemon/src/{server,fsio}.rs` (axum skeleton, Host/bearer/content-type guards, atomic write)
+- New: `crates/fluffmind-server/src/{main,config,vault,index,links,graph,search,events,snapshot,auth,store,mcp,agent,spa,migrate}.rs`
+- Reused from the daemon by copying (the daemon stays frozen and unchanged, and iroh is not linked into the server): `crates/fluffmind-daemon/src/{server,fsio}.rs` (axum skeleton, Host/bearer/content-type guards, atomic write)
 - Port from: `apps/web/server/vault/{parser,index,reader,wikilinks,folders,note-id,content-roots,mutations,write}.ts`, `apps/web/server/mcp/{server,handlers}.ts`, `apps/web/server/api/agent/**`
 - UI: `apps/web/nuxt.config.ts`, `app/middleware/auth.global.ts`, `app/composables/{useAuth,useVaultInvalidate}.ts`, `app/pages/notes/[...slug].vue`
 - Packaging: `Dockerfile`, `docker-compose.yml`, `docker-compose.coolify.yml`, `.env.example`, `.github/workflows/{ci,release-portable}.yml`
@@ -78,14 +78,13 @@ flowchart LR
 
 1. **Every slice ships to `main`** behind a flag; the default behavior changes only when its parity gate is green.
 2. **Solo first.** After R4b a laptop user runs one binary with no Node: about halfway through, not at the end.
-3. **Node server feature freeze** (PRD open question 1): bug and security fixes only. UI work continues against the shared API contract.
+3. **Node server feature freeze** (owner decision 1): bug and security fixes only. UI work continues against the shared API contract.
 4. **One Rust slice in progress at a time.** R0 and UI work may run alongside it.
-5. **Kill criterion:** if R1 → R2b are not all shipped about 4 weeks after R1 starts, stop and re-decide with the owner (fallback: option A on the Node side, keeping what was ported).
-6. **No scope beyond parity** in a port slice. New behavior (auth modes, teams, snapshot) has its own slice.
+5. **No scope beyond parity** in a port slice. New behavior (auth modes, teams, snapshot) has its own slice.
 
 ### Sizes
 
-S ≤ 1 day, M = 2–5 days, L = 1–2 weeks of focused, agent-assisted work. Total: 3 S + 8 M + 1 L, about **7 to 9 weeks**.
+S ≤ 1 day, M = 2–5 days, L = 1–2 weeks of focused, agent-assisted work. Total: 2 S + 8 M + 2 L, about **9 to 12 weeks**. The port is not time-boxed (owner decision 3: no kill criterion).
 
 ## Tasks (slices)
 
@@ -105,7 +104,7 @@ Acceptance:
 
 ### R1 — Rust core skeleton + vault file API behind Node · M · no dependency
 
-- Crate `crates/fluffmind`, binary `fluffmind serve`. Config: `fluffmind.toml` + `--vault`. Guards copied from the daemon (bearer, loopback Host, JSON content type). Refuses a non-loopback bind without a token.
+- New crate `crates/fluffmind-server`, binary `fluffmind serve` (owner decision 2). Config: `fluffmind.toml` + `--vault`. Reuses the daemon's modules by copying them in (axum skeleton, bearer / loopback Host / JSON content-type guards, `fsio` atomic write); `crates/fluffmind-daemon` is not edited and iroh is not a dependency. Refuses a non-loopback bind without a token.
 - Routes: `GET|PUT|DELETE /core/v1/vaults/{vault}/notes/{id}`, `POST /core/v1/vaults/{vault}/folders`, `PATCH|DELETE …/folders/{path}` (create, rename, move, delete). Atomic write, per-vault in-process mutex. **No Git call** (audit S1, part 1).
 - Node: when `FLUFFMIND_CORE_URL` is set, note and folder mutations go to Rust, then Node invalidates its index as today.
 
@@ -138,7 +137,7 @@ Acceptance:
 ### R3 — Git snapshot module in Rust (audit S1, part 2) · M · blocked by R1
 
 - Per-vault `git = off | commit | sync`, debounce (default 2 min idle), `POST …/snapshot` ("Snapshot now"), status `clean | pending | diverged | error`.
-- Shells out to the host `git` (ADR-003, amended). Never runs `git init` unless the vault entry sets `git_init = true`; a probe error counts as "inside a work tree" (fail closed); a vault inside an enclosing repository commits only its own subtree.
+- Shells out to the host `git` (ADR-003, amended) when it is on `PATH`; otherwise the vault reports `unavailable` and saves keep working. No Git is bundled (owner decision 7). Never runs `git init` unless the vault entry sets `git_init = true`; a probe error counts as "inside a work tree" (fail closed); a vault inside an enclosing repository commits only its own subtree.
 - Node's git-live path is skipped for core-backed vaults; `SyncStatusBar` reads the Rust status.
 
 Acceptance:
@@ -146,8 +145,9 @@ Acceptance:
 - [ ] Rejected push (bare remote advanced) → local commit kept, status `diverged`, no file overwritten.
 - [ ] Folder inside another repo without `git_init` → no nested `.git` (test).
 - [ ] `git = off` → no `git` process is spawned (test with a missing `git` binary on `PATH`).
+- [ ] `git = commit` with no `git` on `PATH` → status `unavailable`, saves succeed (test).
 
-### R4a — SPA build + Rust front door for solo instances · M · blocked by R2b
+### R4a — SPA build + Rust front door for solo instances · L · blocked by R2b
 
 - Nuxt `ssr: false`, `nuxi generate`; output embedded in the binary (`rust-embed` or `include_dir`), `index.html` fallback.
 - Remove SSR-only code (`auth.global.ts` server branch, `useAuth` cookie forwarding); `/ws/vault` → `EventSource`; note HTML rendered in the browser.
@@ -159,10 +159,10 @@ Acceptance:
 - [ ] `fluffmind serve --host 0.0.0.0` in mode `none` exits with the S0 message unless `FLUFFMIND_ALLOW_OPEN=1`.
 - [ ] `pnpm --filter @fluffmind/web run generate` builds; `pnpm typecheck` green.
 
-### R4b — Solo lock (PIN / master password) + SQLite store · S · blocked by R4a
+### R4b — Solo lock (PIN / master password) + SQLite store · M · blocked by R4a
 
-- Modes `pin` and `password`: argon2id hash in `fluffmind.toml` (`fluffmind set-password` / `set-pin` writes it), login page, session cookie, sessions in SQLite (`fluffmind.db`, created and migrated at start).
-- Rate limit + PIN lockout; PIN refused on a non-loopback bind.
+- Modes `pin` and `password`: argon2id hash in `fluffmind.toml` (`fluffmind set-password` / `set-pin` writes it; `FLUFFMIND_ADMIN_PASSWORD` sets the password on a container's first start), login page, session cookie, sessions in SQLite (`fluffmind.db`, created and migrated at start).
+- Rate limit + PIN lockout. A PIN is loopback-only; a LAN or VPS bind needs a password (owner decision 5).
 
 Acceptance:
 - [ ] Route-table test: every route except `/health` and login returns 401 without a session.
@@ -205,6 +205,7 @@ Acceptance:
 
 - Reads Postgres (`DATABASE_URL`) once and `VAULT_PATH`/`WORKSPACES_ROOT`; writes vault entries, users, teams and grants; flattens `writers/` drafts; prints set-password links and the list of vaults that need a Git credential or re-issued tokens.
 - `--dry-run` prints the full report; apply is idempotent and never deletes a file.
+- No path for other mesh users: only the owner used mesh-live (owner decision 6), so draft flattening covers the owner's vaults and daemon state is ignored.
 
 Acceptance:
 - [ ] Fixture test (Postgres dump + workspace folders): dry-run report == apply result; a second apply changes nothing.
@@ -228,7 +229,7 @@ Acceptance:
 
 | Risk | Mitigation |
 | ---- | ---------- |
-| Rewrite stall: months with no user-visible gain | Strangler, solo-first (one binary after R4b), one Rust slice at a time, kill criterion after R2b. |
+| Rewrite stall: months with no user-visible gain | Strangler, solo-first (one binary after R4b), one Rust slice at a time, Node feature freeze. No time-box (owner decision 3). |
 | Two stacks drift while both live | Node server feature freeze; parity runner in CI; shared fixture vault. |
 | Parser/graph parity bugs (wikilinks, frontmatter edge cases) | Golden fixtures from the existing TS tests; listed known differences only. |
 | Auth bugs in a hand-rolled auth layer | Small surface (argon2id, opaque session ids in SQLite, `SameSite` cookies), route-table test for "everything needs auth", role matrix test, `cda-review` security pass per auth slice. |

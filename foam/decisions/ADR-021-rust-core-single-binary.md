@@ -35,6 +35,8 @@ The audit recommended option A (lean Node core). The owner chose **option B, in 
 - **D4 = 2.** The Rust daemon and iroh stay in the tree, frozen. Mesh sync is a later optional module.
 - **D5 = 1.** S0 safety fixes shipped first (#162).
 
+The owner then answered the PRD's seven follow-up questions the same day (recorded in [[../../prd/PRD-043-rust-core|PRD-043]] § Decisions). In short: Node feature freeze, a new server crate, no kill criterion, no OIDC, PIN on loopback only, only the owner used mesh-live, and Git from the host only.
+
 ## Decision
 
 1. **One native binary, `fluffmind`, for both shapes.** It is a Rust (tokio + axum) program. It serves:
@@ -47,15 +49,17 @@ The audit recommended option A (lean Node core). The owner chose **option B, in 
    The VPS ships it as one small container image; the laptop ships it as one file per OS. No Node, Postgres or Git is needed at runtime.
 2. **Vaults come from a config file.** `fluffmind.toml` lists vault entries: id, display name, folder path, content roots, Git snapshot mode, optional remote. It is the only vault registry. The admin UI edits it in place (`toml_edit`, comments kept). `--vault <path>` on the command line creates a one-vault config in memory.
 3. **A save writes the file only**: atomic temp file + rename, then an index update and an SSE event. There is no Git call on the save path. A per-vault in-process mutex is the only lock.
-4. **Git is an optional per-vault snapshot**: `off` (default), `commit`, or `sync` (commit, `pull --rebase`, push). It is debounced and has a "Snapshot now" action. A rejected push keeps the local commit and reports `diverged`; it never overwrites. The core never runs `git init` on its own: a folder that is not a repository root gets Git only through an explicit per-vault opt-in, and any error while probing the enclosing work tree counts as "inside a work tree" (fail closed).
+4. **Git is an optional per-vault snapshot**: `off` (default), `commit`, or `sync` (commit, `pull --rebase`, push). It is debounced and has a "Snapshot now" action. A rejected push keeps the local commit and reports `diverged`; it never overwrites. Snapshots use the host's `git` if present; without it there is no snapshot and saves still work. No Git is bundled. The core never runs `git init` on its own: a folder that is not a repository root gets Git only through an explicit per-vault opt-in, and any error while probing the enclosing work tree counts as "inside a work tree" (fail closed).
 5. **Auth modes are set in config, one per instance:**
    - `none`: no auth. Allowed only on a loopback bind (the S0 guard, kept: `FLUFFMIND_ALLOW_OPEN=1` is the only override).
    - `pin` / `password` (solo lock): one argon2id hash in the config, a session cookie, rate limiting and lockout on failures. A PIN is accepted only on a loopback bind; a non-loopback bind needs a password.
    - `users` (team mode): users with argon2id passwords, sessions, teams, per-vault roles (`read`, `write`, `owner`), an instance `admin` flag, and invitation links.
    - `forward_auth` (opt-in, combinable with `users` or the solo lock): trust a configured identity header (e.g. `Remote-User`) only from configured proxy addresses. In team mode it maps to a user, optionally auto-created; in solo mode it maps to the owner.
+
+   Accounts and teams exist only on a FluffMind server. Without a server, FluffMind is a local app with no accounts (optional PIN or master password). There is no OIDC or other third-party login.
 6. **Storage without Postgres.** The config file holds what an operator edits by hand (vaults, auth mode, solo secret hash, proxy settings). One SQLite file in the data directory holds what the app writes often or must keep consistent: sessions, users, teams, memberships, grants, invitations, agent tokens. The binary creates and migrates it on start; the operator never sets it up.
-7. **Strangler migration.** The Rust core first runs behind the existing Nuxt server (Node authenticates, then forwards to Rust with a bearer token, as it does today with the daemon). It then becomes the front door and Node goes away. Feature work on the Node server is frozen during the port, except for bug and security fixes. Slices, order and kill criterion: [[../../plans/PLAN-043-rust-core|PLAN-043]].
-8. **Mesh is frozen.** `crates/fluffmind-daemon` (iroh, signed entries, enrolment, relay) stays in the Cargo workspace and keeps its CI job while that job stays green with no work. If a toolchain or dependency bump breaks it, it moves to the workspace `exclude` list instead of being fixed. The new server lives in its own crate. Mesh sync comes back only through a new PRD, as an optional module of the core.
+7. **Strangler migration.** The Rust core first runs behind the existing Nuxt server (Node authenticates, then forwards to Rust with a bearer token, as it does today with the daemon). It then becomes the front door and Node goes away. Feature work on the Node server is frozen during the port, except for bug and security fixes. The port is not time-boxed (no kill criterion). Slices and order: [[../../plans/PLAN-043-rust-core|PLAN-043]].
+8. **Mesh is frozen.** `crates/fluffmind-daemon` (iroh, signed entries, enrolment, relay) stays in the Cargo workspace and keeps its CI job while that job stays green with no work. If a toolchain or dependency bump breaks it, it moves to the workspace `exclude` list instead of being fixed. The new server lives in its own crate, `crates/fluffmind-server` (binary `fluffmind`). It reuses the daemon's modules (axum skeleton, guards, atomic write) by copying them in, so the frozen crate is not edited and iroh is not linked into the server. Only the owner used mesh-live, so freezing it breaks no other user. Mesh sync comes back only through a new PRD, as an optional module of the core.
 
 ## Alternatives considered
 
@@ -66,6 +70,10 @@ The audit recommended option A (lean Node core). The owner chose **option B, in 
 | Big-bang rewrite (stop v1, port everything, switch once) | A months-long stall with nothing shippable. The strangler keeps each slice usable. |
 | Postgres for team mode | A service, a secret and backups for a few hundred rows. SQLite gives the same constraints in one file. |
 | Everything in the config file (users, sessions too) | Sessions and invitations change on every login; a hand-edited file is the wrong place for them, and concurrent writes need a lock and a format. |
+| Grow `crates/fluffmind-daemon` into the server, iroh behind a cargo feature | Touches the frozen crate now (D4). A new crate copies the few modules it needs. |
+| OIDC / GitHub / Google login | Owner decision: accounts are managed by the FluffMind server; forward-auth covers SSO. |
+| PIN on a LAN or VPS bind | A short PIN is guessable over a network even with lockout. LAN and VPS binds need a password. |
+| Bundling Git in the laptop binary | Adds size and a second Git implementation for an opt-in feature; the host's `git` is used when present. |
 | Server-side HTML rendering ported to Rust | A second Markdown renderer to keep in parity with the editor. Rendering moves to the browser, which already bundles the Markdown pipeline. |
 
 ## Consequences

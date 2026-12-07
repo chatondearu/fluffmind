@@ -13,13 +13,16 @@ Baseline today: a hosted multi-user install takes about 20 steps, 3–4 containe
 
 **Decision taken 2026-12-07 → option B (Rust core).** ADR: [[../decisions/ADR-021-rust-core-single-binary|ADR-021]] (accepted). PRD: [[../../prd/PRD-043-rust-core|PRD-043]]. Plan: [[../../plans/PLAN-043-rust-core|PLAN-043]]. Execution: [[epic-rust-core]].
 
-## Owner decisions 2026-12-07 (verbatim)
+## Owner decisions 2026-12-07 (paraphrased in English from the owner's chat answers)
 
 - **D1 = B, full**: Rust core — one native binary (axum) serving the SPA (Nuxt generate), vault API, index/graph, MCP (`rmcp`) and auth, for both shapes (VPS and standalone laptop).
 - **D2 = 3 + solo**: team management must be possible (users, teams/orgs, invitations) on a VPS, AND a solo mode. In solo/app mode **no account is required**; the user may optionally protect access to their vault(s) with a **master password or a PIN**.
+  Owner's exact words: « gestion d'équipe possible et mode solo aussi. si solo app pas de compte obligatoire mais au moins un mdp maître ou un code pin si l'utilisateur veut sécuriser l'accès à son ou ses vault »
 - **D3 = 3**: both auth mechanisms — owner/user secret + session cookie, and trusted forward-auth header from a reverse proxy (Coolify/Authelia/Tailscale), each opt-in by config.
 - **D4 = 2**: the Rust daemon + iroh stay in the tree, **frozen** (outside CI if needed) for now — not deleted, not parked on a tag only. Under B the Rust crate becomes the server base; mesh sync stays a later optional module.
 - **D5 = 1**: S0 done (#162).
+
+Follow-up answers on the PRD's seven questions (same day) are recorded in [[../../prd/PRD-043-rust-core|PRD-043]] § Decisions: Node feature freeze; new crate `crates/fluffmind-server`; no kill criterion; no OIDC; PIN on loopback only; only the owner used mesh-live; laptop Git from the host only.
 
 ## Options that were offered
 
