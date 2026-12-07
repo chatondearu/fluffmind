@@ -1,6 +1,6 @@
 ---
 title: "feat(core): optional per-vault Git snapshot, never a nested init"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-07
 blocked_by: [rust-core-r1-vault-file-api]
@@ -23,6 +23,7 @@ Each vault has `git = off | commit | sync`: a debounced snapshot with a "Snapsho
 
 ## Notes
 
+- PR: https://github.com/chatondearu/fluffmind/pull/173
 - Config: `git = "off" | "commit" | "sync"` (default `off`) and `git_init = true` per `[[vaults]]` entry; `fluffmind serve --vault <dir> --git commit` for the one-vault case (no `git_init` there). Module `crates/fluffmind-server/src/snapshot.rs`.
 - Routes: `GET /core/v1/vaults/{vault}/snapshot` → `{ mode, status, message? }`, `status` = `off | unavailable | clean | pending | diverged | error`; `POST …/snapshot` = "Snapshot now", answers the resulting status. Every successful change through the API (the same place that emits the SSE event) schedules a snapshot `idle` after the last one (2 min). Status is in memory: `clean` after a restart until the next snapshot.
 - Git: the first `git` on `PATH`, found by a file lookup (no spawn), so `off` and `unavailable` never spawn a process. Commands run in the vault folder with `LC_ALL=C`, `GIT_TERMINAL_PROMPT=0`, `GIT_DIR`/`GIT_WORK_TREE`/`GIT_INDEX_FILE` removed, a 60 s timeout. A fallback identity (`Fluffmind <fluffmind@localhost>`) is passed with `-c` only when the repo and host set none.
