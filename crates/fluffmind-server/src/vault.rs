@@ -11,7 +11,7 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 use crate::fsio::write_atomic;
-use crate::index::{Index, NoteRead, NoteSummary};
+use crate::index::{Graph, GraphNode, Index, NoteRead, NoteSummary};
 
 /// Marks an explicit (possibly empty) folder; same name as the Node server's.
 pub const FOLDER_MARKER: &str = ".fluffmind-folder";
@@ -127,6 +127,15 @@ impl Vault {
         self.with_index(move |index| index.read(&id, &path))
             .await?
             .ok_or_else(|| VaultError::NotFound("Note not found".into()))
+    }
+
+    pub async fn graph(&self) -> Result<Graph, VaultError> {
+        self.with_index(Index::graph).await
+    }
+
+    pub async fn search(&self, query: String, limit: i64) -> Result<Vec<GraphNode>, VaultError> {
+        self.with_index(move |index| index.search(&query, limit))
+            .await
     }
 
     /// The deepest existing part of `path` must resolve inside the root: a symlinked

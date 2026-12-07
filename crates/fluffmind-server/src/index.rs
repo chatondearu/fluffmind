@@ -1,12 +1,13 @@
-//! In-memory note index of one vault (PLAN-043 R2a), ported from
-//! `apps/web/server/vault/{index,reader,folders}.ts`: notes (id, title, frontmatter),
-//! explicit folders, link resolution on read, and a file watcher.
+//! In-memory note index of one vault (PLAN-043 R2a, R2b), ported from
+//! `apps/web/server/vault/{index,reader,folders}.ts` and the search of
+//! `server/mcp/handlers.ts`: notes (id, title, frontmatter, raw links), explicit folders,
+//! link resolution, backlinks, the graph, id/title search, and a file watcher.
 //!
 //! Freshness: the watcher and the core's own writes only mark paths as changed; the next
 //! list or read re-parses them (a folder-level change rescans the whole vault).
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -17,7 +18,7 @@ use serde_json::Value;
 use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::parser::parse_note;
+use crate::parser::{parse_note, WikiLink};
 use crate::vault::FOLDER_MARKER;
 
 /// Same list as the Node walker and watcher.
@@ -53,13 +54,39 @@ pub struct NoteDetail {
 pub struct NoteRead {
     pub note: NoteDetail,
     pub links: Vec<ResolvedLink>,
+    /// Notes linking here, sorted by title; one entry per link, as Node lists them.
+    pub backlinks: Vec<NoteSummary>,
+}
+
+/// `GET /api/graph` node; also a search hit (same `{ id, title }` shape).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GraphNode {
+    pub id: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct GraphEdge {
+    pub source: String,
+    pub target: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Graph {
+    pub nodes: Vec<GraphNode>,
+    pub edges: Vec<GraphEdge>,
+}
+
+struct Entry {
+    summary: NoteSummary,
+    links: Vec<WikiLink>,
 }
 
 #[derive(Default)]
 struct State {
     /// `false` = rescan everything on the next access.
     built: bool,
-    notes: BTreeMap<String, NoteSummary>,
+    notes: BTreeMap<String, Entry>,
     folders: BTreeSet<String>,
     /// Note files changed since the last access.
     changed: HashSet<PathBuf>,
@@ -208,15 +235,18 @@ impl Index {
         lock(&self.state).built = false;
     }
 
-    fn load(&self, path: &Path, id: &str) -> Option<NoteSummary> {
+    fn load(&self, path: &Path, id: &str) -> Option<Entry> {
         let parsed = read_lossy(path)
             .map_err(|e| e.to_string())
             .and_then(|raw| parse_note(&raw));
         match parsed {
-            Ok(note) => Some(NoteSummary {
-                id: id.to_string(),
-                title: note.title.unwrap_or_else(|| id.to_string()),
-                frontmatter: note.frontmatter,
+            Ok(note) => Some(Entry {
+                summary: NoteSummary {
+                    id: id.to_string(),
+                    title: note.title.unwrap_or_else(|| id.to_string()),
+                    frontmatter: note.frontmatter,
+                },
+                links: note.links,
             }),
             Err(e) => {
                 // One bad file must never take down the whole vault (apps/web AGENTS.md).
@@ -306,7 +336,7 @@ impl Index {
     pub fn list(&self) -> io::Result<(Vec<NoteSummary>, Vec<String>)> {
         let mut state = lock(&self.state);
         self.refresh(&mut state)?;
-        let mut notes: Vec<NoteSummary> = state.notes.values().cloned().collect();
+        let mut notes: Vec<NoteSummary> = state.notes.values().map(|e| e.summary.clone()).collect();
         notes.sort_by(|a, b| collate(&a.title, &b.title));
         let mut folders: Vec<String> = state.folders.iter().cloned().collect();
         folders.sort_by(|a, b| collate(a, b));
@@ -322,15 +352,31 @@ impl Index {
             return Ok(None);
         }
         let parsed = parse_note(&read_lossy(path)?).map_err(io::Error::other)?;
+        let resolver = Resolver::new(&state.notes);
         let links = parsed
             .links
             .iter()
             .map(|link| ResolvedLink {
                 target: link.target.clone(),
                 alias: link.alias.clone(),
-                resolved_id: resolve(&state.notes, &link.target),
+                resolved_id: resolver.resolve(&link.target).map(str::to_string),
             })
             .collect();
+        // shortcut: resolves every link of the vault per read; cache the backlink map if
+        // reads on large vaults get slow.
+        let mut backlinks: Vec<NoteSummary> = state
+            .notes
+            .iter()
+            .filter(|(source, _)| source.as_str() != id)
+            .flat_map(|(_, entry)| {
+                entry
+                    .links
+                    .iter()
+                    .filter(|link| resolver.resolve(&link.target) == Some(id))
+                    .map(|_| entry.summary.clone())
+            })
+            .collect();
+        backlinks.sort_by(|a, b| collate(&a.title, &b.title));
         Ok(Some(NoteRead {
             note: NoteDetail {
                 summary: NoteSummary {
@@ -341,23 +387,92 @@ impl Index {
                 content: parsed.content,
             },
             links,
+            backlinks,
         }))
+    }
+
+    /// Every note and every resolved link (self-links and repeats included), as
+    /// `getGraph` builds them.
+    pub fn graph(&self) -> io::Result<Graph> {
+        let mut state = lock(&self.state);
+        self.refresh(&mut state)?;
+        let resolver = Resolver::new(&state.notes);
+        let nodes = state
+            .notes
+            .values()
+            .map(|e| GraphNode {
+                id: e.summary.id.clone(),
+                title: e.summary.title.clone(),
+            })
+            .collect();
+        let edges = state
+            .notes
+            .iter()
+            .flat_map(|(source, entry)| {
+                let resolver = &resolver;
+                entry.links.iter().filter_map(move |link| {
+                    resolver.resolve(&link.target).map(|target| GraphEdge {
+                        source: source.clone(),
+                        target: target.to_string(),
+                    })
+                })
+            })
+            .collect();
+        Ok(Graph { nodes, edges })
+    }
+
+    /// Case-insensitive substring match on id and title, sorted by title, at most
+    /// `limit` (clamped to 1–100) results: the MCP `search_notes` rules.
+    pub fn search(&self, query: &str, limit: i64) -> io::Result<Vec<GraphNode>> {
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut state = lock(&self.state);
+        self.refresh(&mut state)?;
+        let mut hits: Vec<GraphNode> = state
+            .notes
+            .values()
+            .map(|e| &e.summary)
+            .filter(|n| {
+                n.id.to_lowercase().contains(&needle) || n.title.to_lowercase().contains(&needle)
+            })
+            .map(|n| GraphNode {
+                id: n.id.clone(),
+                title: n.title.clone(),
+            })
+            .collect();
+        hits.sort_by(|a, b| collate(&a.title, &b.title));
+        hits.truncate(limit.clamp(1, 100) as usize);
+        Ok(hits)
     }
 }
 
 /// Exact id first, else the one note with that basename (Foam/Obsidian short links).
-// shortcut: a linear scan per link; R2b (backlinks, graph) brings a basename map.
-fn resolve(notes: &BTreeMap<String, NoteSummary>, target: &str) -> Option<String> {
-    if notes.contains_key(target) {
-        return Some(target.to_string());
+struct Resolver<'a> {
+    notes: &'a BTreeMap<String, Entry>,
+    by_basename: HashMap<&'a str, Vec<&'a str>>,
+}
+
+impl<'a> Resolver<'a> {
+    fn new(notes: &'a BTreeMap<String, Entry>) -> Self {
+        let mut by_basename: HashMap<&str, Vec<&str>> = HashMap::new();
+        for id in notes.keys() {
+            let basename = id.rsplit('/').next().unwrap_or(id);
+            by_basename.entry(basename).or_default().push(id);
+        }
+        Self { notes, by_basename }
     }
-    let basename = target.rsplit('/').next().unwrap_or(target);
-    let mut matches = notes
-        .keys()
-        .filter(|id| id.rsplit('/').next() == Some(basename));
-    match (matches.next(), matches.next()) {
-        (Some(id), None) => Some(id.clone()),
-        _ => None,
+
+    fn resolve(&self, target: &str) -> Option<&'a str> {
+        if let Some((id, _)) = self.notes.get_key_value(target) {
+            return Some(id);
+        }
+        let basename = target.rsplit('/').next().unwrap_or(target);
+        match self.by_basename.get(basename).map(Vec::as_slice) {
+            Some([id]) => Some(id),
+            _ => None,
+        }
     }
 }
 

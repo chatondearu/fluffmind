@@ -1,7 +1,8 @@
-//! HTTP API of the core (PLAN-043 R1, R2a). The Node server calls it with the workspace id
-//! as the vault id; the guards are copied from `fluffmind-daemon` (frozen).
+//! HTTP API of the core (PLAN-043 R1, R2a, R2b). The Node server calls it with the
+//! workspace id as the vault id; the guards are copied from `fluffmind-daemon` (frozen).
 //!
-//! `GET /health` · `GET /core/v1/vaults/{vault}/notes` (list + folders) ·
+//! `GET /health` · `GET /core/v1/events` (SSE) · `GET /core/v1/vaults/{vault}/notes`
+//! (list + folders) · `GET …/graph` · `GET …/search?q=&limit=` ·
 //! `GET|PUT|PATCH|DELETE /core/v1/vaults/{vault}/notes/{*id}` ·
 //! `POST /core/v1/vaults/{vault}/folders` · `PATCH|DELETE /core/v1/vaults/{vault}/folders/{*path}`
 
@@ -13,11 +14,17 @@ use axum::extract::rejection::BytesRejection;
 use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, Request, State};
 use axum::http::{header, Method, StatusCode};
 use axum::middleware::{self, Next};
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
+use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use tokio::sync::broadcast;
+use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::{Stream, StreamExt};
 
 use crate::config::{is_loopback, VaultEntry};
 use crate::vault::{Vault, VaultError};
@@ -31,9 +38,36 @@ pub struct Config {
     pub token: Option<String>,
 }
 
+/// A change made through this API, sent on `GET /core/v1/events`. `change` is
+/// `created`, `changed` or `deleted` (with the note `id`), or `tree` after a folder
+/// change. Like Node's vault invalidate events, edits made outside the API send nothing.
+#[derive(Clone, Debug, Serialize)]
+struct VaultEvent {
+    vault: String,
+    change: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
+}
+
+/// Events buffered per subscriber; a slower one gets `{ "change": "lagged" }` and should
+/// refetch everything.
+const EVENT_BUFFER: usize = 256;
+
 struct AppState {
     vaults: HashMap<String, Vault>,
     token: Option<String>,
+    events: broadcast::Sender<VaultEvent>,
+}
+
+impl AppState {
+    fn emit(&self, vault: &str, change: &'static str, id: Option<&str>) {
+        // No subscriber is not an error.
+        let _ = self.events.send(VaultEvent {
+            vault: vault.to_string(),
+            change,
+            id: id.map(|id| id.trim().to_string()),
+        });
+    }
 }
 
 type Shared = Arc<AppState>;
@@ -76,10 +110,14 @@ pub fn router(config: Config) -> Result<Router, String> {
     let state: Shared = Arc::new(AppState {
         vaults,
         token: config.token,
+        events: broadcast::channel(EVENT_BUFFER).0,
     });
     Ok(Router::new()
         .route("/health", get(health))
+        .route("/core/v1/events", get(events))
         .route("/core/v1/vaults/{vault}/notes", get(list_notes))
+        .route("/core/v1/vaults/{vault}/graph", get(graph))
+        .route("/core/v1/vaults/{vault}/search", get(search))
         .route(
             "/core/v1/vaults/{vault}/notes/{*id}",
             get(get_note)
@@ -208,7 +246,45 @@ async fn list_notes(
     Ok(Json(json!({ "notes": notes, "folders": folders })))
 }
 
-/// `{ note: { id, title, frontmatter, content }, links }`: no HTML, no backlinks (R2b).
+/// Every vault's changes as Server-Sent Events, one JSON `VaultEvent` per message.
+async fn events(
+    State(state): State<Shared>,
+) -> Sse<impl Stream<Item = Result<Event, axum::Error>>> {
+    let stream = BroadcastStream::new(state.events.subscribe()).map(|item| match item {
+        Ok(event) => Event::default().json_data(event),
+        Err(BroadcastStreamRecvError::Lagged(missed)) => {
+            Event::default().json_data(json!({ "change": "lagged", "missed": missed }))
+        }
+    });
+    Sse::new(stream).keep_alive(KeepAlive::default())
+}
+
+/// `{ nodes, edges }`, as the Node `GET /api/graph`.
+async fn graph(
+    State(state): State<Shared>,
+    UrlPath(vault_id): UrlPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let graph = vault(&state, &vault_id)?.graph().await?;
+    Ok(Json(json!(graph)))
+}
+
+/// `[{ id, title }]`, as the MCP `search_notes` tool and `GET /api/agent/notes/search`
+/// (`limit` defaults to 20).
+async fn search(
+    State(state): State<Shared>,
+    UrlPath(vault_id): UrlPath<String>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let query = params.get("q").cloned().unwrap_or_default();
+    let limit = params
+        .get("limit")
+        .and_then(|l| l.trim().parse().ok())
+        .unwrap_or(20);
+    let hits = vault(&state, &vault_id)?.search(query, limit).await?;
+    Ok(Json(json!(hits)))
+}
+
+/// `{ note: { id, title, frontmatter, content }, links, backlinks }`: no HTML.
 async fn get_note(
     State(state): State<Shared>,
     UrlPath((vault_id, id)): UrlPath<(String, String)>,
@@ -231,11 +307,12 @@ async fn put_note(
         ));
     };
     let created = vault.write_note(&id, content).await?;
-    let status = if created {
-        StatusCode::CREATED
+    let (status, change) = if created {
+        (StatusCode::CREATED, "created")
     } else {
-        StatusCode::OK
+        (StatusCode::OK, "changed")
     };
+    state.emit(&vault_id, change, Some(&id));
     Ok((
         status,
         Json(json!({
@@ -256,6 +333,8 @@ async fn rename_note(
     let body = json_body(body)?;
     let new_id = required_str(&body, "newId")?.trim();
     vault.rename_note(&id, new_id).await?;
+    state.emit(&vault_id, "deleted", Some(&id));
+    state.emit(&vault_id, "created", Some(new_id));
     Ok(Json(json!({ "id": new_id })))
 }
 
@@ -264,6 +343,9 @@ async fn delete_note(
     UrlPath((vault_id, id)): UrlPath<(String, String)>,
 ) -> Result<Json<Value>, ApiError> {
     let deleted = vault(&state, &vault_id)?.delete_note(&id).await?;
+    if deleted {
+        state.emit(&vault_id, "deleted", Some(&id));
+    }
     Ok(Json(json!({ "id": id, "deleted": deleted })))
 }
 
@@ -276,6 +358,7 @@ async fn create_folder(
     let body = json_body(body)?;
     let path = required_str(&body, "path")?.trim();
     vault.create_folder(path).await?;
+    state.emit(&vault_id, "tree", None);
     Ok((StatusCode::CREATED, Json(json!({ "path": path }))).into_response())
 }
 
@@ -288,6 +371,7 @@ async fn rename_folder(
     let body = json_body(body)?;
     let new_path = required_str(&body, "newPath")?.trim();
     vault.rename_folder(&path, new_path).await?;
+    state.emit(&vault_id, "tree", None);
     Ok(Json(json!({ "path": new_path })))
 }
 
@@ -302,5 +386,6 @@ async fn delete_folder(
     vault(&state, &vault_id)?
         .delete_folder(&path, recursive)
         .await?;
+    state.emit(&vault_id, "tree", None);
     Ok(Json(json!({ "path": path, "deleted": true })))
 }
