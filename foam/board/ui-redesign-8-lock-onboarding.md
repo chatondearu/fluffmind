@@ -19,7 +19,8 @@ Match the prototype lock screens (Prototype controls → Lock / sign-in: PIN, Pa
 ## Acceptance
 
 - [ ] Lock: PIN as 6 one-digit fields (`inputmode="numeric"`, paste fills all, auto-submit) or a password field with show/hide; lockout message with a live countdown from the R4b API; nothing else renders before unlock.
-- [ ] Sign-in (`users` mode, after R5a): email + password, "ask an admin for an invitation link"; `login.vue`/`signup.vue` and GitHub buttons removed.
+- [ ] Sign-in (`users` mode, after R5a): email + password, "ask an admin for an invitation link"; `login.vue`/`signup.vue` and GitHub buttons removed. R5a API: `POST /login` `{ email, password }` (401 wrong, 403 disabled, 429 + `Retry-After`), `POST /logout`, `GET /api/session` (`{ mode, user? }`); invitation accept `GET|POST /invite/{token}` `{ name, email, password }` (410 used/expired, 409 email taken). Until this card lands, the binary serves its own sign-in and invitation pages (`lock.html`); no SPA renders before auth, and that rule stays.
+- [ ] Onboarding in team mode adds the vault through `PUT /api/admin/vaults/{id}` `{ path, contentRoots?, git?, gitInit? }` (admins; the folder is created, served at once).
 - [ ] Onboarding: existing folder / new empty folder / Git remote, name, path, snapshot mode (options disabled with a reason when no `git`); opens the new vault. Replaces the auto-opening `WorkspaceCreateDialog`.
 - [ ] A11y: labels on every field, errors linked with `aria-describedby` + `aria-invalid`, focus on the first field (no other autofocus), lockout message `aria-live="polite"`, `autocomplete` set (`current-password`, `new-password`, `username`).
 - [ ] `cda-design-loop` at 375/768/1440 on the PIN lock, password lock, a lockout state, sign-in and onboarding, both themes: PASS or PASS_WITH_NITS.
