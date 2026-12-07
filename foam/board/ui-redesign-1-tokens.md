@@ -1,12 +1,12 @@
 ---
 title: "feat(design-system): Notion-derived tokens, Inter, Lucide icons and theme setting"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-07
 blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-0-parity-suite]
 ---
 
-Slice UI-1 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[epic-ui-redesign]].
+Slice UI-1 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[epic-ui-redesign]]. PR: [#182](https://github.com/chatondearu/fluffmind/pull/182).
 
 ## Goal
 
