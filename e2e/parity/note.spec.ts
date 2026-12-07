@@ -227,7 +227,7 @@ test(...item('note.save-state', 'save state: "Saving…" then "Saved" with a dot
 })
 
 test(...item('note.read-only', 'read-only vault: no editing, no New note, badge'), async ({ page, ui }) => {
-  await ui.open('/v/archive/n/index', { mode: 'team' })
+  await ui.open('/v/archive/n/index', { mode: 'team', user: 'linus' })
   await expect(ui.title()).toHaveText('Archive')
   await expect(ui.title()).not.toHaveAttribute('contenteditable', 'true')
   await expect(page.locator('main [contenteditable="true"]')).toHaveCount(0)

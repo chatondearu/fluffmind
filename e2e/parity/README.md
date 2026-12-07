@@ -35,8 +35,21 @@ Checklist: [`foam/board/epic-ui-redesign.md`](../../foam/board/epic-ui-redesign.
   | `app-team` | `team-instance.mjs`: team mode on its own copy of the test vault, with data.js's users, teams and grants set through the R5a API (Archive `read` for `core`, neomind owned by Ada, Bob disabled; every password `fluffmind-parity`) | `team` / `users` | `PARITY_APP_TEAM_URL` |
 
   A test runs on the instance of its shape and skips on the others. On `app-team`, a `{ mode: 'team' }`
-  test is a signed-in member: `open()` signs in as Ada (`ada@example.org`, the data.js admin) first;
-  `{ mode: 'team', lock: 'users' }` gets the sign-in page. A test whose shape **no instance of the run**
+  test is a signed-in member: `open()` signs in first, as `OpenOptions.user` (below);
+  `{ mode: 'team', lock: 'users' }` gets the sign-in page.
+
+  **Who the team tests are.** The prototype has one viewer: data.js `users[0]`, Ada, an admin who also
+  sees Archive as read-only. On the binary admins own every vault (R5a), so the app splits that viewer:
+
+  | `user` | Account | Vault roles on the app | Items |
+  | ------ | ------- | ---------------------- | ----- |
+  | `ada` (default) | `ada@example.org`, admin | owner of every vault | every other team-shape item (`shell.vault-menu`, `palette.commands`, `settings.layout`, `settings.container`, `settings.vault`, `settings.security-team`, `settings.team-*`, `settings.invite-dialog`, `settings.mobile`, screen `settings-team`) |
+  | `linus` | `linus@example.org`, `core` + `ops` member | Handbook owner, Archive read, no neomind | `shell.sidebar-rows`, `shell.pane-header`, `note.read-only` |
+
+  Items that need an admin who also has a non-owner role on a vault cannot pass as written on the app
+  (prototype/app divergence, owner decision pending): `shell.vault-menu` (Archive "read-only" hint +
+  "Add vault…", admin only) and `settings.vault` ("Remove vault…", an admin route, + the owner-only notice
+  on neomind). A test whose shape **no instance of the run**
   has skips only while its item is not done; a done item (or done screen) **fails** instead, so "done"
   always means "ran and passed on the app" (`shapeGate` in `parity.ts`, proven by `meta.spec.ts`). The
   first `open()` of a test picks its instance; a later `open()` of another shape (a test with a solo page and

@@ -7,7 +7,9 @@
 // first admin), waits for it, then gives it the prototype's people
 // (prototypes/ui-redesign/data.js `users`, `teams`, `grants`) through the R5a API: everyone
 // else joins through an invitation link, then gets their teams, disabled flag and vault
-// grants. Every account's password is PASSWORD (parity.ts signs in with it). The server keeps
+// grants, and checks them back (and that Linus, the member parity.ts signs in as for read-only
+// checks, sees Handbook as owner and Archive as read). Every account's password is PASSWORD
+// (parity.ts signs in with it). The server keeps
 // running after the script ends (its pid is printed; log in <out dir>/fluffmind.log).
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -110,4 +112,9 @@ for (const [id, list] of Object.entries(grants)) {
 }
 const disabled = (await api('GET', '/api/admin/users')).filter(a => a.disabled).map(a => a.email)
 assert.deepEqual(disabled, users.filter(u => u.disabled).map(u => u.email), 'disabled accounts')
+// The member parity.ts signs in as for read-only checks (OpenOptions.user 'linus').
+const member = (await call('POST', '/login', { email: 'linus@example.org', password: PASSWORD }))
+  .headers.getSetCookie().find(c => c.startsWith('fm_session='))?.split(';')[0]
+const roles = await (await call('GET', '/api/vaults', undefined, member)).json()
+assert.deepEqual(roles, [{ id: 'handbook', role: 'owner' }, { id: 'archive', role: 'read' }], 'Linus: Handbook owner, Archive read')
 console.log(`team instance on ${base} (pid ${server.pid}): ${users.length} users, ${teams.length} teams, grants on ${Object.keys(grants).join(', ')}`)
