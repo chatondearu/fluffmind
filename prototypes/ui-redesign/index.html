@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FluffMind UI prototype</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="styles.css">
+  <script>
+    // Apply the theme before first paint (no flash).
+    try {
+      var t = localStorage.getItem('fm-proto-theme')
+      if (!t || t === 'system') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+      document.documentElement.dataset.theme = t
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div id="app"></div>
+  <div class="toasts" role="status" aria-live="polite" id="toasts"></div>
+  <div id="overlay"></div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <div class="proto" id="proto"></div>
+  <!-- Classic scripts (not modules) so the page works from file:// with a double-click. -->
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

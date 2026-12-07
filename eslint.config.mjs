@@ -5,7 +5,8 @@ import tseslint from 'typescript-eslint'
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/.nuxt/**', '**/.output/**', 'apps/**']
+    // prototypes/: throwaway UI prototypes (PRD-044), not linted, deleted after the redesign ships.
+    ignores: ['**/dist/**', '**/.nuxt/**', '**/.output/**', 'apps/**', 'prototypes/**']
   },
   ...tseslint.configs.recommended,
   {

@@ -125,6 +125,7 @@ Why SQLite and not files only: sessions and invitations change on every login an
 - [ ] Pages that disappear: `signup.vue` (invite-only), `accept-invitation/[id].vue` is rewritten for link invitations, `settings/admin*.vue` shrinks to users, teams and vaults, `WorkspaceGitHubSection.vue` is removed.
 - [ ] Note HTML is rendered in the browser from the Markdown the API returns (today `GET /api/notes/:id` renders on the server with remark). The Rust API returns raw Markdown + parsed metadata + resolved links.
 - [ ] Feature work on the UI continues during the port; it must target the API contract shared by both stacks.
+- The visual and UX redesign of these screens is a sibling effort: [[PRD-044-ui-redesign|PRD-044]] ([[../foam/board/epic-ui-redesign|epic]]), starting after R4a.
 
 ### MCP and agent access
 

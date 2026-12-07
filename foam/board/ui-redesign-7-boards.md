@@ -1,0 +1,21 @@
+---
+title: "feat(web): restyle boards, autosave and a working Markdown toggle"
+status: backlog
+priority: P2
+updated: 2026-12-07
+blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-3-app-shell]
+---
+
+Slice UI-7 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **S**). Epic: [[epic-ui-redesign]].
+
+## Goal
+
+Boards (Obsidian Kanban files) look and save like notes.
+
+## Acceptance
+
+- [ ] Columns on `surface`, cards on `canvas` with tag chips; strings in the UI language (no English/French mix).
+- [ ] Autosave like notes (the manual Save button goes).
+- [ ] Board ⇄ Markdown uses the top-bar toggle; fixes today's loop where the board's Markdown view redirects back to `/boards/` (regression test).
+- [ ] A11y: drag handles labelled; a keyboard alternative to move a card (card menu "Move to column…"); column title fields labelled.
+- [ ] `cda-design-loop` at 375/768/1440 on a board and its Markdown view: PASS or PASS_WITH_NITS.

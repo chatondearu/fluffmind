@@ -1,0 +1,25 @@
+---
+title: "feat(web): note page with properties, Rendered/Markdown toggle and right rail"
+status: backlog
+priority: P1
+updated: 2026-12-07
+blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-3-app-shell]
+---
+
+Slice UI-5 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **L**). Epic: [[epic-ui-redesign]].
+
+## Goal
+
+The note page from wireframes 1–2: optional icon, title as `h1`, properties under the title, the ADR-008 block editor restyled, a Rendered ⇄ Markdown toggle, and a right rail with Backlinks / Outgoing / Outline and the local graph.
+
+## Acceptance
+
+- [ ] Properties: frontmatter rows (tags as coloured chips, path shown), add/edit/remove writes YAML; the Properties modal is removed.
+- [ ] Rendered ⇄ Markdown toggle in the top bar (`⌘⇧M`), remembered per vault; both modes share the save state.
+- [ ] Owner decision on live preview (PRD-044 open question 3) recorded here; if adopted, a spike on the ADR-008 editor first.
+- [ ] Wikilinks: resolved = link colour; unresolved = dashed, click creates the note. Tag chips link to the tag view.
+- [ ] Right rail tabs with context snippets; local graph (depth 1); below 1280px the rail renders under the note.
+- [ ] "Today's note" command and sidebar row create `journal/YYYY-MM-DD.md` from a template.
+- [ ] Save state shows Saved / Saving… / error with text (not colour only); errors announced (`role="alert"`).
+- [ ] A11y: slash menu is a `listbox` with `aria-activedescendant`; block handle and block menu reachable from the keyboard (`⌘/`); task checkboxes labelled; image blocks require alt text or mark decorative.
+- [ ] `cda-design-loop` at 375/768/1440 on a long note, a note with frontmatter, Markdown mode and a read-only vault: PASS or PASS_WITH_NITS.
