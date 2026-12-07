@@ -1,0 +1,209 @@
+// Epic § Settings (UI-9).
+import { expect, item, test, UI } from './parity'
+
+const TEAM_TABS = ['Members', 'Teams', 'Vault access', 'Invitations']
+
+test(...item('settings.layout', 'section list + pane; Team only in team mode; horizontal list on mobile'), async ({ page, ui }) => {
+  await ui.open('/settings/appearance', { mode: 'team' })
+  const nav = page.getByRole('navigation', { name: 'Settings sections' })
+  await expect(nav.getByRole('link')).toHaveText(['Appearance', 'Vault', 'Agents', 'Security', 'Team'])
+  await expect(nav.getByRole('link', { name: 'Appearance' })).toHaveAttribute('aria-current', 'page')
+  const n = (await nav.boundingBox())!
+  const content = (await page.getByTestId('settings-content').boundingBox())!
+  expect(content.x).toBeGreaterThanOrEqual(n.x + n.width)
+
+  await page.setViewportSize({ width: 375, height: 812 })
+  const a = (await nav.getByRole('link', { name: 'Appearance' }).boundingBox())!
+  const v = (await nav.getByRole('link', { name: 'Vault' }).boundingBox())!
+  expect(Math.abs(a.y - v.y)).toBeLessThan(2)
+  expect(v.x).toBeGreaterThan(a.x)
+
+  const solo = new UI(await page.context().newPage(), ui.target)
+  await solo.open('/settings/appearance', { mode: 'solo' })
+  await expect(solo.page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link')).toHaveText(['Appearance', 'Vault', 'Agents', 'Security'])
+  await solo.page.close()
+})
+
+test(...item('settings.container', 'one content container: same max width and left edge everywhere'), async ({ page, ui }) => {
+  await ui.open('/settings/appearance', { mode: 'team' })
+  const content = page.getByTestId('settings-content')
+  const seen = new Set<string>()
+  const measure = async () => {
+    const box = (await content.boundingBox())!
+    seen.add(`${Math.round(box.x)}|${await content.evaluate(e => getComputedStyle(e).maxWidth)}`)
+  }
+  for (const s of ['appearance', 'vault', 'agents', 'security']) {
+    await ui.go(`/settings/${s}`)
+    await expect(content.getByRole('heading', { level: 1 })).toBeVisible()
+    await measure()
+  }
+  const table = (await content.getByRole('table').boundingBox())!
+  expect(Math.abs(table.width - (await content.boundingBox())!.width)).toBeLessThan(2)
+  await ui.go('/settings/team')
+  for (const tab of TEAM_TABS) {
+    await page.getByRole('tab', { name: tab }).click()
+    await measure()
+  }
+  expect([...seen]).toEqual([expect.stringMatching(/\|880px$/)])
+})
+
+test(...item('settings.appearance', 'Appearance: Theme, Language, Open notes in, Note width'), async ({ page, ui }) => {
+  await ui.open('/settings/appearance')
+  const theme = page.getByRole('radiogroup', { name: 'Theme' })
+  await expect(theme.getByRole('radio')).toHaveCount(3)
+  await expect(theme.getByRole('radio', { name: 'System' })).toBeChecked()
+  await expect(page.getByRole('radiogroup', { name: 'Open notes in' }).getByRole('radio', { name: 'Rendered' })).toBeChecked()
+  await expect(page.getByRole('radiogroup', { name: 'Note width' }).getByRole('radio', { name: 'Readable' })).toBeChecked()
+  await theme.getByRole('radio', { name: 'Dark' }).check()
+  await expect.poll(() => ui.cssVar('--fm-canvas')).toBe('#191919')
+  if (ui.target === 'app') {
+    // Prototype gap: the checklist lists Language, the prototype's Appearance has no such row.
+    const lang = page.getByRole('radiogroup', { name: 'Language' })
+    await expect(lang.getByRole('radio', { name: 'English' })).toBeChecked()
+    await expect(lang.getByRole('radio', { name: 'Français' })).toBeVisible()
+  }
+})
+
+test(...item('settings.vault', 'Vault: fields, Git snapshots, Snapshot now, owner-only notice, Remove vault'), async ({ page, ui }) => {
+  await ui.open('/settings/vault', { mode: 'team' })
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Vault · Handbook/)
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Handbook')
+  await expect(page.getByLabel('Folder')).toBeDisabled()
+  await expect(page.getByLabel('Folder')).toHaveAccessibleDescription(/never deleted/)
+  await expect(page.getByLabel('Content roots')).toBeEditable()
+  await expect(page.getByRole('radiogroup', { name: 'Git snapshots' }).getByRole('radio', { name: 'Commit locally' })).toBeChecked()
+  await page.getByRole('button', { name: 'Snapshot now' }).click()
+  await expect(page.getByRole('status')).toContainText('Snapshot committed')
+  await expect(page.getByTestId('settings-content')).toContainText('Snapshot just now')
+  await page.getByRole('button', { name: 'Remove vault…' }).click()
+  const dialog = page.getByRole('dialog', { name: /Remove .*Handbook/ })
+  await expect(dialog).toContainText('stay on disk')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+  await ui.go('/v/neomind/n/memory/index')
+  await ui.go('/settings/vault')
+  await expect(page.getByText('Only a vault owner or an admin can change these settings.')).toBeVisible()
+  await expect(page.getByLabel('Name', { exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Remove vault…' })).toHaveCount(0)
+})
+
+test(...item('settings.agents', 'Agents: MCP endpoint, tokens table, revoke with confirm, create shows the secret once'), async ({ page, ui }) => {
+  await ui.open('/settings/agents')
+  await expect(page.getByTestId('secret').first().getByRole('button', { name: 'Copy MCP endpoint' })).toBeVisible()
+  const table = page.getByRole('table')
+  const laptop = table.getByRole('row', { name: /claude-code \(laptop\)/ })
+  await expect(laptop).toContainText('write')
+  await table.getByRole('row', { name: /ci-docs-check/ }).getByRole('button', { name: 'Revoke' }).click()
+  await page.getByRole('dialog', { name: 'Revoke token?' }).getByRole('button', { name: 'Revoke' }).click()
+  await expect(table.getByRole('row', { name: /ci-docs-check/ })).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Create token' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Create agent token' })
+  await dialog.getByLabel('Name').fill('ci-bot')
+  await dialog.getByRole('radiogroup', { name: 'Scope' }).getByRole('radio', { name: 'Read and write' }).check()
+  await dialog.getByRole('button', { name: 'Create' }).click()
+  await expect(dialog.getByTestId('secret')).toContainText('fm_agent_')
+  await expect(dialog.getByRole('button', { name: 'Copy token' })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(table.getByRole('row', { name: /ci-bot/ })).toContainText('write')
+})
+
+test(...item('settings.security-solo', 'Security (solo): lock mode, loopback note, Change…, Lock now'), async ({ page, ui }) => {
+  await ui.open('/settings/security', { mode: 'solo' })
+  const lock = page.getByRole('radiogroup', { name: 'Lock' })
+  await expect(lock.getByRole('radio', { name: 'No lock' })).toBeChecked()
+  await expect(lock.getByRole('radio', { name: 'Master password' })).toBeVisible()
+  await expect(page.getByTestId('settings-content')).toContainText('loopback')
+  await lock.getByRole('radio', { name: 'PIN' }).check()
+  await page.getByRole('button', { name: 'Change…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Set a PIN' })
+  await expect(dialog.getByLabel('New PIN (6+ digits)')).toBeVisible()
+  await expect(dialog.getByLabel('Repeat PIN')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('button', { name: 'Lock now' }).click()
+  await expect(page.getByRole('heading', { name: 'Unlock FluffMind' })).toBeVisible()
+})
+
+test(...item('settings.security-team', 'Security (team): sessions, Sign out, Sign out everywhere, Change password…'), async ({ page, ui }) => {
+  await ui.open('/settings/security', { mode: 'team' })
+  await expect(page.getByRole('heading', { name: 'Your sessions' })).toBeVisible()
+  await expect(page.getByRole('row', { name: /This browser/ })).toContainText('current')
+  await expect(page.getByRole('row', { name: /Firefox on Linux/ }).getByRole('button', { name: 'Sign out' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Sign out everywhere' })).toBeVisible()
+  await page.getByRole('button', { name: 'Change password…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Set a password' })
+  await expect(dialog.getByLabel('New password')).toBeVisible()
+  await expect(dialog.getByLabel('Repeat password')).toBeVisible()
+})
+
+test(...item('settings.team-members', 'Team → Members: filter, invite, disabled badge, teams, role, ⋯ menu'), async ({ page, ui }) => {
+  await ui.open('/settings/team', { mode: 'team' })
+  const tabs = page.getByRole('tablist', { name: 'Team' })
+  await expect(tabs.getByRole('tab')).toHaveText(TEAM_TABS)
+  await expect(tabs.getByRole('tab', { name: 'Members' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('button', { name: 'Invite people' })).toBeVisible()
+  await expect(page.getByRole('row', { name: /Bob/ })).toContainText('disabled')
+  await expect(page.getByRole('row', { name: /Linus T\./ })).toContainText(/core\s*ops/)
+  await expect(page.getByRole('combobox', { name: 'Role of Ada Lovelace' })).toHaveValue('Admin')
+  await page.getByRole('button', { name: 'More actions for Linus T.' }).click()
+  const menu = page.getByRole('menu', { name: 'User actions' })
+  await expect(menu.getByRole('menuitem')).toHaveText([/Reset password link/, /Sign out everywhere/, /Disable user/])
+  await page.keyboard.press('Escape')
+  const filter = page.getByRole('textbox', { name: 'Filter people' })
+  await expect(filter).toBeVisible()
+  if (ui.target === 'app') {
+    // Prototype gap: its filter field does not filter.
+    await filter.fill('grace')
+    await expect(page.getByRole('row', { name: /@example\.org/ })).toHaveCount(1)
+  }
+})
+
+test(...item('settings.team-teams', 'Team → Teams: members and vaults, New team'), async ({ page, ui }) => {
+  await ui.open('/settings/team', { mode: 'team' })
+  await page.getByRole('tab', { name: 'Teams' }).click()
+  await expect(page.getByRole('tab', { name: 'Teams' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('row', { name: /^core/ })).toContainText(/2\s*Handbook, Archive/)
+  await expect(page.getByRole('row', { name: /^ops/ })).toContainText('2')
+  await expect(page.getByRole('button', { name: 'New team' })).toBeVisible()
+})
+
+test(...item('settings.team-access', 'Team → Vault access: vault select, grants, access select, remove, add, legend'), async ({ page, ui }) => {
+  await ui.open('/settings/team', { mode: 'team' })
+  await page.getByRole('tab', { name: 'Vault access' }).click()
+  await expect(page.getByRole('combobox', { name: 'Vault' })).toHaveValue('handbook')
+  await expect(page.getByRole('row', { name: /core/ })).toContainText('team')
+  await expect(page.getByRole('combobox', { name: 'Access for core' })).toHaveValue('write')
+  await expect(page.getByRole('combobox', { name: 'Access for Linus T.' })).toHaveValue('owner')
+  await expect(page.getByRole('button', { name: 'Remove' })).toHaveCount(2)
+  await expect(page.getByRole('button', { name: 'Add team or person' })).toBeVisible()
+  await expect(page.getByTestId('settings-content')).toContainText('read: browse')
+  await page.getByRole('combobox', { name: 'Vault' }).selectOption('archive')
+  await expect(page.getByRole('combobox', { name: 'Access for core' })).toHaveValue('read')
+})
+
+test(...item('settings.team-invites', 'Team → Invitations: pending links, Copy link, Revoke'), async ({ page, ui }) => {
+  await ui.open('/settings/team', { mode: 'team' })
+  await page.getByRole('tab', { name: 'Invitations' }).click()
+  const row = page.getByRole('row', { name: /team core/ })
+  await expect(row).toContainText('Handbook write')
+  await expect(row).toContainText('in 6 d')
+  await expect(row).toContainText('0 / 1')
+  await expect(row.getByRole('button', { name: 'Revoke' })).toBeVisible()
+  await row.getByRole('button', { name: 'Copy link' }).click()
+  await expect(page.getByRole('status')).toContainText('Copied: https://')
+})
+
+test(...item('settings.invite-dialog', 'invite dialog: team, vault + access, expiry, single use, link with copy'), async ({ page, ui }) => {
+  await ui.open('/settings/team', { mode: 'team' })
+  await page.getByRole('button', { name: 'Invite people' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Invite people' })
+  await expect(dialog.getByRole('combobox', { name: 'Add to team' })).toBeVisible()
+  await expect(dialog.getByRole('combobox', { name: 'Give access to a vault' })).toBeVisible()
+  await expect(dialog.getByRole('combobox', { name: 'Access level' })).toHaveValue('write')
+  await expect(dialog.getByRole('combobox', { name: 'Link expires' })).toBeVisible()
+  await expect(dialog.getByRole('checkbox', { name: 'Single use' })).toBeChecked()
+  await dialog.getByRole('button', { name: 'Create link' }).click()
+  await expect(dialog).toContainText('No email is sent')
+  await dialog.getByRole('button', { name: 'Copy invitation link' }).click()
+  await expect(page.getByRole('status')).toContainText('Copied: https://')
+})

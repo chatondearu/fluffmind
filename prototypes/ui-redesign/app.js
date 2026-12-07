@@ -143,7 +143,7 @@
     return Object.entries(count).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   }
   function tagChip (t) {
-    return `<a class="tag" data-c="${tagColor(t)}" href="#/v/${S.vaultId}/tag/${encodeURIComponent(t)}" contenteditable="false">#${esc(t)}</a>`
+    return `<a class="tag" data-c="${tagColor(t)}" href="#/v/${S.vaultId}/tag/${encodeURIComponent(t)}" contenteditable="false" data-testid="tag-chip">#${esc(t)}</a>`
   }
 
   // Blocks: one Markdown line (or list item) per block, Obsidian live-preview style.
@@ -199,8 +199,8 @@
       const id = resolve(tgt.trim())
       const txt = label || tgt
       return id
-        ? `<a class="wikilink" href="${noteHref(id)}" data-note="${esc(id)}" contenteditable="false">${txt}</a>`
-        : `<a class="wikilink unresolved" href="#" data-act="create-note" data-target="${tgt}" contenteditable="false" title="Create note “${tgt}”">${txt}</a>`
+        ? `<a class="wikilink" href="${noteHref(id)}" data-note="${esc(id)}" contenteditable="false" data-testid="wikilink">${txt}</a>`
+        : `<a class="wikilink unresolved" data-testid="wikilink-unresolved" href="#" data-act="create-note" data-target="${tgt}" contenteditable="false" title="Create note “${tgt}”">${txt}</a>`
     })
     h = h.replace(/(^|\s)#([\w-]+)/g, (_, s, t) => s + tagChip(t))
     h = h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
@@ -307,7 +307,7 @@
   }
 
   function avatar (v) {
-    return `<span class="avatar tag" data-c="${tagColor(v.id)}" aria-hidden="true">${esc(v.name[0].toUpperCase())}</span>`
+    return `<span class="avatar tag" data-c="${tagColor(v.id)}" aria-hidden="true" data-testid="vault-avatar">${esc(v.name[0].toUpperCase())}</span>`
   }
 
   function sidebarHtml () {
@@ -327,11 +327,11 @@
         ${readOnly() ? '' : `<button class="row" data-act="new-note">${icon('plus')}<span class="grow">New note</span></button>`}
         <button class="row" data-act="daily">${icon('calendar')}<span class="grow">Today’s note</span></button>
         <a class="row" href="#/v/${v.id}/graph" ${cur.kind === 'graph' ? 'aria-current="page"' : ''}>${icon('graph')}<span class="grow">Graph</span></a>
-        ${pinned.length ? `<div class="sb-section"><div class="sb-label">Pinned</div>
+        ${pinned.length ? `<div class="sb-section" data-testid="sb-pinned"><div class="sb-label">Pinned</div>
           ${pinned.map(id => `<a class="row" href="${noteHref(id)}" data-note="${esc(id)}">${icon('star')}<span class="grow">${esc(titleOf(id))}</span></a>`).join('')}</div>` : ''}
-        <div class="sb-section"><div class="sb-label"><span>Notes</span>${readOnly() ? '' : `<button class="icon-btn" data-act="new-note" aria-label="New note">${icon('plus')}</button>`}</div>
+        <div class="sb-section" data-testid="sb-notes"><div class="sb-label"><span>Notes</span>${readOnly() ? '' : `<button class="icon-btn" data-act="new-note" aria-label="New note">${icon('plus')}</button>`}</div>
           ${treeHtml(buildTree())}</div>
-        <div class="sb-section"><div class="sb-label">Tags</div>
+        <div class="sb-section" data-testid="sb-tags"><div class="sb-label">Tags</div>
           ${tags.map(([t, c]) => `<a class="row" href="#/v/${v.id}/tag/${encodeURIComponent(t)}" ${cur.kind === 'tag' && cur.tag === t ? 'aria-current="page"' : ''}><span class="dot" style="background:var(--fm-tag-${tagColor(t)}-fg)"></span><span class="grow">${esc(t)}</span><span class="micro">${c}</span></a>`).join('')}
         </div>
       </div>
@@ -339,7 +339,7 @@
         <a class="row" href="#/settings/appearance" ${cur.kind === 'settings' ? 'aria-current="page"' : ''}>${icon('settings')}<span class="grow">Settings</span></a>
         <button class="row" data-act="theme">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon')}<span class="grow">${document.documentElement.dataset.theme === 'dark' ? 'Light' : 'Dark'} theme</span></button>
         ${S.lock !== 'none' ? `<button class="row" data-act="lock-now">${icon('lock')}<span class="grow">Lock</span></button>` : ''}
-        <div class="row" style="cursor:default" title="Git snapshot status"><span class="dot ${snapDot}"></span><span class="grow caption">${esc(v.snapshot)}</span></div>
+        <div class="row" style="cursor:default" title="Git snapshot status" data-testid="snapshot-status"><span class="dot ${snapDot}"></span><span class="grow caption">${esc(v.snapshot)}</span></div>
       </div>`
   }
 
@@ -386,9 +386,9 @@
       <button class="icon-btn only-narrow" data-act="drawer" aria-label="Open sidebar" aria-expanded="${S.drawer}">${icon('menu')}</button>
       <button class="icon-btn hide-narrow" data-act="sidebar" aria-pressed="${!S.sidebarHidden}" aria-label="Sidebar (${MOD}\\)">${icon('panelL')}</button>
       ${tabsHtml()}
-      <span class="mobile-title">${esc(viewTitle(v))}</span>
+      <span class="mobile-title" data-testid="mobile-title">${esc(viewTitle(v))}</span>
       <div class="topbar-actions">
-        ${noteLike ? `<span class="save-state hide-narrow" id="saveState"><span class="dot dot-ok"></span>Saved</span>
+        ${noteLike ? `<span class="save-state hide-narrow" id="saveState" data-testid="save-state"><span class="dot dot-ok"></span>Saved</span>
         <div class="segmented hide-narrow" role="group" aria-label="Editor mode">
           <button data-act="view" data-v="rendered" aria-pressed="${S.view === 'rendered'}">${v.kind === 'board' ? 'Board' : 'Rendered'}</button>
           <button data-act="view" data-v="markdown" aria-pressed="${S.view === 'markdown'}">${icon('code')}Markdown</button>
@@ -405,7 +405,7 @@
     if (v.kind === 'graph') return graphPageHtml()
     // Every page sits in a .pane with a crumb header and the shared .note page container.
     if (v.kind === 'tag') return `<section class="pane" aria-label="#${esc(v.tag)}">${crumbHead(['Tags'], '#' + v.tag)}${tagPageHtml(v.tag)}</section>`
-    if (v.kind === 'missing') return `<section class="pane" aria-label="Note not found">${crumbHead(v.id.split('/').slice(0, -1), v.id.split('/').pop())}<div class="note"><div class="empty">${icon('file')}<h2>This note does not exist</h2><p>Nothing at <code>${esc(v.id)}.md</code>.</p><button class="btn btn-primary btn-lg" data-act="create-note" data-target="${esc(v.id)}">Create it</button></div></div></section>`
+    if (v.kind === 'missing') return `<section class="pane" aria-label="Note not found">${crumbHead(v.id.split('/').slice(0, -1), v.id.split('/').pop())}<div class="note" data-testid="page"><div class="empty" data-testid="empty-state">${icon('file')}<h2>This note does not exist</h2><p>Nothing at <code>${esc(v.id)}.md</code>.</p><button class="btn btn-primary btn-lg" data-act="create-note" data-target="${esc(v.id)}">Create it</button></div></div></section>`
     if (v.kind === 'board' && S.view === 'rendered') return `<section class="pane" data-pane="0" aria-label="${esc(titleOf(v.id))}">${paneHead(v.id, 0)}${boardHtml(v.id)}</section>`
     const ids = [v.id]
     if (S.split && v.kind === 'note') ids.push(S.split)
@@ -413,7 +413,7 @@
   }
 
   function crumbs (middle, last) {
-    return `<div class="crumbs"><a href="${noteHref(defaultNote(vault()))}">${esc(vault().name)}</a>${middle.map(p => `<span aria-hidden="true">/</span><span>${esc(p)}</span>`).join('')}<span aria-hidden="true">/</span><span aria-current="page" style="color:var(--fm-ink)">${esc(last)}</span></div>`
+    return `<div class="crumbs" data-testid="breadcrumb"><a href="${noteHref(defaultNote(vault()))}">${esc(vault().name)}</a>${middle.map(p => `<span aria-hidden="true">/</span><span>${esc(p)}</span>`).join('')}<span aria-hidden="true">/</span><span aria-current="page" style="color:var(--fm-ink)">${esc(last)}</span></div>`
   }
   const crumbHead = (middle, last) => `<div class="pane-head">${crumbs(middle, last)}</div>`
   function paneHead (id, i) {
@@ -429,18 +429,18 @@
     const { title, rest } = splitTitle(body)
     const ro = readOnly()
     if (S.view === 'markdown') {
-      return `<div class="note"><label class="sr-only" for="src-${pane}">Markdown source of ${esc(titleOf(id))}</label>
+      return `<div class="note" data-testid="page"><label class="sr-only" for="src-${pane}">Markdown source of ${esc(titleOf(id))}</label>
         <textarea class="md-source" id="src-${pane}" data-src="${pane}" data-id="${esc(id)}" spellcheck="false" ${ro ? 'readonly' : ''}>${esc(md)}</textarea>
         <p class="caption">Editing the file as it is on disk: <code class="raw-code">${esc(id)}.md</code></p></div>`
     }
     S.blocks[pane] = { id, list: parseBlocks(rest) }
     if (!S.blocks[pane].list.length) S.blocks[pane].list.push({ type: 'p', text: '' })
     const props = Object.entries(fm).filter(([k]) => k !== 'icon')
-    return `<article class="note" data-pane="${pane}">
-      ${fm.icon ? `<div class="page-icon" aria-hidden="true">${esc(fm.icon)}</div>` : '<div class="page-spacer"></div>'}
+    return `<article class="note" data-pane="${pane}" data-testid="page">
+      ${fm.icon ? `<div class="page-icon" aria-hidden="true" data-testid="page-icon">${esc(fm.icon)}</div>` : '<div class="page-spacer"></div>'}
       <h1 class="page-title" data-title="${pane}" ${ro ? '' : 'contenteditable="true" spellcheck="false"'}>${esc(title || titleOf(id))}</h1>
       <button class="btn btn-ghost props-toggle" data-act="props" aria-expanded="${S.propsOpen}">${icon(S.propsOpen ? 'chevD' : 'chevR')}Properties</button>
-      ${S.propsOpen ? `<dl class="props">
+      ${S.propsOpen ? `<dl class="props" data-testid="properties">
         ${props.map(([k, val]) => `<dt>${k === 'tags' ? icon('tag') : ''}${esc(k)}</dt><dd>${Array.isArray(val) ? val.map(t => k === 'tags' ? tagChip(t) : `<span class="badge">${esc(t)}</span>`).join('') : esc(val)}</dd>`).join('')}
         <dt>path</dt><dd><code class="raw-code" style="color:var(--fm-slate)">${esc(id)}.md</code></dd>
         </dl>
@@ -456,7 +456,7 @@
     const handle = ro ? '' : `<button class="icon-btn handle" data-act="block-menu" data-i="${i}" tabindex="-1" aria-label="Block actions">${icon('grip')}</button>`
     const cb = b.type === 'task' ? `<input type="checkbox" data-act="task" data-i="${i}" ${b.checked ? 'checked' : ''} ${ro ? 'disabled' : ''} aria-label="Done: ${esc(b.text)}">` : ''
     const editable = !ro && b.type !== 'hr' ? 'contenteditable="true"' : ''
-    return `<div class="block ${BLOCK_CLASS[b.type]} ${b.checked ? 'done' : ''}" data-n="${b.n || ''}">${handle}${cb}<div class="bt" data-i="${i}" ${editable} data-ph="${PLACEHOLDER[b.type] || ''}">${b.type === 'hr' ? '' : inline(b.text)}</div></div>`
+    return `<div class="block ${BLOCK_CLASS[b.type]} ${b.checked ? 'done' : ''}" data-n="${b.n || ''}" data-testid="block-${b.type}">${handle}${cb}<div class="bt" data-i="${i}" data-testid="block-text" ${editable} data-ph="${PLACEHOLDER[b.type] || ''}">${b.type === 'hr' ? '' : inline(b.text)}</div></div>`
   }
 
   function paneOf (el) { return +el.closest('[data-pane]').dataset.pane }
@@ -533,7 +533,7 @@
     const pos = nb.map((n, i) => { const a = i / Math.max(nb.length, 1) * Math.PI * 2 - Math.PI / 2; return { n, x: cx + Math.cos(a) * 80, y: cy + Math.sin(a) * 70 } })
     return `<svg class="graph-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Local graph: ${esc(titleOf(id))} and ${nb.length} linked notes (listed in Backlinks and Outgoing)">
       ${pos.map(p => `<line x1="${cx}" y1="${cy}" x2="${p.x}" y2="${p.y}"/>`).join('')}
-      ${pos.map(p => `<g data-gnote="${esc(p.n)}"><circle cx="${p.x}" cy="${p.y}" r="5" style="fill:var(--fm-tag-${tagColor(tagsOf(p.n)[0] || 'note')}-fg)"/><text x="${p.x}" y="${p.y + 17}" text-anchor="middle">${esc(titleOf(p.n).slice(0, 18))}</text></g>`).join('')}
+      ${pos.map(p => `<g data-gnote="${esc(p.n)}" data-testid="graph-node"><circle cx="${p.x}" cy="${p.y}" r="5" style="fill:var(--fm-tag-${tagColor(tagsOf(p.n)[0] || 'note')}-fg)"/><text x="${p.x}" y="${p.y + 17}" text-anchor="middle">${esc(titleOf(p.n).slice(0, 18))}</text></g>`).join('')}
       <g class="current"><circle cx="${cx}" cy="${cy}" r="7"/><text x="${cx}" y="${cy + 20}" text-anchor="middle">${esc(titleOf(id).slice(0, 18))}</text></g>
     </svg>`
   }
@@ -548,14 +548,14 @@
       else if (c && cols.length) cols[cols.length - 1].cards.push({ done: c[1] === 'x', text: c[2] })
     }
     // Wide page: same container and left edge as other pages, no max width (columns need room).
-    return `<div class="note note-wide"><div class="page-spacer"></div><h1 class="page-title">${esc(titleOf(id))}</h1><p class="caption">A board is a Markdown file (Obsidian Kanban format). Switch to Markdown in the top bar to edit the file.</p>
+    return `<div class="note note-wide" data-testid="page"><div class="page-spacer"></div><h1 class="page-title">${esc(titleOf(id))}</h1><p class="caption">A board is a Markdown file (Obsidian Kanban format). Switch to Markdown in the top bar to edit the file.</p>
       <div class="board">${cols.map(c => `<section class="col" aria-label="${esc(c.name)}"><h3>${esc(c.name)} <span class="micro">${c.cards.length}</span></h3>
-        ${c.cards.map(k => `<div class="card"><span style="${k.done ? 'text-decoration:line-through;color:var(--fm-slate)' : ''}">${inline(k.text)}</span></div>`).join('')}
+        ${c.cards.map(k => `<div class="card" data-testid="board-card"><span style="${k.done ? 'text-decoration:line-through;color:var(--fm-slate)' : ''}">${inline(k.text)}</span></div>`).join('')}
         <button class="btn btn-ghost" style="width:100%;justify-content:flex-start" data-act="proto-only">${icon('plus')}Add card</button></section>`).join('')}</div></div>`
   }
   function tagPageHtml (tag) {
     const ids = Object.keys(notes()).filter(id => tagsOf(id).includes(tag))
-    return `<div class="note"><div class="page-spacer"></div><h1 class="page-title">#${esc(tag)}</h1>
+    return `<div class="note" data-testid="page"><div class="page-spacer"></div><h1 class="page-title">#${esc(tag)}</h1>
       <p class="caption" style="margin:-4px 0 16px">${tagChip(tag)} · ${ids.length} note${ids.length === 1 ? '' : 's'} with this tag</p>
       ${ids.map(id => `<a class="link-item" href="${noteHref(id)}" data-note="${esc(id)}"><strong>${esc(titleOf(id))}</strong><span>${esc(id)}.md · ${tagsOf(id).map(t => '#' + t).join(' ')}</span></a>`).join('')}</div>`
   }
@@ -642,7 +642,7 @@
     const cur = S.lastNote[S.vaultId]
     $('#graphSvg').innerHTML = `<svg class="graph-svg" viewBox="${minX} ${minY} ${w} ${h}" role="img" aria-label="Graph of ${shown.length} notes and ${es.length} links. The same notes are listed below for keyboard use.">
       ${es.map(([a, b]) => `<line data-a="${esc(a)}" data-b="${esc(b)}" x1="${P[a].x}" y1="${P[a].y}" x2="${P[b].x}" y2="${P[b].y}"/>`).join('')}
-      ${shown.map(id => `<g data-gnote="${esc(id)}" class="${id === cur ? 'current' : ''} ${match(id) ? '' : 'dim'}"><circle cx="${P[id].x}" cy="${P[id].y}" r="${5 + Math.min(deg[id], 5)}" style="${id === cur ? '' : `fill:${color(id)}`}"><title>${esc(titleOf(id))}</title></circle><text x="${P[id].x}" y="${P[id].y + 22}" text-anchor="middle">${esc(titleOf(id))}</text></g>`).join('')}
+      ${shown.map(id => `<g data-gnote="${esc(id)}" data-testid="graph-node" class="${id === cur ? 'current' : ''} ${match(id) ? '' : 'dim'}"><circle cx="${P[id].x}" cy="${P[id].y}" r="${5 + Math.min(deg[id], 5)}" style="${id === cur ? '' : `fill:${color(id)}`}"><title>${esc(titleOf(id))}</title></circle><text x="${P[id].x}" y="${P[id].y + 22}" text-anchor="middle">${esc(titleOf(id))}</text></g>`).join('')}
     </svg>`
     $('#graphList').innerHTML = shown.map(id => `<li><a href="${noteHref(id)}" data-note="${esc(id)}">${esc(titleOf(id))}</a> <span class="caption">— ${deg[id]} link${deg[id] === 1 ? '' : 's'}</span></li>`).join('')
   }
@@ -655,7 +655,7 @@
     const nav = `<nav class="settings-nav" aria-label="Settings sections">${sections.map(([k, l, i]) => `<a class="row" href="#/settings/${k}" ${k === section ? 'aria-current="page"' : ''}>${icon(i)}<span class="grow">${l}</span></a>`).join('')}</nav>`
     const pane = { appearance: appearanceHtml, vault: vaultSettingsHtml, agents: agentsHtml, security: securityHtml, team: teamHtml }[section]()
     // One content container for every section: same width rule everywhere.
-    return `<div class="settings">${nav}<div class="settings-pane"><div class="settings-content">${pane}</div></div></div>`
+    return `<div class="settings">${nav}<div class="settings-pane"><div class="settings-content" data-testid="settings-content">${pane}</div></div></div>`
   }
   const RADIO_LABELS = { theme: 'Theme', defaultView: 'Open notes in', width: 'Note width', git: 'Git snapshots', lockmode: 'Lock', osnap: 'Snapshots', scope: 'Scope' }
   function radios (name, opts, cur) {
@@ -684,7 +684,7 @@
   function agentsHtml () {
     return `<h1>Agents</h1>
       <p class="help">Agents (Claude Code, Cursor, the fluffmind CLI) read and write this vault through MCP or the agent API, with a token. Tokens are shown once and stored hashed.</p>
-      <div class="field"><span class="label">MCP endpoint</span><div class="secret"><span style="flex:1">http://127.0.0.1:4321/api/mcp?vault=${esc(S.vaultId)}</span><button class="icon-btn" data-act="copy" data-copy="http://127.0.0.1:4321/api/mcp?vault=${esc(S.vaultId)}" aria-label="Copy MCP endpoint">${icon('copy')}</button></div></div>
+      <div class="field"><span class="label">MCP endpoint</span><div class="secret" data-testid="secret"><span style="flex:1">http://127.0.0.1:4321/api/mcp?vault=${esc(S.vaultId)}</span><button class="icon-btn" data-act="copy" data-copy="http://127.0.0.1:4321/api/mcp?vault=${esc(S.vaultId)}" aria-label="Copy MCP endpoint">${icon('copy')}</button></div></div>
       <div class="toolbar"><h2 style="margin:0">Tokens · ${esc(vault().name)}</h2><button class="btn btn-primary" data-act="new-token">${icon('plus')}Create token</button></div>
       <table class="table"><thead><tr><th>Name</th><th>Scope</th><th>Created</th><th>Last used</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
       ${D.tokens.map((t, i) => `<tr><td>${esc(t.name)}</td><td><span class="tag" data-c="${t.scope === 'write' ? 'orange' : 'blue'}">${t.scope}</span></td><td>${t.created}</td><td>${t.lastUsed}</td><td style="text-align:right"><button class="btn btn-danger" data-act="revoke-token" data-i="${i}">Revoke</button></td></tr>`).join('')}
@@ -1130,7 +1130,7 @@
       { label: 'Close' },
       { label: 'Create link', cls: 'btn-primary', primary: true, run: d => {
         const url = 'https://fluffmind.example.org/invite/' + Math.random().toString(36).slice(2, 8)
-        $('#inviteOut', d).innerHTML = `<p class="help" style="margin-top:16px">Copy this link and send it yourself. No email is sent.</p><div class="secret"><span style="flex:1">${url}</span><button type="button" class="icon-btn" data-act="copy" data-copy="${url}" aria-label="Copy invitation link">${icon('copy')}</button></div>`
+        $('#inviteOut', d).innerHTML = `<p class="help" style="margin-top:16px">Copy this link and send it yourself. No email is sent.</p><div class="secret" data-testid="secret"><span style="flex:1">${url}</span><button type="button" class="icon-btn" data-act="copy" data-copy="${url}" aria-label="Copy invitation link">${icon('copy')}</button></div>`
         return true
       } },
     ])
@@ -1143,7 +1143,7 @@
         const name = $('#tn', d).value.trim() || 'token'
         const secret = 'fm_agent_' + Math.random().toString(36).slice(2, 14)
         D.tokens.push({ name, scope: $('input[name="scope"]:checked', d).value, created: TODAY, lastUsed: 'never' })
-        $('#tokOut', d).innerHTML = `<p class="help">Shown once. Store it in your agent’s config now.</p><div class="secret"><span style="flex:1">${secret}</span><button type="button" class="icon-btn" data-act="copy" data-copy="${secret}" aria-label="Copy token">${icon('copy')}</button></div>`
+        $('#tokOut', d).innerHTML = `<p class="help">Shown once. Store it in your agent’s config now.</p><div class="secret" data-testid="secret"><span style="flex:1">${secret}</span><button type="button" class="icon-btn" data-act="copy" data-copy="${secret}" aria-label="Copy token">${icon('copy')}</button></div>`
         render()
         return true
       } },

@@ -1,0 +1,4 @@
+/* Applied to both targets during screenshots: pin one font so the diff measures layout,
+   and hide the prototype-only review panel. */
+*, *::before, *::after { font-family: "Liberation Sans", Arial, sans-serif !important; }
+#proto { display: none !important; }

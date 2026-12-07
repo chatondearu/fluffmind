@@ -2,8 +2,10 @@
 
 > **Temporary.** This folder exists only while the UI redesign is designed and built
 > ([PRD-044](../../prd/PRD-044-ui-redesign.md), [epic](../../foam/board/epic-ui-redesign.md)).
-> It is **deleted in slice UI-10**, once the redesign ships. Do not import from it,
-> link to it from the app, or add it to CI.
+> It is **deleted in slice UI-10**, once the redesign ships. Do not import from it or
+> link to it from the app. CI only runs the parity suite against it (`e2e/parity/`, job `parity-ui`):
+> every parity test must pass here, and its screens are the screenshot baselines. The `data-testid`
+> attributes in `app.js` are the selectors that suite shares with the app; keep them.
 >
 > It is also the **definition of done**: the shipped UI must match it all the way. Every
 > screen, menu, interaction and state here is listed in the epic's
