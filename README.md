@@ -49,8 +49,10 @@ Requires **Git on PATH**. Node is embedded. Auth/Postgres are disabled.
 Background PID/log: `data/fluffmind.pid` / `data/fluffmind.log`.
 
 By default a save writes the note's own file (editing `foo` changes `foo.md`) and commits
-it to the vault's Git repo. A vault folder that already sits inside a Git repo (e.g.
-`<project>/foam`) gets no nested `.git`: Fluffmind writes the files and leaves commits to you.
+it to the vault's Git repo. An empty vault folder is `git init`ed for you; a non-empty folder
+that is not a repo is not (set `VAULT_GIT_INIT=1` to adopt it), and a vault folder that already
+sits inside a Git repo (e.g. `<project>/foam`) never gets a nested `.git`. In both cases
+Fluffmind writes the files and leaves commits to you.
 The app listens on `127.0.0.1`; there is no login, so `--host` with a non-loopback address is
 refused unless `FLUFFMIND_ALLOW_OPEN=1`.
 

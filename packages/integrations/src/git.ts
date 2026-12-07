@@ -91,30 +91,40 @@ async function remoteHasRefs(remoteUrl: string, accessToken?: string): Promise<b
 }
 
 /**
- * Working copies whose folder sits inside another repo's work tree (e.g. `<repo>/foam`).
+ * Working copies whose folder sits inside another repo's work tree (e.g. `<repo>/foam`),
+ * or is a non-empty plain folder without the `VAULT_GIT_INIT=1` opt-in.
  * Git is skipped for them: no nested `git init`, and the exported helpers below never
  * commit, push, pull or reset the enclosing repo — files are saved, the owner commits.
  */
 const skippedGit = new WeakSet<SimpleGit>()
 
+function skipGit(path: string, reason: string): SimpleGit {
+  console.warn(`[git] ${path}: ${reason} — skipping Git for this vault.`)
+  const git = createGit(path)
+  skippedGit.add(git)
+  return git
+}
+
+/** Fails closed: only Git's own "not a git repository" answer means "outside". */
 async function isInsideWorkTree(path: string): Promise<boolean> {
   try {
     return (await createGit(path).raw(['rev-parse', '--is-inside-work-tree'])).trim() === 'true'
   }
-  catch {
-    return false
+  catch (error) {
+    const message = asErrorMessage(error)
+    if (/not a git repository/i.test(message)) return false
+    // Missing binary, permissions, dubious ownership...: a nested `git init` is worse than no Git.
+    console.warn(`[git] ${path}: work-tree probe failed (${message.trim()})`)
+    return true
   }
 }
 
 /** `git init` the folder, unless it already belongs to an enclosing work tree. */
 async function initUnlessNested(path: string, branch: string): Promise<SimpleGit> {
   await mkdir(path, { recursive: true })
+  if (await isInsideWorkTree(path))
+    return skipGit(path, 'inside an existing Git work tree, or the probe failed (no nested repo)')
   const git = createGit(path)
-  if (await isInsideWorkTree(path)) {
-    console.warn(`[git] ${path} is inside an existing Git work tree — skipping Git for this vault (no nested repo).`)
-    skippedGit.add(git)
-    return git
-  }
   await git.init(['--initial-branch', branch])
   return git
 }
@@ -132,13 +142,14 @@ async function ensureOriginRemote(git: SimpleGit, remoteUrl: string): Promise<vo
  * - empty/missing path + remote with commits: clone.
  * - empty/missing path + empty remote (no branches): `git init` + `remote add origin`.
  * - empty/missing path, no remote: `git init` a fresh local repo.
- * - existing files but not yet a repo, no remote: `git init` in place, adopting the
- *   existing files (local-only self-hosting on top of a pre-existing plain folder).
- *   Attaching a remote to a non-empty not-yet-a-repo directory isn't supported here —
- *   merging unrelated histories is out of scope for this spike.
+ * - existing files but not yet a repo: Git skipped, unless the operator opts in with
+ *   `VAULT_GIT_INIT=1` — then `git init` in place, adopting the existing files. The
+ *   folder may sit inside a repo the server cannot see (e.g. a compose bind mount of
+ *   `<repo>/foam`), so adopting it is never automatic. Attaching a remote to a
+ *   non-empty not-yet-a-repo directory isn't supported here.
  * - already a repo: fetch/checkout the target branch if a remote is configured.
- * - any "init" case where the folder is inside another work tree: no init, Git skipped
- *   (see `skippedGit`).
+ * - any "init" case where the folder is inside another work tree, or the work-tree
+ *   probe fails: no init, Git skipped (see `skippedGit`).
  */
 export async function ensureWorkingCopy(config: WorkingCopyConfig): Promise<SimpleGit> {
   const { path, remoteUrl, networkRemoteUrl, accessToken: explicitToken, branch } = config
@@ -167,6 +178,8 @@ export async function ensureWorkingCopy(config: WorkingCopyConfig): Promise<Simp
     }
   }
   else if (!hasGitDir(path)) {
+    if (process.env.VAULT_GIT_INIT !== '1')
+      return skipGit(path, 'has files but is not a Git repository (set VAULT_GIT_INIT=1 to git init it)')
     git = await initUnlessNested(path, branch)
     if (skippedGit.has(git)) return git
   }
