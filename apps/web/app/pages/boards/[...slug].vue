@@ -95,7 +95,7 @@ async function save() {
       <div class="flex flex-wrap items-center gap-2">
         <NuxtLink to="/">
           <FluffmindButton variant="tonal" size="sm">
-            ← {{ t('board.notes') }}
+            <span class="i-lucide-arrow-left" aria-hidden="true" /> {{ t('board.notes') }}
           </FluffmindButton>
         </NuxtLink>
         <NuxtLink v-if="data" :to="`/notes/${id}`">

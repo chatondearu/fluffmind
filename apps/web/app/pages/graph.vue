@@ -28,7 +28,7 @@ function onSelectNode(id: string) {
       </div>
       <NuxtLink to="/">
         <FluffmindButton variant="tonal" size="sm">
-          ← {{ t('graph.notes') }}
+          <span class="i-lucide-arrow-left" aria-hidden="true" /> {{ t('graph.notes') }}
         </FluffmindButton>
       </NuxtLink>
     </header>

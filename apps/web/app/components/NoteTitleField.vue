@@ -12,6 +12,7 @@ const { t } = useI18n()
   <div role="heading" aria-level="1" class="mb-6 fm-page-title">
     <EditableSurface
       v-model="model"
+      text-class="fm-page-title"
       :placeholder="t('notePage.untitled')"
       :multiline="false"
     />

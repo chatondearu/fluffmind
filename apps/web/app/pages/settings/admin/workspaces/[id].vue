@@ -101,7 +101,7 @@ onMounted(() => {
     <header class="mb-8">
       <p class="mb-3">
         <NuxtLink to="/settings/admin" class="md3-body-md text-primary underline">
-          ← {{ t('admin.page.title') }}
+          <span class="i-lucide-arrow-left" aria-hidden="true" /> {{ t('admin.page.title') }}
         </NuxtLink>
       </p>
       <template v-if="workspace">
