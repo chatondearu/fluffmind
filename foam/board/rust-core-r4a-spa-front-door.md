@@ -1,6 +1,6 @@
 ---
 title: "feat(core): embedded SPA and Rust front door for solo instances"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-07
 blocked_by: [rust-core-r2b-links-graph-search]
@@ -22,7 +22,7 @@ Nuxt builds as an SPA embedded in the binary; `fluffmind serve --vault <dir>` ru
 
 ## Notes
 
-- PR: (set when opened)
+- PR: https://github.com/chatondearu/fluffmind/pull/175
 - SPA: `ssr: false`. `nuxi generate` writes `apps/web/.output/public`; `rust-embed` embeds it in release builds (`allow_missing`: without a build the binary still serves the API and answers `/` with "The UI is not built…"); debug builds read the folder from disk. `spa.rs` serves files (`_nuxt/` immutable, others `no-cache`, plain relative paths only), `200.html` then `index.html` as the shell for every other `GET` outside `/api`, `/core/` and `/health`; a missing `_nuxt/` file is a 404, never HTML. The Node server keeps serving the same SPA shell (team instances until R5a); `00-sync-auth-runtime` still sets `authEnabled` per request there. The generated shell is built without `DATABASE_URL`, so it is solo (`authEnabled: false`). The open-instance guard and the vault bootstrap skip `import.meta.prerender` (generate prerenders the shell, no server listens).
 - SSR-only code removed: the `import.meta.server` session fetch in `auth.global.ts`, the server origin and cookie forwarding in `useAuth.ts`, `nitro.experimental.websocket`, `/ws/vault` and `vault-ws-peers.ts`. Live updates: `GET /api/events` (SSE) on both stacks, one `vault-invalidate` JSON per message, scoped server-side to the active workspace (Node: session; Rust: the UI vault), so the client no longer filters by id. Node's note read drops `html` (`render.ts`, `wikilink-render.ts`, `remark-rehype`, `rehype-stringify`, `unified` removed): the page never used it, the editor renders the Markdown.
 - Rust `/api/*` (`api.rs`), Node's request and answer shapes (`committed`/`pushed` always false), on the **first configured vault** (`--vault` = `default`; shortcut until the vault switcher of UI-3): `GET|POST /api/notes`, `GET|PUT|PATCH|DELETE /api/notes/{*id}` (`{ newId }` or `{ folder }`), `POST /api/folders`, `PATCH|DELETE /api/folders/{*path}` (`?recursive`), `GET /api/graph`, `GET /api/sync-status` (`{ snapshot }`), `POST /api/sync/snapshot`, `GET /api/events`. Search is the sidebar's client-side filter over `GET /api/notes`; boards use the note read and a body-only `PUT`.
