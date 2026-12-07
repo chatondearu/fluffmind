@@ -102,6 +102,7 @@ layout:
   sidebar-collapsed: 0px          # hidden; reopened from the top bar
   right-rail-width: 300px         # backlinks / keywords / outline
   note-max-width: 720px
+  settings-content-width: 880px   # one max width for every settings section
   top-bar-height: 44px
   breakpoints: { mobile: "< 768px", tablet: "768–1279px", desktop: "≥ 1280px" }
 ---
@@ -294,6 +295,20 @@ App components specific to FluffMind:
 | ≥ 1280px | Sidebar + tabs + note (720px column, centred, or two panes when split) + optional right rail. |
 
 The `cda-design-loop` pass checks these three widths: **375, 768, 1440**.
+
+### Page containers (one rule each, no per-page widths)
+
+- **Content page** (note, tag view, missing note): pane header with breadcrumb, then
+  the page container — `note-max-width` column plus `spacing.page` side padding,
+  centred in the pane on wide screens; **everything inside is left-aligned** (title,
+  captions, lists). Only empty states centre their own text.
+- **Wide page** (board, graph list): same pane header and left edge as a content page,
+  no max width.
+- **Settings**: the section list plus a pane that fills the rest of the main area; every
+  section (and every Team tab) renders in the same content container, left-aligned,
+  `settings-content-width` max. Fields, tables and tabs take the container's full width;
+  no section sets its own width.
+- **Full-screen card** (lock, sign-in, onboarding): centred card, by design.
 
 ## Do / Don't
 

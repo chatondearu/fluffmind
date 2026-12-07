@@ -80,7 +80,8 @@ Not in scope of parity: the dashed "Prototype controls" panel (review tool only)
 - [ ] Split: button, `Alt`-click and "Open to the right"; the right pane has its own header and a close button; links clicked in the right pane open there; one note is never open in both panes → UI-3
 - [ ] Pane header: breadcrumb `vault / folders / note`, Read-only badge → UI-3
 - [ ] Mobile (< 768px): ☰ opens the sidebar as a drawer with a scrim, Esc/scrim close it and focus returns to ☰; tabs and split hidden; the title shows in the top bar; 44px touch targets → UI-3
-- [ ] Missing note: empty state "This note does not exist" with "Create it" → UI-3
+- [ ] One page container for every content page (note, tag view, missing note): pane header with breadcrumb, then the note column; title, captions and lists left-aligned, never centred; the board uses the same container and left edge without a max width (brief § Page containers) → UI-3
+- [ ] Missing note: empty state "This note does not exist" with "Create it", inside the page container → UI-3
 - [ ] `/` opens the vault's last note, or its index → UI-3
 
 ### Command palette, quick switcher, tag view
@@ -91,7 +92,7 @@ Not in scope of parity: the dashed "Prototype controls" panel (review tool only)
 - [ ] `⌘O` quick switcher: notes only, "Create note "…"" when no title matches → UI-4
 - [ ] Vault mode ("Switch vault…") and link mode (picker for "Link to note" / `[[`) → UI-4
 - [ ] Keyboard: ↑ ↓ ↵, `⌘↵` opens to the right, Esc closes and returns focus, Tab stays inside; footer hints → UI-4
-- [ ] Tag view (`/v/<vault>/tag/<tag>`): tag chip title, note count, one row per note with path and tags → UI-4
+- [ ] Tag view (`/v/<vault>/tag/<tag>`): breadcrumb `vault / Tags / #tag`, `#tag` title, chip + note count line, one row per note with path and tags, all in the shared page container and left-aligned like a note → UI-4
 
 ### Note page
 
@@ -138,7 +139,8 @@ Not in scope of parity: the dashed "Prototype controls" panel (review tool only)
 
 ### Settings
 
-- [ ] Settings layout: section list (Appearance, Vault, Agents, Security, Team in team mode) + pane; mobile: horizontal section list → UI-9
+- [ ] Settings layout: section list (Appearance, Vault, Agents, Security, Team in team mode) + pane filling the rest of the main area; mobile: horizontal section list → UI-9
+- [ ] One settings content container: every section and every Team tab left-aligned with the same max width (`settings-content-width`); fields, tables and tabs take the container's full width; no per-section widths → UI-9
 - [ ] Appearance: Theme, Open notes in (Rendered/Markdown), Note width → UI-9
 - [ ] Vault: Name, Folder (read-only, help), Content roots, Git snapshots radios + status + "Snapshot now", owner-only notice, Danger zone "Remove vault…" with a confirm dialog that keeps the folder → UI-9
 - [ ] Agents: MCP endpoint with copy, tokens table (name, scope chip, created, last used, Revoke with confirm), "Create token" dialog (name, scope) showing the secret once with copy → UI-9

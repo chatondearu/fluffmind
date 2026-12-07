@@ -403,17 +403,21 @@
     const v = S.current
     if (v.kind === 'settings') return settingsHtml(v.section)
     if (v.kind === 'graph') return graphPageHtml()
-    if (v.kind === 'tag') return tagPageHtml(v.tag)
-    if (v.kind === 'missing') return `<div class="empty">${icon('file')}<h2>This note does not exist</h2><p>Nothing at <code>${esc(v.id)}.md</code>.</p><button class="btn btn-primary btn-lg" data-act="create-note" data-target="${esc(v.id)}">Create it</button></div>`
+    // Every page sits in a .pane with a crumb header and the shared .note page container.
+    if (v.kind === 'tag') return `<section class="pane" aria-label="#${esc(v.tag)}">${crumbHead(['Tags'], '#' + v.tag)}${tagPageHtml(v.tag)}</section>`
+    if (v.kind === 'missing') return `<section class="pane" aria-label="Note not found">${crumbHead(v.id.split('/').slice(0, -1), v.id.split('/').pop())}<div class="note"><div class="empty">${icon('file')}<h2>This note does not exist</h2><p>Nothing at <code>${esc(v.id)}.md</code>.</p><button class="btn btn-primary btn-lg" data-act="create-note" data-target="${esc(v.id)}">Create it</button></div></div></section>`
     if (v.kind === 'board' && S.view === 'rendered') return `<section class="pane" data-pane="0" aria-label="${esc(titleOf(v.id))}">${paneHead(v.id, 0)}${boardHtml(v.id)}</section>`
     const ids = [v.id]
     if (S.split && v.kind === 'note') ids.push(S.split)
     return ids.map((id, i) => `<section class="pane" data-pane="${i}" aria-label="${esc(titleOf(id))}">${paneHead(id, i)}${noteHtml(id, i)}</section>`).join('')
   }
 
+  function crumbs (middle, last) {
+    return `<div class="crumbs"><a href="${noteHref(defaultNote(vault()))}">${esc(vault().name)}</a>${middle.map(p => `<span aria-hidden="true">/</span><span>${esc(p)}</span>`).join('')}<span aria-hidden="true">/</span><span aria-current="page" style="color:var(--fm-ink)">${esc(last)}</span></div>`
+  }
+  const crumbHead = (middle, last) => `<div class="pane-head">${crumbs(middle, last)}</div>`
   function paneHead (id, i) {
-    const parts = id.split('/')
-    return `<div class="pane-head"><div class="crumbs"><a href="${noteHref(defaultNote(vault()))}">${esc(vault().name)}</a>${parts.slice(0, -1).map(p => `<span aria-hidden="true">/</span><span>${esc(p)}</span>`).join('')}<span aria-hidden="true">/</span><span aria-current="page" style="color:var(--fm-ink)">${esc(titleOf(id))}</span></div>
+    return `<div class="pane-head">${crumbs(id.split('/').slice(0, -1), titleOf(id))}
       ${readOnly() ? '<span class="badge">Read-only</span>' : ''}
       ${i === 1 ? `<button class="icon-btn" style="margin-left:auto" data-act="close-split" aria-label="Close right pane">${icon('x')}</button>` : ''}</div>`
   }
@@ -433,7 +437,7 @@
     if (!S.blocks[pane].list.length) S.blocks[pane].list.push({ type: 'p', text: '' })
     const props = Object.entries(fm).filter(([k]) => k !== 'icon')
     return `<article class="note" data-pane="${pane}">
-      ${fm.icon ? `<div class="page-icon" aria-hidden="true">${esc(fm.icon)}</div>` : '<div style="height:40px"></div>'}
+      ${fm.icon ? `<div class="page-icon" aria-hidden="true">${esc(fm.icon)}</div>` : '<div class="page-spacer"></div>'}
       <h1 class="page-title" data-title="${pane}" ${ro ? '' : 'contenteditable="true" spellcheck="false"'}>${esc(title || titleOf(id))}</h1>
       <button class="btn btn-ghost props-toggle" data-act="props" aria-expanded="${S.propsOpen}">${icon(S.propsOpen ? 'chevD' : 'chevR')}Properties</button>
       ${S.propsOpen ? `<dl class="props">
@@ -543,14 +547,16 @@
       if (h) cols.push({ name: h[1], cards: [] })
       else if (c && cols.length) cols[cols.length - 1].cards.push({ done: c[1] === 'x', text: c[2] })
     }
-    return `<div class="note" style="max-width:none;padding:8px 24px 0"><h1 class="page-title">${esc(titleOf(id))}</h1><p class="caption">A board is a Markdown file (Obsidian Kanban format). Switch to Markdown in the top bar to edit the file.</p></div>
+    // Wide page: same container and left edge as other pages, no max width (columns need room).
+    return `<div class="note note-wide"><div class="page-spacer"></div><h1 class="page-title">${esc(titleOf(id))}</h1><p class="caption">A board is a Markdown file (Obsidian Kanban format). Switch to Markdown in the top bar to edit the file.</p>
       <div class="board">${cols.map(c => `<section class="col" aria-label="${esc(c.name)}"><h3>${esc(c.name)} <span class="micro">${c.cards.length}</span></h3>
         ${c.cards.map(k => `<div class="card"><span style="${k.done ? 'text-decoration:line-through;color:var(--fm-slate)' : ''}">${inline(k.text)}</span></div>`).join('')}
-        <button class="btn btn-ghost" style="width:100%;justify-content:flex-start" data-act="proto-only">${icon('plus')}Add card</button></section>`).join('')}</div>`
+        <button class="btn btn-ghost" style="width:100%;justify-content:flex-start" data-act="proto-only">${icon('plus')}Add card</button></section>`).join('')}</div></div>`
   }
   function tagPageHtml (tag) {
     const ids = Object.keys(notes()).filter(id => tagsOf(id).includes(tag))
-    return `<div class="note"><div style="height:40px"></div><h1 class="page-title">${tagChip(tag)} <span class="muted" style="font-size:22px">${ids.length} notes</span></h1>
+    return `<div class="note"><div class="page-spacer"></div><h1 class="page-title">#${esc(tag)}</h1>
+      <p class="caption" style="margin:-4px 0 16px">${tagChip(tag)} · ${ids.length} note${ids.length === 1 ? '' : 's'} with this tag</p>
       ${ids.map(id => `<a class="link-item" href="${noteHref(id)}" data-note="${esc(id)}"><strong>${esc(titleOf(id))}</strong><span>${esc(id)}.md · ${tagsOf(id).map(t => '#' + t).join(' ')}</span></a>`).join('')}</div>`
   }
 
@@ -648,7 +654,8 @@
     if (!sections.some(s => s[0] === section)) section = 'appearance'
     const nav = `<nav class="settings-nav" aria-label="Settings sections">${sections.map(([k, l, i]) => `<a class="row" href="#/settings/${k}" ${k === section ? 'aria-current="page"' : ''}>${icon(i)}<span class="grow">${l}</span></a>`).join('')}</nav>`
     const pane = { appearance: appearanceHtml, vault: vaultSettingsHtml, agents: agentsHtml, security: securityHtml, team: teamHtml }[section]()
-    return `<div class="settings">${nav}<div class="settings-pane">${pane}</div></div>`
+    // One content container for every section: same width rule everywhere.
+    return `<div class="settings">${nav}<div class="settings-pane"><div class="settings-content">${pane}</div></div></div>`
   }
   const RADIO_LABELS = { theme: 'Theme', defaultView: 'Open notes in', width: 'Note width', git: 'Git snapshots', lockmode: 'Lock', osnap: 'Snapshots', scope: 'Scope' }
   function radios (name, opts, cur) {
@@ -702,10 +709,10 @@
     const tab = (k, l) => `<button role="tab" id="tt-${k}" aria-selected="${S.teamTab === k}" aria-controls="team-panel" data-act="team-tab" data-k="${k}">${l}</button>`
     let panel = ''
     if (S.teamTab === 'members') {
-      panel = `<div class="toolbar"><input class="input" style="max-width:260px;height:32px" placeholder="Filter people" aria-label="Filter people"><button class="btn btn-primary" data-act="invite">${icon('plus')}Invite people</button></div>
+      panel = `<div class="toolbar"><input class="input" placeholder="Filter people" aria-label="Filter people"><button class="btn btn-primary" data-act="invite">${icon('plus')}Invite people</button></div>
         <table class="table"><thead><tr><th>Name</th><th>Email</th><th>Teams</th><th>Role</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
         ${D.users.map((u, i) => `<tr class="${u.disabled ? 'disabled' : ''}"><td>${u.disabled ? '<span class="badge">disabled</span> ' : ''}${esc(u.name)}</td><td>${esc(u.email)}</td><td>${u.teams.map(t => `<span class="tag" data-c="${tagColor(t)}">${esc(t)}</span>`).join(' ') || '—'}</td>
-        <td><select class="select" style="height:32px;width:auto" aria-label="Role of ${esc(u.name)}"><option ${u.role === 'Admin' ? 'selected' : ''}>Admin</option><option ${u.role === 'Member' ? 'selected' : ''}>Member</option></select></td>
+        <td><select class="select" aria-label="Role of ${esc(u.name)}"><option ${u.role === 'Admin' ? 'selected' : ''}>Admin</option><option ${u.role === 'Member' ? 'selected' : ''}>Member</option></select></td>
         <td style="text-align:right"><button class="icon-btn" data-act="user-menu" data-i="${i}" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${esc(u.name)}">${icon('more')}</button></td></tr>`).join('')}
         </tbody></table>`
     } else if (S.teamTab === 'teams') {
@@ -714,9 +721,9 @@
         ${D.teams.map(t => `<tr><td><span class="tag" data-c="${tagColor(t.name)}">${esc(t.name)}</span></td><td>${t.members}</td><td>${Object.entries(D.grants).filter(([, g]) => g.some(x => x.who === t.name)).map(([v]) => esc(vault(v).name)).join(', ') || '—'}</td></tr>`).join('')}</tbody></table>`
     } else if (S.teamTab === 'access') {
       const g = D.grants[S.grantVault] || []
-      panel = `<div class="field" style="max-width:280px"><label for="gv">Vault</label><select class="select" id="gv" data-act="grant-vault">${D.vaults.map(v => `<option value="${v.id}" ${v.id === S.grantVault ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></div>
+      panel = `<div class="field"><label for="gv">Vault</label><select class="select" id="gv" data-act="grant-vault">${D.vaults.map(v => `<option value="${v.id}" ${v.id === S.grantVault ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select></div>
         <table class="table"><thead><tr><th>Who</th><th>Access</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
-        ${g.map(x => `<tr><td>${x.kind === 'team' ? `<span class="tag" data-c="${tagColor(x.who)}">${esc(x.who)}</span> team` : esc(x.who)}</td><td><select class="select" style="height:32px;width:auto" aria-label="Access for ${esc(x.who)}">${['read', 'write', 'owner'].map(r => `<option ${r === x.role ? 'selected' : ''}>${r}</option>`).join('')}</select></td><td style="text-align:right"><button class="btn btn-danger" data-act="proto-only">Remove</button></td></tr>`).join('')}
+        ${g.map(x => `<tr><td>${x.kind === 'team' ? `<span class="tag" data-c="${tagColor(x.who)}">${esc(x.who)}</span> team` : esc(x.who)}</td><td><select class="select" aria-label="Access for ${esc(x.who)}">${['read', 'write', 'owner'].map(r => `<option ${r === x.role ? 'selected' : ''}>${r}</option>`).join('')}</select></td><td style="text-align:right"><button class="btn btn-danger" data-act="proto-only">Remove</button></td></tr>`).join('')}
         </tbody></table><button class="btn btn-ghost" style="margin-top:8px" data-act="proto-only">${icon('plus')}Add team or person</button>
         <p class="help">read: browse, search, MCP read · write: + edit notes and folders · owner: + vault settings, access and agent tokens. Admins see every vault.</p>`
     } else {
