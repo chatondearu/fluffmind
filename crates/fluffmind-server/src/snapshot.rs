@@ -1,0 +1,377 @@
+//! Optional per-vault Git snapshot (PLAN-043 R3, ADR-021 §4). Shells out to the host `git`
+//! (ADR-003, amended); a save never waits for it.
+//!
+//! - `off` (default) never spawns `git`.
+//! - `commit` commits the vault's own subtree `idle` after the last save through the API,
+//!   or at once on "Snapshot now".
+//! - `sync` then fetches `origin`, rebases on `origin/<branch>` and pushes. A rebase
+//!   conflict or a rejected push keeps the local commit and reports `diverged`; no file is
+//!   overwritten.
+//!
+//! No `git` on `PATH` → `unavailable`. Never `git init` unless the entry sets
+//! `git_init = true`, and only when the folder is outside any work tree; a probe error
+//! counts as "inside" (fail closed). A vault inside an enclosing repository commits only
+//! its own subtree. A container that mounts only the vault cannot see a parent `.git`, so
+//! that folder looks like a plain one and is not initialized either.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::str::FromStr;
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tokio::sync::Mutex;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GitMode {
+    #[default]
+    Off,
+    Commit,
+    Sync,
+}
+
+impl FromStr for GitMode {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s {
+            "off" => Ok(Self::Off),
+            "commit" => Ok(Self::Commit),
+            "sync" => Ok(Self::Sync),
+            _ => Err(format!("git must be off, commit or sync, not \"{s}\"")),
+        }
+    }
+}
+
+/// Idle time after the last save before a snapshot runs (PRD-043: 2 min).
+pub const DEFAULT_IDLE: Duration = Duration::from_secs(120);
+/// Bounds a hung remote or credential prompt; the vault write lock may be held meanwhile.
+const GIT_TIMEOUT: Duration = Duration::from_secs(60);
+const COMMIT_MESSAGE: &str = "fluffmind snapshot";
+
+/// First `git` on `PATH`. A file lookup: no process is spawned.
+pub fn find_git() -> Option<PathBuf> {
+    let names: &[&str] = if cfg!(windows) {
+        &["git.exe", "git.cmd"]
+    } else {
+        &["git"]
+    };
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+        .find(|path| path.is_file())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Status {
+    pub mode: GitMode,
+    /// `off`, `unavailable`, `clean`, `pending`, `diverged` or `error`.
+    pub status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+/// `("diverged" | "error", message)` of the last snapshot.
+type Problem = (&'static str, String);
+
+fn error(message: impl Into<String>) -> Problem {
+    ("error", redact(&message.into()))
+}
+
+/// A remote URL in Git's stderr may carry `user:token@`; the status is shown in the UI.
+fn redact(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let (head, tail) = rest.split_at(at + 3);
+        out.push_str(head);
+        let end = tail
+            .find(|c: char| c == '/' || c.is_whitespace() || c == '\'')
+            .unwrap_or(tail.len());
+        match tail[..end].rfind('@') {
+            Some(cred) => {
+                out.push_str("***");
+                rest = &tail[cred..];
+            }
+            None => rest = tail,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+#[derive(Default)]
+struct State {
+    /// Saves seen, and saves the last finished snapshot covered.
+    saves: u64,
+    covered: u64,
+    problem: Option<Problem>,
+}
+
+pub struct Snapshotter {
+    mode: GitMode,
+    git: Option<PathBuf>,
+    git_init: bool,
+    dir: PathBuf,
+    idle: Duration,
+    /// The vault's write lock: a commit or rebase never interleaves with a save.
+    writes: Arc<Mutex<()>>,
+    state: StdMutex<State>,
+    /// One snapshot at a time per vault.
+    running: Mutex<()>,
+}
+
+impl Snapshotter {
+    pub fn new(
+        mode: GitMode,
+        git: Option<PathBuf>,
+        git_init: bool,
+        dir: PathBuf,
+        idle: Duration,
+        writes: Arc<Mutex<()>>,
+    ) -> Self {
+        Self {
+            mode,
+            git,
+            git_init,
+            dir,
+            idle,
+            writes,
+            state: StdMutex::default(),
+            running: Mutex::new(()),
+        }
+    }
+
+    fn active_git(&self) -> Option<&Path> {
+        if self.mode == GitMode::Off {
+            return None;
+        }
+        self.git.as_deref()
+    }
+
+    /// A save went through the API: snapshot once `idle` passes without another one.
+    pub fn touched(self: &Arc<Self>) {
+        if self.active_git().is_none() {
+            return;
+        }
+        let save = {
+            let mut state = self.state.lock().unwrap();
+            state.saves += 1;
+            state.saves
+        };
+        let this = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(this.idle).await;
+            let due = {
+                let state = this.state.lock().unwrap();
+                state.saves == save && state.covered < save
+            };
+            if due {
+                this.run().await;
+            }
+        });
+    }
+
+    pub fn status(&self) -> Status {
+        let (status, message) = match (self.mode, &self.git) {
+            (GitMode::Off, _) => ("off", None),
+            (_, None) => (
+                "unavailable",
+                Some("No git on PATH: snapshots are off, saves still work".into()),
+            ),
+            _ => {
+                let state = self.state.lock().unwrap();
+                match &state.problem {
+                    Some((kind, message)) => (*kind, Some(message.clone())),
+                    None if state.saves > state.covered => ("pending", None),
+                    None => ("clean", None),
+                }
+            }
+        };
+        Status {
+            mode: self.mode,
+            status,
+            message,
+        }
+    }
+
+    /// "Snapshot now", and the debounce timer.
+    pub async fn run(&self) -> Status {
+        let Some(git) = self.active_git() else {
+            return self.status();
+        };
+        let _one = self.running.lock().await;
+        let seen = self.state.lock().unwrap().saves;
+        let result = self.snapshot(git).await;
+        {
+            let mut state = self.state.lock().unwrap();
+            state.covered = state.covered.max(seen);
+            state.problem = result.err();
+        }
+        self.status()
+    }
+
+    async fn snapshot(&self, git: &Path) -> Result<(), Problem> {
+        let identity = {
+            let _writes = self.writes.lock().await;
+            self.ensure_repo(git).await?;
+            let identity = self.identity(git).await;
+            let dirty = self
+                .git(git, &["status", "--porcelain", "--", "."])
+                .await
+                .map_err(error)?;
+            if !dirty.trim().is_empty() {
+                self.git(git, &["add", "-A", "--", "."])
+                    .await
+                    .map_err(error)?;
+                // A pathspec commits only this subtree, never what else is staged in an
+                // enclosing repository.
+                let commit = ["commit", "-q", "-m", COMMIT_MESSAGE, "--", "."];
+                self.git(git, &[&identity[..], &commit[..]].concat())
+                    .await
+                    .map_err(error)?;
+            }
+            identity
+        };
+        if self.mode == GitMode::Sync {
+            self.sync(git, &identity).await?;
+        }
+        Ok(())
+    }
+
+    /// Fail closed: only Git's "not a git repository" answer means "outside a work tree".
+    async fn ensure_repo(&self, git: &Path) -> Result<(), Problem> {
+        match self.git(git, &["rev-parse", "--is-inside-work-tree"]).await {
+            Ok(out) if out.trim() == "true" => Ok(()),
+            Ok(out) => Err(error(format!("Not a Git work tree ({})", out.trim()))),
+            Err(e) if e.to_ascii_lowercase().contains("not a git repository") => {
+                if !self.git_init {
+                    return Err(error(
+                        "Not a Git repository: set git_init = true on this vault to create one",
+                    ));
+                }
+                self.git(git, &["init", "-q"])
+                    .await
+                    .map(drop)
+                    .map_err(error)
+            }
+            Err(e) => Err(error(format!(
+                "Git work-tree probe failed, snapshot skipped: {e}"
+            ))),
+        }
+    }
+
+    /// `-c user.*` only for what the repo and the host leave unset: never override theirs.
+    async fn identity(&self, git: &Path) -> Vec<&'static str> {
+        let set = self
+            .git(git, &["config", "--get-regexp", r"^user\.(name|email)$"])
+            .await
+            .unwrap_or_default();
+        let mut args = Vec::new();
+        if !set.lines().any(|l| l.starts_with("user.name ")) {
+            args.extend(["-c", "user.name=Fluffmind"]);
+        }
+        if !set.lines().any(|l| l.starts_with("user.email ")) {
+            args.extend(["-c", "user.email=fluffmind@localhost"]);
+        }
+        args
+    }
+
+    async fn sync(&self, git: &Path, identity: &[&str]) -> Result<(), Problem> {
+        let branch = self
+            .git(git, &["symbolic-ref", "--short", "HEAD"])
+            .await
+            .map_err(|e| error(format!("No branch checked out: {e}")))?;
+        let branch = branch.trim();
+        self.git(git, &["fetch", "-q", "origin"])
+            .await
+            .map_err(error)?;
+        let upstream = format!("refs/remotes/origin/{branch}");
+        // An empty remote has no branch yet: nothing to rebase on.
+        if self
+            .git(git, &["rev-parse", "--verify", "-q", &upstream])
+            .await
+            .is_ok()
+        {
+            let _writes = self.writes.lock().await;
+            let rebase = ["rebase", "-q", "--no-autostash", upstream.as_str()];
+            if let Err(e) = self.git(git, &[identity, &rebase[..]].concat()).await {
+                // A conflict leaves a rebase to abort; a refused start (dirty tree) does not.
+                return Err(if self.git(git, &["rebase", "--abort"]).await.is_ok() {
+                    (
+                        "diverged",
+                        "Local and remote changes conflict: local commits kept, resolve by hand, then snapshot again".into(),
+                    )
+                } else {
+                    error(format!("Rebase failed: {e}"))
+                });
+            }
+        }
+        let refspec = format!("HEAD:refs/heads/{branch}");
+        match self.git(git, &["push", "origin", &refspec]).await {
+            Ok(_) => Ok(()),
+            Err(e) if e.contains("[rejected]") => Err((
+                "diverged",
+                "Push rejected: the remote moved on, local commits kept".into(),
+            )),
+            Err(e) => Err(error(e)),
+        }
+    }
+
+    /// stdout, or stderr as the error.
+    async fn git(&self, git: &Path, args: &[&str]) -> Result<String, String> {
+        let mut command = tokio::process::Command::new(git);
+        command
+            .args(args)
+            .current_dir(&self.dir)
+            .stdin(Stdio::null())
+            .kill_on_drop(true)
+            // English messages for the probe; never prompt; never follow a caller's repo.
+            .env("LC_ALL", "C")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE");
+        let output = match tokio::time::timeout(GIT_TIMEOUT, command.output()).await {
+            Ok(Ok(output)) => output,
+            Ok(Err(e)) => return Err(format!("git {}: {e}", args[0])),
+            Err(_) => return Err(format!("git {} timed out", args[0])),
+        };
+        if output.status.success() {
+            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+        }
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(if stderr.is_empty() {
+            format!("git {} failed ({})", args[0], output.status)
+        } else {
+            stderr
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_git_modes() {
+        assert_eq!("off".parse(), Ok(GitMode::Off));
+        assert_eq!("commit".parse(), Ok(GitMode::Commit));
+        assert_eq!("sync".parse(), Ok(GitMode::Sync));
+        assert!("live".parse::<GitMode>().is_err());
+    }
+
+    #[test]
+    fn redacts_credentials_in_urls() {
+        assert_eq!(
+            redact("fatal: unable to access 'https://user:tok@example.com/r.git/': 403"),
+            "fatal: unable to access 'https://***@example.com/r.git/': 403"
+        );
+        assert_eq!(
+            redact("ssh://git@host/x and https://h/y"),
+            "ssh://***@host/x and https://h/y"
+        );
+        assert_eq!(redact("no url"), "no url");
+    }
+}

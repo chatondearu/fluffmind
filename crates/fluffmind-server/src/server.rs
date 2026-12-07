@@ -4,10 +4,13 @@
 //! `GET /health` · `GET /core/v1/events` (SSE) · `GET /core/v1/vaults/{vault}/notes`
 //! (list + folders) · `GET …/graph` · `GET …/search?q=&limit=` ·
 //! `GET|PUT|PATCH|DELETE /core/v1/vaults/{vault}/notes/{*id}` ·
-//! `POST /core/v1/vaults/{vault}/folders` · `PATCH|DELETE /core/v1/vaults/{vault}/folders/{*path}`
+//! `POST /core/v1/vaults/{vault}/folders` · `PATCH|DELETE /core/v1/vaults/{vault}/folders/{*path}` ·
+//! `GET|POST /core/v1/vaults/{vault}/snapshot` (R3: status, "Snapshot now")
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
@@ -27,6 +30,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 
 use crate::config::{is_loopback, VaultEntry};
+use crate::snapshot::{Snapshotter, Status};
 use crate::vault::{Vault, VaultError};
 
 /// Notes are text; this only bounds a runaway client.
@@ -36,6 +40,10 @@ pub struct Config {
     pub vaults: Vec<VaultEntry>,
     /// Bearer token; `None` disables the gate (loopback only, enforced at startup).
     pub token: Option<String>,
+    /// The host `git` (`snapshot::find_git`); `None` = snapshots `unavailable`.
+    pub git: Option<PathBuf>,
+    /// Idle time after the last save before a snapshot (`snapshot::DEFAULT_IDLE`).
+    pub snapshot_idle: Duration,
 }
 
 /// A change made through this API, sent on `GET /core/v1/events`. `change` is
@@ -55,12 +63,17 @@ const EVENT_BUFFER: usize = 256;
 
 struct AppState {
     vaults: HashMap<String, Vault>,
+    snapshots: HashMap<String, Arc<Snapshotter>>,
     token: Option<String>,
     events: broadcast::Sender<VaultEvent>,
 }
 
 impl AppState {
+    /// Every successful change goes through here: it also schedules the vault's snapshot.
     fn emit(&self, vault: &str, change: &'static str, id: Option<&str>) {
+        if let Some(snapshot) = self.snapshots.get(vault) {
+            snapshot.touched();
+        }
         // No subscriber is not an error.
         let _ = self.events.send(VaultEvent {
             vault: vault.to_string(),
@@ -99,16 +112,24 @@ impl IntoResponse for ApiError {
 
 /// Opens (canonicalizes) every vault root; a missing folder fails startup.
 pub fn router(config: Config) -> Result<Router, String> {
-    let vaults = config
-        .vaults
-        .iter()
-        .map(|entry| {
-            let vault = Vault::open(&entry.path, entry.content_roots.clone())?;
-            Ok((entry.id.clone(), vault))
-        })
-        .collect::<Result<_, String>>()?;
+    let mut vaults = HashMap::new();
+    let mut snapshots = HashMap::new();
+    for entry in &config.vaults {
+        let vault = Vault::open(&entry.path, entry.content_roots.clone())?;
+        let snapshot = Snapshotter::new(
+            entry.git,
+            config.git.clone(),
+            entry.git_init,
+            entry.path.clone(),
+            config.snapshot_idle,
+            vault.write_lock(),
+        );
+        vaults.insert(entry.id.clone(), vault);
+        snapshots.insert(entry.id.clone(), Arc::new(snapshot));
+    }
     let state: Shared = Arc::new(AppState {
         vaults,
+        snapshots,
         token: config.token,
         events: broadcast::channel(EVENT_BUFFER).0,
     });
@@ -129,6 +150,10 @@ pub fn router(config: Config) -> Result<Router, String> {
         .route(
             "/core/v1/vaults/{vault}/folders/{*path}",
             patch(rename_folder).delete(delete_folder),
+        )
+        .route(
+            "/core/v1/vaults/{vault}/snapshot",
+            get(snapshot_status).post(snapshot_now),
         )
         .fallback(not_found)
         .method_not_allowed_fallback(not_found)
@@ -373,6 +398,31 @@ async fn rename_folder(
     vault.rename_folder(&path, new_path).await?;
     state.emit(&vault_id, "tree", None);
     Ok(Json(json!({ "path": new_path })))
+}
+
+fn snapshotter(state: &AppState, id: &str) -> Result<Arc<Snapshotter>, ApiError> {
+    state
+        .snapshots
+        .get(id)
+        .cloned()
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown vault".into()))
+}
+
+/// `{ mode, status, message? }`.
+async fn snapshot_status(
+    State(state): State<Shared>,
+    UrlPath(vault_id): UrlPath<String>,
+) -> Result<Json<Status>, ApiError> {
+    Ok(Json(snapshotter(&state, &vault_id)?.status()))
+}
+
+/// "Snapshot now": runs at once and answers with the resulting status (200 even when it
+/// is `diverged` or `error`: the snapshot ran, the status says how it went).
+async fn snapshot_now(
+    State(state): State<Shared>,
+    UrlPath(vault_id): UrlPath<String>,
+) -> Result<Json<Status>, ApiError> {
+    Ok(Json(snapshotter(&state, &vault_id)?.run().await))
 }
 
 async fn delete_folder(
