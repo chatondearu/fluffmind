@@ -1,9 +1,11 @@
 ---
 title: "fix: S0 safety fixes (open instance, nested git, portable daemon default)"
-status: in-progress
+status: in-review
 priority: P0
 updated: 2026-12-07
 ---
+
+PR: https://github.com/chatondearu/fluffmind/pull/162 (portable smoke not run locally; release-portable only runs on tags).
 
 ## Goal
 
@@ -12,10 +14,10 @@ independent of the D1 decision (owner D5 = yes, 2026-12-07).
 
 ## Acceptance
 
-- [ ] (a) Auth off + non-loopback bind or public URL → server exits at boot with a message on how
+- [x] (a) Auth off + non-loopback bind or public URL → server exits at boot with a message on how
       to enable auth, unless `FLUFFMIND_ALLOW_OPEN=1`. Coolify compose defaults to
       `AUTH_DISABLED=false`; docs no longer advertise an open "solo mode". Loopback stays allowed.
-- [ ] (b) `ensureWorkingCopy` never `git init`s a folder inside an existing work tree; a
+- [x] (b) `ensureWorkingCopy` never `git init`s a folder inside an existing work tree; a
       `<repo>/foam` vault gets no nested `.git` (unit test).
 - [ ] (c) Portable launcher defaults to no daemon (`--daemon` opts in): a portable edit of `foo`
       changes `foo.md` (portable smoke).
