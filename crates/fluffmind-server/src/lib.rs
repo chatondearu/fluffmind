@@ -6,6 +6,7 @@
 //! R4b adds the solo lock: a PIN (loopback only) or a master password, sessions in SQLite.
 //! R5a adds team mode: users, teams, per-vault grants and invitation links.
 //! R5b adds forward-auth: an identity header believed from trusted proxies only.
+//! R5c adds per-user preferences (pinned notes) in SQLite.
 
 pub mod api;
 pub mod auth;
@@ -14,6 +15,7 @@ pub mod forward;
 pub mod fsio;
 pub mod index;
 pub mod parser;
+pub mod prefs;
 pub mod server;
 pub mod snapshot;
 pub mod spa;

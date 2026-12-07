@@ -85,6 +85,10 @@ impl ForwardAuth {
             "authorization",
             "host",
             "content-type",
+            "content-length",
+            "transfer-encoding",
+            "connection",
+            "origin",
             "x-forwarded-for",
         ]
         .contains(&header.as_str())
@@ -138,7 +142,8 @@ pub(crate) fn peer(extensions: &Extensions) -> Option<IpAddr> {
 
 /// The client of a request, for the login limiter: the TCP peer, or behind a trusted proxy
 /// the rightmost `X-Forwarded-For` address that is not a trusted proxy (the leftmost ones
-/// are whatever the client wrote). An address that does not parse stops the walk.
+/// are whatever the client wrote). An address that does not parse stops the walk; one with
+/// a port (`1.2.3.4:5678`, `[2001:db8::1]:443`) counts as its address.
 pub(crate) fn client_ip(
     forward: Option<&ForwardAuth>,
     extensions: &Extensions,
@@ -158,12 +163,21 @@ pub(crate) fn client_ip(
         if !forward.trusts(client) {
             break;
         }
-        match hop.trim().parse::<IpAddr>() {
-            Ok(ip) => client = ip,
-            Err(_) => break,
+        match hop_ip(hop) {
+            Some(ip) => client = ip,
+            None => break,
         }
     }
     Some(client)
+}
+
+/// One `X-Forwarded-For` entry: an address, optionally bracketed (IPv6) or with a port.
+fn hop_ip(hop: &str) -> Option<IpAddr> {
+    let hop = hop.trim();
+    hop.parse::<IpAddr>()
+        .or_else(|_| hop.parse::<SocketAddr>().map(|s| s.ip()))
+        .ok()
+        .or_else(|| hop.strip_prefix('[')?.strip_suffix(']')?.parse().ok())
 }
 
 #[cfg(test)]
@@ -259,12 +273,42 @@ mod tests {
             client("10.0.0.2", "203.0.113.9, junk", Some(&f)),
             ip("10.0.0.2")
         );
+        // Entries with a port, or a bracketed IPv6, count as their address.
+        assert_eq!(
+            client("10.0.0.2", "203.0.113.9:5678", Some(&f)),
+            ip("203.0.113.9")
+        );
+        assert_eq!(
+            client("10.0.0.2", "198.51.100.1, 10.0.0.7:80", Some(&f)),
+            ip("198.51.100.1"),
+            "a trusted hop with a port does not stop the walk"
+        );
+        assert_eq!(
+            client("10.0.0.2", "[2001:db8::9]:443", Some(&f)),
+            ip("2001:db8::9")
+        );
+        assert_eq!(
+            client("10.0.0.2", "[2001:db8::9]", Some(&f)),
+            ip("2001:db8::9")
+        );
+        assert_eq!(
+            client("10.0.0.2", "203.0.113.9:port", Some(&f)),
+            ip("10.0.0.2")
+        );
     }
 
     #[test]
     fn the_config_is_checked() {
         assert!(ForwardAuth::new("Remote User", &["10.0.0.2".into()], false).is_err());
-        for name in ["Cookie", "authorization", "Host"] {
+        for name in [
+            "Cookie",
+            "authorization",
+            "Host",
+            "Content-Length",
+            "Transfer-Encoding",
+            "Connection",
+            "Origin",
+        ] {
             assert!(ForwardAuth::new(name, &["10.0.0.2".into()], false)
                 .unwrap_err()
                 .contains("cannot carry the identity"));

@@ -19,6 +19,9 @@
 //! mode. Vaults open and close while running (admins edit `fluffmind.toml`).
 //!
 //! R5b, forward-auth (`forward.rs`): a trusted proxy's identity header stands for a session.
+//!
+//! R5c, per-user preferences (`prefs.rs`): `GET|PUT /api/vaults/{vault}/prefs/pins`, in every
+//! mode, for anyone who can read the vault.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -43,9 +46,10 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 
 use crate::api::{self, Legacy};
-use crate::auth::{self, Lock, Prompt, Secret, Solo};
+use crate::auth::{self, Lock, Prompt, Secret, Solo, Store};
 use crate::config::{check_roots, is_loopback, VaultEntry};
 use crate::forward::ForwardAuth;
+use crate::prefs;
 use crate::snapshot::{Snapshotter, Status};
 use crate::team::{self, Member, Role, Team};
 use crate::vault::{Vault, VaultError};
@@ -127,9 +131,32 @@ pub(crate) struct AppState {
     pub(crate) solo: Option<Solo>,
     pub(crate) team: Option<Team>,
     pub(crate) forward: Option<ForwardAuth>,
+    /// `fluffmind.db` of an instance without a lock or accounts (the solo owner's
+    /// preferences); a lock or team mode has its own.
+    open_store: Option<Store>,
 }
 
 impl AppState {
+    /// `fluffmind.db`, in every mode that has a data dir.
+    pub(crate) fn store(&self) -> Option<&Store> {
+        match (&self.solo, &self.team) {
+            (Some(solo), _) => Some(&solo.store),
+            (None, Some(team)) => Some(&team.store),
+            (None, None) => self.open_store.as_ref(),
+        }
+    }
+
+    /// A note or folder moved (`to`) or went away (`None`) through the API: the pins follow
+    /// (R5c). The file change is done, so a database error only loses pins, never the change.
+    pub(crate) fn pins_moved(&self, vault: &str, from: &str, to: Option<&str>, folder: bool) {
+        if let Some(Err(e)) = self
+            .store()
+            .map(|store| store.move_pins(vault, from, to, folder))
+        {
+            eprintln!("pins of vault {vault} not updated: {}", e.1);
+        }
+    }
+
     fn vaults(&self) -> std::sync::RwLockReadGuard<'_, Vaults> {
         self.vaults.read().unwrap_or_else(|e| e.into_inner())
     }
@@ -268,6 +295,14 @@ pub fn router(config: Config) -> Result<Router, String> {
                 .into(),
         );
     }
+    // An open instance served without a database before R5c: a data dir it cannot write
+    // only turns the pins off (503), it does not stop the server.
+    let open_store = match (&solo, &team, &config.data_dir) {
+        (None, None, Some(dir)) => Store::open(dir)
+            .inspect_err(|e| eprintln!("preferences off (no fluffmind.db): {e}"))
+            .ok(),
+        _ => None,
+    };
     let state: Shared = Arc::new(AppState {
         vaults: RwLock::default(),
         git: config.git,
@@ -282,14 +317,16 @@ pub fn router(config: Config) -> Result<Router, String> {
         solo,
         team,
         forward: config.forward,
+        open_store,
     });
     state.install_vaults(state.open_vaults(config.vaults)?);
+    let routes = api::routes().merge(prefs::routes());
     let routes = if state.team.is_some() {
-        api::routes().merge(team::routes())
+        routes.merge(team::routes())
     } else if state.solo.is_some() {
-        api::routes().merge(auth::routes())
+        routes.merge(auth::routes())
     } else {
-        api::routes()
+        routes
     };
     Ok(routes
         .route("/api/session", get(session))
@@ -401,6 +438,10 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
         return Need::Vault(first(rest), read_or_write);
     }
     if let Some(rest) = path.strip_prefix("/api/vaults/") {
+        // The caller's own pins (R5c): anyone who reads the vault may pin, so a write too.
+        if let Some((vault, "prefs/pins")) = rest.split_once('/') {
+            return Need::Vault(vault.to_string(), Role::Read);
+        }
         // Grants and invitations of one vault.
         return Need::Vault(first(rest), Role::Owner);
     }
@@ -759,6 +800,7 @@ async fn rename_note(
     let body = json_body(body)?;
     let new_id = required_str(&body, "newId")?.trim();
     vault.rename_note(&id, new_id).await?;
+    state.pins_moved(&vault_id, &id, Some(new_id), false);
     state.emit(&vault_id, "deleted", Some(&id));
     state.emit(&vault_id, "created", Some(new_id));
     Ok(Json(json!({ "id": new_id })))
@@ -770,6 +812,7 @@ async fn delete_note(
 ) -> Result<Json<Value>, ApiError> {
     let deleted = vault(&state, &vault_id)?.delete_note(&id).await?;
     if deleted {
+        state.pins_moved(&vault_id, &id, None, false);
         state.emit(&vault_id, "deleted", Some(&id));
     }
     Ok(Json(json!({ "id": id, "deleted": deleted })))
@@ -797,6 +840,7 @@ async fn rename_folder(
     let body = json_body(body)?;
     let new_path = required_str(&body, "newPath")?.trim();
     vault.rename_folder(&path, new_path).await?;
+    state.pins_moved(&vault_id, &path, Some(new_path), true);
     state.emit(&vault_id, "tree", None);
     Ok(Json(json!({ "path": new_path })))
 }
@@ -838,6 +882,7 @@ async fn delete_folder(
     vault(&state, &vault_id)?
         .delete_folder(&path, recursive)
         .await?;
+    state.pins_moved(&vault_id, &path, None, true);
     state.emit(&vault_id, "tree", None);
     Ok(Json(json!({ "path": path, "deleted": true })))
 }

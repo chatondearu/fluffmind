@@ -248,6 +248,31 @@ fn login_as(peer: [u8; 4], forwarded_for: &str, email: &str, password: &str) -> 
     request
 }
 
+/// R5c: the proxy signs in the same account a password does, so the same pins.
+#[tokio::test]
+async fn the_proxy_identity_has_the_accounts_pins() {
+    let (root, app) = team(false);
+    let pins = "/api/vaults/handbook/prefs/pins";
+    let mut put = from(
+        PROXY,
+        Method::PUT,
+        pins,
+        &[
+            ("remote-email", "ANN@example.org"),
+            ("content-type", "application/json"),
+        ],
+    );
+    *put.body_mut() = Body::from(json!({ "pins": ["welcome"] }).to_string());
+    let put = call(&app, put).await;
+    assert_eq!(put.status, StatusCode::OK, "{}", put.text);
+    let read = get_as(&app, PROXY, pins, "ann@example.org").await;
+    assert_eq!(read.json(), json!({ "pins": ["welcome"] }));
+    // Stored on Ann's account (id 2, after the first admin), not on a proxy-only identity.
+    let store = Store::open(&root.path().join("data")).unwrap();
+    assert_eq!(store.pins(Some(2), "handbook").unwrap(), ["welcome"]);
+    assert!(store.pins(None, "handbook").unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn behind_the_proxy_password_logins_are_limited_per_real_client() {
     let (_root, app) = team(false);

@@ -182,6 +182,13 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
             "/api/vaults/default/invitations",
             Some(json!({ "role": "read" })),
         ),
+        // R5c.
+        (get.clone(), "/api/vaults/default/prefs/pins", None),
+        (
+            Method::PUT,
+            "/api/vaults/default/prefs/pins",
+            Some(json!({ "pins": ["secret"] })),
+        ),
         (get.clone(), "/api/admin/users", None),
         (
             Method::PUT,

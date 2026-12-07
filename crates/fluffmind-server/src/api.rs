@@ -195,6 +195,7 @@ async fn rename_note(
         ));
     }
     vault.rename_note(&id, &target).await?;
+    state.pins_moved(&vault_id, &id, Some(&target), false);
     state.emit(&vault_id, "deleted", Some(&id));
     state.emit(&vault_id, "created", Some(&target));
     Ok(written(json!({ "id": target })))
@@ -206,6 +207,7 @@ async fn delete_note(
     UrlPath(id): UrlPath<String>,
 ) -> Result<Json<Value>, ApiError> {
     if vault.delete_note(&id).await? {
+        state.pins_moved(&vault_id, &id, None, false);
         state.emit(&vault_id, "deleted", Some(&id));
     }
     Ok(written(json!({})))
@@ -238,6 +240,7 @@ async fn rename_folder(
         return Err(ApiError::bad_request("Missing \"newPath\" in request body"));
     }
     vault.rename_folder(folder_path(&path), new_path).await?;
+    state.pins_moved(&vault_id, folder_path(&path), Some(new_path), true);
     state.emit(&vault_id, "tree", None);
     Ok(written(json!({ "path": new_path })))
 }
@@ -252,6 +255,7 @@ async fn delete_folder(
         .get("recursive")
         .is_some_and(|v| v == "1" || v == "true");
     vault.delete_folder(folder_path(&path), recursive).await?;
+    state.pins_moved(&vault_id, folder_path(&path), None, true);
     state.emit(&vault_id, "tree", None);
     Ok(written(json!({})))
 }

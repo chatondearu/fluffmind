@@ -109,7 +109,11 @@ pnpm workspaces + Turborepo.
   trusted TCP peer: team mode matches it to an account email (unknown → 403 unless
   `auto_create`, disabled → 403), a solo lock opens as the owner. A trusted proxy also names
   the client for the login limiter (`X-Forwarded-For` read from the right, never from an
-  untrusted peer). **A parser or index change on either side
+  untrusted peer). Since R5c (`prefs.rs`) each user keeps per-vault preferences (pinned
+  notes only) in table `pref` of `fluffmind.db` (a `NULL` user is the solo owner; an open
+  instance opens `fluffmind.db` too): `GET|PUT /api/vaults/{vault}/prefs/pins`
+  (`{ "pins": [...] }`), the read role is enough. A rename or delete through the API calls
+  `AppState::pins_moved`; reads and writes drop ids that name no note. **A parser or index change on either side
   must keep `pnpm parity` clean** (`scripts/parity/`, CI job `parity`): add a fixture note
   for the case, or list a known difference with its reason.
 - `packages/editor-blocks`, `packages/db` — still empty shells on purpose (P0

@@ -177,6 +177,13 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
             (Method::GET, format!("{core}/graph"), None),
             (Method::GET, format!("{core}/search?q=wel"), None),
             (Method::GET, format!("{core}/snapshot"), None),
+            // R5c: reading a vault is enough to pin its notes.
+            (Method::GET, "/api/vaults/handbook/prefs/pins".into(), None),
+            (
+                Method::PUT,
+                "/api/vaults/handbook/prefs/pins".into(),
+                Some(json!({ "pins": ["welcome"] })),
+            ),
         ],
         Class::VaultWrite => vec![
             (
@@ -298,6 +305,119 @@ async fn each_role_gets_its_route_classes_and_no_more() {
         assert!(!handbook.join(format!("ui-{who}.md")).exists(), "{who}");
     }
     assert!(handbook.join("by-writer.md").exists());
+}
+
+/// R5c: pins are per account and per vault; a renamed note keeps its pins, a deleted one
+/// leaves every list.
+#[tokio::test]
+async fn each_member_keeps_their_own_pins() {
+    let fixture = team();
+    let app = &fixture.app;
+    let pins = "/api/vaults/handbook/prefs/pins";
+    let reader = sign_in(app, "reader").await;
+    let writer = sign_in(app, "writer").await;
+    let get = |cookie: String| async move {
+        let answer = call(app, request(&Method::GET, pins, None, Some(&cookie))).await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+        answer.json()["pins"].clone()
+    };
+    let put = |cookie: String, body: Value| async move {
+        call(app, request(&Method::PUT, pins, Some(body), Some(&cookie))).await
+    };
+    let send = |method: Method, uri: &str, body: Option<Value>, cookie: &str| {
+        call(app, request(&method, uri, body, Some(cookie)))
+    };
+    assert_eq!(get(reader.clone()).await, json!([]));
+    let note = Some(json!({ "content": "# plan" }));
+    let created = send(
+        Method::PUT,
+        "/core/v1/vaults/handbook/notes/plan",
+        note,
+        &writer,
+    )
+    .await;
+    assert_eq!(created.status, StatusCode::CREATED);
+
+    let set = put(reader.clone(), json!({ "pins": ["welcome"] })).await;
+    assert_eq!(set.json(), json!({ "pins": ["welcome"] }));
+    // Unknown ids are dropped, duplicates kept once, the order kept.
+    let set = put(
+        writer.clone(),
+        json!({ "pins": ["plan", " welcome ", "missing", "plan"] }),
+    )
+    .await;
+    assert_eq!(set.json(), json!({ "pins": ["plan", "welcome"] }));
+    assert_eq!(get(reader.clone()).await, json!(["welcome"]));
+    assert_eq!(get(writer.clone()).await, json!(["plan", "welcome"]));
+    for bad in [json!({}), json!({ "pins": "plan" }), json!({ "pins": [1] })] {
+        let answer = put(writer.clone(), bad.clone()).await;
+        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+
+    // No grant on the vault: 403, for reads and writes.
+    let outsider = sign_in(app, "outsider").await;
+    let answer = send(Method::GET, pins, None, &outsider).await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    let answer = put(outsider, json!({ "pins": ["welcome"] })).await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    let archive = "/api/vaults/archive/prefs/pins";
+    let answer = send(Method::GET, archive, None, &reader).await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+
+    // Renames (a note, then its folder) carry the pins; a delete drops them for everyone.
+    let moved = Some(json!({ "newId": "plans/plan" }));
+    let answer = send(
+        Method::PATCH,
+        "/core/v1/vaults/handbook/notes/plan",
+        moved,
+        &writer,
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    assert_eq!(get(writer.clone()).await, json!(["plans/plan", "welcome"]));
+    let moved = Some(json!({ "newPath": "done" }));
+    let answer = send(Method::PATCH, "/api/folders/plans", moved, &writer).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    assert_eq!(get(writer.clone()).await, json!(["done/plan", "welcome"]));
+    let answer = send(Method::DELETE, "/api/notes/welcome", None, &writer).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    assert_eq!(get(writer.clone()).await, json!(["done/plan"]));
+    assert_eq!(get(reader.clone()).await, json!([]));
+    let answer = send(
+        Method::DELETE,
+        "/api/folders/done?recursive=1",
+        None,
+        &writer,
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    assert_eq!(get(writer.clone()).await, json!([]));
+    // A stored id whose note went away outside the API is never returned.
+    Store::open(&fixture.data)
+        .unwrap()
+        .set_pins(
+            Some(fixture.ids["writer"]),
+            "handbook",
+            &["gone".to_string(), "by-nobody".to_string()],
+        )
+        .unwrap();
+    assert_eq!(get(writer).await, json!([]));
+}
+
+/// The core's bearer token is nobody's account: it has no pins to read or write.
+#[tokio::test]
+async fn the_bearer_token_has_no_pins_in_team_mode() {
+    let fixture = team_with(Some("core-token"));
+    let answer = call(
+        &fixture.app,
+        Request::builder()
+            .uri("/api/vaults/handbook/prefs/pins")
+            .header(header::AUTHORIZATION, "Bearer core-token")
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN, "{}", answer.text);
 }
 
 #[tokio::test]
@@ -853,6 +973,13 @@ async fn admins_edit_vault_entries_and_the_file_keeps_its_comments() {
         Some(&admin),
     );
     assert_eq!(call(app, grant).await.status, StatusCode::OK);
+    let pin = request(
+        &Method::PUT,
+        "/api/vaults/notes/prefs/pins",
+        Some(json!({ "pins": ["hello"] })),
+        Some(&admin),
+    );
+    assert_eq!(call(app, pin).await.json(), json!({ "pins": ["hello"] }));
     let delete = request(
         &Method::DELETE,
         "/api/admin/vaults/notes",
@@ -868,12 +995,19 @@ async fn admins_edit_vault_entries_and_the_file_keeps_its_comments() {
         Some(&admin),
     );
     assert_eq!(call(app, gone).await.status, StatusCode::NOT_FOUND);
-    // Re-created with the same id, it starts with no grant.
+    // Re-created with the same id, it starts with no grant and no pins.
     call(
         app,
         put(&admin, "notes", json!({ "path": "../vaults/notes" })),
     )
     .await;
+    let pins = request(
+        &Method::GET,
+        "/api/vaults/notes/prefs/pins",
+        None,
+        Some(&admin),
+    );
+    assert_eq!(call(app, pins).await.json(), json!({ "pins": [] }));
     let reader = sign_in(app, "reader").await;
     let read = request(
         &Method::GET,
