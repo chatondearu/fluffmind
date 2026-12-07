@@ -62,11 +62,10 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--fm-primary); w
 .dot-ok { background: var(--fm-success); } .dot-warn { background: var(--fm-warning); } .dot-off { background: var(--fm-stone); }
 
 /* Shell */
-.app { display: flex; height: 100vh; overflow: hidden; }
+.app { display: flex; height: 100vh; height: 100dvh; overflow: hidden; }
 .sidebar { width: var(--fm-sidebar-width); flex: none; display: flex; flex-direction: column; background: var(--fm-sidebar); border-right: 1px solid var(--fm-hairline); min-height: 0; }
 .app.sidebar-hidden .sidebar { display: none; }
-.sb-actions { flex: none; padding: 4px 8px 0; }
-.sidebar-scroll { flex: 1; overflow: auto; padding: 0 8px 12px; }
+.sidebar-scroll { flex: 1; overflow: auto; padding: 4px 8px 12px; }
 .sidebar-head { padding: 8px; }
 .sb-section { margin-top: 14px; }
 .sb-label { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 2px; font-size: 12px; font-weight: 500; color: var(--fm-slate); }
@@ -299,13 +298,18 @@ dialog::backdrop { background: var(--fm-scrim); }
 @media (max-width: 767px) {
   .mobile-head { display: flex; align-items: center; flex: none; min-height: var(--fm-top-bar-height); padding: 0 16px; border-bottom: 1px solid var(--fm-hairline); }
   .mobile-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--fm-ink); }
-  .topbar { order: 1; height: auto; min-height: var(--fm-top-bar-height); padding: 4px 8px; border-bottom: 0; border-top: 1px solid var(--fm-hairline); }
+  .mobile-head { padding-top: env(safe-area-inset-top); }
+  .topbar { order: 1; height: auto; min-height: var(--fm-top-bar-height); padding: 4px 8px calc(4px + env(safe-area-inset-bottom)); border-bottom: 0; border-top: 1px solid var(--fm-hairline); }
   .topbar-actions { margin-left: auto; }
   .topbar .segmented button { height: 36px; }
+  /* The tree scrolls on its own; the action rows sit under it. Desktop keeps one scroller. */
+  .sidebar-scroll { display: contents; }
+  .sb-tree { flex: 1; min-height: 0; overflow: auto; padding: calc(4px + env(safe-area-inset-top)) 8px 12px; }
   .sb-actions { order: 1; padding: 8px; border-top: 1px solid var(--fm-hairline); }
   .sidebar-head { order: 2; padding: 0 8px; }
-  .sidebar-foot { order: 3; }
-  .palette { top: auto; bottom: 0; left: 0; transform: none; width: 100%; display: flex; flex-direction: column-reverse; border-radius: var(--fm-radius-lg) var(--fm-radius-lg) 0 0; }
+  .sidebar-foot { order: 3; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+  /* --keyboard-inset (app.js fitPalette): the part of the layout viewport the on-screen keyboard hides. */
+  .palette { top: auto; bottom: var(--keyboard-inset, 0px); left: 0; transform: none; width: 100%; display: flex; flex-direction: column-reverse; padding-bottom: env(safe-area-inset-bottom); border-radius: var(--fm-radius-lg) var(--fm-radius-lg) 0 0; }
   .palette-input { border-bottom: 0; border-top: 1px solid var(--fm-hairline); }
   .palette-foot { display: none; }
   /* Settings scroll inside their pane, so the section strip stays above the bottom bar. */

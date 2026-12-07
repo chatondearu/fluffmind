@@ -323,13 +323,14 @@
           ${avatar(v)}<span class="grow">${esc(v.name)}</span>${icon('chevD')}
         </button>
       </div>
+      <div class="sidebar-scroll">
       <div class="sb-actions" data-testid="sb-actions">
         <button class="row" data-act="palette">${icon('search')}<span class="grow">Search</span><kbd>${MOD}K</kbd></button>
         ${readOnly() ? '' : `<button class="row" data-act="new-note">${icon('plus')}<span class="grow">New note</span></button>`}
         <button class="row" data-act="daily">${icon('calendar')}<span class="grow">Today’s note</span></button>
         <a class="row" href="#/v/${v.id}/graph" ${cur.kind === 'graph' ? 'aria-current="page"' : ''}>${icon('graph')}<span class="grow">Graph</span></a>
       </div>
-      <div class="sidebar-scroll">
+      <div class="sb-tree">
         ${pinned.length ? `<div class="sb-section" data-testid="sb-pinned"><div class="sb-label">Pinned</div>
           ${pinned.map(id => `<a class="row" href="${noteHref(id)}" data-note="${esc(id)}">${icon('star')}<span class="grow">${esc(titleOf(id))}</span></a>`).join('')}</div>` : ''}
         <div class="sb-section" data-testid="sb-notes"><div class="sb-label"><span>Notes</span>${readOnly() ? '' : `<button class="icon-btn" data-act="new-note" aria-label="New note">${icon('plus')}</button>`}</div>
@@ -337,6 +338,7 @@
         <div class="sb-section" data-testid="sb-tags"><div class="sb-label">Tags</div>
           ${tags.map(([t, c]) => `<a class="row" href="#/v/${v.id}/tag/${encodeURIComponent(t)}" ${cur.kind === 'tag' && cur.tag === t ? 'aria-current="page"' : ''}><span class="dot" style="background:var(--fm-tag-${tagColor(t)}-fg)"></span><span class="grow">${esc(t)}</span><span class="micro">${c}</span></a>`).join('')}
         </div>
+      </div>
       </div>
       <div class="sidebar-foot">
         <a class="row" href="#/settings/appearance" ${cur.kind === 'settings' ? 'aria-current="page"' : ''}>${icon('settings')}<span class="grow">Settings</span></a>
@@ -1010,6 +1012,18 @@
       </div>`
     renderPaletteList()
     $('#pq').focus()
+    fitPalette()
+  }
+  // Keeps the mobile bottom sheet above the on-screen keyboard: iOS Safari ignores
+  // interactive-widget=resizes-content, so lift the sheet by the part the keyboard hides.
+  function fitPalette () {
+    const p = $('.palette')
+    const vv = window.visualViewport
+    if (p && vv) p.style.setProperty('--keyboard-inset', Math.max(0, innerHeight - vv.height - vv.offsetTop) + 'px')
+  }
+  if (window.visualViewport) {
+    visualViewport.addEventListener('resize', fitPalette)
+    visualViewport.addEventListener('scroll', fitPalette)
   }
   function renderPaletteList () {
     const P = S.palette
