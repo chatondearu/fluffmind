@@ -29,6 +29,7 @@ use crate::vault::{Save, VaultError};
 
 /// The largest tool answer (pretty JSON text): a bigger graph or note is an error to narrow.
 pub const MAX_OUTPUT: usize = 1024 * 1024;
+const MAX_ERROR: usize = 4096;
 const DEFAULT_TASK_NOTE: &str = "inbox/tasks";
 const READ_ONLY: &str =
     "This agent token is read-only: create a write-scoped token to modify notes.";
@@ -279,6 +280,19 @@ fn answer(value: &Value) -> CallToolResult {
     CallToolResult::success(vec![ContentBlock::text(text)])
 }
 
+/// Error texts echo what the agent sent (an id): cut at `MAX_ERROR` bytes.
+fn tool_error(mut message: String) -> CallToolResult {
+    if message.len() > MAX_ERROR {
+        let mut end = MAX_ERROR;
+        while !message.is_char_boundary(end) {
+            end -= 1;
+        }
+        message.truncate(end);
+        message.push('…');
+    }
+    CallToolResult::error(vec![ContentBlock::text(message)])
+}
+
 /// One `fluffmind` MCP server per request (HTTP) or per process (stdio).
 #[derive(Clone)]
 pub struct Mcp {
@@ -375,7 +389,7 @@ impl ServerHandler for Mcp {
         let args = request.arguments.unwrap_or_default();
         let result = match self.run(&auth, &request.name, &args).await {
             Ok(value) => answer(&value),
-            Err(message) => CallToolResult::error(vec![ContentBlock::text(message)]),
+            Err(message) => tool_error(message),
         };
         Ok(result.into())
     }
@@ -439,4 +453,21 @@ pub async fn stdio(config: Config, vault: &str) -> Result<(), String> {
         .await
         .map_err(|e| format!("MCP stdio: {e}"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_errors_are_bounded_too() {
+        let text = |result: CallToolResult| result.content[0].as_text().unwrap().text.clone();
+        assert_eq!(text(tool_error("short".into())), "short");
+        // An id of megabytes echoed back is cut, on a char boundary.
+        let long = text(tool_error(format!(
+            "Note not found: {}",
+            "é".repeat(MAX_OUTPUT)
+        )));
+        assert!(long.len() <= MAX_ERROR + '…'.len_utf8() && long.ends_with('…'));
+    }
 }

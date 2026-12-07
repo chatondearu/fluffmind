@@ -224,6 +224,78 @@ async fn get_workspace_returns_identity_scope_and_content_roots() {
     );
 }
 
+/// `fluffmind mcp --vault <folder>`: newline-delimited JSON-RPC on stdin/stdout.
+#[test]
+fn the_binary_serves_mcp_over_stdio() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+
+    let dir = vault();
+    // Not the vault: a vault may not be the home folder.
+    let home = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_fluffmind"))
+        .args(["mcp", "--vault"])
+        .arg(dir.path())
+        .env_clear()
+        .env("HOME", home.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut rpc = |id: u64, method: &str, params: Value| -> Value {
+        let line = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        writeln!(stdin, "{line}").unwrap();
+        if method == "initialize" {
+            writeln!(
+                stdin,
+                r#"{{"jsonrpc":"2.0","method":"notifications/initialized"}}"#
+            )
+            .unwrap();
+        }
+        loop {
+            let mut answer = String::new();
+            assert!(stdout.read_line(&mut answer).unwrap() > 0, "stdout closed");
+            let answer: Value = serde_json::from_str(&answer).unwrap();
+            if answer["id"] == id {
+                return answer;
+            }
+        }
+    };
+    let init = rpc(
+        1,
+        "initialize",
+        json!({ "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } }),
+    );
+    assert_eq!(init["result"]["serverInfo"]["name"], "fluffmind");
+    let list = rpc(2, "tools/list", json!({}));
+    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 7);
+    let written = rpc(
+        3,
+        "tools/call",
+        json!({ "name": "write_note", "arguments": { "id": "gamma", "content": "# Gamma\n\n[[beta]]\n" } }),
+    );
+    assert_eq!(written["result"]["isError"], false, "{written}");
+    let backlinks = rpc(
+        4,
+        "tools/call",
+        json!({ "name": "list_backlinks", "arguments": { "id": "beta" } }),
+    );
+    let text = backlinks["result"]["content"][0]["text"].as_str().unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(text).unwrap(),
+        json!([{ "id": "alpha", "title": "Alpha" }, { "id": "gamma", "title": "Gamma" }])
+    );
+    drop(stdin);
+    assert!(child.wait().unwrap().success(), "exits when stdin closes");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("gamma.md")).unwrap(),
+        "# Gamma\n\n[[beta]]\n"
+    );
+}
+
 // --- Guards -----------------------------------------------------------------------------------
 
 #[tokio::test]
