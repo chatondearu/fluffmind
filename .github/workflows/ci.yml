@@ -126,13 +126,26 @@ jobs:
         run: pnpm parity
 
   # UI parity gate (foam/board/ui-redesign-0-parity-suite.md): one Playwright test per
-  # epic-ui-redesign checklist item, against the prototype (always) and the app (once R4a's
-  # SPA exists). Screenshots compare each key screen with the prototype baselines.
+  # epic-ui-redesign checklist item, against the prototype and the app (the SPA served by
+  # `fluffmind serve` on the test vault, since UI-1). Screenshots compare each key screen
+  # with the prototype baselines.
   parity-ui:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Setup Rust
+        run: rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-parity-ui-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -149,15 +162,32 @@ jobs:
       - name: Install Chromium
         run: pnpm exec playwright install --with-deps chromium
 
-      # One run covers both targets: the `app` project exists only when PARITY_APP_URL is set.
-      # UI-1 adds, before this step: the test vault written from prototypes/ui-redesign/data.js,
-      # the SPA build (`pnpm --filter @fluffmind/web run generate`), `cargo build -p fluffmind-server`,
-      # `fluffmind serve --vault <test vault>` in the background, and PARITY_APP_URL in $GITHUB_ENV.
+      # The `app` target: the prototype's data.js as a real vault, served by the binary.
+      - name: Test vault
+        run: node e2e/parity/test-vault.mjs "$RUNNER_TEMP/parity-vault"
+
+      - name: SPA build
+        run: pnpm --filter @fluffmind/web run generate
+
+      - name: Build core
+        run: cargo build --locked -p fluffmind-server
+
+      # One instance per shape (e2e/parity/README.md § Targets): solo, no lock. A debug build
+      # serves the SPA from apps/web/.output/public.
+      - name: Serve app (solo)
+        run: |
+          nohup target/debug/fluffmind serve --data-dir "$RUNNER_TEMP/parity-vault/data" --port 8788 > "$RUNNER_TEMP/fluffmind.log" 2>&1 &
+          for _ in $(seq 1 150); do curl -fs http://127.0.0.1:8788/health > /dev/null && break; sleep 0.2; done
+          curl -fs http://127.0.0.1:8788/health > /dev/null || { cat "$RUNNER_TEMP/fluffmind.log"; exit 1; }
+          {
+            echo "PARITY_APP_URL=http://127.0.0.1:8788"
+            echo "PARITY_APP_MODE=solo"
+            echo "PARITY_APP_LOCK=none"
+          } >> "$GITHUB_ENV"
+
+      # One run covers both targets: the `app` project exists because PARITY_APP_URL is set.
       - name: Parity UI
         run: |
-          if [ -z "${PARITY_APP_URL:-}" ]; then
-            echo "::notice::UI parity app target not wired yet: it waits for UI-1 (test vault from data.js, SPA build and serve steps). Prototype target only."
-          fi
           update=""
           if ! compgen -G "e2e/parity/__screenshots__/*.png" > /dev/null; then
             # First run: render the prototype baselines and ship them as an artifact to commit.

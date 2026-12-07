@@ -22,10 +22,11 @@ Checklist: [`foam/board/epic-ui-redesign.md`](../../foam/board/epic-ui-redesign.
   that is what proves the tests are right.
 - **`app`** — the SPA served by `fluffmind serve` (R4a), enabled by `PARITY_APP_URL` (for example
   `http://127.0.0.1:8788`). An item is `fixme` on `app` until its card sets `done: true` in `status.json`;
-  from then on its test must pass. Not wired in CI yet: **UI-1** adds the test vault (the prototype's
-  `data.js` written out as Markdown files: Handbook, neomind, Archive, so both targets show the same notes)
-  and, in the `parity-ui` job, the SPA build, the server build, `fluffmind serve --vault <test vault>` and
-  `PARITY_APP_URL`.
+  from then on its test must pass. The app serves the **test vault**: `test-vault.mjs` writes the
+  prototype's `data.js` out as Markdown files (Handbook, neomind, Archive, so both targets show the same
+  notes) plus the `fluffmind.toml` declaring them (Handbook first: a solo instance serves the first vault).
+  The `parity-ui` job builds the SPA and the server, runs `fluffmind serve` on it (solo, no lock) and sets
+  `PARITY_APP_URL` (UI-1).
   One instance has one shape: `PARITY_APP_MODE` (`solo`, default, or `team`) and `PARITY_APP_LOCK` (`none`,
   default, `pin`, `password`, `users`). A test whose shape differs **skips only while its item is not done**;
   a done item (or done screen) **fails** instead, so "done" always means "ran and passed on the app"
@@ -46,6 +47,15 @@ pnpm run test:parity:install          # once: Chromium for Playwright
 pnpm run test:parity --project=prototype
 pnpm run test:parity --grep @ui-redesign-3-app-shell   # one card's items
 PARITY_APP_URL=http://127.0.0.1:8788 pnpm run test:parity --project=app
+```
+
+The app target locally (what CI does):
+
+```sh
+pnpm run parity:vault                                 # writes target/parity-vault
+pnpm --filter @fluffmind/web run generate
+cargo run -p fluffmind-server -- serve --data-dir target/parity-vault/data   # debug build: serves the SPA folder
+PARITY_APP_URL=http://127.0.0.1:8788 pnpm run test:parity --project=app --grep @ui-redesign-1-tokens
 ```
 
 Screenshot tests run on Linux only (the baselines are rendered there; fonts differ elsewhere). Set
@@ -84,7 +94,7 @@ checks "in the lowest quarter of the viewport". The list per card is in the epic
 
 ## CI
 
-Job `parity-ui` in `.github/workflows/ci.yml`: installs Chromium, runs both targets in one run (only the
-prototype until UI-1 sets `PARITY_APP_URL`; a notice says so), writes a summary, uploads the HTML report and
+Job `parity-ui` in `.github/workflows/ci.yml`: installs Chromium, writes the test vault, builds the SPA and
+`fluffmind-server`, serves the app (solo, no lock), runs both targets in one run, writes a summary, uploads the HTML report and
 the baselines. With no committed baselines, it renders them (`--update-snapshots`) and asks for them to
 be committed from the `parity-ui-baselines` artifact.

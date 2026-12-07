@@ -39,13 +39,15 @@ for (const [name, entry] of Object.entries(screens)) {
       test.skip(!process.env.CI && process.platform !== 'linux' && !process.env.PARITY_SCREENSHOTS, 'baselines are rendered on Linux (CI); set PARITY_SCREENSHOTS=1 to run anyway')
       await page.setViewportSize({ width, height })
       await ui.open(screen.path, screen.opts)
-      await expect(await screen.ready(page)).toBeVisible()
       const file = `${name}-${width}.png`
       if (ui.target === 'prototype' || entry.done) {
+        await expect(await screen.ready(page)).toBeVisible()
         await expect(page).toHaveScreenshot(file)
         return
       }
       try {
+        // A screen the app does not have yet (its card not done) is reported like a diff.
+        await expect(await screen.ready(page)).toBeVisible({ timeout: 5000 })
         await expect(page).toHaveScreenshot(file)
       }
       catch {

@@ -1,10 +1,10 @@
 {
   "items": {
-    "found.theme-tokens": { "card": "ui-redesign-1-tokens", "done": false },
-    "found.system-theme": { "card": "ui-redesign-1-tokens", "done": false },
-    "found.icons": { "card": "ui-redesign-1-tokens", "done": false },
-    "found.font": { "card": "ui-redesign-1-tokens", "done": false },
-    "found.i18n": { "card": "ui-redesign-1-tokens", "done": false },
+    "found.theme-tokens": { "card": "ui-redesign-1-tokens", "done": true },
+    "found.system-theme": { "card": "ui-redesign-1-tokens", "done": true },
+    "found.icons": { "card": "ui-redesign-1-tokens", "done": true },
+    "found.font": { "card": "ui-redesign-1-tokens", "done": true },
+    "found.i18n": { "card": "ui-redesign-1-tokens", "done": true },
     "found.buttons": { "card": "ui-redesign-2-components", "done": false },
     "found.fields": { "card": "ui-redesign-2-components", "done": false },
     "found.segmented-tabs": { "card": "ui-redesign-2-components", "done": false },
