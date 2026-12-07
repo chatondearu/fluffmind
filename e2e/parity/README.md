@@ -36,7 +36,7 @@ Checklist: [`foam/board/epic-ui-redesign.md`](../../foam/board/epic-ui-redesign.
 Tests use only what both targets share: roles, accessible names, the `--fm-*` tokens, and a few
 `data-testid`s added to the prototype (`page`, `breadcrumb`, `block-<type>`, `block-text`, `tag-chip`,
 `wikilink`, `wikilink-unresolved`, `graph-node`, `board-card`, `properties`, `page-icon`, `save-state`,
-`settings-content`, `secret`, `empty-state`, `sb-pinned`, `sb-notes`, `sb-tags`, `snapshot-status`,
+`settings-content`, `secret`, `empty-state`, `sb-actions`, `sb-pinned`, `sb-notes`, `sb-tags`, `snapshot-status`,
 `vault-avatar`, `mobile-title`). The app uses the same names.
 
 ## Run it
@@ -75,9 +75,12 @@ is marked `Prototype gap` in the test). Next to each, what the same test still c
 
 ## Mobile rule
 
-Owner, 2026-12-07: on mobile, primary controls go at the bottom, near the thumbs (root `DESIGN.md`
-§ Responsive). `graph.mobile` asserts it for the graph filters. Prototype screens that break the rule are
-listed in the epic (§ Mobile rule); they are not redesigned here.
+Owner, 2026-12-07 ("mobile tout en bas"): on mobile, primary controls go at the bottom, near the thumbs
+(root `DESIGN.md` § Responsive). The prototype applies it at 375px and these items assert it:
+`shell.mobile` (bottom bar, drawer rows), `palette.mobile` (bottom sheet), `note.view-toggle` and
+`board.toggle` (switch in the bottom bar), `settings.layout` (section strip), `settings.mobile` (Team tabs,
+Invite people / Create token), `graph.mobile` (filters under the graph). `expectNearBottom` in `parity.ts`
+checks "in the lowest quarter of the viewport". The list per card is in the epic (§ Mobile rule).
 
 ## CI
 

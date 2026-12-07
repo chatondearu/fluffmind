@@ -289,6 +289,7 @@
         ${S.drawer ? '<div class="scrim only-narrow-scrim" data-act="drawer-close"></div>' : ''}
         <div class="main">
           <header class="topbar">${topbarHtml(noteLike)}</header>
+          <div class="mobile-head"><span class="mobile-title" data-testid="mobile-title">${esc(viewTitle(v))}</span></div>
           <div class="workspace">
             <main id="main" class="panes" tabindex="-1">${mainHtml()}</main>
             ${noteLike && v.kind === 'note' ? `<aside class="rail" id="rail" aria-label="Linked notes" ${S.rail ? '' : 'hidden'}>${railHtml()}</aside>` : ''}
@@ -322,11 +323,13 @@
           ${avatar(v)}<span class="grow">${esc(v.name)}</span>${icon('chevD')}
         </button>
       </div>
-      <div class="sidebar-scroll">
+      <div class="sb-actions" data-testid="sb-actions">
         <button class="row" data-act="palette">${icon('search')}<span class="grow">Search</span><kbd>${MOD}K</kbd></button>
         ${readOnly() ? '' : `<button class="row" data-act="new-note">${icon('plus')}<span class="grow">New note</span></button>`}
         <button class="row" data-act="daily">${icon('calendar')}<span class="grow">Today’s note</span></button>
         <a class="row" href="#/v/${v.id}/graph" ${cur.kind === 'graph' ? 'aria-current="page"' : ''}>${icon('graph')}<span class="grow">Graph</span></a>
+      </div>
+      <div class="sidebar-scroll">
         ${pinned.length ? `<div class="sb-section" data-testid="sb-pinned"><div class="sb-label">Pinned</div>
           ${pinned.map(id => `<a class="row" href="${noteHref(id)}" data-note="${esc(id)}">${icon('star')}<span class="grow">${esc(titleOf(id))}</span></a>`).join('')}</div>` : ''}
         <div class="sb-section" data-testid="sb-notes"><div class="sb-label"><span>Notes</span>${readOnly() ? '' : `<button class="icon-btn" data-act="new-note" aria-label="New note">${icon('plus')}</button>`}</div>
@@ -386,10 +389,9 @@
       <button class="icon-btn only-narrow" data-act="drawer" aria-label="Open sidebar" aria-expanded="${S.drawer}">${icon('menu')}</button>
       <button class="icon-btn hide-narrow" data-act="sidebar" aria-pressed="${!S.sidebarHidden}" aria-label="Sidebar (${MOD}\\)">${icon('panelL')}</button>
       ${tabsHtml()}
-      <span class="mobile-title" data-testid="mobile-title">${esc(viewTitle(v))}</span>
       <div class="topbar-actions">
         ${noteLike ? `<span class="save-state hide-narrow" id="saveState" data-testid="save-state"><span class="dot dot-ok"></span>Saved</span>
-        <div class="segmented hide-narrow" role="group" aria-label="Editor mode">
+        <div class="segmented" role="group" aria-label="Editor mode">
           <button data-act="view" data-v="rendered" aria-pressed="${S.view === 'rendered'}">${v.kind === 'board' ? 'Board' : 'Rendered'}</button>
           <button data-act="view" data-v="markdown" aria-pressed="${S.view === 'markdown'}">${icon('code')}Markdown</button>
         </div>` : ''}
@@ -685,10 +687,10 @@
     return `<h1>Agents</h1>
       <p class="help">Agents (Claude Code, Cursor, the fluffmind CLI) read and write this vault through MCP or the agent API, with a token. Tokens are shown once and stored hashed.</p>
       <div class="field"><span class="label">MCP endpoint</span><div class="secret" data-testid="secret"><span style="flex:1">http://127.0.0.1:4321/api/mcp?vault=${esc(S.vaultId)}</span><button class="icon-btn" data-act="copy" data-copy="http://127.0.0.1:4321/api/mcp?vault=${esc(S.vaultId)}" aria-label="Copy MCP endpoint">${icon('copy')}</button></div></div>
-      <div class="toolbar"><h2 style="margin:0">Tokens · ${esc(vault().name)}</h2><button class="btn btn-primary" data-act="new-token">${icon('plus')}Create token</button></div>
+      <div class="action-list"><div class="toolbar"><h2 style="margin:0">Tokens · ${esc(vault().name)}</h2><button class="btn btn-primary" data-act="new-token">${icon('plus')}Create token</button></div>
       <table class="table"><thead><tr><th>Name</th><th>Scope</th><th>Created</th><th>Last used</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
       ${D.tokens.map((t, i) => `<tr><td>${esc(t.name)}</td><td><span class="tag" data-c="${t.scope === 'write' ? 'orange' : 'blue'}">${t.scope}</span></td><td>${t.created}</td><td>${t.lastUsed}</td><td style="text-align:right"><button class="btn btn-danger" data-act="revoke-token" data-i="${i}">Revoke</button></td></tr>`).join('')}
-      </tbody></table>`
+      </tbody></table></div>`
   }
   function securityHtml () {
     if (S.mode === 'team') {
@@ -731,7 +733,8 @@
         <table class="table"><thead><tr><th>Grants</th><th>Expires</th><th>Uses</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
         <tr><td>team core · Handbook write</td><td>in 6 d</td><td>0 / 1</td><td style="text-align:right"><button class="btn btn-secondary" data-act="copy" data-copy="https://fluffmind.example.org/invite/7Hq2">Copy link</button> <button class="btn btn-danger" data-act="proto-only">Revoke</button></td></tr></tbody></table>`
     }
-    return `<h1>Team</h1><div class="seg-tabs" role="tablist" aria-label="Team">${tab('members', 'Members')}${tab('teams', 'Teams')}${tab('access', 'Vault access')}${tab('invites', 'Invitations')}</div><div id="team-panel" role="tabpanel" aria-labelledby="tt-${S.teamTab}">${panel}</div>`
+    // .action-list: on mobile the panel's primary button moves under the table (CSS only).
+    return `<div class="team"><h1>Team</h1><div class="seg-tabs team-tabs" role="tablist" aria-label="Team">${tab('members', 'Members')}${tab('teams', 'Teams')}${tab('access', 'Vault access')}${tab('invites', 'Invitations')}</div><div id="team-panel" class="${S.teamTab === 'access' ? '' : 'action-list'}" role="tabpanel" aria-labelledby="tt-${S.teamTab}">${panel}</div></div>`
   }
 
   // ---------- Lock screen / sign-in ----------

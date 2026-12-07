@@ -1,9 +1,9 @@
 // Epic § Settings (UI-9).
-import { expect, item, test } from './parity'
+import { expect, expectNearBottom, item, test } from './parity'
 
 const TEAM_TABS = ['Members', 'Teams', 'Vault access', 'Invitations']
 
-test(...item('settings.layout', 'section list + pane; Team only in team mode; horizontal list on mobile'), async ({ page, ui }) => {
+test(...item('settings.layout', 'section list + pane; Team only in team mode; horizontal strip at the bottom on mobile'), async ({ page, ui }) => {
   await ui.open('/settings/appearance', { mode: 'team' })
   const nav = page.getByRole('navigation', { name: 'Settings sections' })
   await expect(nav.getByRole('link')).toHaveText(['Appearance', 'Vault', 'Agents', 'Security', 'Team'])
@@ -17,6 +17,9 @@ test(...item('settings.layout', 'section list + pane; Team only in team mode; ho
   const v = (await nav.getByRole('link', { name: 'Vault' }).boundingBox())!
   expect(Math.abs(a.y - v.y)).toBeLessThan(2)
   expect(v.x).toBeGreaterThan(a.x)
+  // Owner, 2026-12-07: the section strip sits at the bottom, under the content.
+  await expectNearBottom(nav.getByRole('link', { name: 'Appearance' }))
+  expect(a.y).toBeGreaterThan((await page.getByTestId('settings-content').getByRole('heading', { level: 1 }).boundingBox())!.y)
 
   const solo = ui.on(await page.context().newPage())
   await solo.open('/settings/appearance', { mode: 'solo' })
@@ -206,4 +209,28 @@ test(...item('settings.invite-dialog', 'invite dialog: team, vault + access, exp
   await expect(dialog).toContainText('No email is sent')
   await dialog.getByRole('button', { name: 'Copy invitation link' }).click()
   await expect(page.getByRole('status')).toContainText('Copied: https://')
+})
+
+test(...item('settings.mobile', 'mobile: Team tabs at the bottom; Invite people and Create token under their table'), async ({ page, ui }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await ui.open('/settings/team', { mode: 'team' })
+  // Owner, 2026-12-07: section controls at the bottom, near the thumbs.
+  const tabs = page.getByRole('tablist', { name: 'Team' })
+  const strip = (await page.getByRole('navigation', { name: 'Settings sections' }).boundingBox())!
+  for (const tab of TEAM_TABS) {
+    await tabs.getByRole('tab', { name: tab }).click()
+    await expectNearBottom(tabs.getByRole('tab', { name: tab }))
+    const t = (await tabs.boundingBox())!
+    expect(t.y + t.height).toBeLessThanOrEqual(strip.y + 1)
+  }
+  const under = async (button: string) => {
+    const b = (await page.getByRole('button', { name: button }).boundingBox())!
+    const table = (await page.getByRole('table').boundingBox())!
+    expect(b.y).toBeGreaterThanOrEqual(table.y + table.height - 1)
+  }
+  await tabs.getByRole('tab', { name: 'Members' }).click()
+  await under('Invite people')
+  await ui.go('/settings/agents')
+  await expect(page.getByRole('table')).toBeVisible()
+  await under('Create token')
 })

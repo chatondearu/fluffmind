@@ -14,7 +14,7 @@ The shell from wireframe 1 and the prototype: sidebar (vault switcher, Search, N
 
 ## Prototype reference
 
-Match the prototype shell: `#/v/handbook/n/guides/onboarding` (sidebar, tabs, breadcrumb, footer), the vault menu (click the vault name), a row `⋯` menu, split view (`Alt`-click a note), `#/v/archive/n/index` in team mode (read-only badge), a missing note (`#/v/handbook/n/nope`), and the same note at 375px (drawer). Parity items: [[epic-ui-redesign]] § App shell. The `cda-design-loop` pass puts these prototype screens and the app side by side at 375/768/1440.
+Match the prototype shell: `#/v/handbook/n/guides/onboarding` (sidebar, tabs, breadcrumb, footer), the vault menu (click the vault name), a row `⋯` menu, split view (`Alt`-click a note), `#/v/archive/n/index` in team mode (read-only badge), a missing note (`#/v/handbook/n/nope`), and the same note at 375px (bottom bar, drawer with its rows at the bottom). Parity items: [[epic-ui-redesign]] § App shell. The `cda-design-loop` pass puts these prototype screens and the app side by side at 375/768/1440.
 
 ## Acceptance
 
@@ -24,6 +24,7 @@ Match the prototype shell: `#/v/handbook/n/guides/onboarding` (sidebar, tabs, br
 - [ ] Pinned section: pins are **per user** (PRD-044 decision 4), per vault, not written to `fluffmind.toml` or the notes. Read and written through the per-user preferences API of [[rust-core-user-prefs]] (R5c); no localStorage stand-in.
 - [ ] Tabs (PRD-044 decision 5: localStorage for now): `⌘`/`Ctrl`-click opens a new tab, close buttons labelled, kept per vault in localStorage; split right (`Alt`-click, menu, button) with a closable second pane; no tabs/split below 768px.
 - [ ] Sidebar collapses with `⌘\`; on mobile a drawer with focus moved in, `Esc` and scrim close it, focus returns to ☰ (`aria-expanded`).
+- [ ] Mobile (< 768px), owner 2026-12-07 "mobile tout en bas": ☰, the view switch and the note `⋯` sit in a **bottom bar**; the top keeps only the title (and the pane header's breadcrumb). In the drawer, Search / New note / Today's note / Graph and the vault switcher sit at the **bottom**, under the scrolling tree; menus opened from the bar open upwards. Rendered in that order in the DOM, so the focus order matches what you see (the prototype only reorders with CSS). Parity: `shell.mobile`.
 - [ ] A11y: skip link, landmarks (`nav`, `main`, `aside`), one `h1` per view, route changes announced; keyboard-only walk-through: open vault → folder → note → new tab → split → close.
 - [ ] One shared page container (brief § Page containers) used by the note, tag view and missing-note pages, with a pane header and left-aligned content; the board uses it without a max width. No page sets its own width or centres its content.
 - [ ] `/` opens the vault's last note (or an empty state) — the static welcome page and its missing "+" button are gone.

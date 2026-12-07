@@ -1,6 +1,6 @@
 // Epic § Graph (UI-6) and § Boards (UI-7).
 import type { Locator } from '@playwright/test'
-import { effectiveOpacity, expect, item, test } from './parity'
+import { effectiveOpacity, expect, expectNearBottom, item, test } from './parity'
 
 const PRIMARY = 'rgb(86, 69, 212)'
 const fill = (node: Locator) => node.locator('circle').evaluate(c => getComputedStyle(c).fill)
@@ -105,10 +105,14 @@ test(...item('board.view', 'board: title, caption, columns with counts, cards wi
   await expect(page.getByTestId('board-card').filter({ hasText: 'Lock screen' }).getByText('Lock screen')).toHaveCSS('text-decoration-line', 'line-through')
 })
 
-test(...item('board.toggle', 'top bar reads "Board | Markdown"; Markdown shows the file'), async ({ page, ui }) => {
+test(...item('board.toggle', 'top bar reads "Board | Markdown" (bottom bar on mobile); Markdown shows the file'), async ({ page, ui }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
   await ui.open('/v/handbook/n/sprint-board')
   const mode = page.getByRole('group', { name: 'Editor mode' })
   await expect(mode.getByRole('button')).toHaveText(['Board', 'Markdown'])
+  // Owner, 2026-12-07: visible on mobile, in the bottom bar.
+  await expectNearBottom(mode)
+  await page.setViewportSize({ width: 1440, height: 900 })
   await mode.getByRole('button', { name: 'Markdown' }).click()
   await expect(page.getByRole('textbox', { name: /Markdown source/ })).toHaveValue(/kanban-plugin: basic/)
 })

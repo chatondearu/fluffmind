@@ -65,7 +65,8 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--fm-primary); w
 .app { display: flex; height: 100vh; overflow: hidden; }
 .sidebar { width: var(--fm-sidebar-width); flex: none; display: flex; flex-direction: column; background: var(--fm-sidebar); border-right: 1px solid var(--fm-hairline); min-height: 0; }
 .app.sidebar-hidden .sidebar { display: none; }
-.sidebar-scroll { flex: 1; overflow: auto; padding: 4px 8px 12px; }
+.sb-actions { flex: none; padding: 4px 8px 0; }
+.sidebar-scroll { flex: 1; overflow: auto; padding: 0 8px 12px; }
 .sidebar-head { padding: 8px; }
 .sb-section { margin-top: 14px; }
 .sb-label { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 2px; font-size: 12px; font-weight: 500; color: var(--fm-slate); }
@@ -273,7 +274,6 @@ dialog::backdrop { background: var(--fm-scrim); }
   .page-title { font-size: 32px; }
   .props { grid-template-columns: 96px 1fr; }
   .tabs { display: none; }
-  .topbar .mobile-title { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--fm-ink); }
   .hide-narrow { display: none !important; }
   .split-btn { display: none; }
   .pane + .pane { display: none; }
@@ -291,4 +291,38 @@ dialog::backdrop { background: var(--fm-scrim); }
   .table td { border: 0; padding: 2px 8px; }
   .graph-list ul { columns: 1; }
 }
-.mobile-title { display: none; }
+.mobile-head { display: none; }
+
+/* Mobile: primary controls at the bottom, near the thumbs (owner, 2026-12-07, DESIGN.md
+   § Responsive). The top keeps only the title and context. CSS order only, so the DOM
+   (and the focus order) stays the desktop one; the app renders them in visual order. */
+@media (max-width: 767px) {
+  .mobile-head { display: flex; align-items: center; flex: none; min-height: var(--fm-top-bar-height); padding: 0 16px; border-bottom: 1px solid var(--fm-hairline); }
+  .mobile-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--fm-ink); }
+  .topbar { order: 1; height: auto; min-height: var(--fm-top-bar-height); padding: 4px 8px; border-bottom: 0; border-top: 1px solid var(--fm-hairline); }
+  .topbar-actions { margin-left: auto; }
+  .topbar .segmented button { height: 36px; }
+  .sb-actions { order: 1; padding: 8px; border-top: 1px solid var(--fm-hairline); }
+  .sidebar-head { order: 2; padding: 0 8px; }
+  .sidebar-foot { order: 3; }
+  .palette { top: auto; bottom: 0; left: 0; transform: none; width: 100%; display: flex; flex-direction: column-reverse; border-radius: var(--fm-radius-lg) var(--fm-radius-lg) 0 0; }
+  .palette-input { border-bottom: 0; border-top: 1px solid var(--fm-hairline); }
+  .palette-foot { display: none; }
+  /* Settings scroll inside their pane, so the section strip stays above the bottom bar. */
+  .panes:has(> .settings) { min-height: 0; overflow: hidden; }
+  .settings-nav { order: 1; border-bottom: 0; border-top: 1px solid var(--fm-hairline); }
+  /* No bottom padding on the scroller: content would show under the sticky Team tabs. */
+  .settings-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: 0; }
+  .settings-content { flex: 1 0 auto; padding-bottom: 16px; }
+  .settings-content:has(> .team) { padding-bottom: 0; }
+  .team { display: flex; flex-direction: column; min-height: 100%; }
+  .team-tabs { order: 1; position: sticky; bottom: 0; margin: auto 0 0; overflow-x: auto; background: var(--fm-canvas); border-bottom: 0; border-top: 1px solid var(--fm-hairline); }
+  .team-tabs button { flex: none; min-height: 44px; margin: -1px 0 0; border-bottom: 0; border-top: 2px solid transparent; }
+  .team-tabs button[aria-selected="true"] { border-top-color: var(--fm-ink); }
+  .action-list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+  .action-list > .toolbar { display: contents; }
+  .settings-content .action-list .toolbar > .input { flex: none; }
+  .action-list .toolbar > .btn-primary { order: 1; height: 44px; }
+  .toasts { bottom: calc(var(--fm-top-bar-height) + 24px); }
+  .proto { bottom: calc(var(--fm-top-bar-height) + 20px); }
+}

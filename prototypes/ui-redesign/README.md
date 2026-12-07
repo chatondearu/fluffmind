@@ -58,7 +58,7 @@ type, the lock mode and the theme, and links to every screen. It is not part of 
 13. [ ] **Lock screen** — controls → Lock: *PIN* (`123456`) or *Password* (`fluffmind`); 5 wrong tries lock it with a countdown. *Team login* shows the VPS sign-in.
 14. [ ] **Settings** — Appearance, Vault (Git snapshots, remove entry), Agents (create/revoke token), Security (solo lock vs team sessions), Team (members, teams, vault access, invitation links). Switch *Solo laptop* / *VPS team* to see what changes.
 15. [ ] **Onboarding** — controls → Onboarding (or vault switcher → Add vault…).
-16. [ ] **Dark theme** and **mobile** — toggle the theme; narrow the window to about 375px (sidebar becomes a drawer, rail moves under the note).
+16. [ ] **Dark theme** and **mobile** — toggle the theme; narrow the window to about 375px: every primary control moves to the bottom, near the thumbs (owner, 2026-12-07): a bottom bar with ☰, Rendered/Markdown and `⋯`; the drawer's Search … Graph rows and vault switcher at its bottom; the palette as a bottom sheet; the settings section strip, Team tabs and Invite / Create token buttons at the bottom. The rail moves under the note.
 
 Write feedback as comments on the PR, or tick/annotate this list in a review.
 

@@ -1,5 +1,5 @@
 // Epic § App shell (UI-3).
-import { effectiveOpacity, expect, item, test } from './parity'
+import { effectiveOpacity, expect, expectNearBottom, item, test } from './parity'
 
 const NOTE = '/v/handbook/n/guides/onboarding'
 
@@ -204,7 +204,7 @@ test(...item('shell.pane-header', 'pane header: breadcrumb, Read-only badge'), a
   await expect(page.getByRole('main').getByText('Read-only', { exact: true })).toBeVisible()
 })
 
-test(...item('shell.mobile', 'mobile: drawer with scrim, Esc/scrim close, no tabs/split, title, 44px targets'), async ({ page, ui }) => {
+test(...item('shell.mobile', 'mobile: bottom bar (☰, ⋯), drawer rows at the bottom, scrim, Esc/scrim close, no tabs/split, title on top, 44px targets'), async ({ page, ui }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await ui.open(NOTE)
   const open = page.getByRole('button', { name: 'Open sidebar' })
@@ -215,9 +215,23 @@ test(...item('shell.mobile', 'mobile: drawer with scrim, Esc/scrim close, no tab
   const box = (await open.boundingBox())!
   expect(box.width).toBeGreaterThanOrEqual(44)
   expect(box.height).toBeGreaterThanOrEqual(44)
+  // Owner, 2026-12-07: ☰ and the note ⋯ in a bar at the bottom; the top keeps only the title.
+  await expectNearBottom(open)
+  await expectNearBottom(page.getByRole('button', { name: 'Note actions' }))
+  expect((await page.getByTestId('mobile-title').boundingBox())!.y).toBeLessThan(100)
 
   await open.click()
   await expect(ui.sidebar()).toBeVisible()
+  // Drawer: Search, New note, Today's note, Graph sit under the tree, in the lower half.
+  // (The tree scrolls above them, so its box can run past them.)
+  const notes = (await ui.sidebar().getByTestId('sb-notes').boundingBox())!
+  const actions = ui.sidebar().getByTestId('sb-actions')
+  await expect(actions.getByRole('button')).toHaveText([/^Search/, 'New note', /^Today.s note$/])
+  for (const row of [actions.getByRole('button', { name: /^Search/ }), actions.getByRole('link', { name: 'Graph' })]) {
+    const b = (await row.boundingBox())!
+    expect(b.y).toBeGreaterThan(notes.y)
+    expect(b.y).toBeGreaterThan(812 / 2)
+  }
   await page.keyboard.press('Escape')
   await expect(ui.sidebar()).toBeHidden()
   await expect(page.getByRole('button', { name: 'Open sidebar' })).toBeFocused()

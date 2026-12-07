@@ -38,6 +38,7 @@
     "palette.modes": { "card": "ui-redesign-4-command-palette", "done": false },
     "palette.keyboard": { "card": "ui-redesign-4-command-palette", "done": false },
     "palette.tag-view": { "card": "ui-redesign-4-command-palette", "done": false },
+    "palette.mobile": { "card": "ui-redesign-4-command-palette", "done": false },
 
     "note.icon": { "card": "ui-redesign-5-note-page", "done": false },
     "note.title": { "card": "ui-redesign-5-note-page", "done": false },
@@ -85,7 +86,8 @@
     "settings.team-teams": { "card": "ui-redesign-9-settings-team", "done": false },
     "settings.team-access": { "card": "ui-redesign-9-settings-team", "done": false },
     "settings.team-invites": { "card": "ui-redesign-9-settings-team", "done": false },
-    "settings.invite-dialog": { "card": "ui-redesign-9-settings-team", "done": false }
+    "settings.invite-dialog": { "card": "ui-redesign-9-settings-team", "done": false },
+    "settings.mobile": { "card": "ui-redesign-9-settings-team", "done": false }
   },
   "screens": {
     "note": { "card": "ui-redesign-5-note-page", "done": false },

@@ -82,16 +82,16 @@ Not in scope of parity: the dashed "Prototype controls" panel (review tool only)
 
 ### Mobile rule
 
-Owner, 2026-12-07: **on mobile (< 768px), primary controls go at the bottom, near the thumbs** (root `DESIGN.md` § Responsive → Mobile: controls at the bottom). Every slice applies it to its screens; `graph.mobile` is the first item that asserts it. The prototype breaks the rule on these screens (at 375px; listed, not redesigned in UI-0). Each owning card fixes its screen on the app, with the owner's OK, or files a card in § Deferred work:
+Owner, 2026-12-07: **on mobile (< 768px), primary controls go at the bottom, near the thumbs** (root `DESIGN.md` § Responsive → Mobile: controls at the bottom). Owner decision the same day ("mobile tout en bas"): **all** of them, the command palette and quick switcher included. The prototype applies it at 375px (desktop unchanged) and the parity tests assert it on the prototype target; each owning card ships it on the app:
 
-- Top bar: ☰ "Open sidebar" and the note `⋯` menu sit at the top of every page → UI-3
-- Mobile drawer: Search, New note, Today's note, Graph rows sit at the top of the drawer → UI-3
-- Command palette and quick switcher open near the top, input first → UI-4
-- Rendered / Markdown switch is hidden on mobile (palette only), no bottom control → UI-5; same for the board's Board / Markdown switch → UI-7
-- Settings: the section list is a horizontal strip at the top, the Team tabs sit at the top → UI-9
-- Settings toolbars: "Invite people" and "Create token" sit at the top of their section → UI-9
+- Bottom bar: ☰ "Open sidebar", the view switch and the note `⋯` menu sit in a bar at the bottom; the top keeps only the title (`shell.mobile`) → UI-3
+- Mobile drawer: Search, New note, Today's note, Graph rows and the vault switcher sit at the bottom of the drawer, under the tree (`shell.mobile`) → UI-3
+- Command palette and quick switcher open as a bottom sheet, input at the bottom under the results (`palette.mobile`) → UI-4
+- Rendered / Markdown switch visible on mobile, in the bottom bar (`note.view-toggle`) → UI-5; same for the board's Board / Markdown switch (`board.toggle`) → UI-7
+- Settings: the section strip sits at the bottom (`settings.layout`), the Team tabs at the bottom of the section (`settings.mobile`) → UI-9
+- Settings: "Invite people" and "Create token" sit under their table, at the bottom of the section (`settings.mobile`) → UI-9
 
-Already compliant: graph filters (below the graph) and zoom buttons (bottom-right), toasts (bottom), lock / onboarding primary buttons (end of the form).
+Also at the bottom: graph filters (below the graph) and zoom buttons (bottom-right) (`graph.mobile`), toasts (above the bottom bar), lock / onboarding primary buttons (end of the form). The prototype moves these controls with CSS `order` only, so its DOM keeps the desktop order; the app renders them in visual order (focus order follows what you see).
 
 ### Foundations
 
@@ -119,11 +119,11 @@ Already compliant: graph filters (below the graph) and zoom buttons (bottom-righ
 - [ ] `shell.row-menu` Row `⋯` menu visible on hover **and** keyboard focus: Open in new tab, Open to the right, Copy link, Show Markdown, Rename… (dialog, refuses an existing path), Delete… (confirm dialog, danger) → UI-3
 - [ ] `shell.tags` Tags section: coloured dot, name, count; current tag highlighted → UI-3
 - [ ] `shell.footer` Sidebar footer: Settings, Light/Dark theme toggle, Lock (only when a lock is set), Git snapshot status with dot → UI-3
-- [ ] `shell.topbar` Top bar: sidebar toggle (`⌘\`, hides the sidebar), tab strip, note `⋯` menu (same items as the row menu) → UI-3
+- [ ] `shell.topbar` Top bar (the bottom bar on mobile, `shell.mobile`): sidebar toggle (`⌘\`, hides the sidebar), tab strip, note `⋯` menu (same items as the row menu) → UI-3
 - [ ] `shell.tabs` Tabs: one per open note, current highlighted, close button per tab, `⌘`/`Ctrl`-click opens a new tab, kept per vault in localStorage (PRD-044 decision 5) → UI-3
 - [ ] `shell.split` Split: button, `Alt`-click and "Open to the right"; the right pane has its own header and a close button; links clicked in the right pane open there; one note is never open in both panes → UI-3
 - [ ] `shell.pane-header` Pane header: breadcrumb `vault / folders / note`, Read-only badge → UI-3
-- [ ] `shell.mobile` Mobile (< 768px): ☰ opens the sidebar as a drawer with a scrim, Esc/scrim close it and focus returns to ☰; tabs and split hidden; the title shows in the top bar; 44px touch targets → UI-3
+- [ ] `shell.mobile` Mobile (< 768px): a bottom bar holds ☰, the view switch and the note `⋯`; ☰ opens the sidebar as a drawer with a scrim, its Search / New note / Today's note / Graph rows and vault switcher at the bottom, under the tree; Esc/scrim close it and focus returns to ☰; tabs and split hidden; the title shows at the top; 44px touch targets → UI-3
 - [ ] `shell.page-container` One page container for every content page (note, tag view, missing note): pane header with breadcrumb, then the note column; title, captions and lists left-aligned, never centred; the board uses the same container and left edge without a max width (brief § Page containers) → UI-3
 - [ ] `shell.missing-note` Missing note: empty state "This note does not exist" with "Create it", inside the page container → UI-3
 - [ ] `shell.root-route` `/` opens the vault's last note, or its index → UI-3
@@ -137,6 +137,7 @@ Already compliant: graph filters (below the graph) and zoom buttons (bottom-righ
 - [ ] `palette.modes` Vault mode ("Switch vault…") and link mode (picker for "Link to note" / `[[`) → UI-4
 - [ ] `palette.keyboard` Keyboard: ↑ ↓ ↵, `⌘↵` opens to the right, Esc closes and returns focus, Tab stays inside; footer hints → UI-4
 - [ ] `palette.tag-view` Tag view (`/v/<vault>/tag/<tag>`): breadcrumb `vault / Tags / #tag`, `#tag` title, chip + note count line, one row per note with path and tags, all in the shared page container and left-aligned like a note → UI-4
+- [ ] `palette.mobile` Mobile: the palette and the quick switcher open as a full-width bottom sheet, the input at the bottom under the results (no footer hints) → UI-4
 
 ### Note page
 
@@ -151,7 +152,7 @@ Already compliant: graph filters (below the graph) and zoom buttons (bottom-righ
 - [ ] `note.editing-keys` Enter splits (lists continue, empty list item turns into text), Backspace on an empty block removes it, ↑/↓ at the edges move between blocks, paste as plain text → UI-5
 - [ ] `note.placeholder` Placeholder "Type '/' for commands" on the focused empty block; "Add a block" button → UI-5
 - [ ] `note.markdown-mode` Markdown mode: the whole file (frontmatter included) in a monospace editor, with the file path under it → UI-5
-- [ ] `note.view-toggle` Rendered / Markdown segmented control in the top bar, remembered → UI-5
+- [ ] `note.view-toggle` Rendered / Markdown segmented control in the top bar, remembered; visible on mobile, in the bottom bar → UI-5
 - [ ] `note.save-state` Save state: "Saving…" / "Saved" with a dot → UI-5
 - [ ] `note.read-only` Read-only vault: no editing, no New note, badge → UI-5
 - [ ] `note.rail-tabs` Right rail tabs with counts: Backlinks (title + line of context), Outgoing (unresolved ones offer "click to create"), Outline (indented headings, click jumps to the block) → UI-5
@@ -171,7 +172,7 @@ Already compliant: graph filters (below the graph) and zoom buttons (bottom-righ
 ### Boards
 
 - [ ] `board.view` Board view: title, caption explaining it is a Markdown file, columns with card counts, cards with inline tags, done cards struck through, "Add card" → UI-7
-- [ ] `board.toggle` Top-bar control reads "Board | Markdown"; Markdown shows the file → UI-7
+- [ ] `board.toggle` Top-bar control reads "Board | Markdown" (in the bottom bar on mobile); Markdown shows the file → UI-7
 
 ### Lock, sign-in, onboarding
 
@@ -183,7 +184,7 @@ Already compliant: graph filters (below the graph) and zoom buttons (bottom-righ
 
 ### Settings
 
-- [ ] `settings.layout` Settings layout: section list (Appearance, Vault, Agents, Security, Team in team mode) + pane filling the rest of the main area; mobile: horizontal section list → UI-9
+- [ ] `settings.layout` Settings layout: section list (Appearance, Vault, Agents, Security, Team in team mode) + pane filling the rest of the main area; mobile: horizontal section strip at the bottom, above the bottom bar → UI-9
 - [ ] `settings.container` One settings content container: every section and every Team tab left-aligned with the same max width (`settings-content-width`); fields, tables and tabs take the container's full width; no per-section widths → UI-9
 - [ ] `settings.appearance` Appearance: Theme, Language (English / Français; not in the prototype yet), Open notes in (Rendered/Markdown), Note width → UI-9
 - [ ] `settings.vault` Vault: Name, Folder (read-only, help), Content roots, Git snapshots radios + status + "Snapshot now", owner-only notice, Danger zone "Remove vault…" with a confirm dialog that keeps the folder → UI-9
@@ -195,6 +196,7 @@ Already compliant: graph filters (below the graph) and zoom buttons (bottom-righ
 - [ ] `settings.team-access` Team → Vault access: vault select, grants table (team chip or person, access select, Remove), Add team or person, role legend → UI-9
 - [ ] `settings.team-invites` Team → Invitations: pending links (grants, expiry, uses, Copy link, Revoke) → UI-9
 - [ ] `settings.invite-dialog` Invite dialog: team, vault + access, expiry, single use, "Create link" shows the link with copy and "no email is sent" → UI-9
+- [ ] `settings.mobile` Mobile: the Team tabs sit at the bottom of the section (sticky above the section strip); "Invite people", "New team" and "Create token" sit under their table, full width → UI-9
 
 ## Acceptance
 

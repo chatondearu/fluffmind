@@ -13,7 +13,8 @@ test(...item('found.theme-tokens', 'light and dark tokens, no flash of the wrong
   })
   await ui.open('/v/handbook/n/index', { scheme: 'dark' })
   await expect(ui.title()).toBeVisible()
-  expect(await page.evaluate(() => (window as any).__firstFrame)).toBe('#191919')
+  // Poll: under load the first frame can land after the title is visible.
+  await expect.poll(() => page.evaluate(() => (window as any).__firstFrame)).toBe('#191919')
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(25, 25, 25)')
   await ui.sidebar().getByRole('button', { name: 'Light theme' }).click()
   expect(await ui.cssVar('--fm-canvas')).toBe('#ffffff')
