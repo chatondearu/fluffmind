@@ -12,6 +12,10 @@ Slice UI-2 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[ep
 
 One set of components (in `components.ts`, never `index.ts` — ADR-005) that every screen and `packages/editor-blocks` use: no more one-off buttons, inputs, dialogs or feedback text.
 
+## Prototype reference
+
+Match the prototype's buttons, fields, segmented control, tabs, menus (vault and `⋯` menus), dialogs (Rename, Delete, Invite people, Create agent token) and toasts. Parity items: [[epic-ui-redesign]] § Foundations (UI-2 lines). The `cda-design-loop` pass compares the components demo route with those prototype dialogs and menus.
+
 ## Acceptance
 
 - [ ] Button variants primary / secondary / ghost / danger (+ danger-fill inside confirm dialogs); `IconButton` requires a label and shows a tooltip.

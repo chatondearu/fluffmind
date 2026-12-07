@@ -12,6 +12,10 @@ Slice UI-3 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **L**). Epic: [[ep
 
 The shell from wireframe 1 and the prototype: sidebar (vault switcher, Search, New note, Today's note, Graph, Pinned, file explorer, Tags, footer), top bar with tabs, pane header with breadcrumb, one vertical split, mobile drawer.
 
+## Prototype reference
+
+Match the prototype shell: `#/v/handbook/n/guides/onboarding` (sidebar, tabs, breadcrumb, footer), the vault menu (click the vault name), a row `⋯` menu, split view (`Alt`-click a note), `#/v/archive/n/index` in team mode (read-only badge), a missing note (`#/v/handbook/n/nope`), and the same note at 375px (drawer). Parity items: [[epic-ui-redesign]] § App shell. The `cda-design-loop` pass puts these prototype screens and the app side by side at 375/768/1440.
+
 ## Acceptance
 
 - [ ] A `layouts/default.vue` holds the shell; auth/lock/onboarding pages use a bare layout (no top bar).

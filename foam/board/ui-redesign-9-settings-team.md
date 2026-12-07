@@ -12,6 +12,10 @@ Slice UI-9 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **L**). Epic: [[ep
 
 One settings page (Obsidian layout: section list + pane, wireframe 7) replacing `/settings`, `/settings/workspace`, `/settings/admin` and the per-workspace admin console.
 
+## Prototype reference
+
+Match the prototype settings `#/settings/appearance`, `/vault`, `/agents`, `/security` (solo and team mode), `/team` (all four tabs), and the Invite people, Create agent token, Revoke, Remove vault and Change PIN/password dialogs. Parity items: [[epic-ui-redesign]] § Settings. The `cda-design-loop` pass compares every section and dialog with the app at 375/768/1440.
+
 ## Acceptance
 
 - [ ] Sections: Appearance; Vault (name, folder, content roots, Git snapshot mode, "Snapshot now", status, remove entry — never deletes the folder); Agents (MCP endpoint, per-vault tokens: create shows the secret once, revoke **with** confirmation); Security (solo: lock mode, set/change PIN or password; team: own sessions, sign out everywhere); Team (admins: members, teams, vault access, invitation links copied by hand, no email). Sections hidden when the mode lacks them.

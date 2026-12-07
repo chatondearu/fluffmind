@@ -512,6 +512,7 @@ the Rust slice that ships their behaviour. Order and cards:
 
 ## Success metrics
 
+- **Prototype parity**: every item of the epic's "Definition of done = prototype parity" checklist ticked and signed off by the owner (owner, 2026-12-07: the shipped UI goes all the way to the prototype).
 - Every screen in § Wireframes shipped; every screen in § Audit "removed" deleted.
 - `cda-design-loop` PASS (or PASS_WITH_NITS) at 375/768/1440 on every slice.
 - Zero axe-core serious/critical violations on the shell, note, palette, lock and settings routes.

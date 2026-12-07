@@ -12,6 +12,10 @@ Slice UI-6 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[ep
 
 Global graph (wireframe 3) and the local graph component used by the right rail, styled with tokens, usable without a mouse.
 
+## Prototype reference
+
+Match the prototype graph `#/v/handbook/graph` (default, filtered by text, tag `process`, colour by folder, orphans hidden, zoomed) and the local graph in a note's right rail. Parity items: [[epic-ui-redesign]] § Graph. The `cda-design-loop` pass compares these states with the app at 375/768/1440, both themes.
+
 ## Acceptance
 
 - [ ] Filters panel: text filter (dims non-matches), tag, folder, show orphans, colour by tag / folder / none; zoom in/out/fit buttons.

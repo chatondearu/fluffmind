@@ -12,6 +12,10 @@ Slice UI-8 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[ep
 
 The full-screen flows from wireframes 6 and 8: solo lock (PIN or master password), team sign-in, and adding the first vault.
 
+## Prototype reference
+
+Match the prototype lock screens (Prototype controls → Lock / sign-in: PIN, Password, Team login), a wrong attempt, the lockout countdown, and `#/onboarding` (empty and with the name error), in solo and team mode. Parity items: [[epic-ui-redesign]] § Lock, sign-in, onboarding. The `cda-design-loop` pass compares these states with the app at 375/768/1440, both themes.
+
 ## Acceptance
 
 - [ ] Lock: PIN as 6 one-digit fields (`inputmode="numeric"`, paste fills all, auto-submit) or a password field with show/hide; lockout message with a live countdown from the R4b API; nothing else renders before unlock.
