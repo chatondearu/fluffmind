@@ -238,6 +238,28 @@ fn is_constraint(e: &rusqlite::Error) -> bool {
     matches!(e, rusqlite::Error::SqliteFailure(f, _) if f.code == ErrorCode::ConstraintViolation)
 }
 
+/// How long a set-password link stays valid (the longest invitation).
+pub(crate) const PASSWORD_LINK_SECS: i64 = MAX_INVITE_HOURS * 3600;
+
+/// A set-password link token for the account `email` (`fluffmind password-link`): a migrated
+/// account whose link was lost, or a forgotten password. Once used it replaces the password
+/// and ends the account's sessions.
+pub fn issue_password_link(data_dir: &Path, email: &str) -> Result<String, String> {
+    if config::load_auth(data_dir)? != config::Auth::Users {
+        return Err("Set-password links need auth mode \"users\" (team mode)".into());
+    }
+    let store = Store::open(data_dir)?;
+    let Some((member, disabled)) = store.account(email.trim()).map_err(|e| e.1)? else {
+        return Err(format!("No account {email}"));
+    };
+    if disabled {
+        return Err(format!("{email} is disabled: enable it first"));
+    }
+    store
+        .create_password_link(member.id, unix_now() + PASSWORD_LINK_SECS)
+        .map_err(|e| e.1)
+}
+
 /// `Store::create_password_link` on an open connection (the migration's transaction).
 pub(crate) fn insert_password_link(
     conn: &rusqlite::Connection,

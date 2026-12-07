@@ -12,6 +12,7 @@ use fluffmind_server::config::{load_auth, load_entries, Auth, VaultEntry};
 use fluffmind_server::migrate::{apply, plan, Change, Source};
 use fluffmind_server::server::{router, Config};
 use fluffmind_server::snapshot::GitMode;
+use fluffmind_server::team::issue_password_link;
 use http_body_util::BodyExt;
 use serde_json::json;
 use tower::ServiceExt;
@@ -290,6 +291,35 @@ fn dry_run_is_what_apply_does_and_a_second_apply_changes_nothing() {
     );
     assert_eq!(files(&f.root), after);
     assert!(plan(&f.data, &f.source).unwrap().changes.is_empty());
+
+    // A second apply prints no link: a lost one is re-issued by `fluffmind password-link`.
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_fluffmind"))
+        .args(["password-link", "--user", "bob@example.org", "--url"])
+        .arg("https://notes.example.org/")
+        .arg("--data-dir")
+        .arg(&f.data)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let link = String::from_utf8(output.stdout).unwrap();
+    let token = link
+        .trim_end()
+        .strip_prefix("https://notes.example.org/password/")
+        .unwrap();
+    assert_eq!(token.len(), 64, "{link}");
+    assert!(issue_password_link(&f.data, "dave@example.org")
+        .unwrap_err()
+        .contains("disabled"));
+    assert!(issue_password_link(&f.data, "nobody@example.org")
+        .unwrap_err()
+        .contains("No account"));
+}
+
+#[test]
+fn a_password_link_needs_team_mode() {
+    let f = fixture();
+    let err = issue_password_link(&f.data, "alice@example.org").unwrap_err();
+    assert!(err.contains("auth mode \"users\""), "{err}");
 }
 
 #[test]

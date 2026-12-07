@@ -24,10 +24,7 @@ use crate::config::{
     raw_entries, save_config, with_auth, with_vault, Auth, RawEntry, VaultEntry, DEFAULT_VAULT_ID,
 };
 use crate::snapshot::GitMode;
-use crate::team::{insert_password_link, valid_email, valid_name, Role};
-
-/// How long a set-password link stays valid (the longest invitation).
-const LINK_DAYS: i64 = 30;
+use crate::team::{insert_password_link, valid_email, valid_name, Role, PASSWORD_LINK_SECS};
 /// Writer kinds of ADR-017 (`apps/web/server/vault/writer-prefix.ts`).
 const WRITER_KINDS: [&str; 3] = ["device", "agent", "user"];
 
@@ -203,12 +200,24 @@ fn unquote(name: &str) -> String {
     name.trim().trim_matches('"').replace("\"\"", "\"")
 }
 
-/// The rows of every `COPY … FROM stdin;` block, by table name (schema dropped).
+/// The v1 tables the migration reads, all in schema `public`.
+const TABLES: [&str; 6] = [
+    "user",
+    "organization",
+    "member",
+    "workspace_config",
+    "workspace_github_link",
+    "workspace_agent_token",
+];
+
+/// The rows of the `COPY public.<table> … FROM stdin;` blocks of `TABLES`, by table name;
+/// other tables and schemas are skipped, not kept in memory.
 fn parse_dump(text: &str) -> Result<HashMap<String, Vec<Row>>, String> {
     if text.starts_with("PGDMP") {
         return Err("This is a pg_dump archive (-Fc): make a plain dump (pg_dump --data-only, no -F option)".into());
     }
     let mut tables: HashMap<String, Vec<Row>> = HashMap::new();
+    let mut copies = 0;
     let mut lines = text.lines();
     while let Some(line) = lines.next() {
         let Some((name, rest)) = line
@@ -220,15 +229,22 @@ fn parse_dump(text: &str) -> Result<HashMap<String, Vec<Row>>, String> {
         let Some((columns, _)) = rest.split_once(") FROM stdin;") else {
             continue;
         };
-        let name = unquote(name.rsplit('.').next().unwrap_or(name));
+        copies += 1;
+        let (schema, name) = match name.rsplit_once('.') {
+            Some((schema, name)) => (unquote(schema), unquote(name)),
+            None => ("public".into(), unquote(name)),
+        };
+        let wanted = schema == "public" && TABLES.contains(&name.as_str());
         let columns: Vec<String> = columns.split(", ").map(unquote).collect();
-        let rows = tables.entry(name.clone()).or_default();
         loop {
             let line = lines
                 .next()
                 .ok_or_else(|| format!("COPY {name}: the dump ends inside its data"))?;
             if line == "\\." {
                 break;
+            }
+            if !wanted {
+                continue;
             }
             let fields: Vec<&str> = line.split('\t').collect();
             if fields.len() != columns.len() {
@@ -245,11 +261,14 @@ fn parse_dump(text: &str) -> Result<HashMap<String, Vec<Row>>, String> {
                 .map(|(column, value)| value.map(|v| (column, v)))
                 .collect::<Result<Row, String>>()
                 .map_err(|e| format!("COPY {name}: {e}"))?;
-            rows.push(row);
+            tables.entry(name.clone()).or_default().push(row);
         }
     }
-    if tables.is_empty() {
+    if copies == 0 {
         return Err("The dump has no COPY data: make it with pg_dump's default plain format (not --inserts)".into());
+    }
+    if !tables.contains_key("workspace_config") && !tables.contains_key("user") {
+        return Err("The dump has no rows of public.user or public.workspace_config: dump the v1 database (pg_dump --data-only <db>)".into());
     }
     Ok(tables)
 }
@@ -902,6 +921,37 @@ fn same_bytes(a: &Path, b: &Path) -> bool {
     matches!((std::fs::read(a), std::fs::read(b)), (Ok(a), Ok(b)) if a == b)
 }
 
+/// Anything at `path`, a dangling symlink included (`exists()` follows links, and `rename`
+/// would replace one).
+fn occupied(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
+}
+
+/// A draft may land at vault-relative `rel` only through real folders of the vault: no
+/// `.git` segment, and no existing ancestor that is a symlink or not a folder (it could
+/// lead out of the vault). Missing folders are created by apply.
+fn safe_target(root: &Path, rel: &str) -> Result<(), String> {
+    let segments: Vec<&str> = rel.split('/').collect();
+    if segments.contains(&".git") {
+        return Err("its target is inside .git".into());
+    }
+    let mut dir = root.to_path_buf();
+    for segment in &segments[..segments.len() - 1] {
+        dir.push(segment);
+        match std::fs::symlink_metadata(&dir) {
+            Err(_) => break,
+            Ok(meta) if meta.is_symlink() => {
+                return Err(format!("its target crosses the symlink {}", dir.display()))
+            }
+            Ok(meta) if !meta.is_dir() => {
+                return Err(format!("its target crosses the file {}", dir.display()))
+            }
+            Ok(_) => {}
+        }
+    }
+    Ok(())
+}
+
 /// Plans the moves of the mesh-live drafts of vault `vault` (ADR-017 layout): canonical
 /// path free → moved there; taken by the same bytes → left in place; taken by other bytes
 /// → moved next to it as `name.conflict-<kind>-<id>.ext`.
@@ -939,10 +989,16 @@ fn flatten(report: &mut Report, vault: &str, root: &Path) -> Result<(), String> 
                     ));
                     continue;
                 }
+                if let Err(why) = safe_target(root, &rel) {
+                    report
+                        .notes
+                        .push(format!("vault {vault}: {from}: {why}: left in place"));
+                    continue;
+                }
                 let occupant = |target: &str| {
                     taken.get(target).cloned().or_else(|| {
                         let path = root.join(target);
-                        path.exists().then_some(path)
+                        occupied(&path).then_some(path)
                     })
                 };
                 let to = match occupant(&rel) {
@@ -1054,7 +1110,7 @@ pub fn apply(data_dir: &Path, source: &Source) -> Result<Applied, String> {
                         let token = insert_password_link(
                             &tx,
                             tx.last_insert_rowid(),
-                            now + LINK_DAYS * 24 * 3600,
+                            now + PASSWORD_LINK_SECS,
                         )?;
                         let url = source.url.trim_end_matches('/');
                         links.push((email.clone(), format!("{url}/password/{token}")));
@@ -1087,21 +1143,28 @@ pub fn apply(data_dir: &Path, source: &Source) -> Result<Applied, String> {
 
     for change in &report.changes {
         if let Change::Move { root, from, to, .. } = change {
-            let (from, to) = (root.join(from), root.join(to));
-            if to.exists() {
-                return Err(format!(
-                    "{} appeared since the plan: nothing was replaced; re-run",
-                    to.display()
-                ));
-            }
-            if let Some(parent) = to.parent() {
-                std::fs::create_dir_all(parent)
-                    .map_err(|e| format!("{}: {e}", parent.display()))?;
-            }
-            std::fs::rename(&from, &to).map_err(|e| format!("{}: {e}", from.display()))?;
+            move_draft(root, from, to)?;
         }
     }
     Ok(Applied { report, links })
+}
+
+/// One planned move, with the plan's checks run again (the vault may have changed since):
+/// never onto anything, never through a link or out of the vault.
+fn move_draft(root: &Path, from: &str, to: &str) -> Result<(), String> {
+    let changed = |why: String| format!("{why} since the plan: nothing was moved; re-run");
+    safe_target(root, to).map_err(changed)?;
+    let (from, to) = (root.join(from), root.join(to));
+    if occupied(&to) {
+        return Err(changed(format!("{} appeared", to.display())));
+    }
+    let parent = to.parent().unwrap_or(root);
+    std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    let real = |p: &Path| std::fs::canonicalize(p).map_err(|e| format!("{}: {e}", p.display()));
+    if !real(parent)?.starts_with(real(root)?) {
+        return Err(changed(format!("{} left the vault", parent.display())));
+    }
+    std::fs::rename(&from, &to).map_err(|e| format!("{}: {e}", from.display()))
 }
 
 #[cfg(test)]
@@ -1139,6 +1202,18 @@ mod tests {
         let quoted = "COPY public.\"user\" (id, \"email\") FROM stdin;\nu1\ta@b.c\n\\.\n";
         let tables = parse_dump(quoted).unwrap();
         assert_eq!(tables["user"][0]["email"].as_deref(), Some("a@b.c"));
+        // Only the v1 tables of schema public are kept.
+        let other = format!(
+            "COPY x.\"user\" (id, email) FROM stdin;\nu9\tz@b.c\n\\.\n\
+             COPY public.account (id, password) FROM stdin;\na1\tsecret\n\\.\n{quoted}"
+        );
+        let tables = parse_dump(&other).unwrap();
+        assert_eq!(tables.len(), 1, "{:?}", tables.keys());
+        assert_eq!(tables["user"].len(), 1);
+        let none = "COPY public.account (id) FROM stdin;\na1\n\\.\n";
+        assert!(parse_dump(none)
+            .unwrap_err()
+            .contains("no rows of public.user"));
     }
 
     #[test]
@@ -1191,6 +1266,93 @@ mod tests {
             conflict_name(".hidden", "user-u"),
             ".hidden.conflict-user-u"
         );
+    }
+
+    fn moves(report: &Report) -> Vec<(String, String)> {
+        report
+            .changes
+            .iter()
+            .filter_map(|c| match c {
+                Change::Move { from, to, .. } => Some((from.clone(), to.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn draft(root: &Path, rel: &str, text: &str) {
+        let path = root.join("writers/device/a").join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn drafts_never_land_on_a_link_through_a_link_or_a_file_or_in_git() {
+        use std::os::unix::fs::symlink;
+        let outside = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        // A dangling link at the canonical path is taken: the draft becomes a conflict copy.
+        symlink(outside.path().join("gone.md"), root.join("dangling.md")).unwrap();
+        draft(root, "dangling.md", "mine");
+        // A linked folder could lead out of the vault; a file is no folder; .git is Git's.
+        symlink(outside.path(), root.join("linked")).unwrap();
+        draft(root, "linked/n.md", "out");
+        std::fs::write(root.join("file.md"), "x").unwrap();
+        draft(root, "file.md/n.md", "under a file");
+        draft(root, ".git/hooks/post-commit", "#!/bin/sh");
+        draft(root, "deep/.git/config", "[core]");
+
+        let mut report = Report::default();
+        flatten(&mut report, "v", root).unwrap();
+        assert_eq!(
+            moves(&report),
+            [(
+                "writers/device/a/dangling.md".into(),
+                "dangling.conflict-device-a.md".into()
+            )]
+        );
+        let notes = report.notes.join("\n");
+        assert!(notes.contains("crosses the symlink"), "{notes}");
+        assert!(notes.contains("crosses the file"), "{notes}");
+        assert_eq!(notes.matches("inside .git").count(), 2, "{notes}");
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn apply_checks_each_move_again() {
+        use std::os::unix::fs::symlink;
+        let outside = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let (data, vault) = (dir.path().join("data"), dir.path().join("vault"));
+        draft(&vault, "a.md", "a");
+        let source = Source {
+            vault_path: Some(vault.clone()),
+            sync_mode: "mesh-live".into(),
+            ..Default::default()
+        };
+        assert_eq!(moves(&plan(&data, &source).unwrap()).len(), 1);
+        // A link appears at the target after the plan: apply replans and keeps it.
+        symlink(outside.path().join("gone.md"), vault.join("a.md")).unwrap();
+        let applied = apply(&data, &source).unwrap();
+        assert_eq!(moves(&applied.report)[0].1, "a.conflict-device-a.md");
+        assert!(std::fs::symlink_metadata(vault.join("a.md"))
+            .unwrap()
+            .is_symlink());
+
+        // Between the plan and a move: a link at the target, or on the way.
+        draft(&vault, "c.md", "c");
+        draft(&vault, "sub/b.md", "b");
+        symlink(outside.path().join("gone.md"), vault.join("c.md")).unwrap();
+        let err = move_draft(&vault, "writers/device/a/c.md", "c.md").unwrap_err();
+        assert!(err.contains("appeared since the plan"), "{err}");
+        symlink(outside.path(), vault.join("sub")).unwrap();
+        let err = move_draft(&vault, "writers/device/a/sub/b.md", "sub/b.md").unwrap_err();
+        assert!(err.contains("crosses the symlink"), "{err}");
+        assert!(vault.join("writers/device/a/c.md").exists());
+        assert!(vault.join("writers/device/a/sub/b.md").exists());
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
     }
 
     #[test]

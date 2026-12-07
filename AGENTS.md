@@ -131,7 +131,10 @@ pnpm workspaces + Turborepo.
   `writers/` drafts (never deletes; a differing canonical keeps the draft as
   `name.conflict-<kind>-<id>.md`). `plan` (`--dry-run`) and `apply` share one plan, so the
   report is what apply does and a second apply changes nothing; each new active account gets
-  a single-use set-password link (`/password/{token}`, table `password_link`).
+  a single-use set-password link (`/password/{token}`, table `password_link`; a lost one:
+  `fluffmind password-link --user <email>`). Draft moves never land on an existing path (a
+  dangling link included), through a symlinked folder, or under `.git`; only the six v1
+  `public.*` tables of the dump are read.
   **A parser or index change on either side
   must keep `pnpm parity` clean** (`scripts/parity/`, CI job `parity`): add a fixture note
   for the case, or list a known difference with its reason.
