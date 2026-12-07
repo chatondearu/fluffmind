@@ -20,21 +20,38 @@ interface Entry { card: string, done: boolean }
 export const items: Record<string, Entry> = status.items
 export const screens: Record<string, Entry> = status.screens
 
+/** A running app instance: one `app*` project of playwright.config.ts. */
+export interface Instance { name: string, mode: Mode, lock: Lock }
+
+/** The team instance's account that `open()` signs in with (e2e/parity/team-instance.mjs). */
+const TEAM_EMAIL = 'ada@example.org'
+const TEAM_PASSWORD = 'fluffmind-parity'
+
 /**
- * The app target is one running instance (PARITY_APP_MODE / PARITY_APP_LOCK). Returns null when
- * a test's shape matches it, else the reason it cannot run. A `done` item must run, so for one
- * (`required`) a mismatch throws instead: done items fail, they never skip.
+ * On the app, a team test with no lock is a signed-in member: its instance has lock `users`,
+ * and `open()` signs in first (the prototype has no sign-in for it).
  */
-export function shapeGate (opts: OpenOptions, required: boolean, env: NodeJS.ProcessEnv = process.env): string | null {
-  const mode = env.PARITY_APP_MODE ?? 'solo'
-  const lock = env.PARITY_APP_LOCK ?? 'none'
-  let reason: string | null = null
-  if (opts.mode && opts.mode !== mode)
-    reason = `needs a ${opts.mode} instance (PARITY_APP_MODE=${mode})`
-  else if ((opts.lock ?? 'none') !== lock)
-    reason = `needs lock "${opts.lock ?? 'none'}" (PARITY_APP_LOCK=${lock})`
-  if (reason && required)
-    throw new Error(`done in status.json but cannot run on this app instance: ${reason}. Run an instance of that shape.`)
+function signsIn (opts: OpenOptions) { return opts.mode === 'team' && (opts.lock ?? 'none') === 'none' }
+
+/**
+ * Each app project is one running instance of one shape. Returns null when a test's shape is
+ * this instance's, else the reason it does not run here: another instance of the run runs it,
+ * or none does. A `done` item must run, so for one (`required`) that last case throws instead:
+ * done items fail, they never skip.
+ */
+export function shapeGate (opts: OpenOptions, required: boolean, here: Instance, run: Instance[] = [here]): string | null {
+  const lock = signsIn(opts) ? 'users' : opts.lock ?? 'none'
+  const fits = (i: Instance) => (!opts.mode || opts.mode === i.mode) && lock === i.lock
+  if (fits(here))
+    return null
+  const other = run.find(fits)
+  if (other)
+    return `runs on the ${other.name} instance`
+  const reason = opts.mode && opts.mode !== here.mode
+    ? `needs a ${opts.mode} instance (${here.name}: ${here.mode})`
+    : `needs lock "${lock}" (${here.name}: ${here.lock})`
+  if (required)
+    throw new Error(`done in status.json but no app instance of this run can run it: ${reason}. Run an instance of that shape.`)
   return reason
 }
 
@@ -62,8 +79,15 @@ export class UI {
       await this.page.goto(`#${path}`)
       return
     }
-    const skip = shapeGate(opts, this.required)
+    const { project, config } = test.info()
+    const instance = (p: typeof project): Instance => ({ name: p.name, ...p.metadata as { mode: Mode, lock: Lock } })
+    const skip = shapeGate(opts, this.required, instance(project), config.projects.filter(p => p.metadata.mode).map(instance))
     test.skip(!!skip, skip ?? '')
+    if (signsIn(opts)) {
+      // The request context shares the page's cookies, so the session cookie applies to goto().
+      const res = await this.page.request.post('/login', { data: { email: TEAM_EMAIL, password: TEAM_PASSWORD } })
+      expect(res.ok(), `sign in as ${TEAM_EMAIL}: ${res.status()}`).toBe(true)
+    }
     await this.page.goto(path)
   }
 
@@ -120,7 +144,7 @@ export const today = () => new Date().toISOString().slice(0, 10)
 
 export const test = base.extend<{ ui: UI }>({
   ui: async ({ page }, use, info) => {
-    const target = info.project.name as Target
+    const target: Target = info.project.name === 'prototype' ? 'prototype' : 'app'
     // An item stays `fixme` on the app until its card sets `done: true` in status.json.
     const id = info.annotations.find(a => a.type === 'parity-item')?.description
     if (id && target === 'app' && !items[id].done)

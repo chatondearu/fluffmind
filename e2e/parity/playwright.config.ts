@@ -4,7 +4,11 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { defineConfig, devices } from '@playwright/test'
 
-const appUrl = process.env.PARITY_APP_URL
+// One `app*` project per running instance; its metadata is the instance's shape (README.md § Targets).
+const instances = [
+  { name: 'app', url: process.env.PARITY_APP_URL, mode: process.env.PARITY_APP_MODE ?? 'solo', lock: process.env.PARITY_APP_LOCK ?? 'none' },
+  { name: 'app-team', url: process.env.PARITY_APP_TEAM_URL, mode: 'team', lock: 'users' },
+]
 const report = path.join(__dirname, '../../playwright-report')
 
 export default defineConfig({
@@ -38,6 +42,6 @@ export default defineConfig({
   projects: [
     { name: 'prototype', use: { baseURL: pathToFileURL(path.resolve(__dirname, '../../prototypes/ui-redesign/index.html')).href } },
     // The app target exists only when a running SPA is given (R4a); see README.md.
-    ...(appUrl ? [{ name: 'app', use: { baseURL: appUrl } }] : []),
+    ...instances.filter(i => i.url).map(i => ({ name: i.name, use: { baseURL: i.url }, metadata: { mode: i.mode, lock: i.lock } })),
   ],
 })
