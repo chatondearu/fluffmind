@@ -1,0 +1,107 @@
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Args, Parser, Subcommand};
+use fluffmind_server::config::{check_bind, load};
+use fluffmind_server::server::{router, Config};
+
+/// Fluffmind core server (ADR-021). Saves write files only; no Git on the save path.
+///
+/// Set FLUFFMIND_CORE_TOKEN to require `Authorization: Bearer <token>` on every route except /health.
+#[derive(Parser)]
+#[command(name = "fluffmind", version)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Serve the vault file API (/core/v1) for the Node server
+    Serve(ServeArgs),
+}
+
+#[derive(Args)]
+struct ServeArgs {
+    /// Serve this one folder as vault "default" instead of the vaults in fluffmind.toml
+    #[arg(long)]
+    vault: Option<PathBuf>,
+    /// Directory holding fluffmind.toml [default: ~/.fluffmind]
+    #[arg(long, env = "FLUFFMIND_DATA_DIR")]
+    data_dir: Option<PathBuf>,
+    /// Listen port
+    #[arg(long, default_value_t = 8788, value_parser = clap::value_parser!(u16).range(1..))]
+    port: u16,
+    /// Bind address; a non-loopback address requires FLUFFMIND_CORE_TOKEN
+    #[arg(long, default_value = "127.0.0.1")]
+    host: String,
+}
+
+fn env_token() -> Option<String> {
+    // Env only (never argv): a token on the command line leaks through `ps`.
+    std::env::var("FLUFFMIND_CORE_TOKEN")
+        .ok()
+        .filter(|t| !t.trim().is_empty())
+}
+
+// shortcut: a home dotdir, not the OS app-data folder of PRD-043; move it with packaging (R7).
+fn data_dir(args: &ServeArgs) -> Result<PathBuf, String> {
+    if let Some(dir) = &args.data_dir {
+        return Ok(dir.clone());
+    }
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(|home| PathBuf::from(home).join(".fluffmind"))
+        .ok_or_else(|| "Set --data-dir or FLUFFMIND_DATA_DIR (no home directory)".into())
+}
+
+async fn serve(args: ServeArgs) -> Result<(), String> {
+    let token = env_token();
+    check_bind(&args.host, token.as_deref())?;
+    let vaults = match &args.vault {
+        Some(vault) => load(&PathBuf::new(), Some(vault))?,
+        None => load(&data_dir(&args)?, None)?,
+    };
+    let app = router(Config {
+        vaults: vaults.clone(),
+        token,
+    })?;
+    let listener = tokio::net::TcpListener::bind((args.host.as_str(), args.port))
+        .await
+        .map_err(|e| format!("Cannot listen on {}:{}: {e}", args.host, args.port))?;
+
+    println!("fluffmind listening on http://{}:{}", args.host, args.port);
+    for vault in &vaults {
+        println!("vault {} = {}", vault.id, vault.path.display());
+    }
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Ctrl+C, plus SIGTERM on unix (`docker stop`).
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    if let Ok(mut term) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+    {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = term.recv() => {}
+        }
+        return;
+    }
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let Command::Serve(args) = Cli::parse().command;
+    match serve(args).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}
