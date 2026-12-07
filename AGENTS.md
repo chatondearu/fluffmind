@@ -11,9 +11,10 @@ work in the repo day to day.
 ## What this is
 
 Fluffmind is a self-hostable, git-backed PKM app (an open-source alternative to
-Obsidian). Full design rationale: `DESIGN.md`. Roadmap and current status: the
-[Project board](https://github.com/users/chatondearu/projects/3) and
-[milestones](https://github.com/chatondearu/fluffmind/milestones) (P0 → P7).
+Obsidian). Full design rationale: `DESIGN.md`. Roadmap:
+[milestones](https://github.com/chatondearu/fluffmind/milestones) (P0 → P7). Execution
+status: `foam/board/` (one card per item, source of truth). GitHub issues stay the
+inbound/discussion surface.
 
 ## Monorepo layout
 
@@ -165,6 +166,7 @@ architecture decisions:
 | Path | Purpose |
 | ---- | ------- |
 | `foam/index.md` | Map of Content (start here) |
+| `foam/board/` | Kanban cards (execution status, source of truth) |
 | `foam/decisions/` | Architecture Decision Records (ADRs) |
 | `prd/` | Product Requirements Documents |
 | `plans/` | Implementation plans |
@@ -179,5 +181,7 @@ architecture decisions:
 4. After a new technical choice, add or update an ADR (template:
    `foam/decisions/ADR-template.md`).
 
-Sync feature lists from GitHub: `./scripts/import-kanban.sh`. Board helpers:
-`./scripts/gh-board.sh` (see `.github/kanban.env`).
+**Kanban:** `foam/board/` is the execution source of truth (ai-dev-kit foam-first
+kanban; format in `foam/board/README.md`) — change a card's `status` there, not on the
+GitHub Project. GitHub issues stay the inbound/discussion surface (linked via
+`github_issue` in card frontmatter).

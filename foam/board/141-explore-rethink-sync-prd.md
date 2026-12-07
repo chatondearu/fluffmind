@@ -1,9 +1,9 @@
 ---
 title: "Explore: rethink sync → PRD"
-status: backlog
+status: done
 priority: P2
-updated: 2026-11-19
+updated: 2026-12-07
 github_issue: 141
 ---
 
-One-shot import from `gh issue list`. Not a sync loop — edit this file for status.
+Done: PRD-042 approved, PLAN-042 T1–T10 shipped, Rust daemon #150–#152 closed 2026-11-17.
