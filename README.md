@@ -48,15 +48,22 @@ Requires **Git on PATH**. Node is embedded. Auth/Postgres are disabled.
 `--readonly` (or `VAULT_READONLY=true`) rejects note/folder mutations with HTTP 403.
 Background PID/log: `data/fluffmind.pid` / `data/fluffmind.log`.
 
-**Sync daemon sidecar** ([ADR-020](./foam/decisions/ADR-020-rust-daemon-iroh-transport.md)):
-each archive bundles `bin/fluffmind-daemon`. The launcher starts it on `127.0.0.1:8787`,
-waits for `/health`, points the UI at it (`NUXT_PUBLIC_DAEMON_URL`) and stops it with the app.
-Saved notes land under `<vault>/writers/device/solo/…` with no Git commit per save; the node
-key and mesh state live in `data/daemon/`, the log in `data/fluffmind-daemon.log`.
-`--no-daemon` keeps the previous Git-live solo behaviour, `--daemon-port <n>` moves the port,
-and `--readonly` skips the daemon (its HTTP API does not honour `VAULT_READONLY`). A crashed
-launcher can leave the daemon running: the next `start`/`stop` reaps it (Windows: Ctrl+C in
-`run` mode skips cleanup, same recovery).
+By default a save writes the note's own file (editing `foo` changes `foo.md`) and commits
+it to the vault's Git repo. A vault folder that already sits inside a Git repo (e.g.
+`<project>/foam`) gets no nested `.git`: Fluffmind writes the files and leaves commits to you.
+The app listens on `127.0.0.1`; there is no login, so `--host` with a non-loopback address is
+refused unless `FLUFFMIND_ALLOW_OPEN=1`.
+
+**Sync daemon sidecar (experimental, `--daemon`)** ([ADR-020](./foam/decisions/ADR-020-rust-daemon-iroh-transport.md)):
+each archive bundles `bin/fluffmind-daemon`. With `--daemon`, the launcher starts it on
+`127.0.0.1:8787`, waits for `/health`, points the UI at it (`NUXT_PUBLIC_DAEMON_URL`) and stops
+it with the app. Saved notes then land under `<vault>/writers/device/solo/…` with no Git commit
+per save, and nothing publishes them back to the original note yet — that is why it is off by
+default. The node key and mesh state live in `data/daemon/`, the log in
+`data/fluffmind-daemon.log`. `--daemon-port <n>` moves the port, and `--readonly` never starts
+the daemon (its HTTP API does not honour `VAULT_READONLY`). A crashed launcher can leave the
+daemon running: the next `start`/`stop` reaps it (Windows: Ctrl+C in `run` mode skips cleanup,
+same recovery).
 
 Build a package locally:
 
@@ -102,14 +109,18 @@ hot-reload dev server inside the container.
 `DATABASE_URL` is wired automatically to the Compose Postgres service — you normally
 only set the variables below in Coolify’s Environment UI.
 
-**Solo mode (fastest):** leave `AUTH_DISABLED=true` (default), set `GIT_REMOTE_URL`
-optionally, deploy.
+Auth is **on** by default (`AUTH_DISABLED=false`): a Coolify instance has a public domain,
+and with auth off anyone who finds it can read and write the vault. With auth off, `web`
+refuses to start on a non-loopback host or a public URL, and logs how to enable auth.
+`FLUFFMIND_ALLOW_OPEN=1` overrides that check; set it only if something else (VPN, auth
+proxy) already guards the domain. For a single-user setup without auth, use the portable
+package on your own machine instead.
 
-**Multi-account mode (Better Auth):**
+**Variables (Better Auth):**
 
 | Variable | Required | Notes |
 | -------- | -------- | ----- |
-| `AUTH_DISABLED` | yes | `false` |
+| `AUTH_DISABLED` | default `false` | Keep `false` on a public domain |
 | `BETTER_AUTH_SECRET` | yes | ≥ 32 random bytes (`openssl rand -base64 32`) |
 | `BETTER_AUTH_URL` | yes | Public URL, e.g. `https://fluffmind.example.com` (no trailing slash) |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | for GitHub login | GitHub **OAuth App** (identity) |
@@ -148,8 +159,8 @@ PATs, follow [GitHub App setup (self-hosted)](#github-app-setup-self-hosted) bel
 installation events when using a GitHub App).
 
 **Schema:** with `AUTH_DISABLED=false`, the container entrypoint applies Drizzle
-migrations automatically (with retries until Postgres accepts connections). Solo
-mode skips this. New SQL under `packages/db/drizzle/` is applied on the next
+migrations automatically (with retries until Postgres accepts connections). Auth-off
+runs skip this. New SQL under `packages/db/drizzle/` is applied on the next
 auth-enabled deploy.
 
 Health check: `GET /api/health` (used by Docker healthcheck). With auth on, the

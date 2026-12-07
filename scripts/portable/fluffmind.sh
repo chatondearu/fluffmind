@@ -14,7 +14,9 @@ DAEMON_BIN="$ROOT/bin/fluffmind-daemon"
 DAEMON_PID_FILE="$DATA_DIR/fluffmind-daemon.pid"
 DAEMON_LOG_FILE="$DATA_DIR/fluffmind-daemon.log"
 DAEMON_PORT="${FLUFFMIND_DAEMON_PORT:-8787}"
-USE_DAEMON=1
+# Off by default: daemon saves fork into writers/device/solo/ and nothing publishes them
+# back yet. --daemon opts in.
+USE_DAEMON=0
 
 VAULT=""
 PORT="${PORT:-3000}"
@@ -29,7 +31,7 @@ Fluffmind portable (solo mode — no Docker, no Postgres)
 
 Usage:
   fluffmind [command] [--vault <path>] [--port <n>] [--host <addr>] [--readonly] [--no-open]
-            [--no-daemon] [--daemon-port <n>] [--help]
+            [--daemon] [--daemon-port <n>] [--help]
 
 Commands:
   run      Start in the foreground (default; Ctrl+C stops)
@@ -43,8 +45,12 @@ Vault resolution (first match wins):
   3. <package>/vault
 
 Options:
-  --readonly   Reject vault mutations (sets VAULT_READONLY=true; implies --no-daemon)
-  --no-daemon  Skip the sync daemon sidecar (Git-live solo, as before)
+  --host <addr>  Bind address (default: 127.0.0.1). Auth is off, so a non-loopback
+               address is refused unless FLUFFMIND_ALLOW_OPEN=1
+  --readonly   Reject vault mutations (sets VAULT_READONLY=true; never starts the daemon)
+  --daemon     Start the sync daemon sidecar (experimental: saves land under
+               writers/device/solo/, with no publish back to the original note yet)
+  --no-daemon  No sync daemon: saves write the note itself (default)
   --daemon-port <n>  Sync daemon loopback port (default: 8787)
 
 Requires: git on PATH
@@ -144,7 +150,7 @@ start_daemon() {
     sleep 0.2
   done
   echo "error: sync daemon failed to start on port $DAEMON_PORT — see $DAEMON_LOG_FILE" >&2
-  echo "  (port in use? try --daemon-port <n>, or --no-daemon)" >&2
+  echo "  (port in use? try --daemon-port <n>, or drop --daemon)" >&2
   stop_daemon
   exit 1
 }
@@ -173,6 +179,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --readonly)
       READONLY=1
+      shift
+      ;;
+    --daemon)
+      USE_DAEMON=1
       shift
       ;;
     --no-daemon)

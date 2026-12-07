@@ -50,6 +50,6 @@ for ($i = 0; $i -lt 100 -and -not $proc.HasExited; $i++) {
   Start-Sleep -Milliseconds 200
 }
 Write-Host "error: sync daemon failed to start on port $Port - see $log.err"
-Write-Host '  (port in use? try --daemon-port <n>, or --no-daemon)'
+Write-Host '  (port in use? try --daemon-port <n>, or drop --daemon)'
 Stop-Daemon
 exit 1

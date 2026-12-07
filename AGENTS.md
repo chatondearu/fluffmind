@@ -79,7 +79,13 @@ vault, including this repo's own future docs if you add one).
 
 P2 env vars are now part of the standard environment shape:
 
-- `AUTH_DISABLED` (optional, default `true` in examples) — force P1 no-auth behavior.
+- `AUTH_DISABLED` (optional, `true` in `.env.example`, `false` in the Coolify compose) —
+  force P1 no-auth behavior. With auth off, the server exits at boot on a non-loopback
+  host (`NITRO_HOST`/`HOST`/`NUXT_HOST`; unset counts as all interfaces outside `nuxi dev`)
+  or a public URL (`SERVICE_FQDN_*`/`SERVICE_URL_*`, non-localhost `BETTER_AUTH_URL`)
+  unless `FLUFFMIND_ALLOW_OPEN=1` (`server/plugins/00-open-instance-guard.ts`).
+- `FLUFFMIND_ALLOW_OPEN` (optional) — `1` allows an auth-off server on a public bind/URL.
+  The local `docker-compose.yml` sets it (port published on `127.0.0.1` only).
 - `VAULT_READONLY` (optional) — when exactly `true`, reject vault mutations (HTTP 403).
 - `FLUFFMIND_DAEMON_TOKEN` (optional) — daemon bearer token (`Authorization: Bearer`, every
   route except `/health`); **required** when the daemon binds a non-loopback `--host`.
@@ -143,7 +149,7 @@ P2 env vars are now part of the standard environment shape:
   whatever environment the server runs in.
 - **Compose parity matters for P2 rollout.** Keep `.env.example`,
   `docker-compose.yml`, and `docker-compose.coolify.yml` aligned whenever auth or
-  workspace-related env vars change (`AUTH_DISABLED`, `WORKSPACES_ROOT`,
+  workspace-related env vars change (`AUTH_DISABLED`, `FLUFFMIND_ALLOW_OPEN`, `WORKSPACES_ROOT`,
   `BETTER_AUTH_*`, `GITHUB_CLIENT_*`, `GITHUB_SYNC_TOKEN_SECRET`, `GITHUB_APP_*`,
   `GITHUB_WEBHOOK_SECRET`, `VAULT_READONLY`, `SYNC_MODE`, `SYNC_WRITER_DEVICE`,
   `FLUFFMIND_DAEMON_URL`/`_TOKEN`, `FLUFFMIND_RELAY_URL`, `FLUFFMIND_MESH_DIRECT`,
@@ -155,8 +161,10 @@ P2 env vars are now part of the standard environment shape:
   `iroh` pin in `crates/fluffmind-daemon/Cargo.toml`.
 - **Portable archives bundle the daemon** (`scripts/package-portable.mjs` → `bin/`), built
   natively per OS in `release-portable.yml`. Launcher changes need both `fluffmind.sh` and
-  `fluffmind.cmd` (+ `fluffmind-daemon.ps1`); `node scripts/portable-smoke.mjs <package dir>`
-  checks start → daemon save → stop.
+  `fluffmind.cmd` (+ `fluffmind-daemon.ps1`). The launcher starts the daemon only with
+  `--daemon` (S0: its saves fork into `writers/device/solo/` until a publish path exists);
+  `node scripts/portable-smoke.mjs <package dir>` checks a default save into `smoke.md`, then
+  start `--daemon` → daemon save → stop.
 
 ## Project memory
 

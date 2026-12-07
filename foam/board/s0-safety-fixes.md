@@ -1,0 +1,21 @@
+---
+title: "fix: S0 safety fixes (open instance, nested git, portable daemon default)"
+status: in-progress
+priority: P0
+updated: 2026-12-07
+---
+
+## Goal
+
+Ship slice S0 of the refactor direction (PR #161, `foam/architecture/refactor-direction-2026-12.md`),
+independent of the D1 decision (owner D5 = yes, 2026-12-07).
+
+## Acceptance
+
+- [ ] (a) Auth off + non-loopback bind or public URL → server exits at boot with a message on how
+      to enable auth, unless `FLUFFMIND_ALLOW_OPEN=1`. Coolify compose defaults to
+      `AUTH_DISABLED=false`; docs no longer advertise an open "solo mode". Loopback stays allowed.
+- [ ] (b) `ensureWorkingCopy` never `git init`s a folder inside an existing work tree; a
+      `<repo>/foam` vault gets no nested `.git` (unit test).
+- [ ] (c) Portable launcher defaults to no daemon (`--daemon` opts in): a portable edit of `foo`
+      changes `foo.md` (portable smoke).
