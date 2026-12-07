@@ -6,6 +6,16 @@ const HEADING_RE = /^## (.+)$/
 const CHECKBOX_ITEM_RE = /^- \[([ xX])\] (.*)$/
 const PLAIN_ITEM_RE = /^- (.*)$/
 
+function rejectJsFrontmatter(): never {
+  throw new Error('JavaScript front matter (---js / ---javascript) is not supported')
+}
+
+// gray-matter's built-in `javascript` engine `eval`s `---js` blocks (code execution on
+// whatever parses the board); every call passes these options. YAML stays js-yaml safeLoad.
+const MATTER_OPTIONS = {
+  engines: { javascript: { parse: rejectJsFrontmatter, stringify: rejectJsFrontmatter } },
+}
+
 /** True when frontmatter marks an Obsidian Kanban board file. */
 export function isKanbanBoard(frontmatter: Record<string, unknown>): boolean {
   const marker = frontmatter['kanban-plugin']
@@ -14,7 +24,7 @@ export function isKanbanBoard(frontmatter: Record<string, unknown>): boolean {
 
 /** Parse a full markdown file into a Kanban board model. */
 export function parseKanbanMarkdown(raw: string): KanbanBoard {
-  const { data, content } = matter(raw)
+  const { data, content } = matter(raw, MATTER_OPTIONS)
   const parsed = parseKanbanBody(content)
   return {
     frontmatter: data as Record<string, unknown>,
@@ -25,7 +35,7 @@ export function parseKanbanMarkdown(raw: string): KanbanBoard {
 /** Serialize a board back to markdown (frontmatter + body). */
 export function serializeKanbanMarkdown(board: KanbanBoard): string {
   const body = serializeKanbanBody(board)
-  return matter.stringify(body, board.frontmatter)
+  return matter.stringify(body, board.frontmatter, MATTER_OPTIONS)
 }
 
 function parseKanbanBody(body: string): Pick<KanbanBoard, 'prefix' | 'columns' | 'suffix'> {

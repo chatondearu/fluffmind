@@ -18,12 +18,26 @@ export interface ParsedNote {
 
 const processor = remark().use(remarkGfm)
 
+function rejectJsFrontmatter(): never {
+  throw new Error('JavaScript front matter (---js / ---javascript) is not supported')
+}
+
+/**
+ * gray-matter's built-in `javascript` engine (`---js`, `---javascript`, any case) `eval`s
+ * the block: a note in the vault would run code on the server. Every call passes these
+ * options. YAML stays on gray-matter's js-yaml 3 `safeLoad` (no `!!js/*` tags); passing
+ * options also skips gray-matter's unbounded content-keyed cache.
+ */
+const MATTER_OPTIONS = {
+  engines: { javascript: { parse: rejectJsFrontmatter, stringify: rejectJsFrontmatter } },
+}
+
 /**
  * Parses a single note's raw file content into frontmatter + markdown AST.
  * Read-only: never touches disk, has no knowledge of file paths.
  */
 export function parseNote(raw: string): ParsedNote {
-  const { data, content } = matter(raw)
+  const { data, content } = matter(raw, MATTER_OPTIONS)
   const ast = processor.parse(content)
   return { frontmatter: data, content, ast }
 }
@@ -36,5 +50,6 @@ export function serializeNoteFile(content: string, frontmatter: Record<string, u
   if (Object.keys(frontmatter).length === 0) {
     return content
   }
-  return matter.stringify(content, frontmatter)
+  // stringify re-parses `content` as a front-matter document, so it needs the options too
+  return matter.stringify(content, frontmatter, MATTER_OPTIONS)
 }
