@@ -1,6 +1,6 @@
 ---
 title: "feat(core): MCP (HTTP + stdio) and agent REST API in Rust"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-07
 blocked_by: [rust-core-r2b-links-graph-search, rust-core-r4b-solo-lock]
