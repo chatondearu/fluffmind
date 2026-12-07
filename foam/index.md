@@ -27,6 +27,7 @@ Map of Content (MOC). Start here before product or architecture decisions.
 - [[architecture/vault-engine|Vault engine & Git sync]]
 - [[architecture/sync-architecture|Sync architecture — portable vs hosted]] — **resume map** (diagrams, liaisons, gaps)
 - [[architecture/rethink-sync|Rethink: simplify sync (Rust + mesh)]] — PLAN-042 T1–T10 shipped; ADR-016…019; map [#141](https://github.com/chatondearu/fluffmind/issues/141)
+- [[architecture/refactor-direction-2026-12|Refactor direction 2026-12]] — setup-cost audit + options A/B/C; owner decision on [[board/refactor-direction|board card]]
 - User-facing rationale: `DESIGN.md` (link, do not duplicate)
 
 ## Decisions (ADRs)
