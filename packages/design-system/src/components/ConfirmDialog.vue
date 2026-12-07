@@ -16,7 +16,7 @@ interface Props {
   closeLabel: string
   danger?: boolean
   confirmValue?: string
-  /** Label of the type-to-confirm field, e.g. "Type the vault name to confirm". */
+  /** Label of the type-to-confirm field, e.g. "Type the vault name to confirm"; the title when omitted. */
   confirmValueLabel?: string
 }
 
@@ -58,7 +58,7 @@ function confirm() {
     <TextField
       v-if="confirmValue"
       v-model="typed"
-      :label="confirmValueLabel"
+      :label="confirmValueLabel || title"
       :placeholder="confirmValue"
       autocomplete="off"
     />

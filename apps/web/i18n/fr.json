@@ -298,6 +298,7 @@
       "scopeLabel": "Portée",
       "scopeRead": "Lecture seule",
       "scopeWrite": "Lecture + écriture",
+      "secretCopied": "Token copié.",
       "secretOnce": "Secret (affiché une seule fois) :",
       "skillHint": "Agent codant (skill) : copiez {path} dans le dossier de skills de votre agent — voir la {docs}.",
       "title": "Agents",

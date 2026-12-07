@@ -8,7 +8,10 @@ interface Props {
   value: string
   /** Accessible name of the copy button, e.g. "Copy MCP endpoint". */
   copyLabel: string
-  /** Toast after a copy, e.g. "Copied: https://…/mcp". */
+  /**
+   * Toast after a copy, e.g. "Copied: https://…/mcp". Never a token's value: the toast is a
+   * `role="status"` live region, so screen readers would read the secret out.
+   */
   copiedMessage: string
   copyFailedMessage: string
 }

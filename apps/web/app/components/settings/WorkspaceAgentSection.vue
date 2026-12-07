@@ -281,7 +281,7 @@ watch(() => props.workspaceId, () => {
         <FluffmindSecretBox
           :value="agentCreatedSecret"
           :copy-label="t('settings.agent.copySecret')"
-          :copied-message="t('common.copied', { value: agentCreatedSecret })"
+          :copied-message="t('settings.agent.secretCopied')"
           :copy-failed-message="t('common.copyFailed')"
         />
 
