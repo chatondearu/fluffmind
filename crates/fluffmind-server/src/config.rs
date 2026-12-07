@@ -3,7 +3,7 @@
 //! ```toml
 //! [[vaults]]
 //! id = "default"
-//! path = "/srv/notes"   # relative paths resolve against the data dir
+//! path = "/srv/notes"   # a folder outside the data dir (`check_roots`): absolute, or `../…`
 //! content_roots = ["foam"]   # optional (ADR-012); omitted or [] = the whole folder
 //! git = "commit"   # optional snapshot (R3): "off" (default) | "commit" | "sync"
 //! git_init = true  # optional: allow `git init` when the folder is in no repository
@@ -11,6 +11,10 @@
 //! [auth]               # optional solo lock (R4b), written by `fluffmind set-pin|set-password`
 //! mode = "password"    # "none" (default) | "pin" (loopback only) | "password" | "users"
 //! hash = "$argon2id$…"   # pin / password only; `users` keeps accounts in fluffmind.db (R5a)
+//!
+//! [forward_auth]       # optional, with pin / password / users (R5b, `forward.rs`)
+//! header = "Remote-Email"
+//! trusted_proxies = ["172.16.0.0/12"]
 //! ```
 //!
 //! In mode `users` an admin edits the `[[vaults]]` entries from the API (`team.rs`):
@@ -23,6 +27,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::auth::{check_hash, Lock, Secret};
+use crate::forward::ForwardAuth;
 use crate::snapshot::GitMode;
 
 /// Vault id of a `--vault` folder; also the Node server's auth-off workspace id.
@@ -99,7 +104,8 @@ fn is_valid_id(id: &str) -> bool {
         && id != ".."
 }
 
-/// Parse `fluffmind.toml` text; relative vault paths resolve against `base`.
+/// Parse `fluffmind.toml` text; relative vault paths resolve against `base` (the data dir),
+/// so only a `../…` one can pass `check_roots` (no vault inside the data dir).
 pub fn parse(text: &str, base: &Path) -> Result<Vec<VaultEntry>, String> {
     let entries = parse_entries(text, base)?;
     if entries.is_empty() {
@@ -238,6 +244,31 @@ pub fn load_lock(data_dir: &Path) -> Result<Option<Lock>, String> {
     })
 }
 
+#[derive(Deserialize)]
+struct RawForwardFile {
+    forward_auth: Option<RawForwardAuth>,
+}
+
+#[derive(Deserialize)]
+struct RawForwardAuth {
+    header: String,
+    trusted_proxies: Vec<String>,
+    #[serde(default)]
+    auto_create: bool,
+}
+
+/// The `[forward_auth]` table of `<data dir>/fluffmind.toml`, if any (`forward.rs`).
+pub fn load_forward_auth(data_dir: &Path) -> Result<Option<ForwardAuth>, String> {
+    let Some(text) = read_config(data_dir)? else {
+        return Ok(None);
+    };
+    let raw: RawForwardFile = toml::from_str(&text).map_err(|e| format!("{CONFIG_FILE}: {e}"))?;
+    raw.forward_auth
+        .map(|f| ForwardAuth::new(&f.header, &f.trusted_proxies, f.auto_create))
+        .transpose()
+        .map_err(|e| format!("{CONFIG_FILE}: {e}"))
+}
+
 fn edit(text: &str) -> Result<toml_edit::DocumentMut, String> {
     text.parse().map_err(|e| format!("{CONFIG_FILE}: {e}"))
 }
@@ -322,7 +353,7 @@ pub async fn start_auth(
 }
 
 /// A `[[vaults]]` entry as an admin sends it (`path` as typed: a relative one resolves
-/// against the data dir).
+/// against the data dir, and must lead out of it to pass `check_roots`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RawEntry {
     pub id: String,
@@ -477,11 +508,11 @@ pub fn check_roots(entries: &[VaultEntry], data_dir: Option<&Path>) -> Result<()
             Some("it is the filesystem root".to_string())
         } else if home.as_ref().is_some_and(|home| home.starts_with(&root)) {
             Some("it is the home folder or one of its parents".into())
-        } else if data
-            .as_ref()
-            .is_some_and(|data| data.starts_with(&root) || root.starts_with(data))
-        {
-            Some("it is the data dir, inside it, or one of its parents".into())
+        } else if data.as_ref().is_some_and(|data| data.starts_with(&root)) {
+            Some("it is the data dir or one of its parents".into())
+        } else if data.as_ref().is_some_and(|data| root.starts_with(data)) {
+            // Before R5a a relative `path` (`notes`) put the vault inside the data dir.
+            Some("it sits inside the data dir. Move the folder out of the data dir and set `path` in fluffmind.toml to its new place (an absolute path)".into())
         } else if system.iter().any(|dir| root.starts_with(dir)) {
             Some("it is a system folder".into())
         } else {
@@ -677,6 +708,34 @@ mod tests {
         }
     }
 
+    #[test]
+    fn forward_auth_is_read_from_its_table() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(load_forward_auth(dir.path()).unwrap(), None, "no file");
+        let write = |text: &str| std::fs::write(dir.path().join(CONFIG_FILE), text).unwrap();
+        write("[auth]\nmode = \"users\"\n");
+        assert_eq!(load_forward_auth(dir.path()).unwrap(), None, "no table");
+        write("[forward_auth]\nheader = \"Remote-Email\"\ntrusted_proxies = [\"10.0.0.0/8\"]\n");
+        let forward = load_forward_auth(dir.path()).unwrap().unwrap();
+        assert_eq!(forward.header, "remote-email");
+        assert!(!forward.auto_create, "off by default");
+        assert!(forward.trusts("10.9.0.1".parse().unwrap()));
+        for (text, error) in [
+            (
+                "[forward_auth]\nheader = \"Remote-Email\"\n",
+                "trusted_proxies",
+            ),
+            (
+                "[forward_auth]\nheader = \"X\"\ntrusted_proxies = [\"::/0\"]\n",
+                "every address",
+            ),
+        ] {
+            write(text);
+            let refused = load_forward_auth(dir.path()).unwrap_err();
+            assert!(refused.contains(error), "{text}: {refused}");
+        }
+    }
+
     #[tokio::test]
     async fn the_admin_password_locks_a_first_start_only() {
         let dir = tempfile::tempdir().unwrap();
@@ -854,6 +913,9 @@ mod tests {
         ] {
             refused(&[entry("x", &path)], "data dir");
         }
+        // A pre-R5a relative path gets told how to move it.
+        let old = parse("[[vaults]]\nid = \"x\"\npath = \"notes\"\n", &data).unwrap();
+        refused(&old, "Move the folder out of the data dir");
         // Overlapping vaults: one would open the other.
         refused(
             &[a.clone(), entry("sub", &vaults.join("a/sub"))],

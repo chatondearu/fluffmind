@@ -8,7 +8,7 @@ use clap::{Args, Parser, Subcommand};
 use fluffmind_server::api::Legacy;
 use fluffmind_server::auth::{tighten_data_dir, Lock, Secret, Store};
 use fluffmind_server::config::{
-    check_bind, is_loopback, load, load_entries, save_lock, start_auth, Auth,
+    check_bind, is_loopback, load, load_entries, load_forward_auth, save_lock, start_auth, Auth,
 };
 use fluffmind_server::server::{router, Config};
 use fluffmind_server::snapshot::{find_git, GitMode, DEFAULT_IDLE};
@@ -25,6 +25,9 @@ use fluffmind_server::team::bootstrap_admin;
 /// Team (auth mode users): on a first start, FLUFFMIND_ADMIN_EMAIL with
 /// FLUFFMIND_ADMIN_PASSWORD switches the instance to accounts and creates the first admin,
 /// who adds vaults and invites people by link (any bind; serve it over HTTPS).
+///
+/// Behind an SSO proxy (Authelia, Authentik, Tailscale): [forward_auth] in fluffmind.toml
+/// names the identity header and the proxy's addresses; it works with a lock or accounts.
 ///
 /// Behind the Node server: set FLUFFMIND_CORE_TOKEN to require `Authorization: Bearer <token>`
 /// on every route except /health.
@@ -171,6 +174,14 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
         None if users => load_entries(&dir)?,
         None => load(&dir, None, GitMode::Off)?,
     };
+    let forward = load_forward_auth(&dir)?;
+    if let Some(forward) = &forward {
+        println!(
+            "forward-auth: header {} from {} trusted proxy address(es)",
+            forward.header,
+            forward.trusted.len()
+        );
+    }
     let locked = match (&lock, users) {
         (Some(lock), _) => Some(lock.secret.name()),
         (None, true) => Some("users"),
@@ -189,6 +200,7 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
         data_dir: Some(dir),
         editable_vaults: args.vault.is_none(),
         secure_cookie: !is_loopback(&args.host),
+        forward,
     })?;
     let listener = tokio::net::TcpListener::bind((args.host.as_str(), args.port))
         .await

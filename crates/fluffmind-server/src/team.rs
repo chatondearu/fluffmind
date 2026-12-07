@@ -21,14 +21,13 @@
 //! `PUT|DELETE teams/{id}/members/{user}`, `POST invitations` (`{ team?, vault?, role? }`),
 //! `GET vaults`, `PUT|DELETE vaults/{id}`.
 
-use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
-use axum::extract::{ConnectInfo, Path as UrlPath, Request, State};
+use axum::extract::{Path as UrlPath, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post, put};
@@ -42,6 +41,7 @@ use crate::auth::{
     Limiter, Prompt, Secret, Store,
 };
 use crate::config::{self, RawEntry};
+use crate::forward::client_ip;
 use crate::server::{json_body, ApiError, Shared};
 use crate::snapshot::GitMode;
 
@@ -81,14 +81,15 @@ impl Role {
 }
 
 /// The signed-in account of a request (inserted by the gate). `session` is the stored key of
-/// its session, for the event streams to re-check it.
+/// its session, for the event streams to re-check it; `None` when a trusted proxy named it
+/// (forward-auth, R5b: the account itself is re-checked).
 #[derive(Clone, Debug)]
 pub struct Member {
     pub id: i64,
     pub email: String,
     pub name: String,
     pub admin: bool,
-    pub(crate) session: String,
+    pub(crate) session: Option<String>,
 }
 
 /// Team mode of a running server.
@@ -126,6 +127,37 @@ impl Team {
 
     pub(crate) fn member(&self, headers: &HeaderMap) -> Option<Member> {
         auth::session_token(headers).and_then(|token| self.store.member(&token_key(&token)))
+    }
+
+    /// The account a trusted proxy names (forward-auth, R5b), matched on the email; with
+    /// `auto_create` an unknown email gets an account (no password, no grant). `Err` is the
+    /// 403 to answer. No login limiter: the proxy did the sign-in.
+    pub(crate) fn forwarded(&self, identity: &str, auto_create: bool) -> Result<Member, ApiError> {
+        let forbidden = |message: &str| ApiError::new(StatusCode::FORBIDDEN, message);
+        for _ in 0..2 {
+            match self.store.account(identity)? {
+                Some((_, true)) => return Err(forbidden("This account is disabled")),
+                Some((member, false)) => return Ok(member),
+                None if !auto_create => return Err(forbidden(
+                    "Your proxy sign-in matches no FluffMind account: ask an admin to invite this email",
+                )),
+                None => {
+                    let email = valid_email(identity).map_err(|_| {
+                        forbidden("The proxy's identity header holds no email: no account can be created")
+                    })?;
+                    let name = email.split('@').next().unwrap_or("user").to_string();
+                    match self.store.create_user(&email, &name, None, false) {
+                        // Another request created it first: read it again.
+                        Err(e) if e.0 == StatusCode::CONFLICT => continue,
+                        other => other?,
+                    };
+                }
+            }
+        }
+        Err(ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The account was not found after its creation",
+        ))
     }
 }
 
@@ -256,13 +288,46 @@ impl Store {
                         email: row.get(1)?,
                         name: row.get(2)?,
                         admin: row.get(3)?,
-                        session: session.to_string(),
+                        session: Some(session.to_string()),
                     })
                 },
             )
             .optional()
             .ok()
             .flatten()
+    }
+
+    /// `(account, disabled)` of `email` (case-insensitive), as forward-auth names it.
+    fn account(&self, email: &str) -> Result<Option<(Member, bool)>, ApiError> {
+        self.conn()
+            .query_row(
+                "SELECT id, email, name, admin, disabled FROM user WHERE email = ?1",
+                [email],
+                |row| {
+                    let member = Member {
+                        id: row.get(0)?,
+                        email: row.get(1)?,
+                        name: row.get(2)?,
+                        admin: row.get(3)?,
+                        session: None,
+                    };
+                    Ok((member, row.get(4)?))
+                },
+            )
+            .optional()
+            .map_err(db)
+    }
+
+    /// `member` as it is now: its session still live, or (forward-auth) its account still
+    /// active. A database error counts as gone (fail closed).
+    pub(crate) fn current(&self, member: &Member) -> Option<Member> {
+        match &member.session {
+            Some(session) => self.member(session),
+            None => match self.account(&member.email) {
+                Ok(Some((now, false))) if now.id == member.id => Some(now),
+                _ => None,
+            },
+        }
     }
 
     /// The highest role of `member` on `vault`: their own grant or one of their teams'.
@@ -695,12 +760,9 @@ fn dummy_hash() -> &'static str {
 async fn login(State(state): State<Shared>, request: Request) -> Result<Response, ApiError> {
     let team = team(&state)?;
     let (parts, body) = request.into_parts();
-    // shortcut: behind a reverse proxy every client shares the proxy's address; trusted
-    // forwarded headers come with forward-auth (R5b). The per-account key still holds.
-    let client = parts
-        .extensions
-        .get::<ConnectInfo<SocketAddr>>()
-        .map_or("unknown".into(), |info| client_key(info.0.ip()));
+    // Behind a proxy listed in [forward_auth], the client it names (`client_ip`).
+    let client = client_ip(state.forward.as_ref(), &parts.extensions, &parts.headers)
+        .map_or("unknown".into(), client_key);
     let body = axum::body::to_bytes(body, auth::LOGIN_BODY_LIMIT)
         .await
         .map_err(|_| bad("Invalid body"))?;
@@ -1251,6 +1313,24 @@ mod tests {
             !store.has_session(&token),
             "a team session never opens a solo lock"
         );
+    }
+
+    #[test]
+    fn a_proxy_named_member_lives_as_long_as_its_account() {
+        // Event streams re-check members with `current`: no session to look for here.
+        let (_dir, store) = store();
+        let id = store.create_user("ann@x.org", "Ann", None, false).unwrap();
+        let (ann, disabled) = store.account("ANN@x.org").unwrap().unwrap();
+        assert!(ann.session.is_none() && !disabled);
+        assert_eq!(store.current(&ann).map(|m| m.id), Some(id));
+        store.create_user("root@x.org", "Root", None, true).unwrap();
+        store.update_user(id, None, None, Some(true)).unwrap();
+        assert!(store.current(&ann).is_none(), "disabled");
+        let with_session = member(
+            &store,
+            store.create_user("b@x.org", "B", None, false).unwrap(),
+        );
+        assert!(store.current(&with_session).is_some());
     }
 
     #[test]

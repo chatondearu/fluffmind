@@ -102,7 +102,14 @@ pnpm workspaces + Turborepo.
   every edit: not `/`, the home folder or its parents, the data dir (or inside / above it), a
   system folder, or a parent/child of another vault. Event streams send a member only the vaults they can read
   and end with their session. Team logins are limited per account and per client; the
-  global ceiling is 300 failures a minute (the solo 20 stays). **A parser or index change on either side
+  global ceiling is 300 failures a minute (the solo 20 stays). Since R5b (`forward.rs`) a
+  `[forward_auth]` table (`header`, `trusted_proxies` as exact IPs/CIDRs, never `/0`,
+  `auto_create`) lets an SSO proxy sign people in, with a lock or `users` only (an open instance
+  refuses it). The gate strips the header from every request and believes it only from a
+  trusted TCP peer: team mode matches it to an account email (unknown → 403 unless
+  `auto_create`, disabled → 403), a solo lock opens as the owner. A trusted proxy also names
+  the client for the login limiter (`X-Forwarded-For` read from the right, never from an
+  untrusted peer). **A parser or index change on either side
   must keep `pnpm parity` clean** (`scripts/parity/`, CI job `parity`): add a fixture note
   for the case, or list a known difference with its reason.
 - `packages/editor-blocks`, `packages/db` — still empty shells on purpose (P0
