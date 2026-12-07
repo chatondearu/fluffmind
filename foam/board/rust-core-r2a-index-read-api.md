@@ -1,6 +1,6 @@
 ---
 title: "feat(core): parser, index and read API in Rust with a parity harness"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-07
 blocked_by: [rust-core-r1-vault-file-api]
@@ -21,6 +21,7 @@ Rust parses and indexes vaults (frontmatter, title, tags, wikilinks, note ids, c
 
 ## Notes
 
+- PR: https://github.com/chatondearu/fluffmind/pull/167
 - Routes: `GET /core/v1/vaults/{vault}/notes` → `{ notes, folders }` (the tree's data, as Node's `GET /api/notes`) and `GET …/notes/{id}` → `{ note: { id, title, frontmatter, content }, links }`. Nothing in Node calls them yet (R2a adds no read proxy).
 - Tags are frontmatter fields: they come back in `frontmatter`, as in Node.
 - Parity: `pnpm parity` (CI job `parity`), whole vault and `content_roots = ["projets"]`; known differences in `scripts/parity/README.md`.
