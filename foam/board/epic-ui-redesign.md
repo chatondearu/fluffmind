@@ -61,7 +61,10 @@ The next card does not start until the owner has seen a demo of the running app 
 
 ## Deferred work
 
-Cards created by UI slices for work they did not ship. None yet.
+Cards created by UI slices for work they did not ship.
+
+- [[ui-redesign-editor-strings-i18n]] (from UI-1): `packages/editor-blocks` strings (slash menu, block placeholders, toolbars) through i18n; with UI-5.
+- [[ui-redesign-parity-team-instance]] (from UI-1): team-shape app instance in `parity-ui` (Archive read-only grant); before the first team-shape item is done (UI-3).
 
 ## Definition of done for every slice
 
@@ -95,11 +98,11 @@ Also at the bottom: graph filters (below the graph) and zoom buttons (bottom-rig
 
 ### Foundations
 
-- [ ] `found.theme-tokens` Light and dark tokens (`tokens.css` values), no flash of the wrong theme on load → UI-1
-- [ ] `found.system-theme` System / Light / Dark follows the OS when "System" → UI-1
-- [ ] `found.icons` Lucide line icons (UnoCSS `preset-icons`, PRD-044 decision 6) everywhere instead of Unicode glyphs (search, plus, settings, chevrons, file, folder, graph, panels, split, lock, sun/moon, tag, ×, ⋯, menu, calendar, board, grip, code, users, key, star, check, link, copy, git, trash) → UI-1
-- [ ] `found.font` Inter (prototype falls back to the system font) and the type scale of the brief → UI-1
-- [ ] `found.i18n` Every UI string from the EN / FR message files (English default; the prototype is English only, French is added on top) → UI-1 (setup), each slice for its screens
+- [x] `found.theme-tokens` Light and dark tokens (`tokens.css` values), no flash of the wrong theme on load → UI-1
+- [x] `found.system-theme` System / Light / Dark follows the OS when "System" → UI-1
+- [x] `found.icons` Lucide line icons (UnoCSS `preset-icons`, PRD-044 decision 6) everywhere instead of Unicode glyphs (search, plus, settings, chevrons, file, folder, graph, panels, split, lock, sun/moon, tag, ×, ⋯, menu, calendar, board, grip, code, users, key, star, check, link, copy, git, trash) → UI-1
+- [x] `found.font` Inter (prototype falls back to the system font) and the type scale of the brief → UI-1
+- [x] `found.i18n` Every UI string from the EN / FR message files (English default; the prototype is English only, French is added on top) → UI-1 (setup), each slice for its screens
 - [ ] `found.buttons` Buttons primary / secondary / ghost / danger / danger-fill, icon buttons with labels → UI-2
 - [ ] `found.fields` Text fields, selects, radio groups, checkboxes with label, help and error text → UI-2
 - [ ] `found.segmented-tabs` Segmented control (`aria-pressed`) and underline tabs (ARIA tabs) → UI-2
