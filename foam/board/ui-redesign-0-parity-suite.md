@@ -22,4 +22,4 @@ Make "the UI matches the prototype" provable (owner decision, 2026-12-07, "parit
 - [x] `pnpm run test:parity`, `test:parity:update`, `test:parity:install`.
 - [x] Every UI-1…UI-10 card is `blocked_by` this card and carries the parity-test and no-silent-deferral criteria; the epic has the owner checkpoints (after UI-3, after UI-6, UI-10 sign-off).
 - [x] Root `AGENTS.md` UI rule: no silent deferral, ticked items name their passing parity test.
-- [ ] Prototype baselines committed (rendered on Linux by the first CI run of `parity-ui`).
+- [x] Prototype baselines committed (30 shots, rendered on Linux by the first CI run of `parity-ui`).
