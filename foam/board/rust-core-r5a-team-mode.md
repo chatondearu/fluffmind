@@ -1,6 +1,6 @@
 ---
 title: "feat(core): team mode with users, teams, vault grants and invitation links"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-07
 blocked_by: [rust-core-r4b-solo-lock]
