@@ -31,14 +31,16 @@ type, the lock mode and the theme, and links to every screen. It is not part of 
 
 1. [ ] **Shell** — sidebar (vault switcher, Search, New note, Today’s note, Graph,
    Pinned, Notes tree, Tags), tabs in the top bar, breadcrumb, save state. Does it feel calm enough?
-2. [ ] **Editor** — open *Onboarding*. Click a line: it shows its Markdown (live
-   preview). Type `/` on an empty line for the slash menu; type `## ` or `- [ ] ` to
-   convert a line. `Enter` / `Backspace` / arrows between lines. Click a blue
-   wikilink to follow it; a dashed one creates the note.
+2. [ ] **Editor** — open *Onboarding*. Click a line: it shows its whole Markdown line,
+   prefix included (Obsidian-style live preview; PRD-044 open question 3). Typing or
+   removing `## `, `- `, `- [ ] `, `> ` changes the line's type. Type `/` on an empty
+   line for the slash menu; `⌘/` / `Ctrl+/` turns the current line into another type.
+   `Enter` / `Backspace` / arrows between lines. Click a blue wikilink to follow it; a
+   dashed one creates the note.
 3. [ ] **Rendered ⇄ Markdown** — top-bar toggle (`⌘⇧M` / `Ctrl+Shift+M`) shows the whole file, frontmatter included.
 4. [ ] **Properties** — frontmatter as rows under the title, tags as coloured chips, file path visible.
 5. [ ] **Right rail** — Backlinks / Outgoing / Outline tabs and the local graph.
-6. [ ] **Tabs and split** — `⌘`/`Ctrl`-click a note for a new tab; `Alt`-click or the split button for a side-by-side pane.
+6. [ ] **Tabs and split** — `⌘`/`Ctrl`-click a note for a new tab; `Alt`-click or the split button for a side-by-side pane (always a different note: one note is never edited in two panes).
 7. [ ] **Command palette** — `⌘K` / `Ctrl+K`: notes (title and content), tags, commands; type `>` for commands only; `⌘↵` opens to the right.
 8. [ ] **Quick switcher** — `⌘O` / `Ctrl+O`: notes only, “Create note …” when nothing matches.
 9. [ ] **Vault switcher** — click the vault name (top of the sidebar). Try *neomind* (agent memory) and *Archive* (read-only in team mode).

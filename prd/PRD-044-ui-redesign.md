@@ -97,7 +97,7 @@ that ships the behaviour (R4b lock, R5a team, R6 tokens).
   add a vault (existing folder path, or empty folder, or Git remote for `sync`), pick
   Git snapshot mode, done → open the vault's index note or an empty-state.
 - [ ] **Settings** (one page, left section nav): Appearance; Vault (name, path,
-  content roots, Git snapshot, agent tokens); Security (solo: PIN/password; team:
+  content roots, Git snapshot); Agents (MCP endpoint, per-vault tokens); Security (solo: PIN/password; team:
   sessions); Team (admins: users, teams, grants, invitations). Sections hidden when
   the mode does not have them.
 - [ ] Screens removed with PRD-043 are deleted, not restyled (see § Audit).
@@ -373,7 +373,7 @@ Mobile (375px): sidebar is a drawer; right rail sections stack under the note.
             │    ＋ New note "onbo"                               │
             │    ⇄ Switch vault…                                 │
             │────────────────────────────────────────────────────│
-            │ ↑↓ navigate   ↵ open   ⌘↵ open in right rail       │
+            │ ↑↓ navigate   ↵ open   ⌘↵ open to the right       │
             └────────────────────────────────────────────────────┘
    640px, top 15vh, modal shadow; empty query shows Recent notes + common commands
 ```
