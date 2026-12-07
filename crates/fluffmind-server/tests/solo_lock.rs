@@ -152,7 +152,11 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
         (get.clone(), "/core/v1/vaults/default/graph", None),
         (get.clone(), "/core/v1/vaults/default/search?q=secret", None),
         (get.clone(), "/core/v1/vaults/default/notes/secret", None),
-        (Method::PUT, "/core/v1/vaults/default/notes/secret", note.clone()),
+        (
+            Method::PUT,
+            "/core/v1/vaults/default/notes/secret",
+            note.clone(),
+        ),
         (
             Method::PATCH,
             "/core/v1/vaults/default/notes/secret",
