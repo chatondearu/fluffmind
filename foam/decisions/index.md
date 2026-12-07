@@ -8,7 +8,7 @@
 | [[ADR-002-server-side-git-sync|ADR-002]] | Server-side Git sync (single writer) | accepted (amended by ADR-021) |
 | [[ADR-003-simple-git-binary|ADR-003]] | simple-git + host `git` binary | accepted (amended by ADR-021) |
 | [[ADR-004-vault-engine-colocated|ADR-004]] | Vault engine in `apps/web` (for now) | superseded by ADR-021 |
-| [[ADR-005-design-system-dual-entry|ADR-005]] | design-system dual entry points | accepted |
+| [[ADR-005-design-system-dual-entry|ADR-005]] | design-system dual entry points | accepted (visual context amended by ADR-022) |
 | [[ADR-006-better-auth-workspaces|ADR-006]] | Better Auth + hybrid GitHub sync | superseded by ADR-021 |
 | [[ADR-007-distributed-workspace-lock|ADR-007]] | Distributed workspace lock (PG advisory + flock) | superseded by ADR-021 |
 | [[ADR-008-inline-rich-contenteditable|ADR-008]] | Contenteditable inline marks (markdown-as-you-type) | accepted |
@@ -25,6 +25,7 @@
 | [[ADR-019-hosted-multi-browser-coherence|ADR-019]] | Hosted multi-browser vault coherence | accepted, frozen (ADR-021) |
 | [[ADR-020-rust-daemon-iroh-transport|ADR-020]] | Rust sync daemon + iroh transport (amends ADR-016) | accepted, frozen (ADR-021) |
 | [[ADR-021-rust-core-single-binary|ADR-021]] | Rust core: one native binary, files-first vaults, Git as optional snapshot | accepted |
+| [[ADR-022-static-design-tokens|ADR-022]] | Static Notion-derived tokens replace the MD3 seed generator (+ token lint, i18n) | accepted |
 
 "Superseded" ADRs still describe the v1 code until [[../../plans/PLAN-043-rust-core|PLAN-043]] slice R8 removes it. "Frozen" ADRs describe code kept in the tree but not developed (owner D4).
 

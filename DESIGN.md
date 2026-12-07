@@ -8,7 +8,7 @@ description: >-
   document-first app: warm neutrals, charcoal ink, one purple accent, blue links,
   pastel tag tints, 8px rectangles. Light and dark are both specified. Product
   and architecture rationale lives in foam/product/design-rationale.md.
-status: proposal (PRD-044, not implemented; implementation starts after R4a)
+status: in use (PRD-044; tokens shipped in UI-1, ADR-022)
 
 colors:            # light theme
   primary: "#5645d4"            # Notion purple: primary CTA, focus ring, current graph node
@@ -97,6 +97,8 @@ shadow:
 
 motion: { duration: 150ms, easing: ease-out, reduced: 0ms }
 
+focus: { width: 2px, offset: 2px }   # :focus-visible ring (Colour roles § Focus)
+
 layout:
   sidebar-width: 260px
   sidebar-collapsed: 0px          # hidden; reopened from the top bar
@@ -116,9 +118,10 @@ architecture rationale lives in
 scope, audit and wireframes live in [PRD-044](prd/PRD-044-ui-redesign.md). The code
 lives in [`packages/design-system`](packages/design-system/README.md).
 
-Status: **proposal**. Today's UI still runs on the MD3 seed tokens; this brief applies
-from the first slice of the [UI redesign epic](foam/board/epic-ui-redesign.md),
-which starts after Rust-core slice R4a (the UI becomes an SPA served by the binary).
+Status: **in use since UI-1** ([ADR-022](foam/decisions/ADR-022-static-design-tokens.md)):
+the tokens, Inter, Lucide icons, the token lint rule and i18n ship; the screens move to
+the components and layouts of this brief slice by slice
+([UI redesign epic](foam/board/epic-ui-redesign.md)).
 
 ## Rules for agents
 
@@ -195,10 +198,12 @@ Light and dark values are in the front matter. Rules:
 ### Implementation path
 
 The tokens ship as `--fm-<name>` CSS variables (names as in the front matter:
-`--fm-canvas`, `--fm-slate`, `--fm-tag-blue-bg`…). The prototype's
-[`prototypes/ui-redesign/tokens.css`](prototypes/ui-redesign/tokens.css) is the
-reference file; slice UI-1 moves it into `packages/design-system` as the
-generated/checked-in CSS (the **tokens file**).
+`--fm-canvas`, `--fm-slate`, `--fm-tag-blue-bg`…) in the **tokens file**,
+[`packages/design-system/src/tokens/fluffmind.css`](packages/design-system/src/tokens/fluffmind.css),
+with the same values as the prototype's
+[`prototypes/ui-redesign/tokens.css`](prototypes/ui-redesign/tokens.css) (a test keeps
+them equal), plus the type scale (`--fm-text-page-title` … `--fm-text-micro`, Uno
+`text-page-title` … `text-micro`) and the focus ring width (`--fm-focus-width`, 2px).
 
 The UnoCSS preset keeps the `color-mix()` transparency trick (see
 `packages/design-system/AGENTS.md`) and exposes the new names as colours (`bg-canvas`, `text-slate`,

@@ -18,6 +18,7 @@ Match the prototype shell: `#/v/handbook/n/guides/onboarding` (sidebar, tabs, br
 
 ## Acceptance
 
+- [ ] **Owns the thin surfaces UI-1 added for its parity tests** (restyle them, no second implementation): the note route `pages/v/[vault]/n/[...slug].vue` (with `/notes/…` redirecting to it, `useVaultRoute.ts`), the `nav` landmark "Vault" on `VaultSidebar.vue` and its Light/Dark theme toggle + Settings link (`shell.footer`), the note title as the view's `h1`.
 - [ ] A `layouts/default.vue` holds the shell; auth/lock/onboarding pages use a bare layout (no top bar).
 - [ ] Vault switcher menu lists the session's vaults (PRD-043 URL `/v/<vault>/…`), shows read-only badges, "Add vault…" and "Vault settings"; single-vault mode shows name + settings only. Last note per vault remembered.
 - [ ] File explorer: folder rows are buttons with `aria-expanded`; note rows are links with `aria-current="page"`; row `…` menu reachable by keyboard (not hover-only); expanded state per vault kept.
