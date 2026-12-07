@@ -1,6 +1,6 @@
 # ADR-003 — Use simple-git (host `git` binary), not isomorphic-git
 
-- **Status**: accepted
+- **Status**: accepted — amended 2026-12-07 by [[ADR-021-rust-core-single-binary|ADR-021]] (the Rust core shells out to the host `git` binary, only for snapshots, only on vaults that opt in; `simple-git` goes with the Node server)
 - **Date**: 2026-07-07
 - **Tags**: #architecture #deployment
 

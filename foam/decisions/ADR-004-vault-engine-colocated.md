@@ -1,6 +1,6 @@
 # ADR-004 — Vault engine colocated in apps/web (for now)
 
-- **Status**: accepted
+- **Status**: superseded 2026-12-07 by [[ADR-021-rust-core-single-binary|ADR-021]] (vault engine moves to the Rust crate; v1 code follows this ADR until PLAN-043 R8)
 - **Date**: 2026-07-06
 - **Tags**: #architecture
 

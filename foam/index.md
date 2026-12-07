@@ -27,7 +27,7 @@ Map of Content (MOC). Start here before product or architecture decisions.
 - [[architecture/vault-engine|Vault engine & Git sync]]
 - [[architecture/sync-architecture|Sync architecture — portable vs hosted]] — **resume map** (diagrams, liaisons, gaps)
 - [[architecture/rethink-sync|Rethink: simplify sync (Rust + mesh)]] — PLAN-042 T1–T10 shipped; ADR-016…019; map [#141](https://github.com/chatondearu/fluffmind/issues/141)
-- [[architecture/refactor-direction-2026-12|Refactor direction 2026-12]] — setup-cost audit + options A/B/C; owner decision on [[board/refactor-direction|board card]]
+- [[architecture/refactor-direction-2026-12|Refactor direction 2026-12]] — setup-cost audit + options A/B/C; owner chose **B (Rust core)** on [[board/refactor-direction|board card]] → [[decisions/ADR-021-rust-core-single-binary|ADR-021]]
 - User-facing rationale: `DESIGN.md` (link, do not duplicate)
 
 ## Decisions (ADRs)
@@ -47,9 +47,12 @@ Index: [[decisions/index|All ADRs]]
 | [[../prd/PRD-032-portable-solo-package|PRD-032 portable solo]] | [[../plans/PLAN-032-portable-solo-package|PLAN-032]] | shipped |
 | [[../prd/PRD-033-github-app-installations|PRD-033 GitHub App]] | [[../plans/PLAN-033-github-app-installations|PLAN-033]] | shipped |
 | [[../prd/PRD-034-github-repo-on-workspace-create|PRD-034 create GitHub repo]] | [[../plans/PLAN-034-github-repo-on-workspace-create|PLAN-034]] | in progress |
-| [[../prd/PRD-042-sync-rethink|PRD-042 sync rethink]] | [[../plans/PLAN-042-sync-rethink|PLAN-042]] | partial (T1–T10 code; product hardening left) |
+| [[../prd/PRD-042-sync-rethink|PRD-042 sync rethink]] | [[../plans/PLAN-042-sync-rethink|PLAN-042]] | frozen (ADR-021, owner D4) |
+| [[../prd/PRD-043-rust-core|PRD-043 Rust core]] | [[../plans/PLAN-043-rust-core|PLAN-043]] | approved; slices R0–R8 on [[board/epic-rust-core|epic card]] |
 
-**Next / resume:** [[architecture/sync-architecture|Sync architecture]] — Rust daemon + iroh decided ([[decisions/ADR-020-rust-daemon-iroh-transport|ADR-020]]); shipped [#150](https://github.com/chatondearu/fluffmind/issues/150) → [#151](https://github.com/chatondearu/fluffmind/issues/151) → [#152](https://github.com/chatondearu/fluffmind/issues/152) (packaging: portable sidecar + `sync`/`relay` compose services). PRD-034 still in progress; stretch [#28](https://github.com/chatondearu/fluffmind/issues/28). Map [#141](https://github.com/chatondearu/fluffmind/issues/141) (done). Execution status: [[board/README|foam/board]].
+**Next / resume (2026-12-07):** direction B decided — [[board/epic-rust-core|epic Rust core]], first slice [[board/rust-core-r0-no-nested-git-init|R0]] is ready. Mesh (daemon + iroh) is frozen.
+
+**Previous resume (before ADR-021):** [[architecture/sync-architecture|Sync architecture]] — Rust daemon + iroh decided ([[decisions/ADR-020-rust-daemon-iroh-transport|ADR-020]]); shipped [#150](https://github.com/chatondearu/fluffmind/issues/150) → [#151](https://github.com/chatondearu/fluffmind/issues/151) → [#152](https://github.com/chatondearu/fluffmind/issues/152) (packaging: portable sidecar + `sync`/`relay` compose services). PRD-034 still in progress; stretch [#28](https://github.com/chatondearu/fluffmind/issues/28). Map [#141](https://github.com/chatondearu/fluffmind/issues/141) (done). Execution status: [[board/README|foam/board]].
 
 - PRD template: `prd/template.md`
 - Plan template: `plans/template.md`

@@ -26,4 +26,6 @@ independent of the D1 decision (owner D5 = yes, 2026-12-07).
 
 - In docker compose only `/vault` is mounted, so a `VAULT_PATH=./foam` inside a repo still gets a
   nested `git init` (the container cannot see the parent `.git`), and `isInsideWorkTree` fails open
-  on error. Fix in S1 (Git off the save path).
+  on error. Fixed in [[rust-core-r0-no-nested-git-init]] (Node, now) and
+  [[rust-core-r3-git-snapshot]] (Rust); Git off the save path lands in
+  [[rust-core-r1-vault-file-api]] (PLAN-043).

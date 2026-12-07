@@ -2,10 +2,10 @@
 
 #architecture #deployment #sync
 
-- **Status**: proposal, waiting for the owner's decision ([[../board/refactor-direction|board card]])
+- **Status**: decided 2026-12-07 — the owner chose **option B (Rust core)**, not the option A recommended below ([[../board/refactor-direction|board card]], answers D1–D5)
 - **Date**: 2026-12-07
 - **Scope**: audit + options only. No code change in this document's PR.
-- **Draft ADR**: [[../decisions/ADR-021-lean-core-files-first|ADR-021]] (proposed). It applies only if option A is chosen.
+- **ADR**: [[../decisions/ADR-021-rust-core-single-binary|ADR-021]] (accepted, option B). PRD: [[../../prd/PRD-043-rust-core|PRD-043]]. Plan: [[../../plans/PLAN-043-rust-core|PLAN-043]] (slices R0–R8 replace the S1–S6 slices of § 4, which assumed option A).
 
 ## TL;DR
 

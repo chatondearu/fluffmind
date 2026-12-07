@@ -1,6 +1,6 @@
 # ADR-018 — Sync transition: dual-mode then supersede live Git
 
-- **Status**: accepted
+- **Status**: accepted — **frozen** 2026-12-07 by [[ADR-021-rust-core-single-binary|ADR-021]] (owner D4: no further dual-mode migration; git-live becomes the optional snapshot)
 - **Date**: 2026-11-14
 - **Tags**: #architecture #data #sync #deployment
 

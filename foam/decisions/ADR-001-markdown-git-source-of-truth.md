@@ -1,6 +1,6 @@
 # ADR-001 — Markdown + Git as the only note source of truth
 
-- **Status**: accepted
+- **Status**: accepted — amended 2026-12-07 by [[ADR-021-rust-core-single-binary|ADR-021]] (Markdown files are the source of truth; Git is optional per-vault history)
 - **Date**: 2026-07-06
 - **Tags**: #architecture #data
 

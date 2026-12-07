@@ -1,6 +1,6 @@
 # ADR-019 — Hosted multi-browser vault coherence
 
-- **Status**: accepted
+- **Status**: accepted — **frozen** 2026-12-07 by [[ADR-021-rust-core-single-binary|ADR-021]] (owner D4; browsers stay coherent through the Rust core's SSE stream)
 - **Date**: 2026-11-14
 - **Tags**: #architecture #data #sync #auth
 

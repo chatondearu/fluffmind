@@ -1,6 +1,6 @@
 # ADR-010 — MCP workspace Bearer tokens (hash-only)
 
-- **Status**: accepted
+- **Status**: accepted — amended 2026-12-07 by [[ADR-021-rust-core-single-binary|ADR-021]] (same hash-only tokens, per vault, served by the Rust core and stored in SQLite)
 - **Date**: 2026-07-30
 - **Tags**: #auth #mcp
 

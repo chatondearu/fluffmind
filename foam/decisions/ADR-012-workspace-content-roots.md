@@ -1,6 +1,6 @@
 # ADR-012 — Workspace content roots (logical vault subset)
 
-- **Status**: accepted
+- **Status**: accepted — amended 2026-12-07 by [[ADR-021-rust-core-single-binary|ADR-021]] (content roots move into the vault entry of `fluffmind.toml`)
 - **Date**: 2026-07-30
 - **Tags**: #architecture #data #workspaces
 

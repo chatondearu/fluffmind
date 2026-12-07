@@ -1,6 +1,6 @@
 # ADR-017 — Path ownership layout (writers + canonical root)
 
-- **Status**: accepted
+- **Status**: accepted — **frozen** 2026-12-07 by [[ADR-021-rust-core-single-binary|ADR-021]] (owner D4; existing `writers/` drafts are flattened by `migrate-from-v1`)
 - **Date**: 2026-11-14
 - **Tags**: #architecture #data #sync
 
