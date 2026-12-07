@@ -202,6 +202,10 @@ async fn write_pins(
         .iter()
         .map(|v| v.as_str().map(|s| s.trim().to_string()).ok_or_else(bad))
         .collect::<Result<Vec<_>, _>>()?;
+    // Under the vault lock: a rename cannot land between the check and the store, so an old
+    // id is never stored after the rename moved the pins (`AppState::pins_moved`).
+    let lock = vault.write_lock();
+    let _guard = lock.lock().await;
     let pins = existing(&vault, dedup(ids.into_iter())).await?;
     store(&state)?.set_pins(owner, &vault_id, &pins)?;
     Ok(Json(json!({ "pins": pins })))

@@ -22,6 +22,9 @@
 //!
 //! R5c, per-user preferences (`prefs.rs`): `GET|PUT /api/vaults/{vault}/prefs/pins`, in every
 //! mode, for anyone who can read the vault.
+//!
+//! R6, agents (`agent.rs`, `mcp.rs`): `/api/mcp` and `/api/agent/*` take an agent token only;
+//! vault owners manage the tokens under `/api/vaults/{vault}/agent`.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -45,17 +48,19 @@ use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 
+use crate::agent;
 use crate::api::{self, Legacy};
 use crate::auth::{self, Lock, Prompt, Secret, Solo, Store};
 use crate::config::{check_roots, is_loopback, VaultEntry};
 use crate::forward::ForwardAuth;
+use crate::mcp;
 use crate::prefs;
 use crate::snapshot::{Snapshotter, Status};
 use crate::team::{self, Member, Role, Team};
 use crate::vault::{Vault, VaultError};
 
 /// Notes are text; this only bounds a runaway client.
-const BODY_LIMIT: usize = 16 * 1024 * 1024;
+pub(crate) const BODY_LIMIT: usize = 16 * 1024 * 1024;
 
 #[derive(Default)]
 pub struct Config {
@@ -134,6 +139,8 @@ pub(crate) struct AppState {
     /// `fluffmind.db` of an instance without a lock or accounts (the solo owner's
     /// preferences); a lock or team mode has its own.
     open_store: Option<Store>,
+    /// Rate limits of the agent routes (R6).
+    pub(crate) agents: crate::agent::Agents,
 }
 
 impl AppState {
@@ -264,6 +271,49 @@ impl IntoResponse for ApiError {
 
 /// Opens (canonicalizes) every vault root; a missing folder fails startup.
 pub fn router(config: Config) -> Result<Router, String> {
+    let state = state(config)?;
+    let routes = api::routes().merge(prefs::routes()).merge(agent::routes());
+    let routes = if state.team.is_some() {
+        routes.merge(team::routes())
+    } else if state.solo.is_some() {
+        routes.merge(auth::routes())
+    } else {
+        routes
+    };
+    Ok(routes
+        .route_service("/api/mcp", mcp::http_service(state.clone()))
+        .route("/api/session", get(session))
+        .route("/api/vaults", get(list_vaults))
+        .route("/health", get(health))
+        .route("/core/v1/events", get(events))
+        .route("/core/v1/vaults/{vault}/notes", get(list_notes))
+        .route("/core/v1/vaults/{vault}/graph", get(graph))
+        .route("/core/v1/vaults/{vault}/search", get(search))
+        .route(
+            "/core/v1/vaults/{vault}/notes/{*id}",
+            get(get_note)
+                .put(put_note)
+                .patch(rename_note)
+                .delete(delete_note),
+        )
+        .route("/core/v1/vaults/{vault}/folders", post(create_folder))
+        .route(
+            "/core/v1/vaults/{vault}/folders/{*path}",
+            patch(rename_folder).delete(delete_folder),
+        )
+        .route(
+            "/core/v1/vaults/{vault}/snapshot",
+            get(snapshot_status).post(snapshot_now),
+        )
+        .fallback(api::fallback)
+        .method_not_allowed_fallback(api::fallback)
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        .layer(middleware::from_fn_with_state(state.clone(), gate))
+        .with_state(state))
+}
+
+/// The server's state without its routes (`router`; `fluffmind mcp` serves it over stdio).
+pub(crate) fn state(config: Config) -> Result<Shared, String> {
     let solo = match config.lock {
         Some(lock) => {
             let dir = config
@@ -318,45 +368,10 @@ pub fn router(config: Config) -> Result<Router, String> {
         team,
         forward: config.forward,
         open_store,
+        agents: Default::default(),
     });
     state.install_vaults(state.open_vaults(config.vaults)?);
-    let routes = api::routes().merge(prefs::routes());
-    let routes = if state.team.is_some() {
-        routes.merge(team::routes())
-    } else if state.solo.is_some() {
-        routes.merge(auth::routes())
-    } else {
-        routes
-    };
-    Ok(routes
-        .route("/api/session", get(session))
-        .route("/api/vaults", get(list_vaults))
-        .route("/health", get(health))
-        .route("/core/v1/events", get(events))
-        .route("/core/v1/vaults/{vault}/notes", get(list_notes))
-        .route("/core/v1/vaults/{vault}/graph", get(graph))
-        .route("/core/v1/vaults/{vault}/search", get(search))
-        .route(
-            "/core/v1/vaults/{vault}/notes/{*id}",
-            get(get_note)
-                .put(put_note)
-                .patch(rename_note)
-                .delete(delete_note),
-        )
-        .route("/core/v1/vaults/{vault}/folders", post(create_folder))
-        .route(
-            "/core/v1/vaults/{vault}/folders/{*path}",
-            patch(rename_folder).delete(delete_folder),
-        )
-        .route(
-            "/core/v1/vaults/{vault}/snapshot",
-            get(snapshot_status).post(snapshot_now),
-        )
-        .fallback(api::fallback)
-        .method_not_allowed_fallback(api::fallback)
-        .layer(DefaultBodyLimit::max(BODY_LIMIT))
-        .layer(middleware::from_fn_with_state(state.clone(), gate))
-        .with_state(state))
+    Ok(state)
 }
 
 fn tokens_match(expected: &str, given: &str) -> bool {
@@ -418,6 +433,8 @@ pub(crate) enum Need {
     /// At least this role on the caller's UI vault (`api.rs`, no vault in the path).
     Ui(Role),
     Admin,
+    /// An agent token, never a session, in every mode (`agent::authenticate`, R6).
+    Agent,
 }
 
 pub(crate) fn need(method: &Method, path: &str) -> Need {
@@ -433,6 +450,9 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
         .is_some_and(|token| !token.contains('/'));
     if path == "/health" || path == "/login" || invitation {
         return Need::Public;
+    }
+    if path == "/api/mcp" || path.starts_with("/api/agent/") {
+        return Need::Agent;
     }
     if let Some(rest) = path.strip_prefix("/core/v1/vaults/") {
         return Need::Vault(first(rest), read_or_write);
@@ -484,7 +504,8 @@ fn authorize(
     match need {
         Need::Public | Need::Signed => Ok(None),
         Need::Admin if member.admin => Ok(None),
-        Need::Admin => Err(forbidden()),
+        // The gate never asks a session for an agent route.
+        Need::Admin | Need::Agent => Err(forbidden()),
         Need::Vault(vault, role) => match team.store.role(member, vault) {
             Some(granted) if granted >= *role => Ok(None),
             _ => Err(forbidden()),
@@ -514,6 +535,8 @@ fn authorize(
 ///
 /// Forward-auth (R5b): the identity header is removed from every request and believed only
 /// from a trusted proxy; it then stands for a session (the owner, or the account it names).
+///
+/// Agent routes (R6) take an agent token instead, whatever the mode (`agent::authenticate`).
 async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> Response {
     let forwarded = state
         .forward
@@ -530,11 +553,19 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
     }
     let path = request.uri().path();
     let need = need(request.method(), path);
+    let agent = need == Need::Agent;
     let public = path == "/health"
         || (path == "/login" && (state.solo.is_some() || state.team.is_some()))
         || (need == Need::Public && state.team.is_some());
     let locked = state.token.is_some() || state.solo.is_some() || state.team.is_some();
-    if !public && locked {
+    if agent {
+        match agent::authenticate(&state, &request) {
+            Ok(auth) => {
+                request.extensions_mut().insert(auth);
+            }
+            Err(refused) => return refused,
+        }
+    } else if !public && locked {
         let bearer = state
             .token
             .as_deref()

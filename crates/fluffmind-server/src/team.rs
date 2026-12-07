@@ -386,14 +386,14 @@ impl Store {
             .map_err(db)
     }
 
-    /// A vault entry is gone: its grants, pending invitations and everyone's preferences go
-    /// too, so a new vault with the same id starts with no access and no pins.
+    /// A vault entry is gone: its grants, pending invitations, agent tokens and everyone's
+    /// preferences go too, so a new vault with the same id starts with no access and no pins.
     fn forget_vault(&self, vault: &str) -> Result<(), ApiError> {
         let conn = self.conn();
-        conn.execute("DELETE FROM \"grant\" WHERE vault = ?1", [vault])
-            .map_err(db)?;
-        conn.execute("DELETE FROM pref WHERE vault = ?1", [vault])
-            .map_err(db)?;
+        for table in ["\"grant\"", "pref", "agent_token", "agent_vault"] {
+            conn.execute(&format!("DELETE FROM {table} WHERE vault = ?1"), [vault])
+                .map_err(db)?;
+        }
         conn.execute(
             "DELETE FROM invitation WHERE vault = ?1 AND used_at IS NULL",
             [vault],

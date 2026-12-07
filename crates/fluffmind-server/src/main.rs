@@ -9,6 +9,7 @@ use fluffmind_server::api::Legacy;
 use fluffmind_server::auth::{tighten_data_dir, Lock, Secret, Store};
 use fluffmind_server::config::{
     check_bind, is_loopback, load, load_entries, load_forward_auth, save_lock, start_auth, Auth,
+    DEFAULT_VAULT_ID,
 };
 use fluffmind_server::server::{router, Config};
 use fluffmind_server::snapshot::{find_git, GitMode, DEFAULT_IDLE};
@@ -31,6 +32,10 @@ use fluffmind_server::team::bootstrap_admin;
 ///
 /// Behind the Node server: set FLUFFMIND_CORE_TOKEN to require `Authorization: Bearer <token>`
 /// on every route except /health.
+///
+/// Agents: a vault owner turns agent access on and creates tokens (`fm_agent_…`) for MCP at
+/// /api/mcp and the `fluffmind` CLI (/api/agent/*); `fluffmind mcp --vault …` serves MCP
+/// over stdio with no token.
 #[derive(Parser)]
 #[command(name = "fluffmind", version)]
 struct Cli {
@@ -48,6 +53,18 @@ enum Command {
     /// Lock the instance with a master password (8+ characters), read from the terminal or
     /// stdin; ends every session
     SetPassword(SecretArgs),
+    /// Serve one vault to an MCP client over stdin/stdout (write scope, no token needed)
+    Mcp(McpArgs),
+}
+
+#[derive(Args)]
+struct McpArgs {
+    /// A vault folder, or the id of a vault in fluffmind.toml
+    #[arg(long)]
+    vault: String,
+    /// Directory holding fluffmind.toml (for a vault id) [default: ~/.fluffmind]
+    #[arg(long, env = "FLUFFMIND_DATA_DIR")]
+    data_dir: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -230,6 +247,25 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
     }
 }
 
+/// stdout carries the protocol: nothing else is printed there.
+async fn mcp(args: McpArgs) -> Result<(), String> {
+    let folder = PathBuf::from(&args.vault);
+    let (vaults, id) = if folder.is_dir() {
+        let vaults = load(&PathBuf::new(), Some(&folder), GitMode::Off)?;
+        (vaults, DEFAULT_VAULT_ID.to_string())
+    } else {
+        let dir = data_dir(args.data_dir.as_ref())?;
+        (load(&dir, None, GitMode::Off)?, args.vault)
+    };
+    let config = Config {
+        vaults,
+        git: find_git(),
+        snapshot_idle: DEFAULT_IDLE,
+        ..Default::default()
+    };
+    fluffmind_server::mcp::stdio(config, &id).await
+}
+
 /// Ctrl+C, plus SIGTERM on unix (`docker stop`).
 async fn shutdown_signal() {
     #[cfg(unix)]
@@ -250,6 +286,7 @@ async fn main() -> ExitCode {
         Command::Serve(args) => serve(args).await,
         Command::SetPin(args) => set_secret(Secret::Pin, args).await,
         Command::SetPassword(args) => set_secret(Secret::Password, args).await,
+        Command::Mcp(args) => mcp(args).await,
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
