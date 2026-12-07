@@ -125,6 +125,13 @@ jobs:
       - name: Parity
         run: pnpm parity
 
+      # PLAN-043 R6: the packages/cli suite against the binary (src/core.test.ts fails, never
+      # skips, when FLUFFMIND_CORE_BIN is set).
+      - name: CLI against the core
+        run: pnpm --filter @fluffmind/cli run test
+        env:
+          FLUFFMIND_CORE_BIN: ${{ github.workspace }}/target/debug/fluffmind
+
   # UI parity gate (foam/board/ui-redesign-0-parity-suite.md): one Playwright test per
   # epic-ui-redesign checklist item, against the prototype and the app (the SPA served by
   # `fluffmind serve` on the test vault, since UI-1). Screenshots compare each key screen

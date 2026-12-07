@@ -142,6 +142,17 @@ describe('FluffmindClient', () => {
     )
   })
 
+  it('reads the Rust core error shape { error }', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ error: 'Invalid or revoked agent token' }, {
+      ok: false,
+      status: 401,
+      statusText: 'Unauthorized',
+    }))
+    const client = new FluffmindClient(config)
+
+    await expect(client.whoami()).rejects.toMatchObject({ statusCode: 401, message: 'Invalid or revoked agent token' })
+  })
+
   it('falls back to statusText when the error body has no message', async () => {
     fetchMock.mockResolvedValue({
       ok: false,

@@ -113,7 +113,17 @@ pnpm workspaces + Turborepo.
   notes only) in table `pref` of `fluffmind.db` (a `NULL` user is the solo owner; an open
   instance opens `fluffmind.db` too): `GET|PUT /api/vaults/{vault}/prefs/pins`
   (`{ "pins": [...] }`), the read role is enough. A rename or delete through the API calls
-  `AppState::pins_moved`; reads and writes drop ids that name no note. **A parser or index change on either side
+  `AppState::pins_moved`; reads and writes drop ids that name no note. Since R6 (`agent.rs`,
+  `mcp.rs`) agents use the binary: MCP at `/api/mcp` (`rmcp`, stateless) and over stdio
+  (`fluffmind mcp --vault <path|id>`, write scope, no token), and the agent REST API of
+  `packages/cli` (`/api/agent/*`), the 7 Node tools with the same names and schemas. Both take
+  an agent token only (`fm_agent_…`, never a session: `server::Need::Agent`), stored as
+  SHA-256 in table `agent_token`, per vault, `read`/`write`; a vault owner turns agent access on
+  and manages tokens at `/api/vaults/{vault}/agent[/tokens[/{id}]]` (UI: `/settings/agents`).
+  Team mode caps a token at its issuer's role on each request. Every tool goes through the
+  vault guards; answers over 1 MiB are a tool error. `packages/cli/src/core.test.ts` runs the
+  CLI against `target/debug/fluffmind` (skipped without it, required in CI job `parity`).
+  **A parser or index change on either side
   must keep `pnpm parity` clean** (`scripts/parity/`, CI job `parity`): add a fixture note
   for the case, or list a known difference with its reason.
 - `packages/editor-blocks`, `packages/db` — still empty shells on purpose (P0
@@ -162,7 +172,10 @@ run Nuxt with `FLUFFMIND_CORE_URL=http://127.0.0.1:8788`. Solo without Node (R4a
 (or `set-password`; `--data-dir` as for `serve`), then restart `serve`. Team mode (R5a): a
 first `serve` with `FLUFFMIND_ADMIN_EMAIL` and `FLUFFMIND_ADMIN_PASSWORD` set and a blank
 data dir, sign in at `/login`, add vaults with `PUT /api/admin/vaults/<id>` `{ "path": … }`
-(a folder outside the data dir).
+(a folder outside the data dir). Agents (R6): turn access on and create a token at
+`/settings/agents`, then point MCP at `http://127.0.0.1:8788/api/mcp` with
+`Authorization: Bearer fm_agent_…` (or `FLUFFMIND_URL`/`FLUFFMIND_TOKEN` for the CLI); local
+stdio: `mise exec -- cargo run -p fluffmind-server -- mcp --vault "$VAULT_PATH"`.
 
 Or via Docker: `cp .env.example .env` (set `VAULT_PATH`), then `docker compose up` —
 see the Dockerfile/compose files' own comments for what each stage/service is for.
