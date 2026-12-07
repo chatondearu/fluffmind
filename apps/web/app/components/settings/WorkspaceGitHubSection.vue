@@ -557,14 +557,14 @@ watch(() => props.workspaceId, () => {
         </p>
         <div class="mt-4 flex flex-wrap gap-2">
           <FluffmindButton
-            variant="outlined"
+            variant="secondary"
             :disabled="syncingGitHub || !githubLinked || !canManage"
             @click="syncNowFromGitHub"
           >
             {{ syncingGitHub ? t('settings.github.syncing') : t('settings.github.syncNow') }}
           </FluffmindButton>
           <FluffmindButton
-            variant="outlined"
+            variant="secondary"
             :disabled="unlinkingGitHub || !canManage"
             @click="unlinkGitHubSync"
           >
@@ -602,7 +602,7 @@ watch(() => props.workspaceId, () => {
       <div class="mb-4 flex flex-wrap gap-2">
         <FluffmindButton
           v-if="githubAppConfigured"
-          :variant="githubSetupChoice === 'app' ? 'filled' : 'outlined'"
+          :variant="githubSetupChoice === 'app' ? 'primary' : 'secondary'"
           size="sm"
           :disabled="!canManage"
           @click="selectSyncSetup('app')"
@@ -610,7 +610,7 @@ watch(() => props.workspaceId, () => {
           {{ t('settings.github.modeApp') }}
         </FluffmindButton>
         <FluffmindButton
-          :variant="githubSetupChoice === 'pat' ? 'filled' : 'outlined'"
+          :variant="githubSetupChoice === 'pat' ? 'primary' : 'secondary'"
           size="sm"
           :disabled="!canManage"
           @click="selectSyncSetup('pat')"
@@ -618,7 +618,7 @@ watch(() => props.workspaceId, () => {
           {{ t('settings.github.modePat') }}
         </FluffmindButton>
         <FluffmindButton
-          :variant="githubSetupChoice === 'local' ? 'filled' : 'outlined'"
+          :variant="githubSetupChoice === 'local' ? 'primary' : 'secondary'"
           size="sm"
           :disabled="!canManage"
           @click="selectSyncSetup('local')"
@@ -655,7 +655,7 @@ watch(() => props.workspaceId, () => {
           </div>
           <div class="flex flex-wrap gap-2">
             <FluffmindButton
-              variant="outlined"
+              variant="secondary"
               size="sm"
               :disabled="!canManage || !githubAppInstallUrl"
               @click="openGitHubAppInstallUrl"
@@ -663,7 +663,7 @@ watch(() => props.workspaceId, () => {
               {{ t('settings.github.installApp') }}
             </FluffmindButton>
             <FluffmindButton
-              variant="outlined"
+              variant="secondary"
               size="sm"
               :disabled="loadingGitHubInstallations || !canManage"
               @click="loadGitHubInstallations"

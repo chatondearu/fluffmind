@@ -171,7 +171,7 @@ await loadWorkspaceMeta()
           {{ organizationName }}
         </p>
       </div>
-      <FluffmindButton variant="tonal" size="sm" :disabled="loading || reloading" @click="loadWorkspaceMeta(true)">
+      <FluffmindButton variant="secondary" size="sm" :disabled="loading || reloading" @click="loadWorkspaceMeta(true)">
         {{ reloading ? t('settings.workspace.refreshing') : t('settings.workspace.refresh') }}
       </FluffmindButton>
     </header>
@@ -187,7 +187,7 @@ await loadWorkspaceMeta()
             : t('settings.workspace.staleSessionHint') }}
         </p>
         <FluffmindButton
-          variant="tonal"
+          variant="secondary"
           size="sm"
           :disabled="repairingSession || loading || reloading"
           @click="repairSession"

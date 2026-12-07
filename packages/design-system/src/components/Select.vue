@@ -6,6 +6,7 @@ export type { SelectOption } from '../types.ts'
 import {
   SelectContent,
   SelectItem,
+  SelectItemIndicator,
   SelectItemText,
   SelectPortal,
   SelectRoot,
@@ -15,6 +16,9 @@ import {
 } from 'reka-ui'
 
 import type { SelectOption } from '../types.ts'
+import Field from './Field.vue'
+
+defineOptions({ inheritAttrs: false })
 
 interface Props {
   modelValue?: string
@@ -22,11 +26,14 @@ interface Props {
   placeholder?: string
   disabled?: boolean
   id?: string
+  label?: string
+  help?: string
+  error?: string
 }
 
 withDefaults(defineProps<Props>(), {
   modelValue: '',
-  placeholder: 'Select…',
+  placeholder: '',
   disabled: false,
 })
 
@@ -36,34 +43,43 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <SelectRoot
-    :model-value="modelValue"
-    :disabled="disabled"
-    @update:model-value="emit('update:modelValue', String($event ?? ''))"
-  >
-    <SelectTrigger
-      :id="id"
-      class="md3-field inline-flex h-10 items-center justify-between gap-2 text-left data-[placeholder]:text-on-surface-variant"
+  <Field v-slot="field" :id="id" :label="label" :help="help" :error="error">
+    <SelectRoot
+      :model-value="modelValue"
+      :disabled="disabled"
+      @update:model-value="emit('update:modelValue', String($event ?? ''))"
     >
-      <SelectValue :placeholder="placeholder" />
-      <span aria-hidden="true" class="i-lucide-chevron-down text-on-surface-variant" />
-    </SelectTrigger>
-    <SelectPortal>
-      <SelectContent
-        class="z-50 min-w-[var(--reka-select-trigger-width)] overflow-hidden rounded-xl border border-outline-variant bg-surface-container-low shadow-md3-2"
-        :side-offset="4"
+      <SelectTrigger
+        :id="field.id"
+        :aria-describedby="field.describedby"
+        :aria-invalid="field.invalid || undefined"
+        v-bind="$attrs"
+        class="md3-field inline-flex h-10 items-center justify-between gap-2 text-left aria-invalid:border-error data-[placeholder]:text-placeholder disabled:cursor-not-allowed disabled:opacity-60"
       >
-        <SelectViewport class="p-1">
-          <SelectItem
-            v-for="option in options"
-            :key="option.value"
-            :value="option.value"
-            class="md3-nav-item cursor-pointer outline-none data-[highlighted]:bg-on-surface/8 data-[state=checked]:md3-nav-item-active"
-          >
-            <SelectItemText>{{ option.label }}</SelectItemText>
-          </SelectItem>
-        </SelectViewport>
-      </SelectContent>
-    </SelectPortal>
-  </SelectRoot>
+        <SelectValue :placeholder="placeholder" />
+        <span aria-hidden="true" class="i-lucide-chevron-down text-slate" />
+      </SelectTrigger>
+      <SelectPortal>
+        <SelectContent
+          position="popper"
+          class="z-60 max-h-80 min-w-[var(--reka-select-trigger-width)] overflow-hidden md3-menu"
+          :side-offset="4"
+        >
+          <SelectViewport class="p-1">
+            <SelectItem
+              v-for="option in options"
+              :key="option.value"
+              :value="option.value"
+              class="flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 text-ui text-charcoal font-sans outline-none data-[highlighted]:bg-surface-high"
+            >
+              <SelectItemText>{{ option.label }}</SelectItemText>
+              <SelectItemIndicator class="ml-auto flex text-primary">
+                <span aria-hidden="true" class="i-lucide-check" />
+              </SelectItemIndicator>
+            </SelectItem>
+          </SelectViewport>
+        </SelectContent>
+      </SelectPortal>
+    </SelectRoot>
+  </Field>
 </template>

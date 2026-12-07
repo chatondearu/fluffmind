@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fluffmind/design-system": "workspace:*",
     "@vueuse/core": "^14.3.0",
     "mermaid": "^11.16.0",
     "remark": "^15.0.1",

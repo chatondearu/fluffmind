@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { FluffmindSelect, FluffmindTextField } from '@fluffmind/design-system/src/components'
 import { computed, inject, onMounted, onUnmounted, ref } from 'vue'
 
 import { blockEditorContextKey } from '../../block-editor-context'
@@ -6,6 +7,8 @@ import type { BlockNode, InlineNode } from '../../types'
 import InlineRichSurface from '../InlineRichSurface.vue'
 
 const CALLOUT_KINDS = ['note', 'tip', 'info', 'warning', 'important', 'caution', 'success', 'question'] as const
+// The kind is the Markdown keyword (`> [!tip]`), shown as is.
+const kindOptions = CALLOUT_KINDS.map(value => ({ value, label: value }))
 
 const KIND_STYLES: Record<string, string> = {
   note: 'border-primary/50 bg-primary/5',
@@ -74,27 +77,22 @@ onUnmounted(() => {
     :class="shellClass"
   >
     <div class="mb-2 flex flex-wrap items-center gap-2">
-      <select
-        v-model="kind"
-        class="rounded border border-outline-variant/50 bg-transparent px-2 py-1 md3-body-sm outline-none"
-        aria-label="Type de callout"
-      >
-        <option
-          v-for="option in CALLOUT_KINDS"
-          :key="option"
-          :value="option"
-        >
-          {{ option }}
-        </option>
-      </select>
-      <input
-        v-model="title"
-        type="text"
-        class="min-w-0 flex-1 rounded border border-outline-variant/40 bg-transparent px-2 py-1 md3-title-sm outline-none focus:border-primary"
-        placeholder="Titre"
-        @focus="emit('focus')"
-        @blur="emit('blur')"
-      >
+      <div class="w-36">
+        <FluffmindSelect
+          v-model="kind"
+          aria-label="Type de callout"
+          :options="kindOptions"
+        />
+      </div>
+      <div class="min-w-0 flex-1">
+        <FluffmindTextField
+          v-model="title"
+          aria-label="Titre"
+          placeholder="Titre"
+          @focus="emit('focus')"
+          @blur="emit('blur')"
+        />
+      </div>
     </div>
     <InlineRichSurface
       ref="bodySurface"

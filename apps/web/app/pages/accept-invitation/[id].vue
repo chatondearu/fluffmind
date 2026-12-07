@@ -111,7 +111,7 @@ watchEffect(() => {
         <p class="mt-4 mb-6 md3-body-md text-error">
           {{ errorMessage }}
         </p>
-        <FluffmindButton variant="outlined" class="w-full" @click="started = false; void acceptInvitation()">
+        <FluffmindButton variant="secondary" class="w-full" @click="started = false; void acceptInvitation()">
           {{ t('auth.invitation.retry') }}
         </FluffmindButton>
       </template>

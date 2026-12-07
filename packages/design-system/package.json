@@ -9,7 +9,7 @@
     "build": "echo \"@fluffmind/design-system: nothing to build yet, source-only package\"",
     "generate:css": "node --experimental-strip-types scripts/generate-tokens-css.ts",
     "lint": "eslint src",
-    "test": "node --test eslint/*.test.mjs src/tokens/*.test.mjs",
+    "test": "node --experimental-strip-types --test eslint/*.test.mjs src/*.test.mjs src/tokens/*.test.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

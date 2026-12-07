@@ -134,7 +134,7 @@ async function loginWithGitHub() {
 
       <FluffmindButton
         v-if="githubOAuthEnabled"
-        variant="outlined"
+        variant="secondary"
         class="w-full"
         :disabled="loading"
         @click="loginWithGitHub"

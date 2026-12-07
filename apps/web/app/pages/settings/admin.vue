@@ -3,6 +3,9 @@ import {
   FluffmindButton,
   FluffmindCard,
   FluffmindChip,
+  FluffmindConfirmDialog,
+  FluffmindDialog,
+  FluffmindTextField,
 } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 import { useAdminWorkspaceDanger } from '../../composables/useAdminWorkspaceDanger'
@@ -116,6 +119,12 @@ const {
     void loadWorkspaces()
     void loadMembers()
   },
+})
+
+const promptValue = ref('')
+watch(() => promptDialog.open, (isOpen) => {
+  if (isOpen)
+    promptValue.value = promptDialog.initialValue
 })
 
 type GithubPendingAction =
@@ -431,17 +440,17 @@ async function onGithubConfirmAction() {
               </div>
 
               <div class="flex flex-wrap items-center justify-end gap-2">
-                <FluffmindButton variant="outlined" size="sm" @click="promoteOrDemote(user)">
+                <FluffmindButton variant="secondary" size="sm" @click="promoteOrDemote(user)">
                   {{ user.role === 'admin' ? t('admin.users.demote') : t('admin.users.promote') }}
                 </FluffmindButton>
                 <FluffmindButton
-                  variant="outlined"
+                  variant="secondary"
                   size="sm"
                   @click="setDisabled(user, !user.disabledAt)"
                 >
                   {{ user.disabledAt ? t('admin.users.enable') : t('admin.users.disable') }}
                 </FluffmindButton>
-                <FluffmindButton variant="tonal" size="sm" @click="revokeSessions(user)">
+                <FluffmindButton variant="secondary" size="sm" @click="revokeSessions(user)">
                   {{ t('admin.users.revokeSessions') }}
                 </FluffmindButton>
               </div>
@@ -516,24 +525,24 @@ async function onGithubConfirmAction() {
               <div class="flex flex-wrap items-center justify-end gap-2">
                 <FluffmindButton
                   v-if="workspace.gitRemoteUrl"
-                  variant="outlined"
+                  variant="danger"
                   size="sm"
                   @click="resetHard(workspace)"
                 >
                   {{ t('admin.workspaces.resetHard') }}
                 </FluffmindButton>
-                <FluffmindButton variant="outlined" size="sm" @click="invalidateIndex(workspace)">
+                <FluffmindButton variant="secondary" size="sm" @click="invalidateIndex(workspace)">
                   {{ t('admin.workspaces.invalidateIndex') }}
                 </FluffmindButton>
                 <FluffmindButton
                   v-if="workspace.githubLinked"
-                  variant="outlined"
+                  variant="secondary"
                   size="sm"
                   @click="unlinkGithub(workspace)"
                 >
                   {{ t('admin.workspaces.forceUnlinkGithub') }}
                 </FluffmindButton>
-                <FluffmindButton variant="tonal" size="sm" @click="deleteWorkspace(workspace)">
+                <FluffmindButton variant="danger" size="sm" @click="deleteWorkspace(workspace)">
                   {{ t('admin.workspaces.delete') }}
                 </FluffmindButton>
               </div>
@@ -553,7 +562,7 @@ async function onGithubConfirmAction() {
               <p class="md3-body-md font-mono">
                 {{ folder }}
               </p>
-              <FluffmindButton variant="outlined" size="sm" @click="rebindOrphan(folder)">
+              <FluffmindButton variant="secondary" size="sm" @click="rebindOrphan(folder)">
                 {{ t('admin.workspaces.rebind') }}
               </FluffmindButton>
             </li>
@@ -686,21 +695,21 @@ async function onGithubConfirmAction() {
 
                 <div class="flex flex-wrap items-center justify-end gap-2">
                   <FluffmindButton
-                    variant="outlined"
+                    variant="secondary"
                     size="sm"
                     @click="resyncInstallation(installation)"
                   >
                     {{ t('admin.github.resync') }}
                   </FluffmindButton>
                   <FluffmindButton
-                    variant="outlined"
+                    variant="danger"
                     size="sm"
                     @click="unlinkAllWorkspaces(installation)"
                   >
                     {{ t('admin.github.unlinkAll') }}
                   </FluffmindButton>
                   <FluffmindButton
-                    variant="tonal"
+                    variant="danger"
                     size="sm"
                     @click="removeInstallationFromDb(installation)"
                   >
@@ -714,32 +723,47 @@ async function onGithubConfirmAction() {
       </template>
     </FluffmindCard>
 
-    <ConfirmActionDialog
+    <FluffmindConfirmDialog
       v-model:open="confirmAction.open"
+      danger
       :title="confirmAction.title"
       :description="confirmAction.description"
       :confirm-value="confirmAction.confirmValue"
+      :confirm-value-label="confirmAction.inputLabel"
       :confirm-label="confirmAction.confirmLabel"
-      :input-label="confirmAction.inputLabel"
+      :cancel-label="t('admin.confirmAction.cancel')"
+      :close-label="t('common.close')"
       @confirm="onConfirmAction"
     />
 
-    <PromptDialog
+    <FluffmindDialog
       v-model:open="promptDialog.open"
       :title="promptDialog.title"
       :description="promptDialog.description"
-      :placeholder="promptDialog.placeholder"
-      :confirm-label="promptDialog.confirmLabel"
-      :initial-value="promptDialog.initialValue"
-      @confirm="onPromptConfirm"
-    />
+      :close-label="t('common.close')"
+      @submit="promptValue.trim() && onPromptConfirm(promptValue)"
+    >
+      <FluffmindTextField v-model="promptValue" :label="promptDialog.placeholder" autocomplete="off" />
+      <template #actions>
+        <FluffmindButton variant="secondary" @click="promptDialog.open = false">
+          {{ t('admin.confirmAction.cancel') }}
+        </FluffmindButton>
+        <FluffmindButton type="submit" :disabled="!promptValue.trim()">
+          {{ promptDialog.confirmLabel }}
+        </FluffmindButton>
+      </template>
+    </FluffmindDialog>
 
-    <ConfirmActionDialog
+    <FluffmindConfirmDialog
       v-model:open="githubConfirmOpen"
+      danger
       :title="githubConfirmTitle"
       :description="githubConfirmDescription"
       :confirm-value="githubConfirmValue"
-      :input-label="githubConfirmInputLabel"
+      :confirm-value-label="githubConfirmInputLabel"
+      :confirm-label="t('admin.confirmAction.confirm')"
+      :cancel-label="t('admin.confirmAction.cancel')"
+      :close-label="t('common.close')"
       @confirm="onGithubConfirmAction"
     />
   </main>

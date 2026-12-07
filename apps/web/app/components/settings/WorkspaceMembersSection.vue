@@ -3,6 +3,7 @@ import {
   FluffmindButton,
   FluffmindCard,
   FluffmindChip,
+  FluffmindSecretBox,
   FluffmindSelect,
   FluffmindTextField,
 } from '@fluffmind/design-system/src/components'
@@ -70,7 +71,6 @@ const selectedGithubCandidate = ref('')
 const githubInviteCandidates = ref<GitHubInviteCandidate[]>([])
 const inviteRole = ref<WorkspaceRole>('read')
 const invitationLink = ref<string | null>(null)
-const copyingInvitationLink = ref(false)
 const inviteSuccess = ref<string | null>(null)
 const inviteError = ref<string | null>(null)
 const sectionError = ref<string | null>(null)
@@ -229,24 +229,6 @@ async function inviteMember(): Promise<void> {
   }
 }
 
-async function copyInvitationLink(): Promise<void> {
-  if (!invitationLink.value)
-    return
-
-  copyingInvitationLink.value = true
-  try {
-    await navigator.clipboard.writeText(invitationLink.value)
-    inviteSuccess.value = t('settings.members.linkCopied')
-  }
-  catch (error) {
-    const asRecordError = error as { message?: string }
-    inviteError.value = asRecordError.message || t('settings.members.copyError')
-  }
-  finally {
-    copyingInvitationLink.value = false
-  }
-}
-
 watch(() => props.workspaceId, () => {
   void loadMembersData()
 }, { immediate: true })
@@ -259,41 +241,30 @@ watch(() => props.workspaceId, () => {
         {{ t('settings.members.inviteTitle') }}
       </h2>
       <form class="grid gap-4 md:grid-cols-2" @submit.prevent="inviteMember">
-        <label class="block">
-          <span class="mb-2 block md3-label-lg">{{ t('settings.members.githubMemberLabel') }}</span>
-          <FluffmindSelect
-            v-model="selectedGithubCandidate"
-            :options="githubInviteCandidateOptions"
-            :placeholder="t('settings.members.githubMemberPlaceholder')"
-            :disabled="githubInviteCandidateOptions.length === 0"
-          />
-          <span v-if="githubInviteCandidateOptions.length === 0" class="mt-2 block md3-body-sm text-on-surface-variant">
-            {{ t('settings.members.githubListEmpty') }}
-          </span>
-        </label>
-        <label class="block">
-          <span class="mb-2 block md3-label-lg">{{ t('settings.members.githubLoginLabel') }}</span>
-          <FluffmindTextField
-            v-model="inviteGithubLogin"
-            type="text"
-            :placeholder="t('settings.members.githubLoginPlaceholder')"
-          />
-        </label>
-        <label class="block">
-          <span class="mb-2 block md3-label-lg">{{ t('settings.members.emailLabel') }}</span>
-          <FluffmindTextField
-            v-model="inviteEmail"
-            type="email"
-            :placeholder="t('settings.members.emailPlaceholder')"
-          />
-        </label>
-        <label class="block">
-          <span class="mb-2 block md3-label-lg">{{ t('settings.members.roleLabel') }}</span>
-          <FluffmindSelect
-            v-model="inviteRole"
-            :options="roleOptions"
-          />
-        </label>
+        <FluffmindSelect
+          v-model="selectedGithubCandidate"
+          :label="t('settings.members.githubMemberLabel')"
+          :help="githubInviteCandidateOptions.length === 0 ? t('settings.members.githubListEmpty') : undefined"
+          :options="githubInviteCandidateOptions"
+          :placeholder="t('settings.members.githubMemberPlaceholder')"
+          :disabled="githubInviteCandidateOptions.length === 0"
+        />
+        <FluffmindTextField
+          v-model="inviteGithubLogin"
+          :label="t('settings.members.githubLoginLabel')"
+          :placeholder="t('settings.members.githubLoginPlaceholder')"
+        />
+        <FluffmindTextField
+          v-model="inviteEmail"
+          type="email"
+          :label="t('settings.members.emailLabel')"
+          :placeholder="t('settings.members.emailPlaceholder')"
+        />
+        <FluffmindSelect
+          v-model="inviteRole"
+          :label="t('settings.members.roleLabel')"
+          :options="roleOptions"
+        />
         <div class="flex items-end md:col-span-2">
           <FluffmindButton type="submit" class="w-full" :disabled="submittingInvitation">
             {{ submittingInvitation ? t('settings.members.sending') : t('settings.members.invite') }}
@@ -307,18 +278,12 @@ watch(() => props.workspaceId, () => {
         <p class="md3-body-md text-on-surface-variant">
           {{ t('settings.members.invitationLink') }}
         </p>
-        <code class="block break-all text-primary">
-          {{ invitationLink }}
-        </code>
-        <FluffmindButton
-          variant="outlined"
-          size="sm"
-          class="mt-2"
-          :disabled="copyingInvitationLink"
-          @click="copyInvitationLink"
-        >
-          {{ copyingInvitationLink ? t('settings.members.copying') : t('settings.members.copyLink') }}
-        </FluffmindButton>
+        <FluffmindSecretBox
+          :value="invitationLink"
+          :copy-label="t('settings.members.copyLink')"
+          :copied-message="t('common.copied', { value: invitationLink })"
+          :copy-failed-message="t('common.copyFailed')"
+        />
       </div>
       <p v-if="inviteError" class="mt-4 md3-body-md text-error">
         {{ inviteError }}

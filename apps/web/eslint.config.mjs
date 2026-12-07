@@ -31,6 +31,11 @@ export default withNuxt(
       '@intlify/vue-i18n/no-v-html': 'error',
     },
   },
+  // `pages/dev/*` exists in `nuxi dev` only (nuxt.config.ts): sample text, not product UI.
+  {
+    files: ['app/pages/dev/**/*.vue'],
+    rules: { '@intlify/vue-i18n/no-raw-text': 'off' },
+  },
   {
     files: ['i18n/*.json'],
     rules: { '@intlify/vue-i18n/no-missing-keys-in-other-locales': 'error' },

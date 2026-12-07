@@ -3,6 +3,7 @@ import {
   FluffmindButton,
   FluffmindCard,
   FluffmindChip,
+  FluffmindConfirmDialog,
 } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 import WorkspaceAgentSection from '../../../../components/settings/WorkspaceAgentSection.vue'
@@ -187,37 +188,40 @@ onMounted(() => {
         <div class="flex flex-wrap items-center gap-2">
           <FluffmindButton
             v-if="workspace.gitRemoteUrl"
-            variant="outlined"
+            variant="danger"
             size="sm"
             @click="resetHard(workspace)"
           >
             {{ t('admin.workspaces.resetHard') }}
           </FluffmindButton>
-          <FluffmindButton variant="outlined" size="sm" @click="invalidateIndex(workspace)">
+          <FluffmindButton variant="secondary" size="sm" @click="invalidateIndex(workspace)">
             {{ t('admin.workspaces.invalidateIndex') }}
           </FluffmindButton>
           <FluffmindButton
             v-if="workspace.githubLinked"
-            variant="outlined"
+            variant="secondary"
             size="sm"
             @click="unlinkGithub(workspace)"
           >
             {{ t('admin.workspaces.forceUnlinkGithub') }}
           </FluffmindButton>
-          <FluffmindButton variant="tonal" size="sm" @click="deleteWorkspace(workspace)">
+          <FluffmindButton variant="danger" size="sm" @click="deleteWorkspace(workspace)">
             {{ t('admin.workspaces.delete') }}
           </FluffmindButton>
         </div>
       </FluffmindCard>
     </template>
 
-    <ConfirmActionDialog
+    <FluffmindConfirmDialog
       v-model:open="confirmAction.open"
+      danger
       :title="confirmAction.title"
       :description="confirmAction.description"
       :confirm-value="confirmAction.confirmValue"
+      :confirm-value-label="confirmAction.inputLabel"
       :confirm-label="confirmAction.confirmLabel"
-      :input-label="confirmAction.inputLabel"
+      :cancel-label="t('admin.confirmAction.cancel')"
+      :close-label="t('common.close')"
       @confirm="onConfirmAction"
     />
   </main>

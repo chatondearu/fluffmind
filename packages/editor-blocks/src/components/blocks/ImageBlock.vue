@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { FluffmindTextField } from '@fluffmind/design-system/src/components'
 import { computed, inject, onMounted, onUnmounted, ref } from 'vue'
 
 import { blockEditorContextKey } from '../../block-editor-context'
@@ -57,7 +58,7 @@ function onKeydown(event: KeyboardEvent) {
 <template>
   <div
     ref="root"
-    class="flex flex-col gap-2 rounded-lg border border-outline-variant/40 p-3"
+    class="flex flex-col gap-2 rounded-lg border border-hairline p-3"
     @focusin="emit('focus')"
     @focusout="emit('blur')"
     @keydown="onKeydown"
@@ -70,27 +71,11 @@ function onKeydown(event: KeyboardEvent) {
     >
     <p
       v-else
-      class="md3-body-sm text-on-surface-variant"
+      class="md3-body-sm"
     >
       Aucune image — renseignez une URL
     </p>
-    <label class="flex flex-col gap-1 md3-body-sm">
-      <span class="text-on-surface-variant">URL</span>
-      <input
-        v-model="url"
-        type="url"
-        class="rounded border border-outline-variant/50 bg-transparent px-2 py-1 outline-none focus:border-primary"
-        placeholder="https://…"
-      >
-    </label>
-    <label class="flex flex-col gap-1 md3-body-sm">
-      <span class="text-on-surface-variant">Texte alternatif</span>
-      <input
-        v-model="alt"
-        type="text"
-        class="rounded border border-outline-variant/50 bg-transparent px-2 py-1 outline-none focus:border-primary"
-        placeholder="Description"
-      >
-    </label>
+    <FluffmindTextField v-model="url" type="url" label="URL" placeholder="https://…" />
+    <FluffmindTextField v-model="alt" label="Texte alternatif" placeholder="Description" />
   </div>
 </template>

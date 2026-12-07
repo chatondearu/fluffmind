@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { FluffmindButton } from '@fluffmind/design-system/src/components'
 import { computed } from 'vue'
 
 import type { BlockNode, InlineNode } from '../../types'
@@ -83,19 +84,19 @@ function onCellKeydown(event: KeyboardEvent, rowIndex: number, colIndex: number)
 
 <template>
   <div class="flex flex-col gap-2">
-    <div class="flex flex-wrap gap-2">
-      <button type="button" class="rounded-full px-2 py-1 text-xs hover:bg-on-surface/8" @click="addRow">
-        + Ligne
-      </button>
-      <button type="button" class="rounded-full px-2 py-1 text-xs hover:bg-on-surface/8" @click="addColumn">
-        + Colonne
-      </button>
-      <button type="button" class="rounded-full px-2 py-1 text-xs hover:bg-on-surface/8" @click="removeRow">
-        − Ligne
-      </button>
-      <button type="button" class="rounded-full px-2 py-1 text-xs hover:bg-on-surface/8" @click="removeColumn">
-        − Colonne
-      </button>
+    <div class="flex flex-wrap gap-1">
+      <FluffmindButton variant="ghost" size="sm" @click="addRow">
+        <span class="i-lucide-plus" aria-hidden="true" /> Ligne
+      </FluffmindButton>
+      <FluffmindButton variant="ghost" size="sm" @click="addColumn">
+        <span class="i-lucide-plus" aria-hidden="true" /> Colonne
+      </FluffmindButton>
+      <FluffmindButton variant="ghost" size="sm" @click="removeRow">
+        <span class="i-lucide-minus" aria-hidden="true" /> Ligne
+      </FluffmindButton>
+      <FluffmindButton variant="ghost" size="sm" @click="removeColumn">
+        <span class="i-lucide-minus" aria-hidden="true" /> Colonne
+      </FluffmindButton>
     </div>
     <div class="overflow-x-auto">
       <table class="w-full border-collapse">
@@ -104,12 +105,13 @@ function onCellKeydown(event: KeyboardEvent, rowIndex: number, colIndex: number)
             <td
               v-for="(_cell, colIndex) in row.cells"
               :key="colIndex"
-              class="border border-outline-variant p-0"
+              class="border border-hairline p-0"
             >
+              <!-- A grid cell editor, not a form field: borderless, the focus outline sits inside the cell. -->
               <input
                 :data-cell="`${rowIndex}-${colIndex}`"
                 :value="cellValue(rowIndex, colIndex)"
-                class="w-full min-w-24 bg-transparent px-2 py-1 font-mono md3-body-sm outline-none focus:bg-primary/5"
+                class="w-full min-w-24 border-0 bg-transparent px-2 py-1 font-mono md3-body-sm focus-visible:outline-offset-[calc(var(--fm-focus-width)*-1)]"
                 @input="updateCell(rowIndex, colIndex, ($event.target as HTMLInputElement).value)"
                 @keydown="onCellKeydown($event, rowIndex, colIndex)"
               >

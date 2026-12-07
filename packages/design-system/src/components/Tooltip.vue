@@ -9,13 +9,13 @@ defineProps<Props>()
 </script>
 
 <template>
-  <TooltipProvider>
+  <TooltipProvider :delay-duration="400">
     <TooltipRoot>
       <TooltipTrigger as-child>
         <slot />
       </TooltipTrigger>
       <TooltipPortal>
-        <TooltipContent class="rounded bg-inverse-surface px-3 py-1.5 text-xs text-inverse-on-surface shadow-md" :side-offset="6">
+        <TooltipContent class="z-80 rounded-sm bg-ink px-2 py-1 text-micro text-canvas font-sans shadow-card" :side-offset="6">
           {{ text }}
         </TooltipContent>
       </TooltipPortal>

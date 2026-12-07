@@ -113,11 +113,11 @@ async function refreshAll(): Promise<void> {
           {{ t('settings.page.subtitle') }}
         </p>
       </div>
-      <NuxtLink to="/">
-        <FluffmindButton variant="tonal" size="sm">
+      <FluffmindButton variant="secondary" size="sm" as-child>
+        <NuxtLink to="/">
           <span class="i-lucide-arrow-left" aria-hidden="true" /> {{ t('settings.page.backToNotes') }}
-        </FluffmindButton>
-      </NuxtLink>
+        </NuxtLink>
+      </FluffmindButton>
     </header>
 
     <p v-if="pending" class="md3-body-md text-on-surface-variant">
@@ -128,7 +128,7 @@ async function refreshAll(): Promise<void> {
       <p class="md3-body-md text-error">
         {{ t('settings.page.loadError') }}
       </p>
-      <FluffmindButton variant="outlined" class="mt-4" @click="refreshAll()">
+      <FluffmindButton variant="secondary" class="mt-4" @click="refreshAll()">
         {{ t('settings.page.retry') }}
       </FluffmindButton>
     </FluffmindCard>
@@ -188,7 +188,7 @@ async function refreshAll(): Promise<void> {
             {{ t('settings.page.githubAppTitle') }}
           </h2>
           <FluffmindButton
-            variant="outlined"
+            variant="secondary"
             size="sm"
             :disabled="githubAppPending"
             @click="refreshGitHubApp()"
@@ -360,11 +360,11 @@ async function refreshAll(): Promise<void> {
         <p class="mt-4 md3-body-md text-on-surface-variant">
           {{ t('settings.page.firstSignup') }}
         </p>
-        <NuxtLink to="/signup" class="mt-4 inline-block">
-          <FluffmindButton variant="outlined" size="sm">
+        <FluffmindButton variant="secondary" size="sm" as-child>
+          <NuxtLink to="/signup" class="mt-4">
             {{ t('settings.page.createAccount') }}
-          </FluffmindButton>
-        </NuxtLink>
+          </NuxtLink>
+        </FluffmindButton>
       </FluffmindCard>
 
       <FluffmindCard v-else padding="lg" class="mb-6">
@@ -374,16 +374,16 @@ async function refreshAll(): Promise<void> {
         <p class="mb-4 md3-body-md text-on-surface-variant">
           {{ t('settings.page.accountIntro') }}
         </p>
-        <NuxtLink to="/settings/workspace">
-          <FluffmindButton variant="tonal" size="sm">
+        <FluffmindButton variant="secondary" size="sm" as-child>
+          <NuxtLink to="/settings/workspace">
             {{ t('settings.page.workspaceSettingsLink') }} <span class="i-lucide-arrow-right" aria-hidden="true" />
-          </FluffmindButton>
-        </NuxtLink>
-        <NuxtLink to="/settings/admin" class="mt-4 inline-block">
-          <FluffmindButton variant="tonal" size="sm">
+          </NuxtLink>
+        </FluffmindButton>
+        <FluffmindButton variant="secondary" size="sm" as-child>
+          <NuxtLink to="/settings/admin" class="mt-4">
             {{ t('settings.page.adminLink') }} <span class="i-lucide-arrow-right" aria-hidden="true" />
-          </FluffmindButton>
-        </NuxtLink>
+          </NuxtLink>
+        </FluffmindButton>
         <p v-if="!data.githubOAuthConfigured" class="mt-4 md3-body-md text-on-surface-variant">
           {{ t('settings.page.githubLoginNotConfigured') }}
         </p>

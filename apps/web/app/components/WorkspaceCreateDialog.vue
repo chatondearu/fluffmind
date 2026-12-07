@@ -379,7 +379,7 @@ watch(() => props.open, (isOpen) => {
       </p>
 
       <div class="flex justify-end gap-2">
-        <FluffmindButton variant="text" type="button" :disabled="submitting" @click="close">
+        <FluffmindButton variant="ghost" type="button" :disabled="submitting" @click="close">
           {{ t('workspaceCreate.cancel') }}
         </FluffmindButton>
         <FluffmindButton type="submit" :disabled="submitting || !canSubmit">

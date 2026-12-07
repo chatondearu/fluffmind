@@ -184,6 +184,8 @@
   "common": {
     "close": "Close",
     "configured": "Configured",
+    "copied": "Copied: {value}",
+    "copyFailed": "Couldn’t copy: select the text and copy it by hand.",
     "granted": "Granted",
     "missing": "Missing",
     "notConfigured": "Not configured"
@@ -268,6 +270,7 @@
       "cliExample": "CLI example",
       "cliSnippetCopied": "CLI snippet copied.",
       "copyError": "Couldn’t copy the snippet.",
+      "copySecret": "Copy token",
       "copySnippet": "Copy snippet",
       "copying": "Copying…",
       "create": "Create",
@@ -289,7 +292,9 @@
       "noActiveToken": "No active token.",
       "ownersOnly": "Only owners can manage agents.",
       "revoke": "Revoke",
+      "revokeConfirm": "Agents using “{name}” lose access at once.",
       "revokeError": "Couldn’t revoke the token.",
+      "revokeTitle": "Revoke token",
       "scopeLabel": "Scope",
       "scopeRead": "Read only",
       "scopeWrite": "Read + write",
@@ -558,7 +563,7 @@
     "upToDate": "Up to date"
   },
   "tree": {
-    "actions": "Actions",
+    "actionsFor": "More actions for {name}",
     "deleteFolder": "Delete folder…",
     "deleteNote": "Delete note…",
     "newNote": "New note",

@@ -50,7 +50,7 @@ function onKeydown(event: KeyboardEvent) {
 <template>
   <div
     ref="root"
-    class="flex items-center py-2 outline-none"
+    class="flex items-center py-2"
     role="separator"
     tabindex="0"
     @keydown="onKeydown"

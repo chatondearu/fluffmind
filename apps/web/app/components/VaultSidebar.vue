@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {
   FluffmindButton,
+  FluffmindConfirmDialog,
+  FluffmindDialog,
   FluffmindDivider,
   FluffmindIconButton,
   FluffmindTextField,
@@ -62,7 +64,9 @@ const {
 
 const folderDialogOpen = ref(false)
 const folderDialogParent = ref<string | null>(null)
+const folderName = ref('')
 const renameOpen = ref(false)
+const renameValue = ref('')
 const renameTarget = ref<VaultTreeNode | null>(null)
 const deleteOpen = ref(false)
 const deleteTarget = ref<VaultTreeNode | null>(null)
@@ -113,15 +117,20 @@ function goNewPage(folder: string | null) {
 
 function requestNewFolder(parent: string | null) {
   folderDialogParent.value = parent
+  folderName.value = ''
   folderDialogOpen.value = true
 }
 
-async function confirmNewFolder(name: string) {
+async function confirmNewFolder() {
+  const name = folderName.value.trim()
+  if (!name) return
+  folderDialogOpen.value = false
   await createFolder(folderDialogParent.value, name)
 }
 
 function requestRename(node: VaultTreeNode) {
   renameTarget.value = node
+  renameValue.value = node.kind === 'folder' ? node.name : node.title
   renameOpen.value = true
 }
 
@@ -129,12 +138,6 @@ function requestDelete(node: VaultTreeNode) {
   deleteTarget.value = node
   deleteOpen.value = true
 }
-
-const renameInitialValue = computed(() => {
-  const node = renameTarget.value
-  if (!node) return ''
-  return node.kind === 'folder' ? node.name : node.title
-})
 
 const deleteDescription = computed(() => {
   const node = deleteTarget.value
@@ -145,9 +148,11 @@ const deleteDescription = computed(() => {
   return t('sidebar.deleteNoteConfirm', { title: node.title })
 })
 
-async function confirmRename(name: string) {
+async function confirmRename() {
   const node = renameTarget.value
-  if (!node) return
+  const name = renameValue.value.trim()
+  if (!node || !name) return
+  renameOpen.value = false
   mutationError.value = null
 
   try {
@@ -262,19 +267,19 @@ function extractErrorMessage(err: unknown): string {
     <FluffmindDivider />
 
     <div class="flex flex-col gap-1 px-3 py-3">
-      <NuxtLink to="/graph" @click="onNavigate">
-        <FluffmindButton variant="tonal" size="sm" class="w-full">
+      <FluffmindButton variant="secondary" size="sm" class="w-full" as-child>
+        <NuxtLink to="/graph" @click="onNavigate">
           {{ t('sidebar.graph') }}
-        </FluffmindButton>
-      </NuxtLink>
+        </NuxtLink>
+      </FluffmindButton>
 
       <div class="flex items-center gap-1">
-        <NuxtLink to="/settings/appearance" class="flex-1" @click="onNavigate">
-          <FluffmindButton variant="text" size="sm" class="w-full">
+        <FluffmindButton variant="ghost" size="sm" class="w-full" as-child>
+          <NuxtLink to="/settings/appearance" class="flex-1" @click="onNavigate">
             <span class="i-lucide-settings" aria-hidden="true" />
             {{ t('shell.settings') }}
-          </FluffmindButton>
-        </NuxtLink>
+          </NuxtLink>
+        </FluffmindButton>
         <FluffmindIconButton
           :label="theme === 'dark' ? t('sidebar.lightTheme') : t('sidebar.darkTheme')"
           @click="toggleTheme"
@@ -285,7 +290,7 @@ function extractErrorMessage(err: unknown): string {
 
       <FluffmindButton
         v-if="showLogin"
-        variant="outlined"
+        variant="secondary"
         size="sm"
         class="w-full"
         @click="emit('login'); onNavigate()"
@@ -295,7 +300,7 @@ function extractErrorMessage(err: unknown): string {
 
       <FluffmindButton
         v-if="showLogout"
-        variant="outlined"
+        variant="secondary"
         size="sm"
         class="w-full"
         :disabled="loggingOut"
@@ -305,24 +310,50 @@ function extractErrorMessage(err: unknown): string {
       </FluffmindButton>
     </div>
 
-    <FolderCreateDialog
+    <FluffmindDialog
       v-model:open="folderDialogOpen"
-      @confirm="confirmNewFolder"
-    />
+      :title="t('dialog.newFolder')"
+      :description="t('dialog.newFolderDescription')"
+      :close-label="t('common.close')"
+      @submit="confirmNewFolder"
+    >
+      <FluffmindTextField v-model="folderName" :label="t('dialog.folderName')" autocomplete="off" />
+      <template #actions>
+        <FluffmindButton variant="secondary" @click="folderDialogOpen = false">
+          {{ t('dialog.cancel') }}
+        </FluffmindButton>
+        <FluffmindButton type="submit" :disabled="!folderName.trim()">
+          {{ t('dialog.create') }}
+        </FluffmindButton>
+      </template>
+    </FluffmindDialog>
 
-    <PromptDialog
+    <FluffmindDialog
       v-model:open="renameOpen"
-      :initial-value="renameInitialValue"
+      :title="t('dialog.rename')"
       :description="renameTarget?.kind === 'folder' ? t('sidebar.renameFolderHelp') : t('sidebar.renameNoteHelp')"
-      @confirm="confirmRename"
-    />
+      :close-label="t('common.close')"
+      @submit="confirmRename"
+    >
+      <FluffmindTextField v-model="renameValue" :label="t('dialog.newName')" autocomplete="off" />
+      <template #actions>
+        <FluffmindButton variant="secondary" @click="renameOpen = false">
+          {{ t('dialog.cancel') }}
+        </FluffmindButton>
+        <FluffmindButton type="submit" :disabled="!renameValue.trim()">
+          {{ t('dialog.rename') }}
+        </FluffmindButton>
+      </template>
+    </FluffmindDialog>
 
-    <ConfirmDialog
+    <FluffmindConfirmDialog
       v-model:open="deleteOpen"
+      danger
       :title="t('sidebar.deleteTitle')"
       :description="deleteDescription"
       :confirm-label="t('sidebar.delete')"
-      destructive
+      :cancel-label="t('dialog.cancel')"
+      :close-label="t('common.close')"
       @confirm="confirmDelete"
     />
   </nav>

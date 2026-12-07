@@ -1,6 +1,6 @@
 /**
  * Shared danger-zone mutations for instance-admin workspace ops.
- * Destructive confirms use ConfirmActionDialog (mounted by the caller).
+ * Destructive confirms use FluffmindConfirmDialog with type-to-confirm (mounted by the caller).
  */
 
 import { useI18n } from 'vue-i18n'
