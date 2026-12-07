@@ -24,7 +24,7 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks.
 | - | ---- | ---- | ---------- |
 | UI-1 | [[ui-redesign-1-tokens]] | M | R4a |
 | UI-2 | [[ui-redesign-2-components]] | M | UI-1 |
-| UI-3 | [[ui-redesign-3-app-shell]] | L | UI-2 |
+| UI-3 | [[ui-redesign-3-app-shell]] | L | UI-2, R5c ([[rust-core-user-prefs]]) |
 | UI-4 | [[ui-redesign-4-command-palette]] | M | UI-3 |
 | UI-5 | [[ui-redesign-5-note-page]] | L | UI-3 |
 | UI-6 | [[ui-redesign-6-graph]] | M | UI-3 |

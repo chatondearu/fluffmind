@@ -104,13 +104,14 @@ The owner wants one program that runs the same way on a VPS (centralise vaults, 
 - [ ] **Admins** manage users, teams and vault entries, and see every vault.
 - [ ] **Invitations**: an admin or a vault owner creates a link (team and/or vault grant, expiry, single use). The invitee sets a name and password. No email is sent.
 - [ ] **Agent tokens**: per vault, scoped `read` or `write`, hash-only (ADR-010/011 semantics).
+- [ ] **Per-user preferences** (amendment, owner decision 2026-12-07, per-user pins from [[PRD-044-ui-redesign|PRD-044]] decision 4): a SQLite table keyed by user and vault, pinned notes first; solo modes use one implicit local user. Slice R5c ([[../foam/board/rust-core-user-prefs|card]]).
 
 **Not carried over from Better Auth**: GitHub social login and GitHub-login invitations (`github_invitation`), the organization plugin's "active organization" in the session (replaced by the vault id in the URL), email invitation sending (it was a `console.log` placeholder), per-org custom access-control statements beyond `read`/`write`/`owner`, the public-signup policy (signup is by invitation only), and the instance-admin repair tools (ADR-013/014/015). No OIDC either (owner decision 4): accounts and teams are managed by the FluffMind server itself, and forward-auth covers SSO setups.
 
 ### Data model (no Postgres)
 
 - **Config file** (`fluffmind.toml`): what an operator edits or reviews by hand: vaults, auth mode, solo secret hash, forward-auth settings, bind.
-- **SQLite** (`fluffmind.db`, same data dir): `user`, `session`, `team`, `team_member`, `grant`, `invitation`, `agent_token`, `schema_version`. Created and migrated by the binary at start; WAL mode.
+- **SQLite** (`fluffmind.db`, same data dir): `user`, `session`, `team`, `team_member`, `grant`, `invitation`, `agent_token`, `user_pref` (R5c amendment), `schema_version`. Created and migrated by the binary at start; WAL mode.
 - **Files**: the vaults themselves; nothing else about notes is stored outside them. The index is in memory, rebuilt on start and kept fresh by a watcher.
 
 Why SQLite and not files only: sessions and invitations change on every login and need expiry queries, and users, memberships and grants need uniqueness and referential integrity under concurrent requests. One embedded file gives that with no service, no secret and a one-file backup. Why not Postgres: it is the heaviest part of today's setup (a service, a secret, 9 migrations) for a few hundred rows.

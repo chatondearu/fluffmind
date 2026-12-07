@@ -59,7 +59,8 @@ that ships the behaviour (R4b lock, R5a team, R6 tokens).
 - Theming beyond Light/Dark/System (no per-vault accent colour in this epic).
 - New server behaviour. Every slice uses the API the Rust core already exposes. One
   known exception: per-user pinned notes (decision 4) need a per-user store in the
-  Rust core; UI-3 asks the Rust-core epic for it instead of inventing a client-side one.
+  Rust core, shipped by Rust-core slice R5c ([[../foam/board/rust-core-user-prefs|card]],
+  PRD-043 amendment); UI-3 waits for it.
 
 ## Users & scenarios
 
@@ -512,7 +513,8 @@ orchestrator on the owner's request: "what is best so agents always respect the 
    spike to fit it in.
 4. **Pinned notes: per user.** Each person pins their own notes per vault (solo: the
    single owner); pins are not written to `fluffmind.toml` nor to the notes. Needs a
-   per-user store in the Rust core (see § Non-goals exception), tracked on UI-3.
+   per-user store in the Rust core (see § Non-goals exception): Rust-core slice R5c,
+   which UI-3 is blocked by.
 5. **Open tabs: localStorage for now.** Kept per vault per browser; no server state.
    Moving them per user on the server is a later change if asked.
 6. **Icons: Lucide through UnoCSS `preset-icons`: yes.** Build-time SVG, offline, no
@@ -533,7 +535,7 @@ the Rust slice that ships their behaviour. Order and cards:
 | - | ----- | ---- | -------------- |
 | UI-1 | Tokens, Inter, Lucide, theme setting, i18n setup (EN + FR), token lint rule | M | — |
 | UI-2 | Design-system components (buttons, fields, menu, dialog, toast, tabs, segmented) | M | UI-1 |
-| UI-3 | App shell: sidebar, vault switcher, tabs, breadcrumb, drawer, landmarks | L | UI-2 |
+| UI-3 | App shell: sidebar, vault switcher, tabs, breadcrumb, drawer, landmarks | L | UI-2, R5c (per-user pins) |
 | UI-4 | Command palette, quick switcher, `[[` picker | M | UI-3 |
 | UI-5 | Note page: properties, live preview, Rendered ⇄ Markdown, right rail, Foam daily note | L | UI-3 |
 | UI-6 | Graph: global + local, filters, keyboard list | M | UI-3 |

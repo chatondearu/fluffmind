@@ -26,11 +26,12 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks. Total about 9–12 weeks (not t
 | R4b | [[rust-core-r4b-solo-lock]] | M | R4a | 2 |
 | R5a | [[rust-core-r5a-team-mode]] | L | R4b | 2 (team instances switch) |
 | R5b | [[rust-core-r5b-forward-auth]] | S | R4b | 2 |
+| R5c | [[rust-core-user-prefs]] (per-user pins, owner 2026-12-07) | S–M | R4b, R5a | 2 |
 | R6 | [[rust-core-r6-mcp-agent-api]] | M | R2b, R4b | 2 |
 | R7 | [[rust-core-r7-migrate-from-v1]] | M | R5a, R6 | 2 |
 | R8 | [[rust-core-r8-drop-node]] | M | R3, R5a, R5b, R6, R7 | 3: Rust only |
 
-Sibling epic: [[epic-ui-redesign]] ([[../../prd/PRD-044-ui-redesign|PRD-044]]) — the UI redesign starts after R4a; its auth screens wait for R4b, R5a and R6.
+Sibling epic: [[epic-ui-redesign]] ([[../../prd/PRD-044-ui-redesign|PRD-044]]) — the UI redesign starts after R4a; its auth screens wait for R4b, R5a and R6, and its Pinned section (UI-3) for R5c.
 
 Rules (PLAN-043 § Avoiding a stall): one Rust slice in progress at a time; Node server feature-frozen (bug and security fixes only); each area moves to Rust only with a clean parity run. The server is the new crate `crates/fluffmind-server`; the daemon stays frozen.
 
