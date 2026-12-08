@@ -18,9 +18,11 @@ useViewTitle(() => t('onboarding.title'))
 await loadVaults()
 const { session, team, canAddVault } = useVaults()
 interface Entry { id: string, path: string }
-const entries = canAddVault.value
-  ? (await $fetch<{ vaults: Entry[] }>('/api/admin/vaults').catch(() => null))?.vaults ?? []
+// Without the list, a new id could name an existing entry, and the PUT would replace it.
+const listed = canAddVault.value
+  ? (await $fetch<{ vaults: Entry[] }>('/api/admin/vaults').catch(() => null))?.vaults ?? null
   : []
+const entries = listed ?? []
 const taken = entries.map(e => e.id)
 const paths = entries.map(e => e.path)
 
@@ -63,6 +65,7 @@ async function submit() {
     nameError.value = t('onboarding.nameRequired')
     return focus('onb-name')
   }
+  if (!listed) return toast.show(t('onboarding.failed'), 'error')
   const id = vaultIdFor(label, taken)
   const folder = path.value.trim() || defaultVaultPath(paths, id)
   if (!folder) {
@@ -137,6 +140,7 @@ function back() {
           :error="nameError"
           :placeholder="t('onboarding.namePlaceholder')"
           autocomplete="off"
+          maxlength="100"
         />
       </div>
       <div class="onb-field">
