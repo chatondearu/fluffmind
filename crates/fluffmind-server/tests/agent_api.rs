@@ -480,7 +480,7 @@ fn request(
         Some(token) => builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}")),
         None => {}
     }
-    if uri == "/api/mcp" {
+    if uri.starts_with("/api/mcp") {
         builder = builder.header(header::ACCEPT, "application/json, text/event-stream");
     }
     let mut request = builder
@@ -823,6 +823,12 @@ async fn mcp_over_http_lists_the_seven_tools_and_calls_them() {
 
     let list = mcp_call(app, &token, "tools/list", json!({})).await;
     assert_eq!(list.status, StatusCode::OK, "{}", list.text);
+    // Settings → Agents shows the endpoint with `?vault=<id>` (UI-9): the query is ignored,
+    // the token names the vault.
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {} });
+    let with_query = send(app, Method::POST, "/api/mcp?vault=a", body, &token).await;
+    assert_eq!(with_query.status, StatusCode::OK, "{}", with_query.text);
+    assert_eq!(with_query.json()["result"], list.json()["result"]);
     let listed = list.json()["result"]["tools"].clone();
     let names: Vec<&str> = listed
         .as_array()
