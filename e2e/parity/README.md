@@ -10,6 +10,7 @@ Checklist: [`foam/board/epic-ui-redesign.md`](../../foam/board/epic-ui-redesign.
 | ---- | ---------- |
 | `*.spec.ts` | One test per checklist item. The test title starts with the item id (`shell.tabs …`), the same id the checklist line names. |
 | `screens.spec.ts` | Screenshot comparison of 10 key screens at 375 / 768 / 1440. |
+| `one-vault.spec.ts` | App only, not an item: a solo and a team-admin instance with Handbook alone (`startInstance({ only })`), whose vault menu still offers Add vault. |
 | `meta.spec.ts` | Fails when the checklist, `status.json` and the tests drift apart. |
 | `status.json` | Item → owning card + `done`; screen → owning card + `done`. |
 | `parity.ts` | The shared fixture: `ui.open(path, { mode, lock, scheme })`, helpers. Target-specific code lives only here. |
