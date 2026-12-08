@@ -1,7 +1,7 @@
 [package]
 name = "fluffmind-server"
 # The release version (RELEASING.md): `fluffmind --version`, MCP server info, the `v*` tag.
-version = "2.0.0-beta.1"
+version = "2.0.0-beta.2"
 edition = "2021"
 description = "Fluffmind core: one binary serving vault files from fluffmind.toml, no Git on the save path (ADR-021)"
 license = "MIT"
