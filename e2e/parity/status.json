@@ -66,8 +66,8 @@
     "graph.local": { "card": "ui-redesign-6-graph", "done": true },
     "graph.mobile": { "card": "ui-redesign-6-graph", "done": true },
 
-    "board.view": { "card": "ui-redesign-7-boards", "done": false },
-    "board.toggle": { "card": "ui-redesign-7-boards", "done": false },
+    "board.view": { "card": "ui-redesign-7-boards", "done": true },
+    "board.toggle": { "card": "ui-redesign-7-boards", "done": true },
 
     "lock.pin": { "card": "ui-redesign-8-lock-onboarding", "done": false },
     "lock.password": { "card": "ui-redesign-8-lock-onboarding", "done": false },
@@ -95,7 +95,7 @@
     "tag": { "card": "ui-redesign-4-command-palette", "done": true },
     "palette": { "card": "ui-redesign-5-note-page", "done": true },
     "graph": { "card": "ui-redesign-6-graph", "done": true },
-    "board": { "card": "ui-redesign-7-boards", "done": false },
+    "board": { "card": "ui-redesign-7-boards", "done": true },
     "lock": { "card": "ui-redesign-8-lock-onboarding", "done": false },
     "onboarding": { "card": "ui-redesign-8-lock-onboarding", "done": false },
     "settings-agents": { "card": "ui-redesign-9-settings-team", "done": false },

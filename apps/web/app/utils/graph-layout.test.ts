@@ -62,7 +62,13 @@ describe('layout', () => {
     // Before the step cap this took ~4 s; now ~0.2 s (the bound leaves room for slow CI).
     expect(performance.now() - start).toBeLessThan(2000)
     expect(Object.keys(P)).toHaveLength(ids.length)
-    expect(Object.values(P).every(p => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true)
+    const points = Object.values(P)
+    expect(points.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true)
+    // Spread, not piled up: almost every note on a pixel of its own, over a wide area.
+    expect(new Set(points.map(p => `${Math.round(p.x)},${Math.round(p.y)}`)).size).toBeGreaterThan(ids.length * 0.95)
+    const span = (axis: 'x' | 'y') => Math.max(...points.map(p => p[axis])) - Math.min(...points.map(p => p[axis]))
+    expect(span('x')).toBeGreaterThan(500)
+    expect(span('y')).toBeGreaterThan(500)
   })
 })
 

@@ -90,3 +90,18 @@ a class in `server.rs::need` and a row in its route-table tests.
   or dims, never lays out again; above 300 notes d3-force runs with `layoutTicks(n)` steps
   (keep that bound: 5000 notes took 4 s before it). Filters sit over the graph, below it on mobile (rendered
   after it there, so the focus order follows). The rail's local graph is `NoteRail.vue`.
+
+## Boards (PRD-044 UI-7)
+
+- A Kanban note (`kanban-plugin` in its frontmatter) is `components/shell/NoteBoard.vue` on its
+  note URL: the board in the wide page container, or in Markdown mode (the vault's
+  Board | Markdown, `useViewMode`) the whole file in a textarea. `/boards/<id>` only redirects.
+- Edits save themselves (`composables/useBoardAutosave.ts`): debounced like notes, one `PUT`
+  at a time, each write after the first sending `expectedContentHash`, so a change made
+  elsewhere is a 409 shown to the user, never overwritten.
+- Board edits are pure functions in `utils/board.ts`. Use the body helpers of
+  `@fluffmind/kanban` (`parseKanbanBody`, `serializeKanbanBody`): its full-file helpers use
+  gray-matter, which needs Node's `Buffer` and throws in the browser.
+- Card text goes through `writeInlinesToDom` (DOM text and chips, never HTML); tag chips and
+  wikilinks are opened by `NotePane`. Moving a card from the keyboard: its `⋯` menu,
+  "Move to <column>".

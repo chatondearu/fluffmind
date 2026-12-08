@@ -71,6 +71,7 @@ Cards created by UI slices for work they did not ship.
 - Found in UI-3, for UI-5 (`note.editing-keys`): the editor keeps Tab inside a note (the title and every block take it), so keyboard users cannot Tab out of a note body; the shell is reachable before it (skip link, sidebar, top bar). **Done in UI-5**: Tab only indents a list item that can indent, otherwise focus moves on.
 - From UI-5: nothing of the note page's prototype reference is left out. The rail's local graph ships with the note page (depth 1, `utils/note-rail.ts`); `graph.local` stays UI-6's item (its test opens the global graph from it). The rail lists backlinks sorted by title (the core's order, as Node did), the prototype in its data order.
 - Left to their owning cards, not new work: "Add vault…" (vault menu and palette) opens `/onboarding` (UI-8), "Vault settings" `/settings/vault` (UI-9) and the palette's "Invite people…" `/settings/team` (UI-9, which opens its invite dialog there), the bottom bar's view switch comes with `note.view-toggle` (UI-5), the rail's tabs with `note.rail-tabs` (UI-5). The sidebar's Search row opens the command palette since UI-4.
+- From UI-7: nothing of the board's prototype reference is left out. The mobile caption says "bottom bar" where the prototype's says "top bar" (the card's own rule); the app also edits the board (Add card, Add column, card menu, drag and drop), which the prototype only mocks.
 - [[ui-redesign-inline-tags]] (from UI-6): the prototype's tags include `#tags` written in note bodies; the app's (sidebar, palette, tag view, graph Tag filter and colours) are frontmatter tags only, until the core reports body tags.
 - From UI-6: the graph's prototype reference changed (owner-approved through the orchestrator, 2026-12-08): its layout now places notes sorted by id, as the core lists them, so the app draws the same picture (ADR-023); the three `graph-*.png` baselines were re-rendered. Nothing else of the graph is left out.
 - From UI-4: the `palette` screen (the palette over the note page) moved to UI-5 with the note page it shows; `palette.modes` moved to UI-5 (its test's link part types `/link` in UI-5's editor; the vault mode and the `[[` picker ship in UI-4); the positive "Lock now when a lock is set" check of `palette.commands` waits for the PIN instance of [[ui-redesign-shell-footer-lock-test]]; the palette's bottom sheet above the on-screen keyboard is checked on a real iPhone and Android phone at owner checkpoint 2 (the worker had no device).
@@ -185,8 +186,8 @@ The seven `found.*` items above test the components on the screens that use them
 
 ### Boards
 
-- [ ] `board.view` Board view: title, caption explaining it is a Markdown file, columns with card counts, cards with inline tags, done cards struck through, "Add card" → UI-7
-- [ ] `board.toggle` Top-bar control reads "Board | Markdown" (in the bottom bar on mobile); Markdown shows the file → UI-7
+- [x] `board.view` Board view: title, caption explaining it is a Markdown file, columns with card counts, cards with inline tags, done cards struck through, "Add card" → UI-7
+- [x] `board.toggle` Top-bar control reads "Board | Markdown" (in the bottom bar on mobile); Markdown shows the file → UI-7
 
 ### Lock, sign-in, onboarding
 
