@@ -24,7 +24,8 @@ const toast = useToast()
 const mobile = useMobile()
 
 const filter = ref('')
-const shown = computed(() => filterPeople(props.users, filter.value))
+// In the order they joined (account id), as the prototype lists them.
+const shown = computed(() => filterPeople([...props.users].sort((a, b) => a.id - b.id), filter.value))
 const teamsOf = (user: TeamUser) => props.teams.filter(tm => tm.members.includes(user.id)).map(tm => tm.name)
 const userUrl = (id: number) => `/api/admin/users/${id}`
 

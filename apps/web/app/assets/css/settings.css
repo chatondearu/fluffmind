@@ -79,8 +79,10 @@
   .setting { flex-direction: column; align-items: flex-start; }
   .settings-toolbar .settings-filter { flex: none; width: 100%; }
   /* A section's primary action sits under its table, full width. */
-  .settings-action { width: 100%; height: 2.75rem; margin: var(--fm-space-sm) 0 var(--fm-space-md); }
+  .settings-content .settings-action { width: 100%; height: 2.75rem; margin: var(--fm-space-sm) 0 var(--fm-space-md); }
   .settings-table thead { display: none; }
   .settings-table tr { display: grid; grid-template-columns: 1fr auto; padding: var(--fm-space-xs) 0; border-bottom: 0.0625rem solid var(--fm-hairline); }
   .settings-table td { padding: 0.125rem var(--fm-space-xs); border: 0; }
+  /* 44px touch target for a row's ⋯ menu (DESIGN.md § Responsive). */
+  .settings-table td.end [aria-haspopup="menu"] { width: 2.75rem; height: 2.75rem; }
 }

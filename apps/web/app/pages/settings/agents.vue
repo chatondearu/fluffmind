@@ -104,9 +104,6 @@ async function create() {
         :copied-message="t('common.copied', { value: endpoint })"
         :copy-failed-message="t('common.copyFailed')"
       />
-      <p class="help">
-        {{ t('settings.agents.cli', { url: ENV.url, token: ENV.token }) }}
-      </p>
     </div>
 
     <p v-if="!owner" class="help settings-notice">
@@ -116,13 +113,7 @@ async function create() {
       {{ t('settings.loadFailed') }}
     </p>
     <template v-else>
-      <FluffmindCheckbox
-        :model-value="state.agentEnabled"
-        :label="t('settings.agents.enable', { name: vault?.name ?? id })"
-        :help="t('settings.agents.enableHelp')"
-        @update:model-value="setEnabled"
-      />
-      <div class="settings-toolbar" :style="{ marginTop: 'var(--fm-space-md)' }">
+      <div class="settings-toolbar">
         <h2>{{ t('settings.agents.tokens', { name: vault?.name ?? id }) }}</h2>
         <FluffmindButton v-if="!mobile" :disabled="!state.agentEnabled" @click="creating = true">
           <span class="i-lucide-plus" aria-hidden="true" />
@@ -165,7 +156,19 @@ async function create() {
       <p v-if="!state.agentEnabled" class="help">
         {{ t('settings.agents.offHelp') }}
       </p>
+      <!-- Under the table, so the prototype's endpoint → tokens order stays on top. -->
+      <div :style="{ marginTop: 'var(--fm-space-lg)' }">
+        <FluffmindCheckbox
+          :model-value="state.agentEnabled"
+          :label="t('settings.agents.enable', { name: vault?.name ?? id })"
+          :help="t('settings.agents.enableHelp')"
+          @update:model-value="setEnabled"
+        />
+      </div>
     </template>
+    <p class="help" :style="{ marginTop: 'var(--fm-space-md)' }">
+      {{ t('settings.agents.cli', { url: ENV.url, token: ENV.token }) }}
+    </p>
 
     <FluffmindConfirmDialog
       v-model:open="revokeOpen"
