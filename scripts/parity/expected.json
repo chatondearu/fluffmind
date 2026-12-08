@@ -1,0 +1,1640 @@
+{
+  "whole vault: list status": 200,
+  "whole vault: list order": [
+    "_draft heading",
+    "10 numbers",
+    "2 numbers",
+    "Alpha",
+    "Backlinks",
+    "Café notes",
+    "Cafeteria",
+    "Deep emphasis and link text <kbd>K</kbd> alt text & *",
+    "Élan vital",
+    "Foot note",
+    "Link edge cases",
+    "not: frontmatter",
+    "notes/empty",
+    "notes/empty-heading",
+    "notes/frontmatter-only",
+    "notes/spaced name",
+    "Plan beta with code",
+    "Projets",
+    "Scalars",
+    "See [[index]] first",
+    "Todo (notes)",
+    "Todo (projet)",
+    "Weekly sync",
+    "Welcome to the vault"
+  ],
+  "whole vault: list notes": {
+    "notes/_draft": {
+      "id": "notes/_draft",
+      "title": "_draft heading",
+      "frontmatter": {}
+    },
+    "notes/10-numbers": {
+      "id": "notes/10-numbers",
+      "title": "10 numbers",
+      "frontmatter": {}
+    },
+    "notes/2-numbers": {
+      "id": "notes/2-numbers",
+      "title": "2 numbers",
+      "frontmatter": {}
+    },
+    "projets/alpha": {
+      "id": "projets/alpha",
+      "title": "Alpha",
+      "frontmatter": {}
+    },
+    "notes/backlinks": {
+      "id": "notes/backlinks",
+      "title": "Backlinks",
+      "frontmatter": {}
+    },
+    "notes/café": {
+      "id": "notes/café",
+      "title": "Café notes",
+      "frontmatter": {}
+    },
+    "notes/cafeteria": {
+      "id": "notes/cafeteria",
+      "title": "Cafeteria",
+      "frontmatter": {}
+    },
+    "notes/heading-mix": {
+      "id": "notes/heading-mix",
+      "title": "Deep emphasis and link text <kbd>K</kbd> alt text & *",
+      "frontmatter": {}
+    },
+    "notes/élan": {
+      "id": "notes/élan",
+      "title": "Élan vital",
+      "frontmatter": {}
+    },
+    "notes/footnote": {
+      "id": "notes/footnote",
+      "title": "Foot note",
+      "frontmatter": {}
+    },
+    "notes/links-edge": {
+      "id": "notes/links-edge",
+      "title": "Link edge cases",
+      "frontmatter": {}
+    },
+    "notes/thematic": {
+      "id": "notes/thematic",
+      "title": "not: frontmatter",
+      "frontmatter": {}
+    },
+    "notes/empty": {
+      "id": "notes/empty",
+      "title": "notes/empty",
+      "frontmatter": {}
+    },
+    "notes/empty-heading": {
+      "id": "notes/empty-heading",
+      "title": "notes/empty-heading",
+      "frontmatter": {}
+    },
+    "notes/frontmatter-only": {
+      "id": "notes/frontmatter-only",
+      "title": "notes/frontmatter-only",
+      "frontmatter": {
+        "kind": "stub"
+      }
+    },
+    "notes/spaced name": {
+      "id": "notes/spaced name",
+      "title": "notes/spaced name",
+      "frontmatter": {}
+    },
+    "projets/beta/plan": {
+      "id": "projets/beta/plan",
+      "title": "Plan beta with code",
+      "frontmatter": {
+        "owner": {
+          "name": "Ada",
+          "team": "core"
+        },
+        "steps": [
+          {
+            "id": 1,
+            "label": "Kick-off"
+          },
+          {
+            "id": 2,
+            "label": "Review"
+          }
+        ],
+        "deadline": "2024-06-01",
+        "summary": "Line one\nLine two\n",
+        "base": {
+          "lang": "fr"
+        },
+        "copy": {
+          "lang": "fr"
+        }
+      }
+    },
+    "projets/index": {
+      "id": "projets/index",
+      "title": "Projets",
+      "frontmatter": {}
+    },
+    "notes/scalars": {
+      "id": "notes/scalars",
+      "title": "Scalars",
+      "frontmatter": {
+        "1": "numeric key",
+        "octal": 493,
+        "hex": 31,
+        "base60": 90,
+        "float60": 685230.15,
+        "inf": null,
+        "nothing": null,
+        "empty": null,
+        "yes_is_a_string": "yes",
+        "quoted_number": "12",
+        "tagged": "42",
+        "exp": 1000,
+        "underscored": 1000,
+        "leading_zero": "08",
+        "nested": {
+          "deep": {
+            "deeper": [
+              1,
+              "two",
+              3.5,
+              null,
+              true
+            ]
+          }
+        }
+      }
+    },
+    "notes/link-in-heading": {
+      "id": "notes/link-in-heading",
+      "title": "See [[index]] first",
+      "frontmatter": {}
+    },
+    "notes/todo": {
+      "id": "notes/todo",
+      "title": "Todo (notes)",
+      "frontmatter": {}
+    },
+    "projets/todo": {
+      "id": "projets/todo",
+      "title": "Todo (projet)",
+      "frontmatter": {}
+    },
+    "notes/meeting": {
+      "id": "notes/meeting",
+      "title": "Weekly sync",
+      "frontmatter": {
+        "attendees": [
+          "Ada",
+          "Grace"
+        ],
+        "statut": "done",
+        "start": "2024-01-05T08:00:00.000Z"
+      }
+    },
+    "index": {
+      "id": "index",
+      "title": "Welcome to the vault",
+      "frontmatter": {
+        "title": "Home page",
+        "tags": [
+          "home",
+          "index"
+        ],
+        "date": "2024-03-15T00:00:00.000Z",
+        "updated": "2024-03-15T10:30:00.000Z",
+        "published": true,
+        "rating": 4.5,
+        "draft": false
+      }
+    }
+  },
+  "whole vault: folders": [
+    "archive",
+    "projets/beta"
+  ],
+  "whole vault: read notes/_draft": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/_draft",
+        "title": "_draft heading",
+        "frontmatter": {},
+        "content": "# _draft heading\n"
+      },
+      "links": [],
+      "backlinks": []
+    }
+  },
+  "whole vault: read notes/10-numbers": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/10-numbers",
+        "title": "10 numbers",
+        "frontmatter": {},
+        "content": "# 10 numbers\n"
+      },
+      "links": [],
+      "backlinks": []
+    }
+  },
+  "whole vault: read notes/2-numbers": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/2-numbers",
+        "title": "2 numbers",
+        "frontmatter": {},
+        "content": "# 2 numbers\n"
+      },
+      "links": [],
+      "backlinks": []
+    }
+  },
+  "whole vault: read projets/alpha": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "projets/alpha",
+        "title": "Alpha",
+        "frontmatter": {},
+        "content": "Alpha\n=====\n\nBody with `[[not a link]]` and an ambiguous [[todo]].\n\n```\n[[fenced]]\n```\n\n| Col | Link |\n| --- | ---- |\n| 1   | [[plan]] |\n"
+      },
+      "links": [
+        {
+          "target": "todo",
+          "resolvedId": null
+        },
+        {
+          "target": "plan",
+          "resolvedId": "projets/beta/plan"
+        }
+      ],
+      "backlinks": [
+        {
+          "id": "projets/index",
+          "title": "Projets",
+          "frontmatter": {}
+        },
+        {
+          "id": "notes/meeting",
+          "title": "Weekly sync",
+          "frontmatter": {
+            "attendees": [
+              "Ada",
+              "Grace"
+            ],
+            "statut": "done",
+            "start": "2024-01-05T08:00:00.000Z"
+          }
+        }
+      ]
+    }
+  },
+  "whole vault: read notes/backlinks": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/backlinks",
+        "title": "Backlinks",
+        "frontmatter": {},
+        "content": "# Backlinks\n\nLinks [[index]] twice ([[index|again]]), itself ([[backlinks]]), a short name\n([[plan]]) and an ambiguous one ([[todo]]).\n"
+      },
+      "links": [
+        {
+          "target": "index",
+          "resolvedId": "index"
+        },
+        {
+          "target": "index",
+          "alias": "again",
+          "resolvedId": "index"
+        },
+        {
+          "target": "backlinks",
+          "resolvedId": "notes/backlinks"
+        },
+        {
+          "target": "plan",
+          "resolvedId": "projets/beta/plan"
+        },
+        {
+          "target": "todo",
+          "resolvedId": null
+        }
+      ],
+      "backlinks": []
+    }
+  },
+  "whole vault: read notes/café": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/café",
+        "title": "Café notes",
+        "frontmatter": {},
+        "content": "# Café notes\n\nSee [[élan]] and [[cafeteria]].\n"
+      },
+      "links": [
+        {
+          "target": "élan",
+          "resolvedId": "notes/élan"
+        },
+        {
+          "target": "cafeteria",
+          "resolvedId": "notes/cafeteria"
+        }
+      ],
+      "backlinks": [
+        {
+          "id": "notes/links-edge",
+          "title": "Link edge cases",
+          "frontmatter": {}
+        }
+      ]
+    }
+  },
+  "whole vault: read notes/cafeteria": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/cafeteria",
+        "title": "Cafeteria",
+        "frontmatter": {},
+        "content": "# Cafeteria\n"
+      },
+      "links": [],
+      "backlinks": [
+        {
+          "id": "notes/café",
+          "title": "Café notes",
+          "frontmatter": {}
+        }
+      ]
+    }
+  },
+  "whole vault: read notes/heading-mix": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/heading-mix",
+        "title": "Deep emphasis and link text <kbd>K</kbd> alt text & *",
+        "frontmatter": {},
+        "content": "Intro paragraph with [[index]].\n\n### Deep *emphasis* and [link text](https://example.com) <kbd>K</kbd> ![alt text](i.png) &amp; \\*\n\n# Later heading\n"
+      },
+      "links": [
+        {
+          "target": "index",
+          "resolvedId": "index"
+        }
+      ],
+      "backlinks": []
+    }
+  },
+  "whole vault: read notes/élan": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/élan",
+        "title": "Élan vital",
+        "frontmatter": {},
+        "content": "# Élan vital\n"
+      },
+      "links": [],
+      "backlinks": [
+        {
+          "id": "notes/café",
+          "title": "Café notes",
+          "frontmatter": {}
+        }
+      ]
+    }
+  },
+  "whole vault: read notes/footnote": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/footnote",
+        "title": "Foot note",
+        "frontmatter": {},
+        "content": "# Foot[^1] note\n\nText [[index]].[^1]\n\n[^1]: Footnote with [[projets/index]].\n"
+      },
+      "links": [
+        {
+          "target": "index",
+          "resolvedId": "index"
+        },
+        {
+          "target": "projets/index",
+          "resolvedId": "projets/index"
+        }
+      ],
+      "backlinks": [
+        {
+          "id": "index",
+          "title": "Welcome to the vault",
+          "frontmatter": {
+            "title": "Home page",
+            "tags": [
+              "home",
+              "index"
+            ],
+            "date": "2024-03-15T00:00:00.000Z",
+            "updated": "2024-03-15T10:30:00.000Z",
+            "published": true,
+            "rating": 4.5,
+            "draft": false
+          }
+        }
+      ]
+    }
+  },
+  "whole vault: read notes/links-edge": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/links-edge",
+        "title": "Link edge cases",
+        "frontmatter": {},
+        "content": "# Link edge cases\n\n[[a|]] [[]] [[nested [[inner]]]] **[[bold]]** [[*em*]] [[multi\nline]] [[café]]\n\nA hard break  \n[[after-break]] and an escaped \\[[not-escaped]].\n\n<div>\n[[in html block]]\n</div>\n\n![[[image alt]]](x.png) [label with [[in-link]]](https://example.com)\n"
+      },
+      "links": [
+        {
+          "target": "inner",
+          "resolvedId": null
+        },
+        {
+          "target": "bold",
+          "resolvedId": null
+        },
+        {
+          "target": "multi\nline",
+          "resolvedId": null
+        },
+        {
+          "target": "café",
+          "resolvedId": "notes/café"
+        },
+        {
+          "target": "after-break",
+          "resolvedId": null
+        },
+        {
+          "target": "not-escaped",
+          "resolvedId": null
+        },
+        {
+          "target": "in-link",
+          "resolvedId": null
+        }
+      ],
+      "backlinks": []
+    }
+  },
+  "whole vault: read notes/thematic": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/thematic",
+        "title": "not: frontmatter",
+        "frontmatter": {},
+        "content": "----\nnot: frontmatter\n----\n\n# Thematic\n"
+      },
+      "links": [],
+      "backlinks": []
+    }
+  },
+  "whole vault: read notes/empty": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/empty",
+        "title": "notes/empty",
+        "frontmatter": {},
+        "content": ""
+      },
+      "links": [],
+      "backlinks": []
+    }
+  },
+  "whole vault: read notes/empty-heading": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/empty-heading",
+        "title": "notes/empty-heading",
+        "frontmatter": {},
+        "content": "#\n\n# Real heading comes too late\n"
+      },
+      "links": [],
+      "backlinks": []
+    }
+  },
+  "whole vault: read notes/frontmatter-only": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/frontmatter-only",
+        "title": "notes/frontmatter-only",
+        "frontmatter": {
+          "kind": "stub"
+        },
+        "content": ""
+      },
+      "links": [],
+      "backlinks": []
+    }
+  },
+  "whole vault: read notes/spaced name": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/spaced name",
+        "title": "notes/spaced name",
+        "frontmatter": {},
+        "content": "Text without a heading, back to [[index|home]].\n"
+      },
+      "links": [
+        {
+          "target": "index",
+          "alias": "home",
+          "resolvedId": "index"
+        }
+      ],
+      "backlinks": [
+        {
+          "id": "projets/beta/plan",
+          "title": "Plan beta with code",
+          "frontmatter": {
+            "owner": {
+              "name": "Ada",
+              "team": "core"
+            },
+            "steps": [
+              {
+                "id": 1,
+                "label": "Kick-off"
+              },
+              {
+                "id": 2,
+                "label": "Review"
+              }
+            ],
+            "deadline": "2024-06-01",
+            "summary": "Line one\nLine two\n",
+            "base": {
+              "lang": "fr"
+            },
+            "copy": {
+              "lang": "fr"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "whole vault: read projets/beta/plan": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "projets/beta/plan",
+        "title": "Plan beta with code",
+        "frontmatter": {
+          "owner": {
+            "name": "Ada",
+            "team": "core"
+          },
+          "steps": [
+            {
+              "id": 1,
+              "label": "Kick-off"
+            },
+            {
+              "id": 2,
+              "label": "Review"
+            }
+          ],
+          "deadline": "2024-06-01",
+          "summary": "Line one\nLine two\n",
+          "base": {
+            "lang": "fr"
+          },
+          "copy": {
+            "lang": "fr"
+          }
+        },
+        "content": "## Plan *beta* with `code`\n\nLinks: [[projets/todo|Project todo]], [[ spaced name ]], [[x|y|z]].\n"
+      },
+      "links": [
+        {
+          "target": "projets/todo",
+          "alias": "Project todo",
+          "resolvedId": "projets/todo"
+        },
+        {
+          "target": "spaced name",
+          "resolvedId": "notes/spaced name"
+        },
+        {
+          "target": "x",
+          "alias": "y|z",
+          "resolvedId": null
+        }
+      ],
+      "backlinks": [
+        {
+          "id": "projets/alpha",
+          "title": "Alpha",
+          "frontmatter": {}
+        },
+        {
+          "id": "notes/backlinks",
+          "title": "Backlinks",
+          "frontmatter": {}
+        },
+        {
+          "id": "projets/index",
+          "title": "Projets",
+          "frontmatter": {}
+        }
+      ]
+    }
+  },
+  "whole vault: read projets/index": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "projets/index",
+        "title": "Projets",
+        "frontmatter": {},
+        "content": "# Projets\n\nList:\n\n- [[alpha]]\n- [[projets/beta/plan|Beta plan]]\n\n> Back to [[index]]\n"
+      },
+      "links": [
+        {
+          "target": "alpha",
+          "resolvedId": "projets/alpha"
+        },
+        {
+          "target": "projets/beta/plan",
+          "alias": "Beta plan",
+          "resolvedId": "projets/beta/plan"
+        },
+        {
+          "target": "index",
+          "resolvedId": "index"
+        }
+      ],
+      "backlinks": [
+        {
+          "id": "notes/footnote",
+          "title": "Foot note",
+          "frontmatter": {}
+        },
+        {
+          "id": "index",
+          "title": "Welcome to the vault",
+          "frontmatter": {
+            "title": "Home page",
+            "tags": [
+              "home",
+              "index"
+            ],
+            "date": "2024-03-15T00:00:00.000Z",
+            "updated": "2024-03-15T10:30:00.000Z",
+            "published": true,
+            "rating": 4.5,
+            "draft": false
+          }
+        }
+      ]
+    }
+  },
+  "whole vault: read notes/scalars": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/scalars",
+        "title": "Scalars",
+        "frontmatter": {
+          "1": "numeric key",
+          "octal": 493,
+          "hex": 31,
+          "base60": 90,
+          "float60": 685230.15,
+          "inf": null,
+          "nothing": null,
+          "empty": null,
+          "yes_is_a_string": "yes",
+          "quoted_number": "12",
+          "tagged": "42",
+          "exp": 1000,
+          "underscored": 1000,
+          "leading_zero": "08",
+          "nested": {
+            "deep": {
+              "deeper": [
+                1,
+                "two",
+                3.5,
+                null,
+                true
+              ]
+            }
+          }
+        },
+        "content": "# Scalars\n"
+      },
+      "links": [],
+      "backlinks": []
+    }
+  },
+  "whole vault: read notes/link-in-heading": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/link-in-heading",
+        "title": "See [[index]] first",
+        "frontmatter": {},
+        "content": "## See [[index]] first\n"
+      },
+      "links": [
+        {
+          "target": "index",
+          "resolvedId": "index"
+        }
+      ],
+      "backlinks": []
+    }
+  },
+  "whole vault: read notes/todo": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/todo",
+        "title": "Todo (notes)",
+        "frontmatter": {},
+        "content": "# Todo (notes)\n"
+      },
+      "links": [],
+      "backlinks": []
+    }
+  },
+  "whole vault: read projets/todo": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "projets/todo",
+        "title": "Todo (projet)",
+        "frontmatter": {},
+        "content": "# Todo (projet)\n"
+      },
+      "links": [],
+      "backlinks": [
+        {
+          "id": "projets/beta/plan",
+          "title": "Plan beta with code",
+          "frontmatter": {
+            "owner": {
+              "name": "Ada",
+              "team": "core"
+            },
+            "steps": [
+              {
+                "id": 1,
+                "label": "Kick-off"
+              },
+              {
+                "id": 2,
+                "label": "Review"
+              }
+            ],
+            "deadline": "2024-06-01",
+            "summary": "Line one\nLine two\n",
+            "base": {
+              "lang": "fr"
+            },
+            "copy": {
+              "lang": "fr"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "whole vault: read notes/meeting": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/meeting",
+        "title": "Weekly sync",
+        "frontmatter": {
+          "attendees": [
+            "Ada",
+            "Grace"
+          ],
+          "statut": "done",
+          "start": "2024-01-05T08:00:00.000Z"
+        },
+        "content": "Weekly sync\n-----------\n\nDecisions in [[index]], follow-up in [[projets/alpha]].\n"
+      },
+      "links": [
+        {
+          "target": "index",
+          "resolvedId": "index"
+        },
+        {
+          "target": "projets/alpha",
+          "resolvedId": "projets/alpha"
+        }
+      ],
+      "backlinks": [
+        {
+          "id": "index",
+          "title": "Welcome to the vault",
+          "frontmatter": {
+            "title": "Home page",
+            "tags": [
+              "home",
+              "index"
+            ],
+            "date": "2024-03-15T00:00:00.000Z",
+            "updated": "2024-03-15T10:30:00.000Z",
+            "published": true,
+            "rating": 4.5,
+            "draft": false
+          }
+        }
+      ]
+    }
+  },
+  "whole vault: read index": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "index",
+        "title": "Welcome to the vault",
+        "frontmatter": {
+          "title": "Home page",
+          "tags": [
+            "home",
+            "index"
+          ],
+          "date": "2024-03-15T00:00:00.000Z",
+          "updated": "2024-03-15T10:30:00.000Z",
+          "published": true,
+          "rating": 4.5,
+          "draft": false
+        },
+        "content": "\n# Welcome to the vault\n\nStart at [[projets/index]] or [[Roadmap|the roadmap]].\nSee also [[notes/meeting]] and [[missing-note]].\n\n- [ ] a task pointing at [[notes/footnote]]\n"
+      },
+      "links": [
+        {
+          "target": "projets/index",
+          "resolvedId": "projets/index"
+        },
+        {
+          "target": "Roadmap",
+          "alias": "the roadmap",
+          "resolvedId": null
+        },
+        {
+          "target": "notes/meeting",
+          "resolvedId": "notes/meeting"
+        },
+        {
+          "target": "missing-note",
+          "resolvedId": null
+        },
+        {
+          "target": "notes/footnote",
+          "resolvedId": "notes/footnote"
+        }
+      ],
+      "backlinks": [
+        {
+          "id": "notes/backlinks",
+          "title": "Backlinks",
+          "frontmatter": {}
+        },
+        {
+          "id": "notes/backlinks",
+          "title": "Backlinks",
+          "frontmatter": {}
+        },
+        {
+          "id": "notes/heading-mix",
+          "title": "Deep emphasis and link text <kbd>K</kbd> alt text & *",
+          "frontmatter": {}
+        },
+        {
+          "id": "notes/footnote",
+          "title": "Foot note",
+          "frontmatter": {}
+        },
+        {
+          "id": "notes/spaced name",
+          "title": "notes/spaced name",
+          "frontmatter": {}
+        },
+        {
+          "id": "projets/index",
+          "title": "Projets",
+          "frontmatter": {}
+        },
+        {
+          "id": "notes/link-in-heading",
+          "title": "See [[index]] first",
+          "frontmatter": {}
+        },
+        {
+          "id": "notes/meeting",
+          "title": "Weekly sync",
+          "frontmatter": {
+            "attendees": [
+              "Ada",
+              "Grace"
+            ],
+            "statut": "done",
+            "start": "2024-01-05T08:00:00.000Z"
+          }
+        }
+      ]
+    }
+  },
+  "whole vault: read notes/does-not-exist": {
+    "status": 404
+  },
+  "whole vault: read notes/broken": {
+    "status": 404
+  },
+  "whole vault: graph status": 200,
+  "whole vault: graph nodes": [
+    "{\"id\":\"index\",\"title\":\"Welcome to the vault\"}",
+    "{\"id\":\"notes/10-numbers\",\"title\":\"10 numbers\"}",
+    "{\"id\":\"notes/2-numbers\",\"title\":\"2 numbers\"}",
+    "{\"id\":\"notes/_draft\",\"title\":\"_draft heading\"}",
+    "{\"id\":\"notes/backlinks\",\"title\":\"Backlinks\"}",
+    "{\"id\":\"notes/cafeteria\",\"title\":\"Cafeteria\"}",
+    "{\"id\":\"notes/café\",\"title\":\"Café notes\"}",
+    "{\"id\":\"notes/empty\",\"title\":\"notes/empty\"}",
+    "{\"id\":\"notes/empty-heading\",\"title\":\"notes/empty-heading\"}",
+    "{\"id\":\"notes/footnote\",\"title\":\"Foot note\"}",
+    "{\"id\":\"notes/frontmatter-only\",\"title\":\"notes/frontmatter-only\"}",
+    "{\"id\":\"notes/heading-mix\",\"title\":\"Deep emphasis and link text <kbd>K</kbd> alt text & *\"}",
+    "{\"id\":\"notes/link-in-heading\",\"title\":\"See [[index]] first\"}",
+    "{\"id\":\"notes/links-edge\",\"title\":\"Link edge cases\"}",
+    "{\"id\":\"notes/meeting\",\"title\":\"Weekly sync\"}",
+    "{\"id\":\"notes/scalars\",\"title\":\"Scalars\"}",
+    "{\"id\":\"notes/spaced name\",\"title\":\"notes/spaced name\"}",
+    "{\"id\":\"notes/thematic\",\"title\":\"not: frontmatter\"}",
+    "{\"id\":\"notes/todo\",\"title\":\"Todo (notes)\"}",
+    "{\"id\":\"notes/élan\",\"title\":\"Élan vital\"}",
+    "{\"id\":\"projets/alpha\",\"title\":\"Alpha\"}",
+    "{\"id\":\"projets/beta/plan\",\"title\":\"Plan beta with code\"}",
+    "{\"id\":\"projets/index\",\"title\":\"Projets\"}",
+    "{\"id\":\"projets/todo\",\"title\":\"Todo (projet)\"}"
+  ],
+  "whole vault: graph edges": [
+    "{\"source\":\"index\",\"target\":\"notes/footnote\"}",
+    "{\"source\":\"index\",\"target\":\"notes/meeting\"}",
+    "{\"source\":\"index\",\"target\":\"projets/index\"}",
+    "{\"source\":\"notes/backlinks\",\"target\":\"index\"}",
+    "{\"source\":\"notes/backlinks\",\"target\":\"index\"}",
+    "{\"source\":\"notes/backlinks\",\"target\":\"notes/backlinks\"}",
+    "{\"source\":\"notes/backlinks\",\"target\":\"projets/beta/plan\"}",
+    "{\"source\":\"notes/café\",\"target\":\"notes/cafeteria\"}",
+    "{\"source\":\"notes/café\",\"target\":\"notes/élan\"}",
+    "{\"source\":\"notes/footnote\",\"target\":\"index\"}",
+    "{\"source\":\"notes/footnote\",\"target\":\"projets/index\"}",
+    "{\"source\":\"notes/heading-mix\",\"target\":\"index\"}",
+    "{\"source\":\"notes/link-in-heading\",\"target\":\"index\"}",
+    "{\"source\":\"notes/links-edge\",\"target\":\"notes/café\"}",
+    "{\"source\":\"notes/meeting\",\"target\":\"index\"}",
+    "{\"source\":\"notes/meeting\",\"target\":\"projets/alpha\"}",
+    "{\"source\":\"notes/spaced name\",\"target\":\"index\"}",
+    "{\"source\":\"projets/alpha\",\"target\":\"projets/beta/plan\"}",
+    "{\"source\":\"projets/beta/plan\",\"target\":\"notes/spaced name\"}",
+    "{\"source\":\"projets/beta/plan\",\"target\":\"projets/todo\"}",
+    "{\"source\":\"projets/index\",\"target\":\"index\"}",
+    "{\"source\":\"projets/index\",\"target\":\"projets/alpha\"}",
+    "{\"source\":\"projets/index\",\"target\":\"projets/beta/plan\"}"
+  ],
+  "whole vault: search q=note": {
+    "status": 200,
+    "body": [
+      {
+        "id": "notes/_draft",
+        "title": "_draft heading"
+      },
+      {
+        "id": "notes/10-numbers",
+        "title": "10 numbers"
+      },
+      {
+        "id": "notes/2-numbers",
+        "title": "2 numbers"
+      },
+      {
+        "id": "notes/backlinks",
+        "title": "Backlinks"
+      },
+      {
+        "id": "notes/café",
+        "title": "Café notes"
+      },
+      {
+        "id": "notes/cafeteria",
+        "title": "Cafeteria"
+      },
+      {
+        "id": "notes/heading-mix",
+        "title": "Deep emphasis and link text <kbd>K</kbd> alt text & *"
+      },
+      {
+        "id": "notes/élan",
+        "title": "Élan vital"
+      },
+      {
+        "id": "notes/footnote",
+        "title": "Foot note"
+      },
+      {
+        "id": "notes/links-edge",
+        "title": "Link edge cases"
+      },
+      {
+        "id": "notes/thematic",
+        "title": "not: frontmatter"
+      },
+      {
+        "id": "notes/empty",
+        "title": "notes/empty"
+      },
+      {
+        "id": "notes/empty-heading",
+        "title": "notes/empty-heading"
+      },
+      {
+        "id": "notes/frontmatter-only",
+        "title": "notes/frontmatter-only"
+      },
+      {
+        "id": "notes/spaced name",
+        "title": "notes/spaced name"
+      },
+      {
+        "id": "notes/scalars",
+        "title": "Scalars"
+      },
+      {
+        "id": "notes/link-in-heading",
+        "title": "See [[index]] first"
+      },
+      {
+        "id": "notes/todo",
+        "title": "Todo (notes)"
+      },
+      {
+        "id": "notes/meeting",
+        "title": "Weekly sync"
+      }
+    ]
+  },
+  "whole vault: search q=CAF": {
+    "status": 200,
+    "body": [
+      {
+        "id": "notes/café",
+        "title": "Café notes"
+      },
+      {
+        "id": "notes/cafeteria",
+        "title": "Cafeteria"
+      }
+    ]
+  },
+  "whole vault: search q=caf%C3%A9": {
+    "status": 200,
+    "body": [
+      {
+        "id": "notes/café",
+        "title": "Café notes"
+      }
+    ]
+  },
+  "whole vault: search q=projets%2F": {
+    "status": 200,
+    "body": [
+      {
+        "id": "projets/alpha",
+        "title": "Alpha"
+      },
+      {
+        "id": "projets/beta/plan",
+        "title": "Plan beta with code"
+      },
+      {
+        "id": "projets/index",
+        "title": "Projets"
+      },
+      {
+        "id": "projets/todo",
+        "title": "Todo (projet)"
+      }
+    ]
+  },
+  "whole vault: search q=%20todo%20": {
+    "status": 200,
+    "body": [
+      {
+        "id": "notes/todo",
+        "title": "Todo (notes)"
+      },
+      {
+        "id": "projets/todo",
+        "title": "Todo (projet)"
+      }
+    ]
+  },
+  "whole vault: search q=%20": {
+    "status": 200,
+    "body": []
+  },
+  "whole vault: search q=zzz": {
+    "status": 200,
+    "body": []
+  },
+  "whole vault: search q=e&limit=3": {
+    "status": 200,
+    "body": [
+      {
+        "id": "notes/_draft",
+        "title": "_draft heading"
+      },
+      {
+        "id": "notes/10-numbers",
+        "title": "10 numbers"
+      },
+      {
+        "id": "notes/2-numbers",
+        "title": "2 numbers"
+      }
+    ]
+  },
+  "whole vault: search q=e&limit=0": {
+    "status": 200,
+    "body": [
+      {
+        "id": "notes/_draft",
+        "title": "_draft heading"
+      }
+    ]
+  },
+  "whole vault: search q=e&limit=500": {
+    "status": 200,
+    "body": [
+      {
+        "id": "notes/_draft",
+        "title": "_draft heading"
+      },
+      {
+        "id": "notes/10-numbers",
+        "title": "10 numbers"
+      },
+      {
+        "id": "notes/2-numbers",
+        "title": "2 numbers"
+      },
+      {
+        "id": "projets/alpha",
+        "title": "Alpha"
+      },
+      {
+        "id": "notes/backlinks",
+        "title": "Backlinks"
+      },
+      {
+        "id": "notes/café",
+        "title": "Café notes"
+      },
+      {
+        "id": "notes/cafeteria",
+        "title": "Cafeteria"
+      },
+      {
+        "id": "notes/heading-mix",
+        "title": "Deep emphasis and link text <kbd>K</kbd> alt text & *"
+      },
+      {
+        "id": "notes/élan",
+        "title": "Élan vital"
+      },
+      {
+        "id": "notes/footnote",
+        "title": "Foot note"
+      },
+      {
+        "id": "notes/links-edge",
+        "title": "Link edge cases"
+      },
+      {
+        "id": "notes/thematic",
+        "title": "not: frontmatter"
+      },
+      {
+        "id": "notes/empty",
+        "title": "notes/empty"
+      },
+      {
+        "id": "notes/empty-heading",
+        "title": "notes/empty-heading"
+      },
+      {
+        "id": "notes/frontmatter-only",
+        "title": "notes/frontmatter-only"
+      },
+      {
+        "id": "notes/spaced name",
+        "title": "notes/spaced name"
+      },
+      {
+        "id": "projets/beta/plan",
+        "title": "Plan beta with code"
+      },
+      {
+        "id": "projets/index",
+        "title": "Projets"
+      },
+      {
+        "id": "notes/scalars",
+        "title": "Scalars"
+      },
+      {
+        "id": "notes/link-in-heading",
+        "title": "See [[index]] first"
+      },
+      {
+        "id": "notes/todo",
+        "title": "Todo (notes)"
+      },
+      {
+        "id": "projets/todo",
+        "title": "Todo (projet)"
+      },
+      {
+        "id": "notes/meeting",
+        "title": "Weekly sync"
+      },
+      {
+        "id": "index",
+        "title": "Welcome to the vault"
+      }
+    ]
+  },
+  "content roots: list status": 200,
+  "content roots: list order": [
+    "Alpha",
+    "Plan beta with code",
+    "Projets",
+    "Todo (projet)"
+  ],
+  "content roots: list notes": {
+    "projets/alpha": {
+      "id": "projets/alpha",
+      "title": "Alpha",
+      "frontmatter": {}
+    },
+    "projets/beta/plan": {
+      "id": "projets/beta/plan",
+      "title": "Plan beta with code",
+      "frontmatter": {
+        "owner": {
+          "name": "Ada",
+          "team": "core"
+        },
+        "steps": [
+          {
+            "id": 1,
+            "label": "Kick-off"
+          },
+          {
+            "id": 2,
+            "label": "Review"
+          }
+        ],
+        "deadline": "2024-06-01",
+        "summary": "Line one\nLine two\n",
+        "base": {
+          "lang": "fr"
+        },
+        "copy": {
+          "lang": "fr"
+        }
+      }
+    },
+    "projets/index": {
+      "id": "projets/index",
+      "title": "Projets",
+      "frontmatter": {}
+    },
+    "projets/todo": {
+      "id": "projets/todo",
+      "title": "Todo (projet)",
+      "frontmatter": {}
+    }
+  },
+  "content roots: folders": [
+    "projets/beta"
+  ],
+  "content roots: read projets/alpha": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "projets/alpha",
+        "title": "Alpha",
+        "frontmatter": {},
+        "content": "Alpha\n=====\n\nBody with `[[not a link]]` and an ambiguous [[todo]].\n\n```\n[[fenced]]\n```\n\n| Col | Link |\n| --- | ---- |\n| 1   | [[plan]] |\n"
+      },
+      "links": [
+        {
+          "target": "todo",
+          "resolvedId": "projets/todo"
+        },
+        {
+          "target": "plan",
+          "resolvedId": "projets/beta/plan"
+        }
+      ],
+      "backlinks": [
+        {
+          "id": "projets/index",
+          "title": "Projets",
+          "frontmatter": {}
+        }
+      ]
+    }
+  },
+  "content roots: read projets/beta/plan": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "projets/beta/plan",
+        "title": "Plan beta with code",
+        "frontmatter": {
+          "owner": {
+            "name": "Ada",
+            "team": "core"
+          },
+          "steps": [
+            {
+              "id": 1,
+              "label": "Kick-off"
+            },
+            {
+              "id": 2,
+              "label": "Review"
+            }
+          ],
+          "deadline": "2024-06-01",
+          "summary": "Line one\nLine two\n",
+          "base": {
+            "lang": "fr"
+          },
+          "copy": {
+            "lang": "fr"
+          }
+        },
+        "content": "## Plan *beta* with `code`\n\nLinks: [[projets/todo|Project todo]], [[ spaced name ]], [[x|y|z]].\n"
+      },
+      "links": [
+        {
+          "target": "projets/todo",
+          "alias": "Project todo",
+          "resolvedId": "projets/todo"
+        },
+        {
+          "target": "spaced name",
+          "resolvedId": null
+        },
+        {
+          "target": "x",
+          "alias": "y|z",
+          "resolvedId": null
+        }
+      ],
+      "backlinks": [
+        {
+          "id": "projets/alpha",
+          "title": "Alpha",
+          "frontmatter": {}
+        },
+        {
+          "id": "projets/index",
+          "title": "Projets",
+          "frontmatter": {}
+        }
+      ]
+    }
+  },
+  "content roots: read projets/index": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "projets/index",
+        "title": "Projets",
+        "frontmatter": {},
+        "content": "# Projets\n\nList:\n\n- [[alpha]]\n- [[projets/beta/plan|Beta plan]]\n\n> Back to [[index]]\n"
+      },
+      "links": [
+        {
+          "target": "alpha",
+          "resolvedId": "projets/alpha"
+        },
+        {
+          "target": "projets/beta/plan",
+          "alias": "Beta plan",
+          "resolvedId": "projets/beta/plan"
+        },
+        {
+          "target": "index",
+          "resolvedId": "projets/index"
+        }
+      ],
+      "backlinks": []
+    }
+  },
+  "content roots: read projets/todo": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "projets/todo",
+        "title": "Todo (projet)",
+        "frontmatter": {},
+        "content": "# Todo (projet)\n"
+      },
+      "links": [],
+      "backlinks": [
+        {
+          "id": "projets/alpha",
+          "title": "Alpha",
+          "frontmatter": {}
+        },
+        {
+          "id": "projets/beta/plan",
+          "title": "Plan beta with code",
+          "frontmatter": {
+            "owner": {
+              "name": "Ada",
+              "team": "core"
+            },
+            "steps": [
+              {
+                "id": 1,
+                "label": "Kick-off"
+              },
+              {
+                "id": 2,
+                "label": "Review"
+              }
+            ],
+            "deadline": "2024-06-01",
+            "summary": "Line one\nLine two\n",
+            "base": {
+              "lang": "fr"
+            },
+            "copy": {
+              "lang": "fr"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "content roots: read notes/does-not-exist": {
+    "status": 404
+  },
+  "content roots: read notes/broken": {
+    "status": 404
+  },
+  "content roots: graph status": 200,
+  "content roots: graph nodes": [
+    "{\"id\":\"projets/alpha\",\"title\":\"Alpha\"}",
+    "{\"id\":\"projets/beta/plan\",\"title\":\"Plan beta with code\"}",
+    "{\"id\":\"projets/index\",\"title\":\"Projets\"}",
+    "{\"id\":\"projets/todo\",\"title\":\"Todo (projet)\"}"
+  ],
+  "content roots: graph edges": [
+    "{\"source\":\"projets/alpha\",\"target\":\"projets/beta/plan\"}",
+    "{\"source\":\"projets/alpha\",\"target\":\"projets/todo\"}",
+    "{\"source\":\"projets/beta/plan\",\"target\":\"projets/todo\"}",
+    "{\"source\":\"projets/index\",\"target\":\"projets/alpha\"}",
+    "{\"source\":\"projets/index\",\"target\":\"projets/beta/plan\"}",
+    "{\"source\":\"projets/index\",\"target\":\"projets/index\"}"
+  ],
+  "content roots: search q=note": {
+    "status": 200,
+    "body": []
+  },
+  "content roots: search q=CAF": {
+    "status": 200,
+    "body": []
+  },
+  "content roots: search q=caf%C3%A9": {
+    "status": 200,
+    "body": []
+  },
+  "content roots: search q=projets%2F": {
+    "status": 200,
+    "body": [
+      {
+        "id": "projets/alpha",
+        "title": "Alpha"
+      },
+      {
+        "id": "projets/beta/plan",
+        "title": "Plan beta with code"
+      },
+      {
+        "id": "projets/index",
+        "title": "Projets"
+      },
+      {
+        "id": "projets/todo",
+        "title": "Todo (projet)"
+      }
+    ]
+  },
+  "content roots: search q=%20todo%20": {
+    "status": 200,
+    "body": [
+      {
+        "id": "projets/todo",
+        "title": "Todo (projet)"
+      }
+    ]
+  },
+  "content roots: search q=%20": {
+    "status": 200,
+    "body": []
+  },
+  "content roots: search q=zzz": {
+    "status": 200,
+    "body": []
+  },
+  "content roots: search q=e&limit=3": {
+    "status": 200,
+    "body": [
+      {
+        "id": "projets/alpha",
+        "title": "Alpha"
+      },
+      {
+        "id": "projets/beta/plan",
+        "title": "Plan beta with code"
+      },
+      {
+        "id": "projets/index",
+        "title": "Projets"
+      }
+    ]
+  },
+  "content roots: search q=e&limit=0": {
+    "status": 200,
+    "body": [
+      {
+        "id": "projets/alpha",
+        "title": "Alpha"
+      }
+    ]
+  },
+  "content roots: search q=e&limit=500": {
+    "status": 200,
+    "body": [
+      {
+        "id": "projets/alpha",
+        "title": "Alpha"
+      },
+      {
+        "id": "projets/beta/plan",
+        "title": "Plan beta with code"
+      },
+      {
+        "id": "projets/index",
+        "title": "Projets"
+      },
+      {
+        "id": "projets/todo",
+        "title": "Todo (projet)"
+      }
+    ]
+  }
+}
