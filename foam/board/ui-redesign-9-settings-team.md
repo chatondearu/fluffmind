@@ -1,6 +1,6 @@
 ---
 title: "feat(web): settings sections for vault, agents, security and team"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-08
 blocked_by: [rust-core-r4a-spa-front-door, rust-core-r5a-team-mode, rust-core-r6-mcp-agent-api, ui-redesign-0-parity-suite, ui-redesign-3-app-shell]
@@ -33,6 +33,8 @@ Match the prototype settings `#/settings/appearance`, `/vault`, `/agents`, `/sec
 - [x] **No silent deferral**: anything in this card's prototype reference that is not shipped has a new card linked from [[epic-ui-redesign]] § Deferred work; review blocks otherwise.
 
 ## Implementation notes (2026-12-08)
+
+PR: https://github.com/chatondearu/fluffmind/pull/195
 
 - **Server routes were needed after all** (orchestrator OK 2026-12-08, constraints in the PR): the
   prototype's sessions table, pending invitations, own password, per-user reset link / sign-out
