@@ -1,19 +1,23 @@
 // Vault-scoped note URLs `/v/<vault>/n/<note>` (PRD-043). The vault segment is the
 // last one visited; the vault switcher (UI-3) moves between them.
 
-/** Current vault id: the route's, else the last one visited, else `default`. */
+/**
+ * Current vault id: the route's, else the last one visited, else the session's first vault
+ * (`loadVaults`); empty until that list is known. No fixed fallback: a vault-less page
+ * (`/`, `/settings/…`) must never call a vault the session does not have.
+ */
 export function useVaultId() {
   const route = useRoute()
-  const last = useState('vault-id', () => 'default')
+  const last = useState('vault-id', () => '')
   return computed(() => {
     const vault = route.params.vault
-    return typeof vault === 'string' && vault ? vault : last.value
+    return typeof vault === 'string' && vault ? vault : last.value || firstVaultId()
   })
 }
 
 /** Remembers the vault of a `/v/<vault>/…` page for links built outside it. */
 export function rememberVaultId(vault: string) {
-  useState('vault-id', () => 'default').value = vault
+  useState('vault-id', () => '').value = vault
 }
 
 function encodeId(id: string) {

@@ -81,6 +81,11 @@ export function useSnapshotStatus(vault: string) {
   return { status, label }
 }
 
+/** The session's first vault, '' until `/api/vaults` answers (or with no vault). */
+export function firstVaultId(): string {
+  return store.vaults?.[0]?.id ?? ''
+}
+
 /** The vault ids of the session, once loaded (`/` picks one). */
 export async function vaultIds(): Promise<string[]> {
   await loadVaults()

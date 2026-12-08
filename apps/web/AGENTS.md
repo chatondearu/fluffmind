@@ -48,6 +48,10 @@ a class in `server.rs::need` and a row in its route-table tests.
   (`composables/useVaultRoute.ts`) add `?vault=<id>`; the Rust front door checks the role on
   that vault. Take the vault from the page (a prop, the route) when the call starts, never
   from "the current route" later, so a late save cannot land in another vault.
+- A page whose URL names no vault (`/`, `/settings/…`, the old `/graph`, `/notes/…` URLs) uses
+  the last vault visited, else the session's first vault (`useVaultId`, empty until
+  `/api/vaults` answers; the shell's vault parts wait for it). Never a fixed id: a fresh
+  install's vault is `notes`, not `default` (the Coolify 404s, `e2e/parity/first-load.spec.ts`).
 - Shared state: `useShell()` (tabs per vault and the last note per vault in localStorage,
   the split pane, the note dialogs), `useVaults()` (`/api/vaults`, `/api/session`),
   `useVaultNotes(vault)` (one shared list per vault, fetched again on each mount: a `useFetch`

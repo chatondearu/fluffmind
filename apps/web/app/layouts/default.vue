@@ -13,8 +13,10 @@ const { state, currentNote, toggleSidebar, toggleMarkdown } = useShell()
 const palette = usePalette()
 const viewTitle = useState('view-title', () => '')
 // The vault's sidebar, bars and dialogs are mounted per vault: each fetches its own vault's
-// notes once, and nothing of one vault shows in another.
+// notes once, and nothing of one vault shows in another. A page whose URL names no vault
+// waits for the session's vault list (none mounted while `vaultId` is empty).
 const vaultId = useVaultId()
+void loadVaults()
 
 function closeDrawer(focusToggle = true) {
   if (!state.value.drawerOpen) return
@@ -81,23 +83,25 @@ onBeforeUnmount(() => {
   <div>
     <a class="skip-link" href="#main">{{ t('shell.skip') }}</a>
     <div class="shell" :class="{ 'sidebar-hidden': state.sidebarHidden && !mobile, 'drawer-open': state.drawerOpen && mobile }">
-      <VaultSidebar :key="vaultId" :mobile="mobile" />
+      <VaultSidebar v-if="vaultId" :key="vaultId" :mobile="mobile" />
       <div v-if="state.drawerOpen && mobile" class="scrim" @click="closeDrawer()" />
       <div class="shell-main">
         <div v-if="mobile" class="mobile-head">
           <span class="mobile-title" data-testid="mobile-title">{{ viewTitle }}</span>
         </div>
-        <ShellTopBar v-else :key="vaultId" :mobile="false" />
+        <ShellTopBar v-else-if="vaultId" :key="vaultId" :mobile="false" />
         <div class="workspace">
           <main id="main" class="workspace-main" tabindex="-1">
             <slot />
           </main>
           <ShellNoteRail v-if="currentNote && !state.railHidden" :id="currentNote.id" :key="`${currentNote.vault}:${currentNote.id}`" :vault="currentNote.vault" />
         </div>
-        <ShellTopBar v-if="mobile" :key="vaultId" :mobile="true" />
+        <ShellTopBar v-if="mobile && vaultId" :key="vaultId" :mobile="true" />
       </div>
     </div>
-    <ShellNoteDialogs :key="vaultId" />
-    <ShellCommandPalette :key="vaultId" />
+    <template v-if="vaultId">
+      <ShellNoteDialogs :key="vaultId" />
+      <ShellCommandPalette :key="vaultId" />
+    </template>
   </div>
 </template>
