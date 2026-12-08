@@ -1,6 +1,6 @@
 ---
 title: "feat(web): restyle boards, autosave and a working Markdown toggle"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-08
 blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-0-parity-suite, ui-redesign-3-app-shell]
@@ -28,7 +28,7 @@ Match the prototype board `#/v/handbook/n/sprint-board` in Board and Markdown mo
 - [x] **Parity tests**: this card's items and the `board` screen in `e2e/parity/status.json` set `done: true` and pass on the `app` target (`pnpm run test:parity --grep @ui-redesign-7-boards`); each ticked epic checklist line names its passing test id.
 - [x] **No silent deferral**: anything in this card's prototype reference that is not shipped has a new card linked from [[epic-ui-redesign]] § Deferred work; review blocks otherwise.
 
-## Outcome (2026-12-08)
+## Outcome (2026-12-08, PR #192)
 
 - `NoteBoard.vue` shows the board or its whole file (Markdown mode), autosaves through
   `useBoardAutosave` (`expectedContentHash` after the first write, a 409 is shown, never
