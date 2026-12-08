@@ -17,7 +17,7 @@ import { useI18n } from 'vue-i18n'
 import { useBoardAutosave, type BoardFile } from '../../composables/useBoardAutosave'
 import { addCard, addColumn, boardBody, boardFromBody, deleteColumn, editCard, moveCard, moveColumn, renameColumn } from '../../utils/board'
 import { buildNoteSourceFile, parseNoteSourceFile } from '../../utils/note-source'
-import { noteTitle, otherPaneInVault, resolveWikilink, tagColor, type NoteDetail } from '../../utils/shell'
+import { otherPaneInVault, resolveWikilink, tagColor, type NoteDetail } from '../../utils/shell'
 
 // A Kanban note (PRD-044 UI-7, prototype `boardHtml`): the board in the wide page container,
 // or its whole file in Markdown mode (the top bar's Board | Markdown, per vault). Edits save
@@ -263,7 +263,7 @@ function moveCardTo(col: number, card: number, to: number, before?: number, refo
 
 <template>
   <article v-if="markdown" class="note" :data-pane="pane">
-    <label class="sr-only" :for="`md-source-${pane}`">{{ t('shell.markdownSource', { title: noteTitle(note) }) }}</label>
+    <label class="sr-only" :for="`md-source-${pane}`">{{ t('shell.markdownSource', { title: note.title }) }}</label>
     <textarea
       :id="`md-source-${pane}`"
       v-model="source"
@@ -296,7 +296,7 @@ function moveCardTo(col: number, card: number, to: number, before?: number, refo
   <template v-else>
     <div class="page-spacer" />
     <h1 class="page-title">
-      {{ noteTitle(note) }}
+      {{ note.title }}
     </h1>
     <!-- The Board | Markdown switch is in the bottom bar on mobile (owner, 2026-12-07). -->
     <p class="caption board-caption">

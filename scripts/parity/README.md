@@ -25,7 +25,7 @@ job. Add a fixture note for every parser edge case you fix.
 ## Known differences
 
 The recorded answers have 1–2 removed and graph lists stored order-free (3); 4–9 are not exercised by the fixture; 10 is covered by `cargo test`
-(`parser.rs`, `index.rs`).
+(`parser.rs`, `index.rs`); 11 was applied to the recorded answers with `--update`.
 
 1. **No `filePath` in list items and backlinks.** It is an absolute server path; the
    core keeps it private. The UI does not read it.
@@ -55,3 +55,9 @@ The recorded answers have 1–2 removed and graph lists stored order-free (3); 4
     holds more than 100 000 nodes (anchored copies and expanded aliases count), or whose file is over
     16 MB. Node has no such cap: deep nesting ends in a RangeError (note skipped), an
     alias bomb or a huge file can exhaust its memory.
+11. **Note titles** (owner decision 2026-12-08, `foam/board/note-title-rule.md`). Node took
+    the first heading anywhere (any level, setext too), else the note id. The binary takes
+    the frontmatter `title`, else a `# ` heading on the first non-blank line, else the file
+    name: `index` is "Home page", `projets/alpha` (setext) is "alpha", `notes/meeting`
+    (setext after the frontmatter) is "meeting", `notes/empty` is "empty". The case table is
+    `apps/web/app/utils/fixtures/note-titles.json`.

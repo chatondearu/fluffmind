@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { closeTab, defaultNoteId, noteTags, noteTitle, openTab, otherPaneInVault, renameTab, resolveWikilink, tagColor, vaultTags } from './shell'
+import { closeTab, defaultNoteId, noteTags, openTab, otherPaneInVault, renameTab, resolveWikilink, tagColor, vaultTags } from './shell'
 
 describe('otherPaneInVault', () => {
   it('looks at the split from the left pane and at the route from the right one', () => {
@@ -24,13 +24,6 @@ describe('tags', () => {
   it('gives a name the same colour every time (the prototype hash)', () => {
     expect(tagColor('process')).toBe(tagColor('process'))
     expect(['gray', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red']).toContain(tagColor('handbook'))
-  })
-})
-
-describe('noteTitle', () => {
-  it('names a board after its file, other notes after their heading', () => {
-    expect(noteTitle({ id: 'boards/sprint-board', title: 'Todo', frontmatter: { 'kanban-plugin': 'basic' } })).toBe('sprint-board')
-    expect(noteTitle({ id: 'roadmap', title: 'Roadmap', frontmatter: {} })).toBe('Roadmap')
   })
 })
 

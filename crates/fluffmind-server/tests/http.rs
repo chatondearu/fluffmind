@@ -574,9 +574,10 @@ async fn list_and_read_follow_the_node_index() {
         body,
         json!({
             "notes": [
+                // No title, no first-line heading: the file name.
+                { "id": "z/a", "title": "a", "frontmatter": {} },
                 { "id": "z/deep", "title": "Alpha deep", "frontmatter": {} },
                 { "id": "b", "title": "Beta", "frontmatter": { "tags": ["x"] } },
-                { "id": "z/a", "title": "z/a", "frontmatter": {} },
             ],
             "folders": ["empty", "z/inner"],
         })

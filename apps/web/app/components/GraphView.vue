@@ -4,7 +4,7 @@ import { createReusableTemplate, useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
 import { colourKey, graphModel, layout, nextZoom, SMALL_GRAPH, viewBox } from '../utils/graph-layout'
-import { noteTags, noteTitle, tagColor, vaultTags } from '../utils/shell'
+import { noteTags, tagColor, vaultTags } from '../utils/shell'
 import type { GraphData } from '../utils/vault-types'
 
 // The global graph (PRD-044 UI-6, prototype graphPageHtml/drawGraph): a plain SVG laid out
@@ -30,10 +30,7 @@ const current = lastNote(props.vault)
 
 const notes = computed(() => new Map((vaultData.value?.notes ?? []).map(n => [n.id, n])))
 const graphTitles = computed(() => new Map(props.data.nodes.map(n => [n.id, n.title])))
-const titleOf = (id: string) => {
-  const note = notes.value.get(id)
-  return note ? noteTitle(note) : graphTitles.value.get(id) ?? id
-}
+const titleOf = (id: string) => notes.value.get(id)?.title ?? graphTitles.value.get(id) ?? id
 const tagsOf = (id: string) => {
   const note = notes.value.get(id)
   return note ? noteTags(note) : []

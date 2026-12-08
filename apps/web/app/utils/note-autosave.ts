@@ -1,3 +1,54 @@
+import { serializeDocument } from '@fluffmind/editor-blocks/src/document'
+import type { BlockNode } from '@fluffmind/editor-blocks/src/types'
+import type { Ref } from 'vue'
+
+import { isDocumentEmpty } from './note-document'
+import { parseNoteSourceFile } from './note-source'
+import { blocksWithTitle, isBodyEmpty } from './note-title'
+
+export type EditorMode = 'blocks' | 'source'
+
+/** What a save writes; `null` = nothing worth a file (an empty note with no frontmatter). */
+export function resolvePayload(options: {
+  title: Ref<string>
+  blocks: Ref<BlockNode[]>
+  frontmatter?: Ref<Record<string, unknown>>
+  editorMode?: Ref<EditorMode>
+  sourceText?: Ref<string>
+}): { content: string, frontmatter?: Record<string, unknown> } | { error: string } | null {
+  if (options.editorMode?.value === 'source' && options.sourceText) {
+    const parsed = parseNoteSourceFile(options.sourceText.value)
+    if (parsed.error) {
+      return { error: parsed.error }
+    }
+    const content = parsed.content
+    if (!content.trim() && !options.title.value.trim() && Object.keys(parsed.frontmatter).length === 0) {
+      return null
+    }
+    return {
+      content,
+      frontmatter: parsed.frontmatter,
+    }
+  }
+
+  // A note may be frontmatter only (its title there): it saves with an empty body.
+  const hasFrontmatter = Object.keys(options.frontmatter?.value ?? {}).length > 0
+  const documentBlocks = blocksWithTitle(options.title.value, options.blocks.value)
+  if (!hasFrontmatter && (isDocumentEmpty(documentBlocks) || (isBodyEmpty(options.blocks.value) && !options.title.value.trim()))) {
+    return null
+  }
+
+  const content = serializeDocument({ blocks: documentBlocks })
+  if (!hasFrontmatter && !content.trim() && !options.title.value.trim()) {
+    return null
+  }
+
+  return {
+    content,
+    frontmatter: options.frontmatter?.value,
+  }
+}
+
 /**
  * Stable snapshot used to skip autosave when nothing meaningful changed.
  */

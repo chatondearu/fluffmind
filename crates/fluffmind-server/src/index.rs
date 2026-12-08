@@ -18,7 +18,7 @@ use serde_json::Value;
 use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::parser::{parse_note, WikiLink};
+use crate::parser::{parse_note, title_or_file_name, WikiLink};
 use crate::vault::FOLDER_MARKER;
 
 /// Same list as the Node walker and watcher.
@@ -256,7 +256,7 @@ impl Index {
             Ok(note) => Some(Entry {
                 summary: NoteSummary {
                     id: id.to_string(),
-                    title: note.title.unwrap_or_else(|| id.to_string()),
+                    title: title_or_file_name(note.title, id),
                     frontmatter: note.frontmatter,
                 },
                 links: note.links,
@@ -396,7 +396,7 @@ impl Index {
             note: NoteDetail {
                 summary: NoteSummary {
                     id: id.to_string(),
-                    title: parsed.title.unwrap_or_else(|| id.to_string()),
+                    title: title_or_file_name(parsed.title, id),
                     frontmatter: parsed.frontmatter,
                 },
                 content: parsed.content,

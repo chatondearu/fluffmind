@@ -4,27 +4,27 @@
     "_draft heading",
     "10 numbers",
     "2 numbers",
-    "Alpha",
+    "alpha",
     "Backlinks",
     "Café notes",
     "Cafeteria",
-    "Deep emphasis and link text <kbd>K</kbd> alt text & *",
     "Élan vital",
+    "empty",
+    "empty-heading",
     "Foot note",
+    "frontmatter-only",
+    "heading-mix",
+    "Home page",
     "Link edge cases",
-    "not: frontmatter",
-    "notes/empty",
-    "notes/empty-heading",
-    "notes/frontmatter-only",
-    "notes/spaced name",
-    "Plan beta with code",
+    "link-in-heading",
+    "meeting",
+    "plan",
     "Projets",
     "Scalars",
-    "See [[index]] first",
+    "spaced name",
+    "thematic",
     "Todo (notes)",
-    "Todo (projet)",
-    "Weekly sync",
-    "Welcome to the vault"
+    "Todo (projet)"
   ],
   "whole vault: list notes": {
     "notes/_draft": {
@@ -44,7 +44,7 @@
     },
     "projets/alpha": {
       "id": "projets/alpha",
-      "title": "Alpha",
+      "title": "alpha",
       "frontmatter": {}
     },
     "notes/backlinks": {
@@ -62,14 +62,19 @@
       "title": "Cafeteria",
       "frontmatter": {}
     },
-    "notes/heading-mix": {
-      "id": "notes/heading-mix",
-      "title": "Deep emphasis and link text <kbd>K</kbd> alt text & *",
-      "frontmatter": {}
-    },
     "notes/élan": {
       "id": "notes/élan",
       "title": "Élan vital",
+      "frontmatter": {}
+    },
+    "notes/empty": {
+      "id": "notes/empty",
+      "title": "empty",
+      "frontmatter": {}
+    },
+    "notes/empty-heading": {
+      "id": "notes/empty-heading",
+      "title": "empty-heading",
       "frontmatter": {}
     },
     "notes/footnote": {
@@ -77,41 +82,59 @@
       "title": "Foot note",
       "frontmatter": {}
     },
+    "notes/frontmatter-only": {
+      "id": "notes/frontmatter-only",
+      "title": "frontmatter-only",
+      "frontmatter": {
+        "kind": "stub"
+      }
+    },
+    "notes/heading-mix": {
+      "id": "notes/heading-mix",
+      "title": "heading-mix",
+      "frontmatter": {}
+    },
+    "index": {
+      "id": "index",
+      "title": "Home page",
+      "frontmatter": {
+        "title": "Home page",
+        "tags": [
+          "home",
+          "index"
+        ],
+        "date": "2024-03-15T00:00:00.000Z",
+        "updated": "2024-03-15T10:30:00.000Z",
+        "published": true,
+        "rating": 4.5,
+        "draft": false
+      }
+    },
     "notes/links-edge": {
       "id": "notes/links-edge",
       "title": "Link edge cases",
       "frontmatter": {}
     },
-    "notes/thematic": {
-      "id": "notes/thematic",
-      "title": "not: frontmatter",
+    "notes/link-in-heading": {
+      "id": "notes/link-in-heading",
+      "title": "link-in-heading",
       "frontmatter": {}
     },
-    "notes/empty": {
-      "id": "notes/empty",
-      "title": "notes/empty",
-      "frontmatter": {}
-    },
-    "notes/empty-heading": {
-      "id": "notes/empty-heading",
-      "title": "notes/empty-heading",
-      "frontmatter": {}
-    },
-    "notes/frontmatter-only": {
-      "id": "notes/frontmatter-only",
-      "title": "notes/frontmatter-only",
+    "notes/meeting": {
+      "id": "notes/meeting",
+      "title": "meeting",
       "frontmatter": {
-        "kind": "stub"
+        "attendees": [
+          "Ada",
+          "Grace"
+        ],
+        "statut": "done",
+        "start": "2024-01-05T08:00:00.000Z"
       }
-    },
-    "notes/spaced name": {
-      "id": "notes/spaced name",
-      "title": "notes/spaced name",
-      "frontmatter": {}
     },
     "projets/beta/plan": {
       "id": "projets/beta/plan",
-      "title": "Plan beta with code",
+      "title": "plan",
       "frontmatter": {
         "owner": {
           "name": "Ada",
@@ -173,9 +196,14 @@
         }
       }
     },
-    "notes/link-in-heading": {
-      "id": "notes/link-in-heading",
-      "title": "See [[index]] first",
+    "notes/spaced name": {
+      "id": "notes/spaced name",
+      "title": "spaced name",
+      "frontmatter": {}
+    },
+    "notes/thematic": {
+      "id": "notes/thematic",
+      "title": "thematic",
       "frontmatter": {}
     },
     "notes/todo": {
@@ -187,34 +215,6 @@
       "id": "projets/todo",
       "title": "Todo (projet)",
       "frontmatter": {}
-    },
-    "notes/meeting": {
-      "id": "notes/meeting",
-      "title": "Weekly sync",
-      "frontmatter": {
-        "attendees": [
-          "Ada",
-          "Grace"
-        ],
-        "statut": "done",
-        "start": "2024-01-05T08:00:00.000Z"
-      }
-    },
-    "index": {
-      "id": "index",
-      "title": "Welcome to the vault",
-      "frontmatter": {
-        "title": "Home page",
-        "tags": [
-          "home",
-          "index"
-        ],
-        "date": "2024-03-15T00:00:00.000Z",
-        "updated": "2024-03-15T10:30:00.000Z",
-        "published": true,
-        "rating": 4.5,
-        "draft": false
-      }
     }
   },
   "whole vault: folders": [
@@ -265,7 +265,7 @@
     "body": {
       "note": {
         "id": "projets/alpha",
-        "title": "Alpha",
+        "title": "alpha",
         "frontmatter": {},
         "content": "Alpha\n=====\n\nBody with `[[not a link]]` and an ambiguous [[todo]].\n\n```\n[[fenced]]\n```\n\n| Col | Link |\n| --- | ---- |\n| 1   | [[plan]] |\n"
       },
@@ -281,13 +281,8 @@
       ],
       "backlinks": [
         {
-          "id": "projets/index",
-          "title": "Projets",
-          "frontmatter": {}
-        },
-        {
           "id": "notes/meeting",
-          "title": "Weekly sync",
+          "title": "meeting",
           "frontmatter": {
             "attendees": [
               "Ada",
@@ -296,6 +291,11 @@
             "statut": "done",
             "start": "2024-01-05T08:00:00.000Z"
           }
+        },
+        {
+          "id": "projets/index",
+          "title": "Projets",
+          "frontmatter": {}
         }
       ]
     }
@@ -387,7 +387,7 @@
     "body": {
       "note": {
         "id": "notes/heading-mix",
-        "title": "Deep emphasis and link text <kbd>K</kbd> alt text & *",
+        "title": "heading-mix",
         "frontmatter": {},
         "content": "Intro paragraph with [[index]].\n\n### Deep *emphasis* and [link text](https://example.com) <kbd>K</kbd> ![alt text](i.png) &amp; \\*\n\n# Later heading\n"
       },
@@ -441,7 +441,7 @@
       "backlinks": [
         {
           "id": "index",
-          "title": "Welcome to the vault",
+          "title": "Home page",
           "frontmatter": {
             "title": "Home page",
             "tags": [
@@ -505,7 +505,7 @@
     "body": {
       "note": {
         "id": "notes/thematic",
-        "title": "not: frontmatter",
+        "title": "thematic",
         "frontmatter": {},
         "content": "----\nnot: frontmatter\n----\n\n# Thematic\n"
       },
@@ -518,7 +518,7 @@
     "body": {
       "note": {
         "id": "notes/empty",
-        "title": "notes/empty",
+        "title": "empty",
         "frontmatter": {},
         "content": ""
       },
@@ -531,7 +531,7 @@
     "body": {
       "note": {
         "id": "notes/empty-heading",
-        "title": "notes/empty-heading",
+        "title": "empty-heading",
         "frontmatter": {},
         "content": "#\n\n# Real heading comes too late\n"
       },
@@ -544,7 +544,7 @@
     "body": {
       "note": {
         "id": "notes/frontmatter-only",
-        "title": "notes/frontmatter-only",
+        "title": "frontmatter-only",
         "frontmatter": {
           "kind": "stub"
         },
@@ -559,7 +559,7 @@
     "body": {
       "note": {
         "id": "notes/spaced name",
-        "title": "notes/spaced name",
+        "title": "spaced name",
         "frontmatter": {},
         "content": "Text without a heading, back to [[index|home]].\n"
       },
@@ -573,7 +573,7 @@
       "backlinks": [
         {
           "id": "projets/beta/plan",
-          "title": "Plan beta with code",
+          "title": "plan",
           "frontmatter": {
             "owner": {
               "name": "Ada",
@@ -607,7 +607,7 @@
     "body": {
       "note": {
         "id": "projets/beta/plan",
-        "title": "Plan beta with code",
+        "title": "plan",
         "frontmatter": {
           "owner": {
             "name": "Ada",
@@ -653,7 +653,7 @@
       "backlinks": [
         {
           "id": "projets/alpha",
-          "title": "Alpha",
+          "title": "alpha",
           "frontmatter": {}
         },
         {
@@ -701,7 +701,7 @@
         },
         {
           "id": "index",
-          "title": "Welcome to the vault",
+          "title": "Home page",
           "frontmatter": {
             "title": "Home page",
             "tags": [
@@ -762,7 +762,7 @@
     "body": {
       "note": {
         "id": "notes/link-in-heading",
-        "title": "See [[index]] first",
+        "title": "link-in-heading",
         "frontmatter": {},
         "content": "## See [[index]] first\n"
       },
@@ -801,7 +801,7 @@
       "backlinks": [
         {
           "id": "projets/beta/plan",
-          "title": "Plan beta with code",
+          "title": "plan",
           "frontmatter": {
             "owner": {
               "name": "Ada",
@@ -835,7 +835,7 @@
     "body": {
       "note": {
         "id": "notes/meeting",
-        "title": "Weekly sync",
+        "title": "meeting",
         "frontmatter": {
           "attendees": [
             "Ada",
@@ -859,7 +859,7 @@
       "backlinks": [
         {
           "id": "index",
-          "title": "Welcome to the vault",
+          "title": "Home page",
           "frontmatter": {
             "title": "Home page",
             "tags": [
@@ -881,7 +881,7 @@
     "body": {
       "note": {
         "id": "index",
-        "title": "Welcome to the vault",
+        "title": "Home page",
         "frontmatter": {
           "title": "Home page",
           "tags": [
@@ -931,33 +931,23 @@
           "frontmatter": {}
         },
         {
-          "id": "notes/heading-mix",
-          "title": "Deep emphasis and link text <kbd>K</kbd> alt text & *",
-          "frontmatter": {}
-        },
-        {
           "id": "notes/footnote",
           "title": "Foot note",
           "frontmatter": {}
         },
         {
-          "id": "notes/spaced name",
-          "title": "notes/spaced name",
-          "frontmatter": {}
-        },
-        {
-          "id": "projets/index",
-          "title": "Projets",
+          "id": "notes/heading-mix",
+          "title": "heading-mix",
           "frontmatter": {}
         },
         {
           "id": "notes/link-in-heading",
-          "title": "See [[index]] first",
+          "title": "link-in-heading",
           "frontmatter": {}
         },
         {
           "id": "notes/meeting",
-          "title": "Weekly sync",
+          "title": "meeting",
           "frontmatter": {
             "attendees": [
               "Ada",
@@ -966,6 +956,16 @@
             "statut": "done",
             "start": "2024-01-05T08:00:00.000Z"
           }
+        },
+        {
+          "id": "projets/index",
+          "title": "Projets",
+          "frontmatter": {}
+        },
+        {
+          "id": "notes/spaced name",
+          "title": "spaced name",
+          "frontmatter": {}
         }
       ]
     }
@@ -978,28 +978,28 @@
   },
   "whole vault: graph status": 200,
   "whole vault: graph nodes": [
-    "{\"id\":\"index\",\"title\":\"Welcome to the vault\"}",
+    "{\"id\":\"index\",\"title\":\"Home page\"}",
     "{\"id\":\"notes/10-numbers\",\"title\":\"10 numbers\"}",
     "{\"id\":\"notes/2-numbers\",\"title\":\"2 numbers\"}",
     "{\"id\":\"notes/_draft\",\"title\":\"_draft heading\"}",
     "{\"id\":\"notes/backlinks\",\"title\":\"Backlinks\"}",
     "{\"id\":\"notes/cafeteria\",\"title\":\"Cafeteria\"}",
     "{\"id\":\"notes/café\",\"title\":\"Café notes\"}",
-    "{\"id\":\"notes/empty\",\"title\":\"notes/empty\"}",
-    "{\"id\":\"notes/empty-heading\",\"title\":\"notes/empty-heading\"}",
+    "{\"id\":\"notes/empty\",\"title\":\"empty\"}",
+    "{\"id\":\"notes/empty-heading\",\"title\":\"empty-heading\"}",
     "{\"id\":\"notes/footnote\",\"title\":\"Foot note\"}",
-    "{\"id\":\"notes/frontmatter-only\",\"title\":\"notes/frontmatter-only\"}",
-    "{\"id\":\"notes/heading-mix\",\"title\":\"Deep emphasis and link text <kbd>K</kbd> alt text & *\"}",
-    "{\"id\":\"notes/link-in-heading\",\"title\":\"See [[index]] first\"}",
+    "{\"id\":\"notes/frontmatter-only\",\"title\":\"frontmatter-only\"}",
+    "{\"id\":\"notes/heading-mix\",\"title\":\"heading-mix\"}",
+    "{\"id\":\"notes/link-in-heading\",\"title\":\"link-in-heading\"}",
     "{\"id\":\"notes/links-edge\",\"title\":\"Link edge cases\"}",
-    "{\"id\":\"notes/meeting\",\"title\":\"Weekly sync\"}",
+    "{\"id\":\"notes/meeting\",\"title\":\"meeting\"}",
     "{\"id\":\"notes/scalars\",\"title\":\"Scalars\"}",
-    "{\"id\":\"notes/spaced name\",\"title\":\"notes/spaced name\"}",
-    "{\"id\":\"notes/thematic\",\"title\":\"not: frontmatter\"}",
+    "{\"id\":\"notes/spaced name\",\"title\":\"spaced name\"}",
+    "{\"id\":\"notes/thematic\",\"title\":\"thematic\"}",
     "{\"id\":\"notes/todo\",\"title\":\"Todo (notes)\"}",
     "{\"id\":\"notes/élan\",\"title\":\"Élan vital\"}",
-    "{\"id\":\"projets/alpha\",\"title\":\"Alpha\"}",
-    "{\"id\":\"projets/beta/plan\",\"title\":\"Plan beta with code\"}",
+    "{\"id\":\"projets/alpha\",\"title\":\"alpha\"}",
+    "{\"id\":\"projets/beta/plan\",\"title\":\"plan\"}",
     "{\"id\":\"projets/index\",\"title\":\"Projets\"}",
     "{\"id\":\"projets/todo\",\"title\":\"Todo (projet)\"}"
   ],
@@ -1056,56 +1056,56 @@
         "title": "Cafeteria"
       },
       {
-        "id": "notes/heading-mix",
-        "title": "Deep emphasis and link text <kbd>K</kbd> alt text & *"
-      },
-      {
         "id": "notes/élan",
         "title": "Élan vital"
+      },
+      {
+        "id": "notes/empty",
+        "title": "empty"
+      },
+      {
+        "id": "notes/empty-heading",
+        "title": "empty-heading"
       },
       {
         "id": "notes/footnote",
         "title": "Foot note"
       },
       {
+        "id": "notes/frontmatter-only",
+        "title": "frontmatter-only"
+      },
+      {
+        "id": "notes/heading-mix",
+        "title": "heading-mix"
+      },
+      {
         "id": "notes/links-edge",
         "title": "Link edge cases"
       },
       {
-        "id": "notes/thematic",
-        "title": "not: frontmatter"
+        "id": "notes/link-in-heading",
+        "title": "link-in-heading"
       },
       {
-        "id": "notes/empty",
-        "title": "notes/empty"
-      },
-      {
-        "id": "notes/empty-heading",
-        "title": "notes/empty-heading"
-      },
-      {
-        "id": "notes/frontmatter-only",
-        "title": "notes/frontmatter-only"
-      },
-      {
-        "id": "notes/spaced name",
-        "title": "notes/spaced name"
+        "id": "notes/meeting",
+        "title": "meeting"
       },
       {
         "id": "notes/scalars",
         "title": "Scalars"
       },
       {
-        "id": "notes/link-in-heading",
-        "title": "See [[index]] first"
+        "id": "notes/spaced name",
+        "title": "spaced name"
+      },
+      {
+        "id": "notes/thematic",
+        "title": "thematic"
       },
       {
         "id": "notes/todo",
         "title": "Todo (notes)"
-      },
-      {
-        "id": "notes/meeting",
-        "title": "Weekly sync"
       }
     ]
   },
@@ -1136,11 +1136,11 @@
     "body": [
       {
         "id": "projets/alpha",
-        "title": "Alpha"
+        "title": "alpha"
       },
       {
         "id": "projets/beta/plan",
-        "title": "Plan beta with code"
+        "title": "plan"
       },
       {
         "id": "projets/index",
@@ -1216,7 +1216,7 @@
       },
       {
         "id": "projets/alpha",
-        "title": "Alpha"
+        "title": "alpha"
       },
       {
         "id": "notes/backlinks",
@@ -1231,44 +1231,48 @@
         "title": "Cafeteria"
       },
       {
-        "id": "notes/heading-mix",
-        "title": "Deep emphasis and link text <kbd>K</kbd> alt text & *"
-      },
-      {
         "id": "notes/élan",
         "title": "Élan vital"
+      },
+      {
+        "id": "notes/empty",
+        "title": "empty"
+      },
+      {
+        "id": "notes/empty-heading",
+        "title": "empty-heading"
       },
       {
         "id": "notes/footnote",
         "title": "Foot note"
       },
       {
+        "id": "notes/frontmatter-only",
+        "title": "frontmatter-only"
+      },
+      {
+        "id": "notes/heading-mix",
+        "title": "heading-mix"
+      },
+      {
+        "id": "index",
+        "title": "Home page"
+      },
+      {
         "id": "notes/links-edge",
         "title": "Link edge cases"
       },
       {
-        "id": "notes/thematic",
-        "title": "not: frontmatter"
+        "id": "notes/link-in-heading",
+        "title": "link-in-heading"
       },
       {
-        "id": "notes/empty",
-        "title": "notes/empty"
-      },
-      {
-        "id": "notes/empty-heading",
-        "title": "notes/empty-heading"
-      },
-      {
-        "id": "notes/frontmatter-only",
-        "title": "notes/frontmatter-only"
-      },
-      {
-        "id": "notes/spaced name",
-        "title": "notes/spaced name"
+        "id": "notes/meeting",
+        "title": "meeting"
       },
       {
         "id": "projets/beta/plan",
-        "title": "Plan beta with code"
+        "title": "plan"
       },
       {
         "id": "projets/index",
@@ -1279,8 +1283,12 @@
         "title": "Scalars"
       },
       {
-        "id": "notes/link-in-heading",
-        "title": "See [[index]] first"
+        "id": "notes/spaced name",
+        "title": "spaced name"
+      },
+      {
+        "id": "notes/thematic",
+        "title": "thematic"
       },
       {
         "id": "notes/todo",
@@ -1289,33 +1297,25 @@
       {
         "id": "projets/todo",
         "title": "Todo (projet)"
-      },
-      {
-        "id": "notes/meeting",
-        "title": "Weekly sync"
-      },
-      {
-        "id": "index",
-        "title": "Welcome to the vault"
       }
     ]
   },
   "content roots: list status": 200,
   "content roots: list order": [
-    "Alpha",
-    "Plan beta with code",
+    "alpha",
+    "plan",
     "Projets",
     "Todo (projet)"
   ],
   "content roots: list notes": {
     "projets/alpha": {
       "id": "projets/alpha",
-      "title": "Alpha",
+      "title": "alpha",
       "frontmatter": {}
     },
     "projets/beta/plan": {
       "id": "projets/beta/plan",
-      "title": "Plan beta with code",
+      "title": "plan",
       "frontmatter": {
         "owner": {
           "name": "Ada",
@@ -1360,7 +1360,7 @@
     "body": {
       "note": {
         "id": "projets/alpha",
-        "title": "Alpha",
+        "title": "alpha",
         "frontmatter": {},
         "content": "Alpha\n=====\n\nBody with `[[not a link]]` and an ambiguous [[todo]].\n\n```\n[[fenced]]\n```\n\n| Col | Link |\n| --- | ---- |\n| 1   | [[plan]] |\n"
       },
@@ -1388,7 +1388,7 @@
     "body": {
       "note": {
         "id": "projets/beta/plan",
-        "title": "Plan beta with code",
+        "title": "plan",
         "frontmatter": {
           "owner": {
             "name": "Ada",
@@ -1434,7 +1434,7 @@
       "backlinks": [
         {
           "id": "projets/alpha",
-          "title": "Alpha",
+          "title": "alpha",
           "frontmatter": {}
         },
         {
@@ -1485,12 +1485,12 @@
       "backlinks": [
         {
           "id": "projets/alpha",
-          "title": "Alpha",
+          "title": "alpha",
           "frontmatter": {}
         },
         {
           "id": "projets/beta/plan",
-          "title": "Plan beta with code",
+          "title": "plan",
           "frontmatter": {
             "owner": {
               "name": "Ada",
@@ -1527,8 +1527,8 @@
   },
   "content roots: graph status": 200,
   "content roots: graph nodes": [
-    "{\"id\":\"projets/alpha\",\"title\":\"Alpha\"}",
-    "{\"id\":\"projets/beta/plan\",\"title\":\"Plan beta with code\"}",
+    "{\"id\":\"projets/alpha\",\"title\":\"alpha\"}",
+    "{\"id\":\"projets/beta/plan\",\"title\":\"plan\"}",
     "{\"id\":\"projets/index\",\"title\":\"Projets\"}",
     "{\"id\":\"projets/todo\",\"title\":\"Todo (projet)\"}"
   ],
@@ -1557,11 +1557,11 @@
     "body": [
       {
         "id": "projets/alpha",
-        "title": "Alpha"
+        "title": "alpha"
       },
       {
         "id": "projets/beta/plan",
-        "title": "Plan beta with code"
+        "title": "plan"
       },
       {
         "id": "projets/index",
@@ -1595,11 +1595,11 @@
     "body": [
       {
         "id": "projets/alpha",
-        "title": "Alpha"
+        "title": "alpha"
       },
       {
         "id": "projets/beta/plan",
-        "title": "Plan beta with code"
+        "title": "plan"
       },
       {
         "id": "projets/index",
@@ -1612,7 +1612,7 @@
     "body": [
       {
         "id": "projets/alpha",
-        "title": "Alpha"
+        "title": "alpha"
       }
     ]
   },
@@ -1621,11 +1621,11 @@
     "body": [
       {
         "id": "projets/alpha",
-        "title": "Alpha"
+        "title": "alpha"
       },
       {
         "id": "projets/beta/plan",
-        "title": "Plan beta with code"
+        "title": "plan"
       },
       {
         "id": "projets/index",

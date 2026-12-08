@@ -1,5 +1,6 @@
-import type { BlockNode } from '@fluffmind/editor-blocks'
-import { blockPlainText } from '@fluffmind/editor-blocks'
+// Module paths, not the package entry (its Vue components do not load in a unit test).
+import { blockPlainText } from '@fluffmind/editor-blocks/src/block-text'
+import type { BlockNode } from '@fluffmind/editor-blocks/src/types'
 
 import { i18n } from '../composables/useLocale'
 

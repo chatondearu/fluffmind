@@ -40,11 +40,6 @@ export function isBoard(note: Pick<NoteSummary, 'frontmatter'> | undefined): boo
   return !!note && isKanbanBoard(note.frontmatter as Record<string, unknown>)
 }
 
-/** A board's `##` headings are its columns, not its title: it goes by its file name. */
-export function noteTitle(note: Pick<NoteSummary, 'id' | 'title' | 'frontmatter'>): string {
-  return isBoard(note) ? note.id.split('/').pop()! : note.title
-}
-
 /** The note a vault opens on: the last one (if it still exists), else its index, else the first. */
 export function defaultNoteId(ids: string[], last?: string | null): string | null {
   if (last && ids.includes(last)) return last

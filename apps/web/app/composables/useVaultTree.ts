@@ -2,7 +2,6 @@ import type { MaybeRefOrGetter } from 'vue'
 import { computed, reactive, ref, toValue, watch } from 'vue'
 import type { NoteSummary } from '../utils/vault-types'
 
-import { noteTitle } from '../utils/shell'
 import { buildVaultTree, slugifyFolderName, type VaultTreeNode } from '../utils/vault-tree'
 
 export interface VaultNotes { notes: NoteSummary[], folders?: string[] }
@@ -20,7 +19,7 @@ function load(vault: string, force = false): Promise<void> {
   if (running && !force) return running
   const next = $fetch<VaultNotes>(vaultApi(vault, 'notes'))
     .then((data) => {
-      store[vault] = { ...data, notes: data.notes.map(n => ({ ...n, title: noteTitle(n) })) }
+      store[vault] = data
       failed[vault] = false
     }, () => {
       // The last list stays; `error` tells a failed first load from an empty vault.

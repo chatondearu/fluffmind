@@ -55,4 +55,28 @@ There is no account. An unlocked instance listens on loopback only.
 `fluffmind --help` lists every command (`serve`, `set-pin`, `set-password`, `mcp`, `token`,
 `migrate-from-v1`, `password-link`).
 
+## How a note's title is chosen
+
+The tree, tabs, search, backlinks, the graph, the page header and agents (MCP, CLI) show the
+same title for a note, the first of:
+
+1. the frontmatter `title`, when it is a text, a number or a date (`title: 2024-01-02` shows as
+   written); a list, a map or an empty value is skipped;
+2. a level-1 heading, `# Title`, on the first non-blank line after the frontmatter. A `##`
+   heading, `#tag`, an underlined (`Title` / `===`) heading or a heading further down does not
+   count;
+3. the file name without `.md` (`projects/plan.md` is "plan").
+
+```md
+---
+title: Q3 plan
+---
+# Planning notes
+```
+
+This note is "Q3 plan"; without its `title` line it would be "Planning notes". Inline
+formatting is dropped (`# *Big* plan` is "Big plan"). In the editor, the page header edits the
+frontmatter `title` when the note has one, else the first-line heading; with neither, it shows
+the file name in grey and typing there adds a `#` heading.
+
 Next: [Self-hosting](./self-hosting) · [MCP](./mcp)

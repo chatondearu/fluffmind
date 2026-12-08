@@ -1,5 +1,5 @@
 //! Note parsing (PLAN-043 R2a), ported from `apps/web/server/vault/{parser,wikilinks,index}.ts`:
-//! gray-matter frontmatter (js-yaml 3 scalar rules), first-heading title, `[[wikilinks]]`.
+//! gray-matter frontmatter (js-yaml 3 scalar rules), the note title, `[[wikilinks]]`.
 //! `scripts/parity/` diffs the result against the Node server.
 
 use std::collections::HashMap;
@@ -23,15 +23,19 @@ pub struct ParsedNote {
     pub frontmatter: Value,
     /// Markdown body, frontmatter stripped.
     pub content: String,
-    /// Text of the first heading, trimmed; `None` when absent or blank.
+    /// The frontmatter `title`, else a `# ` heading on the first non-blank line, trimmed;
+    /// `None` when neither names the note (`title_or_file_name` adds the file name).
     pub title: Option<String>,
     pub links: Vec<WikiLink>,
 }
 
 /// Parse one note file. An error means "skip this note", as the Node index does.
 pub fn parse_note(raw: &str) -> Result<ParsedNote, String> {
-    let (frontmatter, content) = split_frontmatter(raw)?;
-    let (title, links) = scan_markdown(&content);
+    let (frontmatter, content, frontmatter_title) = split_frontmatter(raw)?;
+    let (heading, links) = scan_markdown(&content);
+    // A first line that is a `# ` heading is the first heading: its text, with the whole
+    // note as context (a footnote reference resolves).
+    let title = frontmatter_title.or(heading.filter(|_| opens_with_h1(&content)));
     Ok(ParsedNote {
         frontmatter,
         content,
@@ -40,16 +44,43 @@ pub fn parse_note(raw: &str) -> Result<ParsedNote, String> {
     })
 }
 
+/// A note's displayed title (owner decision 2026-12-08): the parsed title, else the file
+/// name without `.md`. `apps/web/app/utils/note-title.ts` mirrors the rule.
+pub fn title_or_file_name(title: Option<String>, id: &str) -> String {
+    title.unwrap_or_else(|| id.rsplit('/').next().unwrap_or(id).to_string())
+}
+
+/// A `title` that is a non-empty scalar, trimmed, as written in the YAML (`text`: a date
+/// stays `2024-01-02`); a list, a map or null names nothing.
+fn frontmatter_title(data: &Value, text: Option<String>) -> Option<String> {
+    let text = match data.get("title")? {
+        Value::String(s) => text.unwrap_or_else(|| s.clone()),
+        v @ (Value::Number(_) | Value::Bool(_)) => text.unwrap_or_else(|| v.to_string()),
+        _ => return None,
+    };
+    Some(text.trim().to_string()).filter(|t| !t.is_empty())
+}
+
+/// The first non-blank line is a level-1 ATX heading. Exactly `# `: a `##` heading, `#tag`,
+/// a setext heading or a heading further down does not name the note.
+fn opens_with_h1(content: &str) -> bool {
+    content
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .is_some_and(|l| l.starts_with("# "))
+}
+
 /// gray-matter 4 with default options: `---` fence, optional language after it,
-/// closing `\n---`, one line ending dropped after it.
-fn split_frontmatter(raw: &str) -> Result<(Value, String), String> {
+/// closing `\n---`, one line ending dropped after it. Also the frontmatter title: an unclosed
+/// block has none (gray-matter still reads it as frontmatter).
+fn split_frontmatter(raw: &str) -> Result<(Value, String, Option<String>), String> {
     let raw = raw.strip_prefix('\u{feff}').unwrap_or(raw);
     let empty = || Value::Object(Map::new());
     let Some(rest) = raw.strip_prefix("---") else {
-        return Ok((empty(), raw.to_string()));
+        return Ok((empty(), raw.to_string(), None));
     };
     if rest.starts_with('-') {
-        return Ok((empty(), raw.to_string()));
+        return Ok((empty(), raw.to_string(), None));
     }
     // gray-matter slices up to the first line ending; with none it drops the last char.
     let line_end = rest
@@ -64,23 +95,29 @@ fn split_frontmatter(raw: &str) -> Result<(Value, String), String> {
     } else {
         (language.trim().to_lowercase(), &rest[language.len()..])
     };
-    let (block, content) = match body.find("\n---") {
+    let (block, content, closed) = match body.find("\n---") {
         Some(i) => {
             let after = &body[i + 4..];
             let after = after.strip_prefix('\r').unwrap_or(after);
-            (&body[..i], after.strip_prefix('\n').unwrap_or(after))
+            (&body[..i], after.strip_prefix('\n').unwrap_or(after), true)
         }
-        None => (body, ""),
+        None => (body, "", false),
     };
-    let data = match language_name.as_str() {
-        "yaml" | "yml" => yaml_to_json(block)?,
-        "json" => serde_json::from_str(block).map_err(|e| e.to_string())?,
+    let (data, title_text) = match language_name.as_str() {
+        "yaml" | "yml" => yaml_load(block)?,
+        "json" => (
+            serde_json::from_str(block).map_err(|e| e.to_string())?,
+            None,
+        ),
         // gray-matter `eval`s `---js` blocks: never run note content here.
         other => return Err(format!("unsupported frontmatter language \"{other}\"")),
     };
     // gray-matter turns a null/empty block into `{}`.
     let data = if data.is_null() { empty() } else { data };
-    Ok((data, content.to_string()))
+    let title = closed
+        .then(|| frontmatter_title(&data, title_text))
+        .flatten();
+    Ok((data, content.to_string(), title))
 }
 
 // --- YAML (js-yaml 3 DEFAULT_SAFE_SCHEMA as gray-matter uses it) -----------------------
@@ -112,6 +149,8 @@ struct JsonBuilder {
     nodes: usize,
     documents: usize,
     root: Option<Value>,
+    /// Source text of the top-level `title` scalar.
+    title_text: Option<String>,
 }
 
 impl JsonBuilder {
@@ -178,6 +217,11 @@ impl JsonBuilder {
             YamlEvent::DocumentStart => self.documents += 1,
             YamlEvent::Scalar(text, style, anchor, tag) => {
                 self.count(1)?;
+                if let [frame] = self.stack.as_slice() {
+                    if frame.value.is_object() && frame.key.as_deref() == Some("title") {
+                        self.title_text = Some(text.clone());
+                    }
+                }
                 let value = resolve_scalar(text, style, tag.as_ref())?;
                 self.push_value(value, anchor, (1, 0))?;
             }
@@ -209,6 +253,11 @@ impl JsonBuilder {
 }
 
 fn yaml_to_json(text: &str) -> Result<Value, String> {
+    yaml_load(text).map(|(value, _)| value)
+}
+
+/// The value and the source text of its top-level `title` scalar.
+fn yaml_load(text: &str) -> Result<(Value, Option<String>), String> {
     let mut builder = JsonBuilder::default();
     // `Parser::load` recurses per nesting level (a deep block can overflow the stack):
     // pull events one by one instead.
@@ -223,7 +272,7 @@ fn yaml_to_json(text: &str) -> Result<Value, String> {
     if builder.documents > 1 {
         return Err("expected a single document".into());
     }
-    Ok(builder.root.unwrap_or(Value::Null))
+    Ok((builder.root.unwrap_or(Value::Null), builder.title_text))
 }
 
 fn resolve_scalar(
@@ -842,20 +891,43 @@ mod tests {
     }
 
     #[test]
-    fn title_is_the_first_heading_text() {
+    fn title_follows_the_shared_case_table() {
+        // The SPA's `note-title.test.ts` runs the same table.
+        let cases: Vec<Value> = serde_json::from_str(include_str!(
+            "../../../apps/web/app/utils/fixtures/note-titles.json"
+        ))
+        .unwrap();
+        for case in cases {
+            let parsed = parse_note(case["file"].as_str().unwrap()).unwrap();
+            assert_eq!(
+                title_or_file_name(parsed.title, "folder/name"),
+                case["title"].as_str().unwrap(),
+                "{}",
+                case["case"]
+            );
+        }
+    }
+
+    #[test]
+    fn title_corners_of_the_binary() {
         let title = |md: &str| parse_note(md).unwrap().title;
+        // As written, where the JSON value differs (js-yaml 3 reads a float, a timestamp).
+        assert_eq!(title("---\ntitle: 1.0\n---\n"), Some("1.0".into()));
         assert_eq!(
-            title("intro\n\n## *Deep* `code` <b>x</b>\n# Later"),
-            Some("Deep code <b>x</b>".into())
+            title("---\ntitle: 2024-01-02 10:11:12\n---\n"),
+            Some("2024-01-02 10:11:12".into())
         );
-        assert_eq!(title("Setext\nline\n===\n"), Some("Setext\nline".into()));
-        assert_eq!(
-            title("> # Quoted ![alt](i.png)\n"),
-            Some("Quoted alt".into())
-        );
+        assert_eq!(title("---json\n{\"title\": 7}\n---\n"), Some("7".into()));
+        // Only a top-level key: a nested `title` names nothing.
+        assert_eq!(title("---\nmeta:\n  title: x\n---\n"), None);
         assert_eq!(title("```\n# not a heading\n```\n"), None);
-        assert_eq!(title("#   \n# Second"), None);
-        assert_eq!(title("---\ntitle: x\n---\nplain"), None);
+        assert_eq!(title("> # Quoted\n"), None);
+        assert_eq!(title("# A <b>x</b>\n"), Some("A <b>x</b>".into()));
+        assert_eq!(
+            title("# Foot[^1] note\n\n[^1]: Text.\n"),
+            Some("Foot note".into())
+        );
+        assert_eq!(title_or_file_name(None, "top"), "top");
     }
 
     #[test]

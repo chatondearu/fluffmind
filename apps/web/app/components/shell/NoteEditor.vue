@@ -11,9 +11,10 @@ import {
 import type { BlockNode, PreviewLinks } from '@fluffmind/editor-blocks'
 import { useI18n } from 'vue-i18n'
 
-import { useNoteAutosave, type EditorMode } from '../../composables/useNoteAutosave'
+import { useNoteAutosave } from '../../composables/useNoteAutosave'
+import type { EditorMode } from '../../utils/note-autosave'
 import { buildNoteSourceFile, parseNoteSourceFile } from '../../utils/note-source'
-import { splitTitleFromBlocks, blocksWithTitle } from '../../utils/note-title'
+import { blocksWithTitle, frontmatterTitle, noteFileName, splitTitleFromBlocks } from '../../utils/note-title'
 import { otherPaneInVault, resolveWikilink, tagColor, type NoteDetail } from '../../utils/shell'
 
 // The note page (PRD-044 UI-5, wireframes 1–2): icon, title, properties, the live-preview
@@ -34,8 +35,19 @@ const saveState = useSaveState()
 
 const noteId = ref(props.note.id)
 const isNew = ref(false)
-const title = ref('')
+/** The first-line `# ` heading, out of the body while editing. */
+const heading = ref('')
 const frontmatter = ref<Record<string, unknown>>({ ...props.note.frontmatter })
+// The page title follows the note title rule: the frontmatter `title` when the note has one
+// (edited there), else the first-line heading; the file name is the placeholder.
+const titleInFrontmatter = computed(() => 'title' in frontmatter.value)
+const title = computed({
+  get: () => titleInFrontmatter.value ? frontmatterTitle(frontmatter.value) ?? '' : heading.value,
+  set: (value: string) => {
+    if (titleInFrontmatter.value) frontmatter.value = { ...frontmatter.value, title: value }
+    else heading.value = value
+  },
+})
 const blocks = ref<BlockNode[]>([])
 const editorMode = ref<EditorMode>('blocks')
 const sourceText = ref('')
@@ -62,8 +74,10 @@ const icon = computed(() => typeof frontmatter.value.icon === 'string' ? frontma
 
 function loadBody(markdown: string) {
   const parsed = parseMarkdownToDocument(markdown).blocks
-  const split = splitTitleFromBlocks(parsed.length > 0 ? parsed : [createEmptyBlock('paragraph')])
-  title.value = split.title
+  const all = parsed.length > 0 ? parsed : [createEmptyBlock('paragraph')]
+  // With a frontmatter title, a first-line heading is body text.
+  const split = titleInFrontmatter.value ? { title: '', bodyBlocks: all } : splitTitleFromBlocks(all, markdown)
+  heading.value = split.title
   blocks.value = split.bodyBlocks.length > 0 ? split.bodyBlocks : [createEmptyBlock('paragraph')]
 }
 loadBody(props.note.content)
@@ -71,7 +85,7 @@ loadBody(props.note.content)
 const { status, errorMessage, dirty, markClean, isClean } = useNoteAutosave({
   vault: props.vault,
   noteId,
-  title,
+  title: heading,
   blocks,
   frontmatter,
   editorMode,
@@ -111,7 +125,7 @@ function switchToSource() {
   sourceError.value = null
   sourceText.value = buildNoteSourceFile(
     frontmatter.value,
-    serializeDocument({ blocks: blocksWithTitle(title.value, blocks.value) }),
+    serializeDocument({ blocks: blocksWithTitle(heading.value, blocks.value) }),
   )
   editorMode.value = 'source'
   // Re-baseline after a lossless mode switch so round-trip noise does not save.
@@ -188,7 +202,7 @@ onBeforeUnmount(() => {
           :role="readOnly ? undefined : 'textbox'"
           :aria-label="readOnly ? undefined : t('notePage.titleLabel')"
           spellcheck="false"
-          :data-placeholder="t('notePage.untitled')"
+          :data-placeholder="noteFileName(noteId)"
           @input="onTitleInput"
           @keydown="onTitleKeydown"
           @paste="onTitlePaste"
