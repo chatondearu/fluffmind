@@ -47,6 +47,7 @@ fn team_with(token: Option<&str>) -> Fixture {
         let dir = root.path().join("vaults").join(vault);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(format!("{note}.md")), format!("# {note}\n")).unwrap();
+        std::fs::write(dir.join("pic.png"), b"\x89PNG\r\n\x1a\n").unwrap();
     }
     let spa = root.path().join("spa");
     std::fs::create_dir_all(&spa).unwrap();
@@ -253,6 +254,13 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
             (Method::GET, "/api/search?q=welcome".into(), None),
             (Method::GET, "/api/daily-template".into(), None),
             (Method::GET, "/api/sync-status".into(), None),
+            // ADR-026: attachments follow the vault's read role.
+            (Method::GET, "/api/attachments?vault=handbook".into(), None),
+            (
+                Method::GET,
+                "/api/attachments/pic.png?vault=handbook".into(),
+                None,
+            ),
         ],
         Class::UiWrite => vec![
             (
@@ -1864,6 +1872,23 @@ async fn a_device_credential_gets_the_ui_vault_routes_only() {
         &reader,
     );
     assert_eq!(call(app, write).await.status, StatusCode::FORBIDDEN);
+    // …but reads the vault's attachments (ADR-026 § 8).
+    let image = bearer(
+        &Method::GET,
+        "/api/attachments/pic.png?vault=handbook",
+        None,
+        &reader,
+    );
+    let image = call(app, image).await;
+    assert_eq!(image.status, StatusCode::OK, "{}", image.text);
+    assert_eq!(image.headers[header::CONTENT_TYPE], "image/png");
+    let archive = bearer(
+        &Method::GET,
+        "/api/attachments/pic.png?vault=archive",
+        None,
+        &reader,
+    );
+    assert_eq!(call(app, archive).await.status, StatusCode::FORBIDDEN);
     // Never as a cookie.
     let cookie = format!("fm_session={reader}");
     assert_eq!(status_of(app, &cookie).await, StatusCode::UNAUTHORIZED);

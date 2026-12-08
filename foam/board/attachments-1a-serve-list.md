@@ -1,8 +1,8 @@
 ---
 title: "feat(server): serve and list vault attachments (index, path and type guards, safe headers)"
-status: ready
+status: in-progress
 priority: P1
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 Epic: [[epic-attachments]] · PRD [[../../prd/PRD-046-attachments|PRD-046]] § 6 ·
@@ -42,9 +42,13 @@ the browser run one as a page, and nothing outside the vault's readable area is 
 
 ## Acceptance
 
-- [ ] Serve and list work in open, solo-locked and team mode (`read` member included).
-- [ ] `tests/solo_lock.rs` and `tests/team_mode.rs` list both routes (route-table rows).
-- [ ] Clippy, fmt, `cargo test`, `pnpm run parity` clean (no `expected.json` change).
+- [x] Serve and list work in open, solo-locked and team mode (`read` member included).
+- [x] `tests/solo_lock.rs` and `tests/team_mode.rs` list both routes (route-table rows).
+- [x] Clippy, fmt, `cargo test`, `pnpm run parity` clean (no `expected.json` change).
+
+RS3 (the proxy) is not done: its allowlist line stays on [[remote-servers-3-proxy]] (ADR-026 § 8).
+Guard tests: `crates/fluffmind-server/tests/attachments.rs`, the access rows in `solo_lock.rs` and
+`team_mode.rs`, the sniffer's unit tests in `src/attachments.rs`.
 
 ## Guard tests
 

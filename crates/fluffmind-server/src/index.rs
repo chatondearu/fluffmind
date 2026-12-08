@@ -18,6 +18,7 @@ use serde_json::Value;
 use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
 
+use crate::attachments::{is_attachment, type_of_name};
 use crate::parser::{parse_note, title_or_file_name, WikiLink};
 use crate::vault::FOLDER_MARKER;
 
@@ -101,7 +102,9 @@ struct State {
     built: bool,
     notes: BTreeMap<String, Entry>,
     folders: BTreeSet<String>,
-    /// Note files changed since the last access.
+    /// Allowed-type files (ADR-026 § 3) by vault path, with their size.
+    attachments: BTreeMap<String, u64>,
+    /// Note and attachment files changed since the last access.
     changed: HashSet<PathBuf>,
 }
 
@@ -133,6 +136,13 @@ fn relative_posix(root: &Path, path: &Path) -> Option<String> {
         parts.push(name.into_owned());
     }
     Some(parts.join("/"))
+}
+
+/// The folder holding `path` resolves to itself: no symlinked folder on the way (`path`
+/// starts at the canonical vault root).
+pub(crate) fn real_parent(path: &Path) -> bool {
+    path.parent()
+        .is_some_and(|parent| parent.canonicalize().is_ok_and(|real| real == parent))
 }
 
 pub(crate) fn in_content_roots(rel: &str, roots: &[String]) -> bool {
@@ -222,12 +232,12 @@ impl Index {
                     let name = rel.rsplit('/').next().unwrap_or(&rel);
                     if name == FOLDER_MARKER {
                         state.built = false;
-                    } else if name.ends_with(".md") {
+                    } else if name.ends_with(".md") || type_of_name(name).is_some() {
                         state.changed.insert(path);
                     } else if (name.starts_with(".fluffmind-") && name.ends_with(".tmp"))
                         || path.is_file()
                     {
-                        // The core's temp files and attachments are not notes.
+                        // The core's temp files and other files are not indexed.
                     } else {
                         // A folder (created, renamed, removed) or something already gone.
                         state.built = false;
@@ -290,6 +300,11 @@ impl Index {
                 if let Some(entry) = self.load(&path, id) {
                     state.notes.insert(id.to_string(), entry);
                 }
+            } else if kind.is_file() && is_attachment(&rel) {
+                // Gone since `read_dir` listed it: skip it, as a note that fails to load.
+                if let Ok(meta) = entry.metadata() {
+                    state.attachments.insert(rel, meta.len());
+                }
             }
         }
         Ok(())
@@ -298,6 +313,7 @@ impl Index {
     fn rebuild(&self, state: &mut State) -> io::Result<()> {
         state.notes.clear();
         state.folders.clear();
+        state.attachments.clear();
         state.changed.clear();
         let dirs: Vec<PathBuf> = if self.content_roots.is_empty() {
             vec![self.root.clone()]
@@ -323,10 +339,24 @@ impl Index {
             return self.rebuild(state);
         }
         for path in std::mem::take(&mut state.changed) {
-            let Some(id) = relative_posix(&self.root, &path)
+            let Some(rel) = relative_posix(&self.root, &path)
                 .filter(|rel| in_content_roots(rel, &self.content_roots))
-                .and_then(|rel| rel.strip_suffix(".md").map(str::to_string))
             else {
+                continue;
+            };
+            let Some(id) = rel.strip_suffix(".md").map(str::to_string) else {
+                if is_attachment(&rel) {
+                    match std::fs::symlink_metadata(&path) {
+                        Ok(meta) if meta.is_dir() => return self.rebuild(state),
+                        // The walk never enters a symlinked folder: neither does a change.
+                        Ok(meta) if meta.is_file() && real_parent(&path) => {
+                            state.attachments.insert(rel, meta.len());
+                        }
+                        _ => {
+                            state.attachments.remove(&rel);
+                        }
+                    }
+                }
                 continue;
             };
             match std::fs::symlink_metadata(&path) {
@@ -356,6 +386,25 @@ impl Index {
         let mut folders: Vec<String> = state.folders.iter().cloned().collect();
         folders.sort_by(|a, b| collate(a, b));
         Ok((notes, folders))
+    }
+
+    /// Every attachment `(path, size)`, sorted by path.
+    pub fn attachments(&self) -> io::Result<Vec<(String, u64)>> {
+        let mut state = lock(&self.state);
+        self.refresh(&mut state)?;
+        Ok(state
+            .attachments
+            .iter()
+            .map(|(path, size)| (path.clone(), *size))
+            .collect())
+    }
+
+    /// Whether `rel` is an indexed attachment. Not re-read from disk like a note: a request
+    /// path in another case (macOS) would add a second entry; the watcher keeps the set.
+    pub fn has_attachment(&self, rel: &str) -> io::Result<bool> {
+        let mut state = lock(&self.state);
+        self.refresh(&mut state)?;
+        Ok(state.attachments.contains_key(rel))
     }
 
     /// One indexed note, re-read from disk like the Node reader; `None` when not indexed.

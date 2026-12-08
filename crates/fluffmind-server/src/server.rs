@@ -37,6 +37,9 @@
 //!
 //! RS2, remote servers (ADR-025 § 4–6): `/api/remotes*` (`remote.rs`), routed only on a solo
 //! loopback instance without `FLUFFMIND_ALLOW_OPEN=1` (`AppState::remotes_on`).
+//!
+//! Attachments (ADR-026, `attachments.rs`): `GET /api/attachments` (list) and
+//! `GET|HEAD /api/attachments/{*path}` (serve), UI vault routes with the `read` role.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -62,6 +65,7 @@ use tokio_stream::{Stream, StreamExt};
 
 use crate::agent;
 use crate::api;
+use crate::attachments;
 use crate::auth::{self, Lock, Prompt, Secret, Solo, Store};
 use crate::config::{check_roots, is_loopback, VaultEntry};
 use crate::forward::ForwardAuth;
@@ -402,6 +406,7 @@ impl IntoResponse for ApiError {
 pub fn router(config: Config) -> Result<Router, String> {
     let state = state(config)?;
     let routes = api::routes()
+        .merge(attachments::routes())
         .merge(prefs::routes())
         .merge(agent::routes())
         .merge(team::vault_routes())
@@ -607,7 +612,7 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
     if path == "/api/admin" || path.starts_with("/api/admin/") {
         return Need::Admin;
     }
-    let ui = ["/api/notes", "/api/folders"]
+    let ui = ["/api/notes", "/api/folders", "/api/attachments"]
         .iter()
         .any(|p| path == *p || path.starts_with(&format!("{p}/")))
         || matches!(

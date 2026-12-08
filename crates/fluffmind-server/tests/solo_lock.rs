@@ -32,6 +32,7 @@ fn locked(secret: Secret, value: &str, token: Option<&str>, secure_cookie: bool)
     std::fs::write(spa.join("_nuxt/app.js"), "console.log('the app')").unwrap();
     std::fs::write(spa.join("manifest.webmanifest"), "{\"name\":\"Fluffmind\"}").unwrap();
     std::fs::write(vault.path().join("secret.md"), "# Secret note\n").unwrap();
+    std::fs::write(vault.path().join("secret.png"), b"\x89PNG\r\n\x1a\n").unwrap();
     // As `fluffmind serve` does: the lock comes from the data dir's fluffmind.toml.
     let lock = Lock::new(secret, value).unwrap();
     let toml = format!(
@@ -146,6 +147,10 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
         (get.clone(), "/api/sync-status", None),
         (Method::POST, "/api/sync/snapshot", None),
         (get.clone(), "/api/events", None),
+        // ADR-026: attachments.
+        (get.clone(), "/api/attachments", None),
+        (get.clone(), "/api/attachments/secret.png", None),
+        (Method::HEAD, "/api/attachments/secret.png", None),
         (get.clone(), "/api/deployment-info", None),
         (
             Method::POST,
@@ -377,6 +382,52 @@ async fn every_route_but_health_and_login_needs_a_session() {
     }
     let app_page = call(app, request(&Method::GET, "/", None, Some(&cookie))).await;
     assert!(app_page.text.contains("the app"));
+}
+
+/// ADR-026: attachments answer a session; an agent token is no credential there (§ 9).
+#[tokio::test]
+async fn attachments_need_a_session_and_never_take_an_agent_token() {
+    let fixture = locked(Secret::Password, PASSWORD, None, false);
+    let app = &fixture.app;
+    let store = fluffmind_server::auth::Store::open(fixture.data.path()).unwrap();
+    store.set_agent_enabled("default", true).unwrap();
+    let (_, agent) = store
+        .create_agent_token("default", "agent", fluffmind_server::team::Role::Read, None)
+        .unwrap();
+    // A working agent token…
+    let workspace = call(
+        app,
+        bearer(&Method::GET, "/api/agent/workspace", None, &agent),
+    )
+    .await;
+    assert_eq!(workspace.status, StatusCode::OK, "{}", workspace.text);
+    // …opens no attachment.
+    for uri in ["/api/attachments", "/api/attachments/secret.png"] {
+        let answer = call(app, bearer(&Method::GET, uri, None, &agent)).await;
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{uri}");
+    }
+    let cookie = session_cookie(&login(app, PASSWORD).await);
+    let list = call(
+        app,
+        request(&Method::GET, "/api/attachments", None, Some(&cookie)),
+    )
+    .await;
+    assert_eq!(
+        json_of(&list),
+        json!({ "attachments": [{ "path": "secret.png", "size": 8 }], "truncated": false })
+    );
+    let image = call(
+        app,
+        request(
+            &Method::GET,
+            "/api/attachments/secret.png",
+            None,
+            Some(&cookie),
+        ),
+    )
+    .await;
+    assert_eq!(image.status, StatusCode::OK);
+    assert_eq!(image.headers[header::CONTENT_TYPE], "image/png");
 }
 
 #[tokio::test]
@@ -963,7 +1014,7 @@ async fn device_status(app: &Router, token: &str) -> StatusCode {
 /// `device_route` so that a change there shows here.
 fn device_allowed(uri: &str) -> bool {
     let path = uri.split('?').next().unwrap();
-    ["/api/notes", "/api/folders"]
+    ["/api/notes", "/api/folders", "/api/attachments"]
         .iter()
         .any(|p| path == *p || path.starts_with(&format!("{p}/")))
         || matches!(
