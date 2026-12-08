@@ -1,13 +1,14 @@
-# Portable solo package (PRD-032) — zip/tar with embedded Node + Nitro output + the Rust
-# sync daemon sidecar (ADR-020 §9, PLAN-152). One native build per OS runner; linux-x64 is
-# static musl so the daemon does not depend on the runner's glibc.
+# One `fluffmind` binary per OS (PLAN-043 R8): the SPA is built once per runner and embedded
+# by `rust-embed` in the release build; no Node runtime ships. Each binary is smoke-tested
+# (start → save → snapshot → MCP → stop) before upload. linux-x64 is static musl so it does
+# not depend on the runner's glibc.
 name: Release portable
 
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: 'Target to build (current host matrix uses all)'
+        description: 'Target to build'
         required: false
         default: all
         type: choice
@@ -32,49 +33,48 @@ jobs:
         include:
           - os: macos-15
             target: darwin-arm64
-            daemon_bin: target/release/fluffmind-daemon
+            bin: target/release/fluffmind
           - os: macos-15-intel
             target: darwin-x64
-            daemon_bin: target/release/fluffmind-daemon
+            bin: target/release/fluffmind
           - os: ubuntu-24.04
             target: linux-x64
             cargo_target: x86_64-unknown-linux-musl
-            daemon_bin: target/x86_64-unknown-linux-musl/release/fluffmind-daemon
+            bin: target/x86_64-unknown-linux-musl/release/fluffmind
           - os: windows-2022
             target: win-x64
-            daemon_bin: target/release/fluffmind-daemon.exe
+            bin: target/release/fluffmind.exe
     runs-on: ${{ matrix.os }}
+    # `matrix` is not readable in a job-level `if`: the first step filters the target.
+    env:
+      RUN: ${{ github.event.inputs.target == '' || github.event.inputs.target == 'all' || github.event.inputs.target == matrix.target }}
     steps:
       - name: Checkout
+        if: env.RUN == 'true'
         uses: actions/checkout@v4
 
       - name: Setup pnpm
+        if: env.RUN == 'true'
         uses: pnpm/action-setup@v4
-        with:
-          version: 11.9.0
 
       - name: Setup Node
+        if: env.RUN == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
 
       - name: Install
+        if: env.RUN == 'true'
         run: pnpm install --frozen-lockfile
 
-      - name: Skip target if filtered
-        id: should
-        shell: bash
-        run: |
-          WANT="${{ github.event.inputs.target || 'all' }}"
-          if [[ "$WANT" == "all" || "$WANT" == "${{ matrix.target }}" ]]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
+      # Embedded by the release build below (apps/web/.output/public).
+      - name: SPA build
+        if: env.RUN == 'true'
+        run: pnpm --filter @fluffmind/web run generate
 
       - name: Setup Rust
-        if: steps.should.outputs.run == 'true'
+        if: env.RUN == 'true'
         shell: bash
         run: |
           # Same toolchain as ci.yml / mise.toml.
@@ -86,7 +86,7 @@ jobs:
           fi
 
       - name: Cache Cargo
-        if: steps.should.outputs.run == 'true'
+        if: env.RUN == 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -95,37 +95,32 @@ jobs:
             target
           key: cargo-release-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
 
-      - name: Build sync daemon
-        if: steps.should.outputs.run == 'true'
+      - name: Build fluffmind
+        if: env.RUN == 'true'
         shell: bash
         run: |
           if [[ -n "${{ matrix.cargo_target }}" ]]; then
             export CC_x86_64_unknown_linux_musl=musl-gcc
-            cargo build --release --locked -p fluffmind-daemon --target "${{ matrix.cargo_target }}"
+            cargo build --release --locked -p fluffmind-server --target "${{ matrix.cargo_target }}"
           else
-            cargo build --release --locked -p fluffmind-daemon
+            cargo build --release --locked -p fluffmind-server
           fi
 
-      - name: Build portable package
-        if: steps.should.outputs.run == 'true'
-        shell: bash
-        run: node scripts/package-portable.mjs --target "${{ matrix.target }}" --daemon-bin "${{ matrix.daemon_bin }}"
+      - name: Smoke
+        if: env.RUN == 'true'
+        run: node scripts/portable-smoke.mjs "${{ matrix.bin }}"
 
-      # Launcher lifecycle: default start saves the note itself (no daemon), then
-      # start --daemon → health → note save through the daemon → stop → no leftovers.
-      - name: Smoke portable package
-        if: steps.should.outputs.run == 'true'
-        shell: bash
-        run: node scripts/portable-smoke.mjs "dist/portable/fluffmind-${{ matrix.target }}"
+      - name: Pack
+        if: env.RUN == 'true'
+        run: node scripts/package-portable.mjs --target "${{ matrix.target }}" --bin "${{ matrix.bin }}"
 
       - name: Upload artifact
-        if: steps.should.outputs.run == 'true'
+        if: env.RUN == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: fluffmind-${{ matrix.target }}
           path: |
             dist/portable/fluffmind-${{ matrix.target }}.*
-            dist/portable/fluffmind-daemon-${{ matrix.target }}*
             dist/portable/SHA256SUMS
           if-no-files-found: error
 
@@ -143,7 +138,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p release-assets
-          find artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name 'fluffmind-daemon-*' \) -exec cp {} release-assets/ \;
+          find artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' \) -exec cp {} release-assets/ \;
           # One SHA256SUMS per target: merge them (copying would keep only the last).
           find artifacts -type f -name SHA256SUMS -exec cat {} + | sort -u > release-assets/SHA256SUMS
           ls -la release-assets
