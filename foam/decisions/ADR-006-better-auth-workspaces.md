@@ -1,6 +1,6 @@
 # ADR-006 — Better Auth organizations with hybrid GitHub permission sync
 
-- **Status**: superseded 2026-12-07 by [[ADR-021-rust-core-single-binary|ADR-021]] (auth modes + users/teams in SQLite, no GitHub login; v1 code follows this ADR until PLAN-043 R8)
+- **Status**: superseded 2026-12-07 by [[ADR-021-rust-core-single-binary|ADR-021]] (auth modes + users/teams in SQLite, no GitHub login; its v1 code was deleted in PLAN-043 R8)
 - **Date**: 2026-07-09
 - **Tags**: #architecture #auth
 

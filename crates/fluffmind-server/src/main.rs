@@ -183,7 +183,7 @@ fn env_token() -> Option<String> {
         .filter(|t| !t.trim().is_empty())
 }
 
-// shortcut: a home dotdir, not the OS app-data folder of PRD-043; move it with packaging (R8).
+// shortcut: a home dotdir, not the OS app-data folder of PRD-043; card rust-core-os-data-dir.
 fn data_dir(dir: Option<&PathBuf>) -> Result<PathBuf, String> {
     if let Some(dir) = dir {
         return Ok(dir.clone());

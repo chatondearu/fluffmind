@@ -27,7 +27,7 @@
 | [[ADR-021-rust-core-single-binary|ADR-021]] | Rust core: one native binary, files-first vaults, Git as optional snapshot | accepted |
 | [[ADR-022-static-design-tokens|ADR-022]] | Static Notion-derived tokens replace the MD3 seed generator (+ token lint, i18n) | accepted |
 
-"Superseded" ADRs still describe the v1 code until [[../../plans/PLAN-043-rust-core|PLAN-043]] slice R8 removes it. "Frozen" ADRs describe code kept in the tree but not developed (owner D4).
+"Superseded" ADRs describe the v1 code that [[../../plans/PLAN-043-rust-core|PLAN-043]] slice R8 deleted (kept for history). "Frozen" ADRs describe code kept in the tree but not developed (owner D4).
 
 Template: [[ADR-template|ADR-template]]
 

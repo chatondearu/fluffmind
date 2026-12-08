@@ -4,7 +4,7 @@
 - **Date**: 2026-12-07
 - **Tags**: #architecture #deployment #sync #auth
 - **PRD / plan**: [[../../prd/PRD-043-rust-core|PRD-043]], [[../../plans/PLAN-043-rust-core|PLAN-043]]
-- **Supersedes** (v1 code keeps following them until [[../../plans/PLAN-043-rust-core|PLAN-043]] slice R8 removes it):
+- **Supersedes** (their v1 code was deleted in [[../../plans/PLAN-043-rust-core|PLAN-043]] slice R8):
   [[ADR-004-vault-engine-colocated|ADR-004]] (vault engine moves to the Rust crate),
   [[ADR-006-better-auth-workspaces|ADR-006]] (Better Auth orgs and GitHub login),
   [[ADR-007-distributed-workspace-lock|ADR-007]] (PG advisory + file lock),
