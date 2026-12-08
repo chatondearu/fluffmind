@@ -65,7 +65,7 @@ const snapshotDot = computed(() => ({
         <div class="sb-section" data-testid="sb-notes">
           <div class="sb-label">
             <span>{{ t('sidebar.notes') }}</span>
-            <FluffmindIconButton v-if="!readOnly" :label="t('tree.newNote')" size="sm" @click="newNote">
+            <FluffmindIconButton v-if="!readOnly" :label="t('tree.newNote')" @click="newNote">
               <span class="i-lucide-plus" aria-hidden="true" />
             </FluffmindIconButton>
           </div>

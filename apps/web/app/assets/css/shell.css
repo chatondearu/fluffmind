@@ -50,7 +50,6 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 1.5rem;
   padding: 0 var(--fm-space-xs) 0.125rem;
   font-size: var(--fm-text-micro);
   font-weight: 500;
@@ -237,6 +236,8 @@
 .note .page-title { outline: none; }
 .note .page-title:focus-visible { outline: var(--fm-focus-width) solid var(--fm-primary); outline-offset: 0.25rem; }
 .note .page-title:empty::before { content: attr(data-placeholder); color: var(--fm-placeholder); }
+/* The prototype's ghost buttons: 8px padding (the component's default is 12px). */
+.note .props-toggle, .note .add-prop { padding: 0 var(--fm-space-xs); }
 .props-toggle { margin: 0 0 var(--fm-space-xs) calc(-1 * var(--fm-space-xs)); }
 .props { display: grid; grid-template-columns: 7.5rem 1fr; row-gap: 0.125rem; margin: 0 0 var(--fm-space-lg); font-size: var(--fm-text-ui); }
 .props dt { display: flex; align-items: center; min-height: 1.875rem; color: var(--fm-slate); }
@@ -269,6 +270,7 @@
   font: 400 var(--fm-text-ui) / 1.6 var(--fm-font-mono);
   resize: vertical;
 }
+.topbar-actions [role="group"] button > span { width: 1rem; height: 1rem; }
 .save-state { display: inline-flex; align-items: center; gap: 0.375rem; padding: 0 0.375rem; font-size: var(--fm-text-caption); color: var(--fm-slate); }
 
 /* Rail tabs, outline and the local graph (UI-5) */
@@ -276,6 +278,7 @@
 .outline a { display: block; padding: 0.1875rem var(--fm-space-xs); border-radius: var(--fm-radius-xs); color: var(--fm-slate); text-decoration: none; }
 .outline a:hover { background: var(--fm-surface); color: var(--fm-ink); }
 .rail-graph-label { margin-top: var(--fm-space-lg); padding: 0; }
+.rail-graph-label a { text-decoration: underline; }
 .graph-svg { display: block; width: 100%; height: 100%; }
 .graph-svg line { stroke: var(--fm-hairline); stroke-width: 1; }
 .graph-svg circle { fill: var(--fm-slate); cursor: pointer; }
@@ -331,8 +334,8 @@
 .palette-list [role="option"][aria-selected="true"] { background: var(--fm-primary-container); color: var(--fm-on-primary-container); }
 .palette-list .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-list .hint { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.palette-list .group { padding: 0.625rem 0.625rem var(--fm-space-xxs); font-size: var(--fm-text-caption); font-weight: 500; color: var(--fm-slate); }
-.palette-foot { display: flex; gap: var(--fm-space-md); padding: var(--fm-space-xs) var(--fm-space-md); border-top: 0.0625rem solid var(--fm-hairline); font-size: var(--fm-text-caption); color: var(--fm-slate); }
+.palette-list .group { padding: 0.625rem 0.625rem var(--fm-space-xxs); font-size: var(--fm-text-micro); font-weight: 500; color: var(--fm-slate); }
+.palette-foot { display: flex; gap: var(--fm-space-md); padding: var(--fm-space-xs) var(--fm-space-md); border-top: 0.0625rem solid var(--fm-hairline); font-size: var(--fm-text-micro); color: var(--fm-slate); }
 
 /* Mobile: the drawer, the bottom bar (owner 2026-12-07, "mobile tout en bas") */
 .scrim { position: fixed; inset: 0; z-index: 60; background: var(--fm-scrim); }

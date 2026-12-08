@@ -48,12 +48,16 @@ const { data: vaultData } = useVaultNotes(props.vault)
 const vaultNotes = computed(() =>
   (vaultData.value?.notes ?? []).map(note => ({ id: note.id, title: note.title })),
 )
-const preview = computed<PreviewLinks>(() => ({
-  resolve: target => resolveWikilink(target, vaultData.value?.notes ?? []),
-  noteHref: id => notePath(props.vault, id),
-  tagHref: tag => tagPath(props.vault, tag),
-  tagColor,
-}))
+// Read the notes here, not in `resolve`: a list that arrives after the note re-renders it.
+const preview = computed<PreviewLinks>(() => {
+  const notes = vaultData.value?.notes ?? []
+  return {
+    resolve: target => resolveWikilink(target, notes),
+    noteHref: id => notePath(props.vault, id),
+    tagHref: tag => tagPath(props.vault, tag),
+    tagColor,
+  }
+})
 const icon = computed(() => typeof frontmatter.value.icon === 'string' ? frontmatter.value.icon : '')
 
 function loadBody(markdown: string) {

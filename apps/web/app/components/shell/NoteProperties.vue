@@ -60,7 +60,7 @@ function add() {
 
 <template>
   <FluffmindButton variant="ghost" class="props-toggle" :aria-expanded="open" @click="open = !open">
-    <span :class="open ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" aria-hidden="true" />{{ t('notePage.properties') }}
+    <span class="icon" :class="open ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" aria-hidden="true" />{{ t('notePage.properties') }}
   </FluffmindButton>
   <template v-if="open">
     <dl class="props" data-testid="properties">
@@ -139,7 +139,7 @@ function add() {
       </p>
     </form>
     <FluffmindButton v-else-if="!readOnly" variant="ghost" class="add-prop" @click="startAdd">
-      <span class="i-lucide-plus" aria-hidden="true" />{{ t('notePage.property.add') }}
+      <span class="i-lucide-plus icon" aria-hidden="true" />{{ t('notePage.property.add') }}
     </FluffmindButton>
   </template>
 </template>

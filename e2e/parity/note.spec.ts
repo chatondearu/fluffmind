@@ -201,6 +201,8 @@ test(...item('note.markdown-mode', 'Markdown mode: whole file in a monospace edi
 test(...item('note.view-toggle', 'Rendered / Markdown control in the top bar (⌘⇧M), remembered; in the bottom bar on mobile'), async ({ page, ui }) => {
   await ui.open(NOTE)
   const mode = page.getByRole('group', { name: 'Editor mode' })
+  // The app reads keys once it has loaded (the prototype is there at once).
+  await expect(mode).toBeVisible()
   await page.keyboard.press('ControlOrMeta+Shift+M')
   await expect(mode.getByRole('button', { name: 'Markdown' })).toHaveAttribute('aria-pressed', 'true')
   await page.reload()

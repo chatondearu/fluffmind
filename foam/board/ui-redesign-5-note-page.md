@@ -16,6 +16,29 @@ The note page from wireframes 1–2: optional icon, title as `h1`, properties un
 
 Match the prototype note page: `#/v/handbook/n/guides/onboarding` (icon, title, properties, tasks, wikilinks, unresolved link, tags, quote), editing a line, the slash menu, the `⌘/` "Turn into" menu, Markdown mode, the right rail tabs and local graph, `#/v/archive/n/index` in team mode (read-only), and "Today's note". Parity items: [[epic-ui-redesign]] § Note page. The `cda-design-loop` pass compares these states with the app at 375/768/1440.
 
+## Live preview spike (findings, 2026-12-08)
+
+On the ADR-008 engine (contenteditable + markdown-as-you-type, remark round trip), no new
+editor engine:
+
+- **Fits as one block component.** Text, headings, list items, to-dos and quotes share one
+  `LineBlock` (`packages/editor-blocks`): a type change while typing (`## ` removed) keeps the
+  same element and the caret. Not focused, the line renders its inlines (DOM built from text
+  nodes, never HTML from the note); focused, it is its whole Markdown line as plain text
+  (`line-block.ts`: `blockToLine` / `lineToBlock`, offsets in the raw line). Every keystroke
+  re-parses the line into the block model, so autosave and Markdown mode always see the
+  current note. Lines that become other blocks (`---`, a fence, pasted lines) are promoted on
+  blur by the existing `promoteBlockFromMarkdown`.
+- **Caret on click goes to the end** of the raw line (as the prototype does): the raw line has
+  other offsets than the rendered text, and mapping them is not worth its code for now.
+- **Kept on the old surfaces:** callout, code, Mermaid, table and image blocks are not lines;
+  they keep their editors. The selection toolbar (bold / italic / link buttons) and "Copy
+  block" are gone with the line blocks (the prototype has neither): `⌘B` / `⌘I` / `⌘E` wrap the
+  selection in Markdown, links are typed (`[text](url)`, `[[` opens the picker).
+- **Found on the way:** the model returned by `defineModel` shows a write only after the parent
+  re-renders, so the block to focus after Enter was read from the old list; the editor now keeps
+  a local copy that is current at once.
+
 ## Acceptance
 
 - [ ] Properties: frontmatter rows (tags as coloured chips, path shown), add/edit/remove writes YAML; the Properties modal is removed.
