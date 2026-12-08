@@ -338,6 +338,61 @@
 .graph-list ul { columns: 2; margin: 0.875rem 0; padding-left: 1.125rem; list-style: disc; }
 .graph-list a { color: var(--fm-link); text-decoration: underline; }
 
+/* Board (UI-7, prototype .board / .col / .card): columns on `surface`, cards on `canvas`.
+   Column and card actions show on hover and keyboard focus, always on touch screens. */
+/* The prototype's caption keeps the browser's paragraph margin (1em). */
+.board-caption { margin: 1em 0; }
+.board { display: flex; align-items: flex-start; gap: var(--fm-space-sm); padding: var(--fm-space-xs) 0 var(--fm-space-xxxl); overflow-x: auto; }
+.board .col { position: relative; flex: none; width: 16.25rem; padding: var(--fm-space-xs); border-radius: var(--fm-radius-md); background: var(--fm-surface); }
+.board .col-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--fm-space-xs);
+  margin: var(--fm-space-xxs) 0.375rem var(--fm-space-xs);
+  font-size: var(--fm-text-ui);
+  font-weight: 600;
+  color: var(--fm-ink);
+}
+.board .col-title { min-width: 0; overflow-wrap: anywhere; outline: none; }
+.board .col-title:focus-visible { outline: var(--fm-focus-width) solid var(--fm-primary); outline-offset: 0.125rem; }
+.board .card {
+  position: relative;
+  display: grid;
+  gap: 0.375rem;
+  margin-bottom: 0.375rem;
+  padding: var(--fm-space-xs) 0.625rem;
+  background: var(--fm-canvas);
+  border: 0.0625rem solid var(--fm-hairline);
+  border-radius: var(--fm-radius-md);
+  box-shadow: var(--fm-shadow-subtle);
+}
+.board .card-text { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; cursor: text; }
+.board .card-text.done { text-decoration: line-through; color: var(--fm-slate); }
+.board .card-field { width: 100%; padding: 0; border: 0; background: transparent; color: var(--fm-ink); resize: vertical; }
+.board .item-actions {
+  position: absolute;
+  top: var(--fm-space-xxs);
+  right: var(--fm-space-xxs);
+  display: flex;
+  align-items: center;
+  border-radius: var(--fm-radius-sm);
+  background: inherit;
+  opacity: 0;
+}
+.board .col-head:hover + .col-actions,
+.board .card:hover > .card-actions,
+.board .item-actions:hover,
+.board .item-actions:focus-within,
+.board .item-actions:has([aria-expanded="true"]) { opacity: 1; }
+.board .grip { width: 1rem; height: 1rem; margin: 0 var(--fm-space-xxs); color: var(--fm-slate); cursor: grab; }
+.board .add-card { width: 100%; justify-content: flex-start; padding: 0 var(--fm-space-xs); }
+.board .add-col { flex: none; padding: 0 var(--fm-space-xs); }
+@media (hover: none) {
+  .board .item-actions { opacity: 1; }
+  .board .card { padding-right: 2.5rem; }
+  .board .grip { display: none; }
+}
+
 /* Command palette (UI-4, prototype .palette): above the mobile drawer, which may open it. */
 .palette-scrim { z-index: 70; }
 .palette {
@@ -435,7 +490,7 @@
   .sidebar > .sidebar-head { padding: 0 var(--fm-space-xs); }
   .sidebar-foot { padding-bottom: calc(var(--fm-space-xs) + env(safe-area-inset-bottom)); }
   .sb-row { min-height: 2.5rem; }
-  .page { padding: var(--fm-space-md) var(--fm-space-md) 6rem; }
+  .page, .page.page-wide { padding: var(--fm-space-md) var(--fm-space-md) 6rem; }
   .page-title { font-size: 2rem; }
   .props { grid-template-columns: 6rem 1fr; }
   /* Graph: filters below the graph (GraphView renders them after it), 44px zoom buttons. */

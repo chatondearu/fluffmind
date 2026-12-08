@@ -29,13 +29,14 @@ describe('buildVaultTree', () => {
     expect(projets?.children[0]?.href).toBe('/notes/projets/roadmap')
   })
 
-  it('routes kanban boards to /boards/', () => {
+  it('links a kanban board to its note, never to /boards/ (UI-7: its redirect looped)', () => {
     const tree = buildVaultTree([
       note('boards/sprint', 'Sprint', { 'kanban-plugin': 'board' }),
     ])
 
     const sprint = tree.find(node => node.name === 'boards')?.children[0]
-    expect(sprint?.href).toBe('/boards/boards/sprint')
+    expect(sprint?.href).toBe('/notes/boards/sprint')
+    expect(sprint?.board).toBe(true)
   })
 
   it('includes explicit empty folders from markers', () => {

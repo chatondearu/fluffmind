@@ -32,7 +32,7 @@ const title = computed(() => data.value ? noteTitle(data.value.note) : (missing.
 const folders = computed(() => props.id.split('/').slice(0, -1))
 const crumb = computed(() => missing.value ? props.id.split('/').pop()! : title.value)
 const board = computed(() => !!data.value && isBoard(data.value.note))
-// Markdown mode (per vault, UI-5) shows a board's file too.
+// Markdown mode (per vault, UI-5): the board's page is not wide then.
 const mode = useViewMode(() => props.vault)
 
 if (props.pane === 0) {
@@ -53,8 +53,8 @@ async function create() {
  */
 function onClick(event: MouseEvent) {
   if (event.button !== 0) return
-  // A tag chip in the text: the tag view, in the app.
-  const tag = (event.target as HTMLElement).closest<HTMLAnchorElement>('.bt a[data-tag]')
+  // A tag chip in the text or on a board card: the tag view, in the app.
+  const tag = (event.target as HTMLElement).closest<HTMLAnchorElement>('.bt a[data-tag], .board a[data-tag]')
   if (tag) {
     event.preventDefault()
     void navigateTo(tagPath(props.vault, tag.dataset.tag ?? ''))
@@ -97,8 +97,9 @@ function onClick(event: MouseEvent) {
         </FluffmindButton>
       </div>
     </ShellPage>
-    <ShellPage v-else-if="data && board && mode === 'rendered'" wide>
-      <ShellNoteBoard :vault="vault" :note="data.note" :read-only="readOnly" @saved="refresh()" />
+    <!-- The board shows its own Markdown mode: the whole file, as it is on disk. -->
+    <ShellPage v-else-if="data && board" :wide="mode === 'rendered'">
+      <ShellNoteBoard :vault="vault" :note="data.note" :pane="pane" :read-only="readOnly" />
     </ShellPage>
     <ShellPage v-else-if="data">
       <ShellNoteEditor :vault="vault" :note="data.note" :pane="pane" :read-only="readOnly" />

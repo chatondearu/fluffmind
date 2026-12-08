@@ -1,0 +1,87 @@
+import { watchDebounced } from '@vueuse/core'
+import type { Ref } from 'vue'
+import { computed, getCurrentInstance, onBeforeUnmount, ref } from 'vue'
+
+import { i18n } from './useLocale'
+import { noteApi } from './useVaultRoute'
+import { refreshVaultNotes } from './useVaultTree'
+
+// Autosave of a board (PRD-044 UI-7), as notes save (useNoteAutosave): debounced, one write at
+// a time, each write after the first naming the hash of the previous one
+// (`expectedContentHash`), so a change made elsewhere meanwhile is a 409, never overwritten.
+
+export interface BoardFile { content: string, frontmatter: Record<string, unknown> }
+
+const DEBOUNCE_MS = 1500
+const MAX_WAIT_MS = 8000
+
+export function useBoardAutosave(options: {
+  /** Fixed for the board's life, so a late save never lands in another vault or note. */
+  vault: string
+  id: string
+  /** What the file should hold; `null` while it cannot be saved (a YAML error). */
+  file: Ref<BoardFile | null>
+}) {
+  const status = ref<'saved' | 'saving' | 'error'>('saved')
+  const errorMessage = ref<string | null>(null)
+  const snapshot = (f: BoardFile | null) => f && JSON.stringify(f)
+  const saved = ref(snapshot(options.file.value))
+  let hash: string | null = null
+  let inFlight = false
+  let queued = false
+
+  const dirty = computed(() => {
+    const now = snapshot(options.file.value)
+    return now !== null && now !== saved.value
+  })
+
+  async function persist() {
+    const file = options.file.value
+    const now = snapshot(file)
+    if (!file || now === saved.value) return
+    if (inFlight) {
+      queued = true
+      return
+    }
+    inFlight = true
+    status.value = 'saving'
+    try {
+      const body = hash ? { ...file, expectedContentHash: hash } : file
+      const res = await $fetch<{ contentHash: string }>(noteApi(options.vault, options.id), { method: 'PUT', body })
+      hash = res.contentHash
+      saved.value = now
+      status.value = 'saved'
+      errorMessage.value = null
+      // Tags and the file's frontmatter show in the sidebar.
+      await refreshVaultNotes(options.vault)
+    }
+    catch (err) {
+      const e = err as { statusCode?: number, data?: { error?: string, message?: string } }
+      status.value = 'error'
+      errorMessage.value = e.statusCode === 409
+        ? i18n.global.t('board.conflict')
+        : e.data?.error ?? e.data?.message ?? i18n.global.t('board.saveFailed')
+    }
+    finally {
+      inFlight = false
+      if (queued) {
+        queued = false
+        void persist()
+      }
+    }
+  }
+
+  watchDebounced(options.file, () => void persist(), { debounce: DEBOUNCE_MS, maxWait: MAX_WAIT_MS, deep: true })
+  if (getCurrentInstance()) onBeforeUnmount(() => void persist())
+
+  return {
+    status,
+    errorMessage,
+    dirty,
+    saveNow: persist,
+    /** The current state is what the file holds (after a lossless mode switch). */
+    markClean: () => {
+      saved.value = snapshot(options.file.value) ?? saved.value
+    },
+  }
+}

@@ -33,10 +33,8 @@ interface MutablePage {
   board: boolean
 }
 
+// A board is a note: never `/boards/`, whose redirect looped with the board's Markdown view (UI-7).
 function noteHref(note: NoteSummary): string {
-  if (isKanbanBoard(note.frontmatter)) {
-    return `/boards/${note.id}`
-  }
   return `/notes/${note.id}`
 }
 

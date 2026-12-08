@@ -6,6 +6,7 @@ export { BlockEditor, BlockRenderer } from './components'
 export { provideEditorTranslate } from './editor-i18n'
 export type { EditorTranslate } from './editor-i18n'
 export type { PreviewLinks } from './inline-dom'
+export { writeInlinesToDom } from './inline-dom'
 export { blockKind, blockToLine, convertBlock, isLineBlock, lineToBlock, splitLine } from './line-block'
 export {
   assignBlockIds,

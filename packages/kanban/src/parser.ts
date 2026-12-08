@@ -38,7 +38,8 @@ export function serializeKanbanMarkdown(board: KanbanBoard): string {
   return matter.stringify(body, board.frontmatter, MATTER_OPTIONS)
 }
 
-function parseKanbanBody(body: string): Pick<KanbanBoard, 'prefix' | 'columns' | 'suffix'> {
+/** Parse the body of a board file (no frontmatter); browser-safe, unlike gray-matter. */
+export function parseKanbanBody(body: string): Pick<KanbanBoard, 'prefix' | 'columns' | 'suffix'> {
   const lines = body.split('\n')
   let index = 0
   const prefixLines: string[] = []
@@ -110,7 +111,8 @@ function parseKanbanBody(body: string): Pick<KanbanBoard, 'prefix' | 'columns' |
   }
 }
 
-function serializeKanbanBody(board: KanbanBoard): string {
+/** Serialize a board's body (no frontmatter); browser-safe, unlike gray-matter. */
+export function serializeKanbanBody(board: Pick<KanbanBoard, 'prefix' | 'columns' | 'suffix'>): string {
   const chunks: string[] = []
   if (board.prefix) {
     chunks.push(board.prefix)

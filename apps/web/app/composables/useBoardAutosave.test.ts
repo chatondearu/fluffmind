@@ -1,0 +1,85 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+
+// Nuxt auto-imports, stubbed before the module loads.
+const fetch = vi.fn()
+vi.stubGlobal('$fetch', fetch)
+vi.stubGlobal('vaultApi', (vault: string, path: string) => `/api/${path}?vault=${vault}`)
+
+const { useBoardAutosave } = await import('./useBoardAutosave')
+
+const HASH_1 = 'a'.repeat(64)
+const HASH_2 = 'b'.repeat(64)
+const puts = () => fetch.mock.calls.filter(([, init]) => init?.method === 'PUT')
+
+afterEach(() => fetch.mockReset())
+
+function board(content = '## Todo\n- [ ] one\n') {
+  const file = ref<{ content: string, frontmatter: Record<string, unknown> } | null>({ content, frontmatter: { 'kanban-plugin': 'basic' } })
+  return { file, saver: useBoardAutosave({ vault: 'hand book', id: 'boards/sprint', file }) }
+}
+
+describe('useBoardAutosave', () => {
+  it('writes the file through the vault API, each write after the first naming the last hash', async () => {
+    fetch.mockImplementation(async (_url, init) => init?.method === 'PUT' ? { contentHash: puts().length === 1 ? HASH_1 : HASH_2 } : { notes: [] })
+    const { file, saver } = board()
+    await saver.saveNow()
+    expect(puts()).toHaveLength(0)
+
+    file.value = { ...file.value!, content: '## Todo\n- [ ] two\n' }
+    expect(saver.dirty.value).toBe(true)
+    await saver.saveNow()
+    const [url, first] = puts()[0]!
+    expect(url).toBe('/api/notes/boards/sprint?vault=hand%20book')
+    expect(first.body).toEqual({ content: '## Todo\n- [ ] two\n', frontmatter: { 'kanban-plugin': 'basic' } })
+    expect(saver.dirty.value).toBe(false)
+
+    file.value = { ...file.value!, content: '## Todo\n- [x] two\n' }
+    await saver.saveNow()
+    expect(puts()[1]![1].body.expectedContentHash).toBe(HASH_1)
+    expect(saver.status.value).toBe('saved')
+  })
+
+  it('never overwrites a change made elsewhere: a 409 is an error, the next write names the same hash', async () => {
+    let n = 0
+    fetch.mockImplementation(async (_url, init) => {
+      if (init?.method !== 'PUT') return { notes: [] }
+      n += 1
+      if (n === 1) return { contentHash: HASH_1 }
+      throw Object.assign(new Error('conflict'), { statusCode: 409 })
+    })
+    const { file, saver } = board()
+    file.value = { ...file.value!, content: 'a' }
+    await saver.saveNow()
+    file.value = { ...file.value!, content: 'b' }
+    await saver.saveNow()
+    expect(saver.status.value).toBe('error')
+    expect(saver.errorMessage.value).toMatch(/changed/i)
+    expect(saver.dirty.value).toBe(true)
+
+    file.value = { ...file.value!, content: 'c' }
+    await saver.saveNow()
+    expect(puts().slice(1).map(([, init]) => init.body.expectedContentHash)).toEqual([HASH_1, HASH_1])
+  })
+
+  it('saves nothing while the file cannot be saved (a YAML error), then the fixed file', async () => {
+    fetch.mockResolvedValue({ contentHash: HASH_1, notes: [] })
+    const { file, saver } = board()
+    file.value = null
+    expect(saver.dirty.value).toBe(false)
+    await saver.saveNow()
+    expect(puts()).toHaveLength(0)
+    file.value = { content: 'x', frontmatter: {} }
+    await saver.saveNow()
+    expect(puts()).toHaveLength(1)
+  })
+
+  it('a lossless mode switch marks the new form clean', async () => {
+    const { file, saver } = board()
+    file.value = { ...file.value!, content: `\n${file.value!.content}` }
+    saver.markClean()
+    expect(saver.dirty.value).toBe(false)
+    await saver.saveNow()
+    expect(puts()).toHaveLength(0)
+  })
+})
