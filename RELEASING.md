@@ -144,3 +144,9 @@ it. Fix forward with a new version, and meanwhile:
    page. `fluffmind.db` schema steps only run forward at start (an older binary does not undo
    them): before going back across a release that added one, restore the `/data` backup
    taken before the upgrade. Notes are plain files and never need a rollback.
+   **Device credentials** (RS1, schema steps 20–21): a binary older than RS1 does not know
+   session kinds and would take a device credential (`fm_device_…`) as a session cookie on
+   every route. Before going back across RS1 without restoring that backup, sign out every
+   signed-in app (Settings → Security; `DELETE /api/devices/{id}` solo,
+   `DELETE /api/sessions/{id}` team) or run `sqlite3 fluffmind.db "DELETE FROM session WHERE
+   kind = 'device'"` with the server stopped.

@@ -318,12 +318,21 @@ impl Store {
     }
 
     /// The active account of a live session (of `kind`, any kind when `None`). A database
-    /// error counts as none (fail closed). Marks the session used (`auth::seen`).
+    /// error counts as none (fail closed). Marks the session used (`auth::seen`): a request
+    /// made with it.
     pub(crate) fn member(&self, session: &str, kind: Option<Kind>) -> Option<Member> {
-        self.member_at(session, kind, unix_now())
+        self.member_at(session, kind, unix_now(), true)
     }
 
-    fn member_at(&self, session: &str, kind: Option<Kind>, now: i64) -> Option<Member> {
+    /// `member` at `now`; `touch: false` only looks (an event stream re-checking its session
+    /// must not keep an idle device credential alive).
+    fn member_at(
+        &self,
+        session: &str,
+        kind: Option<Kind>,
+        now: i64,
+        touch: bool,
+    ) -> Option<Member> {
         let conn = self.conn();
         let (member, seen) = conn
             .query_row(
@@ -346,7 +355,9 @@ impl Store {
             .optional()
             .ok()
             .flatten()?;
-        auth::seen(&conn, session, seen, now);
+        if touch {
+            auth::seen(&conn, session, seen, now);
+        }
         Some(member)
     }
 
@@ -487,10 +498,10 @@ impl Store {
     }
 
     /// `member` as it is now: its session still live, or (forward-auth) its account still
-    /// active. A database error counts as gone (fail closed).
+    /// active. A database error counts as gone (fail closed). Never marks the session used.
     pub(crate) fn current(&self, member: &Member) -> Option<Member> {
         match &member.session {
-            Some(session) => self.member(session, None),
+            Some(session) => self.member_at(session, None, unix_now(), false),
             None => match self.account(&member.email) {
                 Ok(Some((now, false))) if now.id == member.id => Some(now),
                 _ => None,
@@ -1176,6 +1187,8 @@ async fn set_password(
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
     let user = team.store.use_password_link(&token, unix_now(), &hash)?;
+    // The account's old sessions ended: their open event streams too.
+    let _ = state.revoked.send(());
     let session = team
         .store
         .create_session_from(Some(user), user_agent(&headers).as_deref())
@@ -1846,19 +1859,19 @@ mod tests {
         assert!(token.starts_with(auth::DEVICE_PREFIX), "{token}");
         let key = token_key(&token);
         // Never as a cookie, never by the solo lock.
-        assert!(store.member_at(&key, Some(Kind::Browser), start).is_none());
+        let device = Some(Kind::Device);
+        assert!(store
+            .member_at(&key, Some(Kind::Browser), start, true)
+            .is_none());
         assert!(!store.has_session(&token));
-        assert!(store.member_at(&key, Some(Kind::Device), start).is_some());
+        assert!(store.member_at(&key, device, start, true).is_some());
         // Used daily: alive for a year after its sign-in, never longer (PRD-045 Q7).
         for n in 1..=364 {
             let at = start + n * day;
-            assert!(
-                store.member_at(&key, Some(Kind::Device), at).is_some(),
-                "day {n}"
-            );
+            assert!(store.member_at(&key, device, at, true).is_some(), "day {n}");
         }
         let year = start + 366 * day;
-        assert!(store.member_at(&key, Some(Kind::Device), year).is_none());
+        assert!(store.member_at(&key, device, year, true).is_none());
         // Idle past 90 days (Q4).
         let idle = store
             .create_session_at(start, Some(user), None, Some("Phone"), |_| true)
@@ -1866,9 +1879,41 @@ mod tests {
             .unwrap();
         let idle = token_key(&idle);
         let at = start + 89 * day;
-        assert!(store.member_at(&idle, Some(Kind::Device), at).is_some());
+        assert!(store.member_at(&idle, device, at, true).is_some());
         let at = at + 91 * day;
-        assert!(store.member_at(&idle, Some(Kind::Device), at).is_none());
+        assert!(store.member_at(&idle, device, at, true).is_none());
+    }
+
+    #[test]
+    fn an_event_stream_recheck_never_keeps_an_idle_device_alive() {
+        let (_dir, store) = store();
+        let user = store.create_user("u@x.org", "U", None, false).unwrap();
+        let day = 24 * 3600;
+        let expires = |key: &str| -> i64 {
+            store
+                .conn()
+                .query_row("SELECT expires_at FROM session WHERE id = ?1", [key], |r| {
+                    r.get(0)
+                })
+                .unwrap()
+        };
+        // Signed in 89 days ago and only streaming since: the recheck looks, never renews.
+        let start = unix_now() - 89 * day;
+        let token = store
+            .create_session_at(start, Some(user), None, Some("Laptop"), |_| true)
+            .unwrap()
+            .unwrap();
+        let key = token_key(&token);
+        let member = store
+            .member_at(&key, Some(Kind::Device), start, false)
+            .unwrap();
+        assert!(store.current(&member).is_some(), "still live today");
+        assert_eq!(expires(&key), start + auth::DEVICE_IDLE, "not renewed");
+        let later = start + 91 * day;
+        assert!(store.member_at(&key, None, later, false).is_none());
+        // A request made with it renews it.
+        assert!(store.member(&key, Some(Kind::Device)).is_some());
+        assert!(expires(&key) > start + auth::DEVICE_IDLE);
     }
 
     #[test]
