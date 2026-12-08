@@ -1,11 +1,16 @@
 # Self-hosting
 
 A server runs the same `fluffmind` binary in one container, from the repository's
-`Dockerfile` (SPA build → static Rust binary → small Alpine image with `git`).
+`Dockerfile` (SPA build → static Rust binary → small Alpine image with `git`). Each release
+publishes it as `ghcr.io/chatondearu/fluffmind:<version>`, plus `:beta` (newest
+pre-release) or `:latest` (newest stable), `linux/amd64` only.
 
 ## Coolify (3 steps)
 
-1. Create a **Docker Compose** resource on the repository with `docker-compose.coolify.yml`.
+1. Create the resource: a **Docker Compose Empty** resource with the content of
+   `docker-compose.coolify-image.yml` (the published image; `FLUFFMIND_IMAGE_TAG` picks the
+   tag, default `beta`), or a **Docker Compose** resource on the repository with
+   `docker-compose.coolify.yml` (built from source).
 2. Set `FLUFFMIND_ADMIN_EMAIL`: the first admin. Coolify generates the password
    (`SERVICE_PASSWORD_ADMIN`, shown in the environment UI) and a domain on port 8788.
 3. Deploy, open the domain and sign in: vault `notes` (`/vaults/notes`) is ready.

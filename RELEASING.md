@@ -1,0 +1,120 @@
+# Releasing
+
+A release is a `v<version>` tag on `main`. The tag runs
+[`.github/workflows/release-portable.yml`](.github/workflows/release-portable.yml) (workflow
+**Release**); nothing is published by hand.
+
+## Version
+
+[Semantic Versioning](https://semver.org/). `2.x` is the Rust binary (v1, the Node app, was
+never tagged). A `-` suffix (`2.0.0-beta.1`, `2.1.0-rc.1`) makes a pre-release.
+
+The version lives in two files, and the workflow refuses a tag that disagrees with either:
+
+- `crates/fluffmind-server/Cargo.toml` (and its entry in `Cargo.lock`): `fluffmind --version`
+  and the MCP server info read it at build time;
+- the root `package.json`.
+
+The workspace packages (`apps/*`, `packages/*`) are private and keep `0.0.1`. The frozen
+daemon crate keeps its own version.
+
+## Cut a release
+
+1. On a branch, bump the version in `crates/fluffmind-server/Cargo.toml` and `package.json`,
+   then refresh the lock: `mise exec -- cargo update -p fluffmind-server --offline`.
+2. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [<version>] - <YYYY-MM-DD>`, add an
+   empty `## [Unreleased]` above it and update the link references at the bottom. Build the
+   section from the PRs merged since the last tag (`gh pr list --state merged --search
+   "merged:>YYYY-MM-DD"`). Its text becomes the GitHub Release notes, as written.
+3. Open the PR, wait for CI to be green, merge it.
+4. Tag the merge commit on `main` and push the tag:
+
+   ```sh
+   git switch main && git pull
+   git tag -a v<version> -m "Fluffmind <version>"
+   git push origin v<version>
+   ```
+
+## What CI does on the tag
+
+1. **version**: the tag, `Cargo.toml` and `package.json` agree, and `CHANGELOG.md` has a
+   `## [<version>]` section. Otherwise the run stops before building anything.
+2. **package** (4 runners): builds the SPA and `fluffmind` for `darwin-arm64`, `darwin-x64`,
+   `linux-x64` (static musl) and `win-x64`, checks `fluffmind --version`, smokes the binary
+   (`scripts/portable-smoke.mjs`: start → save → snapshot → MCP → stop) and packs
+   `fluffmind-<target>.tar.gz` (`.zip` on Windows) with its `SHA256SUMS` line.
+3. **image**: `docker compose up --build`, the team-mode smoke (`scripts/image-smoke.mjs`),
+   then pushes `ghcr.io/chatondearu/fluffmind:<version>` and `:beta` (pre-release) or
+   `:latest` (stable). linux/amd64 only.
+4. **release**: creates the GitHub Release `Fluffmind <version>` (a pre-release when the
+   version has a `-` suffix) with the CHANGELOG section as notes, the four archives and one
+   merged `SHA256SUMS`.
+
+Nothing is published unless every binary smoked; the GitHub Release comes last, after the
+image is pushed.
+
+## Verify
+
+- The release page lists 4 archives and `SHA256SUMS`, and is marked pre-release when it
+  should be.
+- Download one archive: `shasum -a 256 -c SHA256SUMS --ignore-missing`, then
+  `./fluffmind --version` prints `fluffmind <version>`.
+- `docker pull ghcr.io/chatondearu/fluffmind:<version>` works without logging in (see
+  below for the first release).
+
+**First release only**: GHCR creates the `fluffmind` package **private**, even from a public
+repository. Make it public once: GitHub profile → **Packages** → `fluffmind` → **Package
+settings** → **Danger Zone** → **Change visibility** → Public. Until then Coolify and
+`docker pull` get "unauthorized". The `org.opencontainers.image.source` label in the
+`Dockerfile` links the package to the repository (its access, not its visibility).
+
+## Dry run
+
+**Actions → Release → Run workflow** (on any branch) builds, checks and smokes the binaries
+and uploads them as workflow artifacts; it publishes no image and no release. Locally, on
+the current machine:
+
+```sh
+pnpm build && cargo build --release -p fluffmind-server
+node scripts/portable-smoke.mjs target/release/fluffmind
+node scripts/package-portable.mjs --target darwin-arm64 --bin target/release/fluffmind
+```
+
+The image, as CI job `image` and the release's `image` job run it:
+
+```sh
+FLUFFMIND_ADMIN_EMAIL=admin@example.com FLUFFMIND_ADMIN_PASSWORD=smoke-password docker compose up -d --build --wait
+node scripts/image-smoke.mjs http://127.0.0.1:8788 admin@example.com smoke-password
+docker compose down -v
+```
+
+## A failed run
+
+- **Before the release job** (a build, a smoke or the image failed): nothing is on the
+  release page. Fix on `main`, bump to a new version (`2.0.0-beta.2`), tag again. If the
+  image job had already pushed, the new version's push replaces `:beta` / `:latest`.
+- **Only the release job failed** (e.g. a GitHub hiccup): re-run the failed jobs from the
+  workflow run page; the artifacts are still there.
+
+## Roll back
+
+Never move or reuse a published tag: people and Coolify resources may already have pulled
+it. Fix forward with a new version, and meanwhile:
+
+1. **GitHub Release**: edit it and mark it pre-release (or delete the release; keep the tag),
+   and say why at the top of its notes.
+2. **Image channel**: point `:beta` (or `:latest`) back at the previous good version,
+   without rebuilding:
+
+   ```sh
+   docker buildx imagetools create -t ghcr.io/chatondearu/fluffmind:beta \
+     ghcr.io/chatondearu/fluffmind:<previous version>
+   ```
+
+   (needs `docker login ghcr.io` with a token that has `write:packages`).
+3. **Deployments**: a Coolify resource on `docker-compose.coolify-image.yml` sets
+   `FLUFFMIND_IMAGE_TAG=<previous version>` and redeploys; one built from the repository
+   redeploys the previous commit. A laptop downloads the previous archive from its release
+   page. `fluffmind.db` schema steps only run forward at start (an older binary does not undo
+   them): before going back across a release that added one, restore the `/data` backup
+   taken before the upgrade. Notes are plain files and never need a rollback.
