@@ -129,8 +129,10 @@ fn open_no_follow(path: &Path) -> Option<(std::fs::File, std::fs::Metadata)> {
     let meta = file.metadata().ok()?;
     // FILE_ATTRIBUTE_REPARSE_POINT.
     #[cfg(windows)]
-    if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 {
-        return None;
+    {
+        if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 {
+            return None;
+        }
     }
     meta.is_file().then_some((file, meta))
 }
