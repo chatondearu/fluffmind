@@ -55,8 +55,9 @@ vault routes, through its existing `/login` and limiters.
       `retryAfter`, 429).
 - [ ] Every revoke path ends device rows **and their open event streams**: `POST /logout`
       (bearer), team revoke-all, team `DELETE /api/sessions/{id}`, admin `…/sign-out`, disabled
-      account, team password change, solo `PUT /api/lock` and `set-pin|set-password`, and
-      `DELETE /api/devices/{id}`.
+      account, team password change, a used set-password link (team), solo `PUT /api/lock` and
+      `set-pin|set-password`, and `DELETE /api/devices/{id}`. An event stream's own re-check
+      never renews a device's idle expiry (only a request made with it does).
 - [ ] `/health` shape and `api = 1`.
 - [ ] Clippy, fmt, `cargo test`, `pnpm run parity` clean.
 

@@ -1981,6 +1981,29 @@ async fn every_team_revoke_ends_device_credentials_and_their_streams() {
         StatusCode::UNAUTHORIZED
     );
 
+    // A set-password link (a forgotten password) used: the account's old sessions end.
+    let token = device_of(app, "reader").await;
+    let mut stream = device_stream(app, &token).await;
+    let link = request(
+        &Method::POST,
+        &format!("/api/admin/users/{}/password-link", id("reader")),
+        None,
+        Some(&admin),
+    );
+    let path = call(app, link).await.json()["path"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let reset = request(
+        &Method::POST,
+        &path,
+        Some(json!({ "password": "a reset password" })),
+        None,
+    );
+    assert_eq!(call(app, reset).await.status, StatusCode::OK);
+    assert_eq!(device_status(app, &token).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(next_events(&mut stream, 1, tick).await, None);
+
     // A disabled account: 401 (the app shows "signed out"), not 403.
     let grant = request(
         &Method::PUT,

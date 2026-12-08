@@ -28,11 +28,30 @@ browser opens on it, and install the UI as a window of its own.
 - **Install as an app.** The UI has a web manifest and icons: Chrome and Edge offer "Install",
   Safari on macOS "Add to Dock", for a window of its own with a Dock or taskbar icon. No
   service worker: nothing is cached offline.
+- **Device sign-in** (remote servers, RS1): `POST /login` with a `device` name answers a
+  bearer credential (`fm_device_…`) instead of a cookie, through the same limiters and
+  lockouts. It opens only the UI vault routes, your pins, `/api/vaults`, `/api/session` and
+  `/logout` (403 everywhere else, admins included); it ends after 90 days without use, and 1
+  year after sign-in at most. Every sign-out path ends it and its open live updates. This is
+  what the FluffMind app on another computer will use to reach this server.
+- **Signed-in apps.** Team members see them in Settings → Security → Your sessions ("App on
+  …") and sign them out there; a locked solo server lists them in Settings → Security and signs
+  one out without changing the lock (`GET|DELETE /api/devices`).
 
 ### Changed
 
-- `GET /health` answers `{ "ok": true, "app": "fluffmind" }` (was `{ "ok": true }`), so a
-  second run can tell a running fluffmind from another program on the port.
+- `GET /health` answers `{ "ok": true, "app": "fluffmind", "api": 1, "signIn": … }` (was
+  `{ "ok": true }`): `app` lets a second run tell a running fluffmind from another program on
+  the port; `api` (the version of the routes a signed-in app uses) and `signIn` (`pin`,
+  `password`, `email-password` or `none`) tell another computer's app whether and how it can
+  sign in.
+
+### Upgrade notes
+
+- **Before rolling back to an earlier binary, sign out every app** (Settings → Security, or
+  `DELETE /api/devices/{id}` / `DELETE /api/sessions/{id}`): an older binary does not know
+  session kinds, so it would accept a device credential as a session cookie, on every route.
+  Or restore the `/data` backup taken before the upgrade ([RELEASING.md](./RELEASING.md#roll-back)).
 
 ### Security
 
