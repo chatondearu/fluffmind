@@ -34,9 +34,17 @@ fluffmind serve        # then open http://127.0.0.1:8788 (see § Laptop for what
 ```
 
 The tap is this repository (`Formula/fluffmind.rb`); it installs the binary of the newest
-release, pre-releases included. `brew upgrade fluffmind` moves to the next one. Why Homebrew
-on macOS: the binary is not signed by Apple, and Gatekeeper blocks it when a browser downloads
-it; Homebrew downloads with `curl`, which leaves no quarantine mark, so it runs as is.
+release, pre-releases included. The formula is bumped for each release
+(`scripts/bump-formula.sh`, [RELEASING.md](./RELEASING.md) step 5); then
+`brew update && brew upgrade fluffmind` installs it. Why Homebrew on macOS: the binary is not
+signed by Apple, and Gatekeeper blocks it when a browser downloads it; Homebrew downloads with
+`curl`, which leaves no quarantine mark, so it runs as is.
+
+Name clash: the agent CLI's `scripts/install-cli.sh` writes `~/.local/bin/fluffmind` (no
+`serve` command). If `~/.local/bin` comes before the Homebrew prefix in `PATH`, it hides the
+server: `which -a fluffmind` lists both. Fix: put the Homebrew prefix first in `PATH`, or
+reinstall the wrapper into a folder later in `PATH` (`FLUFFMIND_BIN_DIR`), or call
+`"$(brew --prefix)/bin/fluffmind"`.
 
 ### Laptop (2 steps, 1 file)
 

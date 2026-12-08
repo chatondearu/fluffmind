@@ -45,6 +45,10 @@ See `scripts/install-cli.sh` for override env vars (`FLUFFMIND_INSTALL_MODE`,
 `FLUFFMIND_BIN_DIR`). A Nix flake package is also available:
 `nix run github:chatondearu/fluffmind#fluffmind-cli`.
 
+The wrapper shares its name with the server binary: if `~/.local/bin` comes before the
+Homebrew prefix in `PATH`, it hides a `brew install fluffmind` server (`which -a fluffmind`
+lists both); set `FLUFFMIND_BIN_DIR` to a folder later in `PATH`, or reorder `PATH`.
+
 The CLI requires **Node 22.6+** (for `--experimental-strip-types`, since the
 package ships TypeScript source directly). Its shebang uses `env -S`, which
 Alpine's default busybox `env` doesn't support — on Alpine, either install GNU
