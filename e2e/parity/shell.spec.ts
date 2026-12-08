@@ -24,13 +24,15 @@ test(...item('shell.vault-button', 'vault button: letter avatar, name, chevron')
 })
 
 test(...item('shell.vault-menu', 'vault menu: vaults with ✓ and hints, add, settings; last note per vault'), async ({ page, ui }) => {
+  // Owner decision (2026-12-08): admins own every vault on the app (R5a), so the prototype's
+  // viewer is split: an admin part (Ada) and a member part (Linus, Archive read).
   await ui.open(NOTE, { mode: 'team' })
   const btn = page.getByRole('button', { name: /Vault: Handbook/ })
   await btn.click()
   const menu = page.getByRole('menu', { name: 'Switch vault' })
   await expect(menu.getByText('Vaults', { exact: true })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: /Handbook.*✓/ })).toBeVisible()
-  await expect(menu.getByRole('menuitem', { name: /Archive.*read-only/ })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: /Archive/ })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: /neomind/ })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: 'Add vault…' })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: 'Vault settings' })).toBeVisible()
@@ -39,6 +41,10 @@ test(...item('shell.vault-menu', 'vault menu: vaults with ✓ and hints, add, se
   await page.getByRole('button', { name: /Vault: neomind/ }).click()
   await page.getByRole('menuitem', { name: /Handbook/ }).click()
   await expect(ui.title()).toHaveText('Onboarding')
+
+  await ui.open(NOTE, { mode: 'team', user: 'linus' })
+  await page.getByRole('button', { name: /Vault: Handbook/ }).click()
+  await expect(page.getByRole('menu', { name: 'Switch vault' }).getByRole('menuitem', { name: /Archive.*read-only/ })).toBeVisible()
 })
 
 test(...item('shell.sidebar-rows', 'Search (⌘K), New note (not on read-only), Today\'s note, Graph'), async ({ page, ui }) => {

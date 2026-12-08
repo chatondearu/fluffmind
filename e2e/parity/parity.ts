@@ -29,7 +29,7 @@ export const screens: Record<string, Entry> = status.screens
 /** A running app instance: one `app*` project of playwright.config.ts. */
 export interface Instance { name: string, mode: Mode, lock: Lock }
 
-/** Team instance accounts `open()` signs in with (data.js users, seeded by e2e/parity/team-instance.mjs). */
+/** Team instance accounts `open()` signs in with (data.js users, seeded by e2e/parity/instances.mjs). */
 const TEAM_ACCOUNTS = { ada: 'ada@example.org', linus: 'linus@example.org' }
 const TEAM_PASSWORD = 'fluffmind-parity'
 

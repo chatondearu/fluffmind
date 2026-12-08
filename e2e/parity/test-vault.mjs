@@ -7,7 +7,7 @@
 // <out dir>/vaults/<id>/<note>.md per prototype vault (Handbook, neomind, Archive) and
 // <out dir>/data/fluffmind.toml declaring them, Handbook first (a solo instance serves the
 // first vault). Archive is read-only in the team shape through a `read` grant (data.js
-// `grants`), which team-instance.mjs sets through the API: fluffmind.toml has no such field.
+// `grants`), which instances.mjs sets through the API: fluffmind.toml has no such field.
 import assert from 'node:assert/strict'
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'

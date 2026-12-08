@@ -68,6 +68,8 @@ test(...item('settings.appearance', 'Appearance: Theme, Language, Open notes in,
 })
 
 test(...item('settings.vault', 'Vault: fields, Git snapshots, Snapshot now, owner-only notice, Remove vault'), async ({ page, ui }) => {
+  // Owner decision (2026-12-08): admins own every vault on the app (R5a), so the prototype's
+  // viewer is split: an admin part (Ada) and a member part (Linus, Archive read).
   await ui.open('/settings/vault', { mode: 'team' })
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Vault · Handbook/)
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Handbook')
@@ -83,8 +85,9 @@ test(...item('settings.vault', 'Vault: fields, Git snapshots, Snapshot now, owne
   await expect(dialog).toContainText('stay on disk')
   await dialog.getByRole('button', { name: 'Cancel' }).click()
 
-  await ui.go('/v/neomind/n/memory/index')
+  await ui.open('/v/archive/n/index', { mode: 'team', user: 'linus' })
   await ui.go('/settings/vault')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Vault · Archive/)
   await expect(page.getByText('Only a vault owner or an admin can change these settings.')).toBeVisible()
   await expect(page.getByLabel('Name', { exact: true })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Remove vault…' })).toHaveCount(0)
