@@ -6,6 +6,12 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Release workflow with immutable releases: the GitHub Release is created as a draft, gets
+  its binaries and `SHA256SUMS`, then is published (`v2.0.0-beta.1` was published first and
+  has no binaries; its image is on GHCR).
+
 ## [2.0.0-beta.1] - 2026-12-08
 
 The first release of Fluffmind 2. Version 1 (never tagged) was a Node app: a Nuxt server,

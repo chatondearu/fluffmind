@@ -46,9 +46,18 @@ daemon crate keeps its own version.
 3. **image**: `docker compose up --build`, the team-mode smoke (`scripts/image-smoke.mjs`),
    then pushes `ghcr.io/chatondearu/fluffmind:<version>` and `:beta` (pre-release) or
    `:latest` (stable). linux/amd64 only.
-4. **release**: creates the GitHub Release `Fluffmind <version>` (a pre-release when the
-   version has a `-` suffix) with the CHANGELOG section as notes, the four archives and one
-   merged `SHA256SUMS`.
+4. **release**: creates the GitHub Release `Fluffmind <version>` as a **draft** (a
+   pre-release when the version has a `-` suffix) with the CHANGELOG section as notes, uploads
+   the four archives and one merged `SHA256SUMS` to it, then publishes it. It refuses a tag
+   whose release is already published, and replaces a draft left by an earlier attempt.
+
+The repository has [immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases)
+on: once a release is published its assets and tag are locked (only the title, notes and the
+pre-release / latest flags stay editable), and a deleted release's tag name can never be used
+again. So every asset must be on the draft before it is published, and a published release
+that is missing assets cannot be fixed: cut the next version. `v2.0.0-beta.1` is such a case:
+it shipped the GHCR image (`ghcr.io/chatondearu/fluffmind:2.0.0-beta.1`) but its release
+was published before the uploads and has no binaries.
 
 Nothing is published unless every binary smoked; the GitHub Release comes last, after the
 image is pushed.
@@ -93,8 +102,11 @@ docker compose down -v
 - **Before the release job** (a build, a smoke or the image failed): nothing is on the
   release page. Fix on `main`, bump to a new version (`2.0.0-beta.2`), tag again. If the
   image job had already pushed, the new version's push replaces `:beta` / `:latest`.
-- **Only the release job failed** (e.g. a GitHub hiccup): re-run the failed jobs from the
-  workflow run page; the artifacts are still there.
+- **Only the release job failed** (e.g. a GitHub hiccup): if the release is still a draft
+  (or absent), re-run the failed jobs from the workflow run page; the artifacts are still
+  there and the job starts again from a clean draft. If it was published, it is immutable:
+  bump to the next pre-release (`2.0.0-beta.2`), tag again, and say at the top of the broken
+  release's notes which version replaces it.
 
 ## Roll back
 

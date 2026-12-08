@@ -4,8 +4,9 @@
 # static musl so it does not depend on the runner's glibc.
 #
 # On a `v*` tag, after every binary smoked: the image is built, smoked like CI job `image` and
-# pushed to GHCR, then the GitHub Release is created (a pre-release when the version has a
-# `-` suffix) with the CHANGELOG section as notes, the archives and SHA256SUMS. A manual run
+# pushed to GHCR, then the GitHub Release is created as a draft (a pre-release when the version
+# has a `-` suffix) with the CHANGELOG section as notes, the archives and SHA256SUMS, and only
+# then published (the repository has immutable releases). A manual run
 # only builds, smokes and uploads the binaries as workflow artifacts.
 name: Release
 
@@ -275,13 +276,24 @@ jobs:
           } >> release-notes.md
           cat release-notes.md
 
+      # Immutable releases (RELEASING.md): a published release takes no new asset and its tag
+      # name can never be reused, so the assets go on a draft that is published last
+      # (https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases).
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          name: Fluffmind ${{ needs.version.outputs.version }}
-          body_path: release-notes.md
-          prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
-          files: release-assets/*
-          fail_on_unmatched_files: true
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          if draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [[ "$draft" != true ]]; then
+              echo "::error::release $GITHUB_REF_NAME is already published and immutable: bump to the next version and tag again (RELEASING.md § A failed run)"
+              exit 1
+            fi
+            # A draft left by an earlier attempt: start again from a clean one.
+            gh release delete "$GITHUB_REF_NAME" --yes
+          fi
+          gh release create "$GITHUB_REF_NAME" release-assets/* --draft --verify-tag \
+            --title "Fluffmind $VERSION" --notes-file release-notes.md --prerelease="$PRERELEASE"
+          gh release edit "$GITHUB_REF_NAME" --draft=false
