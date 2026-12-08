@@ -12,6 +12,17 @@ All notable changes to Fluffmind are listed here. The format follows
   its binaries and `SHA256SUMS`, then is published (`v2.0.0-beta.1` was published first and
   has no binaries; its image is on GHCR).
 
+### Security
+
+- **GitHub vaults: a tree bomb no longer exhausts memory.** The checkout-size check read the
+  whole `git ls-tree` listing before counting it, so a few KB of nested trees pushed to a
+  tracked branch (millions of paths) could take gigabytes and crash the server on a clone or
+  an update. The listing is now counted as git writes it, and git is stopped at the first entry
+  over the 200,000-file or 2 GiB cap (or a path over 4,096 bytes); the vault is left untouched.
+  Every other git answer is capped at 64 MiB.
+- A new vault id that differs from an existing one only by case (`Notes` / `notes`) is
+  refused: on a case-insensitive filesystem both would share one deploy key folder.
+
 ## [2.0.0-beta.1] - 2026-12-08
 
 The first release of Fluffmind 2. Version 1 (never tagged) was a Node app: a Nuxt server,
