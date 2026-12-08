@@ -40,12 +40,45 @@ jobs:
       - name: Test
         run: pnpm test
 
+      # Includes the SPA the binary embeds (`@fluffmind/web` build = `nuxt generate`).
       - name: Build
         run: pnpm build
 
-      # The SPA the Rust core embeds (PLAN-043 R4a).
-      - name: SPA build
-        run: pnpm --filter @fluffmind/web run generate
+  # The one image (PLAN-043 R8): build it with the compose file, run it in team mode, smoke
+  # sign-in → vault under /vaults → save → snapshot → MCP, and report its size.
+  image:
+    runs-on: ubuntu-24.04
+    env:
+      FLUFFMIND_ADMIN_EMAIL: admin@example.com
+      FLUFFMIND_ADMIN_PASSWORD: ci-smoke-password
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build and start
+        run: docker compose up -d --build --wait
+
+      - name: Smoke
+        run: node scripts/image-smoke.mjs http://127.0.0.1:8788 "$FLUFFMIND_ADMIN_EMAIL" "$FLUFFMIND_ADMIN_PASSWORD"
+
+      - name: Image size
+        run: |
+          image="$(docker compose images -q fluffmind)"
+          size="$(docker image inspect "$image" --format '{{.Size}}')"
+          echo "fluffmind image: $((size / 1000000)) MB ($size bytes)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Logs
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop
+        if: always()
+        run: docker compose down -v
 
   # Rust sync daemon (ADR-020): Cargo is outside pnpm/Turborepo, so it gets its own job.
   rust:
@@ -87,8 +120,8 @@ jobs:
           for _ in $(seq 1 100); do curl -fs http://127.0.0.1:8787/health >/dev/null && break; sleep 0.2; done
           node scripts/daemon-contract-smoke.mjs http://127.0.0.1:8787 --vault "$vault"
 
-  # PLAN-043 parity gate: the Rust core must answer like the Node server on the fixture
-  # vault (scripts/parity/README.md lists the known differences).
+  # PLAN-043 parity gate: the Rust core must answer as the Node server did on the fixture
+  # vault (answers recorded in scripts/parity/expected.json before R8 removed Node).
   parity:
     runs-on: ubuntu-24.04
     steps:
@@ -123,7 +156,7 @@ jobs:
         run: cargo build --locked -p fluffmind-server
 
       - name: Parity
-        run: pnpm parity
+        run: pnpm run parity
 
       # PLAN-043 R6: the packages/cli suite against the binary (src/core.test.ts fails, never
       # skips, when FLUFFMIND_CORE_BIN is set).
