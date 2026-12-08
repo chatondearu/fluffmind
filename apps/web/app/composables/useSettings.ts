@@ -23,7 +23,9 @@ export async function useSettings() {
   const { vaults, vaultId, team, admin, session } = useVaults()
   const remembered = useState('vault-id', () => 'default')
   await loadVaults()
-  const id = pickVault(vaults.value.map(v => v.id), [vaultId.value, lastVault()])
+  // The remembered vault itself, not `vaultId`: that one already falls back to the first
+  // vault, which would hide the last visited one after a reload.
+  const id = pickVault(vaults.value.map(v => v.id), [remembered.value, lastVault()])
   if (id && id !== vaultId.value) remembered.value = id
   const vault = computed(() => vaults.value.find(v => v.id === vaultId.value) ?? null)
   const owns = computed(() => vaults.value.some(v => v.role === 'owner'))
