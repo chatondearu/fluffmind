@@ -14,14 +14,15 @@ a class in `server.rs::need` and a row in its route-table tests.
 
 - `nuxi dev` proxies `/api` to `FLUFFMIND_CORE_URL` (default `http://127.0.0.1:8788`): run
   `cargo run -p fluffmind-server -- serve --vault <folder>` next to `pnpm run web:dev`.
-- The binary serves its own sign-in, invitation and lock pages (`lock.html`); the SPA only
-  runs once a request is allowed. Every write must be JSON (CSRF guard): a call without a
-  body sends `body: {}`.
+- The binary serves its own sign-in, invitation, set-password, lock and forward-auth refusal
+  pages (`crates/fluffmind-server/src/lock.html`, the prototype's lock card since UI-8); the
+  SPA only runs once a request is allowed, so a lock or sign-in change is a binary change.
+  Every write must be JSON (CSRF guard): a call without a body sends `body: {}`.
 - API answer shapes live in `app/utils/vault-types.ts` (the former Node server's shapes, kept
   by the binary: `GET /api/notes`, `/api/notes/:id`, `/api/graph`).
 - Live updates: `useVaultInvalidate` opens `EventSource('/api/events?vault=<id>')`.
 - Some screens still call routes the binary never had (e.g. GitHub, v1 workspaces); the
-  settings, team and sign-in screens that replace them are cards UI-8 and UI-9.
+  settings and team screens that replace them are card UI-9.
 
 ## Conventions
 
@@ -104,4 +105,13 @@ a class in `server.rs::need` and a row in its route-table tests.
   gray-matter, which needs Node's `Buffer` and throws in the browser.
 - Card text goes through `writeInlinesToDom` (DOM text and chips, never HTML); tag chips and
   wikilinks are opened by `NotePane`. Moving a card from the keyboard: its `⋯` menu,
-  "Move to <column>".
+  "Move to <column>" (said in a live region, the focus stays on the card's `⋯`). Leaving a
+  board whose Markdown YAML does not parse asks first (nothing saves it meanwhile).
+
+## Onboarding (PRD-044 UI-8)
+
+- `pages/onboarding.vue` (layout `bare`, which owns `<main>`): "Add vault…" and `/` with no
+  vault. It writes the entry with `PUT /api/admin/vaults/{id}` (`{ name, path, git, gitInit }`;
+  the solo owner and team admins), adds an `index` note to an empty folder, then opens
+  `/v/<id>`. Id and default folder (next to the first vault) are `utils/onboarding.ts`. The
+  Git remote source is disabled until the binary clones (`ui-redesign-onboarding-git-clone`).

@@ -67,7 +67,6 @@
     lock: load('lock', 'none'), // 'none' | 'pin' | 'password' | 'users'
     unlocked: true,
     failures: 0,
-    lockouts: 0,
     lockUntil: 0,
     tabs: {},
     split: null,
@@ -784,9 +783,8 @@
     }
     S.failures++
     if (S.failures >= 5) {
-      S.lockouts++
-      S.failures = 0
-      S.lockUntil = Date.now() + 15000 * 2 ** (S.lockouts - 1)
+      // As the binary (R4b): 30 s after 5 failures, then each further failure doubles it.
+      S.lockUntil = Date.now() + 30000 * 2 ** (S.failures - 5)
       S.lockErr = ''
     } else {
       S.lockErr = `Wrong ${S.lock === 'pin' ? 'PIN' : 'password'}. ${5 - S.failures} attempt${5 - S.failures === 1 ? '' : 's'} left.`

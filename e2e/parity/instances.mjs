@@ -3,6 +3,8 @@
 //
 // - solo (project `app`): `fluffmind serve` on the test vault (test-vault.mjs), with the
 //   prototype's pinned notes (per user, R5c: set through the API, never in the vault);
+// - pin / password (projects `app-pin`, `app-password`, UI-8): a solo instance on its own copy,
+//   locked first with `fluffmind set-pin` / `set-password` (one stdin line): PIN, MASTER;
 // - team (project `app-team`): the same on its own copy, in team mode (the data.js admin, Ada,
 //   is the first admin), then given the prototype's people (prototypes/ui-redesign/data.js
 //   `users`, `teams`, `grants`) through the R5a API: everyone else joins through an invitation
@@ -21,6 +23,8 @@ import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 
 const PASSWORD = 'fluffmind-parity' // = TEAM_PASSWORD in parity.ts
+// The prototype's lock secrets (app.js submitLock), so one test types the same on both targets.
+const SECRETS = { pin: '123456', password: 'fluffmind' }
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -32,14 +36,22 @@ const admin = users.find(u => u.role === 'Admin')
 
 const answers = base => fetch(`${base}/health`).then(r => r.ok, () => false)
 
-/** Starts one instance; resolves to `{ url, stop }` once it answers (and, for team, is seeded). */
-export async function startInstance ({ bin, out, port, team = false }) {
+/**
+ * Starts one instance; resolves to `{ url, stop }` once it answers (and, for team, is seeded).
+ * `lock`: `pin` or `password` locks a solo instance first.
+ */
+export async function startInstance ({ bin, out, port, team = false, lock = 'none' }) {
   const base = `http://127.0.0.1:${port}`
   if (await answers(base))
     throw new Error(`${base} already answers /health: a parity instance left over from another run? Stop it, then run again.`)
   const vault = spawnSync(process.execPath, [path.join(here, 'test-vault.mjs'), out], { stdio: 'inherit' })
   if (vault.status !== 0)
     throw new Error(`test-vault.mjs ${out}: exit ${vault.status}`)
+  if (lock === 'pin' || lock === 'password') {
+    const set = spawnSync(path.resolve(bin), [`set-${lock}`, '--data-dir', path.join(out, 'data')], { input: `${SECRETS[lock]}\n`, encoding: 'utf8' })
+    if (set.status !== 0)
+      throw new Error(`set-${lock}: exit ${set.status}\n${set.stderr}`)
+  }
 
   const log = path.join(path.resolve(out), 'fluffmind.log')
   const server = spawn(path.resolve(bin), ['serve', '--data-dir', path.join(out, 'data'), '--port', String(port)], {
@@ -60,6 +72,8 @@ export async function startInstance ({ bin, out, port, team = false }) {
     }
     if (team)
       await seed(base)
+    else if (SECRETS[lock])
+      await seedPins(base, await unlock(base, SECRETS[lock]))
     else
       await seedPins(base)
   }
@@ -92,6 +106,14 @@ async function seedPins (base, cookie) {
     const pins = ['index', 'roadmap', 'memory/index'].filter(p => notes.includes(p))
     await send(base, 'PUT', `/api/vaults/${id}/prefs/pins`, { pins }, cookie)
   }
+}
+
+/** The session cookie of a solo lock opened with `secret` (`fm_session=…`). */
+async function unlock (base, secret) {
+  const res = await send(base, 'POST', '/login', { secret })
+  const cookie = res.headers.getSetCookie().find(c => c.startsWith('fm_session='))?.split(';')[0]
+  assert.ok(cookie, 'unlock sets fm_session')
+  return cookie
 }
 
 async function seed (base) {

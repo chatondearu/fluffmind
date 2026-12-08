@@ -65,7 +65,9 @@ Cards created by UI slices for work they did not ship.
 
 - [[ui-redesign-editor-strings-i18n]] (from UI-1): `packages/editor-blocks` strings (slash menu, block placeholders, toolbars) through i18n; with UI-5.
 - [[ui-redesign-parity-team-instance]] (from UI-1): team-shape app instance in `parity-ui` (Archive read-only grant); before the first team-shape item is done (UI-3).
-- [[ui-redesign-shell-footer-lock-test]] (from UI-3): the footer ships in UI-3, its test `shell.footer` needs a PIN-locked app instance and UI-8's lock card, so the item moved to UI-8.
+- [[ui-redesign-shell-footer-lock-test]] (from UI-3): the footer ships in UI-3, its test `shell.footer` needs a PIN-locked app instance and UI-8's lock card, so the item moved to UI-8. **Done in UI-8** (projects `app-pin`, `app-password`; `palette.commands` part `pin`).
+- [[ui-redesign-onboarding-git-clone]] (from UI-8): the onboarding's "Git remote" card is shown disabled ("not available yet"): the binary cannot clone a repository. Existing folder and new empty folder ship.
+- From UI-8, for UI-9 (`settings.security-solo`): the lock page types a PIN in 6 one-digit fields, while `fluffmind set-pin` (PRD-043) and the prototype's "Change…" dialog ("New PIN (6+ digits)") take 6 or more; a longer PIN is pasted whole. The Change dialog should say so, or PINs become exactly 6 digits (owner decision).
 - [[ui-redesign-vault-menu-agents-hint]] (from UI-3): the "agents" hint of `shell.vault-menu` needs the vault list to say which vaults have agent access; with UI-9.
 - [[ui-redesign-tree-folder-actions]] (from UI-3): folder create / rename / delete in the tree (the old sidebar had them, the prototype has none); owner decision first.
 - Found in UI-3, for UI-5 (`note.editing-keys`): the editor keeps Tab inside a note (the title and every block take it), so keyboard users cannot Tab out of a note body; the shell is reachable before it (skip link, sidebar, top bar). **Done in UI-5**: Tab only indents a list item that can indent, otherwise focus moves on.
@@ -114,7 +116,7 @@ Also at the bottom: graph filters (below the graph) and zoom buttons (bottom-rig
 - [x] `found.font` Inter (prototype falls back to the system font) and the type scale of the brief → UI-1
 - [x] `found.i18n` Every UI string from the EN / FR message files (English default; the prototype is English only, French is added on top) → UI-1 (setup), each slice for its screens
 - [ ] `found.buttons` Buttons primary / secondary / ghost / danger / danger-fill, icon buttons with labels → UI-9 (components: UI-2)
-- [ ] `found.fields` Text fields, selects, radio groups, checkboxes with label, help and error text → UI-8 (components: UI-2)
+- [x] `found.fields` Text fields, selects, radio groups, checkboxes with label, help and error text → UI-8 (components: UI-2)
 - [x] `found.segmented-tabs` Segmented control (`aria-pressed`) and underline tabs (ARIA tabs) → UI-5 (components: UI-2)
 - [x] `found.menus` Menus: keyboard arrows, Esc returns focus to the trigger, outside click closes, opens above when no room below → UI-3 (components: UI-2)
 - [x] `found.dialog` Modal dialog (native-dialog behaviour: focus inside, Esc, backdrop, focus back to the trigger), Enter submits the primary action → UI-3 (components: UI-2)
@@ -133,7 +135,7 @@ The seven `found.*` items above test the components on the screens that use them
 - [x] `shell.tree` Notes section: "+" button, file tree with folder rows (chevron + folder icon, `aria-expanded`), note rows (file or board icon, `aria-current`), indentation per level, expanded state remembered, the path to the current note auto-expanded → UI-3
 - [x] `shell.row-menu` Row `⋯` menu visible on hover **and** keyboard focus: Open in new tab, Open to the right, Copy link, Show Markdown, Rename… (dialog, refuses an existing path), Delete… (confirm dialog, danger) → UI-3
 - [x] `shell.tags` Tags section: coloured dot, name, count; current tag highlighted → UI-3
-- [ ] `shell.footer` Sidebar footer: Settings, Light/Dark theme toggle, Lock (only when a lock is set), Git snapshot status with dot → UI-8 (built in UI-3; its test signs in on the PIN lock page of UI-8, see § Deferred work)
+- [x] `shell.footer` Sidebar footer: Settings, Light/Dark theme toggle, Lock (only when a lock is set), Git snapshot status with dot → UI-8 (built in UI-3; its test signs in on the PIN lock page of UI-8, see § Deferred work)
 - [x] `shell.topbar` Top bar (the bottom bar on mobile, `shell.mobile`): sidebar toggle (`⌘\`, hides the sidebar), tab strip, note `⋯` menu (same items as the row menu) → UI-3
 - [x] `shell.tabs` Tabs: one per open note, current highlighted, close button per tab, `⌘`/`Ctrl`-click opens a new tab, kept per vault in localStorage (PRD-044 decision 5) → UI-3
 - [x] `shell.split` Split: button, `Alt`-click and "Open to the right"; the right pane has its own header and a close button; links clicked in the right pane open there; one note is never open in both panes → UI-3
@@ -147,7 +149,7 @@ The seven `found.*` items above test the components on the screens that use them
 
 - [x] `palette.open` `⌘K` palette: empty = Recent notes + commands; typing = Notes (title, path and content snippet), Tags (with counts), Commands → UI-4
 - [x] `palette.commands-prefix` `>` prefix = commands only → UI-4
-- [x] `palette.commands` Commands: New note, Today's daily note, Toggle Markdown / Rendered (`⌘⇧M`), Open graph, Switch vault…, Toggle theme, Toggle linked notes panel, Open a note to the right…, Snapshot now, Open settings, Add vault…, Lock now (when a lock is set), Invite people… (team) → UI-4 (two tests: a solo part and a team part, owner decision 2026-12-08; "Lock now" with a lock set: [[ui-redesign-shell-footer-lock-test]])
+- [x] `palette.commands` Commands: New note, Today's daily note, Toggle Markdown / Rendered (`⌘⇧M`), Open graph, Switch vault…, Toggle theme, Toggle linked notes panel, Open a note to the right…, Snapshot now, Open settings, Add vault…, Lock now (when a lock is set), Invite people… (team) → UI-4 (two tests: a solo part and a team part, owner decision 2026-12-08; "Lock now" with a lock set: a third part, `pin`, since UI-8)
 - [x] `palette.quick-switcher` `⌘O` quick switcher: notes only, "Create note "…"" when no title matches → UI-4
 - [x] `palette.modes` Vault mode ("Switch vault…") and link mode (picker for "Link to note" / `[[`) → UI-5 (both modes ship in UI-4; the test's link part needs UI-5's editor: "Add a block", the English slash menu, block test ids; orchestrator decision 2026-12-08)
 - [x] `palette.keyboard` Keyboard: ↑ ↓ ↵, `⌘↵` opens to the right, Esc closes and returns focus, Tab stays inside; footer hints → UI-4
@@ -191,11 +193,11 @@ The seven `found.*` items above test the components on the screens that use them
 
 ### Lock, sign-in, onboarding
 
-- [ ] `lock.pin` Lock card: logo, "Unlock FluffMind", location line, PIN as 6 one-digit fields (auto-advance, Backspace goes back, paste fills, auto-submit) → UI-8
-- [ ] `lock.password` Password lock: field + Show/Hide button (`aria-pressed`) → UI-8
-- [ ] `lock.lockout` Wrong attempts: "Wrong PIN. N attempts left."; after 5, "Too many attempts. Try again in N s." live countdown with fields disabled, delay doubling each lockout → UI-8
-- [ ] `lock.team-signin` Team sign-in: email + password, "No account? Ask an admin for an invitation link." → UI-8
-- [ ] `lock.onboarding` Onboarding: welcome, step 1 cards (Existing folder / New empty folder / Git remote), Name (error "Give the vault a name."), Folder path with solo/server help, step 2 snapshot radios + "no git" note, Back / Open vault; opens the new vault with a first note → UI-8
+- [x] `lock.pin` Lock card: logo, "Unlock FluffMind", location line, PIN as 6 one-digit fields (auto-advance, Backspace goes back, paste fills, auto-submit) → UI-8
+- [x] `lock.password` Password lock: field + Show/Hide button (`aria-pressed`) → UI-8
+- [x] `lock.lockout` Wrong attempts: "Wrong PIN. N attempts left."; after 5, "Too many attempts. Try again in N s." live countdown with fields disabled, delay doubling each lockout (the binary's limits: 30 s, then each further failure doubles it; the prototype follows them since UI-8) → UI-8
+- [x] `lock.team-signin` Team sign-in: email + password, "No account? Ask an admin for an invitation link." → UI-8
+- [x] `lock.onboarding` Onboarding: welcome, step 1 cards (Existing folder / New empty folder / Git remote), Name (error "Give the vault a name."), Folder path with solo/server help, step 2 snapshot radios + "no git" note, Back / Open vault; opens the new vault with a first note → UI-8
 
 ### Settings
 

@@ -50,7 +50,7 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `.output/public`, embedded by the binary). No `server/` directory: every API is the
   binary's. `nuxi dev` proxies `/api` to `FLUFFMIND_CORE_URL` (default
   `http://127.0.0.1:8788`, a running `fluffmind serve`). Some SPA screens still call routes
-  that never existed in the binary; their replacements are UI-lane cards (UI-8, UI-9).
+  that never existed in the binary; their replacements are UI-lane cards (UI-9).
 - `packages/design-system` — Reka UI + UnoCSS + Material Design 3 tokens. Has real
   content.
 - `crates/fluffmind-daemon` — the sync daemon in **Rust** (ADR-020), **frozen**: HTTP
@@ -92,7 +92,10 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   SHA-256); cookie `fm_session` is `HttpOnly; SameSite=Strict`, plus `Secure` off loopback
   (so serve a LAN/VPS bind over HTTPS). Every route except `/health` and `/login` needs a
   session or the bearer token; a page request gets the binary's own lock page (401), never
-  the SPA. 5 failed logins lock out for 30 s, doubling to 1 h (PIN: one shared counter;
+  the SPA (`lock.html`, the prototype's lock card since UI-8: 6 PIN digit fields, Show/Hide,
+  "N attempts left" from a 401's `attemptsLeft`, a live countdown from `retryAfter` / a 429's
+  `Retry-After`; also the sign-in, invitation, set-password and forward-auth refusal pages).
+  5 failed logins lock out for 30 s, doubling to 1 h (PIN: one shared counter;
   password: per client address, IPv6 by /64); 20 failures a minute from all clients pause
   every login. Each login re-reads the hash (a new secret of the same kind applies at once).
   The data dir is 0700, `fluffmind.toml` and `fluffmind.db*` 0600 (tightened on start).
@@ -106,7 +109,8 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   vault read/write/owner, admin, any account) and answers 403 below it; a new route needs a
   class there and a row in `tests/team_mode.rs`. Admins edit `[[vaults]]` from
   `/api/admin/vaults` (`toml_edit`, comments kept, vaults open and close without a restart;
-  entry fields stay admin-only). Vault roots pass `config::check_roots` at start and on
+  entry fields stay admin-only; since UI-8 the solo owner too, for the onboarding: any mode
+  but an open instance with `FLUFFMIND_ALLOW_OPEN=1`, which gets 403). Vault roots pass `config::check_roots` at start and on
   every edit: not `/`, the home folder or its parents, the data dir (or inside / above it), a
   system folder, or a parent/child of another vault. Event streams send a member only the vaults they can read
   and end with their session. Team logins are limited per account and per client; the

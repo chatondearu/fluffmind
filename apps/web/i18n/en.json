@@ -122,48 +122,6 @@
     },
     "title": "Appearance"
   },
-  "auth": {
-    "invitation": {
-      "accepted": "Invitation accepted. Welcome to the workspace.",
-      "accepting": "Accepting the invitation…",
-      "failed": "Could not accept the invitation.",
-      "goToLogin": "Go to sign in",
-      "invalid": "Invalid invitation.",
-      "openSettings": "Open workspace settings",
-      "retry": "Try again",
-      "signInRequired": "Sign in to accept this invitation.",
-      "title": "Workspace invitation"
-    },
-    "login": {
-      "authRequired": "Sign in to access this page.",
-      "createAccount": "Create an account",
-      "email": "Email",
-      "failed": "Sign-in failed.",
-      "github": "Continue with GitHub",
-      "githubEmailNotFound": "GitHub did not provide an email. Check that the GitHub App has the “Email addresses: Read-only” permission, or try again — a GitHub noreply email will be used if needed.",
-      "githubFailed": "GitHub sign-in failed ({error}).",
-      "inviteOnly": "Public sign-up is disabled. Use an invitation link.",
-      "noAccount": "No account yet?",
-      "password": "Password",
-      "submit": "Sign in",
-      "submitting": "Signing in…",
-      "subtitle": "Sign in to your Fluffmind space.",
-      "title": "Sign in"
-    },
-    "signup": {
-      "email": "Email",
-      "failed": "Sign-up failed.",
-      "github": "Continue with GitHub",
-      "haveAccount": "Already have an account?",
-      "name": "Name",
-      "password": "Password",
-      "signIn": "Sign in",
-      "submit": "Create my account",
-      "submitting": "Creating account…",
-      "subtitle": "Access Fluffmind with an email or GitHub account.",
-      "title": "Create an account"
-    }
-  },
   "board": {
     "addCard": "Add card",
     "addColumn": "Add column",
@@ -178,12 +136,18 @@
     "dragCard": "Drag to move card",
     "dragColumn": "Drag to move column",
     "editCard": "Edit card",
+    "leave": "Leave",
+    "leaveBody": "The YAML at the top of this file does not parse, so your edits are not saved. Leave and lose them?",
+    "leaveTitle": "Leave without saving?",
     "markDone": "Mark as done",
     "markNotDone": "Mark as not done",
     "moveTo": "Move to {title}",
+    "movedCard": "Card moved to {column}.",
+    "movedColumn": "Column {column} moved.",
     "newCardText": "New card text",
     "newColumn": "New column",
-    "saveFailed": "Save failed."
+    "saveFailed": "Save failed.",
+    "stay": "Stay"
   },
   "common": {
     "close": "Close",
@@ -367,6 +331,52 @@
       "markdown": "Markdown",
       "rendered": "Rendered"
     }
+  },
+  "onboarding": {
+    "added": "Vault “{name}” added.",
+    "back": "Back",
+    "failed": "The vault could not be added.",
+    "firstNote": "Your first note. Type / for blocks, or switch to Markdown in the top bar.",
+    "gitHint": "If this machine has no {git}, snapshots show “unavailable” and saves keep working.",
+    "intro": "Your notes stay plain Markdown files, in folders you choose.",
+    "name": "Name",
+    "namePlaceholder": "Handbook",
+    "nameRequired": "Give the vault a name.",
+    "noAccess": {
+      "body": "No vault is shared with you yet. Ask an admin for one.",
+      "title": "No vault yet"
+    },
+    "noGit": "This machine has no {git}: snapshots stay off, saves keep working.",
+    "open": "Open vault",
+    "path": "Folder path",
+    "pathHelpServer": "A folder on the server. FluffMind never deletes it.",
+    "pathHelpSolo": "A folder on this computer.",
+    "pathRequired": "Give the folder path.",
+    "snapshots": {
+      "commit": "Commit locally",
+      "label": "Snapshots",
+      "off": "Off",
+      "sync": "Commit and push"
+    },
+    "snapshotsIntro": "Every save writes the file. Snapshots add Git history on top.",
+    "source": {
+      "folder": {
+        "caption": "A Foam or Obsidian vault, any folder of .md files",
+        "title": "Existing folder"
+      },
+      "git": {
+        "caption": "Cloning a repository: not available yet",
+        "title": "Git remote"
+      },
+      "label": "Where are your notes?",
+      "new": {
+        "caption": "Start from scratch",
+        "title": "New empty folder"
+      }
+    },
+    "step1": "Step 1 of 2 · Add a vault",
+    "step2": "Step 2 of 2 · Snapshots",
+    "title": "Welcome to FluffMind"
   },
   "palette": {
     "command": {
@@ -791,36 +801,5 @@
     "newSubfolder": "New subfolder",
     "renameFolder": "Rename folder",
     "renameNote": "Rename note"
-  },
-  "workspaceCreate": {
-    "accountTypeOrganization": "organization",
-    "accountTypePersonal": "personal account",
-    "cancel": "Cancel",
-    "contentRootsHint": "E.g. foam, docs — leave empty for the whole repository",
-    "contentRootsLabel": "Vault folders (optional)",
-    "contentRootsPlaceholder": "foam, docs",
-    "createFailed": "Could not create the workspace.",
-    "description": "Create a workspace for your notes.",
-    "existingRepoLabel": "Existing repository",
-    "existingRepoPlaceholder": "Choose a repository",
-    "githubLabel": "GitHub",
-    "githubModeCreate": "Create a GitHub repository",
-    "githubModeLink": "Link an existing repository",
-    "githubModeNone": "No GitHub (local)",
-    "installationLabel": "GitHub App installation",
-    "installationOption": "{account} ({type})",
-    "installationPlaceholder": "Choose an installation",
-    "linkFailed": "Could not link the GitHub repository.",
-    "loadRepositoriesFailed": "Could not load repositories.",
-    "loadingRepositories": "Loading repositories…",
-    "nameLabel": "Workspace name",
-    "namePlaceholder": "My workspace",
-    "noRepositories": "No repository available for this installation.",
-    "repoNameLabel": "Repository name",
-    "repoNamePlaceholder": "fluff-workspace",
-    "repoPrivate": "Private repository",
-    "submit": "Create",
-    "submitting": "Creating…",
-    "title": "New workspace"
   }
 }

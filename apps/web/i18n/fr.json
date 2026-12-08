@@ -122,48 +122,6 @@
     },
     "title": "Apparence"
   },
-  "auth": {
-    "invitation": {
-      "accepted": "Invitation acceptée. Bienvenue dans le workspace.",
-      "accepting": "Acceptation de l’invitation…",
-      "failed": "Impossible d’accepter l’invitation.",
-      "goToLogin": "Aller à la connexion",
-      "invalid": "Invitation invalide.",
-      "openSettings": "Ouvrir les paramètres du workspace",
-      "retry": "Réessayer",
-      "signInRequired": "Connecte-toi pour accepter cette invitation.",
-      "title": "Invitation workspace"
-    },
-    "login": {
-      "authRequired": "Connexion requise pour accéder à cette page.",
-      "createAccount": "Créer un compte",
-      "email": "Email",
-      "failed": "Échec de la connexion.",
-      "github": "Continuer avec GitHub",
-      "githubEmailNotFound": "GitHub n’a pas fourni d’email. Vérifie que l’App GitHub a la permission « Email addresses: Read-only », ou réessaie — un email noreply GitHub sera utilisé si besoin.",
-      "githubFailed": "Connexion GitHub impossible ({error}).",
-      "inviteOnly": "Les inscriptions publiques sont désactivées. Utilisez un lien d’invitation.",
-      "noAccount": "Pas encore de compte ?",
-      "password": "Mot de passe",
-      "submit": "Se connecter",
-      "submitting": "Connexion…",
-      "subtitle": "Connecte-toi à ton espace Fluffmind.",
-      "title": "Connexion"
-    },
-    "signup": {
-      "email": "Email",
-      "failed": "Échec de l’inscription.",
-      "github": "Continuer avec GitHub",
-      "haveAccount": "Déjà inscrit ?",
-      "name": "Nom",
-      "password": "Mot de passe",
-      "signIn": "Se connecter",
-      "submit": "Créer mon compte",
-      "submitting": "Création en cours…",
-      "subtitle": "Accède à Fluffmind avec un compte email ou GitHub.",
-      "title": "Créer un compte"
-    }
-  },
   "board": {
     "addCard": "Ajouter une carte",
     "addColumn": "Ajouter une colonne",
@@ -178,12 +136,18 @@
     "dragCard": "Glisser pour déplacer la carte",
     "dragColumn": "Glisser pour déplacer la colonne",
     "editCard": "Modifier la carte",
+    "leave": "Quitter",
+    "leaveBody": "Le YAML en tête de ce fichier n’est pas valide : vos modifications ne sont pas enregistrées. Quitter et les perdre ?",
+    "leaveTitle": "Quitter sans enregistrer ?",
     "markDone": "Marquer comme terminée",
     "markNotDone": "Marquer comme non terminée",
     "moveTo": "Déplacer vers {title}",
+    "movedCard": "Carte déplacée vers {column}.",
+    "movedColumn": "Colonne {column} déplacée.",
     "newCardText": "Texte de la nouvelle carte",
     "newColumn": "Nouvelle colonne",
-    "saveFailed": "Échec de l’enregistrement."
+    "saveFailed": "Échec de l’enregistrement.",
+    "stay": "Rester"
   },
   "common": {
     "close": "Fermer",
@@ -367,6 +331,52 @@
       "markdown": "Markdown",
       "rendered": "Rendu"
     }
+  },
+  "onboarding": {
+    "added": "Vault « {name} » ajouté.",
+    "back": "Retour",
+    "failed": "Le vault n’a pas pu être ajouté.",
+    "firstNote": "Votre première note. Tapez / pour les blocs, ou passez en Markdown dans la barre du haut.",
+    "gitHint": "Si cette machine n’a pas {git}, les snapshots affichent « indisponible » et l’enregistrement continue.",
+    "intro": "Vos notes restent de simples fichiers Markdown, dans les dossiers de votre choix.",
+    "name": "Nom",
+    "namePlaceholder": "Manuel",
+    "nameRequired": "Donnez un nom au vault.",
+    "noAccess": {
+      "body": "Aucun vault ne vous est encore partagé. Demandez-en un à un admin.",
+      "title": "Pas encore de vault"
+    },
+    "noGit": "Cette machine n’a pas {git} : les snapshots restent désactivés, l’enregistrement continue.",
+    "open": "Ouvrir le vault",
+    "path": "Chemin du dossier",
+    "pathHelpServer": "Un dossier sur le serveur. FluffMind ne le supprime jamais.",
+    "pathHelpSolo": "Un dossier sur cet ordinateur.",
+    "pathRequired": "Indiquez le chemin du dossier.",
+    "snapshots": {
+      "commit": "Commit local",
+      "label": "Snapshots",
+      "off": "Désactivés",
+      "sync": "Commit et push"
+    },
+    "snapshotsIntro": "Chaque enregistrement écrit le fichier. Les snapshots ajoutent un historique Git.",
+    "source": {
+      "folder": {
+        "caption": "Un vault Foam ou Obsidian, tout dossier de fichiers .md",
+        "title": "Dossier existant"
+      },
+      "git": {
+        "caption": "Cloner un dépôt : pas encore disponible",
+        "title": "Dépôt Git distant"
+      },
+      "label": "Où sont vos notes ?",
+      "new": {
+        "caption": "Partir de zéro",
+        "title": "Nouveau dossier vide"
+      }
+    },
+    "step1": "Étape 1 sur 2 · Ajouter un vault",
+    "step2": "Étape 2 sur 2 · Snapshots",
+    "title": "Bienvenue dans FluffMind"
   },
   "palette": {
     "command": {
@@ -791,36 +801,5 @@
     "newSubfolder": "Nouveau sous-dossier",
     "renameFolder": "Renommer dossier",
     "renameNote": "Renommer note"
-  },
-  "workspaceCreate": {
-    "accountTypeOrganization": "organisation",
-    "accountTypePersonal": "compte personnel",
-    "cancel": "Annuler",
-    "contentRootsHint": "Ex. foam, docs — laisser vide = dépôt entier",
-    "contentRootsLabel": "Dossiers du vault (optionnel)",
-    "contentRootsPlaceholder": "foam, docs",
-    "createFailed": "Impossible de créer le workspace.",
-    "description": "Créez un espace de travail pour vos notes.",
-    "existingRepoLabel": "Dépôt existant",
-    "existingRepoPlaceholder": "Choisir un dépôt",
-    "githubLabel": "GitHub",
-    "githubModeCreate": "Créer un dépôt GitHub",
-    "githubModeLink": "Lier un dépôt existant",
-    "githubModeNone": "Sans GitHub (local)",
-    "installationLabel": "Installation GitHub App",
-    "installationOption": "{account} ({type})",
-    "installationPlaceholder": "Choisir une installation",
-    "linkFailed": "Impossible de lier le dépôt GitHub.",
-    "loadRepositoriesFailed": "Impossible de charger les dépôts.",
-    "loadingRepositories": "Chargement des dépôts…",
-    "nameLabel": "Nom du workspace",
-    "namePlaceholder": "Mon workspace",
-    "noRepositories": "Aucun dépôt accessible pour cette installation.",
-    "repoNameLabel": "Nom du dépôt",
-    "repoNamePlaceholder": "fluff-workspace",
-    "repoPrivate": "Dépôt privé",
-    "submit": "Créer",
-    "submitting": "Création…",
-    "title": "Nouveau workspace"
   }
 }

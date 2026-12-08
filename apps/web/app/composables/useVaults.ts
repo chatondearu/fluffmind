@@ -5,6 +5,8 @@ export type VaultRole = 'read' | 'write' | 'owner'
 export interface VaultInfo { id: string, name: string, role: VaultRole }
 export interface SessionInfo {
   mode: 'none' | 'pin' | 'password' | 'users'
+  /** A host `git` runs snapshots (UI-8 onboarding). */
+  git?: boolean
   user?: { id: number, email: string, name: string, admin: boolean }
 }
 

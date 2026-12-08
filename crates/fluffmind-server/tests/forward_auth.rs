@@ -191,12 +191,22 @@ async fn an_unknown_or_disabled_identity_gets_a_clear_403() {
         "{message}"
     );
     assert!(message.contains("ask an admin"), "{message}");
-    let page = get_as(&app, PROXY, "/", "carol@example.org").await;
-    assert_eq!(
-        page.status,
-        StatusCode::FORBIDDEN,
-        "a page too, never the app"
-    );
+    // A page request gets a page to read (UI-8), the same for every reason: no account named.
+    for who in ["carol@example.org", "bob@example.org"] {
+        let page = get_as(&app, PROXY, "/", who).await;
+        assert_eq!(
+            page.status,
+            StatusCode::FORBIDDEN,
+            "a page too, never the app"
+        );
+        assert!(
+            page.text.contains("You cannot sign in here"),
+            "{}",
+            page.text
+        );
+        assert!(!page.text.contains(who) && !page.text.contains("is disabled"));
+        assert!(!page.text.contains("id=\"__nuxt\""));
+    }
 
     let disabled = get_as(&app, PROXY, "/api/session", "bob@example.org").await;
     assert_eq!(disabled.status, StatusCode::FORBIDDEN);
@@ -336,7 +346,7 @@ async fn the_proxy_opens_a_solo_lock_as_the_owner() {
     let spoofed = get_as(&app, STRANGER, uri, "owner").await;
     assert_eq!(spoofed.status, StatusCode::UNAUTHORIZED);
     let session = get_as(&app, PROXY, "/api/session", "owner").await;
-    assert_eq!(session.json(), json!({ "mode": "password" }));
+    assert_eq!(session.json(), json!({ "mode": "password", "git": false }));
 }
 
 #[tokio::test]

@@ -36,9 +36,8 @@ test(...item('palette.commands-prefix', '">" lists commands only'), async ({ pag
 const COMMANDS = [/^New note/, /today.s daily note/i, /Toggle Markdown \/ Rendered/, /Open graph/, /Switch vault…/, /Toggle theme/,
   /Toggle linked notes panel/, /Open a note to the right…/, /Snapshot now/, /Open settings/, /Add vault…/]
 
-// One item, two shapes no single app instance runs (README.md § Targets), so one test per
-// part (owner decision, 2026-12-08). "Lock now" with a lock set waits for a PIN-locked
-// instance: foam/board/ui-redesign-shell-footer-lock-test.md.
+// One item, three shapes no single app instance runs (README.md § Targets), so one test per
+// part (owner decision, 2026-12-08): no lock, team, and a PIN lock ("Lock now", UI-8).
 test(...item('palette.commands', 'solo, no lock: the command list, no Lock now, no Invite people…', { part: 'solo' }), async ({ page, ui }) => {
   await ui.open(NOTE, { mode: 'solo' })
   await expect(ui.title()).toBeVisible()
@@ -60,6 +59,18 @@ test(...item('palette.commands', 'team admin: Invite people…, no Lock now', { 
     await expect(dialog.getByRole('option', { name })).toBeVisible()
   await expect(dialog.getByRole('option', { name: /Invite people…/ })).toBeVisible()
   await expect(dialog.getByRole('option', { name: /Lock now/ })).toHaveCount(0)
+})
+
+test(...item('palette.commands', 'solo, PIN lock: Lock now', { part: 'pin' }), async ({ page, ui }) => {
+  await ui.open(NOTE, { mode: 'solo', lock: 'pin' })
+  await page.keyboard.type('123456')
+  // The lock card has an h1 too: wait for the app behind it.
+  await expect(ui.sidebar()).toBeVisible()
+  await expect(ui.title()).toHaveText('Onboarding')
+  await page.keyboard.press('ControlOrMeta+k')
+  const dialog = page.getByRole('dialog', { name: 'Command palette' })
+  await dialog.getByRole('combobox').fill('>')
+  await expect(dialog.getByRole('option', { name: /Lock now/ })).toBeVisible()
 })
 
 test(...item('palette.quick-switcher', '⌘O quick switcher: notes only, "Create note …"', { mutates: true }), async ({ page, ui }) => {
