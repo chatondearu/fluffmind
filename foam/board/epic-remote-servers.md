@@ -1,0 +1,41 @@
+---
+title: "epic: remote servers in the local app (proxy + per-device sign-in)"
+status: backlog
+priority: P1
+updated: 2026-12-08
+---
+
+PRD: [[../../prd/PRD-045-remote-servers|PRD-045]] · ADR: [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] (proposed)
+
+## Goal
+
+The local app (solo, loopback) shows the vaults of one or more remote FluffMind servers in its
+vault switcher, labelled per server, read and written live through the local binary, signed in
+with the remote password; an unreachable server shows "offline" (owner R1a, R2b, R3a, R4).
+
+## Gate
+
+The owner answers PRD-045 § 9 (5 open questions) and accepts ADR-025 before RS1 starts.
+
+## Slices, in order
+
+Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks. One slice in progress at a time.
+
+| # | Card | Size | Blocked by | Side |
+| - | ---- | ---- | ---------- | ---- |
+| RS1 | [[remote-servers-1-device-login]] | M | owner gate | remote server |
+| RS2 | [[remote-servers-2-registry]] | M | RS1 | local server |
+| RS3 | [[remote-servers-3-proxy]] | L | RS2 | local server |
+| RS4 | [[remote-servers-4-switcher-ui]] | M | RS3 | SPA |
+| RS5 | [[remote-servers-5-offline-edits-e2e]] | M | RS4 | SPA + e2e + docs |
+
+RS1 ships alone in a release first: the owner's Dedibox must run it before RS2 can be tried
+against it. Independent of the in-flight desktop-mode work (everything runs under
+`fluffmind serve` on loopback).
+
+## Acceptance
+
+- [ ] RS1–RS5 `done`.
+- [ ] PRD-045 success metrics checked on the owner's laptop against the Dedibox, written in the PRD.
+- [ ] ADR-025 moved to `accepted`; AGENTS.md describes the remote registry, the proxy and the
+      device credential.
