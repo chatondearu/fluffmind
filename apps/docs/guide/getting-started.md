@@ -13,6 +13,10 @@ brew tap chatondearu/fluffmind https://github.com/chatondearu/fluffmind
 brew install fluffmind
 ```
 
+To have it running at every login (`fluffmind serve` on http://127.0.0.1:8788, no browser
+opens; `fluffmind` then just opens it): `brew services start fluffmind`, and
+`brew services stop fluffmind` to end it. Logs: `$(brew --prefix)/var/log/fluffmind.log`.
+
 1. Download `fluffmind-<os>-<arch>` from
    [Releases](https://github.com/chatondearu/fluffmind/releases) (`darwin-arm64`,
    `darwin-x64`, `linux-x64`, `win-x64`) and unpack it: one file, `fluffmind`

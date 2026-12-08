@@ -24,6 +24,11 @@ All notable changes to Fluffmind are listed here. The format follows
   certificate your OS does not trust, a redirect or a sign-in proxy (SSO) in front, a server
   without a lock or with another API version are refused with a reason. The password is never
   stored: the server's device credential is, in `fluffmind.db`, in plain (see Upgrade notes).
+- **Start at login with Homebrew:** `brew services start fluffmind` serves Fluffmind on
+  http://127.0.0.1:8788 now and at every login (`fluffmind serve`: no browser opens), with your
+  usual data dir and vaults; it restarts after a crash, and `brew services stop fluffmind`
+  ends it. Logs: `$(brew --prefix)/var/log/fluffmind.log`. `fluffmind` then just opens the
+  running one.
 
 ### Changed
 

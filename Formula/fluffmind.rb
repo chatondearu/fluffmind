@@ -31,6 +31,32 @@ class Fluffmind < Formula
     bin.install "fluffmind"
   end
 
+  def caveats
+    <<~EOS
+      To start Fluffmind now and at every login (http://127.0.0.1:8788):
+        brew services start fluffmind
+      Stop it, and its start at login:
+        brew services stop fluffmind
+      After an upgrade, serve the new version:
+        brew services restart fluffmind
+      Logs: #{var}/log/fluffmind.log
+      With the service running, `fluffmind` opens the running instance in your browser.
+    EOS
+  end
+
+  # `serve`, not the bare command: never opens a browser at login. launchd and systemd give a
+  # user service HOME, so the data dir (~/.fluffmind) and the first vault
+  # (~/Documents/FluffMind/notes) are the ones of an interactive run.
+  service do
+    run [opt_bin/"fluffmind", "serve"]
+    # Restart after a crash or an error exit, not after a clean stop (SIGTERM, Ctrl+C: exit 0).
+    keep_alive successful_exit: false
+    # The Homebrew prefix first: Git snapshots use the host `git` from PATH.
+    environment_variables PATH: std_service_path_env
+    log_path var/"log/fluffmind.log"
+    error_log_path var/"log/fluffmind.log"
+  end
+
   test do
     assert_match "fluffmind #{version}", shell_output("#{bin}/fluffmind --version")
   end
