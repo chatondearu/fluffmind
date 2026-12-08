@@ -5,7 +5,7 @@
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
@@ -13,6 +13,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use fluffmind_server::auth::{hash_secret, Lock, Secret, Store};
 use fluffmind_server::config::VaultEntry;
+use fluffmind_server::forward::ForwardAuth;
 use fluffmind_server::server::{router, Config};
 use fluffmind_server::team::{bootstrap_admin, Role, Subject};
 use http_body_util::BodyExt;
@@ -30,6 +31,15 @@ struct Instance {
 
 /// A solo instance with one vault `notes`, `lock` as `fluffmind serve` reads it.
 fn solo(lock: Option<(Secret, &str)>, allow_open: bool, secure_cookie: bool) -> Instance {
+    solo_with(lock, allow_open, secure_cookie, None)
+}
+
+fn solo_with(
+    lock: Option<(Secret, &str)>,
+    allow_open: bool,
+    secure_cookie: bool,
+    forward: Option<ForwardAuth>,
+) -> Instance {
     let dir = tempfile::tempdir().unwrap();
     let vault = dir.path().join("notes");
     let data = dir.path().join("data");
@@ -56,6 +66,7 @@ fn solo(lock: Option<(Secret, &str)>, allow_open: bool, secure_cookie: bool) -> 
         allow_open,
         data_dir: Some(data.clone()),
         secure_cookie,
+        forward,
         ..Default::default()
     })
     .unwrap();
@@ -477,6 +488,18 @@ async fn only_a_page_of_this_machine_reaches_the_registry() {
             ),
             (vec![("host", "localhost:8788")], StatusCode::OK),
             (vec![("host", "[::1]:8788")], StatusCode::OK),
+            // A reverse proxy on the same host relays the network to the loopback bind.
+            (
+                vec![
+                    ("host", "127.0.0.1:8788"),
+                    ("x-forwarded-for", "203.0.113.9"),
+                ],
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                vec![("host", "127.0.0.1:8788"), ("forwarded", "for=203.0.113.9")],
+                StatusCode::FORBIDDEN,
+            ),
         ] {
             let answer = call(app, list_with(&headers, cookie)).await;
             assert_eq!(
@@ -492,8 +515,17 @@ async fn only_a_page_of_this_machine_reaches_the_registry() {
 }
 
 #[tokio::test]
-async fn an_allow_open_instance_has_no_registry() {
-    let local = solo(None, true, false);
+async fn neither_an_allow_open_nor_a_forward_auth_instance_has_a_registry() {
+    let open = solo(None, true, false);
+    let forward = ForwardAuth::new("Remote-Email", &["10.0.0.0/24".into()], false).unwrap();
+    let proxied = solo_with(Some((Secret::Pin, PIN)), false, false, Some(forward));
+    let cookie = session(&proxied.app, PIN).await;
+    for (local, cookie) in [(&open, None), (&proxied, Some(cookie.as_str()))] {
+        assert_no_registry(local, cookie).await;
+    }
+}
+
+async fn assert_no_registry(local: &Instance, cookie: Option<&str>) {
     for (method, uri, body) in [
         (Method::GET, "/api/remotes", None),
         (
@@ -513,7 +545,124 @@ async fn an_allow_open_instance_has_no_registry() {
             Some(json!({ "secret": "x" })),
         ),
     ] {
-        let answer = call(&local.app, request(method.clone(), uri, body)).await;
+        let mut request = request(method.clone(), uri, body);
+        if let Some(cookie) = cookie {
+            request
+                .headers_mut()
+                .insert(header::COOKIE, cookie.parse().unwrap());
+        }
+        let answer = call(&local.app, request).await;
         assert_eq!(answer.status, StatusCode::NOT_FOUND, "{method} {uri}");
     }
+}
+
+/// A fake remote (FluffMind, API 1, a password) whose `/login` answer `login` makes from its
+/// `mode`; `/logout` records the bearer it got.
+async fn fake_remote(
+    mode: Arc<AtomicUsize>,
+    login: impl Fn(usize) -> Value + Clone + Send + Sync + 'static,
+) -> (String, Arc<Mutex<Vec<String>>>) {
+    let logouts = Arc::new(Mutex::new(Vec::new()));
+    let logged = logouts.clone();
+    let app = Router::new()
+        .route(
+            "/health",
+            get(|| async {
+                Json(json!({ "ok": true, "app": "fluffmind", "api": 1, "signIn": "password" }))
+            }),
+        )
+        .route(
+            "/login",
+            post(move || {
+                let answer = login(mode.load(Ordering::SeqCst));
+                async move { Json(answer) }
+            }),
+        )
+        .route(
+            "/logout",
+            post(move |headers: axum::http::HeaderMap| {
+                let bearer = headers[header::AUTHORIZATION].to_str().unwrap().to_string();
+                logged.lock().unwrap().push(bearer);
+                async { Json(json!({ "ok": true })) }
+            }),
+        )
+        .route("/api/vaults", get(|| async { Json(json!([])) }));
+    (serve(app).await, logouts)
+}
+
+#[tokio::test]
+async fn a_credential_that_is_not_kept_is_signed_out_of_the_remote() {
+    let local = solo(None, false, false);
+    let mode = Arc::new(AtomicUsize::new(0));
+    let origin = Arc::new(Mutex::new(String::new()));
+    let (db, at) = (local.data.join("fluffmind.db"), origin.clone());
+    let (url, logouts) = fake_remote(mode.clone(), move |mode| {
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        let origin = at.lock().unwrap().clone();
+        let token = match mode {
+            1 => return json!({ "token": "fm_device_newer", "api": 2 }),
+            2 => return json!({ "token": "not-a-device", "api": 1 }),
+            // Added meanwhile (another tab): the insert fails.
+            3 => {
+                conn.execute(
+                    "INSERT INTO remote (id, name, origin, status) VALUES ('other', 'other', ?1, 'offline')",
+                    [&origin],
+                )
+                .unwrap();
+                "fm_device_raced"
+            }
+            // Removed meanwhile: the sign-in has no row to store into.
+            4 => {
+                conn.execute("DELETE FROM remote", []).unwrap();
+                "fm_device_late"
+            }
+            _ => "fm_device_kept",
+        };
+        json!({ "token": token, "api": 1 })
+    })
+    .await;
+    *origin.lock().unwrap() = url.clone();
+    let add = || {
+        let body = json!({ "url": url, "name": "Fake", "secret": PASSWORD });
+        call(
+            &local.app,
+            request(Method::POST, "/api/remotes", Some(body)),
+        )
+    };
+    for (step, status, bearer) in [
+        (1, StatusCode::BAD_GATEWAY, "fm_device_newer"),
+        (2, StatusCode::BAD_GATEWAY, "not-a-device"),
+        (3, StatusCode::CONFLICT, "fm_device_raced"),
+    ] {
+        mode.store(step, Ordering::SeqCst);
+        let answer = add().await;
+        assert_eq!(answer.status, status, "{step}: {}", answer.text);
+        let last = logouts.lock().unwrap().last().cloned();
+        assert_eq!(last, Some(format!("Bearer {bearer}")), "{step}");
+    }
+    let conn = rusqlite::Connection::open(local.data.join("fluffmind.db")).unwrap();
+    conn.execute("DELETE FROM remote", []).unwrap();
+
+    mode.store(0, Ordering::SeqCst);
+    assert_eq!(add().await.status, StatusCode::CREATED);
+    mode.store(4, Ordering::SeqCst);
+    let sign_in = call(
+        &local.app,
+        request(
+            Method::POST,
+            "/api/remotes/fake/sign-in",
+            Some(json!({ "secret": PASSWORD })),
+        ),
+    )
+    .await;
+    assert_eq!(sign_in.status, StatusCode::NOT_FOUND, "{}", sign_in.text);
+    let all = logouts.lock().unwrap().clone();
+    assert_eq!(
+        all.last().map(String::as_str),
+        Some("Bearer fm_device_late")
+    );
+    assert!(
+        !all.contains(&"Bearer fm_device_kept".to_string()),
+        "{all:?}"
+    );
 }

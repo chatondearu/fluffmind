@@ -214,10 +214,15 @@ impl AppState {
     }
 
     /// Remote servers (RS2) exist only on a solo instance bound to loopback, with a
-    /// `fluffmind.db`, and without `FLUFFMIND_ALLOW_OPEN=1` (ADR-025 § 5, PRD-045 Q8): a public
-    /// server must not relay to other servers, and an open one has no `Host` check.
+    /// `fluffmind.db`, without `FLUFFMIND_ALLOW_OPEN=1` and without `[forward_auth]` (ADR-025
+    /// § 5, PRD-045 Q8): a public server must not relay to other servers (one behind a proxy on
+    /// the same host binds loopback too), and an open one has no `Host` check.
     pub(crate) fn remotes_on(&self) -> bool {
-        self.solo.is_some() && self.team.is_none() && self.loopback && !self.allow_open
+        self.solo.is_some()
+            && self.team.is_none()
+            && self.forward.is_none()
+            && self.loopback
+            && !self.allow_open
     }
 
     /// A note or folder moved (`to`) or went away (`None`) through the API: the pins follow

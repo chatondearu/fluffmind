@@ -82,7 +82,10 @@ no offline cache (R1a, R2b, R3a, R4). What exists:
      SSE idle 90 s, SSE event ≤ 64 KiB.
 7. **Status, not cache.** Each remote is `online`, `offline` (connect error, timeout, 5xx from a
    proxy), `signed-out` (a remote 401: the credential is dropped, no retry) or `incompatible`
-   (API version). A remote `401` is answered to the SPA as `502 { reason: "signed-out" }` (a 401
+   (API version). Any `401` to a probe drops the local credential, including one from a
+   basic-auth proxy in front of the remote: the remote's device row then stays live until its
+   idle expiry (90 days) or a revoke there, since a dropped credential cannot sign itself out.
+   A remote `401` is answered to the SPA as `502 { reason: "signed-out" }` (a 401
    would look like the local lock); an unreachable remote as `502 { reason: "offline" }`. Remote
    403 and 409 pass through. No note content is cached (R3a). Live updates must survive an
    outage: an HTTP error ends an `EventSource` for good (it only retries a dropped 200 stream),
