@@ -78,6 +78,8 @@ pub struct Remote {
     pub update: UpdateMode,
     pub interval: Duration,
     pub env: RemoteEnv,
+    /// Least time between two "Check now" (or two "Apply"): `DEFAULT_MANUAL_GAP`.
+    pub manual_gap: Duration,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -99,6 +101,8 @@ pub struct RemoteStatus {
 pub const DEFAULT_IDLE: Duration = Duration::from_secs(120);
 /// Bounds a hung remote or credential prompt; the vault write lock may be held meanwhile.
 const GIT_TIMEOUT: Duration = Duration::from_secs(60);
+/// A GitHub vault's fetch may download up to `MAX_DOWNLOAD_BYTES`: more time than a local call.
+const FETCH_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const COMMIT_MESSAGE: &str = "fluffmind snapshot";
 
 /// Removed from every `git` child's environment, with every `GIT_CONFIG*` variable.
@@ -226,6 +230,29 @@ pub struct Snapshotter {
     remote: Option<Remote>,
     /// Called after remote commits landed in the vault folder (the index and the UI refresh).
     on_change: Option<Box<dyn Fn() + Send + Sync>>,
+    /// The last "Check now" and "Apply" (`manual_slot`).
+    manual: StdMutex<[Option<std::time::Instant>; 2]>,
+}
+
+/// The manual actions of a GitHub vault, each rate-limited on its own.
+#[derive(Clone, Copy, Debug)]
+pub enum Manual {
+    Check = 0,
+    Apply = 1,
+}
+
+/// Least time between two "Check now" (or two "Apply") of one GitHub vault.
+pub const DEFAULT_MANUAL_GAP: Duration = Duration::from_secs(10);
+/// The longest wait between two periodic checks that keep failing.
+const MAX_BACKOFF: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// The wait before the next periodic check: the interval, doubled after each failure in a row
+/// (a remote that refuses or a conflict that waits for a person), up to `MAX_BACKOFF` (never
+/// below the interval itself).
+pub(crate) fn backoff(interval: Duration, failures: u32) -> Duration {
+    interval
+        .saturating_mul(1 << failures.min(16))
+        .min(MAX_BACKOFF.max(interval))
 }
 
 /// A push refused for lack of write access (a read-only deploy key, an `https://` remote
@@ -271,6 +298,7 @@ impl Snapshotter {
             running: Mutex::new(()),
             remote: None,
             on_change: None,
+            manual: StdMutex::default(),
         }
     }
 
@@ -294,14 +322,34 @@ impl Snapshotter {
         let interval = remote.interval;
         let this = Arc::downgrade(self);
         runtime.spawn(async move {
+            let mut failures = 0;
             loop {
-                tokio::time::sleep(interval).await;
+                tokio::time::sleep(backoff(interval, failures)).await;
                 let Some(this) = this.upgrade() else {
                     break;
                 };
-                this.run().await;
+                let status = this.run().await;
+                failures = match status.status {
+                    "error" | "diverged" => failures + 1,
+                    _ => 0,
+                };
             }
         });
+    }
+
+    /// "Check now" and "Apply" each ask GitHub at most once per `Remote::manual_gap` per vault;
+    /// `Err` is the wait left. A vault without a remote never waits (its snapshot stays local).
+    pub fn manual_slot(&self, action: Manual) -> Result<(), Duration> {
+        let Some(remote) = &self.remote else {
+            return Ok(());
+        };
+        let mut last = self.manual.lock().unwrap();
+        let slot = &mut last[action as usize];
+        if let Some(wait) = slot.and_then(|at| remote.manual_gap.checked_sub(at.elapsed())) {
+            return Err(wait);
+        }
+        *slot = Some(std::time::Instant::now());
+        Ok(())
     }
 
     fn active_git(&self) -> Option<&Path> {
@@ -528,11 +576,32 @@ impl Snapshotter {
                 .trim()
                 .to_string(),
         };
-        self.git(git, &["fetch", "-q", "origin"])
-            .await
-            .map_err(error)?;
-        if self.remote.is_some() {
-            self.state.lock().unwrap().last_fetch = Some(unix_now());
+        match &self.remote {
+            // A GitHub vault's fetch is capped like its clone; a stopped one leaves no pack.
+            Some(remote) => {
+                let objects = self.dir.join(".git").join("objects");
+                let cap = dir_size(&objects).saturating_add(MAX_DOWNLOAD_BYTES);
+                let fetched = run_git_capped(
+                    git,
+                    &self.dir,
+                    &["fetch", "-q", "--no-recurse-submodules", "origin"],
+                    Some(&remote.env),
+                    FETCH_TIMEOUT,
+                    &objects,
+                    cap,
+                )
+                .await;
+                if let Err(e) = fetched {
+                    remove_partial_downloads(&objects);
+                    return Err(error(e));
+                }
+                self.state.lock().unwrap().last_fetch = Some(unix_now());
+            }
+            None => {
+                self.git(git, &["fetch", "-q", "origin"])
+                    .await
+                    .map_err(error)?;
+            }
         }
         let upstream = format!("refs/remotes/origin/{branch}");
         // An empty remote has no branch yet: nothing to rebase on.
@@ -562,6 +631,19 @@ impl Snapshotter {
                 return Ok(());
             }
             if behind > 0 {
+                if let Some(remote) = &self.remote {
+                    // The tree a fast-forward or rebase would write, counted first.
+                    check_tree(
+                        git,
+                        &self.dir,
+                        &upstream,
+                        Some(&remote.env),
+                        MAX_TREE_BYTES,
+                        MAX_TREE_FILES,
+                    )
+                    .await
+                    .map_err(error)?;
+                }
                 let _writes = self.writes.lock().await;
                 let rebase = ["rebase", "-q", "--no-autostash", upstream.as_str()];
                 if let Err(e) = self.git(git, &[identity, &rebase[..]].concat()).await {
@@ -695,6 +777,142 @@ pub(crate) fn git_command(
     command
 }
 
+/// What one GitHub vault may download (a clone, one fetch) and check out (one tree): a small
+/// repository can still pack gigabytes of repeated blobs, so the tree is counted before any
+/// checkout, fast-forward or rebase writes it.
+pub(crate) const MAX_DOWNLOAD_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+pub(crate) const MAX_TREE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+pub(crate) const MAX_TREE_FILES: u64 = 200_000;
+
+pub(crate) fn dir_size(path: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => dir_size(&e.path()),
+            Ok(_) => e.metadata().map_or(0, |m| m.len()),
+            Err(_) => 0,
+        })
+        .sum()
+}
+
+/// `run_git`, also stopped once `watch` holds more than `max_bytes` (checked every second).
+/// The caller removes what a stopped command left behind.
+pub(crate) async fn run_git_capped(
+    git: &Path,
+    dir: &Path,
+    args: &[&str],
+    remote: Option<&RemoteEnv>,
+    timeout: Duration,
+    watch: &Path,
+    max_bytes: u64,
+) -> Result<String, String> {
+    use tokio::io::AsyncReadExt;
+    let mut child = git_command(git, dir, args, remote)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("git {}: {e}", args[0]))?;
+    let read = |mut pipe: Box<dyn tokio::io::AsyncRead + Send + Unpin>| {
+        tokio::spawn(async move {
+            let mut text = String::new();
+            let _ = pipe.read_to_string(&mut text).await;
+            text
+        })
+    };
+    let stdout = read(Box::new(child.stdout.take().expect("piped")));
+    let stderr = read(Box::new(child.stderr.take().expect("piped")));
+    let start = std::time::Instant::now();
+    let status = loop {
+        tokio::select! {
+            status = child.wait() => break status.map_err(|e| format!("git {}: {e}", args[0]))?,
+            _ = tokio::time::sleep(Duration::from_secs(1)) => {
+                let stop = if start.elapsed() > timeout {
+                    Some(format!("git {} took longer than {} s: stopped", args[0], timeout.as_secs()))
+                } else if dir_size(watch) > max_bytes {
+                    Some(format!("git {} downloaded more than {} MiB: stopped", args[0], max_bytes >> 20))
+                } else {
+                    None
+                };
+                if let Some(stop) = stop {
+                    let _ = child.kill().await;
+                    return Err(stop);
+                }
+            }
+        }
+    };
+    if status.success() {
+        return Ok(stdout.await.unwrap_or_default());
+    }
+    let stderr = stderr.await.unwrap_or_default().trim().to_string();
+    Err(if stderr.is_empty() {
+        format!("git {} failed ({status})", args[0])
+    } else {
+        stderr
+    })
+}
+
+/// Refuses a tree (`rev`) whose files would take more than `max_bytes` or number more than
+/// `max_files` once checked out (`git ls-tree -r -l`: every path counts, a repeated blob too).
+pub(crate) async fn check_tree(
+    git: &Path,
+    dir: &Path,
+    rev: &str,
+    remote: Option<&RemoteEnv>,
+    max_bytes: u64,
+    max_files: u64,
+) -> Result<(), String> {
+    let out = run_git(
+        git,
+        dir,
+        &["ls-tree", "-r", "-l", "-z", rev],
+        remote,
+        GIT_TIMEOUT,
+    )
+    .await?;
+    let (mut bytes, mut files) = (0u64, 0u64);
+    for entry in out.split('\0').filter(|e| !e.is_empty()) {
+        files += 1;
+        // `<mode> <type> <object> <size>\t<path>`; `-` for a submodule.
+        let size = entry
+            .split('\t')
+            .next()
+            .and_then(|meta| meta.split_whitespace().nth(3))
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0);
+        bytes = bytes.saturating_add(size);
+        if files > max_files || bytes > max_bytes {
+            return Err(format!(
+                "The repository's files would take more than {} MiB or {max_files} files once checked out: refused",
+                max_bytes >> 20
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The temporary packs a stopped fetch leaves in `objects`.
+pub(crate) fn remove_partial_downloads(objects: &Path) {
+    for dir in [objects.join("pack"), objects.to_path_buf()] {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("tmp_") || name.starts_with("incoming-") {
+                let path = entry.path();
+                let _ = if path.is_dir() {
+                    std::fs::remove_dir_all(&path)
+                } else {
+                    std::fs::remove_file(&path)
+                };
+            }
+        }
+    }
+}
+
 /// Runs `git_command`: stdout, or stderr as the error.
 pub(crate) async fn run_git(
     git: &Path,
@@ -772,5 +990,99 @@ mod tests {
             "ssh://***@host/x and https://h/y"
         );
         assert_eq!(redact("no url"), "no url");
+    }
+
+    #[test]
+    fn failing_checks_back_off_up_to_six_hours() {
+        let five = Duration::from_secs(300);
+        assert_eq!(backoff(five, 0), five);
+        assert_eq!(backoff(five, 1), five * 2);
+        assert_eq!(backoff(five, 3), five * 8);
+        assert_eq!(backoff(five, 30), MAX_BACKOFF);
+        // An interval above the ceiling is never shortened.
+        let day = Duration::from_secs(24 * 3600);
+        assert_eq!(backoff(day, 4), day);
+    }
+
+    fn test_git(dir: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    /// A "git" that writes a 4 KiB temporary pack, then hangs like a slow download.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_download_over_its_cap_is_stopped_and_cleaned() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let objects = dir.path().join("objects");
+        std::fs::create_dir_all(objects.join("pack")).unwrap();
+        let fake = dir.path().join("git");
+        std::fs::write(
+            &fake,
+            format!(
+                "#!/bin/sh\nhead -c 4096 /dev/zero > '{}/pack/tmp_pack_x'\nmkdir '{}/incoming-y'\nexec sleep 30\n",
+                objects.display(),
+                objects.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let started = std::time::Instant::now();
+        let stopped = run_git_capped(
+            &fake,
+            dir.path(),
+            &["fetch"],
+            None,
+            Duration::from_secs(20),
+            &objects,
+            1024,
+        )
+        .await
+        .unwrap_err();
+        assert!(stopped.contains("downloaded more than"), "{stopped}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+        remove_partial_downloads(&objects);
+        assert!(!objects.join("pack/tmp_pack_x").exists());
+        assert!(!objects.join("incoming-y").exists());
+        // And a command that outlives its time is stopped too.
+        let late = run_git_capped(
+            &fake,
+            dir.path(),
+            &["fetch"],
+            None,
+            Duration::from_millis(500),
+            &objects,
+            u64::MAX,
+        )
+        .await
+        .unwrap_err();
+        assert!(late.contains("took longer"), "{late}");
+    }
+
+    #[tokio::test]
+    async fn a_tree_is_counted_path_by_path() {
+        let Some(git) = find_git() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        test_git(repo, &["init", "-q", "-b", "main"]);
+        for i in 0..3 {
+            std::fs::write(repo.join(format!("same{i}.md")), "0123456789").unwrap();
+        }
+        test_git(repo, &["add", "-A"]);
+        test_git(repo, &["commit", "-q", "-m", "three copies"]);
+        // One blob of 10 bytes under three paths: 30 bytes, 3 files.
+        assert!(check_tree(&git, repo, "HEAD", None, 30, 3).await.is_ok());
+        assert!(check_tree(&git, repo, "HEAD", None, 29, 3).await.is_err());
+        assert!(check_tree(&git, repo, "HEAD", None, 30, 2).await.is_err());
     }
 }

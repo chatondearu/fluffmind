@@ -161,7 +161,7 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   GitHub vaults (`github.rs`, ADR-024): an entry with `remote` + `branch` (+ `update = "auto" |
   "notify"`, `update_interval` minutes; a `remote` alone is migrate-from-v1's note, ignored) is
   cloned by `POST /api/admin/vaults/{id}/clone` over SSH with a per-vault deploy key
-  (`<data dir>/keys/<id>`, never answered; `GET|POST|DELETE …/key`, `POST …/branches`), GitHub's
+  (`<data dir>/keys/<id>/id_ed25519`, one folder per vault, never answered; `GET|POST|DELETE …/key`, `POST …/branches`), GitHub's
   host keys pinned in the binary, `github.com` only. Every git call of such a vault adds
   https/ssh-only transports, no global config, no submodules (`snapshot::git_command`); its
   `Snapshotter` fetches every interval and rebases (`auto`) or waits for `POST

@@ -383,7 +383,7 @@ async fn github_routes_refuse_members() {
             assert_eq!(answer.status, StatusCode::FORBIDDEN, "{who} {method} {uri}");
         }
     }
-    assert!(!fixture.data.join("keys/handbook").exists());
+    assert!(!fixture.data.join("keys/handbook/id_ed25519").exists());
 }
 
 /// R5c: pins are per account and per vault; a renamed note keeps its pins, a deleted one

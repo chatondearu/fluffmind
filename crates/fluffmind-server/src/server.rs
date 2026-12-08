@@ -85,6 +85,9 @@ pub struct Config {
     pub snapshot_idle: Duration,
     /// The `ssh` program GitHub vaults use (`FLUFFMIND_GIT_SSH`); `ssh` on `PATH` when unset.
     pub ssh: Option<PathBuf>,
+    /// Least time between two "Check now" (or "Apply") of a GitHub vault
+    /// (`snapshot::DEFAULT_MANUAL_GAP` when unset; tests shorten it).
+    pub github_manual_gap: Option<Duration>,
     /// Solo lock (R4b): every route except `/health` and `/login` needs a session (or the
     /// bearer token, when set). It must be the lock of `data_dir`'s `fluffmind.toml`, which
     /// each login reads again.
@@ -131,6 +134,7 @@ pub(crate) struct AppState {
     git: Option<PathBuf>,
     snapshot_idle: Duration,
     ssh: PathBuf,
+    github_manual_gap: Duration,
     /// No vault may be this folder, a parent of it or inside it (`check_roots`).
     data_dir: Option<PathBuf>,
     token: Option<String>,
@@ -271,6 +275,7 @@ impl AppState {
                         update: remote.update,
                         interval: Duration::from_secs(remote.interval_minutes * 60),
                         env,
+                        manual_gap: self.github_manual_gap,
                     },
                     on_change,
                 );
@@ -428,6 +433,9 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
         git: config.git,
         snapshot_idle: config.snapshot_idle,
         ssh: config.ssh.unwrap_or_else(|| PathBuf::from("ssh")),
+        github_manual_gap: config
+            .github_manual_gap
+            .unwrap_or(crate::snapshot::DEFAULT_MANUAL_GAP),
         data_dir: config.data_dir,
         token: config.token,
         allow_open: config.allow_open,
