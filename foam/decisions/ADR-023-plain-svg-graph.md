@@ -28,8 +28,14 @@ before the first paint, and the prototype's `viewBox` and zoom steps. Notes are 
 by id: the layout depends on the order, the core lists notes by id, and the prototype was
 changed to sort the same way (one line, owner-approved through the orchestrator, 2026-12-08;
 baselines re-rendered), so both draw the same picture. Above 300 notes, the O(n²) steps would
-block the page: the layout switches to `d3-force` (already a dependency) run synchronously.
-`v-network-graph` is removed from `apps/web`.
+block the page: the layout switches to `d3-force` (already a dependency), run synchronously with
+fewer steps as the vault grows (`layoutTicks`: ⌈300 × 300 / n⌉, cooled to d3's `alphaMin` in
+that many), so its cost stays about that of 300 notes. The whole vault is laid out once; the
+filters (tag, orphans, text) only hide or dim notes over those positions, and the `viewBox`
+fits the notes shown. Above 300 shown notes, labels appear from zoom 2 (and always on the
+hovered and current note); a hover redraws only the lit links (`v-memo` on nodes, links and the
+list). Measured on a 5000-note vault (review of #191): layout 4 s → ~0.3 s, a filter change
+≤ 0.22 s, a hover ~60 ms. `v-network-graph` is removed from `apps/web`.
 
 ## Alternatives considered
 
@@ -44,7 +50,9 @@ block the page: the layout switches to `d3-force` (already a dependency) run syn
 - **Positive**: one dependency less; no animation (reduced motion holds by construction); the
   graph matches the prototype pixel for pixel on the test vault; the whole graph is ~150 lines
   the team owns, styled with tokens.
-- **Negative**: no pan or drag (the prototype has none); zoom is three buttons, not the wheel.
+- **Negative**: no pan or drag (the prototype has none); zoom is three buttons, not the wheel. A
+  filtered graph keeps the whole vault's positions where the prototype lays the filtered notes
+  out again (same picture unfiltered). A large vault's layout is coarser (fewer steps).
 - **Constraint**: a change of the layout or of its order changes the `graph` screenshots; the
   prototype and `utils/graph-layout.ts` move together until UI-10 deletes the prototype.
 

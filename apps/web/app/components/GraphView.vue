@@ -3,7 +3,7 @@ import { FluffmindIconButton } from '@fluffmind/design-system/src/components'
 import { createReusableTemplate, useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
-import { colourKey, graphModel, layout, nextZoom, viewBox } from '../utils/graph-layout'
+import { colourKey, graphModel, layout, nextZoom, SMALL_GRAPH, viewBox } from '../utils/graph-layout'
 import { noteTags, noteTitle, tagColor, vaultTags } from '../utils/shell'
 import type { GraphData } from '../utils/vault-types'
 
@@ -29,9 +29,10 @@ const hovered = ref<string | null>(null)
 const current = lastNote(props.vault)
 
 const notes = computed(() => new Map((vaultData.value?.notes ?? []).map(n => [n.id, n])))
+const graphTitles = computed(() => new Map(props.data.nodes.map(n => [n.id, n.title])))
 const titleOf = (id: string) => {
   const note = notes.value.get(id)
-  return note ? noteTitle(note) : props.data.nodes.find(n => n.id === id)?.title ?? id
+  return note ? noteTitle(note) : graphTitles.value.get(id) ?? id
 }
 const tagsOf = (id: string) => {
   const note = notes.value.get(id)
@@ -40,14 +41,21 @@ const tagsOf = (id: string) => {
 const allTags = computed(() => vaultTags([...notes.value.values()]).map(([name]) => name))
 
 const model = computed(() => graphModel(props.data.nodes.map(n => n.id), props.data.edges))
+// Laid out once for the whole vault: the filters only hide or dim notes over these positions
+// (the prototype lays out the filtered set again; same picture unfiltered).
+const points = computed(() => layout(model.value.ids, model.value.edges))
 const shown = computed(() => model.value.ids.filter(id =>
   (orphans.value || model.value.degree[id]) && (!tag.value || tagsOf(id).includes(tag.value))))
 const edges = computed(() => {
   const set = new Set(shown.value)
   return model.value.edges.filter(([a, b]) => set.has(a) && set.has(b))
 })
-const points = computed(() => layout(shown.value, edges.value))
-const box = computed(() => viewBox(Object.values(points.value), zoom.value))
+const box = computed(() => viewBox(shown.value.map(id => points.value[id]!), zoom.value))
+// The hovered note's links, drawn over the others (a hover re-renders only these).
+const lit = computed(() => hovered.value ? edges.value.filter(([a, b]) => a === hovered.value || b === hovered.value) : [])
+// Thousands of overlapping labels say nothing: a large graph labels them from zoom 2, and
+// always the hovered and current note (every title is in the list below and in <title>).
+const labels = computed(() => shown.value.length <= SMALL_GRAPH || zoom.value >= 2)
 
 const matches = (id: string) => !q.value || `${titleOf(id)} ${id}`.toLowerCase().includes(q.value.toLowerCase())
 const fill = (id: string) => {
@@ -104,10 +112,20 @@ const fill = (id: string) => {
         role="img"
         :aria-label="t('graph.label', { n: shown.length, e: edges.length })"
       >
+        <!-- v-memo: a hover or a filter change patches the few nodes it changes, not thousands. -->
         <line
           v-for="[a, b] in edges"
           :key="`${a}\n${b}`"
-          :class="{ hl: hovered === a || hovered === b }"
+          v-memo="[points]"
+          :x1="points[a]!.x"
+          :y1="points[a]!.y"
+          :x2="points[b]!.x"
+          :y2="points[b]!.y"
+        />
+        <line
+          v-for="[a, b] in lit"
+          :key="`hl-${a}\n${b}`"
+          class="hl"
           :x1="points[a]!.x"
           :y1="points[a]!.y"
           :x2="points[b]!.x"
@@ -116,6 +134,7 @@ const fill = (id: string) => {
         <g
           v-for="id in shown"
           :key="id"
+          v-memo="[points, id === current, matches(id), fill(id), titleOf(id), labels || id === hovered]"
           data-testid="graph-node"
           :class="{ current: id === current, dim: !matches(id) }"
           @click="go(vault, id)"
@@ -128,7 +147,7 @@ const fill = (id: string) => {
             :r="5 + Math.min(model.degree[id]!, 5)"
             :style="id === current ? undefined : { fill: fill(id) }"
           ><title>{{ titleOf(id) }}</title></circle>
-          <text :x="points[id]!.x" :y="points[id]!.y + 22" text-anchor="middle">{{ titleOf(id) }}</text>
+          <text v-if="labels || id === hovered || id === current" :x="points[id]!.x" :y="points[id]!.y + 22" text-anchor="middle">{{ titleOf(id) }}</text>
         </g>
       </svg>
       <div class="graph-zoom" role="group" :aria-label="t('graph.zoom')">
@@ -150,7 +169,7 @@ const fill = (id: string) => {
         {{ t('graph.list') }}
       </h2>
       <ul>
-        <li v-for="id in shown" :key="id">
+        <li v-for="id in shown" :key="id" v-memo="[titleOf(id), t('graph.links', model.degree[id]!)]">
           <NuxtLink :to="notePath(vault, id)">
             {{ titleOf(id) }}
           </NuxtLink>
