@@ -1,12 +1,11 @@
 //! The front door of a solo instance (PLAN-043 R4a): the UI's `/api/*` with Node's shapes,
-//! its guards, the legacy proxy and the SPA fallback.
+//! its guards, the 404 for unknown `/api/*` routes and the SPA fallback.
 
 use std::path::{Path, PathBuf};
 
 use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
 use axum::Router;
-use fluffmind_server::api::Legacy;
 use fluffmind_server::config::VaultEntry;
 use fluffmind_server::server::{router, Config};
 use http_body_util::BodyExt;
@@ -329,96 +328,23 @@ async fn the_ui_api_and_the_spa_need_the_bearer_token_when_one_is_set() {
     assert_eq!(call(&app, with_token).await.status, StatusCode::OK);
 }
 
-/// A stand-in for the Node server that echoes what it received.
-async fn echo_server() -> String {
-    let echo = Router::new().fallback(|request: Request<Body>| async move {
-        let method = request.method().to_string();
-        let uri = request.uri().to_string();
-        let host = request
-            .headers()
-            .get(header::HOST)
-            .map(|h| h.to_str().unwrap().to_string());
-        let cookie = request
-            .headers()
-            .get(header::COOKIE)
-            .map(|h| h.to_str().unwrap().to_string());
-        let body = request.into_body().collect().await.unwrap().to_bytes();
-        axum::Json(json!({
-            "method": method,
-            "uri": uri,
-            "host": host,
-            "cookie": cookie,
-            "body": String::from_utf8_lossy(&body),
-        }))
-    });
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, echo).await.unwrap() });
-    format!("http://{address}")
-}
-
 #[tokio::test]
-async fn unported_api_routes_go_to_the_legacy_server_or_404() {
+async fn unknown_api_routes_are_404_and_never_the_spa() {
     let dir = tempfile::tempdir().unwrap();
-    let alone = app(dir.path());
-    let (status, body) = send(&alone, Method::GET, "/api/deployment-info", None).await;
-    assert_eq!(
-        (status, body),
-        (StatusCode::NOT_FOUND, json!({ "error": "Not found" }))
-    );
-
-    let legacy = echo_server().await;
-    let app = router(Config {
-        vaults: vec![entry("default", dir.path(), &[])],
-        legacy: Some(Legacy::new(&legacy).unwrap()),
-        ..Default::default()
-    })
-    .unwrap();
-    let (status, body) = send(&app, Method::GET, "/api/deployment-info?x=1", None).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["uri"], "/api/deployment-info?x=1");
-    assert_eq!(body["host"], legacy.trim_start_matches("http://"));
-    // Its own cookies go through; the solo-lock session never does.
-    let with_cookies = Request::get("/api/deployment-info")
-        .header(header::COOKIE, "better-auth=1; fm_session=secret")
-        .body(Body::empty())
-        .unwrap();
-    assert_eq!(
-        call(&app, with_cookies).await.json()["cookie"],
-        "better-auth=1"
-    );
-    // A route ported for other methods: the missing method is proxied too.
-    let (_, body) = send(
-        &app,
-        Method::POST,
-        "/api/notes/publish",
-        Some(json!({ "id": "a" })),
-    )
-    .await;
-    assert_eq!(body["method"], "POST");
-    assert_eq!(body["body"], r#"{"id":"a"}"#);
-    // Ported routes never reach it; the gate runs before the proxy.
-    let (_, body) = send(&app, Method::GET, "/api/notes", None).await;
-    assert_eq!(body, json!({ "notes": [], "folders": [] }));
-    let form = Request::post("/api/sync/pull")
-        .header(header::CONTENT_TYPE, "text/plain")
-        .body(Body::empty())
-        .unwrap();
-    assert_eq!(
-        call(&app, form).await.status,
-        StatusCode::UNSUPPORTED_MEDIA_TYPE
-    );
-
-    let down = router(Config {
-        vaults: vec![entry("default", dir.path(), &[])],
-        legacy: Some(Legacy::new("http://127.0.0.1:1").unwrap()),
-        ..Default::default()
-    })
-    .unwrap();
-    assert_eq!(
-        send(&down, Method::GET, "/api/x", None).await.0,
-        StatusCode::BAD_GATEWAY
-    );
+    let app = app(dir.path());
+    for (method, path) in [
+        (Method::GET, "/api/deployment-info"),
+        (Method::GET, "/api"),
+        (Method::POST, "/api/sync/pull"),
+        (Method::POST, "/api/notes/publish"),
+    ] {
+        let (status, body) = send(&app, method, path, Some(json!({}))).await;
+        assert_eq!(
+            (status, body),
+            (StatusCode::NOT_FOUND, json!({ "error": "Not found" })),
+            "{path}"
+        );
+    }
 }
 
 fn spa_app(vault: &Path, spa: Option<PathBuf>) -> Router {

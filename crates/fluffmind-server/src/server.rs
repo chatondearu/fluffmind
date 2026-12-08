@@ -1,5 +1,6 @@
-//! HTTP API of the core (PLAN-043 R1, R2a, R2b). The Node server calls it with the
-//! workspace id as the vault id; the guards are copied from `fluffmind-daemon` (frozen).
+//! HTTP API of the core (PLAN-043 R1, R2a, R2b): the vault file API by vault id (the former
+//! Node server's backend, kept for scripts and the parity runner); the guards are copied from
+//! `fluffmind-daemon` (frozen).
 //!
 //! `GET /health` · `GET /core/v1/events` (SSE) · `GET /core/v1/vaults/{vault}/notes`
 //! (list + folders) · `GET …/graph` · `GET …/search?q=&limit=` ·
@@ -7,8 +8,8 @@
 //! `POST /core/v1/vaults/{vault}/folders` · `PATCH|DELETE /core/v1/vaults/{vault}/folders/{*path}` ·
 //! `GET|POST /core/v1/vaults/{vault}/snapshot` (R3: status, "Snapshot now")
 //!
-//! R4a, the front door for solo instances: the UI's `/api/*` (`api.rs`, unported routes to
-//! `FLUFFMIND_LEGACY_URL`) and the SPA (`spa.rs`) for every other `GET`.
+//! R4a, the front door: the UI's `/api/*` (`api.rs`) and the SPA (`spa.rs`) for every other
+//! `GET`. R8 removed the Node server: there is no other process behind it.
 //!
 //! R4b, the solo lock (`auth.rs`): `GET|POST /login`, `POST /logout`; the gate asks every
 //! other route for a session.
@@ -49,7 +50,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 
 use crate::agent;
-use crate::api::{self, Legacy};
+use crate::api;
 use crate::auth::{self, Lock, Prompt, Secret, Solo, Store};
 use crate::config::{check_roots, is_loopback, VaultEntry};
 use crate::forward::ForwardAuth;
@@ -71,8 +72,6 @@ pub struct Config {
     pub token: Option<String>,
     /// `FLUFFMIND_ALLOW_OPEN=1`: without a token, also answer non-loopback `Host` headers.
     pub allow_open: bool,
-    /// `FLUFFMIND_LEGACY_URL`: where unported `/api/*` requests go.
-    pub legacy: Option<Legacy>,
     /// Serve the SPA from this folder instead of the build embedded in the binary (tests).
     pub spa_dir: Option<PathBuf>,
     /// The host `git` (`snapshot::find_git`); `None` = snapshots `unavailable`.
@@ -128,7 +127,6 @@ pub(crate) struct AppState {
     data_dir: Option<PathBuf>,
     token: Option<String>,
     allow_open: bool,
-    pub(crate) legacy: Option<Legacy>,
     pub(crate) spa_dir: Option<PathBuf>,
     pub(crate) events: broadcast::Sender<VaultEvent>,
     /// A session ended (logout, a disabled account): open event streams re-check theirs.
@@ -360,7 +358,6 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
         data_dir: config.data_dir,
         token: config.token,
         allow_open: config.allow_open,
-        legacy: config.legacy,
         spa_dir: config.spa_dir,
         events: broadcast::channel(EVENT_BUFFER).0,
         revoked: broadcast::channel(16).0,
@@ -483,7 +480,7 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
     if path == "/api" || path.starts_with("/api/") {
         return match path {
             "/api/session" | "/api/vaults" => Need::Signed,
-            // Unported routes go to the legacy server, which knows nothing of team roles.
+            // Unknown routes (404): only an admin learns that, others get 403.
             _ => Need::Admin,
         };
     }

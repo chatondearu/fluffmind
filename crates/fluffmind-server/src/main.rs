@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
-use fluffmind_server::api::Legacy;
 use fluffmind_server::auth::{tighten_data_dir, Lock, Secret, Store};
 use fluffmind_server::config::{
     check_bind, is_loopback, load, load_entries, load_forward_auth, save_lock, start_auth, Auth,
@@ -21,8 +20,6 @@ use fluffmind_server::{agent, migrate};
 /// Solo: open http://127.0.0.1:8788 for the UI. Unlocked (auth mode none) it listens on
 /// loopback only unless FLUFFMIND_ALLOW_OPEN=1; `set-pin` locks it with a PIN (loopback
 /// only), `set-password` with a master password (any bind; serve it over HTTPS).
-/// FLUFFMIND_LEGACY_URL=http://host:port sends the /api/* routes not ported yet to the
-/// Node server.
 ///
 /// Team (auth mode users): on a first start, FLUFFMIND_ADMIN_EMAIL with
 /// FLUFFMIND_ADMIN_PASSWORD switches the instance to accounts and creates the first admin,
@@ -31,8 +28,8 @@ use fluffmind_server::{agent, migrate};
 /// Behind an SSO proxy (Authelia, Authentik, Tailscale): [forward_auth] in fluffmind.toml
 /// names the identity header and the proxy's addresses; it works with a lock or accounts.
 ///
-/// Behind the Node server: set FLUFFMIND_CORE_TOKEN to require `Authorization: Bearer <token>`
-/// on every route except /health.
+/// Scripts: set FLUFFMIND_CORE_TOKEN to require `Authorization: Bearer <token>` on every
+/// route except /health (the vault file API under /core/v1).
 ///
 /// Agents: `fluffmind token create --vault <id> --scope read|write` prints a token
 /// (`fm_agent_…`) for MCP at /api/mcp and the `fluffmind` CLI (/api/agent/*);
@@ -46,7 +43,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Serve the UI and its API, and the vault file API (/core/v1) for the Node server
+    /// Serve the UI and its API, and the vault file API (/core/v1)
     Serve(ServeArgs),
     /// Lock the instance with a PIN (6+ digits, loopback only), read from the terminal or
     /// stdin; ends every session
@@ -266,10 +263,6 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
             lock.as_ref().map(|l| l.secret),
         )?;
     }
-    let legacy = match std::env::var("FLUFFMIND_LEGACY_URL") {
-        Ok(url) if !url.trim().is_empty() => Some(Legacy::new(&url)?),
-        _ => None,
-    };
     let vaults = match &args.vault {
         Some(vault) => load(&PathBuf::new(), Some(vault), args.git)?,
         // A team instance may start empty: its admin adds the vaults.
@@ -293,7 +286,6 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
         vaults: vaults.clone(),
         token,
         allow_open,
-        legacy,
         spa_dir: None,
         git: find_git(),
         snapshot_idle: DEFAULT_IDLE,

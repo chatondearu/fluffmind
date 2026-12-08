@@ -990,7 +990,6 @@ dependencies = [
  "clap",
  "getrandom 0.4.3",
  "http-body-util",
- "hyper-util",
  "notify",
  "pulldown-cmark",
  "rmcp",
