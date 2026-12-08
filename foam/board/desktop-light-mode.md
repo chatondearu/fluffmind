@@ -1,9 +1,11 @@
 ---
 title: "feat(server): desktop light mode — `fluffmind` alone opens the app"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-08
 ---
+
+PR: https://github.com/chatondearu/fluffmind/pull/204
 
 Owner decision 2026-12-08, after testing the v2.0.0-beta.2 release binary: it feels like "the
 server version, not a standalone app". Option 1 chosen, **desktop light mode**: the same single
