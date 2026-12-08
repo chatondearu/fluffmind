@@ -3,9 +3,10 @@
 # One image (PLAN-043 R8): the `fluffmind` binary with the Nuxt SPA embedded. Three stages:
 # the SPA build (Node, build time only), the Rust build (static musl binary), and a small
 # Alpine runtime. `runner` must stay the last stage: Coolify builds the last one.
+# Base images are pinned by digest (multi-arch index); bump tag and digest together.
 
 # ---- SPA: `nuxi generate` of apps/web, pruned to its dependency subset -----------------
-FROM node:22-alpine AS spa
+FROM node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS spa
 RUN corepack enable && apk add --no-cache libc6-compat
 WORKDIR /app
 RUN npm install -g turbo@2
@@ -20,7 +21,7 @@ ENV NUXT_TELEMETRY_DISABLED=1
 RUN pnpm --filter @fluffmind/web run generate
 
 # ---- Rust: the binary, with the SPA embedded (rust-embed reads apps/web/.output/public) --
-FROM rust:1.99.1-alpine AS build
+FROM rust:1.99.1-alpine@sha256:44819b27be4c97b0e4d7203bd2e02c4820f97700211b6a37fb4c246a2de59383 AS build
 # build-base: the bundled SQLite is C.
 RUN apk add --no-cache build-base
 WORKDIR /src
@@ -32,7 +33,7 @@ COPY --from=spa /pruned/apps/web/.output/public ./apps/web/.output/public
 RUN cargo build --release --locked -p fluffmind-server
 
 # ---- Runtime --------------------------------------------------------------------------
-FROM alpine:3.22 AS runner
+FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f AS runner
 # git: optional, only for vaults with a snapshot mode (PRD-043 decision 7). ca-certificates:
 # HTTPS Git remotes.
 RUN apk add --no-cache git ca-certificates \

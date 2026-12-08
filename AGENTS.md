@@ -232,9 +232,11 @@ gone; `migrate-from-v1` still reads `VAULT_PATH`, `WORKSPACES_ROOT` and `SYNC_MO
 - **Snapshots shell out to the host `git`** (`snapshot.rs`): the image's `runner` installs
   it; the binary sets a commit identity when the repo has none and never `git init`s by
   itself (only an entry with `git_init = true`).
-- **Compose parity.** Keep `.env.example`, `docker-compose.yml` and
-  `docker-compose.coolify.yml` aligned when a variable or a volume changes: one `fluffmind`
-  service, volumes `/data` (data dir) and `/vaults` (a vault may not sit inside the data dir).
+- **Compose parity.** Keep `.env.example`, `docker-compose.yml`, `docker-compose.coolify.yml`
+  and `docker-compose.coolify-from-v1.yml` (the same plus the v1 note volumes under `/vaults`)
+  aligned when a variable or a volume changes: one `fluffmind` service, volumes `/data` (data
+  dir) and `/vaults` (a vault may not sit inside the data dir). Base images in the
+  `Dockerfile` are pinned by digest: bump tag and digest together.
 - **Dockerfile: `runner` must stay the last stage.** A plain `docker build .` (Coolify has no
   `target:`) builds the last stage. The binary embeds the SPA at compile time (`rust-embed`
   reads `apps/web/.output/public`), so the `build` stage needs the `spa` stage's output; it

@@ -78,7 +78,66 @@ fluffmind migrate-from-v1 --dump v1.sql --url https://<new-url>
 ```
 
 It writes the vault entries, accounts (each gets a single-use set-password link), one team
-per organization and the grants, flattens mesh drafts, and never deletes a file.
+per organization and the grants, flattens mesh drafts, and never deletes a file. Accounts,
+vault entries and grants already present are kept, so it can run on an instance whose first
+admin already exists.
+
+#### VPS / Coolify from v1
+
+The new compose file has one service and **no Postgres**, and it does not mount the v1
+volumes (`vault-data` at `/data/vault`, `workspaces-data` at `/data/workspaces`,
+`postgres-data`, `sync-data`). `/data` is now the data dir, so a vault left at `/data/vault`
+would be refused (a vault may not sit inside the data dir). Do the steps in this order:
+
+1. **Before the new version lands**, turn **off** auto-deploy on the Coolify resource (its
+   Git webhook would deploy the new compose on merge, before you have the dump), and write
+   down the commit it runs now (the deployment list shows it): that is your rollback.
+2. **Dump the v1 database** while Postgres still runs, on the server:
+
+   ```sh
+   docker ps --format '{{.Names}}' | grep postgres        # the v1 Postgres container
+   docker exec <postgres container> sh -c 'pg_dump -U "$POSTGRES_USER" --data-only "$POSTGRES_DB"' > v1.sql
+   ```
+
+   Optionally keep a copy of each volume (Coolify prefixes them with the resource id;
+   `docker volume ls | grep -E 'vault-data|workspaces-data|postgres-data'`):
+   `docker run --rm -v <volume>:/v -v "$PWD":/b alpine tar czf /b/<volume>.tgz -C /v .`
+3. **Switch the resource to the new version** with the old note volumes mounted **under
+   `/vaults`**: set the resource's Docker Compose file to
+   [`docker-compose.coolify-from-v1.yml`](./docker-compose.coolify-from-v1.yml) (the
+   standard file plus `vault-data` at `/vaults/vault` and `workspaces-data` at
+   `/vaults/workspaces`; same volume names as v1, so Coolify reuses the existing volumes, and
+   both images run as uid 1001, so the files stay writable). Set `FLUFFMIND_ADMIN_EMAIL`
+   (use your v1 email: the migration then keeps that account, with the generated password,
+   and still adds its teams and grants), then deploy the new commit. The instance starts in team mode with no vault yet.
+4. **Migrate**, dry run first, then apply, then restart so the instance opens the new vault
+   entries (`--sync-mode` only if v1 set `SYNC_MODE`):
+
+   ```sh
+   docker exec -i <fluffmind container> sh -c 'cat > /data/v1.sql' < v1.sql
+   docker exec <fluffmind container> fluffmind migrate-from-v1 --dump /data/v1.sql \
+     --vault-path /vaults/vault --workspaces-root /vaults/workspaces \
+     --url https://<your-domain> --dry-run     # read the whole report
+   docker exec <fluffmind container> fluffmind migrate-from-v1 --dump /data/v1.sql \
+     --vault-path /vaults/vault --workspaces-root /vaults/workspaces \
+     --url https://<your-domain>               # prints one set-password link per account
+   docker restart <fluffmind container>        # or Restart in Coolify
+   ```
+
+   Send each person their set-password link (a lost one: `fluffmind password-link --user
+   <email>`). Agent tokens are not migrated: re-issue them with `fluffmind token create`.
+5. **Clean up later.** Coolify keeps the volumes the new compose no longer names
+   (`postgres-data`, `sync-data`): delete them only once you are sure, and turn auto-deploy
+   back on. The resource can stay on `docker-compose.coolify-from-v1.yml`.
+
+**Rollback.** The migration never deletes a note and never touches Postgres or its volume;
+the only change in the v1 volumes is mesh drafts moved out of `writers/` (each listed in the
+report). To go back: in Coolify, set the Docker Compose file back to
+`docker-compose.coolify.yml` and point the resource at the commit from step 1 (or redeploy
+that deployment), which restores the v1 compose; its `web`, `postgres` and `sync` services
+mount the same `vault-data`, `workspaces-data` and `postgres-data` volumes again. Notes
+saved in the new version are plain files in those volumes, so v1 sees them; accounts or
+grants created in the new version exist only in its `data` volume.
 
 ### Development
 
