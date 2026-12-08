@@ -173,21 +173,37 @@ impl From<reqwest::Error> for Failure {
 /// A remote's answer, read in full.
 pub(crate) struct Answer {
     status: u16,
-    content_type: Option<HeaderValue>,
-    retry_after: Option<HeaderValue>,
+    /// Its `KEPT` headers only.
+    headers: HeaderMap,
     body: Vec<u8>,
 }
+
+/// The answer headers that come back to the app (ADR-025 § 6, ADR-026 § 8); the others (a
+/// `Set-Cookie`, the remote's own security headers) never do.
+const KEPT: [header::HeaderName; 4] = [
+    header::CONTENT_TYPE,
+    header::RETRY_AFTER,
+    header::CONTENT_DISPOSITION,
+    header::ETAG,
+];
 
 impl Answer {
     fn json(&self) -> Value {
         serde_json::from_slice(&self.body).unwrap_or(Value::Null)
     }
 
-    fn html(&self) -> bool {
-        self.content_type
-            .as_ref()
+    fn content_type(&self) -> &str {
+        self.headers
+            .get(header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
-            .is_some_and(|v| v.trim_start().to_ascii_lowercase().starts_with("text/html"))
+            .unwrap_or_default()
+    }
+
+    fn html(&self) -> bool {
+        self.content_type()
+            .trim_start()
+            .to_ascii_lowercase()
+            .starts_with("text/html")
     }
 }
 
@@ -238,7 +254,8 @@ impl Client {
     }
 
     /// A relayed UI call (RS3): `url` on this origin (built by `proxy`), the caller's
-    /// `Content-Type` and `Accept` only, and the device credential.
+    /// `Content-Type`, `Accept` and `If-None-Match` (an attachment's revalidation) only, and the
+    /// device credential.
     async fn relay(
         &self,
         method: Method,
@@ -248,7 +265,7 @@ impl Client {
         body: Bytes,
     ) -> Result<Answer, Failure> {
         let mut request = self.http.request(method, url).bearer_auth(token);
-        for name in [header::CONTENT_TYPE, header::ACCEPT] {
+        for name in [header::CONTENT_TYPE, header::ACCEPT, header::IF_NONE_MATCH] {
             if let Some(value) = headers.get(&name) {
                 request = request.header(name, value.clone());
             }
@@ -275,7 +292,8 @@ impl Client {
         let _slot = self.slots.acquire().await.map_err(|_| Failure::Offline)?;
         let mut response = request.send().await?;
         let status = response.status();
-        if status.is_redirection() {
+        // A 304 is an answer (an attachment's `ETag` still matches), not a redirect.
+        if status.is_redirection() && status != StatusCode::NOT_MODIFIED {
             let to = response
                 .headers()
                 .get(header::LOCATION)
@@ -291,8 +309,12 @@ impl Client {
         {
             return Err(Failure::TooLarge);
         }
-        let content_type = response.headers().get(header::CONTENT_TYPE).cloned();
-        let retry_after = response.headers().get(header::RETRY_AFTER).cloned();
+        let mut headers = HeaderMap::new();
+        for name in KEPT {
+            if let Some(value) = response.headers().get(&name) {
+                headers.insert(name, value.clone());
+            }
+        }
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await? {
             if body.len() + chunk.len() > self.limits.response {
@@ -302,8 +324,7 @@ impl Client {
         }
         Ok(Answer {
             status: status.as_u16(),
-            content_type,
-            retry_after,
+            headers,
             body,
         })
     }
@@ -1084,8 +1105,8 @@ pub(crate) async fn proxy(State(state): State<Shared>, request: Request, next: N
 }
 
 /// `<origin><path>?<query, vault=<vault>>` with the device credential, method and body kept
-/// (ADR-025 § 6). The answer's status, `Content-Type`, `Retry-After` and body come back, nothing
-/// else; a failure is a 502 (`judge`).
+/// (ADR-025 § 6). The answer's status, `KEPT` headers and body come back, nothing else; a
+/// failure is a 502 (`judge`).
 async fn relay(state: &Shared, request: Request, local: &str, pins: bool) -> Response {
     let refuse = |status, message: &str| ApiError::new(status, message).into_response();
     // As `/api/remotes*` (ADR-025 § 5); and another machine's app (its device credential)
@@ -1097,9 +1118,13 @@ async fn relay(state: &Shared, request: Request, local: &str, pins: bool) -> Res
     if !proxied_route(path) {
         return refuse(StatusCode::NOT_FOUND, "Not found");
     }
-    if !RELAYED_METHODS.contains(request.method()) {
+    // Attachments are read-only here until their upload (A1b, ADR-026 § 8) joins the relay.
+    let attachment = path == "/api/attachments" || path.starts_with("/api/attachments/");
+    let read = matches!(*request.method(), Method::GET | Method::HEAD);
+    if !RELAYED_METHODS.contains(request.method()) || (attachment && !read) {
         return refuse(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed");
     }
+    let file = attachment && path != "/api/attachments";
     let Some((server, vault)) = local
         .split_once('~')
         .filter(|(server, vault)| is_valid_id(server) && is_valid_id(vault))
@@ -1161,7 +1186,7 @@ async fn relay(state: &Shared, request: Request, local: &str, pins: bool) -> Res
         }
     }
     match (outcome, refused) {
-        (Ok(answer), None) => relayed(answer),
+        (Ok(answer), None) => relayed(answer, file),
         (_, reason) => unavailable(&row, reason.unwrap_or("offline")),
     }
 }
@@ -1222,26 +1247,29 @@ fn judge(outcome: &Result<Answer, Failure>) -> (Option<&'static str>, Option<&'s
     }
 }
 
-/// A remote's answer as the app gets it.
-fn relayed(answer: Answer) -> Response {
+/// A remote's answer as the app gets it. Another server's bytes on this origin: this binary's
+/// own headers say they never run as a page nor get sniffed (an attachment file's are those of
+/// a local one, ADR-026 § 8).
+fn relayed(answer: Answer, file: bool) -> Response {
+    let safe = if file {
+        crate::attachments::safe_headers(answer.content_type()).to_vec()
+    } else {
+        vec![
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; sandbox",
+            ),
+        ]
+    };
     let mut response = Response::new(Body::from(answer.body));
     *response.status_mut() = StatusCode::from_u16(answer.status).unwrap_or(StatusCode::BAD_GATEWAY);
-    let headers = response.headers_mut();
-    if let Some(value) = answer.content_type {
-        headers.insert(header::CONTENT_TYPE, value);
+    *response.headers_mut() = answer.headers;
+    for (name, value) in safe {
+        response
+            .headers_mut()
+            .insert(name, HeaderValue::from_static(value));
     }
-    if let Some(value) = answer.retry_after {
-        headers.insert(header::RETRY_AFTER, value);
-    }
-    // Another server's bytes on this origin: never a page that runs or a sniffed type.
-    headers.insert(
-        header::X_CONTENT_TYPE_OPTIONS,
-        HeaderValue::from_static("nosniff"),
-    );
-    headers.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("default-src 'none'; sandbox"),
-    );
     response
 }
 
@@ -1320,6 +1348,8 @@ mod tests {
             "/api/daily-template",
             "/api/sync-status",
             "/api/sync/snapshot",
+            "/api/attachments",
+            "/api/attachments/img/a.png",
             "/api/vaults/notes/prefs/pins",
         ] {
             assert!(proxied_route(path), "{path}");
@@ -1484,8 +1514,7 @@ mod tests {
         let answer = |status| {
             Ok(Answer {
                 status,
-                content_type: None,
-                retry_after: None,
+                headers: HeaderMap::new(),
                 body: Vec::new(),
             })
         };
