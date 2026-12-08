@@ -15,24 +15,32 @@ Checklist: [`foam/board/epic-ui-redesign.md`](../../foam/board/epic-ui-redesign.
 | `parity.ts` | The shared fixture: `ui.open(path, { mode, lock, scheme })`, helpers. Target-specific code lives only here. |
 | `__screenshots__/` | Prototype baselines (Linux, rendered in CI). Shared by both targets. |
 | `test-vault.mjs` | Writes the prototype's `data.js` out as the test vault the app serves. |
-| `team-instance.mjs` | Starts the team-mode instance (`app-team`) and gives it data.js's people. |
+| `instances.mjs` | Starts one app instance (solo, or team mode seeded with data.js's people); `stop()` kills it. |
+| `global-setup.ts` | With `PARITY_APP_BIN`, starts one instance per `app*` project and stops them all after the run. |
 | `summary.mjs` | Markdown summary of a CI run for the job summary. |
 
 ## Targets
 
 - **`prototype`** — `prototypes/ui-redesign/index.html` over `file://` (hash routes). Every test must pass:
   that is what proves the tests are right.
-- **`app`** — the SPA served by `fluffmind serve` (R4a), enabled by `PARITY_APP_URL` (for example
-  `http://127.0.0.1:8788`). An item is `fixme` on `app` until its card sets `done: true` in `status.json`;
+- **`app`** — the SPA served by `fluffmind serve` (R4a), enabled by `PARITY_APP_BIN` (a `fluffmind`
+  binary: the suite starts and stops its own instances) or by `PARITY_APP_URL` / `PARITY_APP_TEAM_URL`
+  (instances you run yourself). An item is `fixme` on `app` until its card sets `done: true` in `status.json`;
   from then on its test must pass. The app serves the **test vault**: `test-vault.mjs` writes the
   prototype's `data.js` out as Markdown files (Handbook, neomind, Archive, so both targets show the same
   notes) plus the `fluffmind.toml` declaring them (Handbook first: a solo instance serves the first vault).
   Each running instance is one Playwright project of one shape (its `metadata`, `playwright.config.ts`):
 
-  | Project | Instance | Shape | Set by |
-  | ------- | -------- | ----- | ------ |
-  | `app` | `fluffmind serve` on the test vault (UI-1) | `PARITY_APP_MODE` (`solo`, default) / `PARITY_APP_LOCK` (`none`, default; or `pin`, `password`) | `PARITY_APP_URL` |
-  | `app-team` | `team-instance.mjs`: team mode on its own copy of the test vault, with data.js's users, teams and grants set through the R5a API (Archive `read` for `core`, neomind owned by Ada, Bob disabled; every password `fluffmind-parity`) | `team` / `users` | `PARITY_APP_TEAM_URL` |
+  | Project | Instance | Shape | URL |
+  | ------- | -------- | ----- | --- |
+  | `app` | `fluffmind serve` on the test vault (UI-1), in `target/parity-app` | `PARITY_APP_MODE` (`solo`, default) / `PARITY_APP_LOCK` (`none`, default; or `pin`, `password`, which `PARITY_APP_BIN` does not start) | `PARITY_APP_URL`, else `127.0.0.1:8788` with `PARITY_APP_BIN` |
+  | `app-team` | team mode on its own copy of the test vault (`target/parity-app-team`), with data.js's users, teams and grants set through the R5a API (Archive `read` for `core`, neomind owned by Ada, Bob disabled; every password `fluffmind-parity`) | `team` / `users` | `PARITY_APP_TEAM_URL`, else `127.0.0.1:8789` with `PARITY_APP_BIN` |
+
+  With `PARITY_APP_BIN`, `global-setup.ts` writes a fresh test vault per instance, starts the servers as
+  children of the runner, seeds the team one, and its teardown stops them after the run, also when a start
+  or the seed fails (`instances.mjs`). Nothing to stop by hand. A port that already answers `/health`
+  (an instance you started yourself, or left from a killed run) fails the run before anything starts.
+  Server logs: `target/parity-app*/fluffmind.log`.
 
   A test runs on the instance of its shape and skips on the others. On `app-team`, a `{ mode: 'team' }`
   test is a signed-in member: `open()` signs in first, as `OpenOptions.user` (below);
@@ -43,20 +51,20 @@ Checklist: [`foam/board/epic-ui-redesign.md`](../../foam/board/epic-ui-redesign.
 
   | `user` | Account | Vault roles on the app | Items |
   | ------ | ------- | ---------------------- | ----- |
-  | `ada` (default) | `ada@example.org`, admin | owner of every vault | every other team-shape item (`shell.vault-menu`, `palette.commands`, `settings.layout`, `settings.container`, `settings.vault`, `settings.security-team`, `settings.team-*`, `settings.invite-dialog`, `settings.mobile`, screen `settings-team`) |
-  | `linus` | `linus@example.org`, `core` + `ops` member | Handbook owner, Archive read, no neomind | `shell.sidebar-rows`, `shell.pane-header`, `note.read-only` |
+  | `ada` (default) | `ada@example.org`, admin | owner of every vault | every other team-shape item (`palette.commands`, `settings.layout`, `settings.container`, `settings.security-team`, `settings.team-*`, `settings.invite-dialog`, `settings.mobile`, screen `settings-team`), and the admin part of `shell.vault-menu` and `settings.vault` |
+  | `linus` | `linus@example.org`, `core` + `ops` member | Handbook owner, Archive read, no neomind | `shell.sidebar-rows`, `shell.pane-header`, `note.read-only`, and the member part of `shell.vault-menu` (Archive "read-only" hint) and `settings.vault` (owner-only notice on Archive) |
 
-  Items that need an admin who also has a non-owner role on a vault cannot pass as written on the app
-  (prototype/app divergence, owner decision pending): `shell.vault-menu` (Archive "read-only" hint +
-  "Add vault…", admin only) and `settings.vault` ("Remove vault…", an admin route, + the owner-only notice
-  on neomind). A test whose shape **no instance of the run**
+  An item whose prototype viewer is both an admin and a non-owner of some vault is one test in two parts
+  (owner decision, 2026-12-08): an admin part as Ada, then `open(…, { mode: 'team', user: 'linus' })` for
+  the member part. The second `open()` signs in again on the same page; the prototype ignores `user`, so
+  the same test passes there. A test whose shape **no instance of the run**
   has skips only while its item is not done; a done item (or done screen) **fails** instead, so "done"
   always means "ran and passed on the app" (`shapeGate` in `parity.ts`, proven by `meta.spec.ts`). The
   first `open()` of a test picks its instance; a later `open()` of another shape (a test with a solo page and
   a team page, e.g. `settings.layout`, `palette.commands`) fails once its item is done, since no single
   instance runs it whole: split the test or its shapes before setting it done. Add an
   instance (a project) when a done item needs a new shape. The `parity-ui` job builds the SPA and the
-  server, starts both instances and sets both URLs.
+  server and runs the suite with `PARITY_APP_BIN`.
 - **Clock**: `page.clock` fakes the browser's time only. On the app, the lockout (`lock.lockout`) is
   counted by the server (R4b), so the app target needs a server-time hook (or real waits) for that test.
 
@@ -72,21 +80,19 @@ Tests use only what both targets share: roles, accessible names, the `--fm-*` to
 pnpm run test:parity:install          # once: Chromium for Playwright
 pnpm run test:parity --project=prototype
 pnpm run test:parity --grep @ui-redesign-3-app-shell   # one card's items
-pnpm run test:parity:app                             # app + app-team (8788, 8789)
 ```
 
-The app target locally (what CI does):
+The app target locally (what CI does); the suite starts and stops both instances itself:
 
 ```sh
-pnpm run parity:vault                                 # writes target/parity-vault
-pnpm run web:generate                                 # the SPA
+pnpm run web:generate                                 # the SPA (a debug build serves the folder)
 cargo build -p fluffmind-server
-cargo run -p fluffmind-server -- serve --data-dir target/parity-vault/data   # solo on 8788; debug build: serves the SPA folder
-pnpm run parity:team                                  # team on 8789, in the background (prints its pid; log in target/parity-vault-team)
+pnpm run test:parity:app                              # prototype + app (8788) + app-team (8789)
 pnpm run test:parity:app --grep @ui-redesign-1-tokens
 ```
 
-`parity:team` starts from a fresh copy each time: stop the previous team instance first.
+`pnpm run parity:vault` writes the test vault alone (`target/parity-vault`), to browse it with your own
+`fluffmind serve --data-dir target/parity-vault/data`.
 
 Screenshot tests run on Linux only (the baselines are rendered there; fonts differ elsewhere). Set
 `PARITY_SCREENSHOTS=1` to run them anyway. To re-render the baselines after an owner-approved prototype
@@ -124,7 +130,7 @@ checks "in the lowest quarter of the viewport". The list per card is in the epic
 
 ## CI
 
-Job `parity-ui` in `.github/workflows/ci.yml`: installs Chromium, writes the test vault, builds the SPA and
-`fluffmind-server`, serves the app (solo, no lock; and team mode, `team-instance.mjs`), runs every target in one run, writes a summary, uploads the HTML report and
-the baselines. With no committed baselines, it renders them (`--update-snapshots`) and asks for them to
+Job `parity-ui` in `.github/workflows/ci.yml`: installs Chromium, builds the SPA and `fluffmind-server`,
+runs every target in one run with `PARITY_APP_BIN` (the suite starts and stops the solo and team
+instances), writes a summary, uploads the HTML report (with the servers' logs) and the baselines. With no committed baselines, it renders them (`--update-snapshots`) and asks for them to
 be committed from the `parity-ui-baselines` artifact.

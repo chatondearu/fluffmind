@@ -5,14 +5,17 @@ import { pathToFileURL } from 'node:url'
 import { defineConfig, devices } from '@playwright/test'
 
 // One `app*` project per running instance; its metadata is the instance's shape (README.md § Targets).
+// With PARITY_APP_BIN, global-setup.ts starts both on these ports and stops them after the run.
+const bin = process.env.PARITY_APP_BIN
 const instances = [
-  { name: 'app', url: process.env.PARITY_APP_URL, mode: process.env.PARITY_APP_MODE ?? 'solo', lock: process.env.PARITY_APP_LOCK ?? 'none' },
-  { name: 'app-team', url: process.env.PARITY_APP_TEAM_URL, mode: 'team', lock: 'users' },
+  { name: 'app', url: process.env.PARITY_APP_URL ?? (bin && 'http://127.0.0.1:8788'), mode: process.env.PARITY_APP_MODE ?? 'solo', lock: process.env.PARITY_APP_LOCK ?? 'none' },
+  { name: 'app-team', url: process.env.PARITY_APP_TEAM_URL ?? (bin && 'http://127.0.0.1:8789'), mode: 'team', lock: 'users' },
 ]
 const report = path.join(__dirname, '../../playwright-report')
 
 export default defineConfig({
   testDir: '.',
+  globalSetup: path.join(__dirname, 'global-setup.ts'),
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
