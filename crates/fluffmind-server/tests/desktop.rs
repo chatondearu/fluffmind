@@ -1,4 +1,5 @@
 //! Desktop light mode: a second `fluffmind` run reuses a running one, never another program.
+//! The opener is injected: the run passes the window or the browser, a test only records it.
 
 use std::sync::{Arc, Mutex};
 

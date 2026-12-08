@@ -1,5 +1,6 @@
-//! Desktop light mode: `fluffmind` with no command serves on loopback and opens the default
-//! browser on the app, like a desktop app, with no shell around it (no Electron/Tauri).
+//! Desktop light mode: `fluffmind` with no command serves on loopback and opens the app, like a
+//! desktop app: in a native window (system WebView, ADR-027) when built with feature `window`,
+//! else in the default browser. No Electron/Tauri.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -8,6 +9,9 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::config::is_loopback;
+
+/// This build has the native window (cargo feature `window`).
+pub const WINDOW: bool = cfg!(feature = "window");
 
 /// What the run asked for and where it runs.
 pub struct Launch<'a> {
@@ -19,6 +23,10 @@ pub struct Launch<'a> {
     pub no_open: bool,
     /// `FLUFFMIND_NO_OPEN` (the container image sets it)
     pub env_no_open: bool,
+    /// `--browser`: the default browser even when this build has a window.
+    pub browser: bool,
+    /// This build has a window ([`WINDOW`]).
+    pub window: bool,
     pub container: bool,
     /// A graphical session to open a browser in.
     pub display: bool,
@@ -26,8 +34,11 @@ pub struct Launch<'a> {
 }
 
 #[derive(Debug, PartialEq)]
-pub enum Browser {
-    Open,
+pub enum Show {
+    /// A native window on the app.
+    Window,
+    /// The default browser on the app.
+    Browser,
     /// Not asked, or opted out.
     Skip,
     /// Asked, but this run must not open one: the reason, for the log.
@@ -35,21 +46,89 @@ pub enum Browser {
 }
 
 impl Launch<'_> {
-    pub fn browser(&self) -> Browser {
+    pub fn show(&self) -> Show {
         if self.no_open || self.env_no_open || !(self.bare || self.open) {
-            return Browser::Skip;
+            return Show::Skip;
         }
         if self.container {
-            return Browser::Refuse("running in a container");
+            return Show::Refuse("running in a container");
         }
         if !is_loopback(self.host) {
-            return Browser::Refuse("the app is not on a loopback address");
+            return Show::Refuse("the app is not on a loopback address");
         }
         if !self.display {
-            return Browser::Refuse("no graphical session");
+            return Show::Refuse("no graphical session");
         }
-        Browser::Open
+        // The window is the no-command run's; `serve --open` keeps the browser.
+        if self.window && self.bare && !self.browser {
+            Show::Window
+        } else {
+            Show::Browser
+        }
     }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Nav {
+    /// The app's own page: stays in the window.
+    Stay,
+    /// A web or mail link, or a file the app's API serves (an attachment): the default
+    /// browser (or mail app) opens it.
+    External,
+    /// Anything else (`file:`, `data:`, custom schemes): nowhere.
+    Block,
+}
+
+/// Where a URL the window is asked to load goes. `app` is [`app_url`] (with its trailing
+/// slash, so `http://127.0.0.1:87881/` or `http://127.0.0.1:8788@evil/` never match).
+pub fn route(app: &str, url: &str) -> Nav {
+    // The window has no back button: a PDF or image from /api/ would replace the app.
+    if let Some(path) = url.strip_prefix(app) {
+        return if path.starts_with("api/") {
+            Nav::External
+        } else {
+            Nav::Stay
+        };
+    }
+    let own = url == app.trim_end_matches('/')
+        || url
+            .strip_prefix("blob:")
+            .is_some_and(|u| u.starts_with(app))
+        || url == "about:blank";
+    if own {
+        return Nav::Stay;
+    }
+    let lower = url.to_ascii_lowercase();
+    if ["http://", "https://", "mailto:"]
+        .iter()
+        .any(|scheme| lower.starts_with(scheme))
+    {
+        Nav::External
+    } else {
+        Nav::Block
+    }
+}
+
+/// A new window or a download the window is asked for goes to the browser when it is a web
+/// or mail address, the app's own pages included; `blob:`, `data:` and the rest are dropped.
+pub fn leaves(app: &str, url: &str) -> bool {
+    match route(app, url) {
+        Nav::External => true,
+        Nav::Stay => url.starts_with(app),
+        Nav::Block => false,
+    }
+}
+
+/// Runs a native window on `url` until it closes, then ends the process (the server with it,
+/// when this process started one). Returns only when the window could not open (no WebView2
+/// on Windows, a build without feature `window`): the browser opens instead.
+pub fn open_window(url: &str) {
+    #[cfg(feature = "window")]
+    {
+        let Err(e) = crate::window::run(url);
+        eprintln!("Could not open a window ({e}): opening the browser.");
+    }
+    open_in_browser(url);
 }
 
 /// `FLUFFMIND_NO_OPEN`: any value opts out but an empty one or `0` (unset = open).
@@ -154,17 +233,86 @@ mod tests {
             open: false,
             no_open: false,
             env_no_open: false,
+            browser: false,
+            window: false,
             container: false,
             display: true,
             host: "127.0.0.1",
         }
     }
 
+    fn windowed() -> Launch<'static> {
+        Launch {
+            window: true,
+            ..launch()
+        }
+    }
+
     #[test]
     fn a_bare_run_on_loopback_opens_the_browser() {
-        assert_eq!(launch().browser(), Browser::Open);
+        assert_eq!(launch().show(), Show::Browser);
         for host in ["localhost", "::1"] {
-            assert_eq!(Launch { host, ..launch() }.browser(), Browser::Open);
+            assert_eq!(Launch { host, ..launch() }.show(), Show::Browser);
+        }
+    }
+
+    #[test]
+    fn a_build_with_the_window_opens_it_on_a_bare_run() {
+        assert_eq!(windowed().show(), Show::Window);
+        let browser = Launch {
+            browser: true,
+            ..windowed()
+        };
+        assert_eq!(
+            browser.show(),
+            Show::Browser,
+            "--browser forces the browser"
+        );
+        let serve = Launch {
+            bare: false,
+            open: true,
+            ..windowed()
+        };
+        assert_eq!(
+            serve.show(),
+            Show::Browser,
+            "serve --open keeps the browser"
+        );
+    }
+
+    #[test]
+    fn the_window_obeys_the_same_refusals() {
+        for skip in [
+            Launch {
+                no_open: true,
+                ..windowed()
+            },
+            Launch {
+                env_no_open: true,
+                ..windowed()
+            },
+            Launch {
+                bare: false,
+                ..windowed()
+            },
+        ] {
+            assert_eq!(skip.show(), Show::Skip);
+        }
+        for refuse in [
+            Launch {
+                container: true,
+                ..windowed()
+            },
+            Launch {
+                display: false,
+                ..windowed()
+            },
+            Launch {
+                host: "0.0.0.0",
+                ..windowed()
+            },
+        ] {
+            assert!(matches!(refuse.show(), Show::Refuse(_)));
         }
     }
 
@@ -174,14 +322,14 @@ mod tests {
             bare: false,
             ..launch()
         };
-        assert_eq!(serve.browser(), Browser::Skip);
+        assert_eq!(serve.show(), Show::Skip);
         assert_eq!(
             Launch {
                 open: true,
                 ..serve
             }
-            .browser(),
-            Browser::Open
+            .show(),
+            Show::Browser
         );
     }
 
@@ -192,12 +340,59 @@ mod tests {
             open: true,
             ..launch()
         };
-        assert_eq!(no_open.browser(), Browser::Skip);
+        assert_eq!(no_open.show(), Show::Skip);
         let env = Launch {
             env_no_open: true,
             ..launch()
         };
-        assert_eq!(env.browser(), Browser::Skip);
+        assert_eq!(env.show(), Show::Skip);
+    }
+
+    #[test]
+    fn the_window_keeps_the_app_origin_and_sends_the_rest_out() {
+        let app = "http://127.0.0.1:8788/";
+        for url in [
+            "http://127.0.0.1:8788/",
+            "http://127.0.0.1:8788",
+            "http://127.0.0.1:8788/v/notes/a?b=1#c",
+            "http://127.0.0.1:8788/login",
+            "blob:http://127.0.0.1:8788/5f1c",
+            "about:blank",
+        ] {
+            assert_eq!(route(app, url), Nav::Stay, "{url}");
+        }
+        for url in [
+            "http://127.0.0.1:8788/api/attachments/notes/plan.pdf",
+            "https://example.com/",
+            "HTTP://example.com",
+            "http://127.0.0.1:87881/",
+            "http://127.0.0.1:8788@evil.example/",
+            "http://localhost:8788/",
+            "mailto:someone@example.com",
+        ] {
+            assert_eq!(route(app, url), Nav::External, "{url}");
+        }
+        for url in [
+            "file:///etc/passwd",
+            "data:text/html,hi",
+            "javascript:alert(1)",
+            "blob:https://evil.example/1",
+            "obsidian://open",
+        ] {
+            assert_eq!(route(app, url), Nav::Block, "{url}");
+        }
+    }
+
+    #[test]
+    fn new_windows_and_downloads_open_web_addresses_outside() {
+        let app = "http://127.0.0.1:8788/";
+        assert!(leaves(app, "http://127.0.0.1:8788/api/attachments/a.pdf"));
+        assert!(leaves(app, "https://example.com/"));
+        assert!(leaves(app, "mailto:someone@example.com"));
+        assert!(leaves(app, "http://127.0.0.1:8788/v/notes/a"));
+        for url in ["about:blank", "blob:http://127.0.0.1:8788/1", "file:///x"] {
+            assert!(!leaves(app, url), "{url}");
+        }
     }
 
     #[test]
@@ -214,20 +409,20 @@ mod tests {
     fn never_off_loopback_in_a_container_or_without_a_display() {
         for host in ["0.0.0.0", "192.168.1.10", "::"] {
             assert!(matches!(
-                Launch { host, ..launch() }.browser(),
-                Browser::Refuse(_)
+                Launch { host, ..launch() }.show(),
+                Show::Refuse(_)
             ));
         }
         let container = Launch {
             container: true,
             ..launch()
         };
-        assert!(matches!(container.browser(), Browser::Refuse(_)));
+        assert!(matches!(container.show(), Show::Refuse(_)));
         let headless = Launch {
             display: false,
             ..launch()
         };
-        assert!(matches!(headless.browser(), Browser::Refuse(_)));
+        assert!(matches!(headless.show(), Show::Refuse(_)));
     }
 
     #[test]

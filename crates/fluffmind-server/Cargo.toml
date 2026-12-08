@@ -48,6 +48,18 @@ unicode-normalization = "0.1.26"
 yaml-rust2 = "0.13.2"
 # A remote's password is wiped from memory once its sign-in is done (RS2).
 zeroize = "1"
+# Desktop window (ADR-027): the system WebView (WKWebView / WebView2 / WebKitGTK), not Electron.
+wry = { version = "0.53.5", optional = true }
+tao = { version = "0.34", optional = true }
+
+# tao has no macOS menu bar: muda gives Cmd-Q and the Edit menu WKWebView needs for copy/paste.
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = { version = "0.21", default-features = false, optional = true }
+
+[features]
+default = []
+# Off in the Linux musl build and the image: WebKitGTK is a dynamic library.
+window = ["dep:wry", "dep:tao", "dep:muda"]
 
 # Attachments are opened with `O_NOFOLLOW` (ADR-026 § 5).
 [target.'cfg(unix)'.dependencies]

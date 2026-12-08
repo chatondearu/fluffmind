@@ -8,6 +8,15 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ### Added
 
+- **The app opens in its own window on macOS and Windows** (ADR-027). `fluffmind` with no
+  command (a double-click, or the new `Fluffmind.app` in the macOS archives) shows the app in a
+  native window on the system WebView (WebKit, WebView2) instead of the browser; closing it
+  stops Fluffmind. With a `fluffmind` already running (a Homebrew service, say) it opens a
+  window on that one and closing it leaves the server running. Links to other sites, mail links,
+  new windows and downloads open in the default browser; nothing else leaves the app.
+  `--browser` keeps the browser. Linux keeps the browser: its binary is static and the image
+  builds without the window.
+
 - **Device sign-in** (remote servers, RS1): `POST /login` with a `device` name answers a
   bearer credential (`fm_device_…`) instead of a cookie, through the same limiters and
   lockouts. It opens only the UI vault routes, your pins, `/api/vaults`, `/api/session` and
