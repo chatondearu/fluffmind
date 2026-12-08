@@ -381,6 +381,8 @@ async fn a_cloned_repository_becomes_a_synced_vault() {
         )
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    // The refused clone never touched the folder that was there.
+    assert!(vault.join("index.md").is_file());
     let (status, _) = f
         .send(
             Method::POST,

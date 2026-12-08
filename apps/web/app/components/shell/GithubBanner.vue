@@ -19,8 +19,12 @@ const behind = computed(() => pendingUpdate(status.value))
 const applying = ref(false)
 const POLL_MS = 60_000
 
+let timer: ReturnType<typeof setInterval> | undefined
 async function refresh() {
-  if (owner.value) status.value = await fetchGithubStatus(props.vault)
+  if (!owner.value) return
+  status.value = await fetchGithubStatus(props.vault)
+  // A plain vault never gets a remote (a clone is a new vault): stop asking.
+  if (!status.value) clearInterval(timer)
 }
 
 async function apply() {
@@ -40,7 +44,6 @@ async function apply() {
   }
 }
 
-let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
   void refresh()
   timer = setInterval(refresh, POLL_MS)

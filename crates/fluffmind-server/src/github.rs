@@ -372,7 +372,8 @@ fn dir_size(path: &Path) -> u64 {
 }
 
 /// Clones `branch` of `url` into `target` (which must not exist), then checks it out; on any
-/// failure the folder is removed.
+/// failure the folder is removed. The folder is created here, exclusively: of two clones into
+/// one path, the second fails before git runs and never removes the first one's folder.
 pub async fn clone(
     git: &Path,
     cwd: &Path,
@@ -381,11 +382,15 @@ pub async fn clone(
     target: &Path,
     env: &RemoteEnv,
 ) -> Result<(), String> {
-    if std::fs::symlink_metadata(target).is_ok() {
-        return Err(format!(
-            "{} already exists: choose a new folder",
-            target.display()
-        ));
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    if let Err(e) = std::fs::create_dir(target) {
+        return Err(if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!("{} already exists: choose a new folder", target.display())
+        } else {
+            format!("{}: {e}", target.display())
+        });
     }
     let result = clone_checked(git, cwd, url, branch, target, env).await;
     if result.is_err() {
