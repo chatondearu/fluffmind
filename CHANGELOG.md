@@ -6,6 +6,14 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Homebrew tap** in this repository: `brew tap chatondearu/fluffmind
+  https://github.com/chatondearu/fluffmind && brew install fluffmind` installs the released
+  binary on macOS (Apple silicon, Intel) and Linux x86-64. Homebrew downloads with `curl`, so
+  macOS Gatekeeper does not block the unsigned binary. `scripts/bump-formula.sh <version>`
+  points the formula at a new release (`RELEASING.md` step 5).
+
 ## [2.0.0-beta.2] - 2026-12-08
 
 A security fix for GitHub vaults, and the first pre-release with downloadable binaries.
