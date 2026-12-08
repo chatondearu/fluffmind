@@ -1,6 +1,6 @@
 ---
 title: "ci(release): install fluffmind with a Homebrew tap"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-08
 ---
@@ -8,7 +8,7 @@ updated: 2026-12-08
 Owner decision 2026-12-08: macOS Gatekeeper blocks the unsigned binary a browser downloads, and
 the Apple Developer Program (99 USD/year, `release-macos-signing.md`) is declined. A Homebrew
 **formula** downloads with curl, so the archive carries no quarantine attribute and runs
-unsigned. Nix packaging is a separate card.
+unsigned. Nix packaging is a separate card. PR: https://github.com/chatondearu/fluffmind/pull/203
 
 ## Goal
 
