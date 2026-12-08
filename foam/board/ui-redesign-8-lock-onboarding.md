@@ -1,10 +1,12 @@
 ---
 title: "feat(web): lock screen, sign-in and first-vault onboarding"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-08
 blocked_by: [rust-core-r4a-spa-front-door, rust-core-r4b-solo-lock, ui-redesign-0-parity-suite, ui-redesign-3-app-shell]
 ---
+
+PR: https://github.com/chatondearu/fluffmind/pull/193
 
 Slice UI-8 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[epic-ui-redesign]].
 

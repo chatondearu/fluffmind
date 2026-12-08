@@ -1,10 +1,12 @@
 ---
 title: "ci(parity-ui): PIN-locked app instance, then shell.footer done on the app"
-status: backlog
+status: in-review
 priority: P2
 updated: 2026-12-08
 blocked_by: [ui-redesign-8-lock-onboarding]
 ---
+
+PR: https://github.com/chatondearu/fluffmind/pull/193 (folded into UI-8)
 
 Deferred from [[ui-redesign-3-app-shell|UI-3]] (epic [[epic-ui-redesign]] § Deferred work).
 
