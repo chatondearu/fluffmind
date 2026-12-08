@@ -86,5 +86,7 @@ a class in `server.rs::need` and a row in its route-table tests.
 - `components/GraphView.vue` is a plain SVG (ADR-023, no graph library): `utils/graph-layout.ts`
   is the prototype's force layout, run once on the notes sorted by id (the `graph` screenshot
   depends on it: change it together with `prototypes/ui-redesign/app.js` until UI-10), and the
-  `viewBox` the zoom buttons change. Filters sit over the graph, below it on mobile (rendered
+  `viewBox` the zoom buttons change. Positions are computed once per vault: a filter only hides
+  or dims, never lays out again; above 300 notes d3-force runs with `layoutTicks(n)` steps
+  (keep that bound: 5000 notes took 4 s before it). Filters sit over the graph, below it on mobile (rendered
   after it there, so the focus order follows). The rail's local graph is `NoteRail.vue`.

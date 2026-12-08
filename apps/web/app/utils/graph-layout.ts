@@ -83,14 +83,25 @@ export function layout(ids: string[], edges: [string, string][], w = 800, h = 60
   return P
 }
 
+/**
+ * d3-force steps for `n` notes: 300 up to SMALL_GRAPH, then fewer as the vault grows, so the
+ * whole layout costs about the same (~300 steps of 300 notes) and never freezes the page.
+ */
+export function layoutTicks(n: number): number {
+  return n <= SMALL_GRAPH ? 300 : Math.ceil(300 * SMALL_GRAPH / n)
+}
+
 function largeLayout(ids: string[], edges: [string, string][], w: number, h: number): Record<string, Point> {
   const nodes: (SimulationNodeDatum & { id: string })[] = ids.map(id => ({ id }))
+  const ticks = layoutTicks(ids.length)
   forceSimulation(nodes)
     .force('charge', forceManyBody().strength(-60))
     .force('link', forceLink(edges.map(([source, target]) => ({ source, target }))).id(d => (d as { id: string }).id).distance(110))
     .force('center', forceCenter(w / 2, h / 2))
+    // Cool down to d3's alphaMin (0.001) in `ticks` steps instead of its default 300.
+    .alphaDecay(1 - 0.001 ** (1 / ticks))
     .stop()
-    .tick(300)
+    .tick(ticks)
   return Object.fromEntries(nodes.map(n => [n.id, { x: n.x ?? 0, y: n.y ?? 0 }]))
 }
 

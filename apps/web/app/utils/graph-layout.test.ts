@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { colourKey, graphModel, layout, nextZoom, SMALL_GRAPH, viewBox } from './graph-layout'
+import { colourKey, graphModel, layout, layoutTicks, nextZoom, SMALL_GRAPH, viewBox } from './graph-layout'
 
 describe('graphModel', () => {
   it('sorts notes, keeps one link per pair, drops self-links and unknown ends', () => {
@@ -46,9 +46,21 @@ describe('layout', () => {
     expect([P['sprint-board']!.x, P['sprint-board']!.y].map(Math.round)).toEqual([526, 239])
   })
 
-  it('places every note of a large vault with d3-force', () => {
-    const ids = Array.from({ length: SMALL_GRAPH + 1 }, (_, i) => `n${i}`)
-    const P = layout(ids, [['n0', 'n1']])
+  it('bounds the work for large vaults: fewer steps as notes grow', () => {
+    expect(layoutTicks(SMALL_GRAPH)).toBe(300)
+    expect(layoutTicks(1000)).toBe(90)
+    expect(layoutTicks(5000)).toBe(18)
+    expect(layoutTicks(5000) * 5000).toBeLessThanOrEqual(300 * SMALL_GRAPH)
+  })
+
+  it('lays out 5000 notes with d3-force in under 2 s', () => {
+    const ids = Array.from({ length: 5000 }, (_, i) => `n${String(i).padStart(4, '0')}`)
+    // About two links per note, as in a real vault.
+    const edges = ids.flatMap((id, i): [string, string][] => [[id, ids[(i * 7 + 1) % ids.length]!], [id, ids[(i * 13 + 5) % ids.length]!]])
+    const start = performance.now()
+    const P = layout(ids, edges)
+    // Before the step cap this took ~4 s; now ~0.2 s (the bound leaves room for slow CI).
+    expect(performance.now() - start).toBeLessThan(2000)
     expect(Object.keys(P)).toHaveLength(ids.length)
     expect(Object.values(P).every(p => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true)
   })
