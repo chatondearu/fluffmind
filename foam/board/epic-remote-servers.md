@@ -15,7 +15,7 @@ with the remote password; an unreachable server shows "offline" (owner R1a, R2b,
 
 ## Gate
 
-The owner answers PRD-045 § 9 (5 open questions) and accepts ADR-025 before RS1 starts.
+The owner answers PRD-045 § 9 (8 open questions) and accepts ADR-025 before RS1 starts.
 
 ## Slices, in order
 
@@ -23,11 +23,12 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks. One slice in progress at a time
 
 | # | Card | Size | Blocked by | Side |
 | - | ---- | ---- | ---------- | ---- |
-| RS1 | [[remote-servers-1-device-login]] | M | owner gate | remote server |
+| RS1 | [[remote-servers-1-device-login]] | M (M–L with Q6) | owner gate | remote server |
 | RS2 | [[remote-servers-2-registry]] | M | RS1 | local server |
-| RS3 | [[remote-servers-3-proxy]] | L | RS2 | local server |
-| RS4 | [[remote-servers-4-switcher-ui]] | M | RS3 | SPA |
-| RS5 | [[remote-servers-5-offline-edits-e2e]] | M | RS4 | SPA + e2e + docs |
+| RS3 | [[remote-servers-3-proxy]] | M | RS2 | local server |
+| RS4 | [[remote-servers-4-event-relay]] | S–M | RS3 | local server + SPA SSE reconnect |
+| RS5 | [[remote-servers-5-switcher-ui]] | M | RS4 | SPA |
+| RS6 | [[remote-servers-6-offline-edits-e2e]] | M | RS5 | SPA + e2e + docs |
 
 RS1 ships alone in a release first: the owner's Dedibox must run it before RS2 can be tried
 against it. Independent of the in-flight desktop-mode work (everything runs under
@@ -35,7 +36,7 @@ against it. Independent of the in-flight desktop-mode work (everything runs unde
 
 ## Acceptance
 
-- [ ] RS1–RS5 `done`.
+- [ ] RS1–RS6 `done`.
 - [ ] PRD-045 success metrics checked on the owner's laptop against the Dedibox, written in the PRD.
 - [ ] ADR-025 moved to `accepted`; AGENTS.md describes the remote registry, the proxy and the
       device credential.

@@ -17,13 +17,17 @@ one device credential each, over a hardened HTTP client.
 
 ## Scope
 
-- `remote.rs`: one `reqwest` client (rustls, web PKI roots, `redirect::Policy::none()`, limits of
-  ADR-025 § 6) per remote; origin parsing (scheme + host + port; `https` or a literal loopback
-  host over `http`; no path, user info, query or fragment).
+- `remote.rs`: one `reqwest` 0.13 client per remote: certificates by `rustls-platform-verifier`
+  (reqwest's default, the OS trust store; no invalid-certificate switch),
+  `redirect::Policy::none()`, the limits of ADR-025 § 6. Origin parsing: scheme + host + port;
+  `https`, or `http` to a literal loopback IP (`127.0.0.0/8`, `::1`); the name `localhost` is
+  refused; no path, user info, query or fragment.
 - Table `remote` in the local `fluffmind.db`: `id` (vault-id rules), `name`, `origin` (unique),
-  `account` (email or null), `token`, `api`, `vaults` (last list: id, name, role — metadata only,
-  per PRD-045 Q1), `status`, `checked_at`.
-- Routes (owner only; 404 on a team-mode or non-loopback instance):
+  `account` (email or null), `token`, `api`, `status`, `checked_at`; **if PRD-045 Q1 = yes**, also
+  `vaults` (last list: id, name, role — metadata only).
+- Routes (owner only). **Off (404)** on a team-mode, non-loopback or `FLUFFMIND_ALLOW_OPEN=1`
+  instance (Q8). On every other instance they answer 403 to a non-loopback `Host` (whatever the
+  lock: the open-instance Host check alone is not enough) and to `Sec-Fetch-Site: cross-site`.
   - `GET /api/remotes` → `[{ id, name, origin, account, status, api }]` (never the token).
   - `POST /api/remotes` `{ url, name?, email?, secret }`: `GET <origin>/health` (must be
     FluffMind, same `api`, `signIn` ≠ `none`; a 3xx or HTML → "SSO proxy in front, not supported"),
@@ -36,23 +40,29 @@ one device credential each, over a hardened HTTP client.
   lockout → 429 with `retryAfter` (the local server never retries a sign-in by itself).
 - Status probe (`GET <origin>/api/vaults` with the bearer, 5 s): `online` / `offline` /
   `signed-out` (401: token deleted) / `incompatible` (`api` differs).
+- Docs note (README, data dir section): the local `fluffmind.db` now holds remote credentials in
+  plain; a copy or backup of the data dir opens those servers until the device is revoked there.
 
 ## Acceptance
 
 - [ ] Add, list, rename, sign in again and remove work against a second in-process instance in
-      solo password, solo PIN (loopback origin) and team mode.
+      solo password, solo PIN (loopback IP origin) and team mode.
 - [ ] `fluffmind.db` holds the token; no answer, log line or error message contains it or the
       secret.
 - [ ] Clippy, fmt, `cargo test`, `pnpm run parity` clean.
 
 ## Guard tests
 
-- Origin validation table: `http://example.org` refused, `http://127.0.0.1:8788` and
-  `http://[::1]:1` accepted, `https://u:p@host` / `https://host/path` / `ftp://…` refused.
+- Origin validation table: `http://example.org`, `http://localhost:8788`, `http://192.168.1.2`
+  refused; `http://127.0.0.1:8788`, `http://127.0.0.2:1`, `http://[::1]:1` accepted;
+  `https://u:p@host` / `https://host/path` / `ftp://…` refused.
 - A remote answering 302 to another host is never followed (the other host gets no request).
-- A remote with a self-signed certificate is refused.
+- A remote with a certificate the OS does not trust is refused.
 - A response over 32 MiB and a call over 30 s are cut; the remote shows `offline`.
 - `api` mismatch → `incompatible`, no login attempted.
 - Open remote (`signIn: none`) refused with its message.
+- Local side: `Host: evil.example` → 403 on `/api/remotes` on an open loopback instance and on a
+  PIN-locked one with a valid session; `Sec-Fetch-Site: cross-site` → 403; an `ALLOW_OPEN`
+  instance → 404.
 - `/api/remotes*` rows in `tests/solo_lock.rs` (locked instance: session needed) and 404 in
   `tests/team_mode.rs` and on a non-loopback solo instance.

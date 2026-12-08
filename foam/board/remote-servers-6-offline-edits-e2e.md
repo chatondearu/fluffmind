@@ -3,7 +3,7 @@ title: "feat(web): no lost edit when a remote drops; remote e2e and docs"
 status: backlog
 priority: P1
 updated: 2026-12-08
-blocked_by: [remote-servers-4-switcher-ui]
+blocked_by: [remote-servers-5-switcher-ui]
 ---
 
 Epic: [[epic-remote-servers]] · PRD [[../../prd/PRD-045-remote-servers|PRD-045]] § 3, 5, 10 ·
@@ -26,15 +26,18 @@ the whole feature is covered end to end and documented.
   half-done locally.
 - e2e (extends `e2e/parity/remote.spec.ts`): live update both ways (save on the laptop instance,
   the remote's own tab updates, and back); remote stopped mid-edit → banner → remote restarted →
-  saved; note changed on the remote meanwhile → conflict shown; device revoked on the remote
-  (Settings → Sessions) → "signed out" → sign in again → saved.
-- Docs: `apps/docs` page "Connect to a remote server" (modes supported, HTTPS rule, SSH tunnel for
-  a PIN server, revoke a laptop, forward-auth not supported); README one paragraph;
+  saved; **updates resume after remote restart** (remote stopped with a note open → restarted →
+  a save on the remote refreshes the laptop's page with no reload); note changed on the remote
+  meanwhile → conflict shown; device revoked on the remote (Settings → Sessions) → "signed out"
+  → sign in again → saved.
+- Docs: `apps/docs` page "Connect to a remote server" (modes supported, HTTPS rule and OS trust
+  store, SSH tunnel for a PIN server, revoke a laptop, the data dir now holds server credentials
+  so a backup opens them until revoked, forward-auth not supported); README one paragraph;
   AGENTS.md (registry, proxy, device credential, route tables); PRD-045 metrics measured.
 
 ## Acceptance
 
-- [ ] The four e2e scenarios above pass on CI (job `parity-ui`, app target).
+- [ ] The five e2e scenarios above pass on CI (job `parity-ui`, app target).
 - [ ] PRD-045 success metrics written in the PRD; ADR-025 → `accepted`; epic acceptance ticked.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, cargo checks green.
 

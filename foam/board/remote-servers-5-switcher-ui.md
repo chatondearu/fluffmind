@@ -3,7 +3,7 @@ title: "feat(web): remote vaults in the switcher, Settings → Servers, offline 
 status: backlog
 priority: P1
 updated: 2026-12-08
-blocked_by: [remote-servers-3-proxy]
+blocked_by: [remote-servers-4-event-relay]
 ---
 
 Epic: [[epic-remote-servers]] · PRD [[../../prd/PRD-045-remote-servers|PRD-045]] § 3, 6 ·
@@ -20,10 +20,12 @@ with their status; an offline or signed-out vault says so instead of failing.
 - `useVaults`: `VaultInfo` gains optional `server: { id, name }` and `status`; the switcher
   (TopBar / VaultSidebar menu, command palette "switch vault") groups "This computer" then one
   group per server, each with a status dot (online / offline / signed out / needs update).
-- Settings → Servers (solo loopback instance only, hidden otherwise): list; Add (URL, email when
+- Settings → Servers (only when `/api/remotes` exists: solo, loopback, not `ALLOW_OPEN`;
+  hidden otherwise): list; Add (URL, email when
   `/health` says `email-password`, password or PIN; errors from the remote shown as on the lock
   card: attempts left, countdown); rename; Sign in again; Remove (confirm). A hint to set a local
-  PIN when the instance is open (PRD-045 Q5).
+  PIN when the instance is open (PRD-045 Q5), and one line that the data dir now holds the
+  server credentials (a backup opens those servers until the device is revoked there).
 - A remote vault hides the vault settings it cannot manage (grants, agents, GitHub, snapshot
   mode) and shows "Manage on <server>" (opens the remote origin in a new tab).
 - Offline / signed-out / incompatible vault page: what happened, Retry, Sign in again or the
