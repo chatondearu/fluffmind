@@ -186,6 +186,12 @@ export function paste (loc: Locator, text: string, html?: string) {
 
 export const today = () => new Date().toISOString().slice(0, 10)
 
+/**
+ * Wait for the app behind a PIN typed on the lock page: the debug binary's argon2id check
+ * takes seconds when several tests unlock the PIN instance at once.
+ */
+export const UNLOCK_TIMEOUT = 15_000
+
 export const test = base.extend<{ ui: UI }>({
   ui: async ({ page }, use, info) => {
     const target: Target = info.project.name === 'prototype' ? 'prototype' : 'app'

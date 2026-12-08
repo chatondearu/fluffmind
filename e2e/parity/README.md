@@ -39,6 +39,13 @@ Checklist: [`foam/board/epic-ui-redesign.md`](../../foam/board/epic-ui-redesign.
   | `app-pin` | a solo instance on its own copy (`target/parity-app-pin`), locked with `fluffmind set-pin` (one stdin line: the prototype's `123456`) before it starts (UI-8) | `solo` / `pin` | `PARITY_APP_PIN_URL`, else `127.0.0.1:8791` with `PARITY_APP_BIN` |
   | `app-password` | the same, locked with `fluffmind set-password` (the prototype's `fluffmind`) | `solo` / `password` | `PARITY_APP_PASSWORD_URL`, else `127.0.0.1:8792` with `PARITY_APP_BIN` |
 
+  Settings seeds (UI-9): the test vault's Handbook is its own Git repository with
+  `git = "commit"` (`test-vault.mjs`), every solo instance gets data.js's two agent tokens on
+  Handbook (agent access on), and the team instance gets the prototype's pending invitation
+  (team core · Handbook write, 144 h) and a second Ada session signed in with a Firefox on
+  Linux User-Agent. A PIN typed on the lock page waits `UNLOCK_TIMEOUT` for the app (argon2id
+  in the debug binary is slow when several tests unlock at once).
+
   Every instance starts like the prototype (UI-3): the prototype's pinned notes (index, roadmap,
   memory/index) are set through the per-user preferences API (R5c) for the solo owner, Ada and
   Linus, and `open()` opens the prototype's initial folders (guides, memory) in the app's
@@ -130,6 +137,7 @@ is marked `Prototype gap` in the test). Next to each, what the same test still c
 | `shell.tabs` | tabs survive a reload | tabs kept per vault and across a settings round trip |
 | `note.width` | Full width widens the note column | the radio works; Readable gives a 720px column |
 | `settings.team-members` | the filter filters the rows | the filter field takes text |
+| `settings.team-invites` | no "Copy link" on a pending row (links stay hashed, owner decision 2026-12-08) | "Copy link" toasts the link |
 | `note.daily` | — | `journal/YYYY-MM-DD.md` with the journal tag; the Foam template branch is tested outside the suite, against the binary on a Foam vault fixture (`apps/web/app/utils/daily-note.core.test.ts`, CI job `parity`) |
 
 ## Mobile rule

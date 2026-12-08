@@ -1,5 +1,5 @@
 // Epic § Command palette, quick switcher, tag view (UI-4).
-import { expect, expectNearBottom, item, test } from './parity'
+import { expect, expectNearBottom, item, test, UNLOCK_TIMEOUT } from './parity'
 
 const NOTE = '/v/handbook/n/guides/onboarding'
 
@@ -65,7 +65,7 @@ test(...item('palette.commands', 'solo, PIN lock: Lock now', { part: 'pin' }), a
   await ui.open(NOTE, { mode: 'solo', lock: 'pin' })
   await page.keyboard.type('123456')
   // The lock card has an h1 too: wait for the app behind it.
-  await expect(ui.sidebar()).toBeVisible()
+  await expect(ui.sidebar()).toBeVisible({ timeout: UNLOCK_TIMEOUT })
   await expect(ui.title()).toHaveText('Onboarding')
   await page.keyboard.press('ControlOrMeta+k')
   const dialog = page.getByRole('dialog', { name: 'Command palette' })

@@ -7,6 +7,11 @@ export interface SessionInfo {
   mode: 'none' | 'pin' | 'password' | 'users'
   /** A host `git` runs snapshots (UI-8 onboarding). */
   git?: boolean
+  /** Solo (UI-9): the server listens on loopback only (a PIN lock needs it). */
+  loopback?: boolean
+  /** Solo (UI-9): the lock can be set from the UI (not an open instance off loopback). */
+  lockEditable?: boolean
+  pinLength?: number
   user?: { id: number, email: string, name: string, admin: boolean }
 }
 

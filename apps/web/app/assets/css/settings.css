@@ -1,0 +1,86 @@
+/* Settings (UI-9), after prototypes/ui-redesign/styles.css § Settings: a section list and one
+   content container (`settings-content-width`) for every section and Team tab. Tokens only;
+   other sizes in rem (1rem = 16 CSS px). */
+
+.settings { display: flex; flex: 1; min-width: 0; }
+.settings-nav { width: 13.75rem; flex: none; padding: var(--fm-space-md) var(--fm-space-xs); border-right: 0.0625rem solid var(--fm-hairline); }
+.settings-pane { flex: 1; min-width: 0; overflow: auto; padding: var(--fm-space-xl) var(--fm-space-xxxl) 5rem; }
+.settings-content { width: 100%; max-width: var(--fm-settings-content-width); }
+.settings-content h1 { margin: 0 0 var(--fm-space-md); font-size: var(--fm-text-h2); font-weight: 600; color: var(--fm-ink); }
+.settings-content h2 { margin: 1.75rem 0 var(--fm-space-xs); font-size: var(--fm-text-body); font-weight: 600; color: var(--fm-ink); }
+.settings-content .help { margin: 0; font-size: var(--fm-text-caption); color: var(--fm-slate); }
+.settings-content .field { display: grid; gap: var(--fm-space-xxs); margin-bottom: var(--fm-space-md); }
+
+/* One setting: title and help on the left, its control on the right. */
+.setting { display: flex; align-items: center; justify-content: space-between; gap: var(--fm-space-lg); padding: 0.875rem 0; border-bottom: 0.0625rem solid var(--fm-hairline); }
+.setting-title { font-weight: 500; color: var(--fm-ink); }
+.setting-actions { display: flex; flex-wrap: wrap; gap: var(--fm-space-xs); }
+
+.settings-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--fm-space-xs); margin-bottom: var(--fm-space-sm); }
+.settings-toolbar h2 { margin: 0; }
+.settings-toolbar .settings-filter { flex: 0 1 16.25rem; height: 2rem; }
+
+/* Native selects: their value is what a form (and a test) reads. */
+.settings-select {
+  height: 2.5rem;
+  width: 100%;
+  padding: 0 var(--fm-space-sm);
+  border: 0.0625rem solid var(--fm-border-input);
+  border-radius: var(--fm-radius-md);
+  background: var(--fm-canvas);
+  color: var(--fm-charcoal);
+  font: inherit;
+}
+.settings-select:disabled { cursor: not-allowed; opacity: 0.6; }
+.settings-table .settings-select { height: 2rem; width: auto; }
+.settings-input {
+  height: 2.5rem;
+  width: 100%;
+  padding: 0 var(--fm-space-sm);
+  border: 0.0625rem solid var(--fm-border-input);
+  border-radius: var(--fm-radius-md);
+  background: var(--fm-canvas);
+  color: var(--fm-charcoal);
+  font: inherit;
+}
+.settings-input:disabled { cursor: not-allowed; opacity: 0.6; }
+
+.settings-table { width: 100%; border-collapse: collapse; font-size: var(--fm-text-ui); }
+.settings-table th { padding: var(--fm-space-xs); border-bottom: 0.0625rem solid var(--fm-hairline); text-align: left; font-size: var(--fm-text-caption); font-weight: 500; color: var(--fm-slate); }
+.settings-table td { padding: var(--fm-space-xs); border-bottom: 0.0625rem solid var(--fm-hairline); vertical-align: middle; }
+.settings-table td.end { text-align: right; }
+.settings-table tr.disabled td { color: var(--fm-slate); }
+.settings-table .tags { display: flex; flex-wrap: wrap; gap: var(--fm-space-xxs); }
+
+.settings-status { display: flex; align-items: center; gap: var(--fm-space-xs); margin-top: var(--fm-space-sm); }
+.settings-notice { margin: 0 0 var(--fm-space-md); }
+
+/* Team tabs: the prototype's underline tabs. */
+.team-tabs { display: flex; gap: var(--fm-space-sm); margin-bottom: var(--fm-space-sm); border-bottom: 0.0625rem solid var(--fm-hairline); }
+.team-tabs button { margin-bottom: -0.0625rem; padding: 0.375rem 0; border: 0; border-bottom: 0.125rem solid transparent; background: transparent; color: var(--fm-slate); font-weight: 500; cursor: pointer; }
+.team-tabs button[aria-selected="true"] { border-bottom-color: var(--fm-ink); color: var(--fm-ink); }
+
+@media (max-width: 47.99rem) {
+  /* The section strip sits at the bottom, above the bottom bar; the sections scroll above it.
+     The page renders it after the pane (and the Team tabs after their panel), so the focus
+     order follows what you see. */
+  .workspace:has(.settings), .workspace-main:has(> .settings) { min-height: 0; overflow: hidden; }
+  .settings { flex-direction: column; min-height: 0; }
+  .settings-nav { display: flex; width: auto; overflow-x: auto; padding: var(--fm-space-xs); border-right: 0; border-top: 0.0625rem solid var(--fm-hairline); }
+  .settings-nav .sb-row { width: auto; flex: none; min-height: 2.75rem; }
+  /* No bottom padding on the scroller: content would show under the sticky Team tabs. */
+  .settings-pane { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: var(--fm-space-md) var(--fm-space-md) 0; }
+  .settings-content { flex: 1 0 auto; padding-bottom: var(--fm-space-md); }
+  .settings-content:has(> .team) { padding-bottom: 0; }
+  .team { display: flex; flex-direction: column; min-height: 100%; }
+  .team-tabs { position: sticky; bottom: 0; margin: auto 0 0; overflow-x: auto; border-top: 0.0625rem solid var(--fm-hairline); border-bottom: 0; background: var(--fm-canvas); }
+  .team-tabs button { flex: none; min-height: 2.75rem; margin: -0.0625rem 0 0; border-top: 0.125rem solid transparent; border-bottom: 0; }
+  .team-tabs button[aria-selected="true"] { border-top-color: var(--fm-ink); }
+  .setting { flex-direction: column; align-items: flex-start; }
+  .settings-toolbar .settings-filter { flex: none; width: 100%; }
+  /* A section's primary action sits under its table, full width. */
+  .settings-action { width: 100%; height: 2.75rem; margin: var(--fm-space-sm) 0 var(--fm-space-md); }
+  .settings-table thead { display: none; }
+  .settings-table tr { display: grid; grid-template-columns: 1fr auto; padding: var(--fm-space-xs) 0; border-bottom: 0.0625rem solid var(--fm-hairline); }
+  .settings-table td { padding: 0.125rem var(--fm-space-xs); border: 0; }
+}
