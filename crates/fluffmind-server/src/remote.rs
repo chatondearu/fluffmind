@@ -150,10 +150,24 @@ pub(crate) struct Client {
 /// Why a call got no usable answer.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Failure {
-    /// Unreachable, too slow, an answer too big, or a certificate the OS does not trust.
+    /// Unreachable, the connection dropped, or a certificate the OS does not trust.
     Offline,
+    /// No whole answer in time (a free call slot included): the remote may be up but slow.
+    Timeout,
+    /// An answer over `Limits::response`.
+    TooLarge,
     /// A redirect (never followed) to this host: a sign-in proxy (SSO) in front.
     Redirect(String),
+}
+
+impl From<reqwest::Error> for Failure {
+    fn from(error: reqwest::Error) -> Self {
+        if error.is_timeout() {
+            Self::Timeout
+        } else {
+            Self::Offline
+        }
+    }
 }
 
 /// A remote's answer, read in full.
@@ -245,22 +259,21 @@ impl Client {
         self.send(request, self.limits.call).await
     }
 
-    /// Sends once a call slot is free (waiting `timeout` at most), and reads the whole answer
-    /// within `timeout` and `Limits::response`.
+    /// Sends once a call slot is free and reads the whole answer, within `Limits::response`
+    /// and one `timeout` for all of it (the wait for a slot included).
     async fn send(
         &self,
         request: reqwest::RequestBuilder,
         timeout: Duration,
     ) -> Result<Answer, Failure> {
-        let _slot = tokio::time::timeout(timeout, self.slots.acquire())
+        tokio::time::timeout(timeout, self.send_now(request))
             .await
-            .map_err(|_| Failure::Offline)?
-            .map_err(|_| Failure::Offline)?;
-        let mut response = request
-            .timeout(timeout)
-            .send()
-            .await
-            .map_err(|_| Failure::Offline)?;
+            .unwrap_or(Err(Failure::Timeout))
+    }
+
+    async fn send_now(&self, request: reqwest::RequestBuilder) -> Result<Answer, Failure> {
+        let _slot = self.slots.acquire().await.map_err(|_| Failure::Offline)?;
+        let mut response = request.send().await?;
         let status = response.status();
         if status.is_redirection() {
             let to = response
@@ -276,14 +289,14 @@ impl Client {
             .content_length()
             .is_some_and(|n| n > self.limits.response as u64)
         {
-            return Err(Failure::Offline);
+            return Err(Failure::TooLarge);
         }
         let content_type = response.headers().get(header::CONTENT_TYPE).cloned();
         let retry_after = response.headers().get(header::RETRY_AFTER).cloned();
         let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Offline)? {
+        while let Some(chunk) = response.chunk().await? {
             if body.len() + chunk.len() > self.limits.response {
-                return Err(Failure::Offline);
+                return Err(Failure::TooLarge);
             }
             body.extend_from_slice(&chunk);
         }
@@ -379,7 +392,7 @@ impl Refusal {
 
     fn failed(failure: Failure, origin: &str) -> Self {
         match failure {
-            Failure::Offline => Self::new(
+            Failure::Offline | Failure::Timeout | Failure::TooLarge => Self::new(
                 StatusCode::BAD_GATEWAY,
                 "offline",
                 format!(
@@ -618,7 +631,6 @@ struct Row {
     token: Option<String>,
     api: Option<i64>,
     status: String,
-    checked_at: Option<i64>,
     /// The last vault list, JSON `[{ id, name, role }]`.
     vaults: String,
 }
@@ -637,7 +649,7 @@ impl Row {
     }
 }
 
-const COLUMNS: &str = "id, name, origin, account, token, api, status, checked_at, vaults";
+const COLUMNS: &str = "id, name, origin, account, token, api, status, vaults";
 
 fn read_row(row: &rusqlite::Row) -> rusqlite::Result<Row> {
     Ok(Row {
@@ -648,8 +660,7 @@ fn read_row(row: &rusqlite::Row) -> rusqlite::Result<Row> {
         token: row.get(4)?,
         api: row.get(5)?,
         status: row.get(6)?,
-        checked_at: row.get(7)?,
-        vaults: row.get(8)?,
+        vaults: row.get(7)?,
     })
 }
 
@@ -1000,8 +1011,9 @@ async fn remove(
 
 /// Each remote's last vault list for the local `GET /api/vaults` (PRD-045 § 6, Q1): `{ id:
 /// "<server>~<vault>", name, role, server: { id, name }, status }`, a remote's vaults kept
-/// whatever its status. Remotes probed more than `STATUS_TTL` ago are probed again, in
-/// parallel; the list waits `LIST_WAIT` for them at most, then answers what is stored.
+/// whatever its status. Remotes probed `STATUS_TTL` ago or more are probed again (once at a
+/// time each), in parallel; the list waits `LIST_WAIT` for them at most, then answers what is
+/// stored.
 pub(crate) async fn vaults(state: &Shared) -> Vec<Value> {
     let Some(store) = state.store() else {
         return Vec::new();
@@ -1009,10 +1021,18 @@ pub(crate) async fn vaults(state: &Shared) -> Vec<Value> {
     let now = unix_now();
     let mut probes = Vec::new();
     for row in rows(store).unwrap_or_default() {
-        if row.checked_at.is_some_and(|at| now - at < STATUS_TTL) {
+        let Some(token) = row.token else { continue };
+        // Claimed first: lists read meanwhile start no second probe of this remote, so polling
+        // never fills its call slots.
+        let claimed = store.conn().execute(
+            "UPDATE remote SET checked_at = ?2 \
+             WHERE id = ?1 AND (checked_at IS NULL OR checked_at <= ?2 - ?3)",
+            params![row.id, now, STATUS_TTL],
+        );
+        if !matches!(claimed, Ok(1)) {
             continue;
         }
-        let (Some(token), Ok(client)) = (row.token, state.remotes.client(&row.origin)) else {
+        let Ok(client) = state.remotes.client(&row.origin) else {
             continue;
         };
         let state = state.clone();
@@ -1065,8 +1085,7 @@ pub(crate) async fn proxy(State(state): State<Shared>, request: Request, next: N
 
 /// `<origin><path>?<query, vault=<vault>>` with the device credential, method and body kept
 /// (ADR-025 § 6). The answer's status, `Content-Type`, `Retry-After` and body come back, nothing
-/// else; a remote 401 is a 502 `signed-out` (and drops the credential), no answer or a 502–504
-/// a 502 `offline` (ADR-025 § 7).
+/// else; a failure is a 502 (`judge`).
 async fn relay(state: &Shared, request: Request, local: &str, pins: bool) -> Response {
     let refuse = |status, message: &str| ApiError::new(status, message).into_response();
     // As `/api/remotes*` (ADR-025 § 5); and another machine's app (its device credential)
@@ -1077,6 +1096,9 @@ async fn relay(state: &Shared, request: Request, local: &str, pins: bool) -> Res
     let path = request.uri().path();
     if !proxied_route(path) {
         return refuse(StatusCode::NOT_FOUND, "Not found");
+    }
+    if !RELAYED_METHODS.contains(request.method()) {
+        return refuse(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed");
     }
     let Some((server, vault)) = local
         .split_once('~')
@@ -1104,8 +1126,7 @@ async fn relay(state: &Shared, request: Request, local: &str, pins: bool) -> Res
         .query()
         .unwrap_or_default()
         .split('&')
-        .filter(|pair| !pair.is_empty() && !pair.starts_with("vault="))
-        .map(str::to_string)
+        .filter_map(query_pair)
         .collect();
     if !pins {
         query.push(format!("vault={vault}"));
@@ -1133,20 +1154,71 @@ async fn relay(state: &Shared, request: Request, local: &str, pins: bool) -> Res
     let outcome = client
         .relay(parts.method, url, &token, &parts.headers, body)
         .await;
-    let status = match &outcome {
-        Ok(answer) if answer.status == 401 => "signed-out",
-        Ok(answer) if (502..=504).contains(&answer.status) => "offline",
-        Ok(_) => "online",
-        Err(_) => "offline",
-    };
-    if status != row.status {
-        if let Some(store) = state.store() {
+    let (status, refused) = judge(&outcome);
+    if let (Some(status), Some(store)) = (status, state.store()) {
+        if status != row.status {
             set_status(store, &row.id, &token, status);
         }
     }
+    match (outcome, refused) {
+        (Ok(answer), None) => relayed(answer),
+        (_, reason) => unavailable(&row, reason.unwrap_or("offline")),
+    }
+}
+
+/// The methods the UI calls use; any other is a 405, never relayed.
+const RELAYED_METHODS: [Method; 6] = [
+    Method::GET,
+    Method::HEAD,
+    Method::POST,
+    Method::PUT,
+    Method::PATCH,
+    Method::DELETE,
+];
+
+/// One query pair as it goes out, if it may (ADR-025 § 6, validated segments): a key that
+/// decodes to letters and `_` only, never `vault` (the relay sets it); the value as given.
+fn query_pair(pair: &str) -> Option<String> {
+    let (key, value) = match pair.split_once('=') {
+        Some((key, value)) => (key, Some(value)),
+        None => (pair, None),
+    };
+    let mut decoded = Vec::new();
+    let mut bytes = key.bytes();
+    while let Some(byte) = bytes.next() {
+        decoded.push(match byte {
+            b'%' => {
+                let hex = [bytes.next()?, bytes.next()?];
+                u8::from_str_radix(std::str::from_utf8(&hex).ok()?, 16).ok()?
+            }
+            byte => byte,
+        });
+    }
+    let plain = !decoded.is_empty()
+        && decoded
+            .iter()
+            .all(|b| b.is_ascii_alphabetic() || *b == b'_')
+        && !decoded.eq_ignore_ascii_case(b"vault");
+    let key = String::from_utf8(decoded).ok().filter(|_| plain)?;
+    Some(match value {
+        Some(value) => format!("{key}={value}"),
+        None => key,
+    })
+}
+
+/// What a relayed call's outcome says: the status to store (`None` when it tells nothing of
+/// the remote being up: too slow, a too-large answer, a redirect) and, if it failed, the 502's
+/// reason. A remote 401 is `signed-out` (never a 401 here: the SPA would show the local lock);
+/// no connection or a 502–504 `offline` (ADR-025 § 7).
+fn judge(outcome: &Result<Answer, Failure>) -> (Option<&'static str>, Option<&'static str>) {
     match outcome {
-        Ok(answer) if status == "online" => relayed(answer),
-        _ => unavailable(&row, status),
+        Ok(answer) if answer.status == 401 => (Some("signed-out"), Some("signed-out")),
+        Ok(answer) if (502..=504).contains(&answer.status) => (Some("offline"), Some("offline")),
+        Ok(_) => (Some("online"), None),
+        Err(Failure::Offline) => (Some("offline"), Some("offline")),
+        Err(Failure::Timeout) => (None, Some("timeout")),
+        Err(Failure::TooLarge) => (None, Some("too-large")),
+        Err(Failure::Redirect(_)) => (None, Some("redirect")),
     }
 }
 
@@ -1180,6 +1252,11 @@ fn unavailable(row: &Row, reason: &str) -> Response {
     let error = match reason {
         "signed-out" => format!("Signed out of {name}: sign in to it again"),
         "incompatible" => format!("{name} runs a FluffMind with another API version"),
+        "timeout" => format!("{name} did not answer in time"),
+        "too-large" => format!("{name} sent an answer over 32 MiB"),
+        "redirect" => format!(
+            "{name} answers with a redirect: a sign-in proxy (SSO) in front of FluffMind is not supported"
+        ),
         _ => format!("{name} is offline or cannot be reached"),
     };
     let body = json!({
@@ -1345,7 +1422,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_slow_or_oversized_answer_is_cut_and_shows_offline() {
+    async fn a_slow_or_oversized_answer_is_cut() {
         let slow = serve(Router::new().fallback(|| async {
             tokio::time::sleep(Duration::from_secs(5)).await;
             health()
@@ -1354,7 +1431,7 @@ mod tests {
         let client = Client::new(&slow, quick()).unwrap();
         let started = std::time::Instant::now();
         let call = client.call(Method::GET, "/health", None, None, quick().call);
-        assert_eq!(call.await.err(), Some(Failure::Offline));
+        assert_eq!(call.await.err(), Some(Failure::Timeout));
         assert_eq!(probe(&client, "fm_device_x").await, Probe::Offline);
         assert!(started.elapsed() < Duration::from_secs(3));
 
@@ -1374,7 +1451,85 @@ mod tests {
         let client = Client::new(&big, quick()).unwrap();
         for path in ["/health", "/api/vaults"] {
             let call = client.call(Method::GET, path, None, None, quick().call);
-            assert_eq!(call.await.err(), Some(Failure::Offline), "{path}");
+            assert_eq!(call.await.err(), Some(Failure::TooLarge), "{path}");
+        }
+    }
+
+    /// One deadline for the wait for a call slot and the call: a call that waited for its slot
+    /// does not get a whole timeout again.
+    #[tokio::test]
+    async fn the_wait_for_a_slot_counts_in_the_timeout() {
+        let slow = serve(Router::new().fallback(|| async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            health()
+        }))
+        .await;
+        let limits = Limits {
+            call: Duration::from_millis(450),
+            in_flight: 1,
+            ..quick()
+        };
+        let client = Client::new(&slow, limits).unwrap();
+        let (first, second) = tokio::join!(
+            client.call(Method::GET, "/health", None, None, limits.call),
+            client.call(Method::GET, "/health", None, None, limits.call),
+        );
+        let mut outcomes = [first.map(|a| a.status), second.map(|a| a.status)];
+        outcomes.sort_by_key(|o| o.is_err());
+        assert_eq!(outcomes, [Ok(200), Err(Failure::Timeout)]);
+    }
+
+    #[test]
+    fn only_a_remote_that_answered_or_refused_a_connection_changes_status() {
+        let answer = |status| {
+            Ok(Answer {
+                status,
+                content_type: None,
+                retry_after: None,
+                body: Vec::new(),
+            })
+        };
+        for (outcome, judged) in [
+            (answer(200), (Some("online"), None)),
+            (answer(403), (Some("online"), None)),
+            (answer(409), (Some("online"), None)),
+            (answer(500), (Some("online"), None)),
+            (answer(401), (Some("signed-out"), Some("signed-out"))),
+            (answer(502), (Some("offline"), Some("offline"))),
+            (answer(504), (Some("offline"), Some("offline"))),
+            (Err(Failure::Offline), (Some("offline"), Some("offline"))),
+            (Err(Failure::Timeout), (None, Some("timeout"))),
+            (Err(Failure::TooLarge), (None, Some("too-large"))),
+            (
+                Err(Failure::Redirect("sso".into())),
+                (None, Some("redirect")),
+            ),
+        ] {
+            assert_eq!(judge(&outcome), judged);
+        }
+    }
+
+    #[test]
+    fn only_plain_query_keys_go_out_and_never_vault() {
+        for (pair, out) in [
+            ("q=a%20b", Some("q=a%20b")),
+            ("limit=3", Some("limit=3")),
+            ("recursive", Some("recursive")),
+            ("expected_hash=", Some("expected_hash=")),
+            ("%71=x", Some("q=x")),
+            ("vault=x", None),
+            ("Vault=x", None),
+            ("%76ault=x", None),
+            ("vault", None),
+            ("q%26vault=x", None),
+            ("a.b=1", None),
+            ("a b=1", None),
+            ("q1=x", None),
+            ("=x", None),
+            ("%zz=x", None),
+            ("%7=x", None),
+        ] {
+            assert_eq!(query_pair(pair).as_deref(), out, "{pair}");
         }
     }
 

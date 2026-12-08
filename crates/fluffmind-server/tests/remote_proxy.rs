@@ -499,6 +499,19 @@ async fn only_allowlisted_routes_on_a_valid_registered_vault_leave() {
         );
         assert!(seen.lock().unwrap().is_empty(), "{method} {uri} left");
     }
+    for method in [
+        Method::OPTIONS,
+        Method::TRACE,
+        Method::from_bytes(b"PROPFIND").unwrap(),
+    ] {
+        let answer = call(
+            app,
+            request(method.clone(), "/api/notes?vault=fake~notes", None),
+        )
+        .await;
+        assert_eq!(answer.status, StatusCode::METHOD_NOT_ALLOWED, "{method}");
+        assert!(seen.lock().unwrap().is_empty(), "{method} left");
+    }
 
     // An encoded slash stays in the note id: the remote's own guards judge it.
     let kept = call(
@@ -507,12 +520,12 @@ async fn only_allowlisted_routes_on_a_valid_registered_vault_leave() {
     )
     .await;
     assert_eq!(kept.status, StatusCode::OK, "{}", kept.text);
-    // Every other parameter goes as given; `vault` names the remote's vault, once.
+    // Plain keys go as given; `vault` (however spelled) names the remote's vault, once.
     let search = call(
         app,
         request(
             Method::GET,
-            "/api/search?q=a%20b&vault=fake~notes&limit=3&vault=x",
+            "/api/search?q=a%20b&vault=fake~notes&limit=3&vault=x&%76ault=y&Vault=z&a.b=1&%zz=1",
             None,
         ),
     )
@@ -654,6 +667,68 @@ async fn a_stopped_remote_is_offline_and_local_vaults_keep_answering() {
     let vaults = call(app, request(Method::GET, "/api/vaults", None)).await;
     assert_eq!(vaults.json()[1]["id"], "gone~notes", "{}", vaults.text);
     assert_eq!(vaults.json()[1]["status"], "offline");
+}
+
+/// A redirect or an answer over 32 MiB is a 502 of its own: it does not say the remote is down.
+#[tokio::test]
+async fn a_redirect_or_a_too_large_answer_leaves_the_status_alone() {
+    let status = Arc::new(Mutex::new(StatusCode::FOUND));
+    let (redirecting, _) = fake(status).await;
+    let huge = serve(Router::new().fallback(|| async { vec![b' '; 33 * 1024 * 1024] })).await;
+    let local = local(None, None);
+    register(&local, "sso", &redirecting);
+    register(&local, "huge", &huge);
+    for (id, reason) in [("sso", "redirect"), ("huge", "too-large")] {
+        let answer = call(
+            &local.app,
+            request(Method::GET, &on("/api/notes", &format!("{id}~notes")), None),
+        )
+        .await;
+        assert_eq!(
+            answer.status,
+            StatusCode::BAD_GATEWAY,
+            "{id}: {}",
+            answer.text
+        );
+        assert_eq!(answer.json()["reason"], reason, "{id}");
+        assert_eq!(
+            stored(&local.data, id),
+            (Some(DEVICE.into()), "online".into())
+        );
+    }
+}
+
+/// Lists read at once start one probe of a stale remote, not one each: polling never fills
+/// its call slots.
+#[tokio::test]
+async fn concurrent_lists_probe_a_remote_once() {
+    let status = Arc::new(Mutex::new(StatusCode::OK));
+    let (origin, seen) = fake(status).await;
+    let local = local(None, None);
+    register(&local, "fake", &origin);
+    let conn = rusqlite::Connection::open(local.data.join("fluffmind.db")).unwrap();
+    conn.execute("UPDATE remote SET checked_at = NULL", [])
+        .unwrap();
+    let list = || call(&local.app, request(Method::GET, "/api/vaults", None));
+    let lists = tokio::join!(
+        list(),
+        list(),
+        list(),
+        list(),
+        list(),
+        list(),
+        list(),
+        list()
+    );
+    assert_eq!(lists.0.status, StatusCode::OK);
+    assert_eq!(lists.7.status, StatusCode::OK);
+    let health = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|s| s.1 == "/health")
+        .count();
+    assert_eq!(health, 1);
 }
 
 #[tokio::test]

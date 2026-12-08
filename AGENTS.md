@@ -189,15 +189,19 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `<server>~<vault>` (`?vault=`, or the `/api/vaults/{v}/prefs/pins` segment) never reaches the
   local handlers: `server.rs::proxied_route` (next to `REMOTE_API`: `Need::Ui` routes but
   `/api/events`, plus pins) else 404; both halves pass `is_valid_id`, unknown server 404; the
-  `local_only` rules (403) and a device credential of this instance 403. It goes to
-  `<origin><path>?…&vault=<vault>` with the device bearer, the caller's `Content-Type` and
-  `Accept` and a fixed `User-Agent` only (a path the URL parser would change, `..` / `%2e`,
-  is a 400); back come status, `Content-Type`, `Retry-After`, body, plus `nosniff` and a
-  sandbox CSP. Remote 401 → `502 { reason: "signed-out", server: { id, name } }` and the
-  credential dropped; no answer or 502–504 → `502 offline`; other statuses pass through.
-  `GET /api/vaults` appends each remote's stored vaults (`{ id: "<server>~<vault>", name, role,
-  server, status }`), probing those checked > 30 s ago and waiting 2 s at most (not to a
-  device credential). Tests: `tests/remote_proxy.rs`.
+  `local_only` rules (403) and a device credential of this instance 403; methods other than
+  GET, HEAD, POST, PUT, PATCH, DELETE 405. It goes to `<origin><path>?…&vault=<vault>` (query
+  keys that decode to `[A-Za-z_]+` only, any `vault` dropped) with the device bearer, the
+  caller's `Content-Type` and `Accept` and a fixed `User-Agent` only (a path the URL parser
+  would change, `..` / `%2e`, is a 400); back come status, `Content-Type`, `Retry-After`, body,
+  plus `nosniff` and a sandbox CSP. One deadline covers the wait for one of the 8 call slots
+  and the call. Remote 401 → `502 { reason: "signed-out", server: { id, name } }` and the
+  credential dropped; no connection or 502–504 → `502 offline` (stored); too slow, over 32 MiB
+  or a 3xx → `502` `timeout` / `too-large` / `redirect`, status left alone (`remote::judge`);
+  other statuses pass through. `GET /api/vaults` appends each remote's stored vaults (`{ id:
+  "<server>~<vault>", name, role, server, status }`), probing those checked ≥ 30 s ago (one
+  probe at a time per remote: `checked_at` is claimed first) and waiting 2 s at most (not to
+  a device credential). Tests: `tests/remote_proxy.rs`.
   GitHub vaults (`github.rs`, ADR-024): an entry with `remote` + `branch` (+ `update = "auto" |
   "notify"`, `update_interval` minutes; a `remote` alone is migrate-from-v1's note, ignored) is
   cloned by `POST /api/admin/vaults/{id}/clone` over SSH with a per-vault deploy key
