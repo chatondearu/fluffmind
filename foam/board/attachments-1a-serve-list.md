@@ -1,6 +1,6 @@
 ---
 title: "feat(server): serve and list vault attachments (index, path and type guards, safe headers)"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-09
 ---
@@ -45,6 +45,8 @@ the browser run one as a page, and nothing outside the vault's readable area is 
 - [x] Serve and list work in open, solo-locked and team mode (`read` member included).
 - [x] `tests/solo_lock.rs` and `tests/team_mode.rs` list both routes (route-table rows).
 - [x] Clippy, fmt, `cargo test`, `pnpm run parity` clean (no `expected.json` change).
+
+PR: https://github.com/chatondearu/fluffmind/pull/213
 
 RS3 (the proxy) is not done: its allowlist line stays on [[remote-servers-3-proxy]] (ADR-026 § 8).
 Guard tests: `crates/fluffmind-server/tests/attachments.rs`, the access rows in `solo_lock.rs` and
