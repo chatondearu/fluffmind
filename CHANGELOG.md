@@ -13,6 +13,21 @@ All notable changes to Fluffmind are listed here. The format follows
   binary on macOS (Apple silicon, Intel) and Linux x86-64. Homebrew downloads with `curl`, so
   macOS Gatekeeper does not block the unsigned binary. `scripts/bump-formula.sh <version>`
   points the formula at a new release (`RELEASING.md` step 5).
+- **Desktop light mode.** `fluffmind` with no command (or a double-click) serves on
+  `127.0.0.1:8788` with the default vault, prints its address, vaults and "Press Ctrl+C to
+  stop", and opens your default browser on it. Run again while it runs, it opens the browser
+  on the running one and exits. It never opens a browser off loopback, in a container (the
+  image sets `FLUFFMIND_NO_OPEN=1`), without a graphical session, or with `--no-open` /
+  `FLUFFMIND_NO_OPEN=1`; `fluffmind serve` is unchanged (`--open` to opt in). Before, a run
+  with no command printed the usage and exited with an error.
+- **Install as an app.** The UI has a web manifest and icons: Chrome and Edge offer "Install",
+  Safari on macOS "Add to Dock", for a window of its own with a Dock or taskbar icon. No
+  service worker: nothing is cached offline.
+
+### Changed
+
+- `GET /health` answers `{ "ok": true, "app": "fluffmind" }` (was `{ "ok": true }`), so a
+  second run can tell a running fluffmind from another program on the port.
 
 ## [2.0.0-beta.2] - 2026-12-08
 

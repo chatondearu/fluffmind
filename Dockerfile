@@ -48,6 +48,8 @@ USER fluffmind
 # no vault creates vault `notes` at /vaults/notes (FLUFFMIND_DEFAULT_VAULT: another folder,
 # or empty for none); if that folder cannot be created it warns and starts without a vault.
 ENV FLUFFMIND_DATA_DIR=/data
+# Desktop light mode opens a browser when run with no command: never in the image.
+ENV FLUFFMIND_NO_OPEN=1
 VOLUME ["/data", "/vaults"]
 EXPOSE 8788
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

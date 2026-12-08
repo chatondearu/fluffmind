@@ -62,6 +62,15 @@ export default defineNuxtConfig({
       // env(safe-area-inset-*)), and Android shrinks the layout above the keyboard.
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content' },
+        // Window title bar of the installed app: --fm-canvas per scheme.
+        { name: 'theme-color', content: '#ffffff', media: '(prefers-color-scheme: light)' },
+        { name: 'theme-color', content: '#191919', media: '(prefers-color-scheme: dark)' },
+      ],
+      // Installable from the browser menu (desktop light mode): a manifest, no service worker.
+      // use-credentials: a locked instance answers the manifest only with the session cookie.
+      link: [
+        { rel: 'manifest', href: '/manifest.webmanifest', crossorigin: 'use-credentials' },
+        { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
       ],
       script: [
         {

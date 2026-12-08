@@ -14,9 +14,13 @@ use fluffmind_server::config::{
 use fluffmind_server::server::{router, Config};
 use fluffmind_server::snapshot::{find_git, GitMode, DEFAULT_IDLE};
 use fluffmind_server::team::{bootstrap_admin, issue_password_link, Role};
-use fluffmind_server::{agent, migrate};
+use fluffmind_server::{agent, desktop, migrate};
 
 /// Fluffmind core server (ADR-021). Saves write files only; no Git on the save path.
+///
+/// Desktop: `fluffmind` with no command serves on 127.0.0.1:8788 and opens your browser on
+/// it (`--no-open` or FLUFFMIND_NO_OPEN=1: don't); if a fluffmind already runs there, it
+/// just opens the browser. The serve options below apply to it too.
 ///
 /// First start: with no vault ever configured, `serve` creates vault `notes` in
 /// FLUFFMIND_DEFAULT_VAULT (empty: none), else /vaults/notes when /vaults exists (the image),
@@ -40,10 +44,13 @@ use fluffmind_server::{agent, migrate};
 /// (`fm_agent_…`) for MCP at /api/mcp and the `fluffmind` CLI (/api/agent/*);
 /// `fluffmind mcp --vault …` serves MCP over stdio with no token.
 #[derive(Parser)]
-#[command(name = "fluffmind", version)]
+#[command(name = "fluffmind", version, args_conflicts_with_subcommands = true)]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
+    /// No command: `serve` with these options, opening the browser.
+    #[command(flatten)]
+    serve: ServeArgs,
 }
 
 #[derive(Subcommand)]
@@ -179,6 +186,13 @@ struct ServeArgs {
     /// Git snapshot of the --vault folder: off, commit or sync (fluffmind.toml sets it per vault)
     #[arg(long, default_value = "off", requires = "vault")]
     git: GitMode,
+    /// Open the app in the default browser once listening (the default with no command;
+    /// never off loopback or in a container)
+    #[arg(long)]
+    open: bool,
+    /// Never open a browser (also FLUFFMIND_NO_OPEN=1)
+    #[arg(long)]
+    no_open: bool,
 }
 
 fn env_token() -> Option<String> {
@@ -239,7 +253,28 @@ async fn set_secret(secret: Secret, args: SecretArgs) -> Result<(), String> {
     Ok(())
 }
 
-async fn serve(args: ServeArgs) -> Result<(), String> {
+async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
+    let launch = desktop::Launch {
+        bare,
+        open: args.open,
+        no_open: args.no_open,
+        env_no_open: std::env::var("FLUFFMIND_NO_OPEN").is_ok_and(|v| !v.is_empty() && v != "0"),
+        container: desktop::in_container(),
+        display: desktop::has_display(),
+        host: &args.host,
+    };
+    let open = match launch.browser() {
+        desktop::Browser::Open => true,
+        desktop::Browser::Skip => false,
+        desktop::Browser::Refuse(why) => {
+            println!("not opening a browser: {why}");
+            false
+        }
+    };
+    // Before anything is written: a second double-click only brings the app up again.
+    if open && desktop::reuse_running(&args.host, args.port, desktop::open_in_browser).await {
+        return Ok(());
+    }
     let token = env_token();
     // Exactly "1", as the Node server's S0 guard.
     let allow_open = std::env::var("FLUFFMIND_ALLOW_OPEN").is_ok_and(|v| v == "1");
@@ -338,12 +373,17 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
         .await
         .map_err(|e| format!("Cannot listen on {}:{}: {e}", args.host, args.port))?;
 
-    println!("fluffmind listening on http://{}:{}", args.host, args.port);
+    let url = desktop::app_url(&args.host, args.port);
+    println!("fluffmind listening on {url}");
     if let Some(secret) = locked {
         println!("locked ({secret}): sessions in fluffmind.db");
     }
     for vault in &vaults {
         println!("vault {} = {}", vault.id, vault.path.display());
+    }
+    println!("Press Ctrl+C to stop.");
+    if open {
+        desktop::open_in_browser(&url);
     }
     // An open event stream never ends by itself: give connections 1 s after the signal.
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
@@ -503,14 +543,16 @@ async fn shutdown_signal() {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let result = match Cli::parse().command {
-        Command::Serve(args) => serve(args).await,
-        Command::SetPin(args) => set_secret(Secret::Pin, args).await,
-        Command::SetPassword(args) => set_secret(Secret::Password, args).await,
-        Command::Mcp(args) => mcp(args).await,
-        Command::Token(args) => token(args),
-        Command::MigrateFromV1(args) => migrate_from_v1(args),
-        Command::PasswordLink(args) => password_link(args),
+    let cli = Cli::parse();
+    let result = match cli.command {
+        None => serve(cli.serve, true).await,
+        Some(Command::Serve(args)) => serve(args, false).await,
+        Some(Command::SetPin(args)) => set_secret(Secret::Pin, args).await,
+        Some(Command::SetPassword(args)) => set_secret(Secret::Password, args).await,
+        Some(Command::Mcp(args)) => mcp(args).await,
+        Some(Command::Token(args)) => token(args),
+        Some(Command::MigrateFromV1(args)) => migrate_from_v1(args),
+        Some(Command::PasswordLink(args)) => password_link(args),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -541,5 +583,28 @@ mod tests {
         assert!(create("owner").is_err(), "as the API: tokens never own");
         assert!(create("read").is_ok());
         assert!(create("write").is_ok());
+    }
+
+    #[test]
+    fn no_command_is_serve_on_loopback() {
+        use clap::CommandFactory;
+        Cli::command().debug_assert();
+        let cli = Cli::try_parse_from(["fluffmind"]).unwrap();
+        assert!(cli.command.is_none());
+        assert_eq!(
+            (cli.serve.host.as_str(), cli.serve.port),
+            ("127.0.0.1", 8788)
+        );
+        assert!(!cli.serve.no_open);
+        let cli = Cli::try_parse_from(["fluffmind", "--no-open", "--port", "9000"]).unwrap();
+        assert!(cli.serve.no_open && cli.serve.port == 9000);
+        // Serve options belong to the bare run or to `serve`, never both.
+        assert!(Cli::try_parse_from(["fluffmind", "--port", "9000", "serve"]).is_err());
+        let Some(Command::Serve(serve)) =
+            Cli::try_parse_from(["fluffmind", "serve"]).unwrap().command
+        else {
+            panic!("serve");
+        };
+        assert!(!serve.open);
     }
 }

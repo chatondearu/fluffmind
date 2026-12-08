@@ -234,8 +234,16 @@ a data dir that never had a vault, then writes `[setup] default_vault = false`; 
 `/vaults/notes` when `/vaults` exists (the image), else `~/Documents/FluffMind/notes`, and a
 failure there only warns (starts with no vault); a set folder that fails stops the start;
 empty = off; `config::ensure_default_vault`),
-`FLUFFMIND_CORE_TOKEN`, `FLUFFMIND_ALLOW_OPEN` (exactly `1`), and `FLUFFMIND_CORE_URL` for
-`nuxi dev`'s proxy. Every v1 variable (`AUTH_DISABLED`, `BETTER_AUTH_*`, `GITHUB_*`,
+`FLUFFMIND_CORE_TOKEN`, `FLUFFMIND_ALLOW_OPEN` (exactly `1`), `FLUFFMIND_NO_OPEN` (any value
+but empty or `0`; the image sets it), and `FLUFFMIND_CORE_URL` for `nuxi dev`'s proxy.
+
+Desktop light mode (`desktop.rs`): `fluffmind` with no command is `serve` with its options
+plus opening the default browser (`open`, `xdg-open`, ShellExecute) once listening; never off
+loopback, in a container, without a display (Linux) or with `--no-open`. When a fluffmind
+already answers `/health` (`"app": "fluffmind"`) on the port, it opens that one and exits 0.
+Tests inject the opener (`reuse_running`): never launch a real browser from a test. The SPA
+is installable by its manifest alone (`apps/web/public/manifest.webmanifest`, icons from
+`node scripts/pwa-icons.mjs`), no service worker. Every v1 variable (`AUTH_DISABLED`, `BETTER_AUTH_*`, `GITHUB_*`,
 `DATABASE_URL`, `WORKSPACES_ROOT`, `VAULT_READONLY`, `SYNC_MODE`, `FLUFFMIND_DAEMON_*`, …) is
 gone; `migrate-from-v1` still reads `VAULT_PATH`, `WORKSPACES_ROOT` and `SYNC_MODE`.
 
