@@ -53,14 +53,15 @@ describe('layout', () => {
     expect(layoutTicks(5000) * 5000).toBeLessThanOrEqual(300 * SMALL_GRAPH)
   })
 
-  it('lays out 5000 notes with d3-force in under 2 s', () => {
+  it('lays out 5000 notes with d3-force in under 2 s (10 s on CI)', () => {
     const ids = Array.from({ length: 5000 }, (_, i) => `n${String(i).padStart(4, '0')}`)
     // About two links per note, as in a real vault.
     const edges = ids.flatMap((id, i): [string, string][] => [[id, ids[(i * 7 + 1) % ids.length]!], [id, ids[(i * 13 + 5) % ids.length]!]])
     const start = performance.now()
     const P = layout(ids, edges)
-    // Before the step cap this took ~4 s; now ~0.2 s (the bound leaves room for slow CI).
-    expect(performance.now() - start).toBeLessThan(2000)
+    // Before the step cap this took ~4 s; now ~0.2 s locally. Shared CI runners measured
+    // 2.6 s, so CI only guards against the uncapped run; the step count above is the exact check.
+    expect(performance.now() - start).toBeLessThan(process.env.CI ? 10_000 : 2000)
     expect(Object.keys(P)).toHaveLength(ids.length)
     const points = Object.values(P)
     expect(points.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true)
