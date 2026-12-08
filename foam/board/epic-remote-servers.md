@@ -5,7 +5,7 @@ priority: P1
 updated: 2026-12-08
 ---
 
-PRD: [[../../prd/PRD-045-remote-servers|PRD-045]] · ADR: [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] (proposed)
+PRD: [[../../prd/PRD-045-remote-servers|PRD-045]] · ADR: [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] (accepted)
 
 ## Goal
 
@@ -15,7 +15,8 @@ with the remote password; an unreachable server shows "offline" (owner R1a, R2b,
 
 ## Gate
 
-The owner answers PRD-045 § 9 (8 open questions) and accepts ADR-025 before RS1 starts.
+Passed 2026-12-08: the owner answered PRD-045 § 9 (Q1–Q8 = yes, every recommendation) and
+accepted ADR-025. RS1 is `ready`.
 
 ## Slices, in order
 
@@ -23,7 +24,7 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks. One slice in progress at a time
 
 | # | Card | Size | Blocked by | Side |
 | - | ---- | ---- | ---------- | ---- |
-| RS1 | [[remote-servers-1-device-login]] | M (M–L with Q6) | owner gate | remote server |
+| RS1 | [[remote-servers-1-device-login]] | M–L | — | remote server |
 | RS2 | [[remote-servers-2-registry]] | M | RS1 | local server |
 | RS3 | [[remote-servers-3-proxy]] | M | RS2 | local server |
 | RS4 | [[remote-servers-4-event-relay]] | S–M | RS3 | local server + SPA SSE reconnect |
@@ -38,5 +39,6 @@ against it. Independent of the in-flight desktop-mode work (everything runs unde
 
 - [ ] RS1–RS6 `done`.
 - [ ] PRD-045 success metrics checked on the owner's laptop against the Dedibox, written in the PRD.
-- [ ] ADR-025 moved to `accepted`; AGENTS.md describes the remote registry, the proxy and the
+- [x] ADR-025 `accepted` (owner 2026-12-08).
+- [ ] AGENTS.md describes the remote registry, the proxy and the
       device credential.

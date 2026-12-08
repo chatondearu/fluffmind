@@ -1,6 +1,6 @@
 # PRD-045 — Remote servers in the local app
 
-- **Status**: draft (owner decisions R1–R4 recorded below; open questions § 9 (Q1–Q8) to answer before slice RS1)
+- **Status**: approved (owner decisions R1–R4 and Q1–Q8, 2026-12-08: § 2 and § 9)
 - **GitHub**: none (board: [[../foam/board/epic-remote-servers|epic-remote-servers]])
 - **Date**: 2026-12-08
 - **Tags**: #product #auth #desktop #remote
@@ -63,7 +63,7 @@ This PRD does not depend on its code: everything here works with `fluffmind serv
 | Owner, laptop + Dedibox | Runs the laptop app, adds `https://notes.example.org` with the server password. The switcher shows "This computer" (2 vaults) and "Dedibox" (3 vaults). Edits a Dedibox note; the browser tab on the Dedibox updates live. |
 | Team member | Adds the team server with email + password. Sees only the vaults granted to them; a `read` vault opens read-only. |
 | Owner on a train | Dedibox unreachable: its vaults show "offline", local vaults work. An edit in progress keeps its text and says "Offline — not saved"; it saves when the server is back (or answers the usual conflict if the note changed meanwhile). |
-| Owner, lost laptop | Signs out "Laptop (FluffMind app)" from the server's Settings → Sessions (team), or from Settings → Security → Devices (solo, Q6; today: change the server password): the laptop's credential stops working at once, open live streams included. |
+| Owner, lost laptop | Signs out "Laptop (FluffMind app)" from the server's Settings → Sessions (team), or from Settings → Security → Devices (solo, Q6): the laptop's credential stops working at once, open live streams included. |
 
 ## 6. Requirements
 
@@ -117,12 +117,12 @@ This PRD does not depend on its code: everything here works with `fluffmind serv
 **a. What R2b stores locally.** The password goes once from the browser to the local server
 (loopback) and from there once over HTTPS to the remote's `/login`; it is never written anywhere.
 The remote answers a long-lived, revocable **per-device credential** (a session row of kind
-`device`, 90 days idle expiry, renewed on use; plus an absolute cap if Q7 says so). The local
+`device`, 90 days idle expiry, renewed on use, and at most 1 year from sign-in: Q4, Q7). The local
 server stores it in `fluffmind.db` (0600), plain because it must present it (a hash would be
 useless). That breaks a property the file has today ("a copy of the database opens nothing",
 `auth.rs` `token_key`): a copy or backup of the local data dir now carries a live credential for
-each remote. The docs say so, and the cure is the remote's revoke (Settings → Sessions, or Q6's
-device list). OS keychain: later, behind the same store interface.
+each remote. The docs say so, and the cure is the remote's revoke (Settings → Sessions in team
+mode, the device list of Q6 in solo mode). OS keychain: later, behind the same store interface.
 
 **b. Which remote modes.**
 
@@ -132,7 +132,7 @@ device list). OS keychain: later, behind the same store interface.
 | Solo password | yes | password; the device credential is the owner |
 | Solo PIN | yes, loopback IP origin only | a PIN server binds loopback only, so this is the SSH-tunnel case |
 | Open (`none`) | no | the app says "this server has no lock: set a password on it first" |
-| Forward-auth (SSO proxy in front) | no | the proxy redirects the app's calls to the SSO page; the app detects the redirect or HTML and says so (open question 2) |
+| Forward-auth (SSO proxy in front) | no | the proxy redirects the app's calls to the SSO page; the app detects the redirect or HTML and says so (Q2) |
 | Accounts created by forward-auth (`auto_create`) | no password | an admin sends a set-password link, then they sign in as a team account |
 
 **c. Transport safety.** HTTPS required except a literal loopback IP (`127.0.0.0/8`, `::1`;
@@ -177,33 +177,18 @@ local app accepts the same `api` only; otherwise the server shows `incompatible`
   / `team.rs` (`login`, session table, limiter), `apps/web/app/composables/useVaults.ts`,
   `useVaultRoute.ts`, `useVaultInvalidate.ts`, `useNoteAutosave.ts`
 
-## 9. Open questions (owner answers before RS1)
+## 9. Follow-up decisions (owner, 2026-12-08: Q1–Q8 = yes, every recommendation taken)
 
-1. **Remember a server's vault list while offline?** Without it, an offline server shows one
-   "offline" row and no vaults. *Recommended: yes — keep id, name and role per vault in
-   `fluffmind.db` (metadata only, no note content), so each vault shows "offline".*
-2. **Forward-auth servers.** *Recommended: unsupported in v1 with a clear message; revisit only if
-   a real server needs it (it would need a proxy bypass rule for `/health`, `/login` and bearer
-   calls, or a "device link" made on the remote's web UI).*
-3. **`http://` to a LAN address, or a self-signed certificate?** *Recommended: no `http://`
-   except a loopback IP, and no in-app certificate exception. A certificate the OS trusts is
-   trusted (so a self-signed one works once the user installs it in the OS store, an explicit
-   act); otherwise HTTPS with a public certificate (Coolify, Caddy, Tailscale serve) or an SSH
-   tunnel.*
-4. **Device credential idle expiry.** *Recommended: 90 days without use, renewed on each use,
-   ended by every revoke path of § 6. Alternative: no idle expiry.*
-5. **Require a local lock before adding a server?** An open loopback instance lets any program of
-   the OS account use the stored credential (it can also read `fluffmind.db` directly).
-   *Recommended: no requirement; Settings → Servers shows a hint to set a PIN.*
-6. **A device list on solo servers?** Today a solo server has no session list: revoking one
-   laptop means changing the password (which ends every session). *Recommended: yes — RS1 adds
-   `GET /api/devices` and `DELETE /api/devices/{id}` for the solo owner (device rows only) and a
-   list in the remote's Settings → Security.*
-7. **An absolute lifetime on top of the 90-day idle expiry?** *Recommended: yes, 1 year from
-   sign-in; then the app shows "signed out" and asks for the password again.*
-8. **Refuse remotes on a `FLUFFMIND_ALLOW_OPEN=1` instance?** It skips the loopback `Host` check,
-   so a DNS-rebinding page could use the stored credentials. *Recommended: yes — the feature is
-   off there (404), on top of the loopback-`Host` rule of § 7 c.*
+| # | Question | Decision |
+| - | -------- | -------- |
+| Q1 | Remember a server's vault list while offline? | **Yes.** Id, name and role per vault in the local `fluffmind.db` (metadata only, no note content), so each vault of an unreachable server shows "offline". |
+| Q2 | Forward-auth (SSO proxy) servers? | **Unsupported in v1**, with a clear message. The owner's own server does not use forward-auth. Revisit only on a real need (a proxy bypass rule for `/health`, `/login` and bearer calls, or a "device link" made on the remote's web UI). |
+| Q3 | `http://` to a LAN address, or a self-signed certificate? | **No `http://`** except a literal loopback IP, **no in-app certificate exception.** A certificate the OS trusts is trusted (a self-signed one works once the user installs it in the OS store); otherwise HTTPS with a public certificate or an SSH tunnel. |
+| Q4 | Device credential idle expiry? | **90 days without use**, renewed on each use, ended by every revoke path of § 6. |
+| Q5 | Require a local lock before adding a server? | **No.** Settings → Servers shows a hint to set a PIN. |
+| Q6 | A device list on solo servers? | **Yes.** RS1 adds `GET /api/devices` and `DELETE /api/devices/{id}` for the solo owner (device rows only) and a list in the remote's Settings → Security, so one laptop is revoked without changing the password. |
+| Q7 | An absolute lifetime on top of the idle expiry? | **Yes, 1 year from sign-in**; then the app shows "signed out" and asks for the password again. |
+| Q8 | Refuse remotes on a `FLUFFMIND_ALLOW_OPEN=1` instance? | **Yes.** The feature is off there (404), on top of the loopback-`Host` rule of § 7 c. |
 
 ## 10. Success metrics
 

@@ -28,7 +28,7 @@
 | [[ADR-022-static-design-tokens|ADR-022]] | Static Notion-derived tokens replace the MD3 seed generator (+ token lint, i18n) | accepted |
 | [[ADR-023-plain-svg-graph|ADR-023]] | The graph is a plain SVG with the prototype's layout (no v-network-graph) | accepted |
 | [[ADR-024-github-vault-deploy-keys|ADR-024]] | GitHub vaults: per-vault SSH deploy keys, pinned host keys | accepted |
-| [[ADR-025-remote-servers-local-proxy|ADR-025]] | Remote servers through the local binary (proxy + per-device credential) | proposed |
+| [[ADR-025-remote-servers-local-proxy|ADR-025]] | Remote servers through the local binary (proxy + per-device credential) | accepted |
 
 "Superseded" ADRs describe the v1 code that [[../../plans/PLAN-043-rust-core|PLAN-043]] slice R8 deleted (kept for history). "Frozen" ADRs describe code kept in the tree but not developed (owner D4).
 
