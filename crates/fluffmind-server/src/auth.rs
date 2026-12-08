@@ -285,6 +285,8 @@ const GLOBAL_WINDOW: Duration = Duration::from_secs(60);
 struct Failures {
     count: u32,
     until: Option<Instant>,
+    /// Length of the lockout that ends at `until`.
+    delay: Duration,
 }
 
 /// After 5 failures in a row a key is locked out for 30 s, then each further failure
@@ -323,6 +325,15 @@ impl Limiter {
             .flatten();
         let until = mine.chain(everyone).max()?;
         (until > now).then(|| until - now)
+    }
+
+    /// Length of the longest running lockout of `keys` (not what is left of it).
+    pub fn lockout(&self, keys: &[&str], now: Instant) -> Option<Duration> {
+        keys.iter()
+            .filter_map(|key| self.clients.get(*key))
+            .filter(|f| f.until.is_some_and(|until| until > now))
+            .map(|f| f.delay)
+            .max()
     }
 
     /// Failures `keys` may still make before a lockout (the fewest of its keys).
@@ -371,6 +382,7 @@ impl Limiter {
                     .saturating_mul(1 << doublings)
                     .min(MAX_LOCKOUT);
                 entry.until = Some(now + delay);
+                entry.delay = delay;
             }
         }
     }
@@ -559,11 +571,16 @@ fn retry_seconds(wait: Duration) -> u64 {
 }
 
 /// 401 for a wrong secret, with the tries left before a lockout (`attemptsLeft`) and, when
-/// this try started one, its length (`retryAfter`): the lock page shows both (UI-8).
+/// this try started one, its length (`retryAfter`): the lock page shows both (UI-8). The
+/// whole length, not what is left once the check ran (argon2id can take a second), so the
+/// page says the server's 30 s, 60 s, … and never ends before the server does.
 pub(crate) fn wrong_secret(limiter: &Limiter, keys: &[&str], message: &str) -> Response {
+    let now = Instant::now();
     let mut body = json!({ "error": message, "attemptsLeft": limiter.left(keys) });
-    if let Some(wait) = limiter.wait(keys, Instant::now()) {
-        body["retryAfter"] = json!(retry_seconds(wait));
+    match (limiter.lockout(keys, now), limiter.wait(keys, now)) {
+        (Some(lockout), _) => body["retryAfter"] = json!(lockout.as_secs()),
+        (None, Some(wait)) => body["retryAfter"] = json!(retry_seconds(wait)),
+        (None, None) => {}
     }
     (StatusCode::UNAUTHORIZED, Json(body)).into_response()
 }
@@ -946,9 +963,14 @@ mod tests {
             limiter.failed(owner, start);
             assert_eq!(limiter.wait(owner, start), None);
         }
+        assert_eq!(limiter.lockout(owner, start), None);
         limiter.failed(owner, start);
         assert_eq!(limiter.wait(owner, start), Some(FIRST_LOCKOUT));
         assert_eq!(limiter.wait(&["someone-else"], start), None);
+        // Its whole length, however much of it went by.
+        let second = start + Duration::from_secs(1);
+        assert_eq!(limiter.lockout(owner, second), Some(FIRST_LOCKOUT));
+        assert_eq!(limiter.lockout(owner, start + FIRST_LOCKOUT), None);
 
         // Once the lockout ends, each new failure doubles it.
         let later = start + FIRST_LOCKOUT;
