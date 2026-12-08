@@ -51,6 +51,8 @@ fn locked(secret: Secret, value: &str, token: Option<&str>, secure_cookie: bool)
         lock: Some(lock),
         data_dir: Some(data.path().to_path_buf()),
         secure_cookie,
+        // A session ended by `fluffmind set-pin` (another process) closes its streams soon.
+        session_recheck: Some(std::time::Duration::from_millis(100)),
         ..Default::default()
     })
     .unwrap();
@@ -272,6 +274,9 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
         (Method::DELETE, "/api/admin/invitations/1", None),
         (Method::POST, "/api/admin/users/1/password-link", None),
         (Method::POST, "/api/admin/users/1/sign-out", None),
+        // RS1: the solo owner's device credentials (PRD-045 Q6).
+        (get.clone(), "/api/devices", None),
+        (Method::DELETE, "/api/devices/x", None),
         (get.clone(), "/invite/0000", None),
         (get.clone(), "/password/0000", None),
         (get.clone(), "/", None),
@@ -885,4 +890,291 @@ async fn a_lock_needs_a_data_dir() {
     .err()
     .unwrap();
     assert!(error.contains("data dir"), "{error}");
+}
+
+// --- Device credentials (RS1, ADR-025 § 3) ---------------------------------------------------
+
+/// A device login from loopback: `{ secret, device }`.
+fn device_login(value: &str, device: Value) -> Request<Body> {
+    let body = json!({ "secret": value, "device": device });
+    let mut request = request(&Method::POST, "/login", Some(body), None);
+    request
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 50000))));
+    request
+}
+
+/// The `fm_device_…` token of a device login named `name`.
+async fn device_token(app: &Router, value: &str, name: &str) -> String {
+    let answer = call(app, device_login(value, json!(name))).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    json_of(&answer)["token"].as_str().unwrap().to_string()
+}
+
+/// A request sent with `Authorization: Bearer <token>` and no cookie.
+fn bearer(method: &Method, uri: &str, body: Option<Value>, token: &str) -> Request<Body> {
+    let mut request = request(method, uri, body, None);
+    request.headers_mut().insert(
+        header::AUTHORIZATION,
+        format!("Bearer {token}").parse().unwrap(),
+    );
+    request
+}
+
+async fn device_status(app: &Router, token: &str) -> StatusCode {
+    call(app, bearer(&Method::GET, "/api/notes", None, token))
+        .await
+        .status
+}
+
+/// The routes a device credential opens (ADR-025 § 3), written out apart from the gate's
+/// `device_route` so that a change there shows here.
+fn device_allowed(uri: &str) -> bool {
+    let path = uri.split('?').next().unwrap();
+    ["/api/notes", "/api/folders"]
+        .iter()
+        .any(|p| path == *p || path.starts_with(&format!("{p}/")))
+        || matches!(
+            path,
+            "/api/graph"
+                | "/api/search"
+                | "/api/daily-template"
+                | "/api/sync-status"
+                | "/api/sync/snapshot"
+                | "/api/events"
+                | "/api/vaults"
+                | "/api/session"
+                | "/api/vaults/default/prefs/pins"
+                | "/logout"
+        )
+}
+
+/// Reads SSE `data:` lines until `count` arrived or `wait` ran out; `None` once it ended.
+async fn next_events(
+    body: &mut Body,
+    count: usize,
+    wait: std::time::Duration,
+) -> Option<Vec<Value>> {
+    let mut events = Vec::new();
+    let deadline = tokio::time::Instant::now() + wait;
+    while events.len() < count {
+        match tokio::time::timeout_at(deadline, body.frame()).await {
+            Ok(Some(Ok(frame))) => {
+                let Ok(bytes) = frame.into_data() else {
+                    continue;
+                };
+                for line in String::from_utf8_lossy(&bytes).lines() {
+                    if let Some(data) = line.strip_prefix("data:") {
+                        events.push(serde_json::from_str(data.trim()).unwrap());
+                    }
+                }
+            }
+            Ok(None) | Ok(Some(Err(_))) => return None,
+            Err(_) => break,
+        }
+    }
+    Some(events)
+}
+
+/// The UI event stream of a device credential, open and delivering.
+async fn device_stream(app: &Router, token: &str) -> Body {
+    let open = bearer(&Method::GET, "/api/events", None, token);
+    let response = app.clone().oneshot(open).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    response.into_body()
+}
+
+const TICK: std::time::Duration = std::time::Duration::from_secs(2);
+
+#[tokio::test]
+async fn a_device_login_answers_a_bearer_and_no_cookie() {
+    for (secret, value) in [(Secret::Password, PASSWORD), (Secret::Pin, PIN)] {
+        let fixture = locked(secret, value, None, false);
+        let app = &fixture.app;
+        let health = json_of(&call(app, request(&Method::GET, "/health", None, None)).await);
+        assert_eq!(
+            health,
+            json!({ "ok": true, "app": "fluffmind", "api": 1, "signIn": secret.name() })
+        );
+        let answer = call(app, device_login(value, json!("Laptop"))).await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+        assert!(answer.headers.get(header::SET_COOKIE).is_none());
+        let body = json_of(&answer);
+        assert_eq!(body["api"], 1);
+        assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
+        let token = body["token"].as_str().unwrap();
+        assert!(token.starts_with("fm_device_"), "{token}");
+        assert_eq!(device_status(app, token).await, StatusCode::OK);
+        // Never as the session cookie.
+        let cookie = format!("fm_session={token}");
+        let as_cookie = call(
+            app,
+            request(&Method::GET, "/api/notes", None, Some(&cookie)),
+        )
+        .await;
+        assert_eq!(as_cookie.status, StatusCode::UNAUTHORIZED);
+        // A bad name is refused before the secret is checked.
+        for name in [json!(""), json!("x".repeat(101)), json!(5), json!("a\nb")] {
+            let bad = call(app, device_login(value, name.clone())).await;
+            assert_eq!(bad.status, StatusCode::BAD_REQUEST, "{name}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_device_credential_opens_the_ui_vault_routes_only() {
+    let fixture = locked(Secret::Password, PASSWORD, Some("core-token"), false);
+    let app = &fixture.app;
+    let token = device_token(app, PASSWORD, "Laptop").await;
+    for (method, uri, body) in every_route() {
+        if uri == "/logout" || uri.ends_with("events") {
+            continue; // ends the credential / never ends
+        }
+        let answer = call(app, bearer(&method, uri, body, &token)).await;
+        if device_allowed(uri) {
+            assert!(
+                answer.status != StatusCode::UNAUTHORIZED && answer.status != StatusCode::FORBIDDEN,
+                "{method} {uri}: {} {}",
+                answer.status,
+                answer.text
+            );
+        } else {
+            assert_eq!(
+                answer.status,
+                StatusCode::FORBIDDEN,
+                "{method} {uri}: {}",
+                answer.text
+            );
+            assert!(!answer.text.contains("the app"), "{method} {uri}");
+        }
+    }
+    for uri in [
+        "/api/notes",
+        "/api/graph",
+        "/api/vaults",
+        "/api/session",
+        "/api/vaults/default/prefs/pins",
+    ] {
+        let answer = call(app, bearer(&Method::GET, uri, None, &token)).await;
+        assert_eq!(answer.status, StatusCode::OK, "{uri}: {}", answer.text);
+    }
+    // Neither the core's bearer nor an agent token is a device credential, and a forged one
+    // opens nothing.
+    for other in ["fm_agent_0000", "fm_device_forged"] {
+        assert_eq!(device_status(app, other).await, StatusCode::UNAUTHORIZED);
+    }
+    let core = call(
+        app,
+        bearer(&Method::GET, "/api/admin/vaults", None, "core-token"),
+    )
+    .await;
+    assert_eq!(
+        core.status,
+        StatusCode::OK,
+        "the core's bearer is unchanged"
+    );
+}
+
+#[tokio::test]
+async fn failed_device_logins_lock_the_browser_login_out() {
+    let fixture = locked(Secret::Pin, PIN, None, false);
+    let app = &fixture.app;
+    for left in (0..=4).rev() {
+        let wrong = call(app, device_login("000000", json!("Laptop"))).await;
+        assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(json_of(&wrong)["attemptsLeft"], left);
+    }
+    let browser = login(app, PIN).await;
+    assert_eq!(browser.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(json_of(&browser)["retryAfter"].as_u64().is_some());
+    let device = call(app, device_login(PIN, json!("Laptop"))).await;
+    assert_eq!(device.status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+/// Every solo revoke path ends device credentials and their open event streams.
+#[tokio::test]
+async fn every_solo_revoke_ends_device_credentials_and_their_streams() {
+    let fixture = locked(Secret::Pin, PIN, None, false);
+    let app = &fixture.app;
+    let cookie = session_cookie(&login(app, PIN).await);
+
+    // `POST /logout` with the bearer: that credential only, no cookie touched.
+    let a = device_token(app, PIN, "A").await;
+    let b = device_token(app, PIN, "B").await;
+    let mut stream = device_stream(app, &a).await;
+    let write = request(
+        &Method::PUT,
+        "/api/notes/live",
+        Some(json!({ "content": "# live" })),
+        Some(&cookie),
+    );
+    assert!(call(app, write).await.status.is_success());
+    let events = next_events(&mut stream, 1, TICK).await.unwrap();
+    assert_eq!(
+        events[0]["noteId"], "live",
+        "the stream delivers until revoked"
+    );
+    let out = call(app, bearer(&Method::POST, "/logout", None, &a)).await;
+    assert_eq!(out.status, StatusCode::OK);
+    assert!(out.headers.get(header::SET_COOKIE).is_none());
+    assert_eq!(device_status(app, &a).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(next_events(&mut stream, 1, TICK).await, None);
+    assert_eq!(device_status(app, &b).await, StatusCode::OK);
+    let notes = request(&Method::GET, "/api/notes", None, Some(&cookie));
+    assert_eq!(call(app, notes).await.status, StatusCode::OK);
+
+    // `DELETE /api/devices/{id}` from Settings → Security (Q6).
+    let list = call(
+        app,
+        request(&Method::GET, "/api/devices", None, Some(&cookie)),
+    )
+    .await;
+    assert_eq!(list.status, StatusCode::OK, "{}", list.text);
+    let list = json_of(&list);
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list[0]["label"], "B");
+    assert!(list[0]["lastSeenAt"].as_str().unwrap().ends_with('Z'));
+    let id = list[0]["id"].as_str().unwrap().to_string();
+    assert!(!list.to_string().contains(&b), "no token in the list");
+    let mut stream = device_stream(app, &b).await;
+    let end = |cookie: &str| {
+        request(
+            &Method::DELETE,
+            &format!("/api/devices/{id}"),
+            None,
+            Some(cookie),
+        )
+    };
+    assert_eq!(call(app, end(&cookie)).await.status, StatusCode::OK);
+    assert_eq!(device_status(app, &b).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(next_events(&mut stream, 1, TICK).await, None);
+    assert_eq!(call(app, end(&cookie)).await.status, StatusCode::NOT_FOUND);
+
+    // `PUT /api/lock`.
+    let c = device_token(app, PIN, "C").await;
+    let mut stream = device_stream(app, &c).await;
+    let body = json!({ "mode": "pin", "secret": "135790", "current": PIN });
+    assert_eq!(
+        call(app, put_lock(body, Some(&cookie))).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(device_status(app, &c).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(next_events(&mut stream, 1, TICK).await, None);
+
+    // `fluffmind set-pin` on the machine, while the server runs.
+    let d = device_token(app, "135790", "D").await;
+    let mut stream = device_stream(app, &d).await;
+    let mut cli = std::process::Command::new(env!("CARGO_BIN_EXE_fluffmind"))
+        .arg("set-pin")
+        .arg("--data-dir")
+        .arg(fixture.data.path())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    use std::io::Write;
+    cli.stdin.take().unwrap().write_all(b"246802\n").unwrap();
+    assert!(cli.wait().unwrap().success());
+    assert_eq!(device_status(app, &d).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(next_events(&mut stream, 1, TICK).await, None);
 }

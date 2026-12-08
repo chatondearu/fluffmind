@@ -439,7 +439,10 @@ async fn guards_token_host_content_type_and_unknown_vault() {
     let (status, body) = send(&gated, Method::GET, "/health", None, None).await;
     assert_eq!(
         (status, body),
-        (StatusCode::OK, json!({ "ok": true, "app": "fluffmind" }))
+        (
+            StatusCode::OK,
+            json!({ "ok": true, "app": "fluffmind", "api": 1, "signIn": "none" })
+        )
     );
     let (status, _) = send(&gated, Method::GET, &uri, None, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);

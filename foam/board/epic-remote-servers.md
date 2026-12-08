@@ -1,6 +1,6 @@
 ---
 title: "epic: remote servers in the local app (proxy + per-device sign-in)"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-08
 ---

@@ -6,7 +6,8 @@ import { endSession, loadVaults } from '../../composables/useVaults'
 import { device, span, toMillis } from '../../utils/settings'
 
 // Settings → Security (UI-9, prototype securityHtml). Solo: the lock (PUT /api/lock: the
-// current secret first, a PIN only on a loopback bind; removing a lock is CLI-only). Team:
+// current secret first, a PIN only on a loopback bind; removing a lock is CLI-only) and,
+// once locked, the apps of other computers signed in with it (RS1, PRD-045 Q6). Team:
 // your sessions (GET/DELETE /api/sessions), sign out everywhere, your password.
 const { t } = useI18n()
 const toast = useToast()
@@ -75,10 +76,12 @@ async function saveSecret() {
 }
 
 // --- Team: sessions ---
-interface Session { id: string, current: boolean, userAgent: string | null, createdAt: string, lastSeenAt: string | null }
+// `kind: 'device'` is the FluffMind app of another computer (RS1), named by its `label`.
+interface Session { id: string, current: boolean, kind?: 'browser' | 'device', label?: string | null, userAgent: string | null, createdAt: string, lastSeenAt: string | null }
 const sessions = ref<Session[]>(team.value ? await $fetch<Session[]>('/api/sessions').catch(() => []) : [])
 const now = Date.now()
 function deviceName(s: Session) {
+  if (s.kind === 'device') return t('settings.security.app', { label: s.label ?? '' })
   if (s.current) return t('settings.security.thisBrowser')
   const { browser, os } = device(s.userAgent)
   if (browser && os) return t('settings.security.device', { browser, os })
@@ -101,6 +104,24 @@ async function signOut(s: Session) {
     toast.show(t('settings.saveFailed'), 'error')
   }
 }
+// --- Solo: the apps of other computers signed in with the lock (GET/DELETE /api/devices) ---
+interface Device { id: string, label: string | null, createdAt: string, lastSeenAt: string | null }
+const devices = ref<Device[]>(!team.value && mode.value !== 'none' ? await $fetch<Device[]>('/api/devices').catch(() => []) : [])
+function deviceActive(d: Device) {
+  return lastActive({ id: d.id, current: false, userAgent: null, createdAt: d.createdAt, lastSeenAt: d.lastSeenAt })
+}
+async function signOutDevice(d: Device) {
+  const name = t('settings.security.app', { label: d.label ?? '' })
+  try {
+    await $fetch(`/api/devices/${encodeURIComponent(d.id)}`, { method: 'DELETE', body: {} })
+    devices.value = devices.value.filter(x => x.id !== d.id)
+    toast.show(t('settings.security.signedOut', { device: name }))
+  }
+  catch {
+    toast.show(t('settings.saveFailed'), 'error')
+  }
+}
+
 const everywhere = ref(false)
 async function signOutEverywhere() {
   await $fetch('/api/sessions/revoke-all', { method: 'POST', body: {} }).catch(() => {})
@@ -196,6 +217,35 @@ async function signOutEverywhere() {
           </FluffmindButton>
         </div>
       </div>
+      <template v-if="mode !== 'none'">
+        <h2>{{ t('settings.security.devices') }}</h2>
+        <p class="help">
+          {{ t('settings.security.devicesHelp') }}
+        </p>
+        <table v-if="devices.length" class="settings-table">
+          <thead>
+            <tr>
+              <th>{{ t('settings.security.deviceHeader') }}</th>
+              <th>{{ t('settings.security.lastActive') }}</th>
+              <th><span class="sr-only">{{ t('settings.actions') }}</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="d in devices" :key="d.id">
+              <td>{{ t('settings.security.app', { label: d.label ?? '' }) }}</td>
+              <td>{{ deviceActive(d) }}</td>
+              <td class="end">
+                <FluffmindButton variant="danger" @click="signOutDevice(d)">
+                  {{ t('settings.security.signOut') }}
+                </FluffmindButton>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p v-else class="help">
+          {{ t('settings.security.noDevices') }}
+        </p>
+      </template>
     </template>
 
     <FluffmindDialog

@@ -47,7 +47,7 @@ use serde_json::{json, Value};
 use crate::agent::iso;
 use crate::auth::{
     self, check_secret, client_key, hash_secret, random_token, token_key, unix_now, user_agent,
-    verify, Limiter, Prompt, Secret, Store,
+    verify, Kind, Limiter, Prompt, Secret, Store,
 };
 use crate::config::{self, RawEntry};
 use crate::forward::client_ip;
@@ -122,8 +122,16 @@ impl Team {
         self.limiter.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// The account of the request's session cookie; a device credential sent as the cookie
+    /// opens nothing.
     pub(crate) fn member(&self, headers: &HeaderMap) -> Option<Member> {
-        auth::session_token(headers).and_then(|token| self.store.member(&token_key(&token)))
+        auth::session_token(headers)
+            .and_then(|token| self.store.member(&token_key(&token), Some(Kind::Browser)))
+    }
+
+    /// The account of a device credential (RS1, `Authorization: Bearer fm_device_…`).
+    pub(crate) fn device(&self, token: &str) -> Option<Member> {
+        self.store.member(&token_key(token), Some(Kind::Device))
     }
 
     /// The account a trusted proxy names (forward-auth, R5b), matched on the email; with
@@ -309,17 +317,21 @@ impl Store {
         Ok(conn.last_insert_rowid())
     }
 
-    /// The active account of a live session. A database error counts as none (fail closed).
-    /// Marks the session used when its `last_seen_at` is older than `SEEN_EVERY`.
-    pub(crate) fn member(&self, session: &str) -> Option<Member> {
-        let now = unix_now();
+    /// The active account of a live session (of `kind`, any kind when `None`). A database
+    /// error counts as none (fail closed). Marks the session used (`auth::seen`).
+    pub(crate) fn member(&self, session: &str, kind: Option<Kind>) -> Option<Member> {
+        self.member_at(session, kind, unix_now())
+    }
+
+    fn member_at(&self, session: &str, kind: Option<Kind>, now: i64) -> Option<Member> {
         let conn = self.conn();
         let (member, seen) = conn
             .query_row(
                 "SELECT u.id, u.email, u.name, u.admin, s.last_seen_at FROM session s \
                  JOIN user u ON u.id = s.user_id \
-                 WHERE s.id = ?1 AND s.expires_at > ?2 AND u.disabled = 0",
-                params![session, now],
+                 WHERE s.id = ?1 AND s.expires_at > ?2 AND u.disabled = 0 \
+                 AND (?3 IS NULL OR s.kind = ?3)",
+                params![session, now, kind.map(Kind::name)],
                 |row| {
                     let member = Member {
                         id: row.get(0)?,
@@ -334,23 +346,18 @@ impl Store {
             .optional()
             .ok()
             .flatten()?;
-        if seen.is_none_or(|seen| now - seen >= auth::SEEN_EVERY) {
-            // Only a list shows it: a failed write costs nothing.
-            let _ = conn.execute(
-                "UPDATE session SET last_seen_at = ?2 WHERE id = ?1",
-                params![session, now],
-            );
-        }
+        auth::seen(&conn, session, seen, now);
         Some(member)
     }
 
-    /// `user`'s live sessions, newest first: `{ id, current, userAgent, createdAt,
-    /// lastSeenAt }`, `id` the session's public id (never its stored key).
+    /// `user`'s live sessions, newest first: `{ id, current, kind, label, userAgent,
+    /// createdAt, lastSeenAt }`, `id` the session's public id (never its stored key); `kind`
+    /// `device` with its `label` for a device credential (RS1).
     fn sessions(&self, user: i64, current: Option<&str>) -> Result<Vec<Value>, ApiError> {
         let conn = self.conn();
         let mut statement = conn
             .prepare(
-                "SELECT public_id, id, user_agent, created_at, last_seen_at FROM session \
+                "SELECT public_id, id, user_agent, created_at, last_seen_at, kind, label FROM session \
                  WHERE user_id = ?1 AND expires_at > ?2 ORDER BY created_at DESC, rowid DESC",
             )
             .map_err(db)?;
@@ -360,6 +367,8 @@ impl Store {
                 Ok(json!({
                     "id": row.get::<_, Option<String>>(0)?,
                     "current": current == Some(row.get::<_, String>(1)?.as_str()),
+                    "kind": row.get::<_, String>(5)?,
+                    "label": row.get::<_, Option<String>>(6)?,
                     "userAgent": row.get::<_, Option<String>>(2)?,
                     "createdAt": iso(created),
                     "lastSeenAt": iso(row.get::<_, Option<i64>>(4)?.unwrap_or(created)),
@@ -481,7 +490,7 @@ impl Store {
     /// active. A database error counts as gone (fail closed).
     pub(crate) fn current(&self, member: &Member) -> Option<Member> {
         match &member.session {
-            Some(session) => self.member(session),
+            Some(session) => self.member(session, None),
             None => match self.account(&member.email) {
                 Ok(Some((now, false))) if now.id == member.id => Some(now),
                 _ => None,
@@ -1013,6 +1022,7 @@ async fn login(State(state): State<Shared>, request: Request) -> Result<Response
     if email.is_empty() || password.is_empty() {
         return Err(bad("Email and password are required"));
     }
+    let device = auth::device_name(&body)?;
     // The lookup folds ASCII case only (`COLLATE NOCASE`); the limiter key folds every case,
     // so case variants of one address share its lockout.
     let account = format!("account:{}", email.to_lowercase());
@@ -1048,11 +1058,17 @@ async fn login(State(state): State<Shared>, request: Request) -> Result<Response
     // hash: make this one only if the hash is still the one checked.
     let token = team
         .store
-        .create_session_if(Some(user), user_agent(&parts.headers).as_deref(), |conn| {
-            hash_still(conn, user, &hash)
-        })
+        .create_session_if(
+            Some(user),
+            user_agent(&parts.headers).as_deref(),
+            device.as_deref(),
+            |conn| hash_still(conn, user, &hash),
+        )
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?
         .ok_or_else(auth::secret_changed)?;
+    if device.is_some() {
+        return Ok(auth::device_signed_in(&token));
+    }
     Ok(auth::signed_in(&token, team.secure_cookie))
 }
 
@@ -1689,7 +1705,7 @@ mod tests {
 
     fn member(store: &Store, id: i64) -> Member {
         let token = store.create_session(Some(id)).unwrap();
-        store.member(&token_key(&token)).unwrap()
+        store.member(&token_key(&token), None).unwrap()
     }
 
     #[test]
@@ -1780,9 +1796,9 @@ mod tests {
         let root = store.create_user("root@x.org", "Root", None, true).unwrap();
         let user = store.create_user("u@x.org", "U", None, false).unwrap();
         let token = store.create_session(Some(user)).unwrap();
-        assert!(store.member(&token_key(&token)).is_some());
+        assert!(store.member(&token_key(&token), None).is_some());
         store.update_user(user, None, None, Some(true)).unwrap();
-        assert!(store.member(&token_key(&token)).is_none());
+        assert!(store.member(&token_key(&token), None).is_none());
         let refused = store.update_user(root, None, None, Some(true));
         assert_eq!(refused.err().unwrap().0, StatusCode::CONFLICT);
         let refused = store.update_user(root, None, Some(false), None);
@@ -1806,13 +1822,53 @@ mod tests {
             .create_user("u@x.org", "U", Some("old-hash"), false)
             .unwrap();
         let after_check = |s: &Store| {
-            s.create_session_if(Some(user), None, |conn| hash_still(conn, user, "old-hash"))
-                .unwrap()
+            s.create_session_if(Some(user), None, None, |conn| {
+                hash_still(conn, user, "old-hash")
+            })
+            .unwrap()
         };
         assert!(after_check(&store).is_some());
         // The password changes while a login checked against the old hash is in flight.
         store.set_hash(user, "new-hash").unwrap();
         assert!(after_check(&store).is_none());
+    }
+
+    #[test]
+    fn a_device_credential_opens_only_as_a_device_and_expires() {
+        let (_dir, store) = store();
+        let user = store.create_user("u@x.org", "U", None, false).unwrap();
+        let day = 24 * 3600;
+        let start = unix_now();
+        let token = store
+            .create_session_at(start, Some(user), None, Some("Laptop"), |_| true)
+            .unwrap()
+            .unwrap();
+        assert!(token.starts_with(auth::DEVICE_PREFIX), "{token}");
+        let key = token_key(&token);
+        // Never as a cookie, never by the solo lock.
+        assert!(store.member_at(&key, Some(Kind::Browser), start).is_none());
+        assert!(!store.has_session(&token));
+        assert!(store.member_at(&key, Some(Kind::Device), start).is_some());
+        // Used daily: alive for a year after its sign-in, never longer (PRD-045 Q7).
+        for n in 1..=364 {
+            let at = start + n * day;
+            assert!(
+                store.member_at(&key, Some(Kind::Device), at).is_some(),
+                "day {n}"
+            );
+        }
+        let year = start + 366 * day;
+        assert!(store.member_at(&key, Some(Kind::Device), year).is_none());
+        // Idle past 90 days (Q4).
+        let idle = store
+            .create_session_at(start, Some(user), None, Some("Phone"), |_| true)
+            .unwrap()
+            .unwrap();
+        let idle = token_key(&idle);
+        let at = start + 89 * day;
+        assert!(store.member_at(&idle, Some(Kind::Device), at).is_some());
+        let at = at + 91 * day;
+        assert!(store.member_at(&idle, Some(Kind::Device), at).is_none());
     }
 
     #[test]
