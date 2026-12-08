@@ -185,6 +185,19 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `GET /api/remotes` probes each (`/health` + `/api/vaults`, 5 s): `online`, `offline`,
   `signed-out` (a 401 drops the credential), `incompatible`. Remote sign-in refusals (401
   `attemptsLeft`, 429 `retryAfter`) pass through, never retried. Tests: `tests/remotes.rs`.
+  Since RS3 (`remote::proxy`, a layer after the gate, only where `remotes_on`) a UI call on vault
+  `<server>~<vault>` (`?vault=`, or the `/api/vaults/{v}/prefs/pins` segment) never reaches the
+  local handlers: `server.rs::proxied_route` (next to `REMOTE_API`: `Need::Ui` routes but
+  `/api/events`, plus pins) else 404; both halves pass `is_valid_id`, unknown server 404; the
+  `local_only` rules (403) and a device credential of this instance 403. It goes to
+  `<origin><path>?…&vault=<vault>` with the device bearer, the caller's `Content-Type` and
+  `Accept` and a fixed `User-Agent` only (a path the URL parser would change, `..` / `%2e`,
+  is a 400); back come status, `Content-Type`, `Retry-After`, body, plus `nosniff` and a
+  sandbox CSP. Remote 401 → `502 { reason: "signed-out", server: { id, name } }` and the
+  credential dropped; no answer or 502–504 → `502 offline`; other statuses pass through.
+  `GET /api/vaults` appends each remote's stored vaults (`{ id: "<server>~<vault>", name, role,
+  server, status }`), probing those checked > 30 s ago and waiting 2 s at most (not to a
+  device credential). Tests: `tests/remote_proxy.rs`.
   GitHub vaults (`github.rs`, ADR-024): an entry with `remote` + `branch` (+ `update = "auto" |
   "notify"`, `update_interval` minutes; a `remote` alone is migrate-from-v1's note, ignored) is
   cloned by `POST /api/admin/vaults/{id}/clone` over SSH with a per-vault deploy key

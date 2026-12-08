@@ -1,0 +1,723 @@
+//! The proxy of remote vaults (RS3, ADR-025 § 1–2, 6–7): on a solo loopback instance, a UI call
+//! on vault `<server>~<vault>` reaches that server (here: a second in-process instance, or a
+//! fake one that records what it gets) with its device credential and comes back unchanged.
+
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use axum::body::Body;
+use axum::http::{header, HeaderMap, Method, Request, StatusCode};
+use axum::response::IntoResponse;
+use axum::{Json, Router};
+use fluffmind_server::auth::{hash_secret, Lock, Secret, Store};
+use fluffmind_server::config::VaultEntry;
+use fluffmind_server::server::{router, Config};
+use fluffmind_server::team::{bootstrap_admin, Role, Subject};
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+const PASSWORD: &str = "correct horse battery";
+const DEVICE: &str = "fm_device_secret";
+
+struct Instance {
+    _dir: tempfile::TempDir,
+    data: std::path::PathBuf,
+    app: Router,
+}
+
+/// A local solo instance with one vault `notes`; `lock` and `token` as `fluffmind serve` reads
+/// them.
+fn local(lock: Option<(Secret, &str)>, token: Option<&str>) -> Instance {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path().join("notes");
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&vault).unwrap();
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(vault.join("local.md"), "# Local\n").unwrap();
+    let lock = lock.map(|(secret, value)| {
+        let lock = Lock::new(secret, value).unwrap();
+        let toml = format!(
+            "[auth]\nmode = \"{}\"\nhash = \"{}\"\n",
+            secret.name(),
+            lock.hash
+        );
+        std::fs::write(data.join("fluffmind.toml"), toml).unwrap();
+        lock
+    });
+    let app = router(Config {
+        vaults: vec![VaultEntry {
+            id: "notes".into(),
+            path: vault,
+            ..Default::default()
+        }],
+        lock,
+        token: token.map(str::to_string),
+        data_dir: Some(data.clone()),
+        ..Default::default()
+    })
+    .unwrap();
+    Instance {
+        _dir: dir,
+        data,
+        app,
+    }
+}
+
+/// A team server: `writer@` writes and `reader@` reads vault `notes`; `private` is neither's.
+fn team() -> Instance {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    for vault in ["notes", "private"] {
+        std::fs::create_dir_all(dir.path().join(vault)).unwrap();
+    }
+    let notes = dir.path().join("notes");
+    std::fs::write(
+        notes.join("welcome.md"),
+        "---\ntags: [start]\n---\n# Welcome\n\nSee [[guide]].\n",
+    )
+    .unwrap();
+    std::fs::write(notes.join("guide.md"), "# Guide\n\nBack to [[welcome]].\n").unwrap();
+    std::fs::create_dir_all(notes.join(".foam/templates")).unwrap();
+    std::fs::write(
+        notes.join(".foam/templates/daily-note.md"),
+        "# $CURRENT_YEAR\n",
+    )
+    .unwrap();
+    bootstrap_admin(&data, Some("admin@example.org"), Some(PASSWORD)).unwrap();
+    let store = Store::open(&data).unwrap();
+    let hash = hash_secret(PASSWORD).unwrap();
+    for (email, role) in [
+        ("writer@example.org", Role::Write),
+        ("reader@example.org", Role::Read),
+    ] {
+        let user = store.create_user(email, email, Some(&hash), false).unwrap();
+        store.set_grant("notes", Subject::User(user), role).unwrap();
+    }
+    let vaults = ["notes", "private"].map(|id| VaultEntry {
+        id: id.into(),
+        path: dir.path().join(id),
+        ..Default::default()
+    });
+    let app = router(Config {
+        vaults: vaults.to_vec(),
+        users: true,
+        data_dir: Some(data.clone()),
+        ..Default::default()
+    })
+    .unwrap();
+    Instance {
+        _dir: dir,
+        data,
+        app,
+    }
+}
+
+/// Serves `app` on a loopback port (`http://127.0.0.1:<port>`); the task ends with the test.
+async fn serve(app: Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let service = app.into_make_service_with_connect_info::<SocketAddr>();
+    tokio::spawn(async move { axum::serve(listener, service).await });
+    origin
+}
+
+struct Answer {
+    status: StatusCode,
+    headers: HeaderMap,
+    text: String,
+}
+
+impl Answer {
+    fn json(&self) -> Value {
+        serde_json::from_str(&self.text).unwrap_or(Value::Null)
+    }
+}
+
+async fn call(app: &Router, request: Request<Body>) -> Answer {
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    Answer {
+        status,
+        headers,
+        text: String::from_utf8_lossy(&bytes).into_owned(),
+    }
+}
+
+fn request(method: Method, uri: &str, body: Option<Value>) -> Request<Body> {
+    let mut builder = Request::builder().method(method.clone()).uri(uri);
+    if method != Method::GET {
+        builder = builder.header(header::CONTENT_TYPE, "application/json");
+    }
+    let body = body.map_or_else(Body::empty, |b| Body::from(b.to_string()));
+    builder.body(body).unwrap()
+}
+
+fn with(mut request: Request<Body>, headers: &[(&'static str, &str)]) -> Request<Body> {
+    for (name, value) in headers {
+        request.headers_mut().insert(*name, value.parse().unwrap());
+    }
+    request
+}
+
+/// `uri` with `vault=<vault>` added to its query.
+fn on(uri: &str, vault: &str) -> String {
+    let sep = if uri.contains('?') { '&' } else { '?' };
+    format!("{uri}{sep}vault={vault}")
+}
+
+/// The stored credential and status of remote `id`.
+fn stored(data: &Path, id: &str) -> (Option<String>, String) {
+    let conn = rusqlite::Connection::open(data.join("fluffmind.db")).unwrap();
+    conn.query_row(
+        "SELECT token, status FROM remote WHERE id = ?1",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .unwrap()
+}
+
+/// Registers `origin` as remote `id` with credential `DEVICE` and vault `notes`, as RS2 leaves
+/// it after a sign-in (no request to the remote).
+fn register(local: &Instance, id: &str, origin: &str) {
+    let conn = rusqlite::Connection::open(local.data.join("fluffmind.db")).unwrap();
+    conn.execute(
+        "INSERT INTO remote (id, name, origin, token, api, status, checked_at, vaults) \
+         VALUES (?1, ?1, ?2, ?3, 1, 'online', strftime('%s', 'now'), ?4)",
+        rusqlite::params![
+            id,
+            origin,
+            DEVICE,
+            json!([{ "id": "notes", "name": "Notes", "role": "write" }]).to_string()
+        ],
+    )
+    .unwrap();
+}
+
+/// What a fake remote got: method, path and query, headers.
+type Seen = Arc<Mutex<Vec<(Method, String, HeaderMap)>>>;
+
+/// A remote that records every request and answers `status` with a JSON body, a `Set-Cookie`
+/// and a `Retry-After`.
+async fn fake(status: Arc<Mutex<StatusCode>>) -> (String, Seen) {
+    let seen: Seen = Arc::default();
+    let log = seen.clone();
+    let app = Router::new().fallback(move |request: Request<Body>| {
+        let log = log.clone();
+        let status = *status.lock().unwrap();
+        async move {
+            let uri = request.uri().to_string();
+            log.lock()
+                .unwrap()
+                .push((request.method().clone(), uri, request.headers().clone()));
+            let mut response = (status, Json(json!({ "ok": true }))).into_response();
+            let headers = response.headers_mut();
+            headers.insert(header::SET_COOKIE, "fm_session=remote".parse().unwrap());
+            headers.insert(header::RETRY_AFTER, "7".parse().unwrap());
+            headers.insert("x-remote", "1".parse().unwrap());
+            response
+        }
+    });
+    (serve(app).await, seen)
+}
+
+/// Adds `origin` to `local` through `/api/remotes` (RS2) as `email`: remote `dedibox`.
+async fn add(local: &Instance, origin: &str, email: &str) {
+    let body = json!({ "url": origin, "name": "Dedibox", "email": email, "secret": PASSWORD });
+    let added = call(
+        &local.app,
+        request(Method::POST, "/api/remotes", Some(body)),
+    )
+    .await;
+    assert_eq!(added.status, StatusCode::CREATED, "{}", added.text);
+}
+
+/// The same call through the local proxy (on `dedibox~notes`) and straight to the remote with
+/// the stored credential (on `notes`): same status, same JSON.
+async fn same(local: &Instance, remote: &Router, method: Method, uri: &str, body: Option<Value>) {
+    let proxied = call(
+        &local.app,
+        request(method.clone(), &on(uri, "dedibox~notes"), body.clone()),
+    )
+    .await;
+    let token = stored(&local.data, "dedibox").0.unwrap();
+    let auth = format!("Bearer {token}");
+    let direct = call(
+        remote,
+        with(
+            request(method.clone(), &on(uri, "notes"), body),
+            &[("authorization", &auth)],
+        ),
+    )
+    .await;
+    assert_eq!(
+        proxied.status, direct.status,
+        "{method} {uri}: {}",
+        proxied.text
+    );
+    assert_eq!(proxied.json(), direct.json(), "{method} {uri}");
+    assert_ne!(
+        proxied.json(),
+        Value::Null,
+        "{method} {uri}: {}",
+        proxied.text
+    );
+}
+
+#[tokio::test]
+async fn every_ui_call_on_a_remote_vault_answers_as_the_remote_does() {
+    let remote = team();
+    let origin = serve(remote.app.clone()).await;
+    let local = local(None, None);
+    add(&local, &origin, "writer@example.org").await;
+    let app = &local.app;
+
+    // The switcher lists the local vault, then the remote's readable ones.
+    let vaults = call(app, request(Method::GET, "/api/vaults", None)).await;
+    assert_eq!(
+        vaults.json(),
+        json!([
+            { "id": "notes", "name": "notes", "role": "owner" },
+            { "id": "dedibox~notes", "name": "notes", "role": "write",
+              "server": { "id": "dedibox", "name": "Dedibox" }, "status": "online" },
+        ])
+    );
+
+    let reads = [
+        "/api/notes",
+        "/api/notes/welcome",
+        "/api/graph",
+        "/api/search?q=welcome",
+        "/api/daily-template",
+        "/api/sync-status",
+    ];
+    for uri in reads {
+        same(&local, &remote.app, Method::GET, uri, None).await;
+    }
+    let notes = call(
+        app,
+        request(Method::GET, "/api/notes?vault=dedibox~notes", None),
+    )
+    .await;
+    assert!(notes.text.contains("\"start\""), "tags: {}", notes.text);
+
+    // Writes land on the remote and answer as it does.
+    let ok = |answer: &Answer| assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    let body = json!({ "id": "ideas", "content": "# Ideas\n" });
+    let created = call(
+        app,
+        request(Method::POST, "/api/notes?vault=dedibox~notes", Some(body)),
+    )
+    .await;
+    ok(&created);
+    let hash = created.json()["contentHash"].as_str().unwrap().to_string();
+    assert_eq!(created.json()["committed"], false);
+    let body = json!({ "content": "# Ideas\n\nMore.\n", "expectedContentHash": hash });
+    let saved = call(
+        app,
+        request(
+            Method::PUT,
+            "/api/notes/ideas?vault=dedibox~notes",
+            Some(body),
+        ),
+    )
+    .await;
+    ok(&saved);
+    // A stale hash: the remote's 409 passes through.
+    let body = json!({ "content": "# Lost\n", "expectedContentHash": hash });
+    let stale = call(
+        app,
+        request(
+            Method::PUT,
+            "/api/notes/ideas?vault=dedibox~notes",
+            Some(body),
+        ),
+    )
+    .await;
+    assert_eq!(stale.status, StatusCode::CONFLICT, "{}", stale.text);
+    for (method, uri, body) in [
+        (
+            Method::PATCH,
+            "/api/notes/ideas",
+            json!({ "newId": "projects/ideas" }),
+        ),
+        (Method::POST, "/api/folders", json!({ "path": "archive" })),
+        (
+            Method::PATCH,
+            "/api/folders/archive",
+            json!({ "newPath": "old" }),
+        ),
+        (Method::POST, "/api/sync/snapshot", json!({})),
+    ] {
+        let answer = call(
+            app,
+            request(method.clone(), &on(uri, "dedibox~notes"), Some(body)),
+        )
+        .await;
+        ok(&answer);
+    }
+    let pins = json!({ "pins": ["welcome", "projects/ideas"] });
+    let pinned = call(
+        app,
+        request(
+            Method::PUT,
+            "/api/vaults/dedibox~notes/prefs/pins",
+            Some(pins.clone()),
+        ),
+    )
+    .await;
+    ok(&pinned);
+    assert_eq!(pinned.json(), pins);
+    let pins = call(
+        app,
+        request(Method::GET, "/api/vaults/dedibox~notes/prefs/pins", None),
+    )
+    .await;
+    assert_eq!(pins.json()["pins"], json!(["welcome", "projects/ideas"]));
+    for uri in reads.iter().chain(&["/api/notes/projects/ideas"]) {
+        same(&local, &remote.app, Method::GET, uri, None).await;
+    }
+    let read = call(
+        app,
+        request(
+            Method::GET,
+            "/api/notes/projects/ideas?vault=dedibox~notes",
+            None,
+        ),
+    )
+    .await;
+    assert!(read.text.contains("More."), "{}", read.text);
+
+    for uri in ["/api/notes/projects/ideas", "/api/folders/old"] {
+        let deleted = call(
+            app,
+            request(Method::DELETE, &on(uri, "dedibox~notes"), Some(json!({}))),
+        )
+        .await;
+        ok(&deleted);
+    }
+    same(&local, &remote.app, Method::GET, "/api/notes", None).await;
+    let gone = call(
+        app,
+        request(
+            Method::GET,
+            "/api/notes/projects/ideas?vault=dedibox~notes",
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND, "{}", gone.text);
+    // The local vault is untouched.
+    let mine = call(app, request(Method::GET, "/api/notes?vault=notes", None)).await;
+    assert!(mine.text.contains("\"local\""), "{}", mine.text);
+    assert!(!mine.text.contains("welcome"), "{}", mine.text);
+
+    // A `read` grant: the remote's 403 passes through, reads still work.
+    let reader = self::local(None, None);
+    add(&reader, &origin, "reader@example.org").await;
+    let body = json!({ "content": "# No\n" });
+    let refused = call(
+        &reader.app,
+        request(
+            Method::PUT,
+            "/api/notes/welcome?vault=dedibox~notes",
+            Some(body),
+        ),
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.text);
+    same(
+        &reader,
+        &remote.app,
+        Method::GET,
+        "/api/notes/welcome",
+        None,
+    )
+    .await;
+    // Neither the other vault nor a vault the account cannot read.
+    for vault in ["dedibox~private", "dedibox~nope"] {
+        let answer = call(
+            &reader.app,
+            request(Method::GET, &on("/api/notes", vault), None),
+        )
+        .await;
+        assert_eq!(
+            answer.status,
+            StatusCode::FORBIDDEN,
+            "{vault}: {}",
+            answer.text
+        );
+    }
+}
+
+#[tokio::test]
+async fn only_allowlisted_routes_on_a_valid_registered_vault_leave() {
+    let status = Arc::new(Mutex::new(StatusCode::OK));
+    let (origin, seen) = fake(status).await;
+    let local = local(None, None);
+    register(&local, "fake", &origin);
+    let app = &local.app;
+    for (method, uri) in [
+        (Method::GET, "/api/session?vault=fake~notes"),
+        (Method::GET, "/api/vaults?vault=fake~notes"),
+        (Method::GET, "/api/events?vault=fake~notes"),
+        (Method::GET, "/api/remotes?vault=fake~notes"),
+        (Method::GET, "/api/admin/vaults?vault=fake~notes"),
+        (Method::GET, "/api/devices?vault=fake~notes"),
+        (Method::GET, "/api/nope?vault=fake~notes"),
+        (Method::GET, "/api/vaults/fake~notes/agent"),
+        (Method::GET, "/core/v1/vaults/fake~notes/notes"),
+        (Method::GET, "/api/notes?vault=a~b~c"),
+        (Method::GET, "/api/notes?vault=~notes"),
+        (Method::GET, "/api/notes?vault=fake~"),
+        (Method::GET, "/api/notes?vault=fake~notes~x"),
+        (Method::GET, "/api/notes?vault=fake~.."),
+        (Method::GET, "/api/notes?vault=fake%7Enotes"),
+        (Method::GET, "/api/notes?vault=nope~notes"),
+        (Method::GET, "/api/vaults/nope~notes/prefs/pins"),
+        (Method::GET, "/api/notes/../admin/vaults?vault=fake~notes"),
+        (
+            Method::GET,
+            "/api/notes/%2e%2e/admin/vaults?vault=fake~notes",
+        ),
+        (
+            Method::GET,
+            "/api/notes/a/%2E./../../health?vault=fake~notes",
+        ),
+        (Method::GET, "/api/notes/./a?vault=fake~notes"),
+    ] {
+        let answer = call(app, request(method.clone(), uri, None)).await;
+        assert!(
+            answer.status.is_client_error(),
+            "{method} {uri}: {} {}",
+            answer.status,
+            answer.text
+        );
+        assert!(seen.lock().unwrap().is_empty(), "{method} {uri} left");
+    }
+
+    // An encoded slash stays in the note id: the remote's own guards judge it.
+    let kept = call(
+        app,
+        request(Method::GET, "/api/notes/a%2F..%2Fb?vault=fake~notes", None),
+    )
+    .await;
+    assert_eq!(kept.status, StatusCode::OK, "{}", kept.text);
+    // Every other parameter goes as given; `vault` names the remote's vault, once.
+    let search = call(
+        app,
+        request(
+            Method::GET,
+            "/api/search?q=a%20b&vault=fake~notes&limit=3&vault=x",
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(search.status, StatusCode::OK, "{}", search.text);
+    let pins = call(
+        app,
+        request(Method::GET, "/api/vaults/fake~notes/prefs/pins", None),
+    )
+    .await;
+    assert_eq!(pins.status, StatusCode::OK, "{}", pins.text);
+    let paths: Vec<String> = seen.lock().unwrap().iter().map(|s| s.1.clone()).collect();
+    assert_eq!(
+        paths,
+        [
+            "/api/notes/a%2F..%2Fb?vault=notes",
+            "/api/search?q=a%20b&limit=3&vault=notes",
+            "/api/vaults/notes/prefs/pins",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn no_local_credential_goes_out_and_no_remote_cookie_comes_back() {
+    let status = Arc::new(Mutex::new(StatusCode::OK));
+    let (origin, seen) = fake(status).await;
+    // A core token too: it must not reach the remote either.
+    let local = local(None, Some("core-token"));
+    register(&local, "fake", &origin);
+    let body = json!({ "content": "# Hi\n" });
+    let saved = call(
+        &local.app,
+        with(
+            request(
+                Method::PUT,
+                "/api/notes/hi?vault=fake~notes",
+                Some(body.clone()),
+            ),
+            &[
+                ("authorization", "Bearer core-token"),
+                ("cookie", "fm_session=local"),
+                ("accept", "application/json"),
+                ("x-custom", "1"),
+                ("host", "127.0.0.1:8788"),
+            ],
+        ),
+    )
+    .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.text);
+    assert_eq!(saved.json(), json!({ "ok": true }));
+    assert!(!saved.headers.contains_key(header::SET_COOKIE));
+    assert!(!saved.headers.contains_key("x-remote"));
+    assert_eq!(saved.headers[header::RETRY_AFTER], "7");
+    assert_eq!(saved.headers[header::CONTENT_TYPE], "application/json");
+    assert_eq!(saved.headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+
+    let seen = seen.lock().unwrap();
+    let (method, uri, headers) = &seen[0];
+    assert_eq!(
+        (method, uri.as_str()),
+        (&Method::PUT, "/api/notes/hi?vault=notes")
+    );
+    assert_eq!(
+        headers[header::AUTHORIZATION],
+        format!("Bearer {DEVICE}").as_str()
+    );
+    assert_eq!(headers[header::CONTENT_TYPE], "application/json");
+    assert_eq!(headers[header::ACCEPT], "application/json");
+    assert!(headers[header::USER_AGENT]
+        .to_str()
+        .unwrap()
+        .starts_with("FluffMind/"));
+    for name in ["cookie", "x-custom", "x-forwarded-for", "forwarded"] {
+        assert!(!headers.contains_key(name), "{name} went out");
+    }
+    assert_ne!(headers[header::HOST], "127.0.0.1:8788");
+}
+
+#[tokio::test]
+async fn a_remote_401_signs_the_server_out_and_stops_its_calls() {
+    let status = Arc::new(Mutex::new(StatusCode::UNAUTHORIZED));
+    let (origin, seen) = fake(status.clone()).await;
+    let local = local(None, None);
+    register(&local, "fake", &origin);
+    let app = &local.app;
+    let answer = call(
+        app,
+        request(Method::GET, "/api/notes?vault=fake~notes", None),
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::BAD_GATEWAY, "{}", answer.text);
+    assert_eq!(answer.json()["reason"], "signed-out");
+    assert_eq!(
+        answer.json()["server"],
+        json!({ "id": "fake", "name": "fake" })
+    );
+    assert_eq!(stored(&local.data, "fake"), (None, "signed-out".into()));
+    let vaults = call(app, request(Method::GET, "/api/vaults", None)).await;
+    assert_eq!(vaults.json()[1]["status"], "signed-out", "{}", vaults.text);
+    assert_eq!(vaults.json()[1]["id"], "fake~notes");
+
+    // No credential: the next call goes nowhere.
+    *status.lock().unwrap() = StatusCode::OK;
+    let again = call(
+        app,
+        request(Method::GET, "/api/notes?vault=fake~notes", None),
+    )
+    .await;
+    assert_eq!(again.status, StatusCode::BAD_GATEWAY);
+    assert_eq!(again.json()["reason"], "signed-out");
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_stopped_remote_is_offline_and_local_vaults_keep_answering() {
+    let port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let local = local(None, None);
+    register(&local, "gone", &format!("http://127.0.0.1:{port}"));
+    let status = Arc::new(Mutex::new(StatusCode::GATEWAY_TIMEOUT));
+    let (origin, _) = fake(status).await;
+    register(&local, "behind", &origin);
+    let app = &local.app;
+    let started = std::time::Instant::now();
+    for vault in ["gone~notes", "behind~notes"] {
+        let answer = call(app, request(Method::GET, &on("/api/notes", vault), None)).await;
+        assert_eq!(answer.status, StatusCode::BAD_GATEWAY, "{}", answer.text);
+        assert_eq!(answer.json()["reason"], "offline", "{vault}");
+    }
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    assert_eq!(
+        stored(&local.data, "gone"),
+        (Some(DEVICE.into()), "offline".into())
+    );
+    let mine = call(app, request(Method::GET, "/api/notes?vault=notes", None)).await;
+    assert_eq!(mine.status, StatusCode::OK, "{}", mine.text);
+    let vaults = call(app, request(Method::GET, "/api/vaults", None)).await;
+    assert_eq!(vaults.json()[1]["id"], "gone~notes", "{}", vaults.text);
+    assert_eq!(vaults.json()[1]["status"], "offline");
+}
+
+#[tokio::test]
+async fn a_locked_instance_relays_only_its_own_signed_in_pages() {
+    let status = Arc::new(Mutex::new(StatusCode::OK));
+    let (origin, seen) = fake(status).await;
+    // A password lock turns the gate's own Host check off; the proxy keeps its own.
+    let local = local(Some((Secret::Password, PASSWORD)), None);
+    register(&local, "fake", &origin);
+    let app = &local.app;
+    let login = request(Method::POST, "/login", Some(json!({ "secret": PASSWORD })));
+    let login = call(app, login).await;
+    let cookie = login.headers[header::SET_COOKIE].to_str().unwrap();
+    let cookie = cookie.split(';').next().unwrap().to_string();
+    let device = json!({ "secret": PASSWORD, "device": "Other laptop" });
+    let device = call(app, request(Method::POST, "/login", Some(device))).await;
+    let device = format!("Bearer {}", device.json()["token"].as_str().unwrap());
+    let uri = "/api/notes?vault=fake~notes";
+    let none = call(
+        app,
+        with(
+            request(Method::GET, uri, None),
+            &[("host", "127.0.0.1:8788")],
+        ),
+    )
+    .await;
+    assert_eq!(none.status, StatusCode::UNAUTHORIZED);
+    // Another machine's app (a device credential of this one) neither sees nor reaches remotes.
+    let headers = [
+        ("host", "127.0.0.1:8788"),
+        ("authorization", device.as_str()),
+    ];
+    let vaults = call(
+        app,
+        with(request(Method::GET, "/api/vaults", None), &headers),
+    )
+    .await;
+    assert_eq!(
+        vaults.json().as_array().map(Vec::len),
+        Some(1),
+        "{}",
+        vaults.text
+    );
+    let relayed = call(app, with(request(Method::GET, uri, None), &headers)).await;
+    assert_eq!(relayed.status, StatusCode::FORBIDDEN, "{}", relayed.text);
+    for (headers, expected) in [
+        (vec![("host", "evil.example")], StatusCode::FORBIDDEN),
+        (
+            vec![("host", "127.0.0.1:8788"), ("sec-fetch-site", "cross-site")],
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            vec![
+                ("host", "127.0.0.1:8788"),
+                ("x-forwarded-for", "203.0.113.9"),
+            ],
+            StatusCode::FORBIDDEN,
+        ),
+        (vec![("host", "127.0.0.1:8788")], StatusCode::OK),
+    ] {
+        let mut all = headers.clone();
+        all.push(("cookie", &cookie));
+        let answer = call(app, with(request(Method::GET, uri, None), &all)).await;
+        assert_eq!(answer.status, expected, "{headers:?}: {}", answer.text);
+    }
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}

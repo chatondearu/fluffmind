@@ -40,6 +40,10 @@
 //!
 //! Attachments (ADR-026, `attachments.rs`): `GET /api/attachments` (list) and
 //! `GET|HEAD /api/attachments/{*path}` (serve), UI vault routes with the `read` role.
+//!
+//! RS3, the proxy (ADR-025 § 1–2, 6–7): there, a UI call on vault `<server>~<vault>`
+//! (`proxied_route`) is relayed to that server (`remote::proxy`), and `GET /api/vaults` lists
+//! each server's vaults too.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -49,7 +53,7 @@ use std::time::Duration;
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, Request, State};
-use axum::http::{header, Method, StatusCode, Uri};
+use axum::http::{header, HeaderMap, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -88,13 +92,22 @@ pub(crate) const REMOTE_API: u32 = 1;
 /// Everything else (admin, lock, account, sessions, agent tokens, GitHub, `/core/v1`, MCP,
 /// agents, pages) answers 403 to it, whatever the account's role.
 pub(crate) fn device_route(need: &Need, path: &str) -> bool {
-    let pins = path
-        .strip_prefix("/api/vaults/")
-        .and_then(|rest| rest.split_once('/'))
-        .is_some_and(|(_, rest)| rest == "prefs/pins");
     matches!(need, Need::Ui(_))
-        || pins
+        || pins_vault(path).is_some()
         || matches!(path, "/api/vaults" | "/api/session" | "/logout")
+}
+
+/// The routes the local binary relays to a remote vault (RS3, ADR-025 § 1–2): the UI vault
+/// routes a device credential opens there, on one vault. `/api/events` is relayed by RS4.
+pub(crate) fn proxied_route(path: &str) -> bool {
+    pins_vault(path).is_some()
+        || (matches!(need(&Method::GET, path), Need::Ui(_)) && path != "/api/events")
+}
+
+/// The vault of `/api/vaults/{vault}/prefs/pins` (R5c, the caller's pins).
+pub(crate) fn pins_vault(path: &str) -> Option<&str> {
+    let (vault, rest) = path.strip_prefix("/api/vaults/")?.split_once('/')?;
+    (rest == "prefs/pins").then_some(vault)
 }
 
 /// How often open event streams re-check their session when nothing else wakes them: a
@@ -419,12 +432,13 @@ pub fn router(config: Config) -> Result<Router, String> {
         routes.merge(auth::routes())
     };
     // Elsewhere `/api/remotes*` is an unknown route (404).
-    let routes = if state.remotes_on() {
+    let remotes = state.remotes_on();
+    let routes = if remotes {
         routes.merge(crate::remote::routes())
     } else {
         routes
     };
-    Ok(routes
+    let routes = routes
         .route_service("/api/mcp", mcp::http_service(state.clone()))
         .route("/api/lock", put(auth::set_lock))
         .route("/api/session", get(session))
@@ -452,7 +466,17 @@ pub fn router(config: Config) -> Result<Router, String> {
         )
         .fallback(api::fallback)
         .method_not_allowed_fallback(api::fallback)
-        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT));
+    // Calls on a remote vault (RS3) leave for that server once the gate let them in.
+    let routes = if remotes {
+        routes.layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::remote::proxy,
+        ))
+    } else {
+        routes
+    };
+    Ok(routes
         .layer(middleware::from_fn_with_state(state.clone(), gate))
         .with_state(state))
 }
@@ -603,7 +627,7 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
     }
     if let Some(rest) = path.strip_prefix("/api/vaults/") {
         // The caller's own pins (R5c): anyone who reads the vault may pin, so a write too.
-        if let Some((vault, "prefs/pins")) = rest.split_once('/') {
+        if let Some(vault) = pins_vault(path) {
             return Need::Vault(vault.to_string(), Role::Read);
         }
         // Grants and invitations of one vault.
@@ -883,12 +907,14 @@ async fn session(State(state): State<Shared>, member: Option<Extension<Member>>)
 
 /// `[{ id, name, role }]` in `fluffmind.toml` order (`name` is the id without one): in team
 /// mode only the vaults the caller can read; otherwise (one owner, or the core's bearer)
-/// every vault, as `owner`.
+/// every vault, as `owner`. Then each remote server's vaults (RS3, `remote::vaults`), never
+/// to a device credential (another machine's app does not relay through this one).
 async fn list_vaults(
     State(state): State<Shared>,
     member: Option<Extension<Member>>,
+    headers: HeaderMap,
 ) -> Json<Value> {
-    let vaults: Vec<Value> = state
+    let mut vaults: Vec<Value> = state
         .vault_entries()
         .into_iter()
         .filter_map(|entry| {
@@ -900,6 +926,9 @@ async fn list_vaults(
             Some(json!({ "id": entry.id, "name": name, "role": role }))
         })
         .collect();
+    if state.remotes_on() && auth::device_token(&headers).is_none() {
+        vaults.extend(crate::remote::vaults(&state).await);
+    }
     Json(json!(vaults))
 }
 

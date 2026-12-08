@@ -2,7 +2,11 @@
 //! loopback registers other FluffMind servers and signs in to each once, with that server's own
 //! password or PIN. The remote answers a device credential (RS1), kept in table `remote` of this
 //! instance's `fluffmind.db` **in plain** (it must be presented), with the remote's last vault
-//! list (id, name, role: metadata only, Q1). No vault call is relayed yet (RS3).
+//! list (id, name, role: metadata only, Q1).
+//!
+//! RS3 (ADR-025 § 1–2, 6–7): a UI call on vault `<server>~<vault>` is relayed to that server
+//! with its device credential (`proxy`), and the local `GET /api/vaults` lists every server's
+//! vaults (`vaults`). Live events are RS4.
 //!
 //! `GET|POST /api/remotes` · `PATCH|DELETE /api/remotes/{id}` · `POST /api/remotes/{id}/sign-in`:
 //! the owner's, routed only where `AppState::remotes_on` holds, and answered only to a loopback
@@ -17,7 +21,7 @@ use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{Path as UrlPath, Request, State};
-use axum::http::{header, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
@@ -29,12 +33,15 @@ use serde_json::{json, Value};
 use tokio::sync::Semaphore;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::auth::{unix_now, Store, DEVICE_PREFIX, LOGIN_BODY_LIMIT};
+use crate::auth::{device_token, unix_now, Store, DEVICE_PREFIX, LOGIN_BODY_LIMIT};
 use crate::config::is_valid_id;
-use crate::server::{is_loopback_host, json_body, ApiError, Shared, REMOTE_API};
+use crate::server::{
+    is_loopback_host, json_body, pins_vault, proxied_route, requested_vault, ApiError, Shared,
+    BODY_LIMIT, REMOTE_API,
+};
 
-/// What one call to a remote may take (ADR-025 § 6). The relay's own limits (request body,
-/// calls in flight per vault call, event streams) come with RS3–RS4.
+/// What one call to a remote may take (ADR-025 § 6). A relayed request body is the server's
+/// own `BODY_LIMIT`; the event stream limits come with RS4.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Limits {
     pub(crate) connect: Duration,
@@ -56,6 +63,14 @@ pub(crate) const LIMITS: Limits = Limits {
     response: 32 * 1024 * 1024,
     in_flight: 8,
 };
+
+/// Every call to a remote says what it comes from.
+const USER_AGENT: &str = concat!("FluffMind/", env!("CARGO_PKG_VERSION"));
+
+/// A remote's status older than this is probed again when the vault list is read.
+const STATUS_TTL: i64 = 30;
+/// The longest the local `GET /api/vaults` waits for those probes (PRD-045 § 6).
+const LIST_WAIT: Duration = Duration::from_secs(2);
 
 /// The longest server name.
 const MAX_NAME: usize = 100;
@@ -144,13 +159,21 @@ pub(crate) enum Failure {
 /// A remote's answer, read in full.
 pub(crate) struct Answer {
     status: u16,
-    html: bool,
+    content_type: Option<HeaderValue>,
+    retry_after: Option<HeaderValue>,
     body: Vec<u8>,
 }
 
 impl Answer {
     fn json(&self) -> Value {
         serde_json::from_slice(&self.body).unwrap_or(Value::Null)
+    }
+
+    fn html(&self) -> bool {
+        self.content_type
+            .as_ref()
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.trim_start().to_ascii_lowercase().starts_with("text/html"))
     }
 }
 
@@ -162,6 +185,7 @@ impl Client {
             .redirect(reqwest::redirect::Policy::none())
             // A proxy would be one more host seeing the credential (only registered origins).
             .no_proxy()
+            .user_agent(USER_AGENT)
             .connect_timeout(limits.connect)
             .timeout(limits.call)
             .build()
@@ -184,11 +208,9 @@ impl Client {
         body: Option<Bytes>,
         timeout: Duration,
     ) -> Result<Answer, Failure> {
-        let _slot = self.slots.acquire().await.map_err(|_| Failure::Offline)?;
         let mut request = self
             .http
             .request(method, format!("{}{path}", self.origin))
-            .timeout(timeout)
             .header(header::ACCEPT, "application/json");
         if let Some(token) = bearer {
             request = request.bearer_auth(token);
@@ -198,7 +220,47 @@ impl Client {
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(body);
         }
-        let mut response = request.send().await.map_err(|_| Failure::Offline)?;
+        self.send(request, timeout).await
+    }
+
+    /// A relayed UI call (RS3): `url` on this origin (built by `proxy`), the caller's
+    /// `Content-Type` and `Accept` only, and the device credential.
+    async fn relay(
+        &self,
+        method: Method,
+        url: Url,
+        token: &str,
+        headers: &HeaderMap,
+        body: Bytes,
+    ) -> Result<Answer, Failure> {
+        let mut request = self.http.request(method, url).bearer_auth(token);
+        for name in [header::CONTENT_TYPE, header::ACCEPT] {
+            if let Some(value) = headers.get(&name) {
+                request = request.header(name, value.clone());
+            }
+        }
+        if !body.is_empty() {
+            request = request.body(body);
+        }
+        self.send(request, self.limits.call).await
+    }
+
+    /// Sends once a call slot is free (waiting `timeout` at most), and reads the whole answer
+    /// within `timeout` and `Limits::response`.
+    async fn send(
+        &self,
+        request: reqwest::RequestBuilder,
+        timeout: Duration,
+    ) -> Result<Answer, Failure> {
+        let _slot = tokio::time::timeout(timeout, self.slots.acquire())
+            .await
+            .map_err(|_| Failure::Offline)?
+            .map_err(|_| Failure::Offline)?;
+        let mut response = request
+            .timeout(timeout)
+            .send()
+            .await
+            .map_err(|_| Failure::Offline)?;
         let status = response.status();
         if status.is_redirection() {
             let to = response
@@ -216,11 +278,8 @@ impl Client {
         {
             return Err(Failure::Offline);
         }
-        let html = response
-            .headers()
-            .get(header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|v| v.trim_start().to_ascii_lowercase().starts_with("text/html"));
+        let content_type = response.headers().get(header::CONTENT_TYPE).cloned();
+        let retry_after = response.headers().get(header::RETRY_AFTER).cloned();
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Offline)? {
             if body.len() + chunk.len() > self.limits.response {
@@ -230,7 +289,8 @@ impl Client {
         }
         Ok(Answer {
             status: status.as_u16(),
-            html,
+            content_type,
+            retry_after,
             body,
         })
     }
@@ -268,7 +328,7 @@ pub(crate) async fn probe(client: &Client, token: &str) -> Probe {
             .call(Method::GET, "/health", None, None, timeout)
             .await
         {
-            Ok(answer) if answer.status == 200 && !answer.html => answer.json(),
+            Ok(answer) if answer.status == 200 && !answer.html() => answer.json(),
             _ => return Probe::Offline,
         };
         if !health.is_object() {
@@ -379,7 +439,7 @@ async fn sign_in_kind(client: &Client) -> Result<String, Refusal> {
         .call(Method::GET, "/health", None, None, client.limits.probe)
         .await
         .map_err(|failure| Refusal::failed(failure, origin))?;
-    if answer.html {
+    if answer.html() {
         return Err(Refusal::sso(origin, None));
     }
     if answer.status >= 500 {
@@ -508,7 +568,7 @@ async fn login(
                 Err(Refusal::incompatible(origin))
             }
         },
-        400..=499 if !answer.html => {
+        400..=499 if !answer.html() => {
             // The remote's own words, unless they echo the secret back.
             let error = reply["error"]
                 .as_str()
@@ -529,7 +589,7 @@ async fn login(
                 body,
             })
         }
-        _ if answer.html => Err(Refusal::sso(origin, None)),
+        _ if answer.html() => Err(Refusal::sso(origin, None)),
         _ => Err(Refusal::failed(Failure::Offline, origin)),
     }
 }
@@ -558,6 +618,9 @@ struct Row {
     token: Option<String>,
     api: Option<i64>,
     status: String,
+    checked_at: Option<i64>,
+    /// The last vault list, JSON `[{ id, name, role }]`.
+    vaults: String,
 }
 
 impl Row {
@@ -574,7 +637,7 @@ impl Row {
     }
 }
 
-const COLUMNS: &str = "id, name, origin, account, token, api, status";
+const COLUMNS: &str = "id, name, origin, account, token, api, status, checked_at, vaults";
 
 fn read_row(row: &rusqlite::Row) -> rusqlite::Result<Row> {
     Ok(Row {
@@ -585,6 +648,8 @@ fn read_row(row: &rusqlite::Row) -> rusqlite::Result<Row> {
         token: row.get(4)?,
         api: row.get(5)?,
         status: row.get(6)?,
+        checked_at: row.get(7)?,
+        vaults: row.get(8)?,
     })
 }
 
@@ -664,6 +729,17 @@ fn save_probe(store: &Store, id: &str, token: &str, probe: &Probe) {
     );
 }
 
+/// A relayed call's outcome (RS3): the status only (a 401 also drops the credential), never
+/// the vault list or `checked_at`, unless the credential changed meanwhile.
+fn set_status(store: &Store, id: &str, token: &str, status: &str) {
+    let _ = store.conn().execute(
+        "UPDATE remote SET status = ?3, \
+         token = CASE WHEN ?3 = 'signed-out' THEN NULL ELSE token END \
+         WHERE id = ?1 AND token = ?2",
+        params![id, token, status],
+    );
+}
+
 async fn refresh(state: &Shared, store: &Store, row: &Row) -> Result<(), ApiError> {
     if let Some(token) = &row.token {
         let client = state.remotes.client(&row.origin)?;
@@ -687,7 +763,13 @@ pub(crate) fn routes() -> Router<Shared> {
 /// cross-site`, and no `Forwarded` / `X-Forwarded-For` (a reverse proxy on the same host would
 /// relay the network to a loopback bind). A missing `Host` is not a browser (in-process tests).
 async fn local_only(request: Request, next: Next) -> Response {
-    let headers = request.headers();
+    if !from_this_machine(request.headers()) {
+        return ApiError::new(StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    next.run(request).await
+}
+
+fn from_this_machine(headers: &HeaderMap) -> bool {
     let host_ok = headers
         .get(header::HOST)
         .is_none_or(|h| h.to_str().is_ok_and(is_loopback_host));
@@ -696,10 +778,7 @@ async fn local_only(request: Request, next: Next) -> Response {
         .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"cross-site"));
     let proxied =
         headers.contains_key(header::FORWARDED) || headers.contains_key("x-forwarded-for");
-    if !host_ok || cross_site || proxied {
-        return ApiError::new(StatusCode::FORBIDDEN, "Forbidden").into_response();
-    }
-    next.run(request).await
+    host_ok && !cross_site && !proxied
 }
 
 fn store(state: &Shared) -> Result<&Store, ApiError> {
@@ -917,6 +996,200 @@ async fn remove(
     Ok(Json(json!({ "ok": true })))
 }
 
+// --- Remote vaults (RS3) ---------------------------------------------------------------------
+
+/// Each remote's last vault list for the local `GET /api/vaults` (PRD-045 § 6, Q1): `{ id:
+/// "<server>~<vault>", name, role, server: { id, name }, status }`, a remote's vaults kept
+/// whatever its status. Remotes probed more than `STATUS_TTL` ago are probed again, in
+/// parallel; the list waits `LIST_WAIT` for them at most, then answers what is stored.
+pub(crate) async fn vaults(state: &Shared) -> Vec<Value> {
+    let Some(store) = state.store() else {
+        return Vec::new();
+    };
+    let now = unix_now();
+    let mut probes = Vec::new();
+    for row in rows(store).unwrap_or_default() {
+        if row.checked_at.is_some_and(|at| now - at < STATUS_TTL) {
+            continue;
+        }
+        let (Some(token), Ok(client)) = (row.token, state.remotes.client(&row.origin)) else {
+            continue;
+        };
+        let state = state.clone();
+        // Detached: a probe still running when the list answers stores its outcome later.
+        probes.push(tokio::spawn(async move {
+            let probe = probe(&client, &token).await;
+            if let Some(store) = state.store() {
+                save_probe(store, &row.id, &token, &probe);
+            }
+        }));
+    }
+    let _ = tokio::time::timeout(LIST_WAIT, async {
+        for probe in probes {
+            let _ = probe.await;
+        }
+    })
+    .await;
+    let mut items = Vec::new();
+    for row in rows(store).unwrap_or_default() {
+        let list: Vec<Value> = serde_json::from_str(&row.vaults).unwrap_or_default();
+        for vault in list {
+            let Some(id) = vault["id"].as_str().filter(|id| is_valid_id(id)) else {
+                continue;
+            };
+            items.push(json!({
+                "id": format!("{}~{id}", row.id),
+                "name": vault["name"],
+                "role": vault["role"],
+                "server": { "id": row.id, "name": row.name },
+                "status": row.status,
+            }));
+        }
+    }
+    items
+}
+
+/// After the gate (local lock, JSON writes): a call on vault `<server>~<vault>` (`?vault=`, or
+/// the pins path's segment) leaves for that server (`relay`), never for the local handlers.
+pub(crate) async fn proxy(State(state): State<Shared>, request: Request, next: Next) -> Response {
+    let pins = pins_vault(request.uri().path()).map(str::to_string);
+    let vault = match &pins {
+        Some(vault) => Some(vault.clone()),
+        None => requested_vault(request.uri()),
+    };
+    match vault.filter(|id| id.contains('~')) {
+        Some(id) => relay(&state, request, &id, pins.is_some()).await,
+        None => next.run(request).await,
+    }
+}
+
+/// `<origin><path>?<query, vault=<vault>>` with the device credential, method and body kept
+/// (ADR-025 § 6). The answer's status, `Content-Type`, `Retry-After` and body come back, nothing
+/// else; a remote 401 is a 502 `signed-out` (and drops the credential), no answer or a 502–504
+/// a 502 `offline` (ADR-025 § 7).
+async fn relay(state: &Shared, request: Request, local: &str, pins: bool) -> Response {
+    let refuse = |status, message: &str| ApiError::new(status, message).into_response();
+    // As `/api/remotes*` (ADR-025 § 5); and another machine's app (its device credential)
+    // never relays through this one.
+    if !from_this_machine(request.headers()) || device_token(request.headers()).is_some() {
+        return refuse(StatusCode::FORBIDDEN, "Forbidden");
+    }
+    let path = request.uri().path();
+    if !proxied_route(path) {
+        return refuse(StatusCode::NOT_FOUND, "Not found");
+    }
+    let Some((server, vault)) = local
+        .split_once('~')
+        .filter(|(server, vault)| is_valid_id(server) && is_valid_id(vault))
+    else {
+        return refuse(StatusCode::NOT_FOUND, "Unknown vault");
+    };
+    let row = match store(state).and_then(|store| row(store, server)) {
+        Ok(row) => row,
+        Err(error) => return error.into_response(),
+    };
+    let Some(token) = row.token.clone() else {
+        return unavailable(&row, "signed-out");
+    };
+    if row.status == "incompatible" {
+        return unavailable(&row, "incompatible");
+    }
+    let upstream = if pins {
+        format!("/api/vaults/{vault}/prefs/pins")
+    } else {
+        path.to_string()
+    };
+    let mut query: Vec<String> = request
+        .uri()
+        .query()
+        .unwrap_or_default()
+        .split('&')
+        .filter(|pair| !pair.is_empty() && !pair.starts_with("vault="))
+        .map(str::to_string)
+        .collect();
+    if !pins {
+        query.push(format!("vault={vault}"));
+    }
+    let query = match query.is_empty() {
+        true => String::new(),
+        false => format!("?{}", query.join("&")),
+    };
+    // The URL parser resolves `.` and `..` segments (`%2e` too): a path it changes would
+    // leave the allowlist.
+    let Some(url) = Url::parse(&format!("{}{upstream}{query}", row.origin))
+        .ok()
+        .filter(|url| url.path() == upstream)
+    else {
+        return refuse(StatusCode::BAD_REQUEST, "Invalid path");
+    };
+    let (parts, body) = request.into_parts();
+    let Ok(body) = axum::body::to_bytes(body, BODY_LIMIT).await else {
+        return refuse(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
+    };
+    let client = match state.remotes.client(&row.origin) {
+        Ok(client) => client,
+        Err(error) => return error.into_response(),
+    };
+    let outcome = client
+        .relay(parts.method, url, &token, &parts.headers, body)
+        .await;
+    let status = match &outcome {
+        Ok(answer) if answer.status == 401 => "signed-out",
+        Ok(answer) if (502..=504).contains(&answer.status) => "offline",
+        Ok(_) => "online",
+        Err(_) => "offline",
+    };
+    if status != row.status {
+        if let Some(store) = state.store() {
+            set_status(store, &row.id, &token, status);
+        }
+    }
+    match outcome {
+        Ok(answer) if status == "online" => relayed(answer),
+        _ => unavailable(&row, status),
+    }
+}
+
+/// A remote's answer as the app gets it.
+fn relayed(answer: Answer) -> Response {
+    let mut response = Response::new(Body::from(answer.body));
+    *response.status_mut() = StatusCode::from_u16(answer.status).unwrap_or(StatusCode::BAD_GATEWAY);
+    let headers = response.headers_mut();
+    if let Some(value) = answer.content_type {
+        headers.insert(header::CONTENT_TYPE, value);
+    }
+    if let Some(value) = answer.retry_after {
+        headers.insert(header::RETRY_AFTER, value);
+    }
+    // Another server's bytes on this origin: never a page that runs or a sniffed type.
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; sandbox"),
+    );
+    response
+}
+
+/// 502 `{ error, reason, server: { id, name } }`: never a 401 (the SPA would show the local
+/// lock).
+fn unavailable(row: &Row, reason: &str) -> Response {
+    let name = &row.name;
+    let error = match reason {
+        "signed-out" => format!("Signed out of {name}: sign in to it again"),
+        "incompatible" => format!("{name} runs a FluffMind with another API version"),
+        _ => format!("{name} is offline or cannot be reached"),
+    };
+    let body = json!({
+        "error": error,
+        "reason": reason,
+        "server": { "id": row.id, "name": name },
+    });
+    (StatusCode::BAD_GATEWAY, Json(body)).into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -952,6 +1225,45 @@ mod tests {
             (" https://192.168.1.2:8788 ", "https://192.168.1.2:8788"),
         ] {
             assert_eq!(parse_origin(accepted).as_deref(), Ok(origin), "{accepted}");
+        }
+    }
+
+    /// The relayed routes are a contract (ADR-025 § 8): each one a device credential opens on
+    /// the remote, nothing else.
+    #[test]
+    fn only_the_ui_vault_routes_are_relayed() {
+        use crate::server::{device_route, need};
+        for path in [
+            "/api/notes",
+            "/api/notes/a/b",
+            "/api/folders",
+            "/api/folders/a",
+            "/api/graph",
+            "/api/search",
+            "/api/daily-template",
+            "/api/sync-status",
+            "/api/sync/snapshot",
+            "/api/vaults/notes/prefs/pins",
+        ] {
+            assert!(proxied_route(path), "{path}");
+            for method in [Method::GET, Method::PUT] {
+                assert!(device_route(&need(&method, path), path), "{method} {path}");
+            }
+        }
+        for path in [
+            "/api/events",
+            "/api/vaults",
+            "/api/session",
+            "/api/remotes",
+            "/api/notesx",
+            "/api/vaults/notes/agent",
+            "/api/admin/vaults",
+            "/api/lock",
+            "/core/v1/vaults/notes/notes",
+            "/logout",
+            "/",
+        ] {
+            assert!(!proxied_route(path), "{path}");
         }
     }
 
