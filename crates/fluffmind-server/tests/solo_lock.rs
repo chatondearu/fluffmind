@@ -277,6 +277,24 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
         // RS1: the solo owner's device credentials (PRD-045 Q6).
         (get.clone(), "/api/devices", None),
         (Method::DELETE, "/api/devices/x", None),
+        // RS2: remote servers (a loopback instance; none of these bodies reaches the network).
+        (get.clone(), "/api/remotes", None),
+        (
+            Method::POST,
+            "/api/remotes",
+            Some(json!({ "url": "ftp://x", "secret": "x" })),
+        ),
+        (
+            Method::PATCH,
+            "/api/remotes/x",
+            Some(json!({ "name": "n" })),
+        ),
+        (Method::DELETE, "/api/remotes/x", None),
+        (
+            Method::POST,
+            "/api/remotes/x/sign-in",
+            Some(json!({ "secret": "x" })),
+        ),
         (get.clone(), "/invite/0000", None),
         (get.clone(), "/password/0000", None),
         (get.clone(), "/", None),
@@ -545,6 +563,20 @@ async fn the_host_guard_stays_for_a_pin_and_goes_for_a_password() {
         call(&password.app, from("notes.example.org")).await.status,
         StatusCode::OK
     );
+}
+
+#[tokio::test]
+async fn a_network_bound_instance_has_no_remote_servers() {
+    // RS2 (ADR-025 § 5): a server reached over the network never relays to other servers.
+    let fixture = locked(Secret::Password, PASSWORD, None, true);
+    let cookie = session_cookie(&login(&fixture.app, PASSWORD).await);
+    for (method, uri, body) in every_route() {
+        if !uri.starts_with("/api/remotes") {
+            continue;
+        }
+        let answer = call(&fixture.app, request(&method, uri, body, Some(&cookie))).await;
+        assert_eq!(answer.status, StatusCode::NOT_FOUND, "{method} {uri}");
+    }
 }
 
 #[tokio::test]

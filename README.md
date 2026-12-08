@@ -96,7 +96,9 @@ warns and starts without a vault (unless `FLUFFMIND_DEFAULT_VAULT` named it: the
 No account: an unlocked instance listens on loopback only. To lock it against other local
 users, run `fluffmind set-pin` (6+ digits) or `fluffmind set-password` (8+ characters), then
 restart `serve`. Settings and sessions live in `~/.fluffmind` (`--data-dir` /
-`FLUFFMIND_DATA_DIR`). Git snapshots: `--git commit` (or `sync`) on a folder that already is a
+`FLUFFMIND_DATA_DIR`). Once you add another FluffMind server to the app (remote servers), its
+`fluffmind.db` also holds that server's sign-in credential, in plain: a copy or backup of the
+data dir opens those servers until you sign the device out there (Settings → Security). Git snapshots: `--git commit` (or `sync`) on a folder that already is a
 Git repository; `fluffmind serve --help` lists the rest.
 
 Notes in a GitHub repository: vault menu → **Add vault…** → **Git remote** (needs `git`, and

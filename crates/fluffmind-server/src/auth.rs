@@ -155,7 +155,10 @@ pub(crate) fn random_token() -> Result<String, String> {
 /// that signed in and when it was last used (`last_seen_at`, refreshed at most every
 /// `SEEN_EVERY`). Steps 20–21 are device credentials (RS1, ADR-025 § 3): a session of kind
 /// `device` is a bearer token the local app of another machine holds, named by `label`.
-const MIGRATIONS: [&str; 21] = [
+/// Step 22 is the other side (RS2, `remote.rs`): the remote servers this instance signed in
+/// to, each with its device credential **in plain** (it must be presented) and its last vault
+/// list (id, name, role; never note content).
+const MIGRATIONS: [&str; 22] = [
     "CREATE TABLE session (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
     "CREATE TABLE user (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, hash TEXT, admin INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
     "CREATE TABLE team (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)",
@@ -178,6 +181,7 @@ const MIGRATIONS: [&str; 21] = [
     "ALTER TABLE session ADD COLUMN last_seen_at INTEGER",
     "ALTER TABLE session ADD COLUMN kind TEXT NOT NULL DEFAULT 'browser' CHECK (kind IN ('browser', 'device'))",
     "ALTER TABLE session ADD COLUMN label TEXT",
+    "CREATE TABLE remote (id TEXT PRIMARY KEY, name TEXT NOT NULL, origin TEXT NOT NULL UNIQUE, account TEXT, token TEXT, api INTEGER, status TEXT NOT NULL CHECK (status IN ('online', 'offline', 'signed-out', 'incompatible')), checked_at INTEGER, vaults TEXT NOT NULL DEFAULT '[]')",
 ];
 
 /// What a session row is: a browser's cookie, or a device credential (RS1), sent only as

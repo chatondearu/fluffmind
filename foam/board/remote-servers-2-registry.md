@@ -1,6 +1,6 @@
 ---
 title: "feat(server): remote server registry and sign-in from the local binary"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-08
 blocked_by: [remote-servers-1-device-login]

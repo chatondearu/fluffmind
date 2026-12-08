@@ -709,6 +709,14 @@ async fn every_route_but_health_login_and_invitations_needs_an_account() {
         // RS1: the solo device list (none in team mode).
         (Method::GET, "/api/devices", None),
         (Method::DELETE, "/api/devices/x", None),
+        // RS2: remote servers (none in team mode).
+        (Method::GET, "/api/remotes", None),
+        (
+            Method::POST,
+            "/api/remotes",
+            Some(json!({ "url": "http://127.0.0.1:1", "secret": "x" })),
+        ),
+        (Method::DELETE, "/api/remotes/x", None),
         (
             Method::PUT,
             "/api/lock",
@@ -793,6 +801,43 @@ async fn every_route_but_health_login_and_invitations_needs_an_account() {
     // The vault entries are untouched.
     let text = std::fs::read_to_string(fixture.data.join("fluffmind.toml")).unwrap();
     assert_eq!(text, TOML);
+}
+
+/// RS2 (ADR-025 § 5): a team server never relays to other servers. `/api/remotes*` is an
+/// unknown route: 404 to an admin, 403 to anyone else (as every unknown `/api/*`).
+#[tokio::test]
+async fn a_team_instance_has_no_remote_servers() {
+    let fixture = team();
+    let app = &fixture.app;
+    let routes = [
+        (Method::GET, "/api/remotes", None),
+        (
+            Method::POST,
+            "/api/remotes",
+            Some(json!({ "url": "http://127.0.0.1:1", "secret": "x" })),
+        ),
+        (
+            Method::PATCH,
+            "/api/remotes/x",
+            Some(json!({ "name": "n" })),
+        ),
+        (Method::DELETE, "/api/remotes/x", None),
+        (
+            Method::POST,
+            "/api/remotes/x/sign-in",
+            Some(json!({ "secret": "x" })),
+        ),
+    ];
+    for (who, expected) in [
+        ("admin", StatusCode::NOT_FOUND),
+        ("owner", StatusCode::FORBIDDEN),
+    ] {
+        let cookie = sign_in(app, who).await;
+        for (method, uri, body) in routes.clone() {
+            let answer = call(app, request(&method, uri, body, Some(&cookie))).await;
+            assert_eq!(answer.status, expected, "{who} {method} {uri}");
+        }
+    }
 }
 
 /// Reads SSE `data:` lines from an open event stream until `count` arrived or `wait` ran

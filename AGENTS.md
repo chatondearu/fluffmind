@@ -169,6 +169,19 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `/health` adds `api` and `signIn`; team `GET /api/sessions` adds `kind` and `label`; the solo
   owner lists and ends devices with `GET|DELETE /api/devices[/{id}]` (Settings → Security). A
   new route needs a device row in `tests/solo_lock.rs` / `tests/team_mode.rs` too.
+  Since RS2 (`remote.rs`, ADR-025 § 4–6, the local side) a solo instance bound to loopback,
+  without `FLUFFMIND_ALLOW_OPEN=1` (`AppState::remotes_on`; elsewhere an unknown route), keeps
+  remote servers at `GET|POST /api/remotes`, `PATCH|DELETE /api/remotes/{id}` and
+  `POST /api/remotes/{id}/sign-in`, answered to a loopback `Host` without `Sec-Fetch-Site:
+  cross-site` only, whatever the lock. Add probes `<origin>/health` (FluffMind, same `api`, a
+  lock) then signs in with `device = "FluffMind app on <hostname>"`; table `remote` of
+  `fluffmind.db` holds the credential **in plain** (never answered, never logged; the secret is
+  zeroized) and the last vault list (metadata). One `reqwest` client per origin: OS trust store
+  (rustls ring provider, `rustls-platform-verifier`), no redirect, no proxy, `remote::LIMITS`.
+  Origins: `https`, or `http` to a literal loopback IP; never `localhost`, a path or user info.
+  `GET /api/remotes` probes each (`/health` + `/api/vaults`, 5 s): `online`, `offline`,
+  `signed-out` (a 401 drops the credential), `incompatible`. Remote sign-in refusals (401
+  `attemptsLeft`, 429 `retryAfter`) pass through, never retried. Tests: `tests/remotes.rs`.
   GitHub vaults (`github.rs`, ADR-024): an entry with `remote` + `branch` (+ `update = "auto" |
   "notify"`, `update_interval` minutes; a `remote` alone is migrate-from-v1's note, ignored) is
   cloned by `POST /api/admin/vaults/{id}/clone` over SSH with a per-vault deploy key
