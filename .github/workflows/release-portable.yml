@@ -176,7 +176,8 @@ jobs:
   # plus :beta for a pre-release or :latest otherwise (linux/amd64 only).
   image:
     needs: [version, package]
-    if: startsWith(github.ref, 'refs/tags/v')
+    # A tag push only: a manual run on a tag (maybe one target) never publishes.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -230,7 +231,7 @@ jobs:
 
   release:
     needs: [version, package, image]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
