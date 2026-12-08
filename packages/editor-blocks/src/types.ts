@@ -55,6 +55,7 @@ export interface BlockNode {
   inlines?: InlineNode[]
   children?: BlockNode[]
   rows?: TableRow[]
+  /** `fallback`: the source of a node the editor does not model, written back as is. */
   raw?: string
   /** Image / link URL. */
   url?: string
@@ -64,6 +65,30 @@ export interface BlockNode {
   title?: string
   /** Obsidian callout kind (`note`, `tip`, `warning`, …). */
   calloutKind?: string
+  /** Where a loaded block came from: an unchanged node saves as its source (`serializeDocument`). */
+  source?: BlockSource
+}
+
+/**
+ * The top-level Markdown node a block was read from. One node can give several blocks (a
+ * list gives one per item): `part` of `parts`, all with the same node data.
+ */
+export interface BlockSource {
+  /** The Markdown the document was read from. */
+  doc: string
+  /** The node's index among the document's top-level nodes. */
+  index: number
+  part: number
+  parts: number
+  /** The block's type when read. */
+  type: BlockType
+  /** The node's source slice: `doc.slice(start, end)`. */
+  start: number
+  end: number
+  /** `blocksToMarkdown` of the node's blocks when read: equal again means unchanged. */
+  markdown: string
+  /** What follows the document's last node (its final line ending). */
+  tail: string
 }
 
 export interface BlockDocument {

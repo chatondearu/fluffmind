@@ -270,6 +270,42 @@ async fn a_body_only_save_never_drops_a_frontmatter_it_cannot_read() {
 }
 
 #[tokio::test]
+async fn a_save_sending_back_the_read_frontmatter_keeps_it_as_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("n.md");
+    let written =
+        "---\n# props\ntitle: 1e3\ndate: 2024-01-02 # day\ntags: [a]\n---\n\nBody <!-- c -->\n";
+    std::fs::write(&path, written).unwrap();
+    let app = app(dir.path());
+    // The UI sends the JSON it read (`1000`, an ISO date) with every save.
+    let (_, body) = send(&app, Method::GET, "/api/notes/n", None).await;
+    let frontmatter = body["note"]["frontmatter"].clone();
+    assert_eq!(frontmatter["title"], json!(1000));
+    let save = |content: &str, frontmatter: &Value| {
+        Some(json!({ "content": content, "frontmatter": frontmatter }))
+    };
+    let (status, _) = send(
+        &app,
+        Method::PUT,
+        "/api/notes/n",
+        save("\nBody <!-- c -->\n", &frontmatter),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(read(&path), written);
+    // A property edit rewrites its line only.
+    let mut edited = frontmatter.clone();
+    edited["tags"] = json!(["a", "b"]);
+    send(&app, Method::PUT, "/api/notes/n", save("\nBody\n", &edited)).await;
+    assert_eq!(
+        read(&path),
+        written
+            .replace("tags: [a]\n", "tags:\n  - a\n  - b\n")
+            .replace(" <!-- c -->", "")
+    );
+}
+
+#[tokio::test]
 async fn writes_stay_inside_the_content_roots() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

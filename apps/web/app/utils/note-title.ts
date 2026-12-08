@@ -103,6 +103,8 @@ function titleLine(heading: TitleHeading | null, text: string): string | null {
 
 /** The note body: the title line (none when empty), then the blocks. */
 export function documentMarkdown(heading: TitleHeading | null, text: string, blocks: BlockNode[]): string {
+  // An unedited heading read from the file goes back with the body: the text around it too.
+  if (heading?.block.source && text === heading.text) return serializeDocument({ blocks: [heading.block, ...blocks] })
   const line = titleLine(heading, text)
   const body = serializeDocument({ blocks })
   if (line === null) return body

@@ -3,6 +3,7 @@
 //! `scripts/parity/` diffs the result against the Node server.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use pulldown_cmark::{Event, Options, Parser as Markdown, Tag, TagEnd};
 use serde::Serialize;
@@ -70,17 +71,22 @@ fn opens_with_h1(content: &str) -> bool {
         .is_some_and(|l| l.starts_with("# "))
 }
 
-/// gray-matter 4 with default options: `---` fence, optional language after it,
-/// closing `\n---`, one line ending dropped after it. Also the frontmatter title: an unclosed
-/// block has none (gray-matter still reads it as frontmatter).
-fn split_frontmatter(raw: &str) -> Result<(Value, String, Option<String>), String> {
-    let raw = raw.strip_prefix('\u{feff}').unwrap_or(raw);
-    let empty = || Value::Object(Map::new());
-    let Some(rest) = raw.strip_prefix("---") else {
-        return Ok((empty(), raw.to_string(), None));
-    };
+/// A frontmatter block's place in a file: the block text (after the `---` line's language,
+/// before the closing `\n---`) and where the body starts, as byte ranges of the whole file.
+struct Fence {
+    language: String,
+    block: Range<usize>,
+    body: usize,
+    closed: bool,
+}
+
+/// gray-matter 4 with default options: `---` fence (after a byte order mark), optional
+/// language after it, closing `\n---`, one line ending dropped after it.
+fn fence(raw: &str) -> Option<Fence> {
+    let start = if raw.starts_with('\u{feff}') { 3 } else { 0 };
+    let rest = raw[start..].strip_prefix("---")?;
     if rest.starts_with('-') {
-        return Ok((empty(), raw.to_string(), None));
+        return None;
     }
     // gray-matter slices up to the first line ending; with none it drops the last char.
     let line_end = rest
@@ -90,20 +96,43 @@ fn split_frontmatter(raw: &str) -> Result<(Value, String, Option<String>), Strin
         Some(i) => &rest[..i],
         None => &rest[..rest.char_indices().last().map_or(0, |(i, _)| i)],
     };
-    let (language_name, body) = if language.trim().is_empty() {
-        ("yaml".to_string(), rest)
+    let (language_name, skip) = if language.trim().is_empty() {
+        ("yaml".to_string(), 0)
     } else {
-        (language.trim().to_lowercase(), &rest[language.len()..])
+        (language.trim().to_lowercase(), language.len())
     };
-    let (block, content, closed) = match body.find("\n---") {
+    let base = start + 3 + skip;
+    Some(match raw[base..].find("\n---") {
         Some(i) => {
-            let after = &body[i + 4..];
+            let after = &raw[base + i + 4..];
             let after = after.strip_prefix('\r').unwrap_or(after);
-            (&body[..i], after.strip_prefix('\n').unwrap_or(after), true)
+            let after = after.strip_prefix('\n').unwrap_or(after);
+            Fence {
+                language: language_name,
+                block: base..base + i,
+                body: raw.len() - after.len(),
+                closed: true,
+            }
         }
-        None => (body, "", false),
+        None => Fence {
+            language: language_name,
+            block: base..raw.len(),
+            body: raw.len(),
+            closed: false,
+        },
+    })
+}
+
+/// gray-matter's split (`fence`). Also the frontmatter title: an unclosed block has none
+/// (gray-matter still reads it as frontmatter).
+fn split_frontmatter(raw: &str) -> Result<(Value, String, Option<String>), String> {
+    let empty = || Value::Object(Map::new());
+    let Some(fence) = fence(raw) else {
+        let raw = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+        return Ok((empty(), raw.to_string(), None));
     };
-    let (data, title_text) = match language_name.as_str() {
+    let (block, content, closed) = (&raw[fence.block], &raw[fence.body..], fence.closed);
+    let (data, title_text) = match fence.language.as_str() {
         "yaml" | "yml" => yaml_load(block)?,
         "json" => (
             serde_json::from_str(block).map_err(|e| e.to_string())?,
@@ -178,13 +207,7 @@ impl JsonBuilder {
             Value::Array(items) => items.push(value),
             Value::Object(map) => match frame.key.take() {
                 None => {
-                    frame.key = Some(match value {
-                        Value::String(k) => k,
-                        Value::Null => "null".into(),
-                        Value::Bool(b) => b.to_string(),
-                        Value::Number(n) => n.to_string(),
-                        _ => return Err("unsupported complex mapping key".into()),
-                    })
+                    frame.key = Some(key_string(value).ok_or("unsupported complex mapping key")?)
                 }
                 Some(k) => {
                     if map.insert(k.clone(), value).is_some() {
@@ -249,6 +272,17 @@ impl JsonBuilder {
             _ => {}
         }
         Ok(())
+    }
+}
+
+/// A mapping key as js-yaml names it: a scalar's JSON text (`null`, `true`, `1000`).
+fn key_string(value: Value) -> Option<String> {
+    match value {
+        Value::String(k) => Some(k),
+        Value::Null => Some("null".into()),
+        Value::Bool(b) => Some(b.to_string()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
     }
 }
 
@@ -684,6 +718,132 @@ pub fn serialize_note_file(content: &str, frontmatter: &Map<String, Value>) -> S
     format!("---\n{}\n---\n{content}{newline}", &yaml[1..])
 }
 
+/// A save to an existing note (`raw`) that keeps its frontmatter block as written: as is when
+/// `frontmatter` is what the block reads as (`None`: keep it), else with only the lines of the
+/// top-level keys that changed rewritten (a removed key's lines go, a new key goes after the
+/// last one); comments, quoting, `1e3` or dates of the other keys stay. The body is written
+/// as given. `None` when the block cannot be kept: no closed block, a block that does not
+/// parse or is not a block mapping, or a patch that would not read back as `frontmatter`.
+pub fn patch_note_file(
+    raw: &str,
+    content: &str,
+    frontmatter: Option<&Map<String, Value>>,
+) -> Option<String> {
+    let fence = fence(raw).filter(|fence| fence.closed)?;
+    let Value::Object(old) = parse_note(raw).ok()?.frontmatter else {
+        return None;
+    };
+    let target = frontmatter.unwrap_or(&old);
+    let block = &raw[fence.block.clone()];
+    let block = if *target == old {
+        block.to_string()
+    } else if !target.is_empty() && matches!(fence.language.as_str(), "yaml" | "yml") {
+        patch_yaml_block(block, &old, target)?
+    } else {
+        return None;
+    };
+    Some(format!(
+        "{}{block}{}{content}",
+        &raw[..fence.block.start],
+        &raw[fence.block.end..fence.body]
+    ))
+}
+
+/// The block with the lines of the changed keys rewritten, if it reads back as `target`.
+fn patch_yaml_block(
+    block: &str,
+    old: &Map<String, Value>,
+    target: &Map<String, Value>,
+) -> Option<String> {
+    let keys = top_level_keys(block)?;
+    if keys.len() != old.len() || keys.iter().any(|(key, _)| !old.contains_key(key)) {
+        return None;
+    }
+    // Untouched lines keep their `\r`; written ones get it in a CRLF block.
+    let lines: Vec<&str> = block.split('\n').collect();
+    let cr = if block.contains("\r\n") { "\r" } else { "" };
+    let render = |key: &str, value: &Value| -> Vec<String> {
+        format!("{}:{}", yaml_scalar(key, true), yaml_node(value, 2))
+            .split('\n')
+            .map(|line| format!("{line}{cr}"))
+            .collect()
+    };
+    let mut out: Vec<String> = Vec::new();
+    let mut next = 0;
+    for (i, (key, start)) in keys.iter().enumerate() {
+        // A key's lines run to the next key, less the blank and comment lines before it.
+        let mut end = keys.get(i + 1).map_or(lines.len(), |(_, line)| *line);
+        while end > start + 1 && {
+            let line = lines[end - 1].trim_end_matches('\r');
+            line.is_empty() || line.starts_with('#')
+        } {
+            end -= 1;
+        }
+        out.extend(lines[next..*start].iter().map(|line| line.to_string()));
+        match target.get(key) {
+            None => {}
+            Some(value) if old.get(key) == Some(value) => {
+                out.extend(lines[*start..end].iter().map(|line| line.to_string()))
+            }
+            Some(value) => out.extend(render(key, value)),
+        }
+        next = end;
+    }
+    if keys.is_empty() {
+        out.extend(lines.iter().map(|line| line.to_string()));
+        next = lines.len();
+    }
+    for (key, value) in target.iter().filter(|(key, _)| !old.contains_key(*key)) {
+        out.extend(render(key, value));
+    }
+    out.extend(lines[next..].iter().map(|line| line.to_string()));
+    let patched = out.join("\n");
+    (yaml_to_json(&patched).ok()? == Value::Object(target.clone())).then_some(patched)
+}
+
+/// The top-level keys of a block mapping and the line each starts on (0-based in `block`);
+/// `None` for anything else (a list, a flow mapping, a complex key) or a key not at column 0.
+fn top_level_keys(block: &str) -> Option<Vec<(String, usize)>> {
+    let mut parser = YamlParser::new_from_str(block);
+    let mut keys = Vec::new();
+    let (mut depth, mut is_key) = (0usize, true);
+    loop {
+        let (event, mark) = parser.next_token().ok()?;
+        match event {
+            YamlEvent::StreamEnd => return Some(keys),
+            YamlEvent::MappingStart(..) if depth == 0 => depth = 1,
+            YamlEvent::MappingStart(..) | YamlEvent::SequenceStart(..) => {
+                if depth == 0 || (depth == 1 && is_key) {
+                    return None;
+                }
+                depth += 1;
+            }
+            YamlEvent::MappingEnd | YamlEvent::SequenceEnd => {
+                depth = depth.checked_sub(1)?;
+                is_key |= depth == 1;
+            }
+            YamlEvent::Scalar(text, style, _, tag) if depth == 1 => {
+                if is_key {
+                    if mark.col() != 0 {
+                        return None;
+                    }
+                    let key = key_string(resolve_scalar(text, style, tag.as_ref()).ok()?)?;
+                    keys.push((key, mark.line().checked_sub(1)?));
+                }
+                is_key = !is_key;
+            }
+            YamlEvent::Alias(_) if depth == 1 => {
+                if is_key {
+                    return None;
+                }
+                is_key = true;
+            }
+            YamlEvent::Scalar(..) | YamlEvent::Alias(_) if depth == 0 => return None,
+            _ => {}
+        }
+    }
+}
+
 /// `value` after `key:` or `-`: a scalar on the same line, or a block on the next lines
 /// at `indent`.
 fn yaml_node(value: &Value, indent: usize) -> String {
@@ -954,5 +1114,90 @@ mod tests {
             links("[[a]][[b|B]]"),
             vec![link("a", None), link("b", Some("B"))]
         );
+    }
+
+    /// Frontmatter written the ways a save used to rewrite (`foam/board/lossless-blocks-save.md`).
+    const WRITTEN: &str = "---\n# The note's properties\ntitle: 1e3 # a number\ndate: 2024-01-02\n\
+        hex: 0x1F\nquoted: 'single'\ndouble: \"a: b\"\nmulti: |\n  line one\n  line two\n\
+        folded: >-\n  a\n  b\ntags: [a, b]   # flow\n\n# Nested below\nnested:\n  # inner\n  k: v\n\
+        ---\nBody\n";
+
+    fn patched(raw: &str, frontmatter: &Value, body: &str) -> Option<String> {
+        patch_note_file(raw, body, Some(frontmatter.as_object().unwrap()))
+    }
+
+    #[test]
+    fn a_save_keeps_the_frontmatter_as_written() {
+        let crlf = WRITTEN.replace('\n', "\r\n");
+        let bom = format!("\u{feff}{WRITTEN}");
+        let files = [
+            WRITTEN,
+            &crlf,
+            &bom,
+            "---yaml\ntitle: x # c\n---\nBody",
+            "---json\n{ \"a\": 1 }\n---\n\nBody\n",
+            "---\n---\nBody\n",
+            "---\n# only a comment\n---\nBody\n",
+            "---\na: &x 1\nb: *x\n---\n",
+        ];
+        for raw in files {
+            let note = parse_note(raw).unwrap();
+            assert_eq!(
+                patched(raw, &note.frontmatter, &note.content).as_deref(),
+                Some(raw)
+            );
+            assert_eq!(
+                patch_note_file(raw, &note.content, None).as_deref(),
+                Some(raw)
+            );
+            // A body edit changes the body only.
+            let head = &raw[..raw.len() - note.content.len()];
+            assert_eq!(
+                patched(raw, &note.frontmatter, "New\n"),
+                Some(format!("{head}New\n"))
+            );
+        }
+        // No block, an unclosed one, a list: the save writes the file anew, as before.
+        assert_eq!(patch_note_file("Body\n", "Body\n", None), None);
+        assert_eq!(patch_note_file("---\na: 1\n", "", None), None);
+        assert_eq!(patch_note_file("---\n- a\n---\nB", "B", None), None);
+    }
+
+    #[test]
+    fn a_property_edit_rewrites_only_its_lines() {
+        let mut fm = parse_note(WRITTEN).unwrap().frontmatter;
+        fm["tags"] = json!(["a", "b", "c"]);
+        let tags = "tags:\n  - a\n  - b\n  - c\n";
+        let expected = WRITTEN.replace("tags: [a, b]   # flow\n", tags);
+        assert_eq!(patched(WRITTEN, &fm, "Body\n"), Some(expected.clone()));
+        let crlf = WRITTEN.replace('\n', "\r\n");
+        assert_eq!(
+            patched(&crlf, &fm, "Body\r\n"),
+            Some(expected.replace('\n', "\r\n"))
+        );
+
+        // Removed in place (its comment line stays), added after the last key.
+        let map = fm.as_object_mut().unwrap();
+        map.shift_remove("hex");
+        map.shift_remove("nested");
+        map.insert("status".into(), json!("done"));
+        let expected = expected
+            .replace("hex: 0x1F\n", "")
+            .replace("nested:\n  # inner\n  k: v\n", "status: done\n");
+        assert_eq!(patched(WRITTEN, &fm, "Body\n"), Some(expected));
+
+        // A key added to a block with no key goes after its comments.
+        let raw = "---\n# only a comment\n---\nBody\n";
+        assert_eq!(
+            patched(raw, &json!({ "a": 1 }), "Body\n").as_deref(),
+            Some("---\n# only a comment\na: 1\n---\nBody\n")
+        );
+        // Removing every key drops the block, as before.
+        assert_eq!(patched(WRITTEN, &json!({}), "Body\n"), None);
+        // A patch that would not read back (an alias to a changed anchor) is refused.
+        let raw = "---\na: &x 1\nb: *x\n---\n";
+        assert_eq!(patched(raw, &json!({ "a": 2, "b": 1 }), ""), None);
+        // A flow mapping is not patched.
+        assert_eq!(patched("---\n{a: 1}\n---\n", &json!({ "a": 2 }), ""), None);
     }
 }

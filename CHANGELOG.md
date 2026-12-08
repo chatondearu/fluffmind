@@ -44,6 +44,18 @@ All notable changes to Fluffmind are listed here. The format follows
   never name it). The editor no longer adds a `# …` heading to a note that had none when you
   edit it. See the guide, "How a note's title is chosen".
 
+### Fixed
+
+- **Data loss: saving a note in the editor rewrote parts you never touched.** An HTML comment,
+  HTML (`<details>`, `<div>`, `<kbd>`), a link definition (`[r]: https://…`) or a footnote
+  became `[unsupported:html]` / `[unsupported:definition]` on any save, which also broke
+  reference links (`[text][r]`); and every save rewrote the properties from their JSON
+  (YAML comments dropped, `title: 1e3` → `1000`, `2024-01-02` → an ISO timestamp, quotes
+  changed). Now a save writes back every block you did not edit as it was in the file (with
+  its blank lines and CRLF line endings), shows what the editor does not handle as a read-only
+  block, and rewrites only the lines of the properties you changed. Notes saved before this
+  fix keep what they lost: restore them from Git or a backup.
+
 ### Upgrade notes
 
 - **Before rolling back to an earlier binary, sign out every app** (Settings → Security, or
