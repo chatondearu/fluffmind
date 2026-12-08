@@ -40,7 +40,7 @@ Back up both. Notes are plain files: `/vaults` alone is enough to recover them.
 | `FLUFFMIND_ADMIN_PASSWORD` | First start only, 8+ characters. Alone: a solo password lock. |
 | `FLUFFMIND_ADMIN_EMAIL` | With the password: team mode, this account is the first admin. |
 | `FLUFFMIND_DATA_DIR` | `/data` in the image. |
-| `FLUFFMIND_DEFAULT_VAULT` | Folder of vault `notes`, created on a first start with no vault ever configured: `/vaults/notes` in the image. Empty: none. |
+| `FLUFFMIND_DEFAULT_VAULT` | Folder of vault `notes`, created on a first start with no vault ever configured; unset: `/vaults/notes` (a warning and no vault if `/vaults` is not writable). Empty: none. A folder set here that cannot be used stops the start. |
 | `FLUFFMIND_CORE_TOKEN` | Optional bearer for scripts (`/core/v1`). |
 | `FLUFFMIND_ALLOW_OPEN` | `1` lets an instance with no lock listen publicly. Avoid. |
 

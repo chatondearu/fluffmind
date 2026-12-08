@@ -1,14 +1,15 @@
 use std::future::IntoFuture;
 use std::io::IsTerminal;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
 use fluffmind_server::auth::{tighten_data_dir, Lock, Secret, Store};
 use fluffmind_server::config::{
     check_bind, default_vault_path, ensure_default_vault, is_loopback, load, load_entries,
-    load_forward_auth, save_lock, start_auth, Auth, DEFAULT_VAULT_ID, FIRST_VAULT_ID,
+    load_forward_auth, save_lock, start_auth, Auth, CONTAINER_VAULTS, DEFAULT_VAULT_ID,
+    FIRST_VAULT_ID,
 };
 use fluffmind_server::server::{router, Config};
 use fluffmind_server::snapshot::{find_git, GitMode, DEFAULT_IDLE};
@@ -18,7 +19,8 @@ use fluffmind_server::{agent, migrate};
 /// Fluffmind core server (ADR-021). Saves write files only; no Git on the save path.
 ///
 /// First start: with no vault ever configured, `serve` creates vault `notes` in
-/// FLUFFMIND_DEFAULT_VAULT (else ~/Documents/FluffMind/notes; empty: none).
+/// FLUFFMIND_DEFAULT_VAULT (empty: none), else /vaults/notes when /vaults exists (the image),
+/// else ~/Documents/FluffMind/notes.
 ///
 /// Solo: open http://127.0.0.1:8788 for the UI. Unlocked (auth mode none) it listens on
 /// loopback only unless FLUFFMIND_ALLOW_OPEN=1; `set-pin` locks it with a PIN (loopback
@@ -271,22 +273,33 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
             lock.as_ref().map(|l| l.secret),
         )?;
     }
+    let mut no_default = false;
     if args.vault.is_none() {
-        let path = default_vault_path(
+        let default = default_vault_path(
             std::env::var_os("FLUFFMIND_DEFAULT_VAULT"),
+            Path::new(CONTAINER_VAULTS),
             home().as_deref(),
         );
-        if let Some(root) = ensure_default_vault(&dir, path.as_deref())? {
-            println!(
-                "created default vault {FIRST_VAULT_ID} at {}",
-                root.display()
-            );
+        if let Some((path, explicit)) = default {
+            match ensure_default_vault(&dir, Some(&path)) {
+                Ok(Some(root)) => println!(
+                    "created default vault {FIRST_VAULT_ID} at {}",
+                    root.display()
+                ),
+                Ok(None) => {}
+                Err(e) if explicit => return Err(e),
+                Err(e) => {
+                    eprintln!("warning: {e}\nStarting without a vault: add one from the app.");
+                    no_default = true;
+                }
+            }
         }
     }
     let vaults = match &args.vault {
         Some(vault) => load(&PathBuf::new(), Some(vault), args.git)?,
-        // A team instance may start empty: its admin adds the vaults.
-        None if users => load_entries(&dir)?,
+        // A team instance may start empty: its admin adds the vaults (so may a solo owner
+        // whose implicit default vault could not be created).
+        None if users || no_default => load_entries(&dir)?,
         None => load(&dir, None, GitMode::Off)?,
     };
     let forward = load_forward_auth(&dir)?;

@@ -15,8 +15,6 @@ services:
     environment:
       FLUFFMIND_ADMIN_PASSWORD: ${FLUFFMIND_ADMIN_PASSWORD:?set FLUFFMIND_ADMIN_PASSWORD in .env (8+ characters)}
       FLUFFMIND_ADMIN_EMAIL: ${FLUFFMIND_ADMIN_EMAIL:-}
-      # Unset: the image's /vaults/notes; empty: no default vault.
-      FLUFFMIND_DEFAULT_VAULT: ${FLUFFMIND_DEFAULT_VAULT-/vaults/notes}
     volumes:
       - data:/data
       - vaults:/vaults

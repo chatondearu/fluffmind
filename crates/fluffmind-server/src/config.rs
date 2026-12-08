@@ -487,12 +487,23 @@ fn mark_vaults_configured(doc: &mut toml_edit::DocumentMut) -> Result<(), String
     Ok(())
 }
 
-/// Where the default vault goes: `FLUFFMIND_DEFAULT_VAULT` when set (empty: no default
-/// vault; the image sets `/vaults/notes`), else `~/Documents/FluffMind/notes`, or
+/// The image's notes volume: when it exists, the implicit default vault goes there.
+pub const CONTAINER_VAULTS: &str = "/vaults";
+
+/// Where the default vault goes, and whether the operator chose it: `FLUFFMIND_DEFAULT_VAULT`
+/// when set (explicit; empty: no default vault), else `<container>/notes` when `container`
+/// (`/vaults`, the image's volume) is a folder, else `~/Documents/FluffMind/notes`, or
 /// `~/FluffMind/notes` without a Documents folder.
-pub fn default_vault_path(env: Option<OsString>, home: Option<&Path>) -> Option<PathBuf> {
+pub fn default_vault_path(
+    env: Option<OsString>,
+    container: &Path,
+    home: Option<&Path>,
+) -> Option<(PathBuf, bool)> {
     if let Some(path) = env {
-        return (!path.is_empty()).then(|| PathBuf::from(path));
+        return (!path.is_empty()).then(|| (PathBuf::from(path), true));
+    }
+    if container.is_dir() {
+        return Some((container.join(FIRST_VAULT_ID), false));
     }
     let home = home?;
     let documents = home.join("Documents");
@@ -501,13 +512,14 @@ pub fn default_vault_path(env: Option<OsString>, home: Option<&Path>) -> Option<
     } else {
         home.to_path_buf()
     };
-    Some(parent.join("FluffMind").join(FIRST_VAULT_ID))
+    Some((parent.join("FluffMind").join(FIRST_VAULT_ID), false))
 }
 
 /// On a data dir that never had a vault (no `[[vaults]]` and no `default_vault = false`),
 /// adds vault `notes` at `path` as the admin API would: absolute real path, `check_roots`,
 /// folder created, `fluffmind.toml` written (comments kept). Returns the folder it added.
-/// A path that fails the checks is an error: `serve` refuses to start.
+/// `serve` refuses to start on an error with an explicit `FLUFFMIND_DEFAULT_VAULT`, and only
+/// warns with an implicit path (a root-owned `/vaults` bind mount must not stop the server).
 pub fn ensure_default_vault(
     data_dir: &Path,
     path: Option<&Path>,
@@ -1043,24 +1055,34 @@ mod tests {
     }
 
     #[test]
-    fn the_default_vault_path_follows_the_variable_then_documents() {
+    fn the_default_vault_path_follows_the_variable_then_the_volume_then_documents() {
         let home = tempfile::tempdir().unwrap();
+        let none = home.path().join("no-volume");
         let env = |v: &str| Some(OsString::from(v));
-        assert_eq!(default_vault_path(env(""), Some(home.path())), None);
         assert_eq!(
-            default_vault_path(env("/vaults/notes"), None),
-            Some(PathBuf::from("/vaults/notes"))
+            default_vault_path(env(""), home.path(), Some(home.path())),
+            None
         );
         assert_eq!(
-            default_vault_path(None, Some(home.path())),
-            Some(home.path().join("FluffMind/notes"))
+            default_vault_path(env("/srv/notes"), home.path(), None),
+            Some((PathBuf::from("/srv/notes"), true)),
+            "explicit wins over the volume"
+        );
+        let volume = tempfile::tempdir().unwrap();
+        assert_eq!(
+            default_vault_path(None, volume.path(), Some(home.path())),
+            Some((volume.path().join("notes"), false))
+        );
+        assert_eq!(
+            default_vault_path(None, &none, Some(home.path())),
+            Some((home.path().join("FluffMind/notes"), false))
         );
         std::fs::create_dir(home.path().join("Documents")).unwrap();
         assert_eq!(
-            default_vault_path(None, Some(home.path())),
-            Some(home.path().join("Documents/FluffMind/notes"))
+            default_vault_path(None, &none, Some(home.path())),
+            Some((home.path().join("Documents/FluffMind/notes"), false))
         );
-        assert_eq!(default_vault_path(None, None), None);
+        assert_eq!(default_vault_path(None, &none, None), None);
     }
 
     #[test]

@@ -206,8 +206,10 @@ by `node scripts/package-portable.mjs --target <os-arch> --bin <binary>`.
 Environment (all optional; `.env.example` lists them): `FLUFFMIND_DATA_DIR`,
 `FLUFFMIND_ADMIN_PASSWORD` / `FLUFFMIND_ADMIN_EMAIL` (first start only),
 `FLUFFMIND_DEFAULT_VAULT` (folder of vault `notes`, which `serve` without `--vault` creates on
-a data dir that never had a vault, then writes `[setup] default_vault = false`; image
-`/vaults/notes`, laptop `~/Documents/FluffMind/notes`; empty = off; `config::ensure_default_vault`),
+a data dir that never had a vault, then writes `[setup] default_vault = false`; unset:
+`/vaults/notes` when `/vaults` exists (the image), else `~/Documents/FluffMind/notes`, and a
+failure there only warns (starts with no vault); a set folder that fails stops the start;
+empty = off; `config::ensure_default_vault`),
 `FLUFFMIND_CORE_TOKEN`, `FLUFFMIND_ALLOW_OPEN` (exactly `1`), and `FLUFFMIND_CORE_URL` for
 `nuxi dev`'s proxy. Every v1 variable (`AUTH_DISABLED`, `BETTER_AUTH_*`, `GITHUB_*`,
 `DATABASE_URL`, `WORKSPACES_ROOT`, `VAULT_READONLY`, `SYNC_MODE`, `FLUFFMIND_DAEMON_*`, …) is
