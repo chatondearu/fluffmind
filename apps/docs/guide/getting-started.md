@@ -76,7 +76,8 @@ title: Q3 plan
 
 This note is "Q3 plan"; without its `title` line it would be "Planning notes". Inline
 formatting is dropped (`# *Big* plan` is "Big plan"). In the editor, the page header edits the
-frontmatter `title` when the note has one, else the first-line heading; with neither, it shows
-the file name in grey and typing there adds a `#` heading.
+frontmatter `title` when the note has one, else the first-line heading (written back as is until
+you edit it); with neither, it shows in grey what the note is called (the file name), and typing
+there adds a `#` heading.
 
 Next: [Self-hosting](./self-hosting) · [MCP](./mcp)
