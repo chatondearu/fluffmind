@@ -1,13 +1,13 @@
 # Agent access: MCP, CLI & skill
 
 Fluffmind exposes three ways for an AI agent (or a script, or CI) to work with a
-remote vault. All three sit on the exact same auth (workspace **agent tokens**,
+remote vault. All three sit on the exact same auth (per-vault **agent tokens**,
 `fm_agent_…`) and the same server-side vault handlers — pick the surface that
 matches your client, not a different capability set.
 
 | Surface | Best for | Auth | Docs |
 | ------- | -------- | ---- | ---- |
-| **MCP** (`/api/mcp`, stdio) | Native MCP tool-calling clients (Cursor, Claude Code) | Bearer agent token or session | [MCP for AI agents](/guide/mcp) |
+| **MCP** (`/api/mcp`, stdio) | Native MCP tool-calling clients (Cursor, Claude Code) | Bearer agent token (stdio: none) | [MCP for AI agents](/guide/mcp) |
 | **CLI** (`fluffmind`) | Shell scripts, CI, agents that shell out | `FLUFFMIND_URL` + `FLUFFMIND_TOKEN` | below |
 | **Skill** (`skills/fluffmind/SKILL.md`) | Coding agents that read skills and prefer low-context tool use | same as CLI (it just invokes the CLI) | below |
 
@@ -16,22 +16,17 @@ small JSON response is far cheaper in context than loading full MCP tool schemas
 Reach for **MCP** when the client already has a native tool-calling UI that pays
 that schema cost once, for every server (e.g. Cursor's own MCP panel).
 
-> **Prerequisite: auth must be enabled.** Agent tokens live in Postgres and are
-> checked against `workspaceConfig`, so this whole surface (`Settings → Agents`,
-> `/api/agent/*`, `/api/mcp` with a Bearer token) requires `DATABASE_URL` to be
-> set **and** `AUTH_DISABLED` to **not** be `true`. In P1 no-auth mode (no
-> `DATABASE_URL`, or `AUTH_DISABLED=true`) there is no owner/workspace concept
-> to attach a token to, so token creation and remote CLI/MCP access don't work —
-> only the local, unauthenticated MCP connection with implicit write scope on
-> the default workspace is available.
-
 ## 1. Create an agent token
 
-1. Sign in as a workspace **owner**.
-2. Open **Settings → workspace → Agents**.
-3. Enable agent access, create a named token (`read` or `write` scope).
-4. Copy the secret once — it starts with `fm_agent_…`. Legacy `fm_mcp_…` tokens
-   from before this rename still work.
+On the machine that runs `fluffmind` (team mode: add `--user <owner email>`):
+
+```sh
+fluffmind token create --vault default --scope write --name ci   # prints fm_agent_… once
+```
+
+Tokens are per vault, `read` or `write`, stored as hashes in `fluffmind.db`; `fluffmind
+token list` and `fluffmind token revoke <id>` manage them. v1 `fm_mcp_…` tokens must be
+re-issued.
 
 The same token authenticates MCP, the REST `/api/agent/*` routes, and the CLI —
 there's only one token model to manage and revoke.

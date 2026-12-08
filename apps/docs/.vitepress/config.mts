@@ -3,7 +3,7 @@ import { defineConfig } from 'vitepress'
 export default defineConfig({
   title: 'Fluffmind',
   description:
-    'Self-hostable, git-backed PKM — markdown + wikilinks as source of truth, with a modern web UI and MCP for AI agents.',
+    'Self-hostable PKM in one binary — markdown + wikilinks as source of truth, with a modern web UI and MCP for AI agents.',
   base: '/fluffmind/',
   cleanUrls: true,
   themeConfig: {
@@ -21,8 +21,6 @@ export default defineConfig({
         items: [
           { text: 'Getting started', link: '/guide/getting-started' },
           { text: 'Self-hosting', link: '/guide/self-hosting' },
-          { text: 'GitHub sync & auth', link: '/guide/github-sync-auth' },
-          { text: 'GitHub App setup', link: '/guide/github-app-setup' },
           { text: 'Agent access: MCP, CLI & skill', link: '/guide/agents' },
           { text: 'MCP for AI agents', link: '/guide/mcp' },
         ],
