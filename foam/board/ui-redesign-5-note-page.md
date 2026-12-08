@@ -1,8 +1,8 @@
 ---
 title: "feat(web): note page with properties, Rendered/Markdown toggle and right rail"
-status: backlog
+status: in-progress
 priority: P1
-updated: 2026-12-07
+updated: 2026-12-08
 blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-0-parity-suite, ui-redesign-3-app-shell]
 ---
 
