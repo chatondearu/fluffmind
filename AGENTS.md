@@ -192,12 +192,16 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `local_only` rules (403) and a device credential of this instance 403; methods other than
   GET, HEAD, POST, PUT, PATCH, DELETE 405. It goes to `<origin><path>?…&vault=<vault>` (query
   keys that decode to `[A-Za-z_]+` only, any `vault` dropped) with the device bearer, the
-  caller's `Content-Type` and `Accept` and a fixed `User-Agent` only (a path the URL parser
-  would change, `..` / `%2e`, is a 400); back come status, `Content-Type`, `Retry-After`, body,
-  plus `nosniff` and a sandbox CSP. One deadline covers the wait for one of the 8 call slots
+  caller's `Content-Type`, `Accept` and `If-None-Match` and a fixed `User-Agent` only (a path
+  the URL parser would change, `..` / `%2e`, is a 400); back come status, `Content-Type`,
+  `Retry-After`, `Content-Disposition`, `ETag` (`remote::KEPT`), body, plus `nosniff` and a
+  sandbox CSP, or for an attachment file (ADR-026 § 8) the local ones
+  (`attachments::safe_headers`: CSP `sandbox` but for a PDF, CORP `same-origin`, `private,
+  no-cache`). Attachments are relayed read-only (GET/HEAD; others 405 until the upload, A1b).
+  One deadline covers the wait for one of the 8 call slots
   and the call. Remote 401 → `502 { reason: "signed-out", server: { id, name } }` and the
   credential dropped; no connection or 502–504 → `502 offline` (stored); too slow, over 32 MiB
-  or a 3xx → `502` `timeout` / `too-large` / `redirect`, status left alone (`remote::judge`);
+  or a 3xx but 304 → `502` `timeout` / `too-large` / `redirect`, status left alone (`remote::judge`);
   other statuses pass through. `GET /api/vaults` appends each remote's stored vaults (`{ id:
   "<server>~<vault>", name, role, server, status }`), probing those checked ≥ 30 s ago (one
   probe at a time per remote: `checked_at` is claimed first) and waiting 2 s at most (not to

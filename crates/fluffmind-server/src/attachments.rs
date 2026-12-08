@@ -7,7 +7,7 @@
 
 use axum::body::{Body, Bytes};
 use axum::extract::Path as UrlPath;
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -46,6 +46,26 @@ pub(crate) fn routes() -> Router<Shared> {
     Router::new()
         .route("/api/attachments", get(list))
         .route("/api/attachments/{*path}", get(serve))
+}
+
+/// The headers this binary sets on every attachment it answers, its own or a remote vault's
+/// (ADR-026 § 5, 8): never sniffed, never run as a page (`sandbox` but for a PDF), never
+/// embedded by another site, revalidated before reuse.
+pub(crate) fn safe_headers(mime: &str) -> [(HeaderName, &'static str); 4] {
+    let csp = if mime == "application/pdf" {
+        CSP_PDF
+    } else {
+        CSP
+    };
+    [
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::CONTENT_SECURITY_POLICY, csp),
+        (
+            HeaderName::from_static("cross-origin-resource-policy"),
+            "same-origin",
+        ),
+        (header::CACHE_CONTROL, "private, no-cache"),
+    ]
 }
 
 /// The type an allowed extension promises, `None` for any other file name.
@@ -245,31 +265,21 @@ async fn serve(
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_nanos());
     let etag = format!("\"{size:x}-{mtime:x}\"");
-    let csp = if promised == "application/pdf" {
-        CSP_PDF
-    } else {
-        CSP
-    };
     let headers = [
         (header::CONTENT_TYPE, promised.to_string()),
-        (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
         (header::CONTENT_DISPOSITION, disposition(name)),
-        (header::CONTENT_SECURITY_POLICY, csp.into()),
-        (
-            header::HeaderName::from_static("cross-origin-resource-policy"),
-            "same-origin".into(),
-        ),
-        (header::CACHE_CONTROL, "private, no-cache".into()),
         (header::ETAG, etag.clone()),
     ];
+    let safe = safe_headers(promised);
     if etag_matches(request.get(header::IF_NONE_MATCH), &etag) {
-        return Ok((StatusCode::NOT_MODIFIED, headers).into_response());
+        return Ok((StatusCode::NOT_MODIFIED, headers, safe).into_response());
     }
     // The rest of the same handle, bounded by the size it had when opened.
     let rest = ReaderStream::new(file.take(size.saturating_sub(head.len() as u64)));
     let body = tokio_stream::once(Ok::<_, std::io::Error>(Bytes::from(head))).chain(rest);
     Ok((
         headers,
+        safe,
         [(header::CONTENT_LENGTH, size.to_string())],
         Body::from_stream(body),
     )

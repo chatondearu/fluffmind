@@ -20,6 +20,7 @@ use tower::ServiceExt;
 
 const PASSWORD: &str = "correct horse battery";
 const DEVICE: &str = "fm_device_secret";
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
 
 struct Instance {
     _dir: tempfile::TempDir,
@@ -80,6 +81,9 @@ fn team() -> Instance {
     )
     .unwrap();
     std::fs::write(notes.join("guide.md"), "# Guide\n\nBack to [[welcome]].\n").unwrap();
+    std::fs::create_dir_all(notes.join("attachments")).unwrap();
+    std::fs::write(notes.join("attachments/pic.png"), PNG).unwrap();
+    std::fs::write(notes.join("attachments/doc.pdf"), b"%PDF-1.4\n%\n").unwrap();
     std::fs::create_dir_all(notes.join(".foam/templates")).unwrap();
     std::fs::write(
         notes.join(".foam/templates/daily-note.md"),
@@ -667,6 +671,140 @@ async fn a_stopped_remote_is_offline_and_local_vaults_keep_answering() {
     let vaults = call(app, request(Method::GET, "/api/vaults", None)).await;
     assert_eq!(vaults.json()[1]["id"], "gone~notes", "{}", vaults.text);
     assert_eq!(vaults.json()[1]["status"], "offline");
+}
+
+/// ADR-026 § 8: a remote vault's attachments are listed and served as the remote does, with
+/// this binary's own safe headers; `If-None-Match` revalidates; nothing is uploaded yet.
+#[tokio::test]
+async fn attachments_of_a_remote_vault_carry_this_binarys_headers() {
+    let remote = team();
+    let origin = serve(remote.app.clone()).await;
+    let local = local(None, None);
+    add(&local, &origin, "reader@example.org").await;
+    let app = &local.app;
+    same(&local, &remote.app, Method::GET, "/api/attachments", None).await;
+    let listed = call(
+        app,
+        request(Method::GET, "/api/attachments?vault=dedibox~notes", None),
+    )
+    .await;
+    assert_eq!(
+        listed.json()["attachments"][1]["path"],
+        "attachments/pic.png"
+    );
+
+    for (file, mime, csp) in [
+        ("pic.png", "image/png", "sandbox"),
+        (
+            "doc.pdf",
+            "application/pdf",
+            "default-src 'none'; frame-ancestors 'self'",
+        ),
+    ] {
+        let uri = format!("/api/attachments/attachments/{file}");
+        let direct = call(
+            &remote.app,
+            with(
+                request(Method::GET, &on(&uri, "notes"), None),
+                &[(
+                    "authorization",
+                    &format!("Bearer {}", stored(&local.data, "dedibox").0.unwrap()),
+                )],
+            ),
+        )
+        .await;
+        let proxied = call(app, request(Method::GET, &on(&uri, "dedibox~notes"), None)).await;
+        assert_eq!(proxied.status, StatusCode::OK, "{file}: {}", proxied.text);
+        assert_eq!(proxied.text, direct.text, "{file}");
+        for name in ["content-type", "content-disposition", "etag"] {
+            assert_eq!(proxied.headers[name], direct.headers[name], "{file} {name}");
+        }
+        assert_eq!(proxied.headers["content-type"], mime);
+        assert_eq!(proxied.headers["x-content-type-options"], "nosniff");
+        assert_eq!(
+            proxied.headers["cross-origin-resource-policy"],
+            "same-origin"
+        );
+        assert_eq!(proxied.headers["cache-control"], "private, no-cache");
+        let policy = proxied.headers["content-security-policy"].to_str().unwrap();
+        assert!(policy.contains(csp), "{file}: {policy}");
+        assert_eq!(
+            policy.contains("sandbox"),
+            mime != "application/pdf",
+            "{file}"
+        );
+
+        let etag = proxied.headers["etag"].to_str().unwrap();
+        let again = call(
+            app,
+            with(
+                request(Method::GET, &on(&uri, "dedibox~notes"), None),
+                &[("if-none-match", etag)],
+            ),
+        )
+        .await;
+        assert_eq!(
+            again.status,
+            StatusCode::NOT_MODIFIED,
+            "{file}: {}",
+            again.text
+        );
+    }
+
+    // Read-only until the upload joins the relay (A1b).
+    let status = Arc::new(Mutex::new(StatusCode::OK));
+    let (fake_origin, seen) = fake(status).await;
+    register(&local, "fake", &fake_origin);
+    for (method, uri) in [
+        (Method::POST, "/api/attachments?vault=fake~notes"),
+        (Method::PUT, "/api/attachments/a.png?vault=fake~notes"),
+        (Method::DELETE, "/api/attachments/a.png?vault=fake~notes"),
+    ] {
+        let answer = call(app, request(method.clone(), uri, Some(json!({})))).await;
+        assert_eq!(
+            answer.status,
+            StatusCode::METHOD_NOT_ALLOWED,
+            "{method} {uri}"
+        );
+    }
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+/// The remote's own security headers never replace this binary's.
+#[tokio::test]
+async fn a_remotes_headers_never_loosen_an_attachments() {
+    let hostile = Router::new().fallback(|| async {
+        (
+            [
+                ("content-type", "image/png"),
+                ("content-security-policy", "script-src *"),
+                ("cross-origin-resource-policy", "cross-origin"),
+                ("cache-control", "public, max-age=31536000"),
+                ("access-control-allow-origin", "*"),
+            ],
+            PNG,
+        )
+    });
+    let origin = serve(hostile).await;
+    let local = local(None, None);
+    register(&local, "fake", &origin);
+    let answer = call(
+        &local.app,
+        request(Method::GET, "/api/attachments/a.png?vault=fake~notes", None),
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    let policy = answer.headers["content-security-policy"].to_str().unwrap();
+    assert!(
+        policy.contains("sandbox") && !policy.contains("script-src"),
+        "{policy}"
+    );
+    assert_eq!(
+        answer.headers["cross-origin-resource-policy"],
+        "same-origin"
+    );
+    assert_eq!(answer.headers["cache-control"], "private, no-cache");
+    assert!(!answer.headers.contains_key("access-control-allow-origin"));
 }
 
 /// A redirect or an answer over 32 MiB is a 502 of its own: it does not say the remote is down.

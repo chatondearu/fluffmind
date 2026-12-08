@@ -51,8 +51,11 @@ back unchanged, writes included; failures map to `offline` / `signed-out`.
 PR: https://github.com/chatondearu/fluffmind/pull/216
 
 Notes: tags have no route of their own (they come in the note list's frontmatter, compared with
-it). The attachments line waits: A1a/A1b are not done, so whichever ships second adds it
-(epic-attachments). The error's `server` is `{ id, name }`, as in `GET /api/vaults`.
+it). Attachments (A1a merged first): list and file relayed read-only, `Content-Disposition` and
+`ETag` kept, the local `attachments::safe_headers` set, `If-None-Match` passed (a 304 comes
+back); the upload joins with [[attachments-1b-upload]] (ADR-026 § 8: streamed, 25 MiB). Review
+of #216: 502 reasons `timeout`, `too-large`, `redirect` leave the stored status alone. The
+error's `server` is `{ id, name }`, as in `GET /api/vaults`.
 
 ## Guard tests
 
