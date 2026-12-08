@@ -41,6 +41,18 @@ A save never alters the bytes of the parts the user did not edit.
   first heading, CRLF, the blank line added after the first heading.
 - [x] CHANGELOG [Unreleased] Fixed.
 
+## Review (#217) follow-ups
+
+- [x] A quote with anything but paragraphs (a list, code, a nested quote; callouts too) is a
+  read-only raw block: an edit of the quote used to keep its paragraphs only.
+- [x] Unmodelled inline text in a quote drops the `>` of its continuation lines: an edit no
+  longer writes `> >` (a nested quote).
+- [x] A full rewrite of a frontmatter the server cannot patch logs the note and why.
+- [x] A property edit keeps the indented comment lines after the key.
+- [x] The editor's first save names the hash of the file as read (`GET /api/notes/:id` adds
+  `note.contentHash`; the core route keeps Node's shape): a change on disk since is a 409,
+  the edit stays in the editor with the conflict message.
+
 ## Deferred (still normalised when the user edits that part)
 
 - An edited list is written anew as a whole (`-` markers, numbering, two-space indent; a code
@@ -52,3 +64,5 @@ A save never alters the bytes of the parts the user did not edit.
 - An edited property is written in block style (its inline comment goes); Markdown mode shows
   the properties from their JSON (comments not shown), though a save keeps unchanged keys as
   written.
+- A board's first save still sends no hash (`useBoardAutosave`): same race as the note's,
+  not fixed here.

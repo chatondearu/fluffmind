@@ -179,6 +179,7 @@
     "workspaceSettings": "workspace settings"
   },
   "note": {
+    "conflict": "The file changed on disk since it was opened, so your edit is not saved. Copy it, then reload the page to see the file.",
     "error": "Error",
     "folderPrefix": "Folder: {folder}",
     "frontmatterInvalid": "Invalid YAML frontmatter",

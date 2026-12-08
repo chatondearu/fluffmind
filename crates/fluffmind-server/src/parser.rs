@@ -722,27 +722,32 @@ pub fn serialize_note_file(content: &str, frontmatter: &Map<String, Value>) -> S
 /// `frontmatter` is what the block reads as (`None`: keep it), else with only the lines of the
 /// top-level keys that changed rewritten (a removed key's lines go, a new key goes after the
 /// last one); comments, quoting, `1e3` or dates of the other keys stay. The body is written
-/// as given. `None` when the block cannot be kept: no closed block, a block that does not
-/// parse or is not a block mapping, or a patch that would not read back as `frontmatter`.
+/// as given. `Err(None)`: no block to keep (none, or every property removed); `Err(Some(why))`:
+/// a block that cannot be kept, which the caller writes anew (`serialize_note_file`).
 pub fn patch_note_file(
     raw: &str,
     content: &str,
     frontmatter: Option<&Map<String, Value>>,
-) -> Option<String> {
-    let fence = fence(raw).filter(|fence| fence.closed)?;
-    let Value::Object(old) = parse_note(raw).ok()?.frontmatter else {
-        return None;
+) -> Result<String, Option<&'static str>> {
+    let fence = fence(raw).ok_or(None)?;
+    if !fence.closed {
+        return Err(Some("its frontmatter block is not closed"));
+    }
+    let Ok(Value::Object(old)) = parse_note(raw).map(|note| note.frontmatter) else {
+        return Err(Some("its frontmatter is not a mapping that parses"));
     };
     let target = frontmatter.unwrap_or(&old);
     let block = &raw[fence.block.clone()];
     let block = if *target == old {
         block.to_string()
-    } else if !target.is_empty() && matches!(fence.language.as_str(), "yaml" | "yml") {
-        patch_yaml_block(block, &old, target)?
+    } else if target.is_empty() {
+        return Err(None);
+    } else if matches!(fence.language.as_str(), "yaml" | "yml") {
+        patch_yaml_block(block, &old, target).map_err(Some)?
     } else {
-        return None;
+        return Err(Some("a changed JSON frontmatter is written anew"));
     };
-    Some(format!(
+    Ok(format!(
         "{}{block}{}{content}",
         &raw[..fence.block.start],
         &raw[fence.block.end..fence.body]
@@ -754,10 +759,11 @@ fn patch_yaml_block(
     block: &str,
     old: &Map<String, Value>,
     target: &Map<String, Value>,
-) -> Option<String> {
-    let keys = top_level_keys(block)?;
+) -> Result<String, &'static str> {
+    let not_patchable = "its frontmatter is not a block mapping with its keys at column 0";
+    let keys = top_level_keys(block).ok_or(not_patchable)?;
     if keys.len() != old.len() || keys.iter().any(|(key, _)| !old.contains_key(key)) {
-        return None;
+        return Err(not_patchable);
     }
     // Untouched lines keep their `\r`; written ones get it in a CRLF block.
     let lines: Vec<&str> = block.split('\n').collect();
@@ -771,10 +777,11 @@ fn patch_yaml_block(
     let mut out: Vec<String> = Vec::new();
     let mut next = 0;
     for (i, (key, start)) in keys.iter().enumerate() {
-        // A key's lines run to the next key, less the blank and comment lines before it.
+        // A key's lines run to the next key, less the blank and comment lines (indented or
+        // not) before it: an edit of the key keeps them.
         let mut end = keys.get(i + 1).map_or(lines.len(), |(_, line)| *line);
         while end > start + 1 && {
-            let line = lines[end - 1].trim_end_matches('\r');
+            let line = lines[end - 1].trim();
             line.is_empty() || line.starts_with('#')
         } {
             end -= 1;
@@ -798,7 +805,10 @@ fn patch_yaml_block(
     }
     out.extend(lines[next..].iter().map(|line| line.to_string()));
     let patched = out.join("\n");
-    (yaml_to_json(&patched).ok()? == Value::Object(target.clone())).then_some(patched)
+    if yaml_to_json(&patched).ok() != Some(Value::Object(target.clone())) {
+        return Err("the patched frontmatter would not read back (an anchor or an alias?)");
+    }
+    Ok(patched)
 }
 
 /// The top-level keys of a block mapping and the line each starts on (0-based in `block`);
@@ -1122,7 +1132,7 @@ mod tests {
         folded: >-\n  a\n  b\ntags: [a, b]   # flow\n\n# Nested below\nnested:\n  # inner\n  k: v\n\
         ---\nBody\n";
 
-    fn patched(raw: &str, frontmatter: &Value, body: &str) -> Option<String> {
+    fn patched(raw: &str, frontmatter: &Value, body: &str) -> Result<String, Option<&'static str>> {
         patch_note_file(raw, body, Some(frontmatter.as_object().unwrap()))
     }
 
@@ -1144,23 +1154,29 @@ mod tests {
             let note = parse_note(raw).unwrap();
             assert_eq!(
                 patched(raw, &note.frontmatter, &note.content).as_deref(),
-                Some(raw)
+                Ok(raw)
             );
             assert_eq!(
                 patch_note_file(raw, &note.content, None).as_deref(),
-                Some(raw)
+                Ok(raw)
             );
             // A body edit changes the body only.
             let head = &raw[..raw.len() - note.content.len()];
             assert_eq!(
                 patched(raw, &note.frontmatter, "New\n"),
-                Some(format!("{head}New\n"))
+                Ok(format!("{head}New\n"))
             );
         }
-        // No block, an unclosed one, a list: the save writes the file anew, as before.
-        assert_eq!(patch_note_file("Body\n", "Body\n", None), None);
-        assert_eq!(patch_note_file("---\na: 1\n", "", None), None);
-        assert_eq!(patch_note_file("---\n- a\n---\nB", "B", None), None);
+        // No block: nothing to keep. An unclosed one, a list: written anew, with the reason.
+        assert_eq!(patch_note_file("Body\n", "Body\n", None), Err(None));
+        assert!(matches!(
+            patch_note_file("---\na: 1\n", "", None),
+            Err(Some(_))
+        ));
+        assert!(matches!(
+            patch_note_file("---\n- a\n---\nB", "B", None),
+            Err(Some(_))
+        ));
     }
 
     #[test]
@@ -1169,11 +1185,18 @@ mod tests {
         fm["tags"] = json!(["a", "b", "c"]);
         let tags = "tags:\n  - a\n  - b\n  - c\n";
         let expected = WRITTEN.replace("tags: [a, b]   # flow\n", tags);
-        assert_eq!(patched(WRITTEN, &fm, "Body\n"), Some(expected.clone()));
+        assert_eq!(patched(WRITTEN, &fm, "Body\n"), Ok(expected.clone()));
         let crlf = WRITTEN.replace('\n', "\r\n");
         assert_eq!(
             patched(&crlf, &fm, "Body\r\n"),
-            Some(expected.replace('\n', "\r\n"))
+            Ok(expected.replace('\n', "\r\n"))
+        );
+
+        // An edited nested key keeps the comments after it, indented or not.
+        let raw = "---\nnested:\n  k: v\n  # about nested\n\n# next\nother: 1\n---\n";
+        assert_eq!(
+            patched(raw, &json!({ "nested": { "k": "w" }, "other": 1 }), "").as_deref(),
+            Ok("---\nnested:\n  k: w\n  # about nested\n\n# next\nother: 1\n---\n")
         );
 
         // Removed in place (its comment line stays), added after the last key.
@@ -1184,20 +1207,26 @@ mod tests {
         let expected = expected
             .replace("hex: 0x1F\n", "")
             .replace("nested:\n  # inner\n  k: v\n", "status: done\n");
-        assert_eq!(patched(WRITTEN, &fm, "Body\n"), Some(expected));
+        assert_eq!(patched(WRITTEN, &fm, "Body\n"), Ok(expected));
 
         // A key added to a block with no key goes after its comments.
         let raw = "---\n# only a comment\n---\nBody\n";
         assert_eq!(
             patched(raw, &json!({ "a": 1 }), "Body\n").as_deref(),
-            Some("---\n# only a comment\na: 1\n---\nBody\n")
+            Ok("---\n# only a comment\na: 1\n---\nBody\n")
         );
         // Removing every key drops the block, as before.
-        assert_eq!(patched(WRITTEN, &json!({}), "Body\n"), None);
-        // A patch that would not read back (an alias to a changed anchor) is refused.
+        assert_eq!(patched(WRITTEN, &json!({}), "Body\n"), Err(None));
+        // A patch that would not read back (an alias to a changed anchor) is refused, and why.
         let raw = "---\na: &x 1\nb: *x\n---\n";
-        assert_eq!(patched(raw, &json!({ "a": 2, "b": 1 }), ""), None);
+        let why = patched(raw, &json!({ "a": 2, "b": 1 }), "")
+            .unwrap_err()
+            .unwrap();
+        assert!(why.contains("alias"), "{why}");
         // A flow mapping is not patched.
-        assert_eq!(patched("---\n{a: 1}\n---\n", &json!({ "a": 2 }), ""), None);
+        assert!(matches!(
+            patched("---\n{a: 1}\n---\n", &json!({ "a": 2 }), ""),
+            Err(Some(_))
+        ));
     }
 }

@@ -5,7 +5,8 @@ import type { NoteSummary, ResolvedLink } from './vault-types'
 
 /** `GET /api/notes/<id>`: the note, its links and its backlinks. */
 export interface NoteDetail {
-  note: { id: string, title: string, frontmatter: Record<string, unknown>, content: string }
+  /** `contentHash`: sha256 of the file as read, named by the editor's first save. */
+  note: { id: string, title: string, frontmatter: Record<string, unknown>, content: string, contentHash?: string }
   links: ResolvedLink[]
   backlinks: NoteSummary[]
 }

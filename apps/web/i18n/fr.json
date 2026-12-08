@@ -179,6 +179,7 @@
     "workspaceSettings": "paramètres workspace"
   },
   "note": {
+    "conflict": "Le fichier a changé sur le disque depuis son ouverture : votre modification n’est pas enregistrée. Copiez-la, puis rechargez la page pour voir le fichier.",
     "error": "Erreur",
     "folderPrefix": "Dossier : {folder}",
     "frontmatterInvalid": "Frontmatter YAML invalide",

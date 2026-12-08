@@ -2,6 +2,7 @@ import { watchDebounced } from '@vueuse/core'
 import { $fetch } from 'ofetch'
 import type { BlockNode } from '@fluffmind/editor-blocks'
 import type { Ref } from 'vue'
+import { getCurrentInstance, onBeforeUnmount, ref, watch } from 'vue'
 
 import { blocksWithTitle, type TitleHeading } from '../utils/note-title'
 import { noteIdFromBlocks } from '../utils/note-document'
@@ -23,10 +24,13 @@ const AUTOSAVE_MAX_WAIT_MS = 8000
 
 function extractErrorMessage(err: unknown): string {
   const asRecord = err as {
+    statusCode?: number
     data?: { message?: string, statusMessage?: string, error?: string }
     statusMessage?: string
     message?: string
   }
+  // The file changed on disk since it was read or last saved: never overwritten.
+  if (asRecord?.statusCode === 409) return i18n.global.t('note.conflict')
   return asRecord?.data?.error
     ?? asRecord?.data?.statusMessage
     ?? asRecord?.data?.message
@@ -48,6 +52,8 @@ export function useNoteAutosave(options: {
   editorMode?: Ref<EditorMode>
   sourceText?: Ref<string>
   folderPrefix?: Ref<string | null>
+  /** sha256 of the file as read (`GET /api/notes/:id`): the first save names it too. */
+  contentHash?: string | null
   onCreated: (id: string) => void | Promise<void>
 }) {
   const status = ref<AutosaveStatus>('idle')
@@ -55,8 +61,8 @@ export function useNoteAutosave(options: {
   /** The editor holds changes the file does not have yet. */
   const dirty = ref(false)
   const lastSavedSnapshot = ref<string | null>(null)
-  /** sha256 of last successfully written file; sent as expectedContentHash on PUT. */
-  const lastSavedContentHash = ref<string | null>(null)
+  /** sha256 of the file as read, then as last written; sent as expectedContentHash on PUT. */
+  const lastSavedContentHash = ref<string | null>(options.contentHash ?? null)
   let saveInFlight = false
   let saveQueued = false
 
@@ -193,9 +199,11 @@ export function useNoteAutosave(options: {
     dirty.value = !isClean()
   }, { deep: true })
 
-  onBeforeUnmount(() => {
-    void persist()
-  })
+  if (getCurrentInstance()) {
+    onBeforeUnmount(() => {
+      void persist()
+    })
+  }
 
   return {
     status,

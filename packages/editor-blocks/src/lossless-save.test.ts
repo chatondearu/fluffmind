@@ -38,6 +38,22 @@ describe('a save writes back what was not edited', () => {
     expect(save(edit(load(markdown), 'Use [x][r].', 'Use [x][r] now.'))).toBe(markdown.replace('Use [x][r].', 'Use [x][r] now.'))
   })
 
+  it('keeps a quote with a list or code whole and read-only', () => {
+    const markdown = 'Intro\n\n> text\n>\n> - item\n> ```\n> code\n> ```\n\n> [!note] Hi\n> - a\n'
+    const blocks = load(markdown)
+    expect(blocks.map(block => block.type)).toEqual(['paragraph', 'fallback', 'fallback'])
+    expect(blocks[1]!.raw).toBe('> text\n>\n> - item\n> ```\n> code\n> ```')
+    expect(save(edit(blocks, 'Intro', 'Hello'))).toBe(markdown.replace('Intro', 'Hello'))
+  })
+
+  it('an edited quote keeps the inline HTML of its lines without a second `>`', () => {
+    const markdown = '> a <span\n> class="x">b</span>\n'
+    const blocks = load(markdown)
+    expect(save(blocks)).toBe(markdown)
+    const edited = { ...blocks[0]!, inlines: [...blocks[0]!.inlines!, { type: 'text' as const, value: '!' }] }
+    expect(save([edited])).toBe('> a <span\n> class="x">b</span>!\n')
+  })
+
   it('keeps the spacing around an edited block, not around one whose type changed', () => {
     const blocks = load('# T\nfoo\n')
     expect(save(edit(blocks, 'foo', 'bar'))).toBe('# T\nbar\n')

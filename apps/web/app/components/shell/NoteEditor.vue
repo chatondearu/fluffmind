@@ -127,6 +127,7 @@ const { status, errorMessage, dirty, markClean, isClean } = useNoteAutosave({
   editorMode,
   sourceText,
   isNew,
+  contentHash: props.note.contentHash,
   async onCreated(createdId) {
     await navigateTo(notePath(props.vault, createdId), { replace: true })
   },

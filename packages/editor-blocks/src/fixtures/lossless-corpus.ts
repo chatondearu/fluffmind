@@ -22,6 +22,8 @@ export const LOSSLESS_CORPUS: Array<[label: string, markdown: string]> = [
   ['code inside a list item', '1. step\n\n   ```sh\n   run\n   ```\n2. next\n'],
   ['hard break', 'line one  \nline two\n'],
   ['callout', '> [!note] Hi\n> body\n'],
+  ['quote with a list and code', '> text\n>\n> - item\n> ```\n> code\n> ```\n'],
+  ['quote with multi-line inline HTML', '> a <span\n> class="x">b</span>\n'],
   ['three blank lines', 'A\n\n\n\nB\n'],
   ['no final line ending', 'Just text'],
   ['tilde fence', '~~~python\nprint(1)\n~~~\n'],
