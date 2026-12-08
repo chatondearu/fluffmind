@@ -354,7 +354,7 @@
       "nameRequired": "Donnez un nom au jeton.",
       "never": "jamais",
       "none": "Aucun jeton pour l’instant.",
-      "offHelp": "Activez l’accès des agents pour créer un jeton.",
+      "offHelp": "L’accès des agents est désactivé pour ce vault : activez-le dans",
       "ownerOnly": "Seuls un propriétaire du vault ou un admin peuvent gérer les jetons d’agent.",
       "revoke": "Révoquer",
       "revokeDescription": "Les agents qui utilisent « {name} » perdent l’accès tout de suite.",

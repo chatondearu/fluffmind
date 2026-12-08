@@ -10,6 +10,10 @@
 .settings-content h2 { margin: 1.75rem 0 var(--fm-space-xs); font-size: var(--fm-text-body); font-weight: 600; color: var(--fm-ink); }
 .settings-content .help { margin: 0; font-size: var(--fm-text-caption); color: var(--fm-slate); }
 .settings-content .field { display: grid; gap: var(--fm-space-xxs); margin-bottom: var(--fm-space-md); }
+/* A section's lead paragraph keeps a paragraph's 1em bottom margin (the prototype's). */
+.settings-content .settings-intro { margin-bottom: 1em; }
+/* The prototype's secret box: 8px 12px around a 28px copy button. */
+.settings-content [data-testid="secret"] { padding: var(--fm-space-xs) var(--fm-space-sm); }
 
 /* One setting: title and help on the left, its control on the right. */
 .setting { display: flex; align-items: center; justify-content: space-between; gap: var(--fm-space-lg); padding: 0.875rem 0; border-bottom: 0.0625rem solid var(--fm-hairline); }
@@ -84,5 +88,6 @@
   .settings-table tr { display: grid; grid-template-columns: 1fr auto; padding: var(--fm-space-xs) 0; border-bottom: 0.0625rem solid var(--fm-hairline); }
   .settings-table td { padding: 0.125rem var(--fm-space-xs); border: 0; }
   /* 44px touch target for a row's ⋯ menu (DESIGN.md § Responsive). */
-  .settings-table td.end [aria-haspopup="menu"] { width: 2.75rem; height: 2.75rem; }
+  .settings-table td.end [aria-haspopup="menu"],
+  .settings-content [data-testid="secret"] button { width: 2.75rem; height: 2.75rem; }
 }
