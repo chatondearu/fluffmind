@@ -29,6 +29,12 @@ All notable changes to Fluffmind are listed here. The format follows
   usual data dir and vaults; it restarts after a crash, and `brew services stop fluffmind`
   ends it. Logs: `$(brew --prefix)/var/log/fluffmind.log`. `fluffmind` then just opens the
   running one.
+- **Attachments, read side** (images and PDFs, A1a): the server lists a vault's png, jpg,
+  gif, webp, avif, svg and pdf files (`GET /api/attachments`) and serves them
+  (`GET /api/attachments/{path}`) to anyone who can read the vault. A file is served only when
+  its content matches its extension, never through a symlink or from a hidden folder, and with
+  headers that keep the browser from running it as a page (an SVG opened directly runs no
+  script). Uploading and showing them in notes come in the next slices.
 
 ### Changed
 

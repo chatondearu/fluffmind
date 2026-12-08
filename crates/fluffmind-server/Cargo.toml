@@ -40,12 +40,18 @@ serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "fs", "process", "signal", "sync", "time"] }
 tokio-stream = { version = "0.1", features = ["sync", "time"] }
+# Attachments (ADR-026 § 5): streamed from the handle they were checked on.
+tokio-util = { version = "0.7", features = ["io"] }
 toml = "1"
 toml_edit = "0.25"
 unicode-normalization = "0.1.26"
 yaml-rust2 = "0.13.2"
 # A remote's password is wiped from memory once its sign-in is done (RS2).
 zeroize = "1"
+
+# Attachments are opened with `O_NOFOLLOW` (ADR-026 § 5).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 http-body-util = "0.1"

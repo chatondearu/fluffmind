@@ -195,6 +195,16 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   /api/vaults/{vault}/git/apply` (`notify`); a push refused for lack of write access falls back
   to commit. Tests run a fake GitHub `ssh` (`tests/github_vault.rs`; `FLUFFMIND_GIT_SSH` names
   the program for the binary).
+  Attachments (`attachments.rs`, ADR-026, card A1a): the index also records png, jpg/jpeg, gif,
+  webp, avif, svg and pdf files with their size (same walk, content roots and no-symlink rule as
+  notes, plus no segment starting with `.`); `GET /api/attachments` lists them (`{ attachments:
+  [{ path, size }], truncated }`, ≤ 20 000) and `GET|HEAD /api/attachments/{*path}` serves one,
+  both `Need::Ui(Read)`. A served file must be in the index, its folder must resolve to itself,
+  and it is opened once (`O_NOFOLLOW`, regular file) and sniffed and streamed from that handle:
+  the first bytes must match the extension (else 415), `Content-Type` is the sniffed type, with
+  `nosniff`, `Content-Disposition: inline`, CORP `same-origin`, `Cache-Control: private,
+  no-cache`, an `ETag` (304) and a CSP (`… sandbox` for every type but PDF). A new route that
+  answers vault files must go through `Vault::open_attachment` and `attachments::sniff`.
   Since R8 the binary is the only server: one image (`Dockerfile`: SPA → static musl
   build → Alpine `runner` with `git`, volumes `/data` and `/vaults`) and one binary per OS
   (`release-portable.yml`, SPA embedded, smoked by `scripts/portable-smoke.mjs`).

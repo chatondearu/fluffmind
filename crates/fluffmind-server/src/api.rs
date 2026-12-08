@@ -52,7 +52,7 @@ pub(crate) fn routes() -> Router<Shared> {
 
 /// The vault the UI edits: the one the gate authorized for a team member (`UiVault`), else
 /// the one the call names (`?vault=`), else the first one configured (`--vault` = `default`).
-pub(crate) struct Ui(String, Arc<Vault>);
+pub(crate) struct Ui(pub(crate) String, pub(crate) Arc<Vault>);
 
 impl FromRequestParts<Shared> for Ui {
     type Rejection = ApiError;

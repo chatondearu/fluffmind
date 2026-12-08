@@ -12,9 +12,11 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
+use crate::attachments::is_attachment;
 use crate::fsio::write_atomic;
 use crate::index::{
-    in_content_roots, read_lossy, Graph, GraphNode, Index, NoteRead, NoteSummary, SearchHit,
+    in_content_roots, read_lossy, real_parent, Graph, GraphNode, Index, NoteRead, NoteSummary,
+    SearchHit,
 };
 use crate::parser::{parse_note, patch_note_file, serialize_note_file};
 
@@ -106,6 +108,33 @@ fn join_relative(root: &Path, rel: &str, what: &str) -> Result<PathBuf, VaultErr
     Ok(path)
 }
 
+/// A regular file opened without following a symlink, its folders resolving to themselves;
+/// `None` for anything else (a symlink, a folder, a FIFO, gone, unreadable).
+fn open_no_follow(path: &Path) -> Option<(std::fs::File, std::fs::Metadata)> {
+    if !real_parent(path) {
+        return None;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    // `O_NONBLOCK`: a FIFO swapped in never blocks the open (no effect on a regular file).
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        libc::O_NOFOLLOW | libc::O_NONBLOCK,
+    );
+    // FILE_FLAG_OPEN_REPARSE_POINT: open a symlink or junction itself, refused below.
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, 0x0020_0000);
+    let file = options.open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    // FILE_ATTRIBUTE_REPARSE_POINT.
+    #[cfg(windows)]
+    if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 {
+        return None;
+    }
+    meta.is_file().then_some((file, meta))
+}
+
 async fn exists(path: &Path) -> Result<bool, VaultError> {
     // symlink_metadata: a dangling symlink still occupies the name.
     match tokio::fs::symlink_metadata(path).await {
@@ -178,6 +207,37 @@ impl Vault {
     pub async fn find(&self, query: String, limit: i64) -> Result<Vec<SearchHit>, VaultError> {
         self.with_index(move |index| index.find(&query, limit))
             .await
+    }
+
+    /// Every attachment `(path, size)` of the index, sorted by path.
+    pub async fn attachments(&self) -> Result<Vec<(String, u64)>, VaultError> {
+        self.with_index(Index::attachments).await
+    }
+
+    /// An indexed attachment, opened once for reading (ADR-026 § 5): an allowed type in the
+    /// index (content roots, no dot segment, no symlinked folder), a parent folder that
+    /// resolves to itself, and a final path opened without following a symlink and checked
+    /// to be a regular file on that same handle. Anything else is "not found".
+    pub async fn open_attachment(
+        &self,
+        rel: &str,
+    ) -> Result<(std::fs::File, std::fs::Metadata), VaultError> {
+        let path = join_relative(&self.root, rel, "Attachment path")?;
+        let rel = rel.trim().to_string();
+        let not_found = || VaultError::NotFound("Attachment not found".into());
+        if !is_attachment(&rel) {
+            return Err(not_found());
+        }
+        if !self
+            .with_index(move |index| index.has_attachment(&rel))
+            .await?
+        {
+            return Err(not_found());
+        }
+        tokio::task::spawn_blocking(move || open_no_follow(&path))
+            .await
+            .map_err(std::io::Error::other)?
+            .ok_or_else(not_found)
     }
 
     /// Foam's daily-note template, when the vault has one (PRD-044 decision 7): "Today's
