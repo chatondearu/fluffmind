@@ -7,8 +7,8 @@ import {
 } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
-// Sidebar head: the vault button and its menu (PRD-044 § Vault switcher). One vault
-// (`--vault`): its name and settings only.
+// Sidebar head: the vault button and its menu (PRD-044 § Vault switcher). One vault: no
+// list, still Add vault (solo owner, team admin) and its settings.
 const { t } = useI18n()
 const { vaults, current, team, canAddVault } = useVaults()
 
@@ -43,10 +43,11 @@ function hint(role: VaultRole) {
         </span>
       </FluffmindMenuItem>
       <FluffmindMenuSeparator />
-      <FluffmindMenuItem v-if="canAddVault" icon="i-lucide-plus" @select="navigateTo('/onboarding')">
-        {{ t('shell.vault.add') }}
-      </FluffmindMenuItem>
     </template>
+    <!-- Also with one vault: the only way to add a second one from the shell. -->
+    <FluffmindMenuItem v-if="canAddVault" icon="i-lucide-plus" @select="navigateTo('/onboarding')">
+      {{ t('shell.vault.add') }}
+    </FluffmindMenuItem>
     <FluffmindMenuItem icon="i-lucide-settings-2" @select="navigateTo('/settings/vault')">
       {{ t('shell.vault.settings') }}
     </FluffmindMenuItem>
