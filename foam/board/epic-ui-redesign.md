@@ -47,7 +47,7 @@ The next card does not start until the owner has seen a demo of the running app 
 | Checkpoint | Demo | Owner OK |
 | ---------- | ---- | -------- |
 | 1 — after UI-3 | UI-3 app shell next to the prototype (#188) | OK, owner 2026-12-08 ("démo UI-3 ok") |
-| 2 — after UI-6 | — | — |
+| 2 — after UI-6 | UI-4, UI-5 and UI-6 (palette, note page, graph) next to the prototype | OK, owner 2026-12-08 ("demo 2 ok") |
 | 3 — UI-10 sign-off | — | — |
 
 ## Parity suite (UI-0)
