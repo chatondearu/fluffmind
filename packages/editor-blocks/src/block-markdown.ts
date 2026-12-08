@@ -14,7 +14,7 @@ function assignBlockIds(blocks: BlockNode[]): BlockNode[] {
 
 function parseMarkdownFragment(markdown: string): BlockNode[] {
   const ast = markdownProcessor.parse(markdown)
-  return assignBlockIds(mdastToBlocks(ast))
+  return assignBlockIds(mdastToBlocks(ast, markdown))
 }
 
 /** True when plain text contains block-level markdown shorthand worth re-parsing. */

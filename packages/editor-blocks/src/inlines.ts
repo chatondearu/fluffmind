@@ -76,7 +76,7 @@ function parseSingleLineMarkdown(fragment: string): InlineNode[] {
   const first = ast.children[0]
   let parsed: InlineNode[]
   if (first?.type === 'paragraph') {
-    parsed = phrasingToInlines(first.children)
+    parsed = phrasingToInlines(first.children, core)
   }
   else if (first?.type === 'heading') {
     // Keep ATX markers editable as plain text for promote-on-blur.

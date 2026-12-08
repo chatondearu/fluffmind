@@ -4,6 +4,7 @@ import type {
   Image,
   List,
   ListItem,
+  Node,
   Paragraph,
   PhrasingContent,
   Root,
@@ -20,23 +21,31 @@ function block(partial: Omit<BlockNode, 'id'> & { id?: string }): BlockNode {
   return { id: partial.id ?? createBlockId(), ...partial }
 }
 
-/** Convert a remark mdast root into block nodes (#57). */
-export function mdastToBlocks(ast: Root): BlockNode[] {
-  return ast.children.flatMap(node => blockFromTopLevel(node))
+/**
+ * Convert a remark mdast root into block nodes (#57). `source` is the Markdown `ast` was
+ * parsed from: a node the editor does not model keeps its exact text.
+ */
+export function mdastToBlocks(ast: Root, source: string): BlockNode[] {
+  return ast.children.flatMap(node => blockFromTopLevel(node, source))
 }
 
-function blockFromTopLevel(node: Content): BlockNode[] {
+/** A node's text in `source`. */
+export function sourceOf(node: Node, source: string): string {
+  return source.slice(node.position?.start.offset ?? 0, node.position?.end.offset ?? 0)
+}
+
+export function blockFromTopLevel(node: Content, source: string): BlockNode[] {
   switch (node.type) {
     case 'paragraph':
-      return paragraphToBlocks(node)
+      return paragraphToBlocks(node, source)
     case 'heading':
       return [block({
         type: 'heading',
         level: node.depth,
-        inlines: phrasingToInlines(node.children),
+        inlines: phrasingToInlines(node.children, source),
       })]
     case 'list':
-      return flattenList(node, 0)
+      return flattenList(node, 0, source)
     case 'code':
       if ((node.lang ?? '').toLowerCase() === 'mermaid') {
         return [block({
@@ -52,25 +61,26 @@ function blockFromTopLevel(node: Content): BlockNode[] {
     case 'table':
       return [block({
         type: 'table',
-        rows: tableToRows(node),
+        rows: tableToRows(node, source),
       })]
     case 'blockquote':
-      return blockquoteToBlocks(node)
+      return blockquoteToBlocks(node, source)
     case 'thematicBreak':
       return [block({ type: 'divider' })]
     case 'image':
       return [imageToBlock(node)]
     default:
-      return [block({ type: 'fallback', raw: `[unsupported:${node.type}]` })]
+      // HTML, definitions, footnotes…: shown read-only, written back as they were.
+      return [block({ type: 'fallback', raw: sourceOf(node, source) })]
   }
 }
 
-function paragraphToBlocks(node: Paragraph): BlockNode[] {
+function paragraphToBlocks(node: Paragraph, source: string): BlockNode[] {
   const children = node.children
   if (children.length === 1 && children[0]!.type === 'image') {
     return [imageToBlock(children[0])]
   }
-  return [block({ type: 'paragraph', inlines: phrasingToInlines(children) })]
+  return [block({ type: 'paragraph', inlines: phrasingToInlines(children, source) })]
 }
 
 function imageToBlock(node: Image): BlockNode {
@@ -91,13 +101,13 @@ function inlinePlainText(inlines: InlineNode[]): string {
   }).join('')
 }
 
-function blockquoteToBlocks(node: Blockquote): BlockNode[] {
+function blockquoteToBlocks(node: Blockquote, source: string): BlockNode[] {
   const paragraphs = node.children.filter((child): child is Paragraph => child.type === 'paragraph')
   if (paragraphs.length === 0) {
     return [block({ type: 'blockquote', inlines: [{ type: 'text', value: '' }] })]
   }
 
-  const firstInlines = phrasingToInlines(paragraphs[0]!.children)
+  const firstInlines = phrasingToInlines(paragraphs[0]!.children, source)
   const firstText = inlinePlainText(firstInlines)
   const firstLine = firstText.split('\n')[0]?.trim() ?? ''
   const calloutMatch = firstLine.match(CALLOUT_RE)
@@ -118,7 +128,7 @@ function blockquoteToBlocks(node: Blockquote): BlockNode[] {
       if (bodyInlines.length > 0) {
         bodyInlines.push({ type: 'text', value: '\n' })
       }
-      bodyInlines.push(...phrasingToInlines(paragraphs[i]!.children))
+      bodyInlines.push(...phrasingToInlines(paragraphs[i]!.children, source))
     }
     return [block({
       type: 'callout',
@@ -133,7 +143,7 @@ function blockquoteToBlocks(node: Blockquote): BlockNode[] {
     if (inlines.length > 0) {
       inlines.push({ type: 'text', value: '\n' })
     }
-    inlines.push(...phrasingToInlines(paragraph.children))
+    inlines.push(...phrasingToInlines(paragraph.children, source))
   }
   return [block({ type: 'blockquote', inlines })]
 }
@@ -142,7 +152,7 @@ function blockquoteToBlocks(node: Blockquote): BlockNode[] {
  * Flatten a mdast list tree into one top-level list block per item (Notion-style).
  * Nested lists become siblings with a higher `indent`.
  */
-function flattenList(list: List, depth: number): BlockNode[] {
+function flattenList(list: List, depth: number, source: string): BlockNode[] {
   const result: BlockNode[] = []
   for (const item of list.children) {
     const isTask = item.checked === true || item.checked === false
@@ -151,7 +161,7 @@ function flattenList(list: List, depth: number): BlockNode[] {
       : list.ordered
         ? 'orderedList'
         : 'bulletList'
-    result.push(...flattenListItem(item, type, depth))
+    result.push(...flattenListItem(item, type, depth, source))
   }
   return result
 }
@@ -160,6 +170,7 @@ function flattenListItem(
   item: ListItem,
   type: 'bulletList' | 'orderedList' | 'taskList',
   depth: number,
+  source: string,
 ): BlockNode[] {
   const result: BlockNode[] = []
   let paragraphInlines: InlineNode[] | null = null
@@ -169,13 +180,13 @@ function flattenListItem(
   for (const child of item.children) {
     if (child.type === 'paragraph') {
       if (paragraphInlines === null) {
-        paragraphInlines = phrasingToInlines(child.children)
+        paragraphInlines = phrasingToInlines(child.children, source)
       }
       else {
         paragraphInlines = [
           ...paragraphInlines,
           { type: 'text', value: '\n' },
-          ...phrasingToInlines(child.children),
+          ...phrasingToInlines(child.children, source),
         ]
       }
     }
@@ -183,7 +194,7 @@ function flattenListItem(
       nestedLists.push(child)
     }
     else {
-      otherBlocks.push(...blockFromTopLevel(child as Content))
+      otherBlocks.push(...blockFromTopLevel(child as Content, source))
     }
   }
 
@@ -203,22 +214,22 @@ function flattenListItem(
   }))
 
   for (const nested of nestedLists) {
-    result.push(...flattenList(nested, depth + 1))
+    result.push(...flattenList(nested, depth + 1, source))
   }
 
   result.push(...otherBlocks)
   return result
 }
 
-function tableToRows(node: { children: Array<{ children: TableCell[] }> }): TableRow[] {
+function tableToRows(node: { children: Array<{ children: TableCell[] }> }, source: string): TableRow[] {
   return node.children.map(row => ({
-    cells: row.children.map(cell => phrasingToInlines(cell.children as PhrasingContent[])),
+    cells: row.children.map(cell => phrasingToInlines(cell.children as PhrasingContent[], source)),
   }))
 }
 
-export function phrasingToInlines(nodes: PhrasingContent[]): InlineNode[] {
+export function phrasingToInlines(nodes: PhrasingContent[], source: string): InlineNode[] {
   return nodes.flatMap(node => {
-    const converted = phrasingToInline(node)
+    const converted = phrasingToInline(node, source)
     if (!converted) {
       return []
     }
@@ -226,7 +237,7 @@ export function phrasingToInlines(nodes: PhrasingContent[]): InlineNode[] {
   })
 }
 
-function phrasingToInline(node: PhrasingContent): InlineNode | InlineNode[] | null {
+function phrasingToInline(node: PhrasingContent, source: string): InlineNode | InlineNode[] | null {
   switch (node.type) {
     case 'text':
       return expandTextWithWikilinks(node.value)
@@ -234,13 +245,13 @@ function phrasingToInline(node: PhrasingContent): InlineNode | InlineNode[] | nu
       return {
         type: 'strong',
         value: '',
-        children: phrasingToInlines(node.children),
+        children: phrasingToInlines(node.children, source),
       }
     case 'emphasis':
       return {
         type: 'emphasis',
         value: '',
-        children: phrasingToInlines(node.children),
+        children: phrasingToInlines(node.children, source),
       }
     case 'inlineCode':
       return { type: 'inlineCode', value: node.value }
@@ -249,13 +260,14 @@ function phrasingToInline(node: PhrasingContent): InlineNode | InlineNode[] | nu
         type: 'link',
         value: '',
         url: node.url,
-        children: phrasingToInlines(node.children),
+        children: phrasingToInlines(node.children, source),
       }
     case 'image':
       return { type: 'text', value: `![${node.alt ?? ''}](${node.url})` }
     case 'break':
       return { type: 'text', value: '\n' }
     default:
-      return null
+      // Inline HTML, reference links, footnote references, strikethrough…: their text as is.
+      return { type: 'text', value: sourceOf(node, source) }
   }
 }

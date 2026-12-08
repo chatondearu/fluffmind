@@ -16,7 +16,7 @@ use crate::fsio::write_atomic;
 use crate::index::{
     in_content_roots, read_lossy, Graph, GraphNode, Index, NoteRead, NoteSummary, SearchHit,
 };
-use crate::parser::{parse_note, serialize_note_file};
+use crate::parser::{parse_note, patch_note_file, serialize_note_file};
 
 /// Marks an explicit (possibly empty) folder; same name as the Node server's.
 pub const FOLDER_MARKER: &str = ".fluffmind-folder";
@@ -276,19 +276,28 @@ impl Vault {
                 return Err(VaultError::Conflict("Content hash mismatch".into()));
             }
         }
-        let kept = match (save.frontmatter, &existing) {
-            (None, Some(raw)) => match parse_note(raw).map(|note| note.frontmatter) {
-                Ok(Value::Object(map)) => map,
-                // A frontmatter the parser refuses is never dropped by a body-only save.
-                _ => {
-                    return Err(invalid(
-                        "The note's frontmatter cannot be kept: fix it first",
-                    ))
-                }
-            },
-            _ => Map::new(),
+        // The frontmatter block as written, but for the keys the save changes.
+        let patched = existing
+            .as_deref()
+            .and_then(|raw| patch_note_file(raw, save.body, save.frontmatter));
+        let raw = match patched {
+            Some(raw) => raw,
+            None => {
+                let kept = match (save.frontmatter, &existing) {
+                    (None, Some(raw)) => match parse_note(raw).map(|note| note.frontmatter) {
+                        Ok(Value::Object(map)) => map,
+                        // A frontmatter the parser refuses is never dropped by a body-only save.
+                        _ => {
+                            return Err(invalid(
+                                "The note's frontmatter cannot be kept: fix it first",
+                            ))
+                        }
+                    },
+                    _ => Map::new(),
+                };
+                serialize_note_file(save.body, save.frontmatter.unwrap_or(&kept))
+            }
         };
-        let raw = serialize_note_file(save.body, save.frontmatter.unwrap_or(&kept));
         write_atomic(&path, raw.as_bytes()).await?;
         self.index.note_changed(&path);
         Ok((existing.is_none(), content_hash(&raw)))

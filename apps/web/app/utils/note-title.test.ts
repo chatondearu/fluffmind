@@ -1,5 +1,6 @@
 import { blockPlainText } from '@fluffmind/editor-blocks/src/block-text'
 import { parseMarkdownToDocument } from '@fluffmind/editor-blocks/src/document'
+import { LOSSLESS_CORPUS } from '@fluffmind/editor-blocks/src/fixtures/lossless-corpus'
 import { describe, expect, it } from 'vitest'
 
 import cases from './fixtures/note-titles.json'
@@ -39,6 +40,14 @@ describe('page title', () => {
     expect(documentMarkdown(heading, 'New title', bodyBlocks)).toBe('# New title\n\nBody [[a]]')
     expect(documentMarkdown(heading, '  ', bodyBlocks)).toBe('Body [[a]]')
   })
+
+  it.each([...LOSSLESS_CORPUS, ['title then a raw block', '\n# Title\n<!-- c -->\n\n[r]: https://x\n']])(
+    'the note page writes back %s as it was read',
+    (_label, markdown) => {
+      const { heading, bodyBlocks } = load(markdown)
+      expect(documentMarkdown(heading, heading?.text ?? '', bodyBlocks)).toBe(markdown)
+    },
+  )
 
   it('shows the heading as the tree does', () => {
     expect(load('# *Big* [[plan]]').heading?.text).toBe('Big [[plan]]')
