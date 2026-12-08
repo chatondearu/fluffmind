@@ -8,8 +8,8 @@
 #
 # Setup: create the resource from this file, set FLUFFMIND_ADMIN_EMAIL, deploy. Then sign in
 # at the generated URL with that email and SERVICE_PASSWORD_ADMIN, and add vaults under
-# /vaults (README § Deploying). The first start creates the admin; later starts ignore both
-# variables. Git remotes for snapshots: a deploy key or credential helper in the data volume.
+# /vaults (README § VPS). The first start creates the admin; later starts ignore both
+# variables. A resource that ran v1: docker-compose.coolify-from-v1.yml instead.
 
 services:
   fluffmind:

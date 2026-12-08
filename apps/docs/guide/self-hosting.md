@@ -76,4 +76,7 @@ Health check: `GET /health` (no auth), used by the image's `HEALTHCHECK`.
 ## From v1
 
 See the README § From v1: `fluffmind migrate-from-v1 --dump v1.sql --dry-run`, read the
-report, then run it without `--dry-run`.
+report, then run it without `--dry-run`. A Coolify resource that ran v1 follows README
+§ VPS / Coolify from v1: auto-deploy off, `pg_dump` before switching (the new compose has no
+Postgres), `docker-compose.coolify-from-v1.yml` to mount the old note volumes under
+`/vaults`, migrate, and how to roll back.
