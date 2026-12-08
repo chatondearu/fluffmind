@@ -528,6 +528,27 @@ async fn a_cloned_repository_becomes_a_synced_vault() {
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert!(!f.path("vaults/again").exists());
+    // Nor an id that differs only by case: on macOS it would share `keys/notes/`.
+    let before = std::fs::read_to_string(f.data().join("keys/notes/id_ed25519")).unwrap();
+    for uri in [
+        "/api/admin/vaults/Notes/key",
+        "/api/admin/vaults/NOTES/clone",
+    ] {
+        let (status, body) = f
+            .send(
+                Method::POST,
+                uri,
+                Some(json!({ "rotate": true, "url": URL, "branch": "main", "path": f.path("vaults/again") })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{uri}: {body}");
+        assert!(body["error"].as_str().unwrap().contains("only by case"));
+    }
+    assert!(!f.path("vaults/again").exists());
+    assert_eq!(
+        std::fs::read_to_string(f.data().join("keys/notes/id_ed25519")).unwrap(),
+        before
+    );
     no_private_key_answered(
         &f,
         &std::fs::read_to_string(f.data().join("keys/notes/id_ed25519")).unwrap(),
