@@ -5,13 +5,13 @@
     "found.icons": { "card": "ui-redesign-1-tokens", "done": true },
     "found.font": { "card": "ui-redesign-1-tokens", "done": true },
     "found.i18n": { "card": "ui-redesign-1-tokens", "done": true },
-    "found.buttons": { "card": "ui-redesign-9-settings-team", "done": false },
+    "found.buttons": { "card": "ui-redesign-9-settings-team", "done": true },
     "found.fields": { "card": "ui-redesign-8-lock-onboarding", "done": true },
     "found.segmented-tabs": { "card": "ui-redesign-5-note-page", "done": true },
     "found.menus": { "card": "ui-redesign-3-app-shell", "done": true },
     "found.dialog": { "card": "ui-redesign-3-app-shell", "done": true },
     "found.toasts": { "card": "ui-redesign-3-app-shell", "done": true },
-    "found.secret": { "card": "ui-redesign-9-settings-team", "done": false },
+    "found.secret": { "card": "ui-redesign-9-settings-team", "done": true },
 
     "shell.a11y": { "card": "ui-redesign-3-app-shell", "done": true },
     "shell.vault-button": { "card": "ui-redesign-3-app-shell", "done": true },
@@ -75,19 +75,19 @@
     "lock.team-signin": { "card": "ui-redesign-8-lock-onboarding", "done": true },
     "lock.onboarding": { "card": "ui-redesign-8-lock-onboarding", "done": true },
 
-    "settings.layout": { "card": "ui-redesign-9-settings-team", "done": false },
-    "settings.container": { "card": "ui-redesign-9-settings-team", "done": false },
-    "settings.appearance": { "card": "ui-redesign-9-settings-team", "done": false },
-    "settings.vault": { "card": "ui-redesign-9-settings-team", "done": false },
-    "settings.agents": { "card": "ui-redesign-9-settings-team", "done": false },
-    "settings.security-solo": { "card": "ui-redesign-9-settings-team", "done": false },
-    "settings.security-team": { "card": "ui-redesign-9-settings-team", "done": false },
-    "settings.team-members": { "card": "ui-redesign-9-settings-team", "done": false },
-    "settings.team-teams": { "card": "ui-redesign-9-settings-team", "done": false },
-    "settings.team-access": { "card": "ui-redesign-9-settings-team", "done": false },
-    "settings.team-invites": { "card": "ui-redesign-9-settings-team", "done": false },
-    "settings.invite-dialog": { "card": "ui-redesign-9-settings-team", "done": false },
-    "settings.mobile": { "card": "ui-redesign-9-settings-team", "done": false }
+    "settings.layout": { "card": "ui-redesign-9-settings-team", "done": true },
+    "settings.container": { "card": "ui-redesign-9-settings-team", "done": true },
+    "settings.appearance": { "card": "ui-redesign-9-settings-team", "done": true },
+    "settings.vault": { "card": "ui-redesign-9-settings-team", "done": true },
+    "settings.agents": { "card": "ui-redesign-9-settings-team", "done": true },
+    "settings.security-solo": { "card": "ui-redesign-9-settings-team", "done": true },
+    "settings.security-team": { "card": "ui-redesign-9-settings-team", "done": true },
+    "settings.team-members": { "card": "ui-redesign-9-settings-team", "done": true },
+    "settings.team-teams": { "card": "ui-redesign-9-settings-team", "done": true },
+    "settings.team-access": { "card": "ui-redesign-9-settings-team", "done": true },
+    "settings.team-invites": { "card": "ui-redesign-9-settings-team", "done": true },
+    "settings.invite-dialog": { "card": "ui-redesign-9-settings-team", "done": true },
+    "settings.mobile": { "card": "ui-redesign-9-settings-team", "done": true }
   },
   "screens": {
     "note": { "card": "ui-redesign-5-note-page", "done": true },
@@ -98,7 +98,7 @@
     "board": { "card": "ui-redesign-7-boards", "done": true },
     "lock": { "card": "ui-redesign-8-lock-onboarding", "done": true },
     "onboarding": { "card": "ui-redesign-8-lock-onboarding", "done": true },
-    "settings-agents": { "card": "ui-redesign-9-settings-team", "done": false },
-    "settings-team": { "card": "ui-redesign-9-settings-team", "done": false }
+    "settings-agents": { "card": "ui-redesign-9-settings-team", "done": true },
+    "settings-team": { "card": "ui-redesign-9-settings-team", "done": true }
   }
 }

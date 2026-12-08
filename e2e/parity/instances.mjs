@@ -11,6 +11,8 @@
 //   link, then gets their teams, disabled flag and vault grants. The seed checks them back (and
 //   that Linus, the member parity.ts signs in as for read-only checks, sees Handbook as owner
 //   and Archive as read). Every account's password is PASSWORD (parity.ts signs in with it).
+//   Settings (UI-9) adds the prototype's pending invitation and a second (Firefox) Ada session;
+//   solo instances get data.js's agent tokens on Handbook.
 //
 // The server is a plain child (no detach): it is killed when start fails at any step, on
 // stop(), and with the runner's process group on Ctrl+C. Log: <out dir>/fluffmind.log.
@@ -70,12 +72,14 @@ export async function startInstance ({ bin, out, port, team = false, lock = 'non
         throw new Error(`${base}/health: no answer (exit ${server.exitCode}). Log:\n${readFileSync(log, 'utf8')}`)
       await sleep(200)
     }
-    if (team)
+    if (team) {
       await seed(base)
-    else if (SECRETS[lock])
-      await seedPins(base, await unlock(base, SECRETS[lock]))
-    else
-      await seedPins(base)
+    }
+    else {
+      const cookie = SECRETS[lock] ? await unlock(base, SECRETS[lock]) : undefined
+      await seedPins(base, cookie)
+      await seedTokens(base, cookie)
+    }
   }
   catch (error) {
     await stop()
@@ -106,6 +110,16 @@ async function seedPins (base, cookie) {
     const pins = ['index', 'roadmap', 'memory/index'].filter(p => notes.includes(p))
     await send(base, 'PUT', `/api/vaults/${id}/prefs/pins`, { pins }, cookie)
   }
+}
+
+/**
+ * The prototype's agent tokens (data.js `tokens`) on Handbook, agent access on (R6), for the
+ * Settings → Agents tests (UI-9). Their secrets are never used.
+ */
+async function seedTokens (base, cookie) {
+  await send(base, 'PATCH', '/api/vaults/handbook/agent', { agentEnabled: true }, cookie)
+  for (const t of context.window.FM_DATA.tokens)
+    await send(base, 'POST', '/api/vaults/handbook/agent/tokens', { name: t.name, scope: t.scope }, cookie)
 }
 
 /** The session cookie of a solo lock opened with `secret` (`fm_session=…`). */
@@ -169,5 +183,14 @@ async function seed (base) {
   // The prototype's pins, for both people the tests sign in as.
   await seedPins(base, cookie)
   await seedPins(base, linus)
+  // Settings (UI-9): the prototype's pending invitation (team core · Handbook write, in 6 d)
+  // and Ada's other session (Firefox on Linux).
+  await api('POST', '/api/admin/invitations', { team: teamId.core, vault: 'handbook', role: 'write', expiresInHours: 144 })
+  const firefox = await fetch(new URL('/login', base), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'user-agent': 'Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0' },
+    body: JSON.stringify({ email: admin.email, password: PASSWORD }),
+  })
+  assert.ok(firefox.ok, `Firefox sign-in: ${firefox.status}`)
   console.log(`team instance on ${base}: ${users.length} users, ${teams.length} teams, grants on ${Object.keys(grants).join(', ')}`)
 }

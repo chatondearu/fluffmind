@@ -1,0 +1,178 @@
+<script setup lang="ts">
+import { FluffmindButton, FluffmindConfirmDialog, FluffmindRadioGroup, FluffmindTextField, useToast } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
+
+import type { SnapshotStatus } from '../../composables/useVaults'
+import { loadVaults } from '../../composables/useVaults'
+import { parseRoots } from '../../utils/settings'
+
+// Settings → Vault (UI-9, prototype vaultSettingsHtml): the vault's `[[vaults]]` entry through
+// `/api/admin/vaults` (admins, the solo owner: R5a / UI-8), Git snapshots, "Snapshot now", and
+// "Remove vault…", which drops the entry and never deletes the folder.
+const { t } = useI18n()
+const toast = useToast()
+const { vault, team, admin, session } = await useSettings()
+
+interface Entry { id: string, name?: string | null, path: string, contentRoots: string[], git: string, gitInit: boolean }
+const id = computed(() => vault.value?.id ?? '')
+const owner = computed(() => vault.value?.role === 'owner')
+// Entry fields stay admin-only (R5a); the solo owner edits them too (UI-8).
+const canEdit = computed(() => owner.value && (!team.value || admin.value))
+const listed = canEdit.value
+  ? await $fetch<{ editable: boolean, vaults: Entry[] }>('/api/admin/vaults').catch(() => null)
+  : null
+const entry = ref(listed?.vaults.find(v => v.id === id.value) ?? null)
+const editable = computed(() => canEdit.value && !!listed?.editable && !!entry.value)
+
+const name = ref(entry.value?.name ?? vault.value?.name ?? id.value)
+const roots = ref(entry.value?.contentRoots.join(', ') ?? '')
+const { status: snapshot, label: snapshotLabel } = useSnapshotStatus(id.value)
+snapshot.value = (await $fetch<{ snapshot?: SnapshotStatus }>(vaultApi(id.value, 'sync-status')).catch(() => null))?.snapshot
+const git = ref(entry.value?.git ?? snapshot.value?.mode ?? 'off')
+const hasGit = computed(() => session.value?.git !== false)
+const justNow = ref(false)
+const snapshotting = ref(false)
+const removing = ref(false)
+
+const notice = computed(() => {
+  if (!owner.value) return t('settings.vault.ownerOnly')
+  if (!canEdit.value) return t('settings.vault.adminOnly')
+  if (listed && !listed.editable) return t('settings.vault.notEditable')
+  if (!listed) return t('settings.vault.loadFailed')
+  return ''
+})
+const statusText = computed(() => justNow.value && snapshot.value?.status === 'clean'
+  ? t('settings.vault.snapshotJustNow')
+  : snapshotLabel.value)
+const statusDot = computed(() => ({
+  off: 'dot-off',
+  unavailable: 'dot-off',
+  clean: 'dot-ok',
+  pending: 'dot-warn',
+  diverged: 'dot-warn',
+  error: 'dot-error',
+})[snapshot.value?.mode === 'off' ? 'off' : snapshot.value?.status ?? 'off'])
+
+async function save() {
+  if (!editable.value || !entry.value) return
+  const label = name.value.trim()
+  if (!label) {
+    name.value = entry.value.name ?? id.value
+    return
+  }
+  const next = { ...entry.value, name: label, contentRoots: parseRoots(roots.value), git: git.value }
+  try {
+    await $fetch(`/api/admin/vaults/${encodeURIComponent(id.value)}`, {
+      method: 'PUT',
+      body: { name: next.name, path: next.path, contentRoots: next.contentRoots, git: next.git, gitInit: next.gitInit },
+    })
+    entry.value = next
+    await loadVaults()
+    snapshot.value = (await $fetch<{ snapshot?: SnapshotStatus }>(vaultApi(id.value, 'sync-status')).catch(() => null))?.snapshot
+    toast.show(t('settings.vault.saved'))
+  }
+  catch (error) {
+    toast.show((error as { data?: { error?: string } }).data?.error ?? t('settings.saveFailed'), 'error')
+  }
+}
+
+async function snapshotNow() {
+  if (snapshotting.value) return
+  snapshotting.value = true
+  try {
+    const res = await $fetch<{ snapshot: SnapshotStatus }>(vaultApi(id.value, 'sync/snapshot'), { method: 'POST', body: {} })
+    snapshot.value = res.snapshot
+    justNow.value = res.snapshot.status === 'clean'
+    toast.show(justNow.value ? t('settings.vault.snapshotDone') : snapshotLabel.value, res.snapshot.status === 'error' ? 'error' : undefined)
+  }
+  catch {
+    toast.show(t('sync.snapshotFailed'), 'error')
+  }
+  finally {
+    snapshotting.value = false
+  }
+}
+
+async function remove() {
+  try {
+    await $fetch(`/api/admin/vaults/${encodeURIComponent(id.value)}`, { method: 'DELETE', body: {} })
+    toast.show(t('settings.vault.removed', { name: name.value }))
+    await loadVaults()
+    await navigateTo('/')
+  }
+  catch (error) {
+    toast.show((error as { data?: { error?: string } }).data?.error ?? t('settings.saveFailed'), 'error')
+  }
+}
+</script>
+
+<template>
+  <div>
+    <h1>{{ t('settings.vault.title', { name: vault?.name ?? id }) }}</h1>
+    <p v-if="notice" class="help settings-notice">
+      {{ notice }}
+    </p>
+    <div class="field">
+      <FluffmindTextField v-model="name" :label="t('settings.vault.name')" :disabled="!editable" @change="save" />
+    </div>
+    <div class="field">
+      <FluffmindTextField :model-value="entry?.path ?? ''" :label="t('settings.vault.folder')" :help="t('settings.vault.folderHelp')" disabled />
+    </div>
+    <div class="field">
+      <FluffmindTextField v-model="roots" :label="t('settings.vault.roots')" :help="t('settings.vault.rootsHelp')" :placeholder="t('settings.vault.rootsPlaceholder')" :disabled="!editable" @change="save" />
+    </div>
+
+    <h2>{{ t('settings.vault.git') }}</h2>
+    <p class="help">
+      {{ t('settings.vault.gitHelp') }}
+    </p>
+    <FluffmindRadioGroup
+      v-model="git"
+      :label="t('settings.vault.git')"
+      label-hidden
+      :disabled="!editable"
+      :help="hasGit ? undefined : t('settings.vault.noGit')"
+      :options="[
+        { value: 'off', label: t('settings.vault.gitOff') },
+        { value: 'commit', label: t('settings.vault.gitCommit'), disabled: !hasGit },
+        { value: 'sync', label: t('settings.vault.gitSync'), disabled: !hasGit },
+      ]"
+      @update:model-value="save"
+    />
+    <div class="settings-status">
+      <span class="dot" :class="statusDot" aria-hidden="true" />
+      <span>{{ statusText }}</span>
+      <FluffmindButton variant="secondary" :disabled="!owner || snapshotting" @click="snapshotNow">
+        <span class="i-lucide-git-commit-horizontal" aria-hidden="true" />
+        {{ t('sync.snapshotNow') }}
+      </FluffmindButton>
+    </div>
+
+    <template v-if="editable">
+      <h2>{{ t('settings.vault.danger') }}</h2>
+      <div class="setting">
+        <div>
+          <div class="setting-title">
+            {{ t('settings.vault.removeTitle') }}
+          </div>
+          <p class="help">
+            {{ t('settings.vault.removeHelp') }}
+          </p>
+        </div>
+        <FluffmindButton variant="danger" @click="removing = true">
+          {{ t('settings.vault.remove') }}
+        </FluffmindButton>
+      </div>
+      <FluffmindConfirmDialog
+        v-model:open="removing"
+        :title="t('settings.vault.removeConfirm', { name })"
+        :description="t('settings.vault.removeDescription')"
+        :confirm-label="t('settings.vault.removeAction')"
+        :cancel-label="t('dialog.cancel')"
+        :close-label="t('common.close')"
+        danger
+        @confirm="remove"
+      />
+    </template>
+  </div>
+</template>

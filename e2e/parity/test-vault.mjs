@@ -9,6 +9,7 @@
 // first vault). Archive is read-only in the team shape through a `read` grant (data.js
 // `grants`), which instances.mjs sets through the API: fluffmind.toml has no such field.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -38,6 +39,13 @@ for (const vault of vaults) {
   const written = readdirSync(dir, { recursive: true }).filter(f => String(f).endsWith('.md'))
   assert.equal(written.length, Object.keys(vault.notes).length, `vault ${vault.id}: every note written`)
   toml.push('', '[[vaults]]', `id = ${JSON.stringify(vault.id)}`, `name = ${JSON.stringify(vault.name)}`, `path = ${JSON.stringify(dir)}`)
+  if (vault.id === 'handbook') {
+    // The prototype's Handbook commits snapshots (settings.vault). Its own repository: the
+    // binary never inits one inside an enclosing work tree, and this folder sits in ours.
+    const init = spawnSync('git', ['init', '-q', dir], { stdio: 'inherit' })
+    if (init.status === 0)
+      toml.push('git = "commit"')
+  }
 }
 mkdirSync(path.join(root, 'data'), { recursive: true })
 writeFileSync(path.join(root, 'data', 'fluffmind.toml'), `${toml.join('\n')}\n`)

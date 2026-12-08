@@ -21,8 +21,6 @@ a class in `server.rs::need` and a row in its route-table tests.
 - API answer shapes live in `app/utils/vault-types.ts` (the former Node server's shapes, kept
   by the binary: `GET /api/notes`, `/api/notes/:id`, `/api/graph`).
 - Live updates: `useVaultInvalidate` opens `EventSource('/api/events?vault=<id>')`.
-- Some screens still call routes the binary never had (e.g. GitHub, v1 workspaces); the
-  settings and team screens that replace them are card UI-9.
 
 ## Conventions
 
@@ -119,3 +117,18 @@ a class in `server.rs::need` and a row in its route-table tests.
   the solo owner and team admins), adds an `index` note to an empty folder, then opens
   `/v/<id>`. Id and default folder (next to the first vault) are `utils/onboarding.ts`. The
   Git remote source is disabled until the binary clones (`ui-redesign-onboarding-git-clone`).
+
+## Settings (PRD-044 UI-9)
+
+- `pages/settings.vue` is the layout (section list + one `settings-content` container, max
+  `--fm-settings-content-width`); each section is a child page under `pages/settings/`.
+  `useSettings()` (`composables/useSettings.ts`) gives the sections this session has (Team:
+  team mode, admins or vault owners) and picks the vault Vault and Agents show (current, else
+  last visited, else first). It runs its composables before its `await`: vue-i18n and
+  `useState` need the setup context. Styles: `assets/css/settings.css`.
+- Below 768px (`useMobile()`) the section strip, the Team tabs and each section's primary
+  button are rendered after what they follow (DOM order = visual order), not moved with CSS.
+- Selects whose value matters (roles, access, vault) are native `<select class="settings-select">`.
+- Secrets (a new agent token) show once in a `SecretBox`, never in a toast. Invitation links
+  are copied only from the dialog that creates them: the binary keeps them hashed.
+- Pure helpers (dates, devices, filters, vault pick) are `utils/settings.ts` with tests.

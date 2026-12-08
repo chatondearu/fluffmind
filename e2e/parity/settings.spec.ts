@@ -1,9 +1,11 @@
 // Epic § Settings (UI-9).
-import { expect, expectNearBottom, item, test } from './parity'
+import { expect, expectNearBottom, item, test, UNLOCK_TIMEOUT } from './parity'
 
 const TEAM_TABS = ['Members', 'Teams', 'Vault access', 'Invitations']
 
-test(...item('settings.layout', 'section list + pane; Team only in team mode; horizontal strip at the bottom on mobile'), async ({ page, ui }) => {
+// Owner decision (2026-12-08): no single app instance runs a team page and a solo page, so the
+// item is one test per shape (README.md § Targets), as palette.commands.
+test(...item('settings.layout', 'team: section list + pane, Team listed; horizontal strip at the bottom on mobile', { part: 'team' }), async ({ page, ui }) => {
   await ui.open('/settings/appearance', { mode: 'team' })
   const nav = page.getByRole('navigation', { name: 'Settings sections' })
   await expect(nav.getByRole('link')).toHaveText(['Appearance', 'Vault', 'Agents', 'Security', 'Team'])
@@ -13,6 +15,8 @@ test(...item('settings.layout', 'section list + pane; Team only in team mode; ho
   expect(content.x).toBeGreaterThanOrEqual(n.x + n.width)
 
   await page.setViewportSize({ width: 375, height: 812 })
+  // The app renders the strip again after the pane (its DOM order follows what you see): wait for it.
+  await expect(() => expectNearBottom(nav.getByRole('link', { name: 'Appearance' }))).toPass()
   const a = (await nav.getByRole('link', { name: 'Appearance' }).boundingBox())!
   const v = (await nav.getByRole('link', { name: 'Vault' }).boundingBox())!
   expect(Math.abs(a.y - v.y)).toBeLessThan(2)
@@ -20,11 +24,11 @@ test(...item('settings.layout', 'section list + pane; Team only in team mode; ho
   // Owner, 2026-12-07: the section strip sits at the bottom, under the content.
   await expectNearBottom(nav.getByRole('link', { name: 'Appearance' }))
   expect(a.y).toBeGreaterThan((await page.getByTestId('settings-content').getByRole('heading', { level: 1 }).boundingBox())!.y)
+})
 
-  const solo = ui.on(await page.context().newPage())
-  await solo.open('/settings/appearance', { mode: 'solo' })
-  await expect(solo.page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link')).toHaveText(['Appearance', 'Vault', 'Agents', 'Security'])
-  await solo.page.close()
+test(...item('settings.layout', 'solo: no Team section', { part: 'solo' }), async ({ page, ui }) => {
+  await ui.open('/settings/appearance', { mode: 'solo' })
+  await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link')).toHaveText(['Appearance', 'Vault', 'Agents', 'Security'])
 })
 
 test(...item('settings.container', 'one content container: same max width and left edge everywhere'), async ({ page, ui }) => {
@@ -86,6 +90,8 @@ test(...item('settings.vault', 'Vault: fields, Git snapshots, Snapshot now, owne
   await dialog.getByRole('button', { name: 'Cancel' }).click()
 
   await ui.open('/v/archive/n/index', { mode: 'team', user: 'linus' })
+  // Settings open on the vault last shown: let the note page show it first.
+  await expect(ui.title()).toBeVisible()
   await ui.go('/settings/vault')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Vault · Archive/)
   await expect(page.getByText('Only a vault owner or an admin can change these settings.')).toBeVisible()
@@ -93,7 +99,8 @@ test(...item('settings.vault', 'Vault: fields, Git snapshots, Snapshot now, owne
   await expect(page.getByRole('button', { name: 'Remove vault…' })).toHaveCount(0)
 })
 
-test(...item('settings.agents', 'Agents: MCP endpoint, tokens table, revoke with confirm, create shows the secret once'), async ({ page, ui }) => {
+// Revokes and creates tokens: its own instance on the app (the seeded tokens stay for the others).
+test(...item('settings.agents', 'Agents: MCP endpoint, tokens table, revoke with confirm, create shows the secret once', { mutates: true }), async ({ page, ui }) => {
   await ui.open('/settings/agents')
   await expect(page.getByTestId('secret').first().getByRole('button', { name: 'Copy MCP endpoint' })).toBeVisible()
   const table = page.getByRole('table')
@@ -114,7 +121,9 @@ test(...item('settings.agents', 'Agents: MCP endpoint, tokens table, revoke with
   await expect(table.getByRole('row', { name: /ci-bot/ })).toContainText('write')
 })
 
-test(...item('settings.security-solo', 'Security (solo): lock mode, loopback note, Change…, Lock now'), async ({ page, ui }) => {
+// Two shapes (README.md § Targets): the app sets no lock from a cancelled dialog, so "Lock now"
+// runs on a PIN-locked instance (UI-9), as palette.commands' `pin` part.
+test(...item('settings.security-solo', 'Security (solo, no lock): lock mode, loopback note, Change…', { part: 'none' }), async ({ page, ui }) => {
   await ui.open('/settings/security', { mode: 'solo' })
   const lock = page.getByRole('radiogroup', { name: 'Lock' })
   await expect(lock.getByRole('radio', { name: 'No lock' })).toBeChecked()
@@ -126,6 +135,13 @@ test(...item('settings.security-solo', 'Security (solo): lock mode, loopback not
   await expect(dialog.getByLabel('New PIN (6+ digits)')).toBeVisible()
   await expect(dialog.getByLabel('Repeat PIN')).toBeVisible()
   await dialog.getByRole('button', { name: 'Cancel' }).click()
+})
+
+test(...item('settings.security-solo', 'Security (solo, PIN lock): Lock now', { part: 'pin' }), async ({ page, ui }) => {
+  await ui.open('/settings/security', { mode: 'solo', lock: 'pin' })
+  await page.keyboard.type('123456')
+  // The lock card has an h1 too: wait for the settings behind it.
+  await expect(page.getByRole('radiogroup', { name: 'Lock' }).getByRole('radio', { name: 'PIN' })).toBeChecked({ timeout: UNLOCK_TIMEOUT })
   await page.getByRole('button', { name: 'Lock now' }).click()
   await expect(page.getByRole('heading', { name: 'Unlock FluffMind' })).toBeVisible()
 })
@@ -195,8 +211,15 @@ test(...item('settings.team-invites', 'Team → Invitations: pending links, Copy
   await expect(row).toContainText('in 6 d')
   await expect(row).toContainText('0 / 1')
   await expect(row.getByRole('button', { name: 'Revoke' })).toBeVisible()
-  await row.getByRole('button', { name: 'Copy link' }).click()
-  await expect(page.getByRole('status')).toContainText('Copied: https://')
+  if (ui.target === 'prototype') {
+    // Prototype gap (owner decision 2026-12-08): the binary keeps invitation links hashed, so
+    // the app copies a link only when it is created (settings.invite-dialog), never from here.
+    await row.getByRole('button', { name: 'Copy link' }).click()
+    await expect(page.getByRole('status')).toContainText('Copied: https://')
+  }
+  else {
+    await expect(row.getByRole('button', { name: 'Copy link' })).toHaveCount(0)
+  }
 })
 
 test(...item('settings.invite-dialog', 'invite dialog: team, vault + access, expiry, single use, link with copy'), async ({ page, ui }) => {
@@ -211,7 +234,8 @@ test(...item('settings.invite-dialog', 'invite dialog: team, vault + access, exp
   await dialog.getByRole('button', { name: 'Create link' }).click()
   await expect(dialog).toContainText('No email is sent')
   await dialog.getByRole('button', { name: 'Copy invitation link' }).click()
-  await expect(page.getByRole('status')).toContainText('Copied: https://')
+  // The app's link is on its own origin (http on the test instance).
+  await expect(page.getByRole('status')).toContainText(/Copied: https?:\/\/\S+\/invite\//)
 })
 
 test(...item('settings.mobile', 'mobile: Team tabs at the bottom; Invite people and Create token under their table'), async ({ page, ui }) => {

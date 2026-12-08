@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest'
+import { device, filterPeople, isoDay, parseRoots, pickVault, span, toMillis, vaultsOfTeam } from './settings'
+
+describe('toMillis', () => {
+  it('reads unix seconds and ISO strings', () => {
+    expect(toMillis(1_700_000_000)).toBe(1_700_000_000_000)
+    expect(toMillis('2026-11-30T00:00:00Z')).toBe(Date.UTC(2026, 10, 30))
+    expect(toMillis(null)).toBeNull()
+    expect(toMillis('not a date')).toBeNull()
+  })
+})
+
+describe('span', () => {
+  const t = 1_000_000_000_000
+  it('rounds to the largest unit', () => {
+    expect(span(t, t + 30_000)).toEqual({ unit: 'now' })
+    expect(span(t, t + 5 * 60_000)).toEqual({ unit: 'min', n: 5 })
+    expect(span(t, t + 3 * 3_600_000)).toEqual({ unit: 'h', n: 3 })
+    // An invitation created a moment ago for 144 h still reads "6 d".
+    expect(span(t, t + 144 * 3_600_000 - 5_000)).toEqual({ unit: 'd', n: 6 })
+    expect(span(t + 2 * 86_400_000, t)).toEqual({ unit: 'd', n: 2 })
+  })
+  it('formats days', () => {
+    expect(isoDay(Date.UTC(2026, 10, 30, 23))).toBe('2026-11-30')
+  })
+})
+
+describe('device', () => {
+  it('names browser and system', () => {
+    expect(device('Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0')).toEqual({ browser: 'Firefox', os: 'Linux' })
+    expect(device('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36')).toEqual({ browser: 'Chrome', os: 'macOS' })
+    expect(device('Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/131.0 Safari/537.36 Edg/131.0')).toEqual({ browser: 'Edge', os: 'Windows' })
+    expect(device('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1')).toEqual({ browser: 'Safari', os: 'iOS' })
+    expect(device('Mozilla/5.0 (Linux; Android 14) Chrome/131.0 Mobile Safari/537.36')).toEqual({ browser: 'Chrome', os: 'Android' })
+    expect(device(null)).toEqual({ browser: null, os: null })
+  })
+})
+
+describe('filterPeople', () => {
+  const people = [{ name: 'Grace Hopper', email: 'grace@example.org' }, { name: 'Linus T.', email: 'linus@example.org' }]
+  it('matches name or email, any case', () => {
+    expect(filterPeople(people, 'GRACE')).toEqual([people[0]])
+    expect(filterPeople(people, 'linus@')).toEqual([people[1]])
+    expect(filterPeople(people, '  ')).toEqual(people)
+  })
+})
+
+describe('parseRoots', () => {
+  it('splits on commas', () => {
+    expect(parseRoots(' foam, docs ,,')).toEqual(['foam', 'docs'])
+    expect(parseRoots('')).toEqual([])
+  })
+})
+
+describe('pickVault', () => {
+  it('takes the first visible candidate', () => {
+    expect(pickVault(['handbook', 'archive'], ['default', 'archive'])).toBe('archive')
+    expect(pickVault(['handbook'], [null, 'gone'])).toBe('handbook')
+    expect(pickVault([], ['x'])).toBeNull()
+  })
+})
+
+describe('vaultsOfTeam', () => {
+  it('lists the vaults granting the team, in vault order', () => {
+    const grants = { archive: { teams: [{ id: 1 }] }, handbook: { teams: [{ id: 1 }, { id: 2 }] } }
+    expect(vaultsOfTeam(1, grants, ['handbook', 'neomind', 'archive'])).toEqual(['handbook', 'archive'])
+    expect(vaultsOfTeam(3, grants, ['handbook'])).toEqual([])
+  })
+})

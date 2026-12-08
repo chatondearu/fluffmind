@@ -1,5 +1,5 @@
 // Epic § App shell (UI-3).
-import { effectiveOpacity, expect, expectNearBottom, item, test } from './parity'
+import { effectiveOpacity, expect, expectNearBottom, item, test, UNLOCK_TIMEOUT } from './parity'
 
 const NOTE = '/v/handbook/n/guides/onboarding'
 
@@ -129,7 +129,7 @@ test(...item('shell.footer', 'footer: Settings, theme toggle, Lock when set, sna
   await ui.open(NOTE, { mode: 'solo', lock: 'pin' })
   await page.keyboard.type('123456')
   const sb = ui.sidebar()
-  await expect(sb.getByRole('link', { name: 'Settings' })).toBeVisible()
+  await expect(sb.getByRole('link', { name: 'Settings' })).toBeVisible({ timeout: UNLOCK_TIMEOUT })
   await expect(sb.getByRole('button', { name: 'Dark theme' })).toBeVisible()
   await expect(sb.getByRole('button', { name: 'Lock' })).toBeVisible()
   await expect(sb.getByTestId('snapshot-status')).toContainText(/Snapshot/)

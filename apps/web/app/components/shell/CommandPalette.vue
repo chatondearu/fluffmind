@@ -168,10 +168,10 @@ function run(id: CommandId) {
     case 'toggleRail': return shell.toggleRail()
     case 'snapshot': return void snapshotNow()
     case 'settings': return void navigateTo('/settings/appearance')
-    // Its screens are UI-8 (onboarding) and UI-9 (team settings).
     case 'addVault': return void navigateTo('/onboarding')
     case 'lock': return void endSession()
-    case 'invite': return void navigateTo('/settings/team')
+    // Settings → Team with its Invite people dialog open (UI-9).
+    case 'invite': return void navigateTo('/settings/team?invite=1')
   }
 }
 

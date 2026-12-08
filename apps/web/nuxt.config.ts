@@ -31,6 +31,7 @@ export default defineNuxtConfig({
     '~/assets/css/fonts.css',
     '~/assets/css/app.css',
     '~/assets/css/shell.css',
+    '~/assets/css/settings.css',
   ],
   build: {
     transpile: ['@fluffmind/editor-blocks', '@fluffmind/kanban', 'mermaid'],
