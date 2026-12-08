@@ -23,7 +23,10 @@ with their status; an offline or signed-out vault says so instead of failing.
 - Settings → Servers (only when `/api/remotes` exists: solo, loopback, not `ALLOW_OPEN`;
   hidden otherwise): list; Add (URL, email when
   `/health` says `email-password`, password or PIN; errors from the remote shown as on the lock
-  card: attempts left, countdown); rename; Sign in again; Remove (confirm). A hint to set a local
+  card: attempts left, countdown); rename; Sign in again; Remove (confirm). **A wrong secret on
+  `POST /api/remotes` or `…/sign-in` answers a local `401` (`attemptsLeft`, RS2): the web app
+  must not treat it as its own session ending (no redirect to the lock page) — tell it apart by
+  the route, or by a `401` that a session check (`GET /api/session`) does not confirm.** A hint to set a local
   PIN when the instance is open (PRD-045 Q5), and one line that the data dir now holds the
   server credentials (a backup opens those servers until the device is revoked there).
 - A remote vault hides the vault settings it cannot manage (grants, agents, GitHub, snapshot

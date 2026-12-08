@@ -170,10 +170,11 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   owner lists and ends devices with `GET|DELETE /api/devices[/{id}]` (Settings → Security). A
   new route needs a device row in `tests/solo_lock.rs` / `tests/team_mode.rs` too.
   Since RS2 (`remote.rs`, ADR-025 § 4–6, the local side) a solo instance bound to loopback,
-  without `FLUFFMIND_ALLOW_OPEN=1` (`AppState::remotes_on`; elsewhere an unknown route), keeps
-  remote servers at `GET|POST /api/remotes`, `PATCH|DELETE /api/remotes/{id}` and
-  `POST /api/remotes/{id}/sign-in`, answered to a loopback `Host` without `Sec-Fetch-Site:
-  cross-site` only, whatever the lock. Add probes `<origin>/health` (FluffMind, same `api`, a
+  without `FLUFFMIND_ALLOW_OPEN=1` or `[forward_auth]` (`AppState::remotes_on`; elsewhere an
+  unknown route), keeps remote servers at `GET|POST /api/remotes`, `PATCH|DELETE
+  /api/remotes/{id}` and `POST /api/remotes/{id}/sign-in`, answered to a loopback `Host` without
+  `Sec-Fetch-Site: cross-site`, `Forwarded` or `X-Forwarded-For` only, whatever the lock. A
+  credential the remote answered but not kept (another `api`, a row raced) is logged out there. Add probes `<origin>/health` (FluffMind, same `api`, a
   lock) then signs in with `device = "FluffMind app on <hostname>"`; table `remote` of
   `fluffmind.db` holds the credential **in plain** (never answered, never logged; the secret is
   zeroized) and the last vault list (metadata). One `reqwest` client per origin: OS trust store

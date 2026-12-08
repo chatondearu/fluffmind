@@ -27,9 +27,11 @@ one device credential each, over a hardened HTTP client.
 - Table `remote` in the local `fluffmind.db`: `id` (vault-id rules), `name`, `origin` (unique),
   `account` (email or null), `token`, `api`, `status`, `checked_at`, `vaults` (last list: id,
   name, role — metadata only, PRD-045 Q1; refreshed by every successful probe).
-- Routes (owner only). **Off (404)** on a team-mode, non-loopback or `FLUFFMIND_ALLOW_OPEN=1`
-  instance (Q8). On every other instance they answer 403 to a non-loopback `Host` (whatever the
-  lock: the open-instance Host check alone is not enough) and to `Sec-Fetch-Site: cross-site`.
+- Routes (owner only). **Off (404)** on a team-mode, non-loopback, `FLUFFMIND_ALLOW_OPEN=1` or
+  `[forward_auth]` instance (Q8; review of #211: a proxy on the same host binds loopback too). On
+  every other instance they answer 403 to a non-loopback `Host` (whatever the lock: the
+  open-instance Host check alone is not enough), to `Sec-Fetch-Site: cross-site` and to a
+  request carrying `Forwarded` or `X-Forwarded-For`.
   - `GET /api/remotes` → `[{ id, name, origin, account, status, api }]` (never the token).
   - `POST /api/remotes` `{ url, name?, email?, secret }`: `GET <origin>/health` (must be
     FluffMind, same `api`, `signIn` ≠ `none`; a 3xx or HTML → "SSO proxy in front, not supported"),
@@ -41,7 +43,12 @@ one device credential each, over a hardened HTTP client.
 - Remote login answers pass through to the SPA as data: wrong secret → 401 with `attemptsLeft`,
   lockout → 429 with `retryAfter` (the local server never retries a sign-in by itself).
 - Status probe (`GET <origin>/api/vaults` with the bearer, 5 s): `online` / `offline` /
-  `signed-out` (401: token deleted) / `incompatible` (`api` differs).
+  `signed-out` (401: token deleted) / `incompatible` (`api` differs). Any probe 401 drops the
+  local token, a basic-auth proxy's in front of the remote included; the remote's device row
+  then stays live until its idle expiry or a revoke there (ADR-025 § 7).
+- A credential the remote answered but this instance does not keep (another `api`, no
+  `fm_device_` prefix, a row added or removed meanwhile) is signed out of the remote at once
+  (best effort).
 - Docs note (README, data dir section): the local `fluffmind.db` now holds remote credentials in
   plain; a copy or backup of the data dir opens those servers until the device is revoked there.
 

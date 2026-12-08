@@ -500,7 +500,13 @@ async fn login(
             {
                 Ok(token.to_string())
             }
-            _ => Err(Refusal::incompatible(origin)),
+            other => {
+                // A credential this app will not keep must not stay live on the remote.
+                if let Some(token) = other {
+                    logout(client, token).await;
+                }
+                Err(Refusal::incompatible(origin))
+            }
         },
         400..=499 if !answer.html => {
             // The remote's own words, unless they echo the secret back.
@@ -677,8 +683,9 @@ pub(crate) fn routes() -> Router<Shared> {
 }
 
 /// ADR-025 § 5: whatever the lock, only a page of this machine reaches the stored credentials:
-/// a loopback `Host` (a DNS-rebinding page sends its own name) and no `Sec-Fetch-Site:
-/// cross-site`. A missing `Host` is not a browser (in-process tests).
+/// a loopback `Host` (a DNS-rebinding page sends its own name), no `Sec-Fetch-Site:
+/// cross-site`, and no `Forwarded` / `X-Forwarded-For` (a reverse proxy on the same host would
+/// relay the network to a loopback bind). A missing `Host` is not a browser (in-process tests).
 async fn local_only(request: Request, next: Next) -> Response {
     let headers = request.headers();
     let host_ok = headers
@@ -687,7 +694,9 @@ async fn local_only(request: Request, next: Next) -> Response {
     let cross_site = headers
         .get("sec-fetch-site")
         .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"cross-site"));
-    if !host_ok || cross_site {
+    let proxied =
+        headers.contains_key(header::FORWARDED) || headers.contains_key("x-forwarded-for");
+    if !host_ok || cross_site || proxied {
         return ApiError::new(StatusCode::FORBIDDEN, "Forbidden").into_response();
     }
     next.run(request).await
@@ -845,14 +854,20 @@ async fn sign_in(
     let token = login(&client, &kind, email.as_deref(), &secret).await?;
     drop(secret);
     let account = email.filter(|_| kind == "email-password");
-    store
-        .conn()
-        .execute(
-            "UPDATE remote SET token = ?2, account = ?3, api = ?4, status = 'online', checked_at = ?5 \
-             WHERE id = ?1",
-            params![id, token, account, REMOTE_API, unix_now()],
-        )
-        .map_err(db_error)?;
+    let updated = store.conn().execute(
+        "UPDATE remote SET token = ?2, account = ?3, api = ?4, status = 'online', checked_at = ?5 \
+         WHERE id = ?1",
+        params![id, token, account, REMOTE_API, unix_now()],
+    );
+    if !matches!(updated, Ok(1)) {
+        // Not stored (removed meanwhile, or a database error): this credential goes.
+        logout(&client, &token).await;
+        return Err(match updated {
+            Err(error) => db_error(error),
+            Ok(_) => ApiError::not_found("Unknown server"),
+        }
+        .into());
+    }
     if let Some(old) = current.token.filter(|old| *old != token) {
         logout(&client, &old).await;
     }
