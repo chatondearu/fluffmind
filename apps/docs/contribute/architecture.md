@@ -1,9 +1,15 @@
 # Architecture
 
-Fluffmind's founding principle: **plain markdown files in a Git repo are the only source of truth for note content.**
+Fluffmind's founding principle: **plain markdown files are the only storage for note content.**
 
-Postgres may hold identity, workspace membership, and sync bookkeeping — but **never note content**. If the database is lost, notes remain fully recoverable from Git.
+One process, `fluffmind` ([ADR-021](https://github.com/chatondearu/fluffmind/blob/main/foam/decisions/ADR-021-rust-core-single-binary.md)),
+serves the embedded SPA, the vault API, the index, graph and search, MCP and the agent API,
+and auth (none, PIN or password for one person; users, teams and per-vault roles on a
+server; forward-auth behind an SSO proxy). Vaults are listed in `fluffmind.toml`; accounts,
+sessions and tokens live in SQLite (`fluffmind.db`), never note content. If the database is
+lost, the notes are untouched.
 
-Only the server touches Git. Clients (browser, MCP agents) call HTTP APIs; a single server-side writer (`writeToWorkspace`) holds the lock, applies changes, commits, and pushes. There is no second Git writer on the client.
+A save writes the file only. Git is an optional per-vault snapshot (`commit` or `sync`) run
+with the host's `git`, debounced, and never a nested `git init`.
 
 For the full design rationale, see [design-rationale.md on GitHub](https://github.com/chatondearu/fluffmind/blob/main/foam/product/design-rationale.md).

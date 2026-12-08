@@ -1,48 +1,43 @@
 # Getting started
 
-Pick the path that matches how you want to run Fluffmind.
+Fluffmind is one program, `fluffmind`. It serves the web UI, your notes (plain markdown
+files), MCP for AI agents and, on a server, accounts.
 
-## Portable solo (no Docker, no Postgres)
+## On a laptop (2 steps)
 
-Download a release for your OS from [Releases](https://github.com/chatondearu/fluffmind/releases)
-(`fluffmind-darwin-arm64.tar.gz`, `linux-x64`, `win-x64`, …), unzip, then:
+1. Download `fluffmind-<os>-<arch>` from
+   [Releases](https://github.com/chatondearu/fluffmind/releases) (`darwin-arm64`,
+   `darwin-x64`, `linux-x64`, `win-x64`) and unpack it: one file, `fluffmind`
+   (`fluffmind.exe` on Windows).
+2. Run it on a folder of notes and open http://127.0.0.1:8788:
 
-```sh
-./bin/fluffmind start
-./bin/fluffmind status
-./bin/fluffmind stop
+   ```sh
+   ./fluffmind serve --vault ~/notes
+   ```
 
-./bin/fluffmind
-./bin/fluffmind start --vault /path/to/notes
-./bin/fluffmind start --vault /path/to/notes --readonly
-./bin/fluffmind start --port 3456 --no-open
-```
+There is no account. An unlocked instance listens on loopback only.
 
-Requires **Git on PATH**. Node is embedded. Auth/Postgres are disabled.
-`--readonly` (or `VAULT_READONLY=true`) rejects note/folder mutations with HTTP 403.
+- **Lock it** against other users of the machine: `fluffmind set-pin` (6+ digits) or
+  `fluffmind set-password` (8+ characters), then restart `serve`.
+- **Git snapshots**: `--git commit` (local commits) or `--git sync` (commit, pull and push)
+  on a folder that already is a Git repository, with `git` on `PATH`. A save always writes
+  the file only; the snapshot follows after 2 minutes of quiet, or on "Snapshot now".
+- **Several vaults**: list them in `~/.fluffmind/fluffmind.toml` and run `fluffmind serve`
+  without `--vault`:
 
-Build from source:
+  ```toml
+  [[vaults]]
+  id = "notes"
+  path = "/home/me/notes"
+  git = "commit"           # optional: off (default), commit, sync
 
-```sh
-pnpm install
-pnpm package:portable
-pnpm portable:start
-```
+  [[vaults]]
+  id = "work"
+  path = "/home/me/work"
+  content_roots = ["foam"]  # optional: only these folders
+  ```
 
-## Local development
-
-```sh
-pnpm install
-VAULT_PATH=/absolute/path/to/a/markdown/vault pnpm --filter @fluffmind/web dev
-```
-
-## Docker
-
-```sh
-cp .env.example .env
-./scripts/stack-local.sh
-```
-
-Or `docker compose up --build` → `http://localhost:3000`
+`fluffmind --help` lists every command (`serve`, `set-pin`, `set-password`, `mcp`, `token`,
+`migrate-from-v1`, `password-link`).
 
 Next: [Self-hosting](./self-hosting) · [MCP](./mcp)

@@ -4,7 +4,7 @@ layout: home
 hero:
   name: Fluffmind
   text: The fluffy, open-source second brain
-  tagline: Self-hostable, git-backed PKM — markdown + wikilinks stay the source of truth.
+  tagline: Self-hostable PKM in one binary — markdown + wikilinks stay the source of truth.
   actions:
     - theme: brand
       text: Get started
@@ -15,11 +15,11 @@ hero:
 
 features:
   - title: Your files, forever
-    details: Plain markdown + frontmatter in Git. Compatible with Foam/Obsidian vaults — no lock-in.
+    details: Plain markdown + frontmatter on disk. Compatible with Foam/Obsidian vaults — no lock-in.
   - title: Modern web editor
     details: Notion-style block editor, built from scratch — no third-party editor framework.
-  - title: Server-side Git sync
-    details: One writer on the server so multi-device just works.
+  - title: One binary
+    details: The same program on a laptop (no account) and on a server (one container, teams). Git snapshots when you want them.
   - title: AI-ready (MCP)
     details: Expose your vault to agents over stdio or HTTP.
 ---

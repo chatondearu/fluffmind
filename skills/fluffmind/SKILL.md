@@ -9,7 +9,7 @@ description: >-
 
 # Fluffmind agent access
 
-Fluffmind is a git-backed PKM app. Agents talk to a remote workspace over a small
+Fluffmind is a markdown PKM app (one `fluffmind` binary). Agents talk to a remote workspace over a small
 REST API (`/api/agent/*`), fronted by the `fluffmind` CLI.
 
 **Prefer the CLI over MCP.** The CLI is a single JSON-in/JSON-out process call —
@@ -19,14 +19,8 @@ far cheaper in context than loading MCP tool schemas. Only reach for MCP (see
 
 ## Setup
 
-**Prerequisite:** the Fluffmind server must have auth enabled (`DATABASE_URL`
-set and `AUTH_DISABLED` not `true`) — agent tokens and `/api/agent/*` don't
-exist in no-auth (P1) mode. If `fluffmind whoami` fails with a config/auth
-error, ask the workspace owner to confirm auth is enabled before creating a
-token.
-
-Requires two environment variables (get them from workspace **Settings → Agents**
-in the Fluffmind app — the owner creates a named token there once):
+Requires two environment variables. The vault owner creates the token once on the
+server (`fluffmind token create --vault <id> --scope read|write`, shown once):
 
 ```sh
 export FLUFFMIND_URL=https://your-fluffmind.example.com

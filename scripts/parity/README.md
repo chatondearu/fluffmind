@@ -1,32 +1,30 @@
 # Parity runner (PLAN-043)
 
-`run.mts` asks the Node vault code and the Rust core (`fluffmind serve`) the same
-questions over `fixture/` and diffs the JSON: the note list (`GET /api/notes` ↔
-`GET /core/v1/vaults/{vault}/notes`), every note read with its backlinks
-(`GET /api/notes/:id` ↔ `GET /core/v1/vaults/{vault}/notes/{id}`), the graph
-(`GET /api/graph` ↔ `GET …/graph`) and a set of searches (MCP `search_notes` ↔
-`GET …/search`), once for the whole vault and once with `content_roots = ["projets"]`.
-It exits 1 on any difference not listed below.
+`run.mjs` asks the binary (`fluffmind serve`) the questions the UI and agents ask over
+`fixture/` — the note list (`GET /core/v1/vaults/{vault}/notes`), every note read with its
+backlinks (`…/notes/{id}`), the graph (`…/graph`) and a set of searches (`…/search`) — once
+for the whole vault and once with `content_roots = ["projets"]`, and diffs the JSON with
+`expected.json`. It exits 1 on any difference.
 
-The Node side calls the functions behind those routes in-process (`buildVaultIndex`,
-`readNote`, `listVaultFolders`, `getGraph`, `searchIndex`) and shapes them like the
-routes do: booting Nuxt would need a full build.
+`expected.json` holds the answers of the Node server (`GET /api/notes`, `/api/notes/:id`,
+`/api/graph`, MCP `search_notes`) on this fixture, recorded in PLAN-043 R8 just before the
+Node code was deleted (the side-by-side run was clean). Until R8 the runner compared the
+two live; the differences below were found that way and are applied to the recorded answers.
 
 ```sh
 cargo build -p fluffmind-server
-pnpm parity                      # default binary: target/debug/fluffmind
-pnpm parity /abs/path/fluffmind  # any other build (absolute: it runs from apps/web)
+pnpm run parity                        # default binary: target/debug/fluffmind
+node scripts/parity/run.mjs /abs/fluffmind
+node scripts/parity/run.mjs --update   # rewrite expected.json from the binary
 ```
 
-CI runs it in the `parity` job. Add a fixture note for every parser edge case you fix.
-
-`cold-start.mts` times a generated 5 000-note vault (Rust: spawn to first list; Node:
-`buildVaultIndex`); the result is recorded on the R2a board card.
+`--update` is for a deliberate change only: review the `expected.json` diff by hand and list
+the reason below when the new answer departs from what Node did. CI runs it in the `parity`
+job. Add a fixture note for every parser edge case you fix.
 
 ## Known differences
 
-The runner removes 1–2 from the Node answer and compares graph lists order-free (3)
-before diffing; 4–9 are not exercised by the fixture; 10 is covered by `cargo test`
+The recorded answers have 1–2 removed and graph lists stored order-free (3); 4–9 are not exercised by the fixture; 10 is covered by `cargo test`
 (`parser.rs`, `index.rs`).
 
 1. **No `filePath` in list items and backlinks.** It is an absolute server path; the

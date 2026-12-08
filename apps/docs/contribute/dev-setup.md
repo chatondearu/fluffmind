@@ -2,9 +2,14 @@
 
 ```sh
 pnpm install
-VAULT_PATH=/absolute/path/to/a/markdown/vault pnpm --filter @fluffmind/web dev
+cargo run -p fluffmind-server -- serve --vault /absolute/path/to/a/markdown/vault   # API on :8788
+pnpm run web:dev                                                                     # UI on :3000
 ```
 
-Useful root scripts: `pnpm lint`, `pnpm typecheck`, `pnpm docs:dev`.
+`nuxi dev` proxies `/api` to `FLUFFMIND_CORE_URL` (default `http://127.0.0.1:8788`). Point
+`--vault` at any Foam/Obsidian-style markdown folder.
 
-Point `VAULT_PATH` at any Foam/Obsidian-style markdown folder. See root `AGENTS.md` for env vars (`AUTH_DISABLED`, `WORKSPACES_ROOT`, GitHub App keys, etc.).
+Checks: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` (the SPA),
+`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and
+`pnpm run parity` (the binary against the answers recorded from the former Node server).
+See the root `AGENTS.md` for the rest.

@@ -1,72 +1,79 @@
 # Self-hosting
 
-Use `docker-compose.coolify.yml` as a Coolify **Docker Compose** resource.
-`DATABASE_URL` is wired automatically to the Compose Postgres service, so you normally
-only set the variables below in Coolify’s Environment UI.
+A server runs the same `fluffmind` binary in one container, from the repository's
+`Dockerfile` (SPA build → static Rust binary → small Alpine image with `git`).
 
-## Auth is on by default
+## Coolify (3 steps)
 
-A Coolify instance has a public domain. With auth off, anyone who finds it can read and
-write the vault, so `AUTH_DISABLED` defaults to `false`. With auth off, the server refuses
-to start on a non-loopback host or a public URL, and logs how to enable auth.
-`FLUFFMIND_ALLOW_OPEN=1` overrides that check; set it only when something else (a VPN, an
-auth proxy) already guards the domain. For a single-user setup without auth, run the
-portable package on your own machine instead.
+1. Create a **Docker Compose** resource on the repository with `docker-compose.coolify.yml`.
+2. Set `FLUFFMIND_ADMIN_EMAIL`: the first admin. Coolify generates the password
+   (`SERVICE_PASSWORD_ADMIN`, shown in the environment UI) and a domain on port 8788.
+3. Deploy, open the domain and sign in. Add a vault (until the settings screen ships, with
+   the admin API, signed in):
 
-## Better Auth variables
+   ```sh
+   curl -c jar -H 'content-type: application/json' \
+     -d '{"email":"you@example.com","password":"<password>"}' https://<domain>/login
+   curl -b jar -X PUT -H 'content-type: application/json' \
+     -d '{"path":"/vaults/notes","git":"commit","gitInit":true}' https://<domain>/api/admin/vaults/notes
+   ```
 
-| Variable | Required | Notes |
-| -------- | -------- | ----- |
-| `AUTH_DISABLED` | default `false` | Keep `false` on a public domain |
-| `BETTER_AUTH_SECRET` | yes | ≥ 32 random bytes (`openssl rand -base64 32`) |
-| `BETTER_AUTH_URL` | yes | Public URL, for example `https://fluffmind.example.com` (no trailing slash) |
-| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | for GitHub login | GitHub **OAuth App** (identity) |
-| `GITHUB_SYNC_TOKEN_SECRET` | recommended | Encrypts workspace PAT links at rest |
+The first start writes `[auth] mode = "users"` and creates the admin; later starts ignore
+both variables. Admins invite people by link (`POST /api/admin/invitations`), make teams and
+grant `read`, `write` or `owner` per vault.
 
-Set the GitHub OAuth App callback URL to:
+## Volumes
 
-```text
-{BETTER_AUTH_URL}/api/auth/callback/github
+| Mount | Holds |
+| ----- | ----- |
+| `/data` | `fluffmind.toml` (vault entries, auth mode), `fluffmind.db` (accounts, sessions, tokens) |
+| `/vaults` | the notes; a vault may not sit inside the data dir |
+
+Back up both. Notes are plain files: `/vaults` alone is enough to recover them.
+
+## Variables
+
+| Variable | Notes |
+| -------- | ----- |
+| `FLUFFMIND_ADMIN_PASSWORD` | First start only, 8+ characters. Alone: a solo password lock. |
+| `FLUFFMIND_ADMIN_EMAIL` | With the password: team mode, this account is the first admin. |
+| `FLUFFMIND_DATA_DIR` | `/data` in the image. |
+| `FLUFFMIND_CORE_TOKEN` | Optional bearer for scripts (`/core/v1`). |
+| `FLUFFMIND_ALLOW_OPEN` | `1` lets an instance with no lock listen publicly. Avoid. |
+
+Without a lock (password, accounts or `[forward_auth]`) the container refuses to listen on
+its public address and exits with the reason.
+
+## Behind an SSO proxy
+
+Add to `/data/fluffmind.toml`:
+
+```toml
+[forward_auth]
+header = "Remote-Email"              # the proxy's identity header
+trusted_proxies = ["172.16.0.0/12"]  # the proxy's addresses; never 0.0.0.0/0
+auto_create = false                  # team mode: make an account for an unknown email
 ```
 
-The first signup on an empty instance becomes an admin and can create the first
-workspace. Admins manage any workspace from `/settings/admin` (and
-`/settings/admin/workspaces/[id]`) without joining it — members, GitHub sync,
-tokens, and danger-zone ops — per ADR-015.
+The header is believed only from those addresses and stripped from every other request.
 
-## GitHub App (optional)
+## Git snapshots
 
-For multi-workspace and multi-repository autonomy without pasting personal access
-tokens, configure a GitHub App. Follow the dedicated
-[GitHub App setup](./github-app-setup) guide.
+A vault entry may set `git = "commit"` (local commits) or `"sync"` (commit, then fetch,
+rebase and push to `origin`). The binary never creates a nested repository; `gitInit` allows
+`git init` of a folder that is in no repository. A `sync` remote needs a credential for the
+container user (`fluffmind`, uid 1001): a deploy key or a credential helper.
 
-## Webhooks, schema, and health checks
+## Docker Compose
 
-Point GitHub webhooks at:
-
-```text
-POST {BETTER_AUTH_URL}/api/webhooks/github
+```sh
+cp .env.example .env        # set FLUFFMIND_ADMIN_PASSWORD (and FLUFFMIND_ADMIN_EMAIL)
+docker compose up --build   # http://127.0.0.1:8788, loopback only
 ```
 
-Subscribe to push and installation events when using a GitHub App.
+Health check: `GET /health` (no auth), used by the image's `HEALTHCHECK`.
 
-After deployment, run Drizzle migrations against Postgres whenever new SQL migrations
-land under `packages/db/drizzle/` (for example, `0001_*` for GitHub App link columns).
+## From v1
 
-Use `GET /api/health` as the health check endpoint; it is also used by the Docker
-health check.
-
-## Sync daemon and relay
-
-The Compose file runs a `sync` service next to `web`: the Rust `fluffmind-daemon`, built from
-the Dockerfile `daemon` target. It shares the `vault-data` and `workspaces-data` volumes and
-keeps its node key in `sync-data` (the peer identity — keep that volume). It has no public
-domain: `web` reaches it at `http://sync:8787` with a bearer token that Coolify generates.
-Workspaces in `git-live` mode ignore it.
-
-To sync peers on different networks, self-host an `iroh-relay`: set `COMPOSE_PROFILES=relay`
-so the optional `relay` service starts, give it the domain Coolify generates for port 3340
-(the proxy terminates TLS), then set `FLUFFMIND_RELAY_URL` to that `https://` URL.
-The relay accepts any iroh endpoint by default (traffic stays end-to-end encrypted, but anyone
-can use its bandwidth); to restrict it, list your devices' endpoint ids (`endpointId` in each
-daemon's `GET /v1/mesh`) under `access.allowlist` in `deploy/iroh-relay.toml`.
+See the README § From v1: `fluffmind migrate-from-v1 --dump v1.sql --dry-run`, read the
+report, then run it without `--dry-run`.
