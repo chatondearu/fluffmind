@@ -190,7 +190,7 @@ struct ServeArgs {
     /// never off loopback or in a container)
     #[arg(long)]
     open: bool,
-    /// Never open a browser (also FLUFFMIND_NO_OPEN=1)
+    /// Never open a browser (also FLUFFMIND_NO_OPEN set to any value but empty or 0)
     #[arg(long)]
     no_open: bool,
 }
@@ -258,7 +258,7 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         bare,
         open: args.open,
         no_open: args.no_open,
-        env_no_open: std::env::var("FLUFFMIND_NO_OPEN").is_ok_and(|v| !v.is_empty() && v != "0"),
+        env_no_open: desktop::env_opt_out(std::env::var("FLUFFMIND_NO_OPEN").ok().as_deref()),
         container: desktop::in_container(),
         display: desktop::has_display(),
         host: &args.host,

@@ -79,7 +79,7 @@ reinstall the wrapper into a folder later in `PATH` (`FLUFFMIND_BIN_DIR`), or ca
    ```
 
    Keep the terminal window open while you use it; Ctrl+C stops it. Running it again while it
-   runs just opens the browser on it. `--no-open` (or `FLUFFMIND_NO_OPEN=1`) skips the browser;
+   runs just opens the browser on it. `--no-open` (or `FLUFFMIND_NO_OPEN` set to anything but empty or `0`) skips the browser;
    `fluffmind serve` is the same server without it, for scripts and services.
 
 **Install it as an app:** in Chrome or Edge, the install icon in the address bar (or menu →

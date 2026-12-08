@@ -67,9 +67,9 @@ export default defineNuxtConfig({
         { name: 'theme-color', content: '#191919', media: '(prefers-color-scheme: dark)' },
       ],
       // Installable from the browser menu (desktop light mode): a manifest, no service worker.
-      // use-credentials: a locked instance answers the manifest only with the session cookie.
+      // The binary serves it and the icons without a session (`server.rs::PWA_FILES`).
       link: [
-        { rel: 'manifest', href: '/manifest.webmanifest', crossorigin: 'use-credentials' },
+        { rel: 'manifest', href: '/manifest.webmanifest' },
         { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
       ],
       script: [
