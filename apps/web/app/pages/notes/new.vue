@@ -16,7 +16,10 @@ const title = ref(t('note.untitled'))
 const blocks = ref<BlockNode[]>([createEmptyBlock('paragraph')])
 const prompt = ref<{ request: (p: { kind: 'link' | 'wikilink', confirm: (value: string | null) => void }) => void } | null>(null)
 
-const vault = useVaultId().value
+const vaultId = useVaultId()
+await loadVaults()
+const vault = vaultId.value
+if (!vault) await navigateTo('/', { replace: true })
 const { status, errorMessage } = useNoteAutosave({
   vault,
   noteId,

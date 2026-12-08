@@ -5,7 +5,8 @@ const vault = useVaultId()
 const slug = route.params.slug
 const id = Array.isArray(slug) ? slug.join('/') : String(slug)
 
-await navigateTo({ path: notePath(vault.value, id), query: route.query, hash: route.hash }, { replace: true })
+await loadVaults()
+await navigateTo(vault.value ? { path: notePath(vault.value, id), query: route.query, hash: route.hash } : '/', { replace: true })
 </script>
 
 <template>
