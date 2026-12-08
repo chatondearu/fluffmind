@@ -61,10 +61,11 @@ const newScope = ref<'read' | 'write'>('read')
 const secret = ref('')
 const nameError = ref('')
 watch(creating, (open) => {
+  // The secret leaves memory with the dialog: it is shown once.
+  secret.value = ''
   if (!open) return
   newName.value = ''
   newScope.value = 'read'
-  secret.value = ''
   nameError.value = ''
 })
 async function create() {
