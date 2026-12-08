@@ -86,5 +86,6 @@ finally {
   server.kill()
 }
 await until(async () => !(await up(`${base}/health`)), 'the server to stop', 50)
-rmSync(root, { recursive: true, force: true })
+// Windows may hold fluffmind.db a moment after the process exits.
+rmSync(root, { recursive: true, force: true, maxRetries: 10 })
 console.log('smoke: ok')
