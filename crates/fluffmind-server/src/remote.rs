@@ -1,0 +1,1126 @@
+//! Remote servers (RS2, ADR-025 § 4–6 and 8, PRD-045 § 6–7): a solo instance bound to
+//! loopback registers other FluffMind servers and signs in to each once, with that server's own
+//! password or PIN. The remote answers a device credential (RS1), kept in table `remote` of this
+//! instance's `fluffmind.db` **in plain** (it must be presented), with the remote's last vault
+//! list (id, name, role: metadata only, Q1). No vault call is relayed yet (RS3).
+//!
+//! `GET|POST /api/remotes` · `PATCH|DELETE /api/remotes/{id}` · `POST /api/remotes/{id}/sign-in`:
+//! the owner's, routed only where `AppState::remotes_on` holds, and answered only to a loopback
+//! `Host` without `Sec-Fetch-Site: cross-site`, whatever the lock (`local_only`). The secret
+//! sent to a remote is wiped from memory once its sign-in is done and is never logged; neither
+//! is the credential, which no answer carries.
+
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::body::{Body, Bytes};
+use axum::extract::{Path as UrlPath, Request, State};
+use axum::http::{header, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, patch, post};
+use axum::{Json, Router};
+use reqwest::{Method, Url};
+use rusqlite::{params, OptionalExtension};
+use serde::Serialize;
+use serde_json::{json, Value};
+use tokio::sync::Semaphore;
+use zeroize::{Zeroize, Zeroizing};
+
+use crate::auth::{unix_now, Store, DEVICE_PREFIX, LOGIN_BODY_LIMIT};
+use crate::config::is_valid_id;
+use crate::server::{is_loopback_host, json_body, ApiError, Shared, REMOTE_API};
+
+/// What one call to a remote may take (ADR-025 § 6). The relay's own limits (request body,
+/// calls in flight per vault call, event streams) come with RS3–RS4.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Limits {
+    pub(crate) connect: Duration,
+    /// Any call, its answer read in full.
+    pub(crate) call: Duration,
+    pub(crate) login: Duration,
+    /// A status probe (`/health` then `/api/vaults`), and a best-effort sign-out.
+    pub(crate) probe: Duration,
+    /// The largest answer read.
+    pub(crate) response: usize,
+    pub(crate) in_flight: usize,
+}
+
+pub(crate) const LIMITS: Limits = Limits {
+    connect: Duration::from_secs(5),
+    call: Duration::from_secs(30),
+    login: Duration::from_secs(10),
+    probe: Duration::from_secs(5),
+    response: 32 * 1024 * 1024,
+    in_flight: 8,
+};
+
+/// The longest server name.
+const MAX_NAME: usize = 100;
+/// The longest remote message passed on to the app.
+const MAX_MESSAGE: usize = 200;
+
+/// A remote's origin, `scheme://host[:port]` (ADR-025 § 6, PRD-045 Q3): `https`, or `http` to a
+/// literal loopback IP (an SSH tunnel); never the name `localhost` (the hosts file decides where
+/// it goes); no user info, path, query or fragment.
+pub(crate) fn parse_origin(input: &str) -> Result<String, String> {
+    let url = Url::parse(input.trim()).map_err(|_| "Not a server address".to_string())?;
+    let host = url.host_str().unwrap_or_default();
+    let ip = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse::<IpAddr>()
+        .ok();
+    if host.trim_end_matches('.').eq_ignore_ascii_case("localhost") {
+        return Err("Use 127.0.0.1 rather than localhost".into());
+    }
+    match url.scheme() {
+        "https" if !host.is_empty() => {}
+        "http" if ip.is_some_and(|ip| ip.is_loopback()) => {}
+        "http" => {
+            return Err(
+                "Use https:// (http:// only to a loopback IP such as 127.0.0.1, an SSH tunnel)"
+                    .into(),
+            )
+        }
+        _ => return Err("The address must start with https://".into()),
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("The address must not hold a user name or password".into());
+    }
+    if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
+        return Err("Give the server's address only, without a path".into());
+    }
+    Ok(url.origin().ascii_serialization())
+}
+
+/// One HTTP client per remote origin, kept while the server runs.
+#[derive(Default)]
+pub(crate) struct Clients(Mutex<HashMap<String, Arc<Client>>>);
+
+impl Clients {
+    fn client(&self, origin: &str) -> Result<Arc<Client>, ApiError> {
+        let mut clients = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(client) = clients.get(origin) {
+            return Ok(client.clone());
+        }
+        let client = Arc::new(
+            Client::new(origin, LIMITS)
+                .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?,
+        );
+        clients.insert(origin.to_string(), client.clone());
+        Ok(client)
+    }
+
+    fn forget(&self, origin: &str) {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(origin);
+    }
+}
+
+/// A hardened client of one origin (ADR-025 § 6): certificates checked against the OS trust
+/// store (`rustls-platform-verifier`, no exception), no redirect followed, no proxy, no
+/// cookie store, `Limits`.
+pub(crate) struct Client {
+    origin: String,
+    http: reqwest::Client,
+    slots: Semaphore,
+    limits: Limits,
+}
+
+/// Why a call got no usable answer.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Failure {
+    /// Unreachable, too slow, an answer too big, or a certificate the OS does not trust.
+    Offline,
+    /// A redirect (never followed) to this host: a sign-in proxy (SSO) in front.
+    Redirect(String),
+}
+
+/// A remote's answer, read in full.
+pub(crate) struct Answer {
+    status: u16,
+    html: bool,
+    body: Vec<u8>,
+}
+
+impl Answer {
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap_or(Value::Null)
+    }
+}
+
+impl Client {
+    pub(crate) fn new(origin: &str, limits: Limits) -> Result<Self, String> {
+        // reqwest's rustls without its default provider (aws-lc-rs): ring, once per process.
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            // A proxy would be one more host seeing the credential (only registered origins).
+            .no_proxy()
+            .connect_timeout(limits.connect)
+            .timeout(limits.call)
+            .build()
+            .map_err(|_| "The HTTP client does not start (TLS setup)".to_string())?;
+        Ok(Self {
+            origin: origin.to_string(),
+            http,
+            slots: Semaphore::new(limits.in_flight),
+            limits,
+        })
+    }
+
+    /// `method <origin><path>` (`path` a constant of this module, never the caller's), its whole
+    /// answer within `timeout` and `Limits::response`.
+    pub(crate) async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        bearer: Option<&str>,
+        body: Option<Bytes>,
+        timeout: Duration,
+    ) -> Result<Answer, Failure> {
+        let _slot = self.slots.acquire().await.map_err(|_| Failure::Offline)?;
+        let mut request = self
+            .http
+            .request(method, format!("{}{path}", self.origin))
+            .timeout(timeout)
+            .header(header::ACCEPT, "application/json");
+        if let Some(token) = bearer {
+            request = request.bearer_auth(token);
+        }
+        if let Some(body) = body {
+            request = request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(body);
+        }
+        let mut response = request.send().await.map_err(|_| Failure::Offline)?;
+        let status = response.status();
+        if status.is_redirection() {
+            let to = response
+                .headers()
+                .get(header::LOCATION)
+                .and_then(|l| l.to_str().ok())
+                .and_then(|l| Url::parse(&self.origin).ok()?.join(l).ok())
+                .and_then(|url| url.host_str().map(str::to_string))
+                .unwrap_or_else(|| "another address".into());
+            return Err(Failure::Redirect(to));
+        }
+        if response
+            .content_length()
+            .is_some_and(|n| n > self.limits.response as u64)
+        {
+            return Err(Failure::Offline);
+        }
+        let html = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.trim_start().to_ascii_lowercase().starts_with("text/html"));
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Offline)? {
+            if body.len() + chunk.len() > self.limits.response {
+                return Err(Failure::Offline);
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(Answer {
+            status: status.as_u16(),
+            html,
+            body,
+        })
+    }
+}
+
+/// A remote's state (ADR-025 § 7), stored with it.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Probe {
+    /// Its vault list: `[{ id, name, role }]`.
+    Online(Vec<Value>),
+    Offline,
+    /// The remote answered 401: the credential is dropped, never retried.
+    SignedOut,
+    /// Another `api` (ADR-025 § 8).
+    Incompatible,
+}
+
+impl Probe {
+    fn status(&self) -> &'static str {
+        match self {
+            Self::Online(_) => "online",
+            Self::Offline => "offline",
+            Self::SignedOut => "signed-out",
+            Self::Incompatible => "incompatible",
+        }
+    }
+}
+
+/// `GET /health` (the same `api`?) then `GET /api/vaults` with the credential, both within
+/// `Limits::probe`.
+pub(crate) async fn probe(client: &Client, token: &str) -> Probe {
+    let timeout = client.limits.probe;
+    let run = async {
+        let health = match client
+            .call(Method::GET, "/health", None, None, timeout)
+            .await
+        {
+            Ok(answer) if answer.status == 200 && !answer.html => answer.json(),
+            _ => return Probe::Offline,
+        };
+        if !health.is_object() {
+            return Probe::Offline;
+        }
+        if health["api"] != json!(REMOTE_API) {
+            return Probe::Incompatible;
+        }
+        let vaults = client
+            .call(Method::GET, "/api/vaults", Some(token), None, timeout)
+            .await;
+        match vaults {
+            Ok(answer) if answer.status == 401 => Probe::SignedOut,
+            Ok(answer) if answer.status == 200 => match answer.json() {
+                Value::Array(list) => Probe::Online(
+                    list.iter()
+                        .filter(|v| ["id", "name", "role"].iter().all(|k| v[k].is_string()))
+                        .map(|v| json!({ "id": v["id"], "name": v["name"], "role": v["role"] }))
+                        .collect(),
+                ),
+                _ => Probe::Offline,
+            },
+            _ => Probe::Offline,
+        }
+    };
+    tokio::time::timeout(timeout, run)
+        .await
+        .unwrap_or(Probe::Offline)
+}
+
+/// A refusal to add or sign in to a remote: `{ error, reason? }`, or the remote's own answer to
+/// a sign-in passed on as data (`{ error, attemptsLeft?, retryAfter? }`).
+#[derive(Debug)]
+pub(crate) struct Refusal {
+    status: StatusCode,
+    body: Value,
+    retry_after: Option<u64>,
+}
+
+impl Refusal {
+    fn new(status: StatusCode, reason: &str, error: String) -> Self {
+        Self {
+            status,
+            body: json!({ "error": error, "reason": reason }),
+            retry_after: None,
+        }
+    }
+
+    fn failed(failure: Failure, origin: &str) -> Self {
+        match failure {
+            Failure::Offline => Self::new(
+                StatusCode::BAD_GATEWAY,
+                "offline",
+                format!(
+                    "Cannot reach {origin}: it is offline, too slow, or its certificate is not trusted by this computer"
+                ),
+            ),
+            Failure::Redirect(host) => Self::sso(origin, Some(&host)),
+        }
+    }
+
+    /// PRD-045 Q2: a sign-in proxy redirects or answers its own page.
+    fn sso(origin: &str, to: Option<&str>) -> Self {
+        let to = to.map(|host| format!(" (to {host})")).unwrap_or_default();
+        Self::new(
+            StatusCode::BAD_GATEWAY,
+            "sso",
+            format!("{origin} answers with a redirect or a sign-in page{to}: a sign-in proxy (SSO) in front of FluffMind is not supported"),
+        )
+    }
+
+    fn incompatible(origin: &str) -> Self {
+        Self::new(
+            StatusCode::BAD_GATEWAY,
+            "incompatible",
+            format!("{origin} runs a FluffMind with another API version: update the older one"),
+        )
+    }
+}
+
+impl From<ApiError> for Refusal {
+    fn from(error: ApiError) -> Self {
+        Self {
+            status: error.0,
+            body: json!({ "error": error.1 }),
+            retry_after: None,
+        }
+    }
+}
+
+impl IntoResponse for Refusal {
+    fn into_response(self) -> Response {
+        let mut response = (self.status, Json(self.body)).into_response();
+        if let Some(seconds) = self.retry_after {
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, seconds.into());
+        }
+        response
+    }
+}
+
+/// How the remote signs in (`signIn` of its `/health`, RS1): `email-password`, `password` or
+/// `pin`, once it is a FluffMind server of this `api` with a lock.
+async fn sign_in_kind(client: &Client) -> Result<String, Refusal> {
+    let origin = &client.origin;
+    let answer = client
+        .call(Method::GET, "/health", None, None, client.limits.probe)
+        .await
+        .map_err(|failure| Refusal::failed(failure, origin))?;
+    if answer.html {
+        return Err(Refusal::sso(origin, None));
+    }
+    if answer.status >= 500 {
+        return Err(Refusal::failed(Failure::Offline, origin));
+    }
+    let health = answer.json();
+    if answer.status != 200 || health["app"] != "fluffmind" {
+        return Err(Refusal::new(
+            StatusCode::BAD_GATEWAY,
+            "not-fluffmind",
+            format!("{origin} is not a FluffMind server"),
+        ));
+    }
+    if health["api"] != json!(REMOTE_API) {
+        return Err(Refusal::incompatible(origin));
+    }
+    match health["signIn"].as_str() {
+        Some("none") => Err(Refusal::new(
+            StatusCode::BAD_GATEWAY,
+            "no-lock",
+            "This server has no lock: set a password on it first".into(),
+        )),
+        Some(kind @ ("email-password" | "password" | "pin")) => Ok(kind.to_string()),
+        _ => Err(Refusal::incompatible(origin)),
+    }
+}
+
+#[derive(Serialize)]
+struct SoloLogin<'a> {
+    secret: &'a str,
+    device: &'a str,
+}
+
+#[derive(Serialize)]
+struct TeamLogin<'a> {
+    email: &'a str,
+    password: &'a str,
+    device: &'a str,
+}
+
+/// A request body that wipes itself once the HTTP client drops it.
+struct Wiped(Zeroizing<Vec<u8>>);
+
+impl AsRef<[u8]> for Wiped {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+/// `FluffMind app on <hostname>`: the name the remote lists this device by.
+async fn device_label() -> String {
+    let host = tokio::process::Command::new("hostname")
+        .output()
+        .await
+        .ok()
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .map(|name| {
+            let name = name.trim().chars().filter(|c| !c.is_control());
+            name.take(MAX_NAME - 20).collect::<String>()
+        })
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "this computer".into());
+    format!("FluffMind app on {host}")
+}
+
+/// The device credential the remote's `/login` answers (RS1). Its refusals reach the app as
+/// data, never retried here: a wrong secret 401 `{ error, attemptsLeft, retryAfter? }`, a
+/// lockout 429 `{ error, retryAfter }`, a disabled account 403.
+async fn login(
+    client: &Client,
+    kind: &str,
+    email: Option<&str>,
+    secret: &str,
+) -> Result<String, Refusal> {
+    let origin = &client.origin;
+    let device = device_label().await;
+    let mut body = Zeroizing::new(Vec::new());
+    let written = match (kind, email) {
+        ("email-password", Some(email)) => serde_json::to_writer(
+            &mut *body,
+            &TeamLogin {
+                email,
+                password: secret,
+                device: &device,
+            },
+        ),
+        ("email-password", None) => {
+            return Err(Refusal::new(
+                StatusCode::BAD_REQUEST,
+                "email",
+                "This server signs in with an email and a password".into(),
+            ))
+        }
+        _ => serde_json::to_writer(
+            &mut *body,
+            &SoloLogin {
+                secret,
+                device: &device,
+            },
+        ),
+    };
+    written.map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
+    let answer = client
+        .call(
+            Method::POST,
+            "/login",
+            None,
+            Some(Bytes::from_owner(Wiped(body))),
+            client.limits.login,
+        )
+        .await
+        .map_err(|failure| Refusal::failed(failure, origin))?;
+    let reply = answer.json();
+    match answer.status {
+        200 => match reply["token"].as_str() {
+            Some(token)
+                if token.starts_with(DEVICE_PREFIX) && reply["api"] == json!(REMOTE_API) =>
+            {
+                Ok(token.to_string())
+            }
+            _ => Err(Refusal::incompatible(origin)),
+        },
+        400..=499 if !answer.html => {
+            // The remote's own words, unless they echo the secret back.
+            let error = reply["error"]
+                .as_str()
+                .filter(|m| !m.contains(secret))
+                .map(|m| m.chars().take(MAX_MESSAGE).collect::<String>())
+                .unwrap_or_else(|| "The server refused the sign-in".into());
+            let mut body = json!({ "error": error });
+            for field in ["attemptsLeft", "retryAfter"] {
+                if let Some(n) = reply[field].as_u64() {
+                    body[field] = json!(n);
+                }
+            }
+            Err(Refusal {
+                status: StatusCode::from_u16(answer.status).unwrap_or(StatusCode::BAD_GATEWAY),
+                retry_after: (answer.status == 429)
+                    .then(|| reply["retryAfter"].as_u64())
+                    .flatten(),
+                body,
+            })
+        }
+        _ if answer.html => Err(Refusal::sso(origin, None)),
+        _ => Err(Refusal::failed(Failure::Offline, origin)),
+    }
+}
+
+/// Signs `token` out of the remote, best effort (a removed remote, a replaced credential).
+async fn logout(client: &Client, token: &str) {
+    let body = Bytes::from_static(b"{}");
+    let _ = client
+        .call(
+            Method::POST,
+            "/logout",
+            Some(token),
+            Some(body),
+            client.limits.probe,
+        )
+        .await;
+}
+
+// --- Table `remote` --------------------------------------------------------------------------
+
+struct Row {
+    id: String,
+    name: String,
+    origin: String,
+    account: Option<String>,
+    token: Option<String>,
+    api: Option<i64>,
+    status: String,
+}
+
+impl Row {
+    /// What the app sees: never the token.
+    fn item(&self) -> Value {
+        json!({
+            "id": self.id,
+            "name": self.name,
+            "origin": self.origin,
+            "account": self.account,
+            "status": self.status,
+            "api": self.api,
+        })
+    }
+}
+
+const COLUMNS: &str = "id, name, origin, account, token, api, status";
+
+fn read_row(row: &rusqlite::Row) -> rusqlite::Result<Row> {
+    Ok(Row {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        origin: row.get(2)?,
+        account: row.get(3)?,
+        token: row.get(4)?,
+        api: row.get(5)?,
+        status: row.get(6)?,
+    })
+}
+
+fn db_error(e: rusqlite::Error) -> ApiError {
+    ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string())
+}
+
+fn rows(store: &Store) -> Result<Vec<Row>, ApiError> {
+    let conn = store.conn();
+    let mut statement = conn
+        .prepare(&format!("SELECT {COLUMNS} FROM remote ORDER BY rowid"))
+        .map_err(db_error)?;
+    let rows = statement.query_map([], read_row).map_err(db_error)?;
+    rows.collect::<Result<_, _>>().map_err(db_error)
+}
+
+fn row(store: &Store, id: &str) -> Result<Row, ApiError> {
+    store
+        .conn()
+        .query_row(
+            &format!("SELECT {COLUMNS} FROM remote WHERE id = ?1"),
+            [id],
+            read_row,
+        )
+        .optional()
+        .map_err(db_error)?
+        .ok_or_else(|| ApiError::not_found("Unknown server"))
+}
+
+/// A new remote's id from its name, by the vault id rules (`dedibox`, then `dedibox-2`…).
+fn new_id(conn: &rusqlite::Connection, name: &str) -> rusqlite::Result<String> {
+    let slug: String = name
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| match c {
+            'a'..='z' | '0'..='9' | '.' | '_' | '-' => c,
+            _ => '-',
+        })
+        .collect();
+    let slug: String = slug
+        .trim_matches(|c| c == '-' || c == '.')
+        .chars()
+        .take(40)
+        .collect();
+    let base = if is_valid_id(&slug) {
+        slug
+    } else {
+        "server".to_string()
+    };
+    for n in 1.. {
+        let id = match n {
+            1 => base.clone(),
+            n => format!("{base}-{n}"),
+        };
+        let taken = conn
+            .query_row("SELECT 1 FROM remote WHERE id = ?1", [&id], |_| Ok(()))
+            .optional()?
+            .is_some();
+        if !taken {
+            return Ok(id);
+        }
+    }
+    unreachable!("an id is free")
+}
+
+/// Stores a probe's outcome, unless the credential changed meanwhile (a new sign-in).
+fn save_probe(store: &Store, id: &str, token: &str, probe: &Probe) {
+    let vaults = match probe {
+        Probe::Online(list) => Some(Value::Array(list.clone()).to_string()),
+        _ => None,
+    };
+    let _ = store.conn().execute(
+        "UPDATE remote SET status = ?3, checked_at = ?4, vaults = COALESCE(?5, vaults), \
+         token = CASE WHEN ?3 = 'signed-out' THEN NULL ELSE token END \
+         WHERE id = ?1 AND token = ?2",
+        params![id, token, probe.status(), unix_now(), vaults],
+    );
+}
+
+async fn refresh(state: &Shared, store: &Store, row: &Row) -> Result<(), ApiError> {
+    if let Some(token) = &row.token {
+        let client = state.remotes.client(&row.origin)?;
+        save_probe(store, &row.id, token, &probe(&client, token).await);
+    }
+    Ok(())
+}
+
+// --- HTTP ------------------------------------------------------------------------------------
+
+pub(crate) fn routes() -> Router<Shared> {
+    Router::new()
+        .route("/api/remotes", get(list).post(add))
+        .route("/api/remotes/{id}", patch(rename).delete(remove))
+        .route("/api/remotes/{id}/sign-in", post(sign_in))
+        .route_layer(middleware::from_fn(local_only))
+}
+
+/// ADR-025 § 5: whatever the lock, only a page of this machine reaches the stored credentials:
+/// a loopback `Host` (a DNS-rebinding page sends its own name) and no `Sec-Fetch-Site:
+/// cross-site`. A missing `Host` is not a browser (in-process tests).
+async fn local_only(request: Request, next: Next) -> Response {
+    let headers = request.headers();
+    let host_ok = headers
+        .get(header::HOST)
+        .is_none_or(|h| h.to_str().is_ok_and(is_loopback_host));
+    let cross_site = headers
+        .get("sec-fetch-site")
+        .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"cross-site"));
+    if !host_ok || cross_site {
+        return ApiError::new(StatusCode::FORBIDDEN, "Forbidden").into_response();
+    }
+    next.run(request).await
+}
+
+fn store(state: &Shared) -> Result<&Store, ApiError> {
+    state
+        .store()
+        .ok_or_else(|| ApiError::not_found("Not found"))
+}
+
+/// A body that may carry a secret: the raw bytes are wiped once parsed.
+async fn read_body(body: Body) -> Result<Value, ApiError> {
+    let bytes = axum::body::to_bytes(body, LOGIN_BODY_LIMIT)
+        .await
+        .map_err(|_| ApiError::bad_request("Invalid body"))?;
+    let value = json_body(Ok(bytes.clone()));
+    if let Ok(mut raw) = bytes.try_into_mut() {
+        raw.as_mut().zeroize();
+    }
+    value
+}
+
+/// Takes `secret` out of the body, to be wiped once dropped.
+fn take_secret(body: &mut Value) -> Result<Zeroizing<String>, ApiError> {
+    let secret = match body.get_mut("secret").map(Value::take) {
+        Some(Value::String(s)) => Zeroizing::new(s),
+        _ => Zeroizing::new(String::new()),
+    };
+    if secret.is_empty() {
+        return Err(ApiError::bad_request("Body must include string \"secret\""));
+    }
+    Ok(secret)
+}
+
+fn email(body: &Value) -> Option<String> {
+    body["email"]
+        .as_str()
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+        .map(str::to_string)
+}
+
+/// 1–100 characters, no control characters.
+fn valid_name(value: &Value) -> Result<String, ApiError> {
+    let name = value.as_str().unwrap_or("").trim();
+    if (1..=MAX_NAME).contains(&name.chars().count()) && !name.chars().any(char::is_control) {
+        Ok(name.to_string())
+    } else {
+        Err(ApiError::bad_request(&format!(
+            "\"name\" must have 1 to {MAX_NAME} characters"
+        )))
+    }
+}
+
+/// `[{ id, name, origin, account, status, api }]`, each remote with a credential probed first.
+async fn list(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
+    let store = store(&state)?;
+    let mut probes = tokio::task::JoinSet::new();
+    for row in rows(store)? {
+        let Some(token) = row.token else { continue };
+        let client = state.remotes.client(&row.origin)?;
+        probes.spawn(async move {
+            let probe = probe(&client, &token).await;
+            (row.id, token, probe)
+        });
+    }
+    while let Some(done) = probes.join_next().await {
+        if let Ok((id, token, probe)) = done {
+            save_probe(store, &id, &token, &probe);
+        }
+    }
+    let items: Vec<Value> = rows(store)?.iter().map(Row::item).collect();
+    Ok(Json(json!(items)))
+}
+
+/// `POST /api/remotes` `{ url, name?, email?, secret }`: checks the remote's `/health`, signs in
+/// as a device, stores the credential. 201 with the new remote.
+async fn add(State(state): State<Shared>, request: Request) -> Result<Response, Refusal> {
+    let store = store(&state)?;
+    let mut body = read_body(request.into_body()).await?;
+    let secret = take_secret(&mut body)?;
+    let url = body["url"].as_str().unwrap_or_default();
+    let origin = parse_origin(url).map_err(|e| ApiError::bad_request(&e))?;
+    let name = match &body["name"] {
+        Value::Null => Url::parse(&origin)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+            .unwrap_or_else(|| origin.clone()),
+        name => valid_name(name)?,
+    };
+    let email = email(&body);
+    let taken = || ApiError::new(StatusCode::CONFLICT, "This server is already in the list");
+    let known = store
+        .conn()
+        .query_row("SELECT 1 FROM remote WHERE origin = ?1", [&origin], |_| {
+            Ok(())
+        })
+        .optional()
+        .map_err(db_error)?;
+    if known.is_some() {
+        return Err(taken().into());
+    }
+    let client = state.remotes.client(&origin)?;
+    let kind = sign_in_kind(&client).await?;
+    let token = login(&client, &kind, email.as_deref(), &secret).await?;
+    drop(secret);
+    let account = email.filter(|_| kind == "email-password");
+    let inserted = {
+        let conn = store.conn();
+        new_id(&conn, &name).and_then(|id| {
+            conn.execute(
+                "INSERT INTO remote (id, name, origin, account, token, api, status, checked_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'online', ?7)",
+                params![id, name, origin, account, token, REMOTE_API, unix_now()],
+            )
+            .map(|_| id)
+        })
+    };
+    let id = match inserted {
+        Ok(id) => id,
+        Err(error) => {
+            // Added twice at once: this credential is not kept, so it goes.
+            logout(&client, &token).await;
+            return Err(match error {
+                rusqlite::Error::SqliteFailure(e, _)
+                    if e.code == rusqlite::ErrorCode::ConstraintViolation =>
+                {
+                    taken()
+                }
+                other => db_error(other),
+            }
+            .into());
+        }
+    };
+    let added = row(store, &id)?;
+    refresh(&state, store, &added).await?;
+    Ok((StatusCode::CREATED, Json(row(store, &id)?.item())).into_response())
+}
+
+/// `POST /api/remotes/{id}/sign-in` `{ email?, secret }`: a new credential (after `signed-out`);
+/// the one it replaces is signed out of the remote.
+async fn sign_in(
+    State(state): State<Shared>,
+    UrlPath(id): UrlPath<String>,
+    request: Request,
+) -> Result<Json<Value>, Refusal> {
+    let store = store(&state)?;
+    let current = row(store, &id)?;
+    let mut body = read_body(request.into_body()).await?;
+    let secret = take_secret(&mut body)?;
+    let email = email(&body).or(current.account.clone());
+    let client = state.remotes.client(&current.origin)?;
+    let kind = sign_in_kind(&client).await?;
+    let token = login(&client, &kind, email.as_deref(), &secret).await?;
+    drop(secret);
+    let account = email.filter(|_| kind == "email-password");
+    store
+        .conn()
+        .execute(
+            "UPDATE remote SET token = ?2, account = ?3, api = ?4, status = 'online', checked_at = ?5 \
+             WHERE id = ?1",
+            params![id, token, account, REMOTE_API, unix_now()],
+        )
+        .map_err(db_error)?;
+    if let Some(old) = current.token.filter(|old| *old != token) {
+        logout(&client, &old).await;
+    }
+    let signed_in = row(store, &id)?;
+    refresh(&state, store, &signed_in).await?;
+    Ok(Json(row(store, &id)?.item()))
+}
+
+/// `PATCH /api/remotes/{id}` `{ name }`.
+async fn rename(
+    State(state): State<Shared>,
+    UrlPath(id): UrlPath<String>,
+    request: Request,
+) -> Result<Json<Value>, ApiError> {
+    let store = store(&state)?;
+    let body = read_body(request.into_body()).await?;
+    let name = valid_name(&body["name"])?;
+    let changed = store
+        .conn()
+        .execute(
+            "UPDATE remote SET name = ?2 WHERE id = ?1",
+            params![id, name],
+        )
+        .map_err(db_error)?;
+    if changed == 0 {
+        return Err(ApiError::not_found("Unknown server"));
+    }
+    Ok(Json(row(store, &id)?.item()))
+}
+
+/// `DELETE /api/remotes/{id}`: signs the credential out of the remote (best effort, within
+/// `Limits::probe`), then forgets the remote.
+async fn remove(
+    State(state): State<Shared>,
+    UrlPath(id): UrlPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let store = store(&state)?;
+    let current = row(store, &id)?;
+    if let Some(token) = &current.token {
+        logout(&*state.remotes.client(&current.origin)?, token).await;
+    }
+    store
+        .conn()
+        .execute("DELETE FROM remote WHERE id = ?1", [&id])
+        .map_err(db_error)?;
+    state.remotes.forget(&current.origin);
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn only_https_or_a_loopback_ip_origin_is_accepted() {
+        for refused in [
+            "http://example.org",
+            "http://localhost:8788",
+            "https://localhost",
+            "http://LOCALHOST.:1",
+            "http://192.168.1.2",
+            "http://[::ffff:127.0.0.1]:1",
+            "https://u:p@host.example",
+            "https://u@host.example",
+            "https://host.example/path",
+            "https://host.example/?q=1",
+            "https://host.example/#f",
+            "ftp://host.example",
+            "file:///etc/passwd",
+            "host.example",
+            "",
+        ] {
+            assert!(parse_origin(refused).is_err(), "{refused}");
+        }
+        for (accepted, origin) in [
+            ("http://127.0.0.1:8788", "http://127.0.0.1:8788"),
+            ("http://127.0.0.2:1", "http://127.0.0.2:1"),
+            ("http://[::1]:1", "http://[::1]:1"),
+            ("https://Notes.Example.org/", "https://notes.example.org"),
+            ("https://notes.example.org:443", "https://notes.example.org"),
+            (" https://192.168.1.2:8788 ", "https://192.168.1.2:8788"),
+        ] {
+            assert_eq!(parse_origin(accepted).as_deref(), Ok(origin), "{accepted}");
+        }
+    }
+
+    #[test]
+    fn ids_follow_the_vault_id_rules_and_never_collide() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute("CREATE TABLE remote (id TEXT PRIMARY KEY, origin TEXT)", [])
+            .unwrap();
+        for (name, id) in [
+            ("Dedibox", "dedibox"),
+            ("notes.example.org", "notes.example.org"),
+            ("[::1]", "1"),
+            ("Mon serveur à la maison", "mon-serveur---la-maison"),
+            ("..", "server"),
+            ("~", "server"),
+        ] {
+            assert_eq!(new_id(&conn, name).unwrap(), id, "{name}");
+        }
+        conn.execute(
+            "INSERT INTO remote (id) VALUES ('dedibox'), ('dedibox-2')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(new_id(&conn, "Dedibox").unwrap(), "dedibox-3");
+    }
+
+    fn quick() -> Limits {
+        Limits {
+            connect: Duration::from_millis(500),
+            call: Duration::from_millis(300),
+            login: Duration::from_millis(300),
+            probe: Duration::from_millis(300),
+            response: 1024,
+            in_flight: 8,
+        }
+    }
+
+    /// Serves `app` on a loopback port; the task ends with the test's runtime.
+    async fn serve(app: Router) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        origin
+    }
+
+    fn health() -> Json<Value> {
+        Json(json!({ "ok": true, "app": "fluffmind", "api": REMOTE_API, "signIn": "password" }))
+    }
+
+    #[tokio::test]
+    async fn a_redirect_is_never_followed() {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counted = hits.clone();
+        let elsewhere = serve(Router::new().fallback(move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+            async { health() }
+        }))
+        .await;
+        let to = format!("{elsewhere}/health");
+        let remote = serve(Router::new().fallback(move || {
+            let to = to.clone();
+            async move { axum::response::Redirect::to(&to) }
+        }))
+        .await;
+        let client = Client::new(&remote, quick()).unwrap();
+        let answer = client.call(Method::GET, "/health", None, None, quick().call);
+        assert_eq!(
+            answer.await.err(),
+            Some(Failure::Redirect("127.0.0.1".into()))
+        );
+        let refusal = sign_in_kind(&client).await.unwrap_err();
+        assert_eq!(refusal.body["reason"], "sso");
+        assert_eq!(probe(&client, "fm_device_x").await, Probe::Offline);
+        assert_eq!(
+            hits.load(Ordering::SeqCst),
+            0,
+            "the other host got a request"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_slow_or_oversized_answer_is_cut_and_shows_offline() {
+        let slow = serve(Router::new().fallback(|| async {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            health()
+        }))
+        .await;
+        let client = Client::new(&slow, quick()).unwrap();
+        let started = std::time::Instant::now();
+        let call = client.call(Method::GET, "/health", None, None, quick().call);
+        assert_eq!(call.await.err(), Some(Failure::Offline));
+        assert_eq!(probe(&client, "fm_device_x").await, Probe::Offline);
+        assert!(started.elapsed() < Duration::from_secs(3));
+
+        // Announced (`Content-Length`) or streamed, more than `Limits::response` is cut.
+        let big = serve(
+            Router::new()
+                .route("/health", get(|| async { "x".repeat(2048) }))
+                .route(
+                    "/api/vaults",
+                    get(|| async {
+                        let chunks = (0..8).map(|_| Ok::<_, std::io::Error>(vec![b' '; 512]));
+                        Body::from_stream(tokio_stream::iter(chunks))
+                    }),
+                ),
+        )
+        .await;
+        let client = Client::new(&big, quick()).unwrap();
+        for path in ["/health", "/api/vaults"] {
+            let call = client.call(Method::GET, path, None, None, quick().call);
+            assert_eq!(call.await.err(), Some(Failure::Offline), "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_probe_tells_each_status_apart() {
+        let remote = |api: u32, vaults: StatusCode| {
+            Router::new()
+                .route(
+                    "/health",
+                    get(move || async move { Json(json!({ "app": "fluffmind", "api": api })) }),
+                )
+                .route(
+                    "/api/vaults",
+                    get(move || async move {
+                        let list = json!([{ "id": "notes", "name": "Notes", "role": "owner", "extra": 1 }, { "id": 5 }]);
+                        (vaults, Json(list))
+                    }),
+                )
+        };
+        let probe_of = |app: Router| async move {
+            let client = Client::new(&serve(app).await, quick()).unwrap();
+            probe(&client, "fm_device_x").await
+        };
+        assert_eq!(
+            probe_of(remote(REMOTE_API, StatusCode::OK)).await,
+            Probe::Online(vec![
+                json!({ "id": "notes", "name": "Notes", "role": "owner" })
+            ])
+        );
+        assert_eq!(
+            probe_of(remote(REMOTE_API, StatusCode::UNAUTHORIZED)).await,
+            Probe::SignedOut
+        );
+        assert_eq!(
+            probe_of(remote(REMOTE_API, StatusCode::BAD_GATEWAY)).await,
+            Probe::Offline
+        );
+        assert_eq!(
+            probe_of(remote(REMOTE_API + 1, StatusCode::OK)).await,
+            Probe::Incompatible
+        );
+        // Nothing listens there any more.
+        let gone = Client::new("http://127.0.0.1:1", quick()).unwrap();
+        assert_eq!(probe(&gone, "fm_device_x").await, Probe::Offline);
+    }
+
+    #[tokio::test]
+    async fn a_certificate_the_os_does_not_trust_is_refused() {
+        let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_string()]).unwrap();
+        let key = rustls::pki_types::PrivateKeyDer::Pkcs8(cert.signing_key.serialize_der().into());
+        let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert.cert.der().clone()], key)
+        .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("https://{}", listener.local_addr().unwrap());
+        let handshakes = Arc::new(AtomicUsize::new(0));
+        let done = handshakes.clone();
+        tokio::spawn(async move {
+            while let Ok((socket, _)) = listener.accept().await {
+                if acceptor.accept(socket).await.is_ok() {
+                    done.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        });
+        let client = Client::new(&origin, quick()).unwrap();
+        let refusal = sign_in_kind(&client).await.unwrap_err();
+        assert_eq!(refusal.body["reason"], "offline");
+        assert_eq!(handshakes.load(Ordering::SeqCst), 0, "a TLS session opened");
+    }
+}

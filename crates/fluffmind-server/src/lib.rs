@@ -23,6 +23,7 @@ pub mod mcp;
 pub mod migrate;
 pub mod parser;
 pub mod prefs;
+pub mod remote;
 pub mod server;
 pub mod snapshot;
 pub mod spa;

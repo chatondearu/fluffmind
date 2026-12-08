@@ -17,6 +17,13 @@ All notable changes to Fluffmind are listed here. The format follows
 - **Signed-in apps.** Team members see them in Settings → Security → Your sessions ("App on
   …") and sign them out there; a locked solo server lists them in Settings → Security and signs
   one out without changing the lock (`GET|DELETE /api/devices`).
+- **Remote server list** (RS2, no screen yet): on your computer (`fluffmind` on loopback, not
+  with `FLUFFMIND_ALLOW_OPEN=1`), `/api/remotes` adds another FluffMind server by its address
+  and its own password or PIN (email too for a team server), then lists, renames, signs in
+  again to and removes it. HTTPS only, except `http://` to a loopback IP (an SSH tunnel); a
+  certificate your OS does not trust, a redirect or a sign-in proxy (SSO) in front, a server
+  without a lock or with another API version are refused with a reason. The password is never
+  stored: the server's device credential is, in `fluffmind.db`, in plain (see Upgrade notes).
 
 ### Changed
 
@@ -30,6 +37,9 @@ All notable changes to Fluffmind are listed here. The format follows
   `DELETE /api/devices/{id}` / `DELETE /api/sessions/{id}`): an older binary does not know
   session kinds, so it would accept a device credential as a session cookie, on every route.
   Or restore the `/data` backup taken before the upgrade ([RELEASING.md](./RELEASING.md#roll-back)).
+- Once you add a remote server, a copy or backup of your data dir (`fluffmind.db`) opens it
+  until you sign that device out on the server (Settings → Security). Keep such backups as
+  private as the server's password.
 
 ## [2.0.0-beta.3] - 2026-12-08
 

@@ -34,6 +34,9 @@
 //! RS1, device credentials (ADR-025 § 3): `POST /login` with a `device` name answers a bearer
 //! token (`fm_device_…`, a session row of kind `device`) that opens `device_route` only; the
 //! solo owner lists and ends them at `GET|DELETE /api/devices[/{id}]` (`auth.rs`).
+//!
+//! RS2, remote servers (ADR-025 § 4–6): `/api/remotes*` (`remote.rs`), routed only on a solo
+//! loopback instance without `FLUFFMIND_ALLOW_OPEN=1` (`AppState::remotes_on`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -188,6 +191,8 @@ pub(crate) struct AppState {
     config_edit: Mutex<()>,
     /// Rate limits of the agent routes (R6).
     pub(crate) agents: crate::agent::Agents,
+    /// One HTTP client per remote server (RS2).
+    pub(crate) remotes: crate::remote::Clients,
 }
 
 impl AppState {
@@ -206,6 +211,13 @@ impl AppState {
 
     pub(crate) fn loopback(&self) -> bool {
         self.loopback
+    }
+
+    /// Remote servers (RS2) exist only on a solo instance bound to loopback, with a
+    /// `fluffmind.db`, and without `FLUFFMIND_ALLOW_OPEN=1` (ADR-025 § 5, PRD-045 Q8): a public
+    /// server must not relay to other servers, and an open one has no `Host` check.
+    pub(crate) fn remotes_on(&self) -> bool {
+        self.solo.is_some() && self.team.is_none() && self.loopback && !self.allow_open
     }
 
     /// A note or folder moved (`to`) or went away (`None`) through the API: the pins follow
@@ -396,6 +408,12 @@ pub fn router(config: Config) -> Result<Router, String> {
     } else {
         routes.merge(auth::routes())
     };
+    // Elsewhere `/api/remotes*` is an unknown route (404).
+    let routes = if state.remotes_on() {
+        routes.merge(crate::remote::routes())
+    } else {
+        routes
+    };
     Ok(routes
         .route_service("/api/mcp", mcp::http_service(state.clone()))
         .route("/api/lock", put(auth::set_lock))
@@ -482,6 +500,7 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
         editable_vaults: config.editable_vaults,
         config_edit: Mutex::new(()),
         agents: Default::default(),
+        remotes: Default::default(),
     });
     state.install_vaults(state.open_vaults(config.vaults)?);
     Ok(state)
@@ -500,7 +519,7 @@ fn tokens_match(expected: &str, given: &str) -> bool {
 /// `Host` names a loopback address (port optional): the same set the bind check accepts.
 /// Blocks DNS rebinding on the tokenless loopback server: a rebound page still sends its
 /// own hostname.
-fn is_loopback_host(host: &str) -> bool {
+pub(crate) fn is_loopback_host(host: &str) -> bool {
     let name = match host.rsplit_once(':') {
         Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => name,
         _ => host,
