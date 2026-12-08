@@ -61,6 +61,15 @@ All notable changes to Fluffmind are listed here. The format follows
   its blank lines and CRLF line endings), shows what the editor does not handle as a read-only
   block, and rewrites only the lines of the properties you changed. Notes saved before this
   fix keep what they lost: restore them from Git or a backup.
+- **Data loss: editing a quote dropped the list, code or nested quote inside it.** Such a
+  quote is now a read-only block in the editor (edit it in Markdown mode); a quote of plain
+  paragraphs stays editable, and inline HTML split over its lines no longer turns into a
+  nested quote when you edit it. Comments indented under a property stay when you change it.
+- **Data loss: the first save after opening a note overwrote a change made on disk
+  meanwhile** (a sync, another window). It now fails like every later save does: the editor
+  keeps your text, shows that the file changed, and writes nothing. When the server cannot
+  keep a note's properties as written (an anchor or alias, a flow mapping), it says so in its
+  log with the note's id.
 
 ### Upgrade notes
 

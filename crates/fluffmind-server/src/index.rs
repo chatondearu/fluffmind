@@ -20,7 +20,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::attachments::{is_attachment, type_of_name};
 use crate::parser::{parse_note, title_or_file_name, WikiLink};
-use crate::vault::FOLDER_MARKER;
+use crate::vault::{content_hash, FOLDER_MARKER};
 
 /// Same list as the Node walker and watcher.
 const IGNORED_DIRS: [&str; 5] = [".git", "node_modules", ".obsidian", ".vscode", ".foam"];
@@ -57,6 +57,10 @@ pub struct NoteRead {
     pub links: Vec<ResolvedLink>,
     /// Notes linking here, sorted by title; one entry per link, as Node lists them.
     pub backlinks: Vec<NoteSummary>,
+    /// sha256 of the file read: the UI's first save names it (`expectedContentHash`). Only
+    /// the UI route answers it (`api.rs`); the core's read keeps Node's shape.
+    #[serde(skip)]
+    pub content_hash: String,
 }
 
 /// `GET /api/graph` node; also a search hit (same `{ id, title }` shape).
@@ -415,7 +419,8 @@ impl Index {
         if !state.notes.contains_key(id) {
             return Ok(None);
         }
-        let parsed = parse_note(&read_lossy(path)?).map_err(io::Error::other)?;
+        let raw = read_lossy(path)?;
+        let parsed = parse_note(&raw).map_err(io::Error::other)?;
         let resolver = Resolver::new(&state.notes);
         let links = parsed
             .links
@@ -452,6 +457,7 @@ impl Index {
             },
             links,
             backlinks,
+            content_hash: content_hash(&raw),
         }))
     }
 

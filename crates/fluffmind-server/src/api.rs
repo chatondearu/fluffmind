@@ -94,7 +94,12 @@ async fn read_note(
     Ui(_, vault): Ui,
     UrlPath(id): UrlPath<String>,
 ) -> Result<Json<Value>, ApiError> {
-    Ok(Json(json!(vault.read_note(&id).await?)))
+    let read = vault.read_note(&id).await?;
+    let hash = read.content_hash.clone();
+    let mut body = json!(read);
+    // The editor names it on its first save: a change made on disk since is a 409.
+    body["note"]["contentHash"] = json!(hash);
+    Ok(Json(body))
 }
 
 /// `{ content, frontmatter?, expectedContentHash? }`, checked as Node checks it.

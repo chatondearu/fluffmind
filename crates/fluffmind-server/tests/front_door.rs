@@ -98,12 +98,13 @@ async fn notes_and_folders_work_like_the_node_api() {
     let (status, _) = send(&app, Method::POST, "/api/notes", Some(note)).await;
     assert_eq!(status, StatusCode::CONFLICT, "POST never overwrites");
 
-    // Read: Node's shape without `html` (the browser renders the note).
+    // Read: Node's shape without `html` (the browser renders the note), plus the file's hash
+    // the editor names on its first save.
     let (status, body) = send(&app, Method::GET, "/api/notes/ideas", None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         body["note"],
-        json!({ "id": "ideas", "title": "Ideas", "frontmatter": { "tags": ["a"] }, "content": "# Ideas\n" })
+        json!({ "id": "ideas", "title": "Ideas", "frontmatter": { "tags": ["a"] }, "content": "# Ideas\n", "contentHash": sha256(&file) })
     );
     assert_eq!(body["backlinks"], json!([]));
 
@@ -303,6 +304,23 @@ async fn a_save_sending_back_the_read_frontmatter_keeps_it_as_written() {
             .replace("tags: [a]\n", "tags:\n  - a\n  - b\n")
             .replace(" <!-- c -->", "")
     );
+}
+
+#[tokio::test]
+async fn a_first_save_naming_the_read_hash_never_overwrites_a_change_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("n.md");
+    std::fs::write(&path, "Read\n").unwrap();
+    let app = app(dir.path());
+    let (_, body) = send(&app, Method::GET, "/api/notes/n", None).await;
+    let hash = body["note"]["contentHash"].clone();
+    assert_eq!(hash, json!(sha256("Read\n")));
+    // A sync or another window changes the file before the editor's first save.
+    std::fs::write(&path, "Changed elsewhere\n").unwrap();
+    let edit = json!({ "content": "Mine\n", "frontmatter": {}, "expectedContentHash": hash });
+    let (status, _) = send(&app, Method::PUT, "/api/notes/n", Some(edit)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(read(&path), "Changed elsewhere\n");
 }
 
 #[tokio::test]

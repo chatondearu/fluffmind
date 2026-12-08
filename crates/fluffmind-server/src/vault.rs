@@ -339,12 +339,13 @@ impl Vault {
             }
         }
         // The frontmatter block as written, but for the keys the save changes.
-        let patched = existing
-            .as_deref()
-            .and_then(|raw| patch_note_file(raw, save.body, save.frontmatter));
+        let patched = match existing.as_deref() {
+            Some(raw) => patch_note_file(raw, save.body, save.frontmatter),
+            None => Err(None),
+        };
         let raw = match patched {
-            Some(raw) => raw,
-            None => {
+            Ok(raw) => raw,
+            Err(why) => {
                 let kept = match (save.frontmatter, &existing) {
                     (None, Some(raw)) => match parse_note(raw).map(|note| note.frontmatter) {
                         Ok(Value::Object(map)) => map,
@@ -357,6 +358,13 @@ impl Vault {
                     },
                     _ => Map::new(),
                 };
+                if let Some(why) = why {
+                    // Comments and the way values are written in that block are lost.
+                    eprintln!(
+                        "fluffmind: note \"{}\": frontmatter written anew ({why})",
+                        id.trim()
+                    );
+                }
                 serialize_note_file(save.body, save.frontmatter.unwrap_or(&kept))
             }
         };

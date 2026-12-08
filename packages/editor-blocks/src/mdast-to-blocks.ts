@@ -102,12 +102,17 @@ function inlinePlainText(inlines: InlineNode[]): string {
 }
 
 function blockquoteToBlocks(node: Blockquote, source: string): BlockNode[] {
-  const paragraphs = node.children.filter((child): child is Paragraph => child.type === 'paragraph')
+  // The quote block holds paragraphs only: one with a list, code or a nested quote stays
+  // whole and read-only, so an edit never drops them.
+  if (node.children.some(child => child.type !== 'paragraph')) {
+    return [block({ type: 'fallback', raw: sourceOf(node, source) })]
+  }
+  const paragraphs = node.children as Paragraph[]
   if (paragraphs.length === 0) {
     return [block({ type: 'blockquote', inlines: [{ type: 'text', value: '' }] })]
   }
 
-  const firstInlines = phrasingToInlines(paragraphs[0]!.children, source)
+  const firstInlines = phrasingToInlines(paragraphs[0]!.children, source, true)
   const firstText = inlinePlainText(firstInlines)
   const firstLine = firstText.split('\n')[0]?.trim() ?? ''
   const calloutMatch = firstLine.match(CALLOUT_RE)
@@ -128,7 +133,7 @@ function blockquoteToBlocks(node: Blockquote, source: string): BlockNode[] {
       if (bodyInlines.length > 0) {
         bodyInlines.push({ type: 'text', value: '\n' })
       }
-      bodyInlines.push(...phrasingToInlines(paragraphs[i]!.children, source))
+      bodyInlines.push(...phrasingToInlines(paragraphs[i]!.children, source, true))
     }
     return [block({
       type: 'callout',
@@ -143,7 +148,7 @@ function blockquoteToBlocks(node: Blockquote, source: string): BlockNode[] {
     if (inlines.length > 0) {
       inlines.push({ type: 'text', value: '\n' })
     }
-    inlines.push(...phrasingToInlines(paragraph.children, source))
+    inlines.push(...phrasingToInlines(paragraph.children, source, true))
   }
   return [block({ type: 'blockquote', inlines })]
 }
@@ -227,9 +232,10 @@ function tableToRows(node: { children: Array<{ children: TableCell[] }> }, sourc
   }))
 }
 
-export function phrasingToInlines(nodes: PhrasingContent[], source: string): InlineNode[] {
+/** `quoted`: the nodes are in a quote, whose source lines start with its `>` marker. */
+export function phrasingToInlines(nodes: PhrasingContent[], source: string, quoted = false): InlineNode[] {
   return nodes.flatMap(node => {
-    const converted = phrasingToInline(node, source)
+    const converted = phrasingToInline(node, source, quoted)
     if (!converted) {
       return []
     }
@@ -237,7 +243,7 @@ export function phrasingToInlines(nodes: PhrasingContent[], source: string): Inl
   })
 }
 
-function phrasingToInline(node: PhrasingContent, source: string): InlineNode | InlineNode[] | null {
+function phrasingToInline(node: PhrasingContent, source: string, quoted: boolean): InlineNode | InlineNode[] | null {
   switch (node.type) {
     case 'text':
       return expandTextWithWikilinks(node.value)
@@ -245,13 +251,13 @@ function phrasingToInline(node: PhrasingContent, source: string): InlineNode | I
       return {
         type: 'strong',
         value: '',
-        children: phrasingToInlines(node.children, source),
+        children: phrasingToInlines(node.children, source, quoted),
       }
     case 'emphasis':
       return {
         type: 'emphasis',
         value: '',
-        children: phrasingToInlines(node.children, source),
+        children: phrasingToInlines(node.children, source, quoted),
       }
     case 'inlineCode':
       return { type: 'inlineCode', value: node.value }
@@ -260,14 +266,17 @@ function phrasingToInline(node: PhrasingContent, source: string): InlineNode | I
         type: 'link',
         value: '',
         url: node.url,
-        children: phrasingToInlines(node.children, source),
+        children: phrasingToInlines(node.children, source, quoted),
       }
     case 'image':
       return { type: 'text', value: `![${node.alt ?? ''}](${node.url})` }
     case 'break':
       return { type: 'text', value: '\n' }
-    default:
-      // Inline HTML, reference links, footnote references, strikethrough…: their text as is.
-      return { type: 'text', value: sourceOf(node, source) }
+    default: {
+      // Inline HTML, reference links, footnote references, strikethrough…: their text as is,
+      // less the `>` that starts each of its lines in a quote (the quote writes its own).
+      const raw = sourceOf(node, source)
+      return { type: 'text', value: quoted ? raw.replace(/(\r?\n)[ \t]*>[ \t]?/g, '$1') : raw }
+    }
   }
 }
