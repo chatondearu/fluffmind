@@ -15,7 +15,9 @@ pre-release) or `:latest` (newest stable), `linux/amd64` only.
    (`SERVICE_PASSWORD_ADMIN`, shown in the environment UI) and a domain on port 8788.
 3. Deploy, open the domain and sign in: vault `notes` (`/vaults/notes`) is ready.
 
-Optional: more vaults (until the settings screen ships, with the admin API, signed in):
+Optional: more vaults. As an admin, open the vault switcher → **Add vault…** and pick a
+folder under `/vaults`; **Settings → Vault** edits it and **Settings → Team** grants access.
+From a script, with the admin API, signed in:
 
 ```sh
 curl -c jar -H 'content-type: application/json' \

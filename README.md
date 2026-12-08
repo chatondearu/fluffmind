@@ -89,8 +89,10 @@ With Coolify, either from the **published image** (recommended: no build on your
 
 The image is `linux/amd64` only for now; on an ARM server, build from source.
 
-Optional: more vaults. Until the settings screen ships
-([UI-9](./foam/board/ui-redesign-9-settings-team.md)), add one with the admin API, signed in:
+Optional: more vaults. As an admin, open the vault switcher → **Add vault…** and pick a
+folder under `/vaults` (e.g. `/vaults/work`); **Settings → Vault** then edits its name,
+content roots and Git snapshots, and **Settings → Team** grants access to it. From a script,
+the same with the admin API, signed in:
 
 ```sh
 curl -c jar -H 'content-type: application/json' \
