@@ -55,3 +55,13 @@ a class in `server.rs::need` and a row in its route-table tests.
   a `ShellPaneHeader`.
 - Pure helpers (tags, default note, wikilink resolution, tabs) live in `utils/shell.ts`
   with their tests.
+
+## Command palette (PRD-044 UI-4)
+
+- One palette for `⌘K`, `⌘O`, "Switch vault…", "Open a note to the right…" and the editor's
+  `[[` picker: `usePalette().open(mode, { onPick, onCancel })`, rendered by
+  `components/shell/CommandPalette.vue` (mounted per vault in the layout). The result list is
+  pure (`utils/palette.ts`, with tests); body matches come from `GET /api/search?q=`.
+- The editor's `inline-prompt` goes through `ShellInlinePrompt`: a note link opens the
+  palette's link mode, a web link asks for its URL. `⌘K` belongs to the palette, also in the
+  editor.

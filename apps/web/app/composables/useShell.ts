@@ -2,8 +2,10 @@ import { useToast } from '@fluffmind/design-system/src/components'
 import type { MaybeRefOrGetter } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { slugifyNoteId } from '../utils/note-document'
+import { pushRecent } from '../utils/palette'
 import { closeTab, openTab, renameTab, type Tabs } from '../utils/shell'
-import { refreshVaultNotes } from './useVaultTree'
+import { notesOf, refreshVaultNotes } from './useVaultTree'
 
 // App shell state (PRD-044 UI-3): sidebar, drawer, tabs (localStorage per vault, decision 5),
 // the split pane, the last note per vault, and the note dialogs the menus open.
@@ -31,7 +33,13 @@ function write(key: string, value: unknown) {
 
 const tabsKey = (vault: string) => `fluffmind-tabs:${vault}`
 const lastNoteKey = (vault: string) => `fluffmind-last-note:${vault}`
+const recentKey = (vault: string) => `fluffmind-recent:${vault}`
 const LAST_VAULT_KEY = 'fluffmind-last-vault'
+
+/** The vault's recently shown notes, most recent first (the palette's "Recent"). */
+export function recentNotes(vault: string): string[] {
+  return read<string[]>(recentKey(vault), [])
+}
 
 export function lastNote(vault: string): string | null {
   return read<string | null>(lastNoteKey(vault), null)
@@ -64,8 +72,13 @@ export function useShell() {
     splitVault: null as string | null,
     /** The next note shown opens a new tab (⌘/Ctrl-click, "Open in new tab"). */
     newTab: false,
-    /** "Show Markdown": the pane showing this note switches to its source (`n` re-triggers). */
-    markdown: null as (NoteRef & { n: number }) | null,
+    /**
+     * "Show Markdown": the pane showing this note switches to its source (`n` re-triggers);
+     * `toggle` ("Toggle Markdown / Rendered") switches back too.
+     */
+    markdown: null as (NoteRef & { n: number, toggle?: boolean }) | null,
+    /** The "Linked notes" rail is hidden ("Toggle linked notes panel"). */
+    railHidden: false,
     renaming: null as NoteRef | null,
     deleting: null as (NoteRef & { title: string }) | null,
   }))
@@ -93,6 +106,7 @@ export function useShell() {
     setTabs(vault, openTab(tabsOf(vault), id, state.value.newTab))
     state.value.newTab = false
     write(lastNoteKey(vault), id)
+    write(recentKey(vault), pushRecent(recentNotes(vault), id))
     write(LAST_VAULT_KEY, vault)
     if (state.value.split === id && state.value.splitVault === vault) closeSplit()
   }
@@ -151,6 +165,12 @@ export function useShell() {
     if (!onScreen) void go(vault, id)
   }
 
+  /** The left pane's note between Rendered and Markdown. */
+  function toggleMarkdown() {
+    const note = currentNote.value
+    if (note) state.value.markdown = { ...note, n: (state.value.markdown?.n ?? 0) + 1, toggle: true }
+  }
+
   function copyLink(id: string) {
     const text = `[[${id}]]`
     void toast.copy(text, t('common.copied', { value: text }), t('common.copyFailed'))
@@ -169,6 +189,22 @@ export function useShell() {
     }
     await refreshVaultNotes(vault)
     await go(vault, id)
+  }
+
+  /** "New note": `untitled`, `untitled-2`, … */
+  function newNote(vault: string) {
+    const base = slugifyNoteId(t('note.untitled'))
+    const ids = new Set(notesOf(vault).map(n => n.id))
+    let id = base
+    for (let i = 2; ids.has(id); i++) id = `${base}-${i}`
+    return createNote(vault, id, `# ${t('note.untitled')}\n\n`)
+  }
+
+  /** "Today's note": `journal/YYYY-MM-DD` with the journal tag (UI-5 adds the Foam template). */
+  function todaysNote(vault: string) {
+    const d = new Date()
+    const day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-')
+    return createNote(vault, `journal/${day}`, `---\ntags: [journal]\n---\n# ${day}\n\n- \n`)
   }
 
   /** A note moved (`to`) or went away (`null`): tabs, panes and the URL follow. */
@@ -198,9 +234,13 @@ export function useShell() {
     onNoteClick,
     go,
     showMarkdown,
+    toggleMarkdown,
     copyLink,
     createNote,
+    newNote,
+    todaysNote,
     noteMoved,
     toggleSidebar: () => { state.value.sidebarHidden = !state.value.sidebarHidden },
+    toggleRail: () => { state.value.railHidden = !state.value.railHidden },
   }
 }

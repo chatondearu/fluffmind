@@ -46,9 +46,37 @@ export function useVaults() {
   const team = computed(() => store.session?.mode === 'users')
   const lockable = computed(() => store.session?.mode === 'pin' || store.session?.mode === 'password')
   /** PRD-044 § Vault switcher: "Add vault…" for the solo owner and team admins. */
-  const canAddVault = computed(() => !team.value || !!store.session?.user?.admin)
+  const admin = computed(() => !!store.session?.user?.admin)
+  const canAddVault = computed(() => !team.value || admin.value)
 
-  return { vaultId, vaults, current, readOnly, session, team, lockable, canAddVault }
+  return { vaultId, vaults, current, readOnly, session, team, lockable, admin, canAddVault }
+}
+
+/** Lock (solo PIN/password) or sign out (team): the binary then serves its own page. */
+export async function endSession() {
+  await $fetch('/logout', { method: 'POST', body: {} }).catch(() => {})
+  window.location.reload()
+}
+
+export interface SnapshotStatus { mode: string, status: 'off' | 'unavailable' | 'clean' | 'pending' | 'diverged' | 'error' }
+
+/** A vault's Git snapshot status (sidebar footer) and its words, updated by "Snapshot now". */
+export function useSnapshotStatus(vault: string) {
+  const { t } = useI18n()
+  const status = useState<SnapshotStatus | undefined>(`snapshot:${vault}`, () => undefined)
+  const label = computed(() => {
+    const s = status.value
+    if (!s) return ''
+    if (s.mode === 'off' || s.status === 'off') return t('sync.snapshot.off')
+    return {
+      unavailable: t('sync.snapshot.unavailable'),
+      clean: t('sync.snapshot.clean'),
+      pending: t('sync.snapshot.pending'),
+      diverged: t('sync.snapshot.diverged'),
+      error: t('sync.snapshot.error'),
+    }[s.status]
+  })
+  return { status, label }
 }
 
 /** The vault ids of the session, once loaded (`/` picks one). */

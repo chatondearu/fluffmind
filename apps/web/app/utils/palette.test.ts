@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest'
+
+import { availableCommands, paletteItems, pushRecent, type PaletteInput } from './palette'
+
+const notes = [
+  { id: 'guides/onboarding', title: 'Onboarding', board: false },
+  { id: 'guides/release-process', title: 'Release process', board: false },
+  { id: 'roadmap', title: 'Roadmap', board: false },
+  { id: 'tasks', title: 'tasks', board: true },
+]
+const commands = [
+  { id: 'newNote' as const, label: 'New note', icon: 'i-lucide-plus' },
+  { id: 'toggleTheme' as const, label: 'Toggle theme', icon: 'i-lucide-moon' },
+]
+const base: PaletteInput = {
+  mode: 'all',
+  query: '',
+  notes,
+  hits: [],
+  recent: ['roadmap', 'gone', 'guides/onboarding'],
+  tags: [['process', 3], ['people', 1]],
+  commands,
+  vaults: [{ id: 'handbook', name: 'Handbook' }, { id: 'neomind', name: 'neomind' }],
+}
+const items = (over: Partial<PaletteInput>) => paletteItems({ ...base, ...over })
+
+describe('availableCommands', () => {
+  const solo = { readOnly: false, lockable: false, team: false, admin: false, canAddVault: true }
+
+  it('gives Lock now only with a lock, and Invite people only to team admins', () => {
+    expect(availableCommands(solo)).not.toContain('lock')
+    expect(availableCommands({ ...solo, lockable: true })).toContain('lock')
+    expect(availableCommands({ ...solo, team: true, canAddVault: false })).not.toContain('invite')
+    expect(availableCommands({ ...solo, team: true, canAddVault: false })).not.toContain('addVault')
+    expect(availableCommands({ ...solo, team: true, admin: true })).toContain('invite')
+  })
+
+  it('has no New note on a read-only vault', () => {
+    expect(availableCommands({ ...solo, readOnly: true })).not.toContain('newNote')
+    expect(availableCommands(solo)[0]).toBe('newNote')
+  })
+})
+
+describe('paletteItems', () => {
+  it('opens on the recent notes that still exist, then commands', () => {
+    expect(items({}).map(i => i.group)).toEqual(['recent', 'recent', 'commands', 'commands'])
+    expect(items({})[1]).toMatchObject({ id: 'guides/onboarding', label: 'Onboarding' })
+  })
+
+  it('matches titles and paths at once, then adds body hits with their snippet', () => {
+    expect(items({ query: 'guides/' }).filter(i => i.kind === 'note')).toHaveLength(2)
+    const found = items({ query: 'pair', hits: [{ id: 'guides/onboarding', title: 'Onboarding', snippet: '…Pair with a teammate…' }] })
+    expect(found[0]).toMatchObject({ kind: 'note', group: 'notes', snippet: '…Pair with a teammate…' })
+    // A hit the client already has keeps one row.
+    expect(items({ query: 'road', hits: [{ id: 'roadmap', title: 'Roadmap' }] }).filter(i => i.kind === 'note')).toHaveLength(1)
+    // A hit for a note the list does not know (yet) is left out.
+    expect(items({ query: 'zz', hits: [{ id: 'new', title: 'New' }] })).toEqual([])
+  })
+
+  it('lists tags with counts and matching commands', () => {
+    expect(items({ query: '#proc' }).find(i => i.kind === 'tag')).toEqual({ kind: 'tag', group: 'tags', tag: 'process', count: 3 })
+    expect(items({ query: 'theme' })).toEqual([{ kind: 'command', group: 'commands', command: 'toggleTheme', label: 'Toggle theme', icon: 'i-lucide-moon' }])
+  })
+
+  it('lists only commands after ">"', () => {
+    expect(items({ query: '>' }).every(i => i.kind === 'command')).toBe(true)
+    expect(items({ query: '> theme' }).map(i => i.kind === 'command' && i.command)).toEqual(['toggleTheme'])
+  })
+
+  it('offers "Create note" in the quick switcher when no title matches', () => {
+    expect(items({ mode: 'notes', query: ' zzz idea ' }).at(-1)).toEqual({ kind: 'create', group: 'create', title: 'zzz idea' })
+    expect(items({ mode: 'notes', query: 'roadmap' }).some(i => i.kind === 'create')).toBe(false)
+    expect(items({ mode: 'link', query: 'zzz' }).some(i => i.kind === 'create')).toBe(false)
+    expect(items({ mode: 'notes', query: 'theme' }).some(i => i.kind === 'command')).toBe(false)
+  })
+
+  it('falls back to every note when nothing was opened yet', () => {
+    expect(items({ mode: 'link', recent: [] })).toHaveLength(4)
+  })
+
+  it('filters vaults by name', () => {
+    expect(items({ mode: 'vaults', query: 'NEO' })).toEqual([{ kind: 'vault', group: 'vaults', vault: 'neomind', label: 'neomind' }])
+  })
+})
+
+describe('pushRecent', () => {
+  it('moves a note to the front once, keeping 20', () => {
+    expect(pushRecent(['a', 'b', 'c'], 'b')).toEqual(['b', 'a', 'c'])
+    expect(pushRecent(Array.from({ length: 20 }, (_, i) => `n${i}`), 'x')).toHaveLength(20)
+  })
+})

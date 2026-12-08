@@ -7,12 +7,7 @@ import {
   stripTrailingEmptyBlocks,
 } from '@fluffmind/editor-blocks'
 import type { BlockNode } from '@fluffmind/editor-blocks'
-import {
-  FluffmindButton,
-  FluffmindDialog,
-  FluffmindIconButton,
-  FluffmindTextField,
-} from '@fluffmind/design-system/src/components'
+import { FluffmindButton, FluffmindIconButton } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
 import { useNoteAutosave, type EditorMode } from '../../composables/useNoteAutosave'
@@ -41,43 +36,7 @@ const sourceText = ref('')
 const sourceError = ref<string | null>(null)
 const frontmatterOpen = ref(false)
 const shortcutsOpen = ref(false)
-const inlinePromptOpen = ref(false)
-const inlinePromptKind = ref<'link' | 'wikilink'>('link')
-const inlinePromptValue = ref('')
-let inlinePromptConfirm: ((value: string | null) => void) | null = null
-
-const inlinePromptTitle = computed(() =>
-  inlinePromptKind.value === 'link' ? t('notePage.linkUrl') : t('notePage.wikilinkTarget'),
-)
-const inlinePromptPlaceholder = computed(() =>
-  inlinePromptKind.value === 'link' ? t('notePage.linkUrlPlaceholder') : t('notePage.wikilinkTargetPlaceholder'),
-)
-
-function onInlinePrompt(payload: {
-  kind: 'link' | 'wikilink'
-  confirm: (value: string | null) => void
-}) {
-  inlinePromptKind.value = payload.kind
-  inlinePromptConfirm = payload.confirm
-  inlinePromptValue.value = ''
-  inlinePromptOpen.value = true
-}
-
-function onInlinePromptConfirm() {
-  const value = inlinePromptValue.value.trim()
-  if (!value) return
-  inlinePromptConfirm?.(value)
-  inlinePromptOpen.value = false
-}
-
-watch(inlinePromptOpen, (open) => {
-  if (!open) {
-    // Closing without confirm still settles the pending Promise.
-    // The controller ignores this when submit already settled the request.
-    inlinePromptConfirm?.(null)
-    inlinePromptConfirm = null
-  }
-})
+const prompt = ref<{ request: (p: { kind: 'link' | 'wikilink', confirm: (value: string | null) => void }) => void } | null>(null)
 
 const { data: vaultData } = useVaultNotes(props.vault)
 const vaultNotes = computed(() =>
@@ -138,10 +97,11 @@ function switchToBlocks() {
 }
 
 if (props.startInSource) switchToSource()
-// "Show Markdown" from a note menu.
+// "Show Markdown" from a note menu; "Toggle Markdown / Rendered" (palette, ⌘⇧M) goes both ways.
 watch(() => state.value.markdown, (request) => {
-  if (request?.vault === props.vault && request.id === noteId.value && editorMode.value === 'blocks')
-    switchToSource()
+  if (request?.vault !== props.vault || request.id !== noteId.value) return
+  if (editorMode.value === 'blocks') switchToSource()
+  else if (request.toggle) switchToBlocks()
 })
 
 onBeforeUnmount(() => {
@@ -196,7 +156,7 @@ onBeforeUnmount(() => {
       v-model="blocks"
       :vault-notes="vaultNotes"
       :autofocus="false"
-      @inline-prompt="onInlinePrompt"
+      @inline-prompt="prompt?.request($event)"
     />
 
     <div v-else class="flex flex-col gap-2">
@@ -220,26 +180,6 @@ onBeforeUnmount(() => {
       v-model:open="frontmatterOpen"
       v-model:frontmatter="frontmatter"
     />
-    <FluffmindDialog
-      v-model:open="inlinePromptOpen"
-      :title="inlinePromptTitle"
-      :close-label="t('common.close')"
-      @submit="onInlinePromptConfirm"
-    >
-      <FluffmindTextField
-        v-model="inlinePromptValue"
-        :aria-label="inlinePromptTitle"
-        :placeholder="inlinePromptPlaceholder"
-        autocomplete="off"
-      />
-      <template #actions>
-        <FluffmindButton variant="secondary" @click="inlinePromptOpen = false">
-          {{ t('dialog.cancel') }}
-        </FluffmindButton>
-        <FluffmindButton type="submit" :disabled="!inlinePromptValue.trim()">
-          {{ t('dialog.ok') }}
-        </FluffmindButton>
-      </template>
-    </FluffmindDialog>
+    <ShellInlinePrompt ref="prompt" />
   </div>
 </template>

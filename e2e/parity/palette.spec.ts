@@ -36,28 +36,33 @@ test(...item('palette.commands-prefix', '">" lists commands only'), async ({ pag
 const COMMANDS = [/^New note/, /today.s daily note/i, /Toggle Markdown \/ Rendered/, /Open graph/, /Switch vault…/, /Toggle theme/,
   /Toggle linked notes panel/, /Open a note to the right…/, /Snapshot now/, /Open settings/, /Add vault…/]
 
-test(...item('palette.commands', 'the command list, with Lock now (lock set) and Invite people… (team)'), async ({ page, ui }) => {
-  await ui.open(NOTE, { mode: 'solo', lock: 'pin' })
-  await page.keyboard.type('123456')
+// One item, two shapes no single app instance runs (README.md § Targets), so one test per
+// part (owner decision, 2026-12-08). "Lock now" with a lock set waits for a PIN-locked
+// instance: foam/board/ui-redesign-shell-footer-lock-test.md.
+test(...item('palette.commands', 'solo, no lock: the command list, no Lock now, no Invite people…', { part: 'solo' }), async ({ page, ui }) => {
+  await ui.open(NOTE, { mode: 'solo' })
   await expect(ui.title()).toBeVisible()
   await page.keyboard.press('ControlOrMeta+k')
   const dialog = page.getByRole('dialog', { name: 'Command palette' })
   await dialog.getByRole('combobox').fill('>')
-  for (const name of [...COMMANDS, /Lock now/])
+  for (const name of COMMANDS)
     await expect(dialog.getByRole('option', { name })).toBeVisible()
+  await expect(dialog.getByRole('option', { name: /Lock now/ })).toHaveCount(0)
   await expect(dialog.getByRole('option', { name: /Invite people/ })).toHaveCount(0)
-
-  const team = ui.on(await page.context().newPage())
-  await team.open(NOTE, { mode: 'team' })
-  await team.page.getByRole('button', { name: /Search/ }).click()
-  const d2 = team.page.getByRole('dialog', { name: 'Command palette' })
-  await d2.getByRole('combobox').fill('>')
-  await expect(d2.getByRole('option', { name: /Invite people…/ })).toBeVisible()
-  await expect(d2.getByRole('option', { name: /Lock now/ })).toHaveCount(0)
-  await team.page.close()
 })
 
-test(...item('palette.quick-switcher', '⌘O quick switcher: notes only, "Create note …"'), async ({ page, ui }) => {
+test(...item('palette.commands', 'team admin: Invite people…, no Lock now', { part: 'team' }), async ({ page, ui }) => {
+  await ui.open(NOTE, { mode: 'team' })
+  await page.getByRole('button', { name: /Search/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Command palette' })
+  await dialog.getByRole('combobox').fill('>')
+  for (const name of COMMANDS)
+    await expect(dialog.getByRole('option', { name })).toBeVisible()
+  await expect(dialog.getByRole('option', { name: /Invite people…/ })).toBeVisible()
+  await expect(dialog.getByRole('option', { name: /Lock now/ })).toHaveCount(0)
+})
+
+test(...item('palette.quick-switcher', '⌘O quick switcher: notes only, "Create note …"', { mutates: true }), async ({ page, ui }) => {
   await ui.open(NOTE)
   await expect(ui.title()).toBeVisible()
   await page.keyboard.press('ControlOrMeta+o')

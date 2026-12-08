@@ -219,7 +219,6 @@
     "folderPrefix": "Folder: {folder}",
     "frontmatterInvalid": "Invalid YAML frontmatter",
     "frontmatterNotMapping": "Frontmatter must be a YAML mapping",
-    "linkUrl": "Link URL",
     "properties": {
       "add": "Add",
       "addTagPlaceholder": "Add a tag",
@@ -240,9 +239,7 @@
     "saveFailed": "Save failed.",
     "saved": "Saved",
     "saving": "Saving…",
-    "untitled": "Untitled",
-    "wikilinkPlaceholder": "note path",
-    "wikilinkTarget": "Wikilink target"
+    "untitled": "Untitled"
   },
   "notePage": {
     "backlinks": "Backlinks",
@@ -262,9 +259,51 @@
     "saved": "Saved",
     "saving": "Saving…",
     "shortcuts": "Keyboard shortcuts",
-    "untitled": "Untitled",
-    "wikilinkTarget": "Wikilink target",
-    "wikilinkTargetPlaceholder": "note path"
+    "untitled": "Untitled"
+  },
+  "palette": {
+    "command": {
+      "addVault": "Add vault…",
+      "graph": "Open graph view",
+      "invite": "Invite people…",
+      "lock": "Lock now",
+      "newNote": "New note",
+      "openRight": "Open a note to the right…",
+      "settings": "Open settings",
+      "snapshot": "Snapshot now",
+      "switchVault": "Switch vault…",
+      "today": "Open today’s daily note",
+      "toggleMarkdown": "Toggle Markdown / Rendered",
+      "toggleRail": "Toggle linked notes panel",
+      "toggleTheme": "Toggle theme"
+    },
+    "count": "No results | {n} result | {n} results",
+    "create": "Create note “{title}”",
+    "current": "current",
+    "group": {
+      "commands": "Commands",
+      "create": "Create",
+      "notes": "Notes",
+      "recent": "Recent",
+      "tags": "Tags",
+      "vaults": "Vaults"
+    },
+    "keys": {
+      "esc": "Esc",
+      "navigate": "navigate",
+      "open": "open",
+      "openRight": "open to the right"
+    },
+    "noResults": "No results",
+    "placeholder": "Search notes, tags, or type > for commands",
+    "results": "Results",
+    "tagCount": "{n} note | {n} notes",
+    "title": {
+      "all": "Command palette",
+      "link": "Link to which note?",
+      "notes": "Jump to a note",
+      "vaults": "Switch to vault"
+    }
   },
   "settings": {
     "agent": {
@@ -534,6 +573,11 @@
       "newTab": "{mod}click",
       "split": "Alt+click"
     },
+    "loadFailed": {
+      "body": "The server did not answer. Check your connection, then try again.",
+      "retry": "Try again",
+      "title": "Couldn’t load this vault"
+    },
     "markdownSource": "Markdown source of {title}",
     "menu": {
       "copyLink": "Copy link",
@@ -604,7 +648,6 @@
     "renameFolderHelp": "New name for this folder.",
     "renameNoteHelp": "New title for this note (also its file name).",
     "search": "Search",
-    "searchPlaceholder": "Search notes…",
     "signIn": "Sign in",
     "signOut": "Sign out",
     "signingOut": "Signing out…",

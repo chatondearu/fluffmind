@@ -5,7 +5,7 @@ import { blockEditorContextKey } from '../block-editor-context'
 import { focusElement, getSelectionOffset, isSelectionCollapsed, setSelectionOffset } from '../contenteditable'
 import { domToInlines, writeInlinesToDom } from '../inline-dom'
 import { tryApplyInputRuleToInlines } from '../inline-input-rules'
-import { selectionHasMark, toggleMark, wrapLink, wrapWikilink } from '../inline-marks'
+import { insertWikilinkAt, matchLinkTrigger, selectionHasMark, toggleMark, wrapLink, wrapWikilink } from '../inline-marks'
 import type { ToggleableMark } from '../inline-marks'
 import { inlinesToPlainText, stripCaretArtifacts } from '../inlines'
 import { matchSlashQuery } from '../slash-commands'
@@ -160,6 +160,24 @@ function onInput(event: Event) {
 
   emitInlines(current)
   refreshSlash()
+  if (!isComposing) {
+    const at = matchLinkTrigger(current, getSelectionOffset(root.value))
+    if (at !== null) void pickWikilink(at)
+  }
+}
+
+/** `[[` typed: the app's link picker chooses the note, which replaces the brackets. */
+async function pickWikilink(at: number) {
+  if (!editor) return
+  const target = await editor.requestInlinePrompt('wikilink')
+  if (!target || !root.value) return
+  const current = domToInlines(root.value)
+  if (matchLinkTrigger(current, at + 2) !== at) return
+  const next = insertWikilinkAt(current, at, target)
+  writeDom(next.inlines)
+  emitInlines(next.inlines)
+  root.value.focus()
+  nextTick(() => setSelectionOffset(root.value!, next.caret))
 }
 
 function applyToggle(mark: ToggleableMark) {
@@ -220,11 +238,7 @@ function onKeydown(event: KeyboardEvent) {
       applyToggle('inlineCode')
       return
     }
-    if (key === 'k') {
-      event.preventDefault()
-      promptLink()
-      return
-    }
+    // ⌘K is the app's command palette (PRD-044 UI-4): web links come from the toolbar.
   }
 
   if (event.key === 'Tab') {

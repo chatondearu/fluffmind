@@ -138,6 +138,7 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
         ),
         (Method::DELETE, "/api/folders/f", None),
         (get.clone(), "/api/graph", None),
+        (get.clone(), "/api/search?q=secret", None),
         (get.clone(), "/api/sync-status", None),
         (Method::POST, "/api/sync/snapshot", None),
         (get.clone(), "/api/events", None),

@@ -80,7 +80,17 @@ const visibleBlocks = computed(() => {
 provide(blockEditorContextKey, {
   blockIndex: slashBlockIndex,
   blocks,
-  requestInlinePrompt: inlinePrompt.request,
+  // The prompt takes the focus: no blur promotion meanwhile, which would remount the block
+  // whose surface waits for the answer.
+  async requestInlinePrompt(kind: InlinePromptKind) {
+    suppressBlurPromotion.value = true
+    try {
+      return await inlinePrompt.request(kind)
+    }
+    finally {
+      suppressBlurPromotion.value = false
+    }
+  },
   vaultNotes: computed(() => props.vaultNotes),
   registerSurface(blockId: string, surface: { focus: (offset?: number) => void, getOffset: () => number }) {
     surfaces.set(blockId, surface)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject } from 'vue'
+import { computed, inject, onMounted } from 'vue'
 
 import { blockEditorContextKey } from '../../block-editor-context'
 import type { BlockNode, InlineNode } from '../../types'
@@ -21,25 +21,32 @@ const emit = defineEmits<{
 }>()
 
 const editor = inject(blockEditorContextKey, null)
-const listId = `vault-notes-${props.block.id}`
 
 const notes = computed(() => editor?.vaultNotes.value ?? [])
 
-const target = computed({
-  get: () => props.block.inlines?.find(inline => inline.type === 'wikilink')?.target ?? '',
-  set: (value: string) => {
-    const trimmed = value.trim()
-    const existing = props.block.inlines?.find(inline => inline.type === 'wikilink')
-    const note = notes.value.find(item => item.id === trimmed)
-    const label = note?.title ?? existing?.alias ?? trimmed
-    const inlines: InlineNode[] = [{
-      type: 'wikilink',
-      target: trimmed,
-      value: label,
-      alias: note?.title && note.title !== trimmed ? note.title : existing?.alias,
-    }]
-    emit('update', { ...props.block, inlines })
-  },
+const target = computed(() => props.block.inlines?.find(inline => inline.type === 'wikilink')?.target ?? '')
+
+function setTarget(value: string) {
+  const existing = props.block.inlines?.find(inline => inline.type === 'wikilink')
+  const note = notes.value.find(item => item.id === value)
+  const inlines: InlineNode[] = [{
+    type: 'wikilink',
+    target: value,
+    value: note?.title ?? existing?.alias ?? value,
+    alias: note?.title && note.title !== value ? note.title : existing?.alias,
+  }]
+  emit('update', { ...props.block, inlines })
+}
+
+/** The app's link picker (PRD-044 UI-4) chooses the note. */
+async function choose() {
+  const picked = await editor?.requestInlinePrompt('wikilink')
+  if (picked) setTarget(picked)
+}
+
+// A new note link block (slash menu) opens the picker at once.
+onMounted(() => {
+  if (!target.value) void choose()
 })
 
 const label = computed(() => {
@@ -58,18 +65,10 @@ const isBroken = computed(() => Boolean(target.value) && !notes.value.some(note 
     :class="{ 'border-error/40 opacity-80': isBroken }"
   >
     <span class="md3-label-md shrink-0 text-on-surface-variant">Note</span>
-    <input
-      v-model="target"
-      :list="listId"
-      class="md3-field min-w-0 flex-1 font-mono md3-body-sm"
-      placeholder="note/id"
-    >
-    <datalist :id="listId">
-      <option v-for="note in notes" :key="note.id" :value="note.id">
-        {{ note.title }}
-      </option>
-    </datalist>
-    <span class="md3-body-sm text-on-surface-variant">{{ label }}</span>
+    <button type="button" class="md3-field min-w-0 flex-1 text-left font-mono md3-body-sm" @click="choose">
+      {{ target || label }}
+    </button>
+    <span v-if="target" class="md3-body-sm text-on-surface-variant">{{ label }}</span>
     <a
       v-if="target"
       :href="`/notes/${target}`"

@@ -80,7 +80,8 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   and the UI's `/api/*` (`api.rs`, Node's shapes, on the vault the call names with `?vault=`
   (UI-3, the page's `/v/<vault>/…`; the member's role on it in team mode) else the first
   configured one, SSE `/api/events` instead of `/ws/vault`; `GET /api/vaults` gives each
-  vault's `name`); any other `/api/*` is a 404 (403 for a non-admin in team mode; R8
+  vault's `name`; since UI-4 `GET /api/search?q=` is the palette's title, path and body search,
+  `Index::find`); any other `/api/*` is a 404 (403 for a non-admin in team mode; R8
   removed the `FLUFFMIND_LEGACY_URL` proxy). Auth mode `none`: no `FLUFFMIND_CORE_TOKEN` + non-loopback `--host` exits
   with the S0 message unless `FLUFFMIND_ALLOW_OPEN=1`; every write must be JSON (CSRF
   guard), so UI calls without a body send `body: {}`. Since R4b (`auth.rs`) a solo instance

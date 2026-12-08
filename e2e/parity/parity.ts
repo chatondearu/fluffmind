@@ -186,13 +186,17 @@ export const test = base.extend<{ ui: UI }>({
  *
  * `mutates`: the test changes the app's vault for good (deletes or creates a note). On the
  * app it runs on its own solo instance, the `app-mutates` project (README.md § Targets).
+ *
+ * `part`: one shape of an item no single app instance runs whole (a solo page and a team
+ * page): the item has one test per part, each opening its own shape (README.md § Targets).
  */
-export function item (id: string, title: string, opts: { mutates?: boolean } = {}): [string, TestDetails] {
+export function item (id: string, title: string, opts: { mutates?: boolean, part?: string } = {}): [string, TestDetails] {
   const entry = items[id]
   if (!entry)
     throw new Error(`${id}: missing from e2e/parity/status.json`)
   const tag = [`@${entry.card}`, ...(opts.mutates ? [MUTATES] : [])]
-  return [`${id} ${title}`, { tag, annotation: { type: 'parity-item', description: id } }]
+  const name = opts.part ? `${id} (${opts.part}) ${title}` : `${id} ${title}`
+  return [name, { tag, annotation: { type: 'parity-item', description: id } }]
 }
 
 export const MUTATES = '@mutates'

@@ -46,7 +46,7 @@ The next card does not start until the owner has seen a demo of the running app 
 
 | Checkpoint | Demo | Owner OK |
 | ---------- | ---- | -------- |
-| 1 — after UI-3 | — | — |
+| 1 — after UI-3 | UI-3 app shell next to the prototype (#188) | OK, owner 2026-12-08 ("démo UI-3 ok") |
 | 2 — after UI-6 | — | — |
 | 3 — UI-10 sign-off | — | — |
 
@@ -69,7 +69,8 @@ Cards created by UI slices for work they did not ship.
 - [[ui-redesign-vault-menu-agents-hint]] (from UI-3): the "agents" hint of `shell.vault-menu` needs the vault list to say which vaults have agent access; with UI-9.
 - [[ui-redesign-tree-folder-actions]] (from UI-3): folder create / rename / delete in the tree (the old sidebar had them, the prototype has none); owner decision first.
 - Found in UI-3, for UI-5 (`note.editing-keys`): the editor keeps Tab inside a note (the title and every block take it), so keyboard users cannot Tab out of a note body; the shell is reachable before it (skip link, sidebar, top bar).
-- Left to their owning cards, not new work: the Search row opens the command palette in UI-4 (until then it filters the tree), "Add vault…" opens `/onboarding` (UI-8) and "Vault settings" `/settings/vault` (UI-9), the bottom bar's view switch comes with `note.view-toggle` (UI-5), the rail's tabs with `note.rail-tabs` (UI-5).
+- Left to their owning cards, not new work: "Add vault…" (vault menu and palette) opens `/onboarding` (UI-8), "Vault settings" `/settings/vault` (UI-9) and the palette's "Invite people…" `/settings/team` (UI-9, which opens its invite dialog there), the bottom bar's view switch comes with `note.view-toggle` (UI-5), the rail's tabs with `note.rail-tabs` (UI-5). The sidebar's Search row opens the command palette since UI-4.
+- From UI-4: `palette.modes` moved to UI-5 (its test's link part types `/link` in UI-5's editor; the vault mode and the `[[` picker ship in UI-4); the positive "Lock now when a lock is set" check of `palette.commands` waits for the PIN instance of [[ui-redesign-shell-footer-lock-test]]; the palette's bottom sheet above the on-screen keyboard is checked on a real iPhone and Android phone at owner checkpoint 2 (the worker had no device).
 
 ## Definition of done for every slice
 
@@ -140,14 +141,14 @@ The seven `found.*` items above test the components on the screens that use them
 
 ### Command palette, quick switcher, tag view
 
-- [ ] `palette.open` `⌘K` palette: empty = Recent notes + commands; typing = Notes (title, path and content snippet), Tags (with counts), Commands → UI-4
-- [ ] `palette.commands-prefix` `>` prefix = commands only → UI-4
-- [ ] `palette.commands` Commands: New note, Today's daily note, Toggle Markdown / Rendered (`⌘⇧M`), Open graph, Switch vault…, Toggle theme, Toggle linked notes panel, Open a note to the right…, Snapshot now, Open settings, Add vault…, Lock now (when a lock is set), Invite people… (team) → UI-4
-- [ ] `palette.quick-switcher` `⌘O` quick switcher: notes only, "Create note "…"" when no title matches → UI-4
-- [ ] `palette.modes` Vault mode ("Switch vault…") and link mode (picker for "Link to note" / `[[`) → UI-4
-- [ ] `palette.keyboard` Keyboard: ↑ ↓ ↵, `⌘↵` opens to the right, Esc closes and returns focus, Tab stays inside; footer hints → UI-4
-- [ ] `palette.tag-view` Tag view (`/v/<vault>/tag/<tag>`): breadcrumb `vault / Tags / #tag`, `#tag` title, chip + note count line, one row per note with path and tags, all in the shared page container and left-aligned like a note → UI-4
-- [ ] `palette.mobile` Mobile: the palette and the quick switcher open as a full-width bottom sheet, the input at the bottom under the results (no footer hints) → UI-4
+- [x] `palette.open` `⌘K` palette: empty = Recent notes + commands; typing = Notes (title, path and content snippet), Tags (with counts), Commands → UI-4
+- [x] `palette.commands-prefix` `>` prefix = commands only → UI-4
+- [x] `palette.commands` Commands: New note, Today's daily note, Toggle Markdown / Rendered (`⌘⇧M`), Open graph, Switch vault…, Toggle theme, Toggle linked notes panel, Open a note to the right…, Snapshot now, Open settings, Add vault…, Lock now (when a lock is set), Invite people… (team) → UI-4 (two tests: a solo part and a team part, owner decision 2026-12-08; "Lock now" with a lock set: [[ui-redesign-shell-footer-lock-test]])
+- [x] `palette.quick-switcher` `⌘O` quick switcher: notes only, "Create note "…"" when no title matches → UI-4
+- [ ] `palette.modes` Vault mode ("Switch vault…") and link mode (picker for "Link to note" / `[[`) → UI-5 (both modes ship in UI-4; the test's link part needs UI-5's editor: "Add a block", the English slash menu, block test ids; orchestrator decision 2026-12-08)
+- [x] `palette.keyboard` Keyboard: ↑ ↓ ↵, `⌘↵` opens to the right, Esc closes and returns focus, Tab stays inside; footer hints → UI-4
+- [x] `palette.tag-view` Tag view (`/v/<vault>/tag/<tag>`): breadcrumb `vault / Tags / #tag`, `#tag` title, chip + note count line, one row per note with path and tags, all in the shared page container and left-aligned like a note → UI-4
+- [x] `palette.mobile` Mobile: the palette and the quick switcher open as a full-width bottom sheet, the input at the bottom under the results (no footer hints) → UI-4
 
 ### Note page
 
