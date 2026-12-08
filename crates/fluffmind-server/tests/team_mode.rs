@@ -706,6 +706,9 @@ async fn every_route_but_health_login_and_invitations_needs_an_account() {
         ),
         (Method::DELETE, "/api/admin/invitations/1", None),
         (Method::POST, "/api/admin/users/2/sign-out", None),
+        // RS1: the solo device list (none in team mode).
+        (Method::GET, "/api/devices", None),
+        (Method::DELETE, "/api/devices/x", None),
         (
             Method::PUT,
             "/api/lock",
@@ -1715,4 +1718,290 @@ async fn admins_list_invitations_and_act_on_accounts() {
         let lock = request(&Method::PUT, "/api/lock", Some(body.clone()), Some(cookie));
         assert_eq!(call(app, lock).await.status, StatusCode::FORBIDDEN);
     }
+}
+
+// --- Device credentials (RS1, ADR-025 § 3) ---------------------------------------------------
+
+/// A device login of `who` named `device`, from `peer`.
+async fn device_login(app: &Router, who: &str, password: &str, peer: [u8; 4]) -> Answer {
+    let body = json!({ "email": email(who), "password": password, "device": "Laptop" });
+    let mut request = request(&Method::POST, "/login", Some(body), None);
+    request
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from((peer, 50000))));
+    call(app, request).await
+}
+
+/// The `fm_device_…` token of `who`.
+async fn device_of(app: &Router, who: &str) -> String {
+    let answer = device_login(app, who, PASSWORD, [127, 0, 0, 1]).await;
+    assert_eq!(answer.status, StatusCode::OK, "{who}: {}", answer.text);
+    assert!(answer.headers.get(header::SET_COOKIE).is_none());
+    answer.json()["token"].as_str().unwrap().to_string()
+}
+
+fn bearer(method: &Method, uri: &str, body: Option<Value>, token: &str) -> Request<Body> {
+    let mut request = request(method, uri, body, None);
+    request.headers_mut().insert(
+        header::AUTHORIZATION,
+        format!("Bearer {token}").parse().unwrap(),
+    );
+    request
+}
+
+async fn device_status(app: &Router, token: &str) -> StatusCode {
+    call(app, bearer(&Method::GET, "/api/notes", None, token))
+        .await
+        .status
+}
+
+async fn device_stream(app: &Router, token: &str) -> Body {
+    let open = bearer(&Method::GET, "/api/events", None, token);
+    let response = app.clone().oneshot(open).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    response.into_body()
+}
+
+/// A device credential opens the UI vault routes, the caller's pins, `/api/vaults` and
+/// `/api/session`, with its account's roles; every other class is 403, even for an admin.
+#[tokio::test]
+async fn a_device_credential_gets_the_ui_vault_routes_only() {
+    let fixture = team();
+    let app = &fixture.app;
+    let health = call(app, request(&Method::GET, "/health", None, None)).await;
+    assert_eq!(health.json()["signIn"], "email-password");
+    assert_eq!(health.json()["api"], 1);
+    use Class::*;
+    for who in ["writer", "admin"] {
+        let token = device_of(app, who).await;
+        for class in [
+            VaultRead, VaultWrite, VaultOwner, Admin, UiRead, UiWrite, Signed,
+        ] {
+            for (method, uri, body) in routes(class, &format!("device-{who}")) {
+                let allowed = matches!(class, UiRead | UiWrite)
+                    || uri.ends_with("/prefs/pins")
+                    || uri == "/api/session"
+                    || uri == "/api/vaults";
+                let answer = call(app, bearer(&method, &uri, body, &token)).await;
+                if allowed {
+                    assert!(
+                        answer.status.is_success(),
+                        "{who} {class:?} {method} {uri}: {} {}",
+                        answer.status,
+                        answer.text
+                    );
+                } else {
+                    assert_eq!(
+                        answer.status,
+                        StatusCode::FORBIDDEN,
+                        "{who} {class:?} {method} {uri}: {}",
+                        answer.text
+                    );
+                }
+            }
+        }
+        for (method, uri) in [
+            (Method::GET, "/core/v1/events"),
+            (Method::GET, "/api/agent/workspace"),
+            (Method::POST, "/api/sessions/revoke-all"),
+            (Method::GET, "/api/admin/invitations"),
+        ] {
+            let answer = call(app, bearer(&method, uri, None, &token)).await;
+            assert_eq!(answer.status, StatusCode::FORBIDDEN, "{who} {method} {uri}");
+        }
+    }
+    // The account's role still applies: a reader's device cannot write.
+    let reader = device_of(app, "reader").await;
+    let write = bearer(
+        &Method::POST,
+        "/api/notes",
+        Some(json!({ "id": "x", "content": "x" })),
+        &reader,
+    );
+    assert_eq!(call(app, write).await.status, StatusCode::FORBIDDEN);
+    // Never as a cookie.
+    let cookie = format!("fm_session={reader}");
+    assert_eq!(status_of(app, &cookie).await, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn failed_device_logins_lock_the_account_out_of_the_browser_login() {
+    let fixture = team();
+    let app = &fixture.app;
+    for left in (0..=4).rev() {
+        let wrong = device_login(app, "reader", "guess guess", [203, 0, 113, 7]).await;
+        assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(wrong.json()["attemptsLeft"], left);
+    }
+    let browser = login_from(app, &email("reader"), PASSWORD, [198, 51, 100, 2]).await;
+    assert_eq!(browser.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(browser.json()["retryAfter"].as_u64().is_some());
+}
+
+/// The member's session list shows device credentials with their label (Settings → Sessions).
+#[tokio::test]
+async fn a_members_sessions_list_their_devices() {
+    let fixture = team();
+    let app = &fixture.app;
+    let cookie = sign_in(app, "reader").await;
+    let token = device_of(app, "reader").await;
+    let list = call(
+        app,
+        request(&Method::GET, "/api/sessions", None, Some(&cookie)),
+    )
+    .await;
+    let sessions = list.json();
+    let device = sessions
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["kind"] == "device")
+        .unwrap()
+        .clone();
+    assert_eq!(device["label"], "Laptop");
+    assert_eq!(device["current"], false);
+    assert!(!list.text.contains(&token));
+    let browser = sessions
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["current"] == true)
+        .unwrap();
+    assert_eq!(browser["kind"], "browser");
+}
+
+/// Every team revoke path ends device credentials and their open event streams; a disabled
+/// account's device gets 401 (signed out), not 403.
+#[tokio::test]
+async fn every_team_revoke_ends_device_credentials_and_their_streams() {
+    let fixture = team();
+    let app = &fixture.app;
+    let admin = sign_in(app, "admin").await;
+    let tick = std::time::Duration::from_secs(2);
+    let id = |who: &str| fixture.ids[who];
+
+    // One revoke path per account: (who, the call that ends their device).
+    let reader_cookie = sign_in(app, "reader").await;
+    let writer_cookie = sign_in(app, "writer").await;
+    let owner_cookie = sign_in(app, "owner").await;
+    let outsider_cookie = sign_in(app, "outsider").await;
+    let device_id = |list: &Answer| {
+        list.json()
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["kind"] == "device")
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+
+    // `POST /logout` with the bearer: that credential only.
+    let token = device_of(app, "reader").await;
+    let other = device_of(app, "reader").await;
+    let mut stream = device_stream(app, &token).await;
+    let write = request(
+        &Method::PUT,
+        "/core/v1/vaults/handbook/notes/live",
+        Some(json!({ "content": "# live" })),
+        Some(&admin),
+    );
+    assert_eq!(call(app, write).await.status, StatusCode::CREATED);
+    let events = next_events(&mut stream, 1, tick).await.unwrap();
+    assert_eq!(
+        events[0]["noteId"], "live",
+        "the stream delivers until revoked"
+    );
+    let out = call(app, bearer(&Method::POST, "/logout", None, &token)).await;
+    assert_eq!(out.status, StatusCode::OK);
+    assert!(out.headers.get(header::SET_COOKIE).is_none());
+    assert_eq!(device_status(app, &token).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(next_events(&mut stream, 1, tick).await, None);
+    assert_eq!(device_status(app, &other).await, StatusCode::OK);
+    assert_eq!(status_of(app, &reader_cookie).await, StatusCode::OK);
+
+    // `DELETE /api/sessions/{id}` (Settings → Sessions).
+    let mut stream = device_stream(app, &other).await;
+    let list = call(
+        app,
+        request(&Method::GET, "/api/sessions", None, Some(&reader_cookie)),
+    )
+    .await;
+    let end = request(
+        &Method::DELETE,
+        &format!("/api/sessions/{}", device_id(&list)),
+        None,
+        Some(&reader_cookie),
+    );
+    assert_eq!(call(app, end).await.status, StatusCode::OK);
+    assert_eq!(device_status(app, &other).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(next_events(&mut stream, 1, tick).await, None);
+
+    // Sign out everywhere.
+    let token = device_of(app, "reader").await;
+    let mut stream = device_stream(app, &token).await;
+    let all = request(
+        &Method::POST,
+        "/api/sessions/revoke-all",
+        None,
+        Some(&reader_cookie),
+    );
+    assert_eq!(call(app, all).await.status, StatusCode::OK);
+    assert_eq!(device_status(app, &token).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(next_events(&mut stream, 1, tick).await, None);
+
+    // The member's password change.
+    let token = device_of(app, "writer").await;
+    let mut stream = device_stream(app, &token).await;
+    let change = with_peer(request(
+        &Method::POST,
+        "/api/account/password",
+        Some(json!({ "current": PASSWORD, "password": "a brand new one" })),
+        Some(&writer_cookie),
+    ));
+    assert_eq!(call(app, change).await.status, StatusCode::OK);
+    assert_eq!(device_status(app, &token).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(next_events(&mut stream, 1, tick).await, None);
+
+    // An admin's "Sign out" of the account.
+    let token = device_of(app, "owner").await;
+    let mut stream = device_stream(app, &token).await;
+    let out = request(
+        &Method::POST,
+        &format!("/api/admin/users/{}/sign-out", id("owner")),
+        None,
+        Some(&admin),
+    );
+    assert_eq!(call(app, out).await.status, StatusCode::OK);
+    assert_eq!(device_status(app, &token).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(next_events(&mut stream, 1, tick).await, None);
+    assert_eq!(
+        status_of(app, &owner_cookie).await,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // A disabled account: 401 (the app shows "signed out"), not 403.
+    let grant = request(
+        &Method::PUT,
+        &format!("/api/vaults/handbook/grants/users/{}", id("outsider")),
+        Some(json!({ "role": "read" })),
+        Some(&admin),
+    );
+    assert_eq!(call(app, grant).await.status, StatusCode::OK);
+    let token = device_of(app, "outsider").await;
+    let mut stream = device_stream(app, &token).await;
+    let disable = request(
+        &Method::PATCH,
+        &format!("/api/admin/users/{}", id("outsider")),
+        Some(json!({ "disabled": true })),
+        Some(&admin),
+    );
+    assert_eq!(call(app, disable).await.status, StatusCode::OK);
+    assert_eq!(device_status(app, &token).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(next_events(&mut stream, 1, tick).await, None);
+    assert_eq!(
+        status_of(app, &outsider_cookie).await,
+        StatusCode::UNAUTHORIZED
+    );
 }

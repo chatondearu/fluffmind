@@ -30,6 +30,10 @@
 //! UI-9, settings: `PUT /api/lock` (the solo owner sets or changes the lock, `auth.rs`); in
 //! team mode a member's own sessions and password, admins' invitation list and per-user
 //! actions (`team.rs`).
+//!
+//! RS1, device credentials (ADR-025 § 3): `POST /login` with a `device` name answers a bearer
+//! token (`fm_device_…`, a session row of kind `device`) that opens `device_route` only; the
+//! solo owner lists and ends them at `GET|DELETE /api/devices[/{id}]` (`auth.rs`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -50,7 +54,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
-use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::wrappers::{BroadcastStream, IntervalStream};
 use tokio_stream::{Stream, StreamExt};
 
 use crate::agent;
@@ -67,6 +71,28 @@ use crate::vault::{Vault, VaultError};
 
 /// Notes are text; this only bounds a runaway client.
 pub(crate) const BODY_LIMIT: usize = 16 * 1024 * 1024;
+
+/// The version of the routes a device credential opens (`device_route`, ADR-025 § 8): on
+/// `/health` and in the device login's answer. A breaking change to one of them bumps it.
+pub(crate) const REMOTE_API: u32 = 1;
+
+/// The routes a device credential (RS1, ADR-025 § 3) opens, in every mode: the UI vault
+/// routes (`Need::Ui`), the caller's pins, `/api/vaults`, `/api/session` and `/logout`.
+/// Everything else (admin, lock, account, sessions, agent tokens, GitHub, `/core/v1`, MCP,
+/// agents, pages) answers 403 to it, whatever the account's role.
+pub(crate) fn device_route(need: &Need, path: &str) -> bool {
+    let pins = path
+        .strip_prefix("/api/vaults/")
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(_, rest)| rest == "prefs/pins");
+    matches!(need, Need::Ui(_))
+        || pins
+        || matches!(path, "/api/vaults" | "/api/session" | "/logout")
+}
+
+/// How often open event streams re-check their session when nothing else wakes them: a
+/// session ended by another process (`fluffmind set-pin`) closes its streams this late.
+const SESSION_RECHECK: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 pub struct Config {
@@ -104,6 +130,9 @@ pub struct Config {
     pub secure_cookie: bool,
     /// `[forward_auth]` (R5b): with `lock` or `users` only.
     pub forward: Option<ForwardAuth>,
+    /// How often open event streams re-check their session (`SESSION_RECHECK` when unset;
+    /// tests shorten it).
+    pub session_recheck: Option<Duration>,
 }
 
 /// A change made through this API, sent on `GET /core/v1/events`. `change` is
@@ -143,6 +172,8 @@ pub(crate) struct AppState {
     pub(crate) events: broadcast::Sender<VaultEvent>,
     /// A session ended (logout, a disabled account): open event streams re-check theirs.
     pub(crate) revoked: broadcast::Sender<()>,
+    /// …and every this long anyway (`Config::session_recheck`).
+    session_recheck: Duration,
     /// The solo owner (any mode but `users`, with a data dir): the lock, if any, and
     /// `fluffmind.db` (sessions, preferences). An instance without a lock may get one while
     /// it runs (`PUT /api/lock`, UI-9).
@@ -442,6 +473,7 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
         spa_dir: config.spa_dir,
         events: broadcast::channel(EVENT_BUFFER).0,
         revoked: broadcast::channel(16).0,
+        session_recheck: config.session_recheck.unwrap_or(SESSION_RECHECK),
         solo,
         team,
         forward: config.forward,
@@ -649,6 +681,10 @@ fn authorize(
 /// from a trusted proxy; it then stands for a session (the owner, or the account it names).
 ///
 /// Agent routes (R6) take an agent token instead, whatever the mode (`agent::authenticate`).
+///
+/// A device credential (RS1, `Authorization: Bearer fm_device_…`) stands for its session (the
+/// solo owner, or its account in team mode) on `device_route` only: 403 elsewhere, 401 once
+/// its row is gone.
 async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> Response {
     let forwarded = state
         .forward
@@ -677,6 +713,10 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
         || (need == Need::Public && state.team.is_some());
     let locked = state.token.is_some() || secret.is_some() || state.team.is_some();
     if agent {
+        // A device credential is never an agent token (ADR-025 § 9).
+        if auth::device_token(request.headers()).is_some() {
+            return ApiError(StatusCode::FORBIDDEN, "Forbidden".into()).into_response();
+        }
         match agent::authenticate(&state, &request) {
             Ok(auth) => {
                 request.extensions_mut().insert(auth);
@@ -688,13 +728,23 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
             .token
             .as_deref()
             .is_some_and(|token| has_bearer(token, &request));
+        // A device credential (RS1) stands for its session on its routes only, never a page.
+        let device = auth::device_token(request.headers()).filter(|_| !bearer);
+        if device.is_some() && (is_page || !device_route(&need, path)) {
+            return ApiError(StatusCode::FORBIDDEN, "Forbidden".into()).into_response();
+        }
+        let solo_session = state
+            .solo
+            .as_ref()
+            .and_then(|solo| solo.session(request.headers(), device.as_deref()));
         let solo = secret.is_some()
-            && state
-                .solo
-                .as_ref()
-                .is_some_and(|solo| forwarded.is_some() || solo.has_session(request.headers()));
-        let member = match (&state.team, bearer, &forwarded) {
-            (Some(team), false, Some(identity)) => {
+            && ((forwarded.is_some() && device.is_none()) || solo_session.is_some());
+        if let Some(key) = solo_session {
+            request.extensions_mut().insert(SoloSession(key));
+        }
+        let member = match (&state.team, bearer, &device, &forwarded) {
+            (Some(team), false, Some(token), _) => team.device(token),
+            (Some(team), false, None, Some(identity)) => {
                 let auto_create = state.forward.as_ref().is_some_and(|f| f.auto_create);
                 match team.forwarded(identity, auto_create) {
                     Ok(member) => Some(member),
@@ -710,7 +760,7 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
                     Err(forbidden) => return forbidden.into_response(),
                 }
             }
-            (Some(team), false, None) => team.member(request.headers()),
+            (Some(team), false, None, None) => team.member(request.headers()),
             _ => None,
         };
         if let (Some(team), Some(member)) = (&state.team, member) {
@@ -756,9 +806,16 @@ const PWA_FILES: [&str; 4] = [
     "/apple-touch-icon.png",
 ];
 
-/// `app` tells a second `fluffmind` run that this port is already its app (`desktop.rs`).
-async fn health() -> Json<Value> {
-    Json(json!({ "ok": true, "app": "fluffmind" }))
+/// `app` tells a second `fluffmind` run that this port is already its app (`desktop.rs`);
+/// `api` and `signIn` tell another machine's app whether and how it can sign in here
+/// (ADR-025 § 8).
+async fn health(State(state): State<Shared>) -> Json<Value> {
+    let sign_in = match (state.solo_secret(), &state.team) {
+        (Some(secret), _) => secret.name(),
+        (None, Some(_)) => "email-password",
+        (None, None) => "none",
+    };
+    Json(json!({ "ok": true, "app": "fluffmind", "api": REMOTE_API, "signIn": sign_in }))
 }
 
 pub(crate) fn vault(state: &AppState, id: &str) -> Result<Arc<Vault>, ApiError> {
@@ -817,21 +874,34 @@ async fn list_vaults(
     Json(json!(vaults))
 }
 
-/// Whether an event stream still sends `vault`'s events: always without an account (the
-/// bearer, one owner); for a team member, while their session lives (`End` once it is gone:
-/// logged out, disabled) and only for vaults they can read now.
+/// Whether an event stream still sends `vault`'s events: for the solo owner, while the
+/// session that opened it lives (always for the bearer, an open instance or a proxy-named
+/// owner); for a team member, while their session lives (`End` once it is gone: logged out,
+/// disabled, revoked) and only for vaults they can read now.
 pub(crate) enum Delivery {
     Send,
     Skip,
     End,
 }
 
+/// The stored key of the solo session (cookie or device credential) of a request, inserted
+/// by the gate: its event streams end with it.
+#[derive(Clone, Debug)]
+pub(crate) struct SoloSession(pub(crate) String);
+
 /// `vault: None` is a revocation tick (`ticks`): nothing to send, only the session to check.
-pub(crate) fn delivery(state: &AppState, member: Option<&Member>, vault: Option<&str>) -> Delivery {
+pub(crate) fn delivery(
+    state: &AppState,
+    member: Option<&Member>,
+    solo: Option<&SoloSession>,
+    vault: Option<&str>,
+) -> Delivery {
     let (Some(team), Some(member)) = (&state.team, member) else {
-        return match vault {
-            Some(_) => Delivery::Send,
-            None => Delivery::Skip,
+        let live = solo.is_none_or(|s| state.store().is_some_and(|store| store.live(&s.0)));
+        return match (live, vault) {
+            (false, _) => Delivery::End,
+            (true, Some(_)) => Delivery::Send,
+            (true, None) => Delivery::Skip,
         };
     };
     match (team.store.current(member), vault) {
@@ -841,15 +911,18 @@ pub(crate) fn delivery(state: &AppState, member: Option<&Member>, vault: Option<
     }
 }
 
-/// The changes an event stream sees, merged with `None` each time a session ends somewhere,
-/// so an idle stream of that session closes at once rather than at the next change.
+/// The changes an event stream sees, merged with `None` each time a session ends somewhere
+/// (and every `session_recheck`, for one ended by another process), so an idle stream of that
+/// session closes at once rather than at the next change.
 pub(crate) fn ticks(
     state: &AppState,
 ) -> impl Stream<Item = Option<Result<VaultEvent, BroadcastStreamRecvError>>> {
     let revoked = BroadcastStream::new(state.revoked.subscribe()).map(|_| None);
+    let recheck = IntervalStream::new(tokio::time::interval(state.session_recheck)).map(|_| None);
     BroadcastStream::new(state.events.subscribe())
         .map(Some)
         .merge(revoked)
+        .merge(recheck)
 }
 
 /// Empty body = `{}`. Keeps the `{ error }` shape for the 413 raised by the body limit.
@@ -883,15 +956,20 @@ async fn list_notes(
 async fn events(
     State(state): State<Shared>,
     member: Option<Extension<Member>>,
+    solo: Option<Extension<SoloSession>>,
 ) -> Sse<impl Stream<Item = Result<Event, axum::Error>>> {
     let member = member.map(|m| m.0);
+    let solo = solo.map(|s| s.0);
     let stream = ticks(&state)
         .map(move |item| {
             let vault = match &item {
                 Some(Ok(event)) => Some(event.vault.as_str()),
                 _ => None,
             };
-            match (delivery(&state, member.as_ref(), vault), item) {
+            match (
+                delivery(&state, member.as_ref(), solo.as_ref(), vault),
+                item,
+            ) {
                 (Delivery::End, _) => None,
                 (Delivery::Send, Some(Ok(event))) => Some(Some(Event::default().json_data(event))),
                 (_, Some(Err(BroadcastStreamRecvError::Lagged(missed)))) => Some(Some(

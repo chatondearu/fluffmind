@@ -21,7 +21,8 @@ use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 use tokio_stream::{Stream, StreamExt};
 
 use crate::server::{
-    delivery, json_body, required_str, ticks, ApiError, AppState, Delivery, Shared, UiVault,
+    delivery, json_body, required_str, ticks, ApiError, AppState, Delivery, Shared, SoloSession,
+    UiVault,
 };
 use crate::team::Member;
 use crate::vault::{Save, Vault};
@@ -316,20 +317,22 @@ async fn events(
     State(state): State<Shared>,
     Ui(vault_id, _): Ui,
     member: Option<Extension<Member>>,
+    solo: Option<Extension<SoloSession>>,
 ) -> Sse<impl Stream<Item = Result<Event, axum::Error>>> {
     let member = member.map(|m| m.0);
+    let solo = solo.map(|s| s.0);
     let stream = ticks(&state)
         .map(move |item| {
             let mut event = json!({ "type": "vault-invalidate", "workspaceId": vault_id });
             match item {
                 // A session ended somewhere: is it this one?
-                None => match delivery(&state, member.as_ref(), None) {
+                None => match delivery(&state, member.as_ref(), solo.as_ref(), None) {
                     Delivery::End => return None,
                     _ => return Some(None),
                 },
                 Some(Ok(change)) if change.vault != vault_id => return Some(None),
                 Some(Ok(change)) => {
-                    match delivery(&state, member.as_ref(), Some(&vault_id)) {
+                    match delivery(&state, member.as_ref(), solo.as_ref(), Some(&vault_id)) {
                         Delivery::Send => {}
                         Delivery::Skip => return Some(None),
                         Delivery::End => return None,

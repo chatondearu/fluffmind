@@ -158,6 +158,17 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   only, no link: tokens stay hashed), `POST /api/admin/users/{id}/password-link` and
   `…/sign-out`. The lock, sign-in, invitation and set-password pages send
   `Referrer-Policy: no-referrer`.
+  Since RS1 (ADR-025 § 3, the remote side of remote servers) `POST /login` with a `device` name
+  (≤ 100 characters; same limiters) answers `{ token: "fm_device_…", api, version }` and no
+  cookie: a `session` row of kind `device` (`label`; 90 days idle, renewed on use, 1 year at
+  most). The gate takes it only as `Authorization: Bearer fm_device_…` and only on
+  `server.rs::device_route` (`Need::Ui`, pins, `/api/vaults`, `/api/session`, `/logout`; 403
+  elsewhere, pages and agent routes included, in both modes; next to `REMOTE_API`); a cookie
+  never opens a device row. Event streams remember their session (solo too) and end at the next
+  revoke tick (`state.revoked`, or `session_recheck` for a `set-pin` from another process).
+  `/health` adds `api` and `signIn`; team `GET /api/sessions` adds `kind` and `label`; the solo
+  owner lists and ends devices with `GET|DELETE /api/devices[/{id}]` (Settings → Security). A
+  new route needs a device row in `tests/solo_lock.rs` / `tests/team_mode.rs` too.
   GitHub vaults (`github.rs`, ADR-024): an entry with `remote` + `branch` (+ `update = "auto" |
   "notify"`, `update_interval` minutes; a `remote` alone is migrate-from-v1's note, ignored) is
   cloned by `POST /api/admin/vaults/{id}/clone` over SSH with a per-vault deploy key

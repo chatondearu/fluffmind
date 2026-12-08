@@ -7,6 +7,9 @@
 //! `POST /login` `{ "secret": "…" }` → 200 + session cookie, 401 wrong secret, 429 while
 //! locked out (`Retry-After`). `POST /logout` ends the session. `PUT /api/lock` (UI-9) sets
 //! or changes the lock while running (`set_lock`).
+//!
+//! RS1: `{ "secret": "…", "device": "Laptop" }` → 200 `{ token, api, version }`, no cookie: a
+//! device credential, sent back as `Authorization: Bearer fm_device_…` (the gate scopes it).
 
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
@@ -17,10 +20,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 use argon2::Argon2;
-use axum::extract::{Request, State};
+use axum::extract::{Path as UrlPath, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
@@ -150,8 +153,9 @@ pub(crate) fn random_token() -> Result<String, String> {
 /// stored like invitations. Steps 15–19 let a member list and end their sessions (UI-9): a
 /// random `public_id` names a session to the client (never its stored key), with the browser
 /// that signed in and when it was last used (`last_seen_at`, refreshed at most every
-/// `SEEN_EVERY`).
-const MIGRATIONS: [&str; 19] = [
+/// `SEEN_EVERY`). Steps 20–21 are device credentials (RS1, ADR-025 § 3): a session of kind
+/// `device` is a bearer token the local app of another machine holds, named by `label`.
+const MIGRATIONS: [&str; 21] = [
     "CREATE TABLE session (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
     "CREATE TABLE user (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, hash TEXT, admin INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
     "CREATE TABLE team (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)",
@@ -172,7 +176,78 @@ const MIGRATIONS: [&str; 19] = [
     "CREATE UNIQUE INDEX session_public ON session (public_id)",
     "ALTER TABLE session ADD COLUMN user_agent TEXT",
     "ALTER TABLE session ADD COLUMN last_seen_at INTEGER",
+    "ALTER TABLE session ADD COLUMN kind TEXT NOT NULL DEFAULT 'browser' CHECK (kind IN ('browser', 'device'))",
+    "ALTER TABLE session ADD COLUMN label TEXT",
 ];
+
+/// What a session row is: a browser's cookie, or a device credential (RS1), sent only as
+/// `Authorization: Bearer fm_device_…`. One never opens the other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Browser,
+    Device,
+}
+
+impl Kind {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Browser => "browser",
+            Self::Device => "device",
+        }
+    }
+}
+
+/// Every device token starts with it: the gate tells a device credential from the core's
+/// bearer and from agent tokens (`fm_agent_…`) by it.
+pub(crate) const DEVICE_PREFIX: &str = "fm_device_";
+/// A device credential ends after 90 days without use (PRD-045 Q4)…
+pub(crate) const DEVICE_IDLE: i64 = 90 * 24 * 3600;
+/// …and 1 year after its sign-in, whatever the use (Q7).
+pub(crate) const DEVICE_LIFETIME: i64 = 365 * 24 * 3600;
+/// The longest device name (`device` of `POST /login`).
+const MAX_DEVICE_NAME: usize = 100;
+
+/// The optional `device` of a login body: 1–100 characters, no control characters. `Ok(None)`
+/// without one (a browser login).
+pub(crate) fn device_name(body: &Value) -> Result<Option<String>, ApiError> {
+    let Some(raw) = body.get("device") else {
+        return Ok(None);
+    };
+    let name = raw.as_str().unwrap_or("").trim();
+    if (1..=MAX_DEVICE_NAME).contains(&name.chars().count()) && !name.chars().any(char::is_control)
+    {
+        Ok(Some(name.to_string()))
+    } else {
+        Err(ApiError::bad_request(&format!(
+            "\"device\" must have 1 to {MAX_DEVICE_NAME} characters"
+        )))
+    }
+}
+
+/// The device token of `Authorization: Bearer fm_device_…`, if any.
+pub(crate) fn device_token(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split_once(' '))
+        .filter(|(scheme, token)| {
+            scheme.eq_ignore_ascii_case("bearer") && token.starts_with(DEVICE_PREFIX)
+        })
+        .map(|(_, token)| token.to_string())
+}
+
+/// Marks a live session used when `last_seen_at` is older than `SEEN_EVERY`; a device row's
+/// idle expiry moves with it, never past `DEVICE_LIFETIME` from its sign-in. Only a list and
+/// the idle expiry read it: a failed write costs nothing.
+pub(crate) fn seen(conn: &Connection, key: &str, last_seen: Option<i64>, now: i64) {
+    if last_seen.is_none_or(|seen| now - seen >= SEEN_EVERY) {
+        let _ = conn.execute(
+            "UPDATE session SET last_seen_at = ?2, expires_at = CASE kind \
+             WHEN 'device' THEN MIN(?2 + ?3, created_at + ?4) ELSE expires_at END WHERE id = ?1",
+            params![key, now, DEVICE_IDLE, DEVICE_LIFETIME],
+        );
+    }
+}
 
 /// How stale `session.last_seen_at` may get before a request refreshes it: no write per request.
 pub(crate) const SEEN_EVERY: i64 = 300;
@@ -224,24 +299,44 @@ impl Store {
         user: Option<i64>,
         agent: Option<&str>,
     ) -> Result<String, String> {
-        self.create_session_if(user, agent, |_| true)
+        self.create_session_if(user, agent, None, |_| true)
             .map(|token| token.expect("the check always passes"))
     }
 
     /// `create_session_from` only while `still` holds, checked under the same lock as the
     /// insert: a login verified against a hash that a secret change replaced meanwhile gets
     /// no session (the change ends the sessions under this lock after writing the new hash).
-    /// `Ok(None)` when `still` fails.
+    /// `Ok(None)` when `still` fails. With a `device` name it is a device credential (RS1):
+    /// `fm_device_…`, idle expiry `DEVICE_IDLE`.
     pub(crate) fn create_session_if(
         &self,
         user: Option<i64>,
         agent: Option<&str>,
+        device: Option<&str>,
         still: impl FnOnce(&Connection) -> bool,
     ) -> Result<Option<String>, String> {
-        let token = random_token()?;
+        self.create_session_at(unix_now(), user, agent, device, still)
+    }
+
+    /// `create_session_if` at `now` (tests inject the clock).
+    pub(crate) fn create_session_at(
+        &self,
+        now: i64,
+        user: Option<i64>,
+        agent: Option<&str>,
+        device: Option<&str>,
+        still: impl FnOnce(&Connection) -> bool,
+    ) -> Result<Option<String>, String> {
+        let (token, kind, ttl) = match device {
+            Some(_) => (
+                format!("{DEVICE_PREFIX}{}", random_token()?),
+                Kind::Device,
+                DEVICE_IDLE,
+            ),
+            None => (random_token()?, Kind::Browser, SESSION_TTL.as_secs() as i64),
+        };
         // Its own random value: the client never sees anything derived from the token.
         let public_id = random_token()?[..32].to_string();
-        let now = unix_now();
         let conn = self.conn();
         if !still(&conn) {
             return Ok(None);
@@ -249,15 +344,17 @@ impl Store {
         conn.execute("DELETE FROM session WHERE expires_at <= ?1", [now])
             .map_err(|e| e.to_string())?;
         conn.execute(
-            "INSERT INTO session (id, created_at, expires_at, user_id, public_id, user_agent, last_seen_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?2)",
+            "INSERT INTO session (id, created_at, expires_at, user_id, public_id, user_agent, last_seen_at, kind, label) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?2, ?7, ?8)",
             params![
                 token_key(&token),
                 now,
-                now + SESSION_TTL.as_secs() as i64,
+                now + ttl,
                 user,
                 public_id,
-                agent
+                agent,
+                kind.name(),
+                device
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -267,14 +364,85 @@ impl Store {
     /// A solo session; a team account's session never opens the solo lock (a database that
     /// switched modes). A database error counts as no session (fail closed).
     pub fn has_session(&self, token: &str) -> bool {
+        self.solo_session(token, Kind::Browser).is_some()
+    }
+
+    /// The stored key of the live solo session of `kind` that `token` names, marked used.
+    pub(crate) fn solo_session(&self, token: &str, kind: Kind) -> Option<String> {
+        self.solo_session_at(token, kind, unix_now())
+    }
+
+    fn solo_session_at(&self, token: &str, kind: Kind, now: i64) -> Option<String> {
+        let key = token_key(token);
+        let conn = self.conn();
+        let last_seen = conn
+            .query_row(
+                "SELECT last_seen_at FROM session \
+                 WHERE id = ?1 AND expires_at > ?2 AND user_id IS NULL AND kind = ?3",
+                params![key, now, kind.name()],
+                |row| row.get::<_, Option<i64>>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()?;
+        seen(&conn, &key, last_seen, now);
+        Some(key)
+    }
+
+    /// The session stored as `key` is still live (an event stream re-checks its own).
+    pub(crate) fn live(&self, key: &str) -> bool {
         self.conn()
             .query_row(
-                "SELECT 1 FROM session WHERE id = ?1 AND expires_at > ?2 AND user_id IS NULL",
-                params![token_key(token), unix_now()],
+                "SELECT 1 FROM session WHERE id = ?1 AND expires_at > ?2",
+                params![key, unix_now()],
                 |_| Ok(()),
             )
             .optional()
             .is_ok_and(|row| row.is_some())
+    }
+
+    /// Ends the session `token` names (a device's `POST /logout`).
+    pub(crate) fn delete_device(&self, token: &str) {
+        let _ = self.conn().execute(
+            "DELETE FROM session WHERE id = ?1 AND kind = 'device'",
+            [token_key(token)],
+        );
+    }
+
+    /// The solo owner's device credentials, newest first: `{ id, label, createdAt,
+    /// lastSeenAt }`, `id` the public id (Settings → Security, PRD-045 Q6).
+    pub(crate) fn solo_devices(&self) -> Result<Vec<Value>, String> {
+        let conn = self.conn();
+        let mut statement = conn
+            .prepare(
+                "SELECT public_id, label, created_at, last_seen_at FROM session \
+                 WHERE user_id IS NULL AND kind = 'device' AND expires_at > ?1 \
+                 ORDER BY created_at DESC, rowid DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = statement
+            .query_map([unix_now()], |row| {
+                let created: i64 = row.get(2)?;
+                Ok(json!({
+                    "id": row.get::<_, Option<String>>(0)?,
+                    "label": row.get::<_, Option<String>>(1)?,
+                    "createdAt": crate::agent::iso(created),
+                    "lastSeenAt": crate::agent::iso(row.get::<_, Option<i64>>(3)?.unwrap_or(created)),
+                }))
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+    }
+
+    /// Ends the solo owner's device credential named by its public id; `false` when none.
+    pub(crate) fn end_solo_device(&self, public_id: &str) -> Result<bool, String> {
+        self.conn()
+            .execute(
+                "DELETE FROM session WHERE public_id = ?1 AND user_id IS NULL AND kind = 'device'",
+                [public_id],
+            )
+            .map(|n| n > 0)
+            .map_err(|e| e.to_string())
     }
 
     pub fn delete_session(&self, token: &str) {
@@ -540,9 +708,16 @@ impl Solo {
             .unwrap_or(MIN_PIN)
     }
 
-    pub(crate) fn has_session(&self, headers: &HeaderMap) -> bool {
-        self.secret().is_some()
-            && session_token(headers).is_some_and(|token| self.store.has_session(&token))
+    /// The stored key of the request's live session: its cookie, or its device credential
+    /// when it sends one (`device`). `None` without a lock.
+    pub(crate) fn session(&self, headers: &HeaderMap, device: Option<&str>) -> Option<String> {
+        self.secret()?;
+        match device {
+            Some(token) => self.store.solo_session(token, Kind::Device),
+            None => self
+                .store
+                .solo_session(&session_token(headers)?, Kind::Browser),
+        }
     }
 
     /// The limiter key of a login (or a lock change) from this request: one shared key for a
@@ -591,9 +766,10 @@ impl Solo {
 
     /// A session for a login checked against `hash`, unless the secret changed meanwhile
     /// (`Store::create_session_if`): `None` then.
-    fn session_while(&self, hash: &str) -> Result<Option<String>, String> {
-        self.store
-            .create_session_if(None, None, |_| self.current_hash().as_deref() == Some(hash))
+    fn session_while(&self, hash: &str, device: Option<&str>) -> Result<Option<String>, String> {
+        self.store.create_session_if(None, None, device, |_| {
+            self.current_hash().as_deref() == Some(hash)
+        })
     }
 }
 
@@ -620,6 +796,8 @@ pub(crate) fn routes() -> Router<Shared> {
     Router::new()
         .route("/login", get(page).post(login))
         .route("/logout", post(logout))
+        .route("/api/devices", get(list_devices))
+        .route("/api/devices/{id}", delete(end_device))
 }
 
 /// The solo owner's lock, when one is set.
@@ -662,18 +840,32 @@ async fn login(State(state): State<Shared>, request: Request) -> Result<Response
     // listed in [forward_auth], the client it names (`client_ip`).
     let (parts, body) = request.into_parts();
     let key = solo.login_key(&state, &parts);
-    let value = secret_field(&read_body(body).await?, "secret")?;
+    let body = read_body(body).await?;
+    let value = secret_field(&body, "secret")?;
+    let device = device_name(&body)?;
     let hash = match solo.check_current(&key, value).await {
         Ok(hash) => hash,
         Err(refused) => return Ok(*refused),
     };
     match solo
-        .session_while(&hash)
+        .session_while(&hash, device.as_deref())
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?
     {
+        Some(token) if device.is_some() => Ok(device_signed_in(&token)),
         Some(token) => Ok(signed_in(&token, solo.secure_cookie)),
         None => Err(secret_changed()),
     }
+}
+
+/// A device login (RS1): `200 { token, api, version }` and no cookie. The token goes to the
+/// local app's server, never to a browser.
+pub(crate) fn device_signed_in(token: &str) -> Response {
+    Json(json!({
+        "token": token,
+        "api": crate::server::REMOTE_API,
+        "version": env!("CARGO_PKG_VERSION"),
+    }))
+    .into_response()
 }
 
 /// A login checked against a secret that changed before its session was made.
@@ -793,11 +985,19 @@ pub(crate) fn wrong_secret(limiter: &Limiter, keys: &[&str], message: &str) -> R
 /// Reached only with a session (the gate).
 async fn logout(State(state): State<Shared>, headers: HeaderMap) -> Result<Response, ApiError> {
     let solo = solo(&state)?;
-    Ok(signed_out(&solo.store, &headers, solo.secure_cookie))
+    let response = signed_out(&solo.store, &headers, solo.secure_cookie);
+    // Its open event streams end (no receiver is not an error).
+    let _ = state.revoked.send(());
+    Ok(response)
 }
 
-/// Ends the request's session and clears the cookie.
+/// Ends the request's session and clears the cookie; a device credential (RS1) ends only
+/// its own row, with no cookie to clear.
 pub(crate) fn signed_out(store: &Store, headers: &HeaderMap, secure: bool) -> Response {
+    if let Some(token) = device_token(headers) {
+        store.delete_device(&token);
+        return Json(json!({ "ok": true })).into_response();
+    }
     if let Some(token) = session_token(headers) {
         store.delete_session(&token);
     }
@@ -806,6 +1006,32 @@ pub(crate) fn signed_out(store: &Store, headers: &HeaderMap, secure: bool) -> Re
         Json(json!({ "ok": true })),
     )
         .into_response()
+}
+
+/// `GET /api/devices` (PRD-045 Q6): the solo owner's device credentials, so one laptop can be
+/// signed out without changing the lock.
+async fn list_devices(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
+    let devices = solo(&state)?
+        .store
+        .solo_devices()
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+    Ok(Json(json!(devices)))
+}
+
+/// `DELETE /api/devices/{id}`: ends that device credential and its open event streams.
+async fn end_device(
+    State(state): State<Shared>,
+    UrlPath(id): UrlPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let ended = solo(&state)?
+        .store
+        .end_solo_device(&id)
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+    if !ended {
+        return Err(ApiError::not_found("Unknown device"));
+    }
+    let _ = state.revoked.send(());
+    Ok(Json(json!({ "ok": true })))
 }
 
 // --- Lock page ------------------------------------------------------------------------------
@@ -1332,7 +1558,9 @@ mod tests {
             .unwrap();
         // The secret changed between the argon2id check and the session: no session.
         assert_eq!(
-            store.create_session_if(None, None, |_| false).unwrap(),
+            store
+                .create_session_if(None, None, None, |_| false)
+                .unwrap(),
             None
         );
         let after = store
@@ -1341,10 +1569,49 @@ mod tests {
             .unwrap();
         assert_eq!(before, after);
         let token = store
-            .create_session_if(None, None, |_| true)
+            .create_session_if(None, None, None, |_| true)
             .unwrap()
             .unwrap();
         assert!(store.has_session(&token));
+    }
+
+    #[test]
+    fn a_solo_device_credential_is_never_a_cookie_and_expires_when_idle() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let day = 24 * 3600;
+        let start = unix_now();
+        let token = store
+            .create_session_at(start, None, None, Some("Laptop"), |_| true)
+            .unwrap()
+            .unwrap();
+        assert!(!store.has_session(&token), "not as a cookie");
+        assert!(store.solo_session_at(&token, Kind::Device, start).is_some());
+        let browser = store.create_session(None).unwrap();
+        assert!(store.solo_session(&browser, Kind::Device).is_none());
+        // Idle past 90 days ends it; each use moves the idle expiry, never past 1 year.
+        assert!(store
+            .solo_session_at(&token, Kind::Device, start + 91 * day)
+            .is_none());
+        let used = store
+            .create_session_at(start, None, None, Some("Phone"), |_| true)
+            .unwrap()
+            .unwrap();
+        for n in (60..=360).step_by(60) {
+            let at = start + n * day;
+            assert!(
+                store.solo_session_at(&used, Kind::Device, at).is_some(),
+                "day {n}"
+            );
+        }
+        let at = start + 366 * day;
+        assert!(store.solo_session_at(&used, Kind::Device, at).is_none());
+        let devices = store.solo_devices().unwrap();
+        assert_eq!(devices.len(), 2, "{devices:?}");
+        assert_eq!(devices[0]["label"], "Phone");
+        let id = devices[0]["id"].as_str().unwrap().to_string();
+        assert!(store.end_solo_device(&id).unwrap());
+        assert!(!store.end_solo_device(&id).unwrap());
     }
 
     #[test]

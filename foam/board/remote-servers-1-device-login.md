@@ -1,6 +1,6 @@
 ---
 title: "feat(server): device sign-in (bearer session of kind device) and API version on /health"
-status: ready
+status: in-progress
 priority: P1
 updated: 2026-12-08
 ---
