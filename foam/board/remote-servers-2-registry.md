@@ -1,6 +1,6 @@
 ---
 title: "feat(server): remote server registry and sign-in from the local binary"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-08
 blocked_by: [remote-servers-1-device-login]
@@ -9,6 +9,8 @@ blocked_by: [remote-servers-1-device-login]
 Epic: [[epic-remote-servers]] · PRD [[../../prd/PRD-045-remote-servers|PRD-045]] § 6–7 a–d, g ·
 ADR [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] § 4–6, 8. Local side, no proxy
 of vault routes yet, no UI.
+
+PR: https://github.com/chatondearu/fluffmind/pull/211
 
 ## Goal
 
@@ -45,11 +47,11 @@ one device credential each, over a hardened HTTP client.
 
 ## Acceptance
 
-- [ ] Add, list, rename, sign in again and remove work against a second in-process instance in
+- [x] Add, list, rename, sign in again and remove work against a second in-process instance in
       solo password, solo PIN (loopback IP origin) and team mode.
-- [ ] `fluffmind.db` holds the token; no answer, log line or error message contains it or the
+- [x] `fluffmind.db` holds the token; no answer, log line or error message contains it or the
       secret.
-- [ ] Clippy, fmt, `cargo test`, `pnpm run parity` clean.
+- [x] Clippy, fmt, `cargo test`, `pnpm run parity` clean.
 
 ## Guard tests
 
