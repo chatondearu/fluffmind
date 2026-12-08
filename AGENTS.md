@@ -237,7 +237,10 @@ gone; `migrate-from-v1` still reads `VAULT_PATH`, `WORKSPACES_ROOT` and `SYNC_MO
   service, volumes `/data` (data dir) and `/vaults` (a vault may not sit inside the data dir).
 - **Dockerfile: `runner` must stay the last stage.** A plain `docker build .` (Coolify has no
   `target:`) builds the last stage. The binary embeds the SPA at compile time (`rust-embed`
-  reads `apps/web/.output/public`), so the `build` stage needs the `spa` stage's output.
+  reads `apps/web/.output/public`), so the `build` stage needs the `spa` stage's output; it
+  also copies every file a `include_str!` reads outside `crates/` (today
+  `prototypes/ui-redesign/tokens.css`, for the lock page — move it before deleting the
+  prototype).
 
 ## Project memory
 
