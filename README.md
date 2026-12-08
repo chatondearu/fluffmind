@@ -96,7 +96,8 @@ reinstall the wrapper into a folder later in `PATH` (`FLUFFMIND_BIN_DIR`), or ca
    ```
 
    **macOS and Windows:** the app opens in its own window (the system WebView: WebKit on macOS,
-   WebView2 on Windows; no browser needed). Closing the window stops Fluffmind. Links to other
+   WebView2 on Windows; no browser needed). Closing the window (or Cmd-Q) saves your open notes,
+   then stops Fluffmind. Links to other
    sites, mail links and files to download open in your browser (a locked instance asks the
    browser to sign in once). `--browser` opens your browser instead of the window.
    **Linux:** the app opens in your browser (the Linux binary is static and has no window);

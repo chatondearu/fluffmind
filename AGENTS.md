@@ -304,8 +304,12 @@ Tests inject the opener (`reuse_running`): never launch a real browser from a te
 Native window (ADR-027, `window.rs`): cargo feature `window` (wry + tao, muda on macOS), on in
 the macOS and Windows release builds only (never the musl build or the image: WebKitGTK is
 dynamic); the no-command run then opens a system WebView window instead of the browser
-(`--browser` keeps the browser; `desktop::Launch::show`), closing it ends the process, links
-off the app origin go to the browser (`desktop::route`). Never open a real window from a test.
+(`--browser` keeps the browser; `desktop::Launch::show`). Closing it asks the page first
+(`window.__fluffmindClose`, `apps/web/app/utils/window-close.ts`: an editor with pending saves
+registers `onWindowClose({ flush })`, one with an unsaved-changes guard `{ confirm }`; the
+window polls, `desktop::close_step`), then the server drains and the process ends. Only the
+app origin loads; top-frame link clicks off it go to the browser (`desktop::LINKS_JS`,
+`desktop::route`). Never open a real window from a test.
 `package-portable.mjs` adds `Fluffmind.app` (the binary hard-linked) to the darwin archives. The SPA
 is installable by its manifest alone (`apps/web/public/manifest.webmanifest`, icons from
 `node scripts/pwa-icons.mjs`), no service worker; the manifest and icons are public like

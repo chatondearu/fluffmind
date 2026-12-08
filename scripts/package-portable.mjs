@@ -9,6 +9,7 @@
  *
  * Usage: node scripts/package-portable.mjs --target <darwin-arm64|darwin-x64|linux-x64|win-x64> --bin <path>
  */
+import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -17,6 +18,11 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const TARGETS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'win-x64']
+// Self-check of the Info.plist versions (bundleVersions).
+assert.deepEqual(bundleVersions('2.0.0-beta.3'), ['2.0.0', '203'])
+assert.deepEqual(bundleVersions('2.1.0-rc.1'), ['2.1.0', '301'])
+assert.deepEqual(bundleVersions('2.0.0'), ['2.0.0', '1000'])
+assert.throws(() => bundleVersions('2.0.0-dev'))
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const outDir = join(root, 'dist', 'portable')
 
@@ -53,13 +59,25 @@ const sum = createHash('sha256').update(readFileSync(archive)).digest('hex')
 appendFileSync(join(outDir, 'SHA256SUMS'), `${sum}  ${basename(archive)}\n`)
 console.log(`${archive} (${(readFileSync(archive).length / 1e6).toFixed(1)} MB)`)
 
+/**
+ * macOS wants numbers: CFBundleShortVersionString is the release's `x.y.z`, CFBundleVersion a
+ * build number that grows through its pre-releases to the release: alpha.N = 100+N, beta.N =
+ * 200+N, rc.N = 300+N, the release 1000. Another label fails the pack (add it here first).
+ */
+function bundleVersions(version) {
+  const [, core, label, n] = version.match(/^(\d+\.\d+\.\d+)(?:-(alpha|beta|rc)\.(\d+))?$/) ?? []
+  if (!core)
+    throw new Error(`No Info.plist version for ${version}: see bundleVersions`)
+  return [core, label ? String({ alpha: 100, beta: 200, rc: 300 }[label] + Number(n)) : '1000']
+}
+
 /** Fluffmind.app around the staged binary: Info.plist (version from Cargo), icon from the PWA's. */
 function macApp(app) {
   const contents = join(app, 'Contents')
   mkdirSync(join(contents, 'MacOS'), { recursive: true })
   mkdirSync(join(contents, 'Resources'), { recursive: true })
   linkSync(join(stage, name), join(contents, 'MacOS', 'fluffmind'))
-  const version = readFileSync(join(root, 'crates/fluffmind-server/Cargo.toml'), 'utf8').match(/^version = "([^"]+)"/m)[1]
+  const [shortVersion, build] = bundleVersions(readFileSync(join(root, 'crates/fluffmind-server/Cargo.toml'), 'utf8').match(/^version = "([^"]+)"/m)[1])
   writeFileSync(join(contents, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -79,9 +97,9 @@ function macApp(app) {
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleShortVersionString</key>
-  <string>${version}</string>
+  <string>${shortVersion}</string>
   <key>CFBundleVersion</key>
-  <string>${version}</string>
+  <string>${build}</string>
   <key>LSMinimumSystemVersion</key>
   <string>11.0</string>
   <key>LSApplicationCategoryType</key>
