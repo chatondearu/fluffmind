@@ -92,8 +92,8 @@
   "screens": {
     "note": { "card": "ui-redesign-5-note-page", "done": false },
     "missing": { "card": "ui-redesign-3-app-shell", "done": true },
-    "tag": { "card": "ui-redesign-4-command-palette", "done": false },
-    "palette": { "card": "ui-redesign-4-command-palette", "done": false },
+    "tag": { "card": "ui-redesign-4-command-palette", "done": true },
+    "palette": { "card": "ui-redesign-5-note-page", "done": false },
     "graph": { "card": "ui-redesign-6-graph", "done": false },
     "board": { "card": "ui-redesign-7-boards", "done": false },
     "lock": { "card": "ui-redesign-8-lock-onboarding", "done": false },
