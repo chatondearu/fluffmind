@@ -14,6 +14,7 @@ pub mod agent;
 pub mod api;
 pub mod auth;
 pub mod config;
+pub mod desktop;
 pub mod forward;
 pub mod fsio;
 pub mod github;

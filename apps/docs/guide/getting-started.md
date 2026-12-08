@@ -19,11 +19,16 @@ brew install fluffmind
    (`fluffmind.exe` on Windows). `SHA256SUMS` lists each archive's checksum. The macOS
    binary is not signed: if macOS refuses to run it, run
    `xattr -dr com.apple.quarantine fluffmind` once.
-2. Run it on a folder of notes and open http://127.0.0.1:8788:
+2. Run it (or double-click it) on a folder of notes: it opens http://127.0.0.1:8788 in your
+   browser. Ctrl+C stops it; running it again while it runs just opens the browser.
 
    ```sh
-   ./fluffmind serve --vault ~/notes
+   ./fluffmind --vault ~/notes
    ```
+
+   To get a window of its own, install it from the browser: Chrome or Edge, the install
+   icon in the address bar; Safari on macOS, File → Add to Dock. `--no-open` skips the
+   browser; `fluffmind serve` is the same server without it.
 
 There is no account. An unlocked instance listens on loopback only.
 

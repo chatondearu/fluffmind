@@ -30,7 +30,7 @@ bridge for AI agents, and accounts when you want them ([ADR-021](./foam/decision
 ```sh
 brew tap chatondearu/fluffmind https://github.com/chatondearu/fluffmind
 brew install fluffmind
-fluffmind serve        # then open http://127.0.0.1:8788 (see § Laptop for what the first start does)
+fluffmind              # opens http://127.0.0.1:8788 in your browser (see § Laptop for what the first start does)
 ```
 
 The tap is this repository (`Formula/fluffmind.rb`); it installs the binary of the newest
@@ -71,14 +71,23 @@ reinstall the wrapper into a folder later in `PATH` (`FLUFFMIND_BIN_DIR`), or ca
    ("cannot be verified"): use § Homebrew, or run `xattr -dr com.apple.quarantine fluffmind`
    once. **Windows:**
    SmartScreen may warn the same way: More info → Run anyway.
-2. Run it, then open http://127.0.0.1:8788:
+2. Run it (or double-click it): it opens Fluffmind in your browser at http://127.0.0.1:8788.
 
    ```sh
-   ./fluffmind serve                   # first start: creates vault `notes`, see below
-   ./fluffmind serve --vault ~/notes   # or serve a folder of notes you already have
+   ./fluffmind                   # first start: creates vault `notes`, see below
+   ./fluffmind --vault ~/notes   # or a folder of notes you already have
    ```
 
-The first `serve` without `--vault` creates vault `notes` in `~/Documents/FluffMind/notes`
+   Keep the terminal window open while you use it; Ctrl+C stops it. Running it again while it
+   runs just opens the browser on it. `--no-open` (or `FLUFFMIND_NO_OPEN=1`) skips the browser;
+   `fluffmind serve` is the same server without it, for scripts and services.
+
+**Install it as an app:** in Chrome or Edge, the install icon in the address bar (or menu →
+Cast, save and share → Install page as app); in Safari on macOS, File → Add to Dock. Fluffmind
+then opens in its own window with a Dock or taskbar icon. The window needs the server running:
+start `fluffmind` first.
+
+The first run without `--vault` creates vault `notes` in `~/Documents/FluffMind/notes`
 (`~/FluffMind/notes` without a Documents folder; `FLUFFMIND_DEFAULT_VAULT` picks another
 folder, an empty value none) and records it in `~/.fluffmind/fluffmind.toml`. It happens once:
 a data dir that ever had a vault never gets it again. If the folder cannot be created, `serve`

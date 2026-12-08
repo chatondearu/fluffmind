@@ -746,8 +746,9 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
     next.run(request).await
 }
 
+/// `app` tells a second `fluffmind` run that this port is already its app (`desktop.rs`).
 async fn health() -> Json<Value> {
-    Json(json!({ "ok": true }))
+    Json(json!({ "ok": true, "app": "fluffmind" }))
 }
 
 pub(crate) fn vault(state: &AppState, id: &str) -> Result<Arc<Vault>, ApiError> {
