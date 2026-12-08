@@ -2,7 +2,7 @@
 # docker-compose.coolify.yml, but pulled from GHCR instead of built from this repository, so a
 # deploy takes seconds and runs exactly the image the release workflow smoked.
 # FLUFFMIND_IMAGE_TAG picks the tag: `beta` (default: the latest pre-release), `latest` (the
-# latest stable release, once there is one) or an exact version such as `2.0.0-beta.2` (pin it
+# latest stable release, once there is one) or an exact version such as `2.0.0-beta.3` (pin it
 # to control upgrades; redeploy to pull a moved `beta`). The image is linux/amd64 only.
 # Coolify substitutes its "magic" variables:
 #   - SERVICE_FQDN_FLUFFMIND_8788  a generated domain routed (HTTPS, Coolify's proxy) to the
