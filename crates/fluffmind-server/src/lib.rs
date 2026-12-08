@@ -8,6 +8,7 @@
 //! R5b adds forward-auth: an identity header believed from trusted proxies only.
 //! R5c adds per-user preferences (pinned notes) in SQLite.
 //! R6 adds agents: per-vault tokens, the agent REST API and MCP (HTTP and stdio).
+//! GitHub vaults: cloned over SSH with a per-vault deploy key, kept up to date.
 
 pub mod agent;
 pub mod api;
@@ -15,6 +16,7 @@ pub mod auth;
 pub mod config;
 pub mod forward;
 pub mod fsio;
+pub mod github;
 pub mod index;
 pub mod mcp;
 pub mod migrate;

@@ -58,9 +58,10 @@ use crate::api;
 use crate::auth::{self, Lock, Prompt, Secret, Solo, Store};
 use crate::config::{check_roots, is_loopback, VaultEntry};
 use crate::forward::ForwardAuth;
+use crate::github;
 use crate::mcp;
 use crate::prefs;
-use crate::snapshot::{Snapshotter, Status};
+use crate::snapshot::{Remote, Snapshotter, Status};
 use crate::team::{self, Member, Role, Team};
 use crate::vault::{Vault, VaultError};
 
@@ -82,6 +83,8 @@ pub struct Config {
     pub git: Option<PathBuf>,
     /// Idle time after the last save before a snapshot (`snapshot::DEFAULT_IDLE`).
     pub snapshot_idle: Duration,
+    /// The `ssh` program GitHub vaults use (`FLUFFMIND_GIT_SSH`); `ssh` on `PATH` when unset.
+    pub ssh: Option<PathBuf>,
     /// Solo lock (R4b): every route except `/health` and `/login` needs a session (or the
     /// bearer token, when set). It must be the lock of `data_dir`'s `fluffmind.toml`, which
     /// each login reads again.
@@ -127,6 +130,7 @@ pub(crate) struct AppState {
     vaults: RwLock<Vaults>,
     git: Option<PathBuf>,
     snapshot_idle: Duration,
+    ssh: PathBuf,
     /// No vault may be this folder, a parent of it or inside it (`check_roots`).
     data_dir: Option<PathBuf>,
     token: Option<String>,
@@ -184,6 +188,16 @@ impl AppState {
         self.data_dir.as_deref()
     }
 
+    /// The host `git`, if any.
+    pub(crate) fn git(&self) -> Option<&std::path::Path> {
+        self.git.as_deref()
+    }
+
+    /// The `ssh` program of GitHub vaults.
+    pub(crate) fn ssh(&self) -> &std::path::Path {
+        &self.ssh
+    }
+
     pub(crate) fn config_edit(&self) -> MutexGuard<'_, ()> {
         self.config_edit.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -226,8 +240,8 @@ impl AppState {
                 next.snapshots.insert(entry.id.clone(), snapshot.clone());
                 continue;
             }
-            let vault = Vault::open(&entry.path, entry.content_roots.clone())?;
-            let snapshot = Snapshotter::new(
+            let vault = Arc::new(Vault::open(&entry.path, entry.content_roots.clone())?);
+            let mut snapshot = Snapshotter::new(
                 entry.git,
                 self.git.clone(),
                 entry.git_init,
@@ -235,8 +249,37 @@ impl AppState {
                 self.snapshot_idle,
                 vault.write_lock(),
             );
-            next.open.insert(entry.id.clone(), Arc::new(vault));
-            next.snapshots.insert(entry.id.clone(), Arc::new(snapshot));
+            if let Some(remote) = &entry.remote {
+                let data_dir = self
+                    .data_dir
+                    .as_deref()
+                    .ok_or_else(|| format!("vault \"{}\": a remote needs a data dir", entry.id))?;
+                let env = github::remote_env(data_dir, &entry.id, &self.ssh, remote.ssh())?;
+                // Remote commits landed: rescan, and tell the UI (not a save: no snapshot).
+                let (changed, events, id) = (vault.clone(), self.events.clone(), entry.id.clone());
+                let on_change = Box::new(move || {
+                    changed.rescan();
+                    let _ = events.send(VaultEvent {
+                        vault: id.clone(),
+                        change: "tree",
+                        id: None,
+                    });
+                });
+                snapshot = snapshot.with_remote(
+                    Remote {
+                        branch: remote.branch.clone(),
+                        update: remote.update,
+                        interval: Duration::from_secs(remote.interval_minutes * 60),
+                        env,
+                    },
+                    on_change,
+                );
+            }
+            let snapshot = Arc::new(snapshot);
+            // A list never installed drops it, which ends its update task too.
+            snapshot.start_updates();
+            next.open.insert(entry.id.clone(), vault);
+            next.snapshots.insert(entry.id.clone(), snapshot);
         }
         next.entries = entries;
         Ok(next)
@@ -308,7 +351,9 @@ pub fn router(config: Config) -> Result<Router, String> {
     let routes = api::routes()
         .merge(prefs::routes())
         .merge(agent::routes())
-        .merge(team::vault_routes());
+        .merge(team::vault_routes())
+        .merge(github::admin_routes())
+        .merge(github::vault_routes());
     // The solo routes answer once a lock is set, even one set while running.
     let routes = if state.team.is_some() {
         routes.merge(team::routes())
@@ -382,6 +427,7 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
         vaults: RwLock::default(),
         git: config.git,
         snapshot_idle: config.snapshot_idle,
+        ssh: config.ssh.unwrap_or_else(|| PathBuf::from("ssh")),
         data_dir: config.data_dir,
         token: config.token,
         allow_open: config.allow_open,

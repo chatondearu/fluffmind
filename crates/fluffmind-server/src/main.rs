@@ -322,6 +322,10 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
         spa_dir: None,
         git: find_git(),
         snapshot_idle: DEFAULT_IDLE,
+        // An `ssh` elsewhere than on PATH, for GitHub vaults.
+        ssh: std::env::var_os("FLUFFMIND_GIT_SSH")
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from),
         lock,
         users,
         data_dir: Some(dir),

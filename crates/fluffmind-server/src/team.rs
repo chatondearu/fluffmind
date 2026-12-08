@@ -186,7 +186,7 @@ pub fn bootstrap_admin(
 
 // --- Validation ------------------------------------------------------------------------------
 
-fn bad(message: &str) -> ApiError {
+pub(crate) fn bad(message: &str) -> ApiError {
     ApiError::bad_request(message)
 }
 
@@ -213,7 +213,7 @@ pub(crate) fn valid_name(raw: &str, what: &str) -> Result<String, ApiError> {
     }
 }
 
-fn str_field<'a>(body: &'a Value, field: &str) -> Result<&'a str, ApiError> {
+pub(crate) fn str_field<'a>(body: &'a Value, field: &str) -> Result<&'a str, ApiError> {
     body.get(field)
         .and_then(Value::as_str)
         .ok_or_else(|| bad(&format!("Body must include string \"{field}\"")))
@@ -1288,7 +1288,7 @@ async fn list_users(State(state): State<Shared>) -> Result<Json<Value>, ApiError
     Ok(Json(json!(team(&state)?.store.users()?)))
 }
 
-fn optional_bool(body: &Value, field: &str) -> Result<Option<bool>, ApiError> {
+pub(crate) fn optional_bool(body: &Value, field: &str) -> Result<Option<bool>, ApiError> {
     match body.get(field) {
         None => Ok(None),
         Some(v) => v
@@ -1514,7 +1514,7 @@ async fn remove_member(
     Ok(Json(json!({ "removed": removed })))
 }
 
-fn entry_json(entry: &RawEntry) -> Value {
+pub(crate) fn entry_json(entry: &RawEntry) -> Value {
     json!({
         "id": entry.id,
         "name": entry.name,
@@ -1529,7 +1529,7 @@ fn entry_json(entry: &RawEntry) -> Value {
 /// `--vault` (not editable). An open instance reachable off loopback answers 403: with no
 /// owner to tell apart from a stranger, a vault entry would hand anyone a folder of this
 /// machine.
-fn vault_config(state: &AppState) -> Result<Option<&Path>, ApiError> {
+pub(crate) fn vault_config(state: &AppState) -> Result<Option<&Path>, ApiError> {
     if state.open_off_loopback() {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -1563,11 +1563,11 @@ async fn list_vaults(State(state): State<Shared>) -> Result<Json<Value>, ApiErro
     Ok(Json(json!({ "editable": dir.is_some(), "vaults": vaults })))
 }
 
-fn server_error(message: String) -> ApiError {
+pub(crate) fn server_error(message: String) -> ApiError {
     ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &message)
 }
 
-fn not_editable() -> ApiError {
+pub(crate) fn not_editable() -> ApiError {
     ApiError::new(
         StatusCode::CONFLICT,
         "This server serves one --vault folder: vault entries live in fluffmind.toml",
@@ -1577,7 +1577,12 @@ fn not_editable() -> ApiError {
 /// Applies a new `fluffmind.toml` text: every vault root must pass `config::check_roots`
 /// (before an added one's folder is created) and open before the file is written, then the
 /// server serves the new list at once.
-fn apply(state: &Shared, dir: &Path, text: &str, created: Option<&str>) -> Result<(), ApiError> {
+pub(crate) fn apply(
+    state: &Shared,
+    dir: &Path,
+    text: &str,
+    created: Option<&str>,
+) -> Result<(), ApiError> {
     let entries = config::parse_entries(text, dir).map_err(|e| bad(&e))?;
     config::check_roots(&entries, Some(dir)).map_err(|e| bad(&e))?;
     if let Some(entry) = created.and_then(|id| entries.iter().find(|e| e.id == id)) {
@@ -1664,6 +1669,10 @@ async fn delete_vault(
     apply(&state, dir, &text, None)?;
     if let Some(store) = state.store() {
         store.forget_vault(&id)?;
+    }
+    // A GitHub vault's deploy key goes with it (remove it from GitHub too).
+    if let Err(e) = crate::github::delete_key(dir, &id) {
+        eprintln!("vault {id}: deploy key not removed: {e}");
     }
     Ok(Json(json!({ "id": id, "deleted": true })))
 }
