@@ -7,6 +7,10 @@
 //! content_roots = ["foam"]   # optional (ADR-012); omitted or [] = the whole folder
 //! git = "commit"   # optional snapshot (R3): "off" (default) | "commit" | "sync"
 //! git_init = true  # optional: allow `git init` when the folder is in no repository
+//! remote = "git@github.com:owner/notes.git"   # a GitHub vault (`github.rs`), with:
+//! branch = "main"
+//! update = "notify"      # optional: "auto" (default) | "notify"
+//! update_interval = 10   # optional: minutes between fetches (5 when absent)
 //!
 //! [auth]               # optional solo lock (R4b), written by `fluffmind set-pin|set-password`
 //! mode = "password"    # "none" (default) | "pin" (loopback only) | "password" | "users"
@@ -35,7 +39,8 @@ use serde::Deserialize;
 
 use crate::auth::{check_hash, Lock, Secret, MAX_PIN_FIELDS};
 use crate::forward::ForwardAuth;
-use crate::snapshot::GitMode;
+use crate::github;
+use crate::snapshot::{GitMode, UpdateMode};
 
 /// Vault id of a `--vault` folder; also the Node server's auth-off workspace id.
 pub const DEFAULT_VAULT_ID: &str = "default";
@@ -59,10 +64,27 @@ pub struct VaultEntry {
     pub content_roots: Vec<String>,
     pub git: GitMode,
     pub git_init: bool,
+    /// A GitHub vault (`github.rs`): the repository it was cloned from.
+    pub remote: Option<GitRemote>,
 }
 
-// Other entry fields of PRD-043 (remote) belong to later slices; serde ignores them until
-// then.
+/// `remote`, `branch`, `update` and `update_interval` of a GitHub vault's entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitRemote {
+    /// Canonical (`github::parse_repo_url`): `git@github.com:o/r.git` or `https://…`.
+    pub url: String,
+    pub branch: String,
+    pub update: UpdateMode,
+    pub interval_minutes: u64,
+}
+
+impl GitRemote {
+    /// Over SSH with the vault's deploy key; else a public `https://` repository.
+    pub fn ssh(&self) -> bool {
+        !self.url.starts_with("https://")
+    }
+}
+
 #[derive(Deserialize)]
 struct RawConfig {
     #[serde(default)]
@@ -81,6 +103,45 @@ struct RawVault {
     git: GitMode,
     #[serde(default)]
     git_init: bool,
+    #[serde(default)]
+    remote: Option<String>,
+    #[serde(default)]
+    branch: Option<String>,
+    #[serde(default)]
+    update: UpdateMode,
+    #[serde(default)]
+    update_interval: Option<u64>,
+}
+
+impl RawVault {
+    /// A GitHub vault is an entry with a `branch`. A `remote` alone is a note
+    /// (`migrate-from-v1` writes the v1 remote that way) and is ignored, as before.
+    fn remote(&self) -> Result<Option<GitRemote>, String> {
+        let Some(branch) = &self.branch else {
+            return Ok(None);
+        };
+        let url = self.remote.as_deref().ok_or("a branch needs a remote")?;
+        let url = github::parse_repo_url(url)?.url;
+        if !github::valid_branch(branch) {
+            return Err(format!("branch \"{branch}\" is not a valid branch name"));
+        }
+        let branch = branch.clone();
+        let interval_minutes = self
+            .update_interval
+            .unwrap_or(github::DEFAULT_INTERVAL_MINUTES);
+        if !(1..=github::MAX_INTERVAL_MINUTES).contains(&interval_minutes) {
+            return Err(format!(
+                "update_interval must be 1 to {} minutes",
+                github::MAX_INTERVAL_MINUTES
+            ));
+        }
+        Ok(Some(GitRemote {
+            url,
+            branch,
+            update: self.update,
+            interval_minutes,
+        }))
+    }
 }
 
 /// `normalizeContentRoots` of `apps/web/server/vault/content-roots.ts`: trimmed, no outer
@@ -150,6 +211,9 @@ pub fn parse_entries(text: &str, base: &Path) -> Result<Vec<VaultEntry>, String>
                 vault.id
             ));
         }
+        let remote = vault
+            .remote()
+            .map_err(|e| format!("{CONFIG_FILE}: vault \"{}\": {e}", vault.id))?;
         let content_roots = normalize_content_roots(vault.content_roots)
             .map_err(|e| format!("{CONFIG_FILE}: vault \"{}\": {e}", vault.id))?;
         entries.push(VaultEntry {
@@ -162,6 +226,7 @@ pub fn parse_entries(text: &str, base: &Path) -> Result<Vec<VaultEntry>, String>
             content_roots,
             git: vault.git,
             git_init: vault.git_init,
+            remote,
         });
     }
     Ok(entries)
@@ -479,6 +544,32 @@ pub fn without_vault(text: &str, id: &str) -> Result<Option<String>, String> {
     Ok(Some(doc.to_string()))
 }
 
+/// `text` with the GitHub keys of the existing entry `id` set (defaults left out); `with_vault`
+/// never touches them, so a later edit of the entry keeps its remote.
+pub fn with_remote(text: &str, id: &str, remote: &GitRemote) -> Result<String, String> {
+    let mut doc = edit(text)?;
+    let tables = vault_tables(&mut doc)?;
+    let table = tables
+        .iter_mut()
+        .find(|t| t.get("id").and_then(|v| v.as_str()) == Some(id))
+        .ok_or_else(|| format!("{CONFIG_FILE}: no vault \"{id}\""))?;
+    table.insert("remote", toml_edit::value(remote.url.as_str()));
+    table.insert("branch", toml_edit::value(remote.branch.as_str()));
+    match remote.update {
+        UpdateMode::Auto => table.remove("update"),
+        UpdateMode::Notify => table.insert("update", toml_edit::value("notify")),
+    };
+    if remote.interval_minutes == github::DEFAULT_INTERVAL_MINUTES {
+        table.remove("update_interval");
+    } else {
+        table.insert(
+            "update_interval",
+            toml_edit::value(remote.interval_minutes as i64),
+        );
+    }
+    Ok(doc.to_string())
+}
+
 /// The entries of `text` as written (paths unresolved), for the admin API.
 pub fn raw_entries(text: &str) -> Result<Vec<RawEntry>, String> {
     let raw: RawConfig = toml::from_str(text).map_err(|e| format!("{CONFIG_FILE}: {e}"))?;
@@ -729,6 +820,7 @@ mod tests {
                     content_roots: vec!["foam".into(), "docs/x".into()],
                     git: GitMode::Sync,
                     git_init: true,
+                    remote: None,
                 },
                 VaultEntry {
                     id: "b".into(),
@@ -739,6 +831,70 @@ mod tests {
         );
         let bad = "[[vaults]]\nid = \"a\"\npath = \"p\"\ngit = \"live\"\n";
         assert!(parse(bad, Path::new("/data")).is_err());
+    }
+
+    #[test]
+    fn github_keys_round_trip_and_survive_entry_edits() {
+        let base = Path::new("/data");
+        let text = with_vault(
+            "",
+            &RawEntry {
+                id: "gh".into(),
+                path: "/srv/gh".into(),
+                git: GitMode::Sync,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let remote = GitRemote {
+            url: "git@github.com:o/r.git".into(),
+            branch: "main".into(),
+            update: UpdateMode::Notify,
+            interval_minutes: 15,
+        };
+        let text = with_remote(&text, "gh", &remote).unwrap();
+        assert_eq!(
+            parse(&text, base).unwrap()[0].remote.as_ref(),
+            Some(&remote)
+        );
+        // A later edit of the entry (rename) keeps the remote.
+        let renamed = with_vault(
+            &text,
+            &RawEntry {
+                id: "gh".into(),
+                name: Some("Notes".into()),
+                path: "/srv/gh".into(),
+                git: GitMode::Sync,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            parse(&renamed, base).unwrap()[0].remote.as_ref(),
+            Some(&remote)
+        );
+        // Defaults stay out of the file.
+        let auto = GitRemote {
+            update: UpdateMode::Auto,
+            interval_minutes: github::DEFAULT_INTERVAL_MINUTES,
+            ..remote
+        };
+        let text = with_remote(&text, "gh", &auto).unwrap();
+        assert!(!text.contains("update"), "{text}");
+        assert!(with_remote(&text, "missing", &auto).is_err());
+        // A `remote` alone (migrate-from-v1's note, any host) is no GitHub vault.
+        let migrated = "[[vaults]]\nid = \"a\"\npath = \"/srv/a\"\nremote = \"https://git.example/r.git\"\n";
+        assert_eq!(parse(migrated, base).unwrap()[0].remote, None);
+        for bad in [
+            "remote = \"file:///srv/r.git\"\nbranch = \"main\"",
+            "branch = \"main\"",
+            "remote = \"git@github.com:o/r.git\"\nbranch = \"-x\"",
+            "remote = \"git@github.com:o/r.git\"\nbranch = \"main\"\nupdate_interval = 0",
+            "remote = \"git@github.com:o/r.git\"\nbranch = \"main\"\nupdate = \"live\"",
+        ] {
+            let text = format!("[[vaults]]\nid = \"a\"\npath = \"/srv/a\"\n{bad}\n");
+            assert!(parse(&text, base).is_err(), "{bad}");
+        }
     }
 
     #[test]

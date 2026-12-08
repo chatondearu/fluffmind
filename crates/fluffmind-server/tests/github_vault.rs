@@ -1,0 +1,553 @@
+//! GitHub vaults (`github.rs`) over a fake GitHub: an `ssh` program that serves bare
+//! repositories of a temp folder, so no test reaches the network. It refuses a call without
+//! the deploy key alone and pinned host keys, and a push when `<root>/read-only` exists (as
+//! GitHub does for a read-only deploy key).
+#![cfg(unix)]
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use axum::body::Body;
+use axum::http::{header, Method, Request, StatusCode};
+use axum::Router;
+use fluffmind_server::config::load_entries;
+use fluffmind_server::server::{router, Config};
+use fluffmind_server::snapshot::find_git;
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+const URL: &str = "git@github.com:o/notes.git";
+
+struct Fixture {
+    root: tempfile::TempDir,
+    app: Router,
+    /// Every answer's body, to prove the private key never leaves the server.
+    answers: std::sync::Mutex<Vec<String>>,
+}
+
+impl Fixture {
+    fn path(&self, rel: &str) -> PathBuf {
+        self.root.path().join(rel)
+    }
+
+    fn data(&self) -> PathBuf {
+        self.path("data")
+    }
+
+    fn bare(&self) -> PathBuf {
+        self.path("github/o/notes.git")
+    }
+
+    async fn send(&self, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+            .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        self.answers.lock().unwrap().push(text.clone());
+        (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    async fn ok(&self, method: Method, uri: &str, body: Option<Value>) -> Value {
+        let (status, body) = self.send(method, uri, body).await;
+        assert!(status.is_success(), "{uri}: {status} {body}");
+        body
+    }
+
+    /// Deploy key, then a clone of `o/notes` into `vaults/<id>`.
+    async fn clone(&self, id: &str, update: &str) -> Value {
+        self.ok(Method::POST, &format!("/api/admin/vaults/{id}/key"), None)
+            .await;
+        let path = self.path(&format!("vaults/{id}"));
+        let body = json!({ "url": URL, "branch": "main", "path": path, "update": update });
+        let (status, answer) = self
+            .send(
+                Method::POST,
+                &format!("/api/admin/vaults/{id}/clone"),
+                Some(body),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+        answer
+    }
+
+    async fn git_status(&self, id: &str, action: &str) -> Value {
+        match action {
+            "" => {
+                self.ok(Method::GET, &format!("/api/vaults/{id}/git"), None)
+                    .await
+            }
+            action => {
+                self.ok(
+                    Method::POST,
+                    &format!("/api/vaults/{id}/git/{action}"),
+                    None,
+                )
+                .await
+            }
+        }
+    }
+
+    /// A commit on the fake GitHub's `main`, made from another clone.
+    fn remote_commit(&self, file: &str, content: &str) {
+        let work = self.path("work");
+        if !work.exists() {
+            git(
+                self.root.path(),
+                &["clone", "-q", &self.bare().to_string_lossy(), "work"],
+            );
+        }
+        git(&work, &["pull", "-q", "origin", "main"]);
+        write(&work.join(file), content);
+        git(&work, &["add", "-A"]);
+        git(&work, &["commit", "-q", "-m", file]);
+        git(&work, &["push", "-q", "origin", "HEAD:main"]);
+    }
+}
+
+/// Test-side git with a fixed identity; panics on failure.
+fn git(dir: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "init.defaultBranch=main",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+fn write(path: &Path, content: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, content).unwrap();
+}
+
+fn fake_ssh(root: &Path) -> PathBuf {
+    let github = root.join("github");
+    let script = format!(
+        r#"#!/bin/sh
+# Fake GitHub over ssh (tests): serves bare repositories of {github}.
+case " $* " in *" -o StrictHostKeyChecking=yes "*) ;; *) echo "fake ssh: host keys not checked" >&2; exit 255;; esac
+case " $* " in *" -o IdentitiesOnly=yes "*) ;; *) echo "fake ssh: not the deploy key alone" >&2; exit 255;; esac
+key=""; prev=""
+for a in "$@"; do [ "$prev" = "-i" ] && key="$a"; prev="$a"; last="$a"; done
+[ -f "$key" ] || {{ echo "git@github.com: Permission denied (publickey)." >&2; exit 255; }}
+case "$last" in git-receive-pack*)
+  if [ -e '{github}/read-only' ]; then echo "ERROR: The key you are authenticating with has been marked as read only." >&2; exit 1; fi;;
+esac
+repo=$(echo "$last" | sed "s/^[a-z-]* '\(.*\)'$/\1/")
+[ -d '{github}'/"$repo" ] || {{ echo "ERROR: Repository not found." >&2; exit 1; }}
+cd '{github}' && exec sh -c "$last"
+"#,
+        github = github.display()
+    );
+    let bin = root.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let ssh = bin.join("ssh");
+    std::fs::write(&ssh, script).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    ssh
+}
+
+/// A solo instance (no vault yet) and a fake GitHub with `o/notes` (`main` with `index.md`,
+/// and `dev`).
+fn fixture() -> Fixture {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let bare = root.path().join("github/o/notes.git");
+    std::fs::create_dir_all(&bare).unwrap();
+    git(&bare, &["init", "-q", "--bare", "-b", "main"]);
+    let seed = root.path().join("seed");
+    std::fs::create_dir_all(&seed).unwrap();
+    git(&seed, &["init", "-q", "-b", "main"]);
+    write(&seed.join("index.md"), "# Index\n\nFrom GitHub.\n");
+    git(&seed, &["add", "-A"]);
+    git(&seed, &["commit", "-q", "-m", "seed"]);
+    git(
+        &seed,
+        &["push", "-q", &bare.to_string_lossy(), "main", "main:dev"],
+    );
+    let ssh = fake_ssh(root.path());
+    let app = router(Config {
+        vaults: load_entries(&data).unwrap(),
+        data_dir: Some(data),
+        editable_vaults: true,
+        git: Some(find_git().expect("these tests need git on PATH")),
+        ssh: Some(ssh),
+        ..Default::default()
+    })
+    .unwrap();
+    Fixture {
+        root,
+        app,
+        answers: Default::default(),
+    }
+}
+
+#[tokio::test]
+async fn only_github_urls_and_a_deploy_key_reach_a_repository() {
+    let f = fixture();
+    for url in [
+        "file:///srv/notes.git",
+        "/srv/notes.git",
+        "ext::sh -c touch% /tmp/pwned",
+        "https://user:token@github.com/o/notes",
+        "http://github.com/o/notes",
+        "https://gitlab.com/o/notes",
+        "git@github.com.evil.example:o/notes.git",
+    ] {
+        let (status, body) = f
+            .send(
+                Method::POST,
+                "/api/admin/vaults/gh/branches",
+                Some(json!({ "url": url })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{url}: {body}");
+        assert!(
+            body["error"].as_str().unwrap().contains("Only GitHub"),
+            "{url}: {body}"
+        );
+    }
+    // SSH needs the vault's deploy key first.
+    let (status, body) = f
+        .send(
+            Method::POST,
+            "/api/admin/vaults/gh/branches",
+            Some(json!({ "url": URL })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body["error"].as_str().unwrap().contains("deploy key"),
+        "{body}"
+    );
+    assert_eq!(
+        f.send(Method::POST, "/api/admin/vaults/..%2Fx/key", None)
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[tokio::test]
+async fn deploy_keys_are_created_rotated_and_deleted_and_never_answered() {
+    let f = fixture();
+    let (status, first) = f.send(Method::POST, "/api/admin/vaults/gh/key", None).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let public = first["publicKey"].as_str().unwrap().to_string();
+    assert!(public.starts_with("ssh-ed25519 "), "{public}");
+    // Asking again answers the same key; rotating answers the old one to remove from GitHub.
+    let again = f
+        .ok(Method::POST, "/api/admin/vaults/gh/key", Some(json!({})))
+        .await;
+    assert_eq!(again["publicKey"], public);
+    let rotated = f
+        .ok(
+            Method::POST,
+            "/api/admin/vaults/gh/key",
+            Some(json!({ "rotate": true })),
+        )
+        .await;
+    assert_eq!(rotated["previousKey"], public);
+    assert_ne!(rotated["publicKey"], public);
+    let got = f.ok(Method::GET, "/api/admin/vaults/gh/key", None).await;
+    assert_eq!(got["publicKey"], rotated["publicKey"]);
+
+    let private = std::fs::read_to_string(f.data().join("keys/gh")).unwrap();
+    assert!(private.starts_with("-----BEGIN OPENSSH PRIVATE KEY-----"));
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(f.data().join("keys/gh"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+    no_private_key_answered(&f, &private);
+
+    assert_eq!(
+        f.ok(Method::DELETE, "/api/admin/vaults/gh/key", None).await["deleted"],
+        true
+    );
+    assert_eq!(
+        f.send(Method::GET, "/api/admin/vaults/gh/key", None)
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert!(!f.data().join("keys/gh").exists());
+}
+
+fn no_private_key_answered(f: &Fixture, private: &str) {
+    let body: Vec<&str> = private
+        .lines()
+        .filter(|l| !l.starts_with("-----"))
+        .collect();
+    for answer in f.answers.lock().unwrap().iter() {
+        assert!(!answer.contains("PRIVATE KEY"), "{answer}");
+        assert!(body.iter().all(|line| !answer.contains(line)), "{answer}");
+    }
+}
+
+#[tokio::test]
+async fn a_cloned_repository_becomes_a_synced_vault() {
+    let f = fixture();
+    f.ok(Method::POST, "/api/admin/vaults/notes/key", None)
+        .await;
+    let listed = f
+        .ok(
+            Method::POST,
+            "/api/admin/vaults/notes/branches",
+            Some(json!({ "url": URL })),
+        )
+        .await;
+    assert_eq!(
+        listed,
+        json!({ "branches": ["dev", "main"], "default": "main" })
+    );
+
+    let created = f.clone("notes", "auto").await;
+    assert_eq!(created["remote"], URL);
+    assert_eq!(created["git"], "sync");
+    let vault = f.path("vaults/notes");
+    assert!(vault.join("index.md").is_file());
+    assert_eq!(git(&vault, &["rev-parse", "--abbrev-ref", "HEAD"]), "main");
+    let toml = std::fs::read_to_string(f.data().join("fluffmind.toml")).unwrap();
+    assert!(toml.contains(&format!("remote = \"{URL}\"")), "{toml}");
+    assert!(toml.contains("branch = \"main\""), "{toml}");
+    assert!(f.data().join("keys/github_known_hosts").is_file());
+
+    let note = f
+        .ok(Method::GET, "/core/v1/vaults/notes/notes/index", None)
+        .await;
+    assert!(
+        note["note"]["content"]
+            .as_str()
+            .unwrap()
+            .contains("From GitHub"),
+        "{note}"
+    );
+    let status = f.git_status("notes", "").await;
+    assert_eq!(status["remote"], URL);
+    assert_eq!(status["snapshot"]["mode"], "sync");
+    assert_eq!(status["snapshot"]["remote"]["branch"], "main");
+    assert_eq!(status["snapshot"]["remote"]["update"], "auto");
+    assert!(status["publicKey"]
+        .as_str()
+        .unwrap()
+        .starts_with("ssh-ed25519 "));
+
+    // A save is committed and pushed to the branch.
+    f.ok(
+        Method::PUT,
+        "/core/v1/vaults/notes/notes/local",
+        Some(json!({ "content": "# Local\n" })),
+    )
+    .await;
+    let checked = f.git_status("notes", "check").await;
+    assert_eq!(checked["snapshot"]["status"], "clean", "{checked}");
+    assert!(checked["snapshot"]["remote"]["lastFetch"].is_u64());
+    assert_eq!(
+        git(&f.bare(), &["log", "-1", "--format=%s", "main"]),
+        "fluffmind snapshot"
+    );
+
+    // A folder that exists already is never cloned into, nor the same id twice.
+    let (status, body) = f
+        .send(
+            Method::POST,
+            "/api/admin/vaults/other/clone",
+            Some(json!({ "url": URL, "branch": "main", "path": vault })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, _) = f
+        .send(
+            Method::POST,
+            "/api/admin/vaults/notes/clone",
+            Some(json!({ "url": URL, "branch": "main", "path": f.path("vaults/again") })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(!f.path("vaults/again").exists());
+    no_private_key_answered(
+        &f,
+        &std::fs::read_to_string(f.data().join("keys/notes")).unwrap(),
+    );
+}
+
+#[tokio::test]
+async fn auto_mode_fast_forwards_new_remote_commits() {
+    let f = fixture();
+    f.clone("notes", "auto").await;
+    f.remote_commit("added.md", "# Added on GitHub\n");
+    let checked = f.git_status("notes", "check").await;
+    assert_eq!(checked["snapshot"]["status"], "clean", "{checked}");
+    assert_eq!(checked["snapshot"]["remote"]["behind"], 0);
+    assert!(f.path("vaults/notes/added.md").is_file());
+    // The index sees it at once (rescanned), not only once the watcher fires.
+    let note = f
+        .ok(Method::GET, "/core/v1/vaults/notes/notes/added", None)
+        .await;
+    assert_eq!(note["note"]["title"], "Added on GitHub");
+}
+
+#[tokio::test]
+async fn conflicting_changes_diverge_and_keep_the_local_file() {
+    let f = fixture();
+    f.clone("notes", "auto").await;
+    f.ok(
+        Method::PUT,
+        "/core/v1/vaults/notes/notes/index",
+        Some(json!({ "content": "# Index\n\nLocal edit.\n" })),
+    )
+    .await;
+    f.remote_commit("index.md", "# Index\n\nRemote edit.\n");
+    let checked = f.git_status("notes", "check").await;
+    assert_eq!(checked["snapshot"]["status"], "diverged", "{checked}");
+    let local = std::fs::read_to_string(f.path("vaults/notes/index.md")).unwrap();
+    assert!(local.contains("Local edit."), "{local}");
+}
+
+#[tokio::test]
+async fn notify_mode_waits_for_apply() {
+    let f = fixture();
+    f.clone("notes", "notify").await;
+    f.remote_commit("later.md", "# Later\n");
+    let checked = f.git_status("notes", "check").await;
+    assert_eq!(checked["snapshot"]["remote"]["update"], "notify");
+    assert_eq!(checked["snapshot"]["remote"]["behind"], 1, "{checked}");
+    assert!(!f.path("vaults/notes/later.md").exists());
+    let applied = f.git_status("notes", "apply").await;
+    assert_eq!(applied["snapshot"]["remote"]["behind"], 0, "{applied}");
+    assert_eq!(applied["snapshot"]["status"], "clean");
+    assert!(f.path("vaults/notes/later.md").is_file());
+
+    // Switching to auto applies the next commits by itself.
+    let patched = f
+        .ok(
+            Method::PATCH,
+            "/api/admin/vaults/notes/git",
+            Some(json!({ "update": "auto", "intervalMinutes": 30 })),
+        )
+        .await;
+    assert_eq!(patched, json!({ "update": "auto", "intervalMinutes": 30 }));
+    let status = f.git_status("notes", "").await;
+    assert_eq!(status["snapshot"]["remote"]["intervalMinutes"], 30);
+    for bad in [json!({ "update": "live" }), json!({ "intervalMinutes": 0 })] {
+        let (status, _) = f
+            .send(Method::PATCH, "/api/admin/vaults/notes/git", Some(bad))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+}
+
+#[tokio::test]
+async fn a_read_only_key_falls_back_to_commit_until_write_access() {
+    let f = fixture();
+    f.clone("notes", "auto").await;
+    let before = git(&f.bare(), &["rev-parse", "main"]);
+    std::fs::write(f.path("github/read-only"), "").unwrap();
+    f.ok(
+        Method::PUT,
+        "/core/v1/vaults/notes/notes/mine",
+        Some(json!({ "content": "# Mine\n" })),
+    )
+    .await;
+    let checked = f.git_status("notes", "check").await;
+    assert_eq!(checked["snapshot"]["status"], "clean", "{checked}");
+    assert_eq!(checked["snapshot"]["mode"], "commit");
+    assert_eq!(checked["snapshot"]["remote"]["pushRefused"], true);
+    assert_eq!(git(&f.bare(), &["rev-parse", "main"]), before);
+    let vault = f.path("vaults/notes");
+    assert_eq!(
+        git(&vault, &["log", "-1", "--format=%s"]),
+        "fluffmind snapshot"
+    );
+
+    // Write access granted: "Check now" pushes again.
+    std::fs::remove_file(f.path("github/read-only")).unwrap();
+    let checked = f.git_status("notes", "check").await;
+    assert_eq!(
+        checked["snapshot"]["remote"]["pushRefused"], false,
+        "{checked}"
+    );
+    assert_eq!(checked["snapshot"]["mode"], "sync");
+    assert_eq!(
+        git(&f.bare(), &["rev-parse", "main"]),
+        git(&vault, &["rev-parse", "HEAD"])
+    );
+}
+
+#[tokio::test]
+async fn a_repository_with_a_filter_driver_is_refused() {
+    let f = fixture();
+    f.remote_commit(
+        ".gitattributes",
+        "*.bin filter=lfs diff=lfs merge=lfs -text\n",
+    );
+    f.ok(Method::POST, "/api/admin/vaults/notes/key", None)
+        .await;
+    let path = f.path("vaults/notes");
+    let (status, body) = f
+        .send(
+            Method::POST,
+            "/api/admin/vaults/notes/clone",
+            Some(json!({ "url": URL, "branch": "main", "path": path })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(body["error"].as_str().unwrap().contains("filter"), "{body}");
+    assert!(!path.exists());
+    let toml = std::fs::read_to_string(f.data().join("fluffmind.toml")).unwrap_or_default();
+    assert!(!toml.contains("notes"), "{toml}");
+}
+
+#[tokio::test]
+async fn an_unknown_branch_or_key_leaves_nothing_behind() {
+    let f = fixture();
+    f.ok(Method::POST, "/api/admin/vaults/notes/key", None)
+        .await;
+    let path = f.path("vaults/notes");
+    let (status, _) = f
+        .send(
+            Method::POST,
+            "/api/admin/vaults/notes/clone",
+            Some(json!({ "url": URL, "branch": "nope", "path": path })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(!path.exists());
+    let (status, body) = f
+        .send(
+            Method::POST,
+            "/api/admin/vaults/notes/branches",
+            Some(json!({ "url": "git@github.com:o/missing.git" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body["error"].as_str().unwrap().contains("not found"),
+        "{body}"
+    );
+}

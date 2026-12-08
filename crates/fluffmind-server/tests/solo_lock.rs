@@ -245,6 +245,28 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
             "/api/account/password",
             Some(json!({ "current": PIN, "password": "a new password" })),
         ),
+        // GitHub vaults: deploy keys, branches and clone (admin), status and updates (owner).
+        (get.clone(), "/api/admin/vaults/x/key", None),
+        (Method::POST, "/api/admin/vaults/x/key", None),
+        (Method::DELETE, "/api/admin/vaults/x/key", None),
+        (
+            Method::POST,
+            "/api/admin/vaults/x/branches",
+            Some(json!({ "url": "https://github.com/o/r" })),
+        ),
+        (
+            Method::POST,
+            "/api/admin/vaults/x/clone",
+            Some(json!({ "url": "https://github.com/o/r", "branch": "main", "path": "/tmp/x" })),
+        ),
+        (
+            Method::PATCH,
+            "/api/admin/vaults/default/git",
+            Some(json!({ "update": "notify" })),
+        ),
+        (get.clone(), "/api/vaults/default/git", None),
+        (Method::POST, "/api/vaults/default/git/check", None),
+        (Method::POST, "/api/vaults/default/git/apply", None),
         (get.clone(), "/api/admin/invitations", None),
         (Method::DELETE, "/api/admin/invitations/1", None),
         (Method::POST, "/api/admin/users/1/password-link", None),

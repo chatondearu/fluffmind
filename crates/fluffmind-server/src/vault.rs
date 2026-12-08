@@ -135,6 +135,11 @@ impl Vault {
         self.lock.clone()
     }
 
+    /// Files changed outside the API (a GitHub update): the index rebuilds on next use.
+    pub fn rescan(&self) {
+        self.index.tree_changed();
+    }
+
     /// Runs blocking index work (directory walk, parsing) off the async runtime.
     async fn with_index<T: Send + 'static>(
         &self,

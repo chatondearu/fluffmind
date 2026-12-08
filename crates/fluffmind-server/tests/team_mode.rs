@@ -218,8 +218,17 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
                 "/api/vaults/handbook/agent/tokens".into(),
                 Some(json!({ "name": format!("by-{who}"), "scope": "read" })),
             ),
+            // GitHub vaults: the GitHub side of a vault and "Check now".
+            (Method::GET, "/api/vaults/handbook/git".into(), None),
+            (Method::POST, "/api/vaults/handbook/git/check".into(), None),
         ],
         Class::Admin => vec![
+            // GitHub vaults: a deploy key for a vault to clone.
+            (
+                Method::POST,
+                format!("/api/admin/vaults/gh-{who}/key"),
+                None,
+            ),
             (Method::GET, "/api/admin/users".into(), None),
             (Method::GET, "/api/admin/teams".into(), None),
             (Method::GET, "/api/admin/vaults".into(), None),
@@ -329,6 +338,52 @@ async fn each_role_gets_its_route_classes_and_no_more() {
         assert!(!handbook.join(format!("ui-{who}.md")).exists(), "{who}");
     }
     assert!(handbook.join("by-writer.md").exists());
+}
+
+/// GitHub vaults: keys, branches, clone and update settings are an admin's, even for the
+/// vault's owner; its GitHub status and updates are the owner's, never a writer's.
+#[tokio::test]
+async fn github_routes_refuse_members() {
+    let fixture = team();
+    let app = &fixture.app;
+    let admin_only = [
+        (Method::GET, "/api/admin/vaults/handbook/key", None),
+        (Method::POST, "/api/admin/vaults/handbook/key", None),
+        (Method::DELETE, "/api/admin/vaults/handbook/key", None),
+        (
+            Method::POST,
+            "/api/admin/vaults/gh/branches",
+            Some(json!({ "url": "https://github.com/o/r" })),
+        ),
+        (
+            Method::POST,
+            "/api/admin/vaults/gh/clone",
+            Some(json!({ "url": "https://github.com/o/r", "branch": "main", "path": "/tmp/gh" })),
+        ),
+        (
+            Method::PATCH,
+            "/api/admin/vaults/handbook/git",
+            Some(json!({ "update": "notify" })),
+        ),
+    ];
+    let owner_only = [
+        (Method::GET, "/api/vaults/handbook/git", None),
+        (Method::POST, "/api/vaults/handbook/git/check", None),
+        (Method::POST, "/api/vaults/handbook/git/apply", None),
+    ];
+    for who in ["reader", "writer", "owner"] {
+        let cookie = sign_in(app, who).await;
+        let refused = admin_only.iter().chain(if who == "owner" {
+            &[][..]
+        } else {
+            &owner_only[..]
+        });
+        for (method, uri, body) in refused {
+            let answer = call(app, request(method, uri, body.clone(), Some(&cookie))).await;
+            assert_eq!(answer.status, StatusCode::FORBIDDEN, "{who} {method} {uri}");
+        }
+    }
+    assert!(!fixture.data.join("keys/handbook").exists());
 }
 
 /// R5c: pins are per account and per vault; a renamed note keeps its pins, a deleted one
@@ -621,6 +676,25 @@ async fn every_route_but_health_login_and_invitations_needs_an_account() {
         ),
         (Method::DELETE, "/api/admin/vaults/handbook", None),
         (Method::DELETE, "/api/vaults/handbook/agent/tokens/x", None),
+        // GitHub vaults.
+        (Method::GET, "/api/admin/vaults/x/key", None),
+        (Method::DELETE, "/api/admin/vaults/x/key", None),
+        (
+            Method::POST,
+            "/api/admin/vaults/x/branches",
+            Some(json!({ "url": "https://github.com/o/r" })),
+        ),
+        (
+            Method::POST,
+            "/api/admin/vaults/x/clone",
+            Some(json!({ "url": "https://github.com/o/r", "branch": "main", "path": "/tmp/x" })),
+        ),
+        (
+            Method::PATCH,
+            "/api/admin/vaults/handbook/git",
+            Some(json!({ "update": "notify" })),
+        ),
+        (Method::POST, "/api/vaults/handbook/git/apply", None),
         // UI-9.
         (Method::DELETE, "/api/sessions/x", None),
         (Method::POST, "/api/sessions/revoke-all", None),

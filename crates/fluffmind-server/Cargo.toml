@@ -17,7 +17,10 @@ path = "src/main.rs"
 # fluffmind.toml in place (toml_edit keeps comments) and read the secret without echo.
 argon2 = "0.6"
 axum = "0.8"
+# GitHub vaults: per-vault ed25519 deploy keys, written in OpenSSH's formats.
+base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
+ed25519-dalek = "3"
 getrandom = "0.4"
 notify = "9.0.0"
 pulldown-cmark = { version = "0.13.6", default-features = false }
