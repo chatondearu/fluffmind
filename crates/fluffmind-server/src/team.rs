@@ -1026,7 +1026,8 @@ async fn login(State(state): State<Shared>, request: Request) -> Result<Response
         .as_ref()
         .and_then(|(_, hash, _)| hash.clone())
         .unwrap_or_else(|| dummy_hash().to_string());
-    let ok = tokio::task::spawn_blocking(move || verify(&hash, &password))
+    let checked = hash.clone();
+    let ok = tokio::task::spawn_blocking(move || verify(&checked, &password))
         .await
         .unwrap_or(false);
     let Some((user, _, disabled)) = found.filter(|_| ok) else {
@@ -1043,11 +1044,24 @@ async fn login(State(state): State<Shared>, request: Request) -> Result<Response
             "This account is disabled",
         ));
     }
+    // A password changed while this one was checked ends the sessions after writing the new
+    // hash: make this one only if the hash is still the one checked.
     let token = team
         .store
-        .create_session_from(Some(user), user_agent(&parts.headers).as_deref())
-        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+        .create_session_if(Some(user), user_agent(&parts.headers).as_deref(), |conn| {
+            hash_still(conn, user, &hash)
+        })
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?
+        .ok_or_else(auth::secret_changed)?;
     Ok(auth::signed_in(&token, team.secure_cookie))
+}
+
+/// The account's password hash is still `hash` (a read error counts as changed).
+fn hash_still(conn: &rusqlite::Connection, user: i64, hash: &str) -> bool {
+    conn.query_row("SELECT hash FROM user WHERE id = ?1", [user], |row| {
+        row.get::<_, Option<String>>(0)
+    })
+    .is_ok_and(|now| now.as_deref() == Some(hash))
 }
 
 async fn logout(State(state): State<Shared>, headers: HeaderMap) -> Result<Response, ApiError> {
@@ -1774,6 +1788,22 @@ mod tests {
             !store.has_session(&token),
             "a team session never opens a solo lock"
         );
+    }
+
+    #[test]
+    fn a_login_checked_before_a_password_change_gets_no_session() {
+        let (_dir, store) = store();
+        let user = store
+            .create_user("u@x.org", "U", Some("old-hash"), false)
+            .unwrap();
+        let after_check = |s: &Store| {
+            s.create_session_if(Some(user), None, |conn| hash_still(conn, user, "old-hash"))
+                .unwrap()
+        };
+        assert!(after_check(&store).is_some());
+        // The password changes while a login checked against the old hash is in flight.
+        store.set_hash(user, "new-hash").unwrap();
+        assert!(after_check(&store).is_none());
     }
 
     #[test]

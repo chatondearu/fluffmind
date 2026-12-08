@@ -224,11 +224,28 @@ impl Store {
         user: Option<i64>,
         agent: Option<&str>,
     ) -> Result<String, String> {
+        self.create_session_if(user, agent, |_| true)
+            .map(|token| token.expect("the check always passes"))
+    }
+
+    /// `create_session_from` only while `still` holds, checked under the same lock as the
+    /// insert: a login verified against a hash that a secret change replaced meanwhile gets
+    /// no session (the change ends the sessions under this lock after writing the new hash).
+    /// `Ok(None)` when `still` fails.
+    pub(crate) fn create_session_if(
+        &self,
+        user: Option<i64>,
+        agent: Option<&str>,
+        still: impl FnOnce(&Connection) -> bool,
+    ) -> Result<Option<String>, String> {
         let token = random_token()?;
         // Its own random value: the client never sees anything derived from the token.
         let public_id = random_token()?[..32].to_string();
         let now = unix_now();
         let conn = self.conn();
+        if !still(&conn) {
+            return Ok(None);
+        }
         conn.execute("DELETE FROM session WHERE expires_at <= ?1", [now])
             .map_err(|e| e.to_string())?;
         conn.execute(
@@ -244,7 +261,7 @@ impl Store {
             ],
         )
         .map_err(|e| e.to_string())?;
-        Ok(token)
+        Ok(Some(token))
     }
 
     /// A solo session; a team account's session never opens the solo lock (a database that
@@ -541,30 +558,42 @@ impl Solo {
     }
 
     /// Checks `value` against the current secret through the login limiter (the same
-    /// counters as `/login`). The refusal to send, `None` when `value` is right.
-    async fn check_current(&self, key: &str, value: String) -> Option<Response> {
+    /// counters as `/login`). The hash it matched, or the refusal to send.
+    async fn check_current(&self, key: &str, value: String) -> Result<String, Box<Response>> {
         let keys = [key];
         if let Err(wait) = self.limiter().attempt(&keys, Instant::now()) {
-            return Some(locked_out(wait));
+            return Err(Box::new(locked_out(wait)));
         }
         let Some(hash) = self.current_hash() else {
             self.limiter().succeeded(&keys); // not a guess
-            return Some(
+            return Err(Box::new(
                 ApiError::new(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "The lock changed kind or fluffmind.toml does not read: restart fluffmind",
                 )
                 .into_response(),
-            );
+            ));
         };
-        let ok = tokio::task::spawn_blocking(move || verify(&hash, &value))
+        let checked = hash.clone();
+        let ok = tokio::task::spawn_blocking(move || verify(&checked, &value))
             .await
             .unwrap_or(false);
         if !ok {
-            return Some(wrong_secret(&self.limiter(), &keys, "Wrong secret"));
+            return Err(Box::new(wrong_secret(
+                &self.limiter(),
+                &keys,
+                "Wrong secret",
+            )));
         }
         self.limiter().succeeded(&keys);
-        None
+        Ok(hash)
+    }
+
+    /// A session for a login checked against `hash`, unless the secret changed meanwhile
+    /// (`Store::create_session_if`): `None` then.
+    fn session_while(&self, hash: &str) -> Result<Option<String>, String> {
+        self.store
+            .create_session_if(None, None, |_| self.current_hash().as_deref() == Some(hash))
     }
 }
 
@@ -634,14 +663,25 @@ async fn login(State(state): State<Shared>, request: Request) -> Result<Response
     let (parts, body) = request.into_parts();
     let key = solo.login_key(&state, &parts);
     let value = secret_field(&read_body(body).await?, "secret")?;
-    if let Some(refused) = solo.check_current(&key, value).await {
-        return Ok(refused);
+    let hash = match solo.check_current(&key, value).await {
+        Ok(hash) => hash,
+        Err(refused) => return Ok(*refused),
+    };
+    match solo
+        .session_while(&hash)
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?
+    {
+        Some(token) => Ok(signed_in(&token, solo.secure_cookie)),
+        None => Err(secret_changed()),
     }
-    let token = solo
-        .store
-        .create_session(None)
-        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
-    Ok(signed_in(&token, solo.secure_cookie))
+}
+
+/// A login checked against a secret that changed before its session was made.
+pub(crate) fn secret_changed() -> ApiError {
+    ApiError::new(
+        StatusCode::UNAUTHORIZED,
+        "The secret changed while signing in: try again",
+    )
 }
 
 /// `PUT /api/lock` `{ mode: "pin" | "password", secret, current? }` (UI-9): the solo owner
@@ -682,11 +722,15 @@ pub(crate) async fn set_lock(
             "A PIN only locks a loopback instance: use a password",
         ));
     }
-    if solo.secret().is_some() {
+    // A lock `set-pin` wrote while this instance ran without one counts too (fail closed:
+    // `check_current` then asks for a restart).
+    let locked =
+        solo.secret().is_some() || !matches!(crate::config::load_lock(&solo.data_dir), Ok(None));
+    if locked {
         let current = secret_field(&body, "current")?;
         let key = solo.login_key(&state, &parts);
-        if let Some(refused) = solo.check_current(&key, current).await {
-            return Ok(refused);
+        if let Err(refused) = solo.check_current(&key, current).await {
+            return Ok(*refused);
         }
     }
     let lock = tokio::task::spawn_blocking(move || Lock::new(secret, &value))
@@ -1276,6 +1320,31 @@ mod tests {
         assert!(!store.has_session(&token) && store.has_session(&other));
         store.revoke_all().unwrap();
         assert!(!store.has_session(&other));
+    }
+
+    #[test]
+    fn a_login_checked_against_a_replaced_secret_gets_no_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let before = store
+            .conn()
+            .query_row("SELECT COUNT(*) FROM session", [], |r| r.get::<_, i64>(0))
+            .unwrap();
+        // The secret changed between the argon2id check and the session: no session.
+        assert_eq!(
+            store.create_session_if(None, None, |_| false).unwrap(),
+            None
+        );
+        let after = store
+            .conn()
+            .query_row("SELECT COUNT(*) FROM session", [], |r| r.get::<_, i64>(0))
+            .unwrap();
+        assert_eq!(before, after);
+        let token = store
+            .create_session_if(None, None, |_| true)
+            .unwrap()
+            .unwrap();
+        assert!(store.has_session(&token));
     }
 
     #[test]

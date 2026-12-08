@@ -750,6 +750,23 @@ async fn a_pin_set_from_the_ui_needs_a_loopback_bind() {
 }
 
 #[tokio::test]
+async fn a_lock_set_from_the_command_line_while_open_needs_its_secret() {
+    let (root, app) = editable(false, false);
+    // `set-pin` runs while the instance serves with no lock.
+    let cli = Lock::new(Secret::Pin, PIN).unwrap();
+    fluffmind_server::config::save_lock(&root.path().join("data"), &cli)
+        .await
+        .unwrap();
+    let set = call(
+        &app,
+        put_lock(json!({ "mode": "pin", "secret": "654321" }), None),
+    )
+    .await;
+    assert_eq!(set.status, StatusCode::BAD_REQUEST, "{}", set.text);
+    assert!(set.text.contains("current"), "{}", set.text);
+}
+
+#[tokio::test]
 async fn an_open_instance_gets_its_first_lock_at_once() {
     let (root, app) = editable(false, false);
     let vaults = |cookie: Option<&str>| request(&Method::GET, "/api/vaults", None, cookie);
