@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FluffmindButton, FluffmindConfirmDialog, FluffmindRadioGroup, FluffmindTextField, useToast } from '@fluffmind/design-system/src/components'
+import { FluffmindButton, FluffmindCheckbox, FluffmindConfirmDialog, FluffmindRadioGroup, FluffmindTextField, useToast } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
 import type { SnapshotStatus } from '../../composables/useVaults'
@@ -33,6 +33,22 @@ const hasGit = computed(() => session.value?.git !== false)
 const justNow = ref(false)
 const snapshotting = ref(false)
 const removing = ref(false)
+
+// Agent access (R6, vault owners): whether this vault's agent tokens work at all.
+const agentApi = () => `/api/vaults/${encodeURIComponent(id.value)}/agent`
+const agents = ref(owner.value
+  ? (await $fetch<{ agentEnabled: boolean }>(agentApi()).catch(() => null))?.agentEnabled ?? null
+  : null)
+// Command names, not words to translate.
+const ENV = { url: 'FLUFFMIND_URL', token: 'FLUFFMIND_TOKEN' }
+async function setAgents(agentEnabled: boolean) {
+  try {
+    agents.value = (await $fetch<{ agentEnabled: boolean }>(agentApi(), { method: 'PATCH', body: { agentEnabled } })).agentEnabled
+  }
+  catch {
+    toast.show(t('settings.saveFailed'), 'error')
+  }
+}
 
 const notice = computed(() => {
   if (!owner.value) return t('settings.vault.ownerOnly')
@@ -148,6 +164,16 @@ async function remove() {
         {{ t('sync.snapshotNow') }}
       </FluffmindButton>
     </div>
+
+    <template v-if="agents !== null">
+      <h2>{{ t('settings.agents.title') }}</h2>
+      <FluffmindCheckbox
+        :model-value="agents"
+        :label="t('settings.agents.enable', { name: vault?.name ?? id })"
+        :help="`${t('settings.agents.enableHelp')} ${t('settings.agents.cli', { url: ENV.url, token: ENV.token })}`"
+        @update:model-value="setAgents"
+      />
+    </template>
 
     <template v-if="editable">
       <h2>{{ t('settings.vault.danger') }}</h2>

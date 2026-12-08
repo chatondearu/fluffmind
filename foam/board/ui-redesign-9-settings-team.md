@@ -55,5 +55,8 @@ PR: https://github.com/chatondearu/fluffmind/pull/195
 - Toasts: the Toaster's live regions carry an explicit `aria-live`, so a modal dialog (Reka's
   `aria-hidden` on the rest of the page) no longer hides the "Copied" toast of a copy button
   inside it.
+- Agents: the R6 agent access switch (not in the prototype) lives in Settings → Vault, with the
+  CLI's `FLUFFMIND_URL` / `FLUFFMIND_TOKEN` hint; Agents links there when access is off. The MCP
+  endpoint reads `/api/mcp?vault=<id>` like the prototype (the binary ignores the query: tested).
 - Parity: `settings.layout` (team / solo) and `settings.security-solo` (none / pin) are split per
   instance shape; `settings.agents` runs on its own instance (it revokes and creates tokens).

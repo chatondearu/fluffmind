@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FluffmindButton, FluffmindCheckbox, FluffmindConfirmDialog, FluffmindDialog, FluffmindRadioGroup, FluffmindSecretBox, FluffmindTextField, useToast } from '@fluffmind/design-system/src/components'
+import { FluffmindButton, FluffmindConfirmDialog, FluffmindDialog, FluffmindRadioGroup, FluffmindSecretBox, FluffmindTextField, useToast } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
 import { isoDay, span, toMillis } from '../../utils/settings'
@@ -18,8 +18,6 @@ const owner = computed(() => vault.value?.role === 'owner')
 const api = (path = '') => `/api/vaults/${encodeURIComponent(id.value)}/agent${path}`
 // The token names the vault; `?vault=` (ignored by the binary) says which one, as the prototype.
 const endpoint = computed(() => `${window.location.origin}/api/mcp?vault=${encodeURIComponent(id.value)}`)
-// Command names, not words to translate.
-const ENV = { url: 'FLUFFMIND_URL', token: 'FLUFFMIND_TOKEN' }
 
 const state = ref<{ agentEnabled: boolean, tokens: Token[] } | null>(owner.value
   ? await $fetch<{ agentEnabled: boolean, tokens: Token[] }>(api()).catch(() => null)
@@ -32,15 +30,6 @@ function lastUsed(value: string | null) {
   if (ms === null) return t('settings.agents.never')
   const s = span(ms, now)
   return s.unit === 'now' ? t('settings.time.justNow') : t(`settings.time.ago.${s.unit}`, { n: s.n })
-}
-
-async function setEnabled(agentEnabled: boolean) {
-  try {
-    state.value = await $fetch(api(), { method: 'PATCH', body: { agentEnabled } })
-  }
-  catch {
-    toast.show(t('settings.saveFailed'), 'error')
-  }
 }
 
 const revoking = ref<Token | null>(null)
@@ -94,10 +83,10 @@ async function create() {
 <template>
   <div>
     <h1>{{ t('settings.agents.title') }}</h1>
-    <p class="help">
+    <p class="help settings-intro">
       {{ t('settings.agents.intro') }}
     </p>
-    <div class="field" :style="{ marginTop: 'var(--fm-space-md)' }">
+    <div class="field">
       <span class="setting-title">{{ t('settings.agents.endpoint') }}</span>
       <FluffmindSecretBox
         :value="endpoint"
@@ -154,22 +143,12 @@ async function create() {
         <span class="i-lucide-plus" aria-hidden="true" />
         {{ t('settings.agents.create') }}
       </FluffmindButton>
+      <!-- Agent access is switched in Settings → Vault (the prototype's Agents has no switch). -->
       <p v-if="!state.agentEnabled" class="help">
         {{ t('settings.agents.offHelp') }}
+        <NuxtLink to="/settings/vault">{{ t('settings.vault.section') }}</NuxtLink>
       </p>
-      <!-- Under the table, so the prototype's endpoint → tokens order stays on top. -->
-      <div :style="{ marginTop: 'var(--fm-space-lg)' }">
-        <FluffmindCheckbox
-          :model-value="state.agentEnabled"
-          :label="t('settings.agents.enable', { name: vault?.name ?? id })"
-          :help="t('settings.agents.enableHelp')"
-          @update:model-value="setEnabled"
-        />
-      </div>
     </template>
-    <p class="help" :style="{ marginTop: 'var(--fm-space-md)' }">
-      {{ t('settings.agents.cli', { url: ENV.url, token: ENV.token }) }}
-    </p>
 
     <FluffmindConfirmDialog
       v-model:open="revokeOpen"

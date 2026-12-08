@@ -354,7 +354,7 @@
       "nameRequired": "Give the token a name.",
       "never": "never",
       "none": "No tokens yet.",
-      "offHelp": "Turn agent access on to create a token.",
+      "offHelp": "Agent access is off for this vault: turn it on in",
       "ownerOnly": "Only a vault owner or an admin can manage agent tokens.",
       "revoke": "Revoke",
       "revokeDescription": "Agents using “{name}” lose access at once.",
