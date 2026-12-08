@@ -74,6 +74,33 @@ rebase and push to `origin`). The binary never creates a nested repository; `git
 `git init` of a folder that is in no repository. A `sync` remote needs a credential for the
 container user (`fluffmind`, uid 1001): a deploy key or a credential helper.
 
+## A vault from a GitHub repository
+
+Admins add one from the app: vault menu → **Add vault…** → **Git remote**.
+
+1. Paste the repository URL: `git@github.com:owner/repo.git` (private) or
+   `https://github.com/owner/repo` (public: no key, commits stay local). Only `github.com`.
+2. Private: **Create deploy key**, then add the key on GitHub (repository → Settings → Deploy
+   keys), with "Allow write access" if snapshots should push. Fluffmind made this key for the
+   vault alone; its private half stays in `/data/keys/<vault>` (0600) and is never shown.
+3. **Load branches**, pick one (the default is preselected), choose the updates, open the vault.
+
+The server clones the branch into a new folder under `/vaults` (full history, at most 2 GiB
+and 10 minutes; a repository whose `.gitattributes` declares a filter driver, such as Git LFS,
+is refused). SSH runs with that key only and trusts GitHub's host keys built into the binary,
+never one learned on first use.
+
+| Setting (`fluffmind.toml`) | Values |
+| -------------------------- | ------ |
+| `remote`, `branch` | the repository and its branch (both: a GitHub vault) |
+| `update` | `auto` (default): fetch, rebase local snapshots on new commits, `diverged` on a conflict; `notify`: fetch only, the app shows "New version available" with **Apply** |
+| `update_interval` | minutes between fetches (5) |
+
+Snapshots are `sync` over SSH. If GitHub refuses a push (a key without write access), the
+vault falls back to local commits and Settings → Vault says so; **Check now** tries again.
+Settings → Vault also shows the last fetch and rotates or deletes the key (a rotation shows
+the old key to remove from GitHub).
+
 ## Docker Compose
 
 ```sh

@@ -1,10 +1,13 @@
 ---
 title: "feat(server, web): add a vault by cloning a Git remote (onboarding)"
-status: backlog
+status: in-review
 priority: P2
 updated: 2026-12-08
 blocked_by: [ui-redesign-8-lock-onboarding]
 ---
+
+> Taken over by [[rust-core-github-vault]] (owner decisions 2026-12-08: GitHub only, per-vault deploy
+> keys, auto / notify updates). Its acceptance replaces the one below.
 
 Deferred from [[ui-redesign-8-lock-onboarding|UI-8]] (epic [[epic-ui-redesign]] § Deferred work).
 

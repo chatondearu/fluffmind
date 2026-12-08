@@ -15,6 +15,11 @@ export function vaultIdFor(name: string, taken: string[]): string {
   return id
 }
 
+/** A repository URL reached over SSH (a deploy key), not a public `https://` one. */
+export function isSshRepoUrl(url: string): boolean {
+  return /^(?:git@|ssh:\/\/)/.test(url.trim())
+}
+
 /**
  * Where a new vault goes when no folder is typed: next to the first vault's folder (paths as
  * `fluffmind.toml` writes them, `/` or `\`). Null without a vault to go next to.

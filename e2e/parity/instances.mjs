@@ -42,8 +42,9 @@ const answers = base => fetch(`${base}/health`).then(r => r.ok, () => false)
  * Starts one instance; resolves to `{ url, stop }` once it answers (and, for team, is seeded).
  * `lock`: `pin` or `password` locks a solo instance first. `only`: that vault alone, and a team
  * instance with its first admin only (data.js's people and grants name all three vaults).
+ * `env`: more variables for the server (github.spec.ts: `FLUFFMIND_GIT_SSH`).
  */
-export async function startInstance ({ bin, out, port, team = false, lock = 'none', only }) {
+export async function startInstance ({ bin, out, port, team = false, lock = 'none', only, env = {} }) {
   const base = `http://127.0.0.1:${port}`
   if (await answers(base))
     throw new Error(`${base} already answers /health: a parity instance left over from another run? Stop it, then run again.`)
@@ -59,7 +60,9 @@ export async function startInstance ({ bin, out, port, team = false, lock = 'non
   const log = path.join(path.resolve(out), 'fluffmind.log')
   const server = spawn(path.resolve(bin), ['serve', '--data-dir', path.join(out, 'data'), '--port', String(port)], {
     stdio: ['ignore', openSync(log, 'a'), openSync(log, 'a')],
-    env: team ? { ...process.env, FLUFFMIND_ADMIN_EMAIL: admin.email, FLUFFMIND_ADMIN_PASSWORD: PASSWORD } : process.env,
+    env: team
+      ? { ...process.env, ...env, FLUFFMIND_ADMIN_EMAIL: admin.email, FLUFFMIND_ADMIN_PASSWORD: PASSWORD }
+      : { ...process.env, ...env },
   })
   const exited = new Promise(resolve => server.once('exit', resolve))
   const stop = async () => {

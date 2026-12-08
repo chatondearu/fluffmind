@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { defaultVaultPath, vaultIdFor } from './onboarding'
+import { defaultVaultPath, isSshRepoUrl, vaultIdFor } from './onboarding'
+
+describe('isSshRepoUrl', () => {
+  it('tells a deploy-key URL from a public one', () => {
+    expect(isSshRepoUrl(' git@github.com:o/r.git')).toBe(true)
+    expect(isSshRepoUrl('ssh://git@github.com/o/r')).toBe(true)
+    expect(isSshRepoUrl('https://github.com/o/r')).toBe(false)
+    expect(isSshRepoUrl('')).toBe(false)
+  })
+})
 
 describe('vaultIdFor', () => {
   it('slugs the name and skips taken ids', () => {

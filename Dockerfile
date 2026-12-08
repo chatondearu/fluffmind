@@ -37,8 +37,8 @@ FROM alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34
 # Links the GHCR package to the repository (its access, not its visibility: RELEASING.md).
 LABEL org.opencontainers.image.source="https://github.com/chatondearu/fluffmind"
 # git: optional, only for vaults with a snapshot mode (PRD-043 decision 7). ca-certificates:
-# HTTPS Git remotes.
-RUN apk add --no-cache git ca-certificates \
+# HTTPS Git remotes. openssh-client: GitHub vaults over SSH with their deploy key (ADR-024).
+RUN apk add --no-cache git ca-certificates openssh-client \
   && addgroup -S -g 1001 fluffmind && adduser -S -u 1001 -G fluffmind fluffmind \
   && mkdir -p /data /vaults && chown fluffmind:fluffmind /data /vaults && chmod 700 /data
 COPY --from=build /src/target/release/fluffmind /usr/local/bin/fluffmind
