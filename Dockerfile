@@ -26,6 +26,8 @@ RUN apk add --no-cache build-base
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+# The lock page embeds these tokens (auth.rs `include_str!`).
+COPY prototypes/ui-redesign/tokens.css ./prototypes/ui-redesign/tokens.css
 COPY --from=spa /pruned/apps/web/.output/public ./apps/web/.output/public
 RUN cargo build --release --locked -p fluffmind-server
 
