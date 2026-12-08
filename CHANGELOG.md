@@ -30,6 +30,14 @@ All notable changes to Fluffmind are listed here. The format follows
 - `GET /health` adds `api` (the version of the routes a signed-in app uses, `1`) and `signIn`
   (`pin`, `password`, `email-password` or `none`): another computer's app learns whether and
   how it can sign in.
+- **One rule for a note's title**, everywhere it shows (tree, tabs, search, backlinks, graph,
+  page header, MCP and the agent CLI): the frontmatter `title` (a non-empty text, number or
+  date, as written), else a `# Title` heading on the first non-blank line, else the file name.
+  Before, the first heading anywhere in the note named it (a `## Section` halfway down, an
+  underlined heading), else its full path (`projects/plan`). Existing vaults switch on the next
+  start or file change: titles are not stored. A board follows the same rule (its `##` columns
+  never name it). The editor no longer adds a `# …` heading to a note that had none when you
+  edit it. See the guide, "How a note's title is chosen".
 
 ### Upgrade notes
 

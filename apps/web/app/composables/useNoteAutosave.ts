@@ -1,15 +1,15 @@
 import { watchDebounced } from '@vueuse/core'
 import { $fetch } from 'ofetch'
-import { blockPlainText, serializeDocument } from '@fluffmind/editor-blocks'
 import type { BlockNode } from '@fluffmind/editor-blocks'
 import type { Ref } from 'vue'
 
-import { parseNoteSourceFile } from '../utils/note-source'
-import { isBodyEmpty, blocksWithTitle } from '../utils/note-title'
-import { isDocumentEmpty, noteIdFromBlocks } from '../utils/note-document'
+import { blocksWithTitle } from '../utils/note-title'
+import { noteIdFromBlocks } from '../utils/note-document'
 import {
   autosaveSnapshot,
+  type EditorMode,
   frontmatterEqual,
+  resolvePayload,
   shouldAutosave,
 } from '../utils/note-autosave'
 import { i18n } from './useLocale'
@@ -17,7 +17,6 @@ import { noteApi, vaultApi } from './useVaultRoute'
 import { refreshVaultNotes } from './useVaultTree'
 
 export type AutosaveStatus = 'idle' | 'saving' | 'saved' | 'error'
-export type EditorMode = 'blocks' | 'source'
 
 const AUTOSAVE_DEBOUNCE_MS = 1500
 const AUTOSAVE_MAX_WAIT_MS = 8000
@@ -34,46 +33,6 @@ function extractErrorMessage(err: unknown): string {
     ?? asRecord?.statusMessage
     ?? asRecord?.message
     ?? i18n.global.t('note.saveFailed')
-}
-
-function resolvePayload(options: {
-  noteId: Ref<string>
-  title: Ref<string>
-  blocks: Ref<BlockNode[]>
-  isNew: Ref<boolean>
-  frontmatter?: Ref<Record<string, unknown>>
-  editorMode?: Ref<EditorMode>
-  sourceText?: Ref<string>
-}): { content: string, frontmatter?: Record<string, unknown> } | { error: string } | null {
-  if (options.editorMode?.value === 'source' && options.sourceText) {
-    const parsed = parseNoteSourceFile(options.sourceText.value)
-    if (parsed.error) {
-      return { error: parsed.error }
-    }
-    const content = parsed.content
-    if (!content.trim() && !options.title.value.trim()) {
-      return null
-    }
-    return {
-      content,
-      frontmatter: parsed.frontmatter,
-    }
-  }
-
-  const documentBlocks = blocksWithTitle(options.title.value, options.blocks.value)
-  if (isDocumentEmpty(documentBlocks) || (isBodyEmpty(options.blocks.value) && !options.title.value.trim())) {
-    return null
-  }
-
-  const content = serializeDocument({ blocks: documentBlocks })
-  if (!content.trim() && !options.title.value.trim()) {
-    return null
-  }
-
-  return {
-    content,
-    frontmatter: options.frontmatter?.value,
-  }
 }
 
 export function useNoteAutosave(options: {
@@ -246,18 +205,4 @@ export function useNoteAutosave(options: {
     },
     isClean,
   }
-}
-
-export function displayTitleFromBlocks(blocks: BlockNode[]): string {
-  const heading = blocks.find(block => block.type === 'heading')
-  if (heading) {
-    const title = blockPlainText(heading).trim()
-    if (title) return title
-  }
-  const paragraph = blocks.find(block => block.type === 'paragraph')
-  if (paragraph) {
-    const line = blockPlainText(paragraph).split('\n')[0]?.trim() ?? ''
-    if (line && !line.startsWith('/')) return line
-  }
-  return i18n.global.t('note.untitled')
 }

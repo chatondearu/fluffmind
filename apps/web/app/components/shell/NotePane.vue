@@ -2,7 +2,7 @@
 import { FluffmindButton } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
-import { isBoard, noteTitle, resolveWikilink, type NoteDetail } from '../../utils/shell'
+import { isBoard, resolveWikilink, type NoteDetail } from '../../utils/shell'
 
 // One pane of the note view: a region named after the note, its header, then the note
 // editor, the board (a Kanban note) or the missing-note empty state, in the page container.
@@ -28,7 +28,7 @@ async function refresh() {
 }
 void refresh()
 const missing = computed(() => !!error.value && !data.value)
-const title = computed(() => data.value ? noteTitle(data.value.note) : (missing.value ? t('shell.missing.title') : props.id.split('/').pop()!))
+const title = computed(() => data.value ? data.value.note.title : (missing.value ? t('shell.missing.title') : props.id.split('/').pop()!))
 const folders = computed(() => props.id.split('/').slice(0, -1))
 const crumb = computed(() => missing.value ? props.id.split('/').pop()! : title.value)
 const board = computed(() => !!data.value && isBoard(data.value.note))
