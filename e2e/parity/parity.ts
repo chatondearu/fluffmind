@@ -1,5 +1,7 @@
 // Shared fixture for the parity suite. Tests use roles, labels and data-testids that the
 // prototype and the app both expose; target-specific setup lives only in `open()`.
+import { type AddressInfo, createServer } from 'node:net'
+import path from 'node:path'
 import { test as base, expect, type Locator, type Page, type TestDetails } from '@playwright/test'
 import status from './status.json'
 
@@ -62,11 +64,14 @@ export function shapeGate (opts: OpenOptions, required: boolean, here: Instance,
 }
 
 export class UI {
-  /** `required`: the test's item or screen is done, so it must run on the app target. */
-  constructor (readonly page: Page, readonly target: Target, readonly required = false, private readonly shared = { opened: false }) {}
+  /**
+   * `required`: the test's item or screen is done, so it must run on the app target.
+   * `base`: the test's own app instance (a `@mutates` test with PARITY_APP_BIN), else ''.
+   */
+  constructor (readonly page: Page, readonly target: Target, readonly required = false, private readonly shared = { opened: false }, readonly base = '') {}
 
   /** The same target and requirement on another page (a second tab of the same test). */
-  on (page: Page) { return new UI(page, this.target, this.required, this.shared) }
+  on (page: Page) { return new UI(page, this.target, this.required, this.shared, this.base) }
 
   /** Opens an app path such as `/v/handbook/n/index` (the prototype serves it as a hash route). */
   async open (path: string, opts: OpenOptions = {}) {
@@ -113,7 +118,7 @@ export class UI {
       const res = await this.page.request.post('/login', { data: { email, password: TEAM_PASSWORD } })
       expect(res.ok(), `sign in as ${email}: ${res.status()}`).toBe(true)
     }
-    await this.page.goto(path)
+    await this.page.goto(this.base + path)
   }
 
   /** In-app navigation to a path, without a fresh page load on either target. */
@@ -121,7 +126,7 @@ export class UI {
     if (this.target === 'prototype')
       await this.page.evaluate(p => { location.hash = p }, path)
     else
-      await this.page.goto(path)
+      await this.page.goto(this.base + path)
   }
 
   sidebar () { return this.page.getByRole('navigation', { name: 'Vault' }) }
@@ -176,16 +181,40 @@ export const test = base.extend<{ ui: UI }>({
       test.fixme(true, `${id}: to do on the app (card ${items[id].card})`)
     const screen = info.annotations.find(a => a.type === 'parity-screen')?.description
     const done = id ? items[id].done : screen ? screens[screen].done : false
-    await use(new UI(page, target, target === 'app' && done))
+    // A test that changes the vault gets a fresh instance of its own (README.md § Targets):
+    // edits persist, so two such tests on one instance would see each other's changes.
+    const bin = process.env.PARITY_APP_BIN
+    const own = target === 'app' && bin && info.tags.includes(MUTATES)
+      ? await (await import('./instances.mjs')).startInstance({ bin, out: path.join(__dirname, '../../target', `parity-test-${info.testId}`), port: await freePort() })
+      : null
+    try {
+      await use(new UI(page, target, target === 'app' && done, undefined, own?.url ?? ''))
+    }
+    finally {
+      await own?.stop()
+    }
   },
 })
+
+/** A TCP port nothing listens on right now. */
+function freePort (): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer()
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as AddressInfo
+      server.close(() => resolve(port))
+    })
+  })
+}
 
 /**
  * Name and details of the test for one parity checklist item (foam/board/epic-ui-redesign.md):
  * `test(...item('shell.tabs', '…'), async ({ page, ui }) => { … })`.
  *
- * `mutates`: the test changes the app's vault for good (deletes or creates a note). On the
- * app it runs on its own solo instance, the `app-mutates` project (README.md § Targets).
+ * `mutates`: the test changes the app's vault for good (creates, deletes or edits a note). On
+ * the app it runs in the `app-mutates` project, on a fresh solo instance of its own when the
+ * suite starts them (PARITY_APP_BIN), else on that project's shared one (README.md § Targets).
  *
  * `part`: one shape of an item no single app instance runs whole (a solo page and a team
  * page): the item has one test per part, each opening its own shape (README.md § Targets).

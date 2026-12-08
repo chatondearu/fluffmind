@@ -15,11 +15,13 @@ const props = defineProps<{
 const emit = defineEmits<{
   update: [block: BlockNode]
   enter: [offset: number]
+  splitLine: [line: string, offset: number]
   shiftEnter: [offset: number]
-  tab: []
-  shiftTab: []
+  tab: [event?: KeyboardEvent]
+  shiftTab: [event?: KeyboardEvent]
   backspaceEmpty: []
   deleteBlock: []
+  navigate: [direction: 'up' | 'down']
   slashChange: [payload: { active: boolean, query: string, rect: DOMRect | null }]
   blur: []
   focus: []
@@ -45,11 +47,13 @@ function onUpdate(next: BlockNode) {
     :index="index"
     @update="onUpdate"
     @enter="emit('enter', $event)"
+    @split-line="(line: string, offset: number) => emit('splitLine', line, offset)"
     @shift-enter="emit('shiftEnter', $event)"
-    @tab="emit('tab')"
-    @shift-tab="emit('shiftTab')"
+    @tab="emit('tab', $event)"
+    @shift-tab="emit('shiftTab', $event)"
     @backspace-empty="emit('backspaceEmpty')"
     @delete-block="emit('deleteBlock')"
+    @navigate="emit('navigate', $event)"
     @slash-change="emit('slashChange', $event)"
     @blur="emit('blur')"
     @focus="emit('focus')"

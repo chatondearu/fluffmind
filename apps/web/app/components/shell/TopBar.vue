@@ -1,24 +1,36 @@
 <script setup lang="ts">
-import { FluffmindIconButton } from '@fluffmind/design-system/src/components'
+import { FluffmindIconButton, FluffmindSegmentedControl } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
 import { isBoard } from '../../utils/shell'
 import { MOD } from '../../composables/useShell'
 
-// Desktop: the top bar (sidebar toggle, tabs, split, note ⋯). Mobile: the bottom bar
-// (☰ and the note ⋯), near the thumbs; no tabs and no split there.
+// Desktop: the top bar (sidebar toggle, tabs, save state, Rendered | Markdown, split, the
+// rail toggle, note ⋯). Mobile: the bottom bar (☰, Rendered | Markdown, note ⋯), near the
+// thumbs; no tabs and no split there.
 const props = defineProps<{ mobile: boolean }>()
 
 const { t } = useI18n()
-const { state, currentNote, tabsOf, closeTabAt, onNoteClick, openSplit, closeSplit, toggleSidebar } = useShell()
+const { state, currentNote, tabsOf, closeTabAt, onNoteClick, openSplit, closeSplit, toggleSidebar, toggleRail } = useShell()
 const { vaultId: vault, readOnly } = useVaults()
 const { data } = useVaultNotes(vault)
 const notes = computed(() => data.value?.notes ?? [])
+const mode = useViewMode(vault)
+const saveState = useSaveState()
 
 const note = computed(() => currentNote.value && notes.value.find(n => n.id === currentNote.value!.id))
 const tabs = computed(() => tabsOf(vault.value))
 const titleOf = (id: string) => notes.value.find(n => n.id === id)?.title ?? id.split('/').pop()!
 const sidebarLabel = computed(() => t('shell.sidebarToggle', { shortcut: `${MOD}\\` }))
+const viewOptions = computed(() => [
+  { value: 'rendered', label: note.value && isBoard(note.value) ? t('notePage.view.board') : t('notePage.view.rendered') },
+  { value: 'markdown', label: t('notePage.view.markdown'), icon: 'i-lucide-code' },
+])
+const save = computed(() => note.value && saveState.value?.vault === vault.value && saveState.value.id === note.value.id ? saveState.value.status : 'saved')
+
+function setMode(value: string) {
+  mode.value = value === 'markdown' ? 'markdown' : 'rendered'
+}
 
 function toggleSplit() {
   if (state.value.split) return closeSplit()
@@ -44,6 +56,13 @@ function openDrawer() {
       <span class="i-lucide-menu" aria-hidden="true" />
     </FluffmindIconButton>
     <div class="topbar-actions">
+      <FluffmindSegmentedControl
+        v-if="note"
+        :model-value="mode"
+        :options="viewOptions"
+        :label="t('notePage.view.label')"
+        @update:model-value="setMode"
+      />
       <ShellNoteMenu
         v-if="note"
         :id="note.id"
@@ -80,6 +99,18 @@ function openDrawer() {
       </div>
     </nav>
     <div class="topbar-actions">
+      <template v-if="note">
+        <!-- Text and a dot, never the colour alone; errors are announced by the note (role="alert"). -->
+        <span class="save-state" data-testid="save-state">
+          <span class="dot" :class="{ 'dot-ok': save === 'saved', 'dot-warn': save === 'saving', 'dot-error': save === 'error' }" aria-hidden="true" />{{ save === 'saving' ? t('notePage.saving') : save === 'error' ? t('notePage.saveError') : t('notePage.saved') }}
+        </span>
+        <FluffmindSegmentedControl
+          :model-value="mode"
+          :options="viewOptions"
+          :label="t('notePage.view.label')"
+          @update:model-value="setMode"
+        />
+      </template>
       <FluffmindIconButton
         v-if="note && !isBoard(note)"
         :label="t('shell.splitView')"
@@ -87,6 +118,15 @@ function openDrawer() {
         @click="toggleSplit"
       >
         <span class="i-lucide-columns-2" aria-hidden="true" />
+      </FluffmindIconButton>
+      <FluffmindIconButton
+        v-if="note && !isBoard(note)"
+        class="rail-toggle"
+        :label="t('notePage.rail.toggle')"
+        :aria-pressed="!state.railHidden"
+        @click="toggleRail"
+      >
+        <span class="i-lucide-panel-right" aria-hidden="true" />
       </FluffmindIconButton>
       <ShellNoteMenu
         v-if="note"

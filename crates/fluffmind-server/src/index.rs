@@ -172,7 +172,7 @@ pub fn collate(a: &str, b: &str) -> Ordering {
 /// Larger note files are skipped (the API refuses bodies over the same size).
 const MAX_NOTE_BYTES: u64 = 16 * 1024 * 1024;
 
-fn read_lossy(path: &Path) -> io::Result<String> {
+pub(crate) fn read_lossy(path: &Path) -> io::Result<String> {
     use std::io::Read;
     let mut bytes = Vec::new();
     std::fs::File::open(path)?

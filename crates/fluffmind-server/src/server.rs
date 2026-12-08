@@ -474,6 +474,7 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
             path,
             "/api/graph"
                 | "/api/search"
+                | "/api/daily-template"
                 | "/api/sync-status"
                 | "/api/sync/snapshot"
                 | "/api/events"

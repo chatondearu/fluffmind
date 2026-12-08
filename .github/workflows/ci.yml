@@ -165,6 +165,13 @@ jobs:
         env:
           FLUFFMIND_CORE_BIN: ${{ github.workspace }}/target/debug/fluffmind
 
+      # PRD-044 UI-5: "Today's note" on a Foam vault fixture against the binary
+      # (app/utils/daily-note.core.test.ts fails, never skips, when FLUFFMIND_CORE_BIN is set).
+      - name: Web app against the core
+        run: pnpm --filter @fluffmind/web run test
+        env:
+          FLUFFMIND_CORE_BIN: ${{ github.workspace }}/target/debug/fluffmind
+
   # UI parity gate (foam/board/ui-redesign-0-parity-suite.md): one Playwright test per
   # epic-ui-redesign checklist item, against the prototype and the app (the SPA served by
   # `fluffmind serve` on the test vault, since UI-1). Screenshots compare each key screen

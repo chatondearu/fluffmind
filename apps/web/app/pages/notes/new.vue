@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { BlockEditor, createEmptyBlock, stripTrailingEmptyBlocks } from '@fluffmind/editor-blocks'
+import { BlockEditor, createEmptyBlock, provideEditorTranslate, stripTrailingEmptyBlocks } from '@fluffmind/editor-blocks'
 import type { BlockNode } from '@fluffmind/editor-blocks'
 import { useI18n } from 'vue-i18n'
 
 import { sanitizeFolderFromQuery } from '../../utils/note-document'
 
 const { t } = useI18n()
+provideEditorTranslate((key, params) => t(`editor.${key}`, params ?? {}))
 const route = useRoute()
 const folderPrefix = computed(() => sanitizeFolderFromQuery(route.query.folder))
 

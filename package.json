@@ -18,6 +18,7 @@
     "parity:vault": "node e2e/parity/test-vault.mjs target/parity-vault",
     "test:parity": "playwright test -c e2e/parity",
     "test:parity:app": "PARITY_APP_BIN=target/debug/fluffmind playwright test -c e2e/parity",
+    "test:parity:app:alt-ports": "PARITY_APP_BIN=target/debug/fluffmind PARITY_APP_URL=http://127.0.0.1:18788 PARITY_APP_TEAM_URL=http://127.0.0.1:18789 PARITY_APP_MUTATES_URL=http://127.0.0.1:18790 playwright test -c e2e/parity",
     "test:parity:update": "playwright test -c e2e/parity --project=prototype --update-snapshots",
     "test:parity:install": "playwright install chromium",
     "web:dev": "pnpm --filter @fluffmind/web dev",
@@ -26,10 +27,12 @@
     "docs:build": "pnpm --filter @fluffmind/docs build"
   },
   "devDependencies": {
+    "@intlify/eslint-plugin-vue-i18n": "^4.0.1",
     "@playwright/test": "1.56.1",
     "eslint": "^10.6.0",
     "turbo": "^2.5.0",
     "typescript": "^5.7.0",
-    "typescript-eslint": "^8.62.1"
+    "typescript-eslint": "^8.62.1",
+    "vue-eslint-parser": "^10.4.1"
   }
 }

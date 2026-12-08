@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Minimal Settings → Appearance (UI-1): theme and language. UI-9 restyles it into the
-// settings layout and adds "Open notes in" and "Note width".
+// Minimal Settings → Appearance (UI-1): theme, language and the note width (UI-5). UI-9
+// restyles it into the settings layout and adds "Open notes in".
 import { FluffmindRadioGroup } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 import { LOCALES, type Locale } from '../../composables/useLocale'
@@ -9,6 +9,7 @@ import type { ThemePreference } from '../../composables/useTheme'
 const { t } = useI18n()
 const { preference, setPreference } = useTheme()
 const { locale, setLocale } = useLocale()
+const noteWidth = useNoteWidth()
 
 const themes: ThemePreference[] = ['system', 'light', 'dark']
 const themeLabel = (theme: ThemePreference) => ({
@@ -41,6 +42,13 @@ const localeLabel = (code: Locale) => ({
       :label="t('appearance.language.label')"
       :options="LOCALES.map(code => ({ value: code, label: localeLabel(code), lang: code }))"
       @update:model-value="setLocale($event as Locale)"
+    />
+
+    <FluffmindRadioGroup
+      :model-value="noteWidth"
+      :label="t('appearance.noteWidth.label')"
+      :options="[{ value: 'readable', label: t('appearance.noteWidth.readable') }, { value: 'full', label: t('appearance.noteWidth.full') }]"
+      @update:model-value="noteWidth = $event === 'full' ? 'full' : 'readable'"
     />
   </div>
 </template>

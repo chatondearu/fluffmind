@@ -3,6 +3,7 @@ import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from '
 
 import { blockPlainText, setBlockPlainText } from '../../block-text'
 import { blockEditorContextKey } from '../../block-editor-context'
+import { useEditorT } from '../../editor-i18n'
 import type { BlockNode } from '../../types'
 import EditableSurface from '../EditableSurface.vue'
 
@@ -15,8 +16,6 @@ const emit = defineEmits<{
   update: [block: BlockNode]
   enter: [offset: number]
   shiftEnter: [offset: number]
-  tab: []
-  shiftTab: []
   backspaceEmpty: []
   deleteBlock: []
   slashChange: [payload: { active: boolean, query: string, rect: DOMRect | null }]
@@ -25,6 +24,9 @@ const emit = defineEmits<{
 }>()
 
 const editor = inject(blockEditorContextKey, null)
+const t = useEditorT()
+// Mermaid source, not prose: the same in every language.
+const SAMPLE = 'flowchart TD\n  A --> B'
 const surface = ref<InstanceType<typeof EditableSurface> | null>(null)
 const previewEl = ref<HTMLElement | null>(null)
 const mode = ref<'source' | 'preview'>('preview')
@@ -86,7 +88,7 @@ async function renderPreview() {
     previewEl.value.innerHTML = svg
   }
   catch (error) {
-    renderError.value = error instanceof Error ? error.message : 'Erreur Mermaid'
+    renderError.value = error instanceof Error ? error.message : t('mermaid.error')
     if (previewEl.value) {
       previewEl.value.innerHTML = ''
     }
@@ -106,7 +108,7 @@ async function renderPreview() {
         :class="mode === 'source' ? 'bg-primary/15 text-primary' : 'text-on-surface-variant'"
         @click="mode = 'source'"
       >
-        Source
+        {{ t('mermaid.source') }}
       </button>
       <button
         type="button"
@@ -114,7 +116,7 @@ async function renderPreview() {
         :class="mode === 'preview' ? 'bg-primary/15 text-primary' : 'text-on-surface-variant'"
         @click="mode = 'preview'"
       >
-        Aperçu
+        {{ t('mermaid.preview') }}
       </button>
     </div>
 
@@ -122,12 +124,10 @@ async function renderPreview() {
       v-show="mode === 'source'"
       ref="surface"
       v-model="text"
-      placeholder="flowchart TD&#10;  A --> B"
+      :placeholder="SAMPLE"
       text-class="font-mono md3-body-sm"
       @enter="emit('enter', $event)"
       @shift-enter="emit('shiftEnter', $event)"
-      @tab="emit('tab')"
-      @shift-tab="emit('shiftTab')"
       @backspace-empty="emit('backspaceEmpty')"
       @delete-block="emit('deleteBlock')"
       @slash-change="emit('slashChange', $event)"
@@ -143,7 +143,7 @@ async function renderPreview() {
         v-if="rendering"
         class="md3-body-sm text-on-surface-variant"
       >
-        Rendu…
+        {{ t('mermaid.rendering') }}
       </p>
       <p
         v-else-if="renderError"

@@ -1,4 +1,4 @@
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
+import { Document, isScalar, parse as parseYaml, visit } from 'yaml'
 
 import { i18n } from '../composables/useLocale'
 
@@ -18,10 +18,18 @@ export function buildNoteSourceFile(frontmatter: Record<string, unknown>, conten
   if (Object.keys(frontmatter).length === 0) {
     return content
   }
-  const yaml = stringifyYaml(frontmatter, {
+  // A list of plain values reads as Foam and Obsidian write it: `tags: [a, b]`.
+  const doc = new Document(frontmatter)
+  visit(doc, {
+    Seq(_, node) {
+      if (node.items.every(item => isScalar(item))) node.flow = true
+    },
+  })
+  const yaml = doc.toString({
     lineWidth: 0,
     defaultKeyType: 'PLAIN',
     defaultStringType: 'PLAIN',
+    flowCollectionPadding: false,
   }).trimEnd()
   const body = content.replace(/^\r?\n/, '')
   return `---\n${yaml}\n---\n${body}`

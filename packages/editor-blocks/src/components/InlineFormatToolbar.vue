@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
+import { useEditorT } from '../editor-i18n'
+
 export interface InlineFormatActive {
   strong: boolean
   emphasis: boolean
@@ -23,6 +25,8 @@ const emit = defineEmits<{
   wikilink: []
 }>()
 
+const t = useEditorT()
+
 const style = computed(() => {
   if (!props.anchorRect) {
     return { top: '0px', left: '0px' }
@@ -36,31 +40,31 @@ const style = computed(() => {
 const buttons = computed(() => [
   {
     key: 'strong' as const,
-    label: 'Gras',
+    label: t('format.bold'),
     active: props.active.strong,
     action: () => emit('toggleStrong'),
   },
   {
     key: 'emphasis' as const,
-    label: 'Italique',
+    label: t('format.italic'),
     active: props.active.emphasis,
     action: () => emit('toggleEmphasis'),
   },
   {
     key: 'inlineCode' as const,
-    label: 'Code',
+    label: t('format.code'),
     active: props.active.inlineCode,
     action: () => emit('toggleInlineCode'),
   },
   {
     key: 'link' as const,
-    label: 'Lien',
+    label: t('format.link'),
     active: props.active.link,
     action: () => emit('link'),
   },
   {
     key: 'wikilink' as const,
-    label: 'Wikilink',
+    label: t('format.wikilink'),
     active: props.active.wikilink,
     action: () => emit('wikilink'),
   },

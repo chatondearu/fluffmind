@@ -111,7 +111,7 @@ Also at the bottom: graph filters (below the graph) and zoom buttons (bottom-rig
 - [x] `found.i18n` Every UI string from the EN / FR message files (English default; the prototype is English only, French is added on top) → UI-1 (setup), each slice for its screens
 - [ ] `found.buttons` Buttons primary / secondary / ghost / danger / danger-fill, icon buttons with labels → UI-9 (components: UI-2)
 - [ ] `found.fields` Text fields, selects, radio groups, checkboxes with label, help and error text → UI-8 (components: UI-2)
-- [ ] `found.segmented-tabs` Segmented control (`aria-pressed`) and underline tabs (ARIA tabs) → UI-5 (components: UI-2)
+- [x] `found.segmented-tabs` Segmented control (`aria-pressed`) and underline tabs (ARIA tabs) → UI-5 (components: UI-2)
 - [x] `found.menus` Menus: keyboard arrows, Esc returns focus to the trigger, outside click closes, opens above when no room below → UI-3 (components: UI-2)
 - [x] `found.dialog` Modal dialog (native-dialog behaviour: focus inside, Esc, backdrop, focus back to the trigger), Enter submits the primary action → UI-3 (components: UI-2)
 - [x] `found.toasts` Toasts at the bottom centre, `role="status"`, auto-dismiss; "Copied: …" after every copy button → UI-3 (components: UI-2)
@@ -145,31 +145,31 @@ The seven `found.*` items above test the components on the screens that use them
 - [x] `palette.commands-prefix` `>` prefix = commands only → UI-4
 - [x] `palette.commands` Commands: New note, Today's daily note, Toggle Markdown / Rendered (`⌘⇧M`), Open graph, Switch vault…, Toggle theme, Toggle linked notes panel, Open a note to the right…, Snapshot now, Open settings, Add vault…, Lock now (when a lock is set), Invite people… (team) → UI-4 (two tests: a solo part and a team part, owner decision 2026-12-08; "Lock now" with a lock set: [[ui-redesign-shell-footer-lock-test]])
 - [x] `palette.quick-switcher` `⌘O` quick switcher: notes only, "Create note "…"" when no title matches → UI-4
-- [ ] `palette.modes` Vault mode ("Switch vault…") and link mode (picker for "Link to note" / `[[`) → UI-5 (both modes ship in UI-4; the test's link part needs UI-5's editor: "Add a block", the English slash menu, block test ids; orchestrator decision 2026-12-08)
+- [x] `palette.modes` Vault mode ("Switch vault…") and link mode (picker for "Link to note" / `[[`) → UI-5 (both modes ship in UI-4; the test's link part needs UI-5's editor: "Add a block", the English slash menu, block test ids; orchestrator decision 2026-12-08)
 - [x] `palette.keyboard` Keyboard: ↑ ↓ ↵, `⌘↵` opens to the right, Esc closes and returns focus, Tab stays inside; footer hints → UI-4
 - [x] `palette.tag-view` Tag view (`/v/<vault>/tag/<tag>`): breadcrumb `vault / Tags / #tag`, `#tag` title, chip + note count line, one row per note with path and tags, all in the shared page container and left-aligned like a note → UI-4
 - [x] `palette.mobile` Mobile: the palette and the quick switcher open as a full-width bottom sheet, the input at the bottom under the results (no footer hints) → UI-4
 
 ### Note page
 
-- [ ] `note.icon` Page icon from the `icon:` frontmatter key, above the title → UI-5
-- [ ] `note.title` Editable title (`h1`); Enter moves to the first block; renaming the title updates the `# ` heading → UI-5
-- [ ] `note.properties` Properties toggle; rows for each frontmatter key, `tags` as coloured chips linking to the tag view, list values as badges, `path` row; "Add property" → UI-5
-- [ ] `note.blocks` Blocks: paragraph, heading 1–3, bulleted, numbered (auto-numbered), to-do with checkbox (done = struck through), quote, divider → UI-5
-- [ ] `note.inline` Inline: wikilinks (resolved = link colour; unresolved = dashed, click creates the note), `#tags` as chips, `code`, **bold**, *italic* → UI-5
-- [ ] `note.live-preview` Live preview: the focused block shows its whole Markdown line; the prefix sets the block type (PRD-044 decision 3: adopted) → UI-5
-- [ ] `note.slash` Slash menu on `/`: Text, Heading 1–3, Bulleted list, Numbered list, To-do, Quote, Divider, Link to note, Today's date; filter as you type; ↑ ↓ ↵ Esc; Tab closes it → UI-5
-- [ ] `note.block-handle` Block handle (hover/focus) and `⌘/`: "Turn into" menu + Delete block → UI-5
-- [ ] `note.editing-keys` Enter splits (lists continue, empty list item turns into text), Backspace on an empty block removes it, ↑/↓ at the edges move between blocks, paste as plain text → UI-5
-- [ ] `note.placeholder` Placeholder "Type '/' for commands" on the focused empty block; "Add a block" button → UI-5
-- [ ] `note.markdown-mode` Markdown mode: the whole file (frontmatter included) in a monospace editor, with the file path under it → UI-5
-- [ ] `note.view-toggle` Rendered / Markdown segmented control in the top bar, remembered; visible on mobile, in the bottom bar → UI-5
-- [ ] `note.save-state` Save state: "Saving…" / "Saved" with a dot → UI-5
-- [ ] `note.read-only` Read-only vault: no editing, no New note, badge → UI-5
-- [ ] `note.rail-tabs` Right rail tabs with counts: Backlinks (title + line of context), Outgoing (unresolved ones offer "click to create"), Outline (indented headings, click jumps to the block) → UI-5
-- [ ] `note.rail-toggle` Right rail toggle; below 1280px the rail renders under the note → UI-5
-- [ ] `note.daily` Today's note creates the daily note from the vault's Foam template (`.foam/templates/daily-note.md`) when present, else `journal/YYYY-MM-DD.md` with the journal tag (PRD-044 decision 7) → UI-5
-- [ ] `note.width` Note width setting (Readable 720px / Full width) honoured by the note column → UI-5
+- [x] `note.icon` Page icon from the `icon:` frontmatter key, above the title → UI-5
+- [x] `note.title` Editable title (`h1`); Enter moves to the first block; renaming the title updates the `# ` heading → UI-5
+- [x] `note.properties` Properties toggle; rows for each frontmatter key, `tags` as coloured chips linking to the tag view, list values as badges, `path` row; "Add property" → UI-5
+- [x] `note.blocks` Blocks: paragraph, heading 1–3, bulleted, numbered (auto-numbered), to-do with checkbox (done = struck through), quote, divider → UI-5
+- [x] `note.inline` Inline: wikilinks (resolved = link colour; unresolved = dashed, click creates the note), `#tags` as chips, `code`, **bold**, *italic* → UI-5
+- [x] `note.live-preview` Live preview: the focused block shows its whole Markdown line; the prefix sets the block type (PRD-044 decision 3: adopted) → UI-5
+- [x] `note.slash` Slash menu on `/`: Text, Heading 1–3, Bulleted list, Numbered list, To-do, Quote, Divider, Link to note, Today's date; filter as you type; ↑ ↓ ↵ Esc; Tab closes it → UI-5
+- [x] `note.block-handle` Block handle (hover/focus) and `⌘/`: "Turn into" menu + Delete block → UI-5
+- [x] `note.editing-keys` Enter splits (lists continue, empty list item turns into text), Backspace on an empty block removes it, ↑/↓ at the edges move between blocks, paste as plain text → UI-5
+- [x] `note.placeholder` Placeholder "Type '/' for commands" on the focused empty block; "Add a block" button → UI-5
+- [x] `note.markdown-mode` Markdown mode: the whole file (frontmatter included) in a monospace editor, with the file path under it → UI-5
+- [x] `note.view-toggle` Rendered / Markdown segmented control in the top bar, remembered; visible on mobile, in the bottom bar → UI-5
+- [x] `note.save-state` Save state: "Saving…" / "Saved" with a dot → UI-5
+- [x] `note.read-only` Read-only vault: no editing, no New note, badge → UI-5
+- [x] `note.rail-tabs` Right rail tabs with counts: Backlinks (title + line of context), Outgoing (unresolved ones offer "click to create"), Outline (indented headings, click jumps to the block) → UI-5
+- [x] `note.rail-toggle` Right rail toggle; below 1280px the rail renders under the note → UI-5
+- [x] `note.daily` Today's note creates the daily note from the vault's Foam template (`.foam/templates/daily-note.md`) when present, else `journal/YYYY-MM-DD.md` with the journal tag (PRD-044 decision 7) → UI-5
+- [x] `note.width` Note width setting (Readable 720px / Full width) honoured by the note column → UI-5
 
 ### Graph
 

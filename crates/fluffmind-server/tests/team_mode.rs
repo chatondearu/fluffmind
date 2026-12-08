@@ -233,6 +233,7 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
             (Method::GET, "/api/notes/welcome".into(), None),
             (Method::GET, "/api/graph".into(), None),
             (Method::GET, "/api/search?q=welcome".into(), None),
+            (Method::GET, "/api/daily-template".into(), None),
             (Method::GET, "/api/sync-status".into(), None),
         ],
         Class::UiWrite => vec![

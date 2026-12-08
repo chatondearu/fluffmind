@@ -13,6 +13,12 @@ describe('note-source utils', () => {
     expect(parsed.content.trim()).toBe('# Hello')
   })
 
+  it('writes lists of plain values the Foam way, nested ones as blocks', () => {
+    expect(buildNoteSourceFile({ icon: '👋', tags: ['people', 'process'], status: 'draft' }, '# Onboarding\n'))
+      .toBe('---\nicon: 👋\ntags: [people, process]\nstatus: draft\n---\n# Onboarding\n')
+    expect(buildNoteSourceFile({ links: [{ a: 1 }] }, 'x')).toBe('---\nlinks:\n  - a: 1\n---\nx')
+  })
+
   it('returns body unchanged when frontmatter is empty', () => {
     expect(buildNoteSourceFile({}, '# Only body\n')).toBe('# Only body\n')
   })

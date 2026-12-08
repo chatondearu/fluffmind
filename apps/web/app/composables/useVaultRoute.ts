@@ -25,6 +25,11 @@ export function notePath(vault: string, id: string) {
   return `/v/${encodeURIComponent(vault)}/n/${encodeId(id)}`
 }
 
+/** A tag's view, `/v/<vault>/tag/<tag>` (UI-4). */
+export function tagPath(vault: string, tag: string) {
+  return `/v/${encodeURIComponent(vault)}/tag/${encodeURIComponent(tag)}`
+}
+
 /**
  * A UI API call on one vault: `/api/<path>?vault=<id>` (PRD-044 UI-3). Every call names its
  * vault, so a save started on one page never lands in the vault of the next one.

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { FluffmindButton } from '@fluffmind/design-system/src/components'
-import { computed } from 'vue'
+import { computed, inject } from 'vue'
 
+import { blockEditorContextKey } from '../../block-editor-context'
+import { useEditorT } from '../../editor-i18n'
 import type { BlockNode, InlineNode } from '../../types'
 
 const props = defineProps<{
@@ -12,6 +14,9 @@ const emit = defineEmits<{
   update: [block: BlockNode]
 }>()
 
+const t = useEditorT()
+const editor = inject(blockEditorContextKey, null)
+const readonly = computed(() => editor?.readonly.value ?? false)
 const rows = computed(() => props.block.rows ?? [])
 
 function cellValue(rowIndex: number, colIndex: number): string {
@@ -84,18 +89,18 @@ function onCellKeydown(event: KeyboardEvent, rowIndex: number, colIndex: number)
 
 <template>
   <div class="flex flex-col gap-2">
-    <div class="flex flex-wrap gap-1">
+    <div v-if="!readonly" class="flex flex-wrap gap-1">
       <FluffmindButton variant="ghost" size="sm" @click="addRow">
-        <span class="i-lucide-plus" aria-hidden="true" /> Ligne
+        <span class="i-lucide-plus" aria-hidden="true" /> {{ t('table.addRow') }}
       </FluffmindButton>
       <FluffmindButton variant="ghost" size="sm" @click="addColumn">
-        <span class="i-lucide-plus" aria-hidden="true" /> Colonne
+        <span class="i-lucide-plus" aria-hidden="true" /> {{ t('table.addColumn') }}
       </FluffmindButton>
       <FluffmindButton variant="ghost" size="sm" @click="removeRow">
-        <span class="i-lucide-minus" aria-hidden="true" /> Ligne
+        <span class="i-lucide-minus" aria-hidden="true" /> {{ t('table.removeRow') }}
       </FluffmindButton>
       <FluffmindButton variant="ghost" size="sm" @click="removeColumn">
-        <span class="i-lucide-minus" aria-hidden="true" /> Colonne
+        <span class="i-lucide-minus" aria-hidden="true" /> {{ t('table.removeColumn') }}
       </FluffmindButton>
     </div>
     <div class="overflow-x-auto">
@@ -111,6 +116,8 @@ function onCellKeydown(event: KeyboardEvent, rowIndex: number, colIndex: number)
               <input
                 :data-cell="`${rowIndex}-${colIndex}`"
                 :value="cellValue(rowIndex, colIndex)"
+                :readonly="readonly"
+                :aria-label="t('table.cell', { row: rowIndex + 1, column: colIndex + 1 })"
                 class="w-full min-w-24 border-0 bg-transparent px-2 py-1 font-mono md3-body-sm focus-visible:outline-offset-[calc(var(--fm-focus-width)*-1)]"
                 @input="updateCell(rowIndex, colIndex, ($event.target as HTMLInputElement).value)"
                 @keydown="onCellKeydown($event, rowIndex, colIndex)"

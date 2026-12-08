@@ -43,6 +43,7 @@ pub(crate) fn routes() -> Router<Shared> {
         )
         .route("/api/graph", get(graph))
         .route("/api/search", get(search))
+        .route("/api/daily-template", get(daily_template))
         .route("/api/sync-status", get(sync_status))
         .route("/api/sync/snapshot", post(snapshot_now))
         .route("/api/events", get(events))
@@ -264,18 +265,30 @@ async fn graph(Ui(_, vault): Ui) -> Result<Json<Value>, ApiError> {
     Ok(Json(json!(vault.graph().await?)))
 }
 
+/// A search query longer than this is cut: a title or a phrase is far shorter, and the body
+/// scan costs grow with the query.
+const MAX_QUERY_CHARS: usize = 200;
+
 /// `[{ id, title, snippet? }]` (PRD-044 UI-4, the command palette): title, id and body
 /// matches, `limit` defaulting to 20.
 async fn search(
     Ui(_, vault): Ui,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
-    let query = params.get("q").cloned().unwrap_or_default();
+    let query: String = params
+        .get("q")
+        .map_or(String::new(), |q| q.chars().take(MAX_QUERY_CHARS).collect());
     let limit = params
         .get("limit")
         .and_then(|l| l.trim().parse().ok())
         .unwrap_or(20);
     Ok(Json(json!(vault.find(query, limit).await?)))
+}
+
+/// `{ template }`: the vault's Foam daily-note template as written, or null (PRD-044 UI-5,
+/// "Today's note"; the SPA fills in its variables).
+async fn daily_template(Ui(_, vault): Ui) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!({ "template": vault.daily_template().await? })))
 }
 
 /// `{ snapshot }`, as Node answers for a core-backed vault (R3).

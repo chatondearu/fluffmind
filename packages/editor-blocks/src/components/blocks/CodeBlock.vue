@@ -3,6 +3,7 @@ import { computed, inject, onMounted, onUnmounted, ref } from 'vue'
 
 import { blockPlainText, setBlockPlainText } from '../../block-text'
 import { blockEditorContextKey } from '../../block-editor-context'
+import { useEditorT } from '../../editor-i18n'
 import type { BlockNode } from '../../types'
 import EditableSurface from '../EditableSurface.vue'
 
@@ -23,6 +24,7 @@ const emit = defineEmits<{
 }>()
 
 const editor = inject(blockEditorContextKey, null)
+const t = useEditorT()
 const surface = ref<InstanceType<typeof EditableSurface> | null>(null)
 
 const text = computed({
@@ -47,7 +49,7 @@ onUnmounted(() => {
     <EditableSurface
       ref="surface"
       v-model="text"
-      placeholder="Code"
+      :placeholder="t('placeholder.code')"
       text-class="font-mono md3-body-md"
       @enter="emit('enter', $event)"
       @shift-enter="emit('shiftEnter', $event)"

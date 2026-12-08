@@ -96,7 +96,7 @@ test(...item('palette.mobile', 'mobile: palette and quick switcher open as a bot
   }
 })
 
-test(...item('palette.modes', 'vault mode and link mode'), async ({ page, ui }) => {
+test(...item('palette.modes', 'vault mode and link mode', { mutates: true }), async ({ page, ui }) => {
   await ui.open(NOTE)
   await page.getByRole('button', { name: /Search/ }).click()
   await page.getByRole('dialog', { name: 'Command palette' }).getByRole('combobox').fill('> switch vault')

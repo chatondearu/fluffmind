@@ -1,127 +1,61 @@
 import type { BlockType } from './types'
 
+/**
+ * One entry of the slash menu (`/`) or the "Turn into" menu (block handle, ⌘/). `key` names
+ * its label in the host app's messages (`slash.<key>`, see editor-i18n.ts); `hint` is the
+ * Markdown it stands for, shown as is.
+ */
 export interface SlashCommand {
-  type: BlockType
-  label: string
-  description: string
-  keywords: string[]
+  key: string
+  type: BlockType | 'link' | 'date'
   /** Heading level when type is `heading`. */
   level?: number
+  hint: string
+  /** Extra words that find it, besides its label and type. */
+  keywords: string[]
+  /** Listed only when the query names it (blocks the prototype's menu does not show). */
+  more?: boolean
 }
 
+// The prototype's slash menu (PRD-044 UI-5), then the editor's other blocks.
 export const SLASH_COMMANDS: SlashCommand[] = [
-  {
-    type: 'paragraph',
-    label: 'Texte',
-    description: 'Paragraphe simple',
-    keywords: ['text', 'texte', 'paragraph', 'p'],
-  },
-  {
-    type: 'heading',
-    label: 'Titre 1',
-    description: 'Grand titre',
-    keywords: ['h1', 'heading1', 'titre1', 'title'],
-    level: 1,
-  },
-  {
-    type: 'heading',
-    label: 'Titre 2',
-    description: 'Sous-titre',
-    keywords: ['h2', 'heading2', 'titre2', 'subtitle'],
-    level: 2,
-  },
-  {
-    type: 'heading',
-    label: 'Titre 3',
-    description: 'Section',
-    keywords: ['h3', 'heading3', 'titre3'],
-    level: 3,
-  },
-  {
-    type: 'bulletList',
-    label: 'Liste à puces',
-    description: 'Liste non ordonnée',
-    keywords: ['bullet', 'list', 'ul', 'liste', 'puces'],
-  },
-  {
-    type: 'orderedList',
-    label: 'Liste numérotée',
-    description: 'Liste ordonnée',
-    keywords: ['numbered', 'ol', 'ordered', 'num'],
-  },
-  {
-    type: 'taskList',
-    label: 'Tâche',
-    description: 'Case à cocher',
-    keywords: ['task', 'todo', 'checkbox', 'tache', 'check'],
-  },
-  {
-    type: 'blockquote',
-    label: 'Citation',
-    description: 'Bloc citation',
-    keywords: ['quote', 'blockquote', 'citation', 'quote'],
-  },
-  {
-    type: 'callout',
-    label: 'Callout',
-    description: 'Encadré Obsidian',
-    keywords: ['callout', 'note', 'tip', 'warning', 'info'],
-  },
-  {
-    type: 'divider',
-    label: 'Séparateur',
-    description: 'Ligne horizontale',
-    keywords: ['divider', 'hr', 'separateur', 'line', '---'],
-  },
-  {
-    type: 'image',
-    label: 'Image',
-    description: 'Image markdown',
-    keywords: ['image', 'img', 'photo', 'picture'],
-  },
-  {
-    type: 'code',
-    label: 'Code',
-    description: 'Bloc de code',
-    keywords: ['code', 'snippet', 'pre'],
-  },
-  {
-    type: 'mermaid',
-    label: 'Mermaid',
-    description: 'Diagramme Mermaid',
-    keywords: ['mermaid', 'diagram', 'flowchart', 'sequence'],
-  },
-  {
-    type: 'table',
-    label: 'Tableau',
-    description: 'Tableau GFM éditable',
-    keywords: ['table', 'tableau', 'grid'],
-  },
-  {
-    type: 'noteLink',
-    label: 'Lien note',
-    description: 'Lien vers une note du vault',
-    keywords: ['link', 'lien', 'note', 'wikilink'],
-  },
+  { key: 'text', type: 'paragraph', hint: '', keywords: ['paragraph', 'p'] },
+  { key: 'heading1', type: 'heading', level: 1, hint: '#', keywords: ['h1', 'title'] },
+  { key: 'heading2', type: 'heading', level: 2, hint: '##', keywords: ['h2'] },
+  { key: 'heading3', type: 'heading', level: 3, hint: '###', keywords: ['h3'] },
+  { key: 'bulleted', type: 'bulletList', hint: '-', keywords: ['bullet', 'ul'] },
+  { key: 'numbered', type: 'orderedList', hint: '1.', keywords: ['ordered', 'ol'] },
+  { key: 'todo', type: 'taskList', hint: '- [ ]', keywords: ['task', 'checkbox'] },
+  { key: 'quote', type: 'blockquote', hint: '>', keywords: ['blockquote'] },
+  { key: 'divider', type: 'divider', hint: '---', keywords: ['hr', 'separator'] },
+  { key: 'link', type: 'link', hint: '[[ ]]', keywords: ['wikilink'] },
+  { key: 'date', type: 'date', hint: '', keywords: ['today'] },
+  { key: 'callout', type: 'callout', hint: '> [!note]', keywords: ['admonition'], more: true },
+  { key: 'code', type: 'code', hint: '```', keywords: ['snippet', 'pre'], more: true },
+  { key: 'image', type: 'image', hint: '![]()', keywords: ['img', 'picture'], more: true },
+  { key: 'table', type: 'table', hint: '| |', keywords: ['grid'], more: true },
+  { key: 'mermaid', type: 'mermaid', hint: '```mermaid', keywords: ['diagram', 'flowchart'], more: true },
 ]
 
-export function filterSlashCommands(query: string): SlashCommand[] {
+/**
+ * The slash menu's entries for `query` (`label` translates a key): the base list when empty,
+ * else every entry whose label starts a word with it or whose type or keyword starts with it.
+ * `block` is the "Turn into" menu: block types only.
+ */
+export function filterSlashCommands(query: string, label: (key: string) => string = k => k, mode: 'slash' | 'block' = 'slash'): SlashCommand[] {
   const q = query.trim().toLowerCase()
-  if (!q) return SLASH_COMMANDS
   return SLASH_COMMANDS.filter((command) => {
-    const haystack = [
-      command.label,
-      command.description,
-      ...command.keywords,
-      command.type,
-    ].join(' ').toLowerCase()
-    return haystack.includes(q) || command.keywords.some(k => k.startsWith(q))
+    if (mode === 'block' && (command.type === 'link' || command.type === 'date' || command.more)) return false
+    if (!q) return !command.more
+    const words = [label(command.key), command.type, ...command.keywords].join(' ').toLowerCase().split(/[\s-]+/)
+    return words.some(word => word.startsWith(q)) || label(command.key).toLowerCase().startsWith(q)
   })
 }
 
+/** A line starting with `/` opens the slash menu; its query runs to the first space. */
 export function matchSlashQuery(text: string): { active: boolean, query: string } {
   if (!text.startsWith('/')) {
     return { active: false, query: '' }
   }
-  return { active: true, query: text.slice(1) }
+  return { active: true, query: text.slice(1).split(' ')[0] ?? '' }
 }

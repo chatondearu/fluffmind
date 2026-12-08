@@ -91,6 +91,8 @@ export function useNoteAutosave(options: {
 }) {
   const status = ref<AutosaveStatus>('idle')
   const errorMessage = ref<string | null>(null)
+  /** The editor holds changes the file does not have yet. */
+  const dirty = ref(false)
   const lastSavedSnapshot = ref<string | null>(null)
   /** sha256 of last successfully written file; sent as expectedContentHash on PUT. */
   const lastSavedContentHash = ref<string | null>(null)
@@ -200,6 +202,7 @@ export function useNoteAutosave(options: {
       }
 
       status.value = 'saved'
+      dirty.value = !isClean()
     } catch (error) {
       status.value = 'error'
       errorMessage.value = extractErrorMessage(error)
@@ -212,17 +215,21 @@ export function useNoteAutosave(options: {
     }
   }
 
-  watchDebounced(
-    () => [
-      options.blocks.value,
-      options.title.value,
-      options.frontmatter?.value,
-      options.sourceText?.value,
-      // editorMode intentionally omitted: a mode switch alone must not save.
-    ] as const,
-    () => { void persist() },
-    { debounce: AUTOSAVE_DEBOUNCE_MS, maxWait: AUTOSAVE_MAX_WAIT_MS, deep: true },
-  )
+  const sources = () => [
+    options.blocks.value,
+    options.title.value,
+    options.frontmatter?.value,
+    options.sourceText?.value,
+    // editorMode intentionally omitted: a mode switch alone must not save.
+  ] as const
+
+  watchDebounced(sources, () => { void persist() }, { debounce: AUTOSAVE_DEBOUNCE_MS, maxWait: AUTOSAVE_MAX_WAIT_MS, deep: true })
+
+  // "Saving…" from the first keystroke (UI-5 save state), not only once the debounce ends;
+  // an edit that changes nothing on disk (a mode switch, undo) stays "Saved".
+  watch(sources, () => {
+    dirty.value = !isClean()
+  }, { deep: true })
 
   onBeforeUnmount(() => {
     void persist()
@@ -231,8 +238,12 @@ export function useNoteAutosave(options: {
   return {
     status,
     errorMessage,
+    dirty,
     saveNow: persist,
-    markClean,
+    markClean: () => {
+      markClean()
+      dirty.value = false
+    },
     isClean,
   }
 }

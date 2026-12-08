@@ -1,15 +1,32 @@
 import type { InjectionKey, Ref } from 'vue'
 
+import type { PreviewLinks } from './inline-dom'
 import type { InlinePromptKind } from './inline-prompt'
 import type { BlockNode } from './types'
+
+/** The slash or "Turn into" menu open for a block: the listbox and its active option ids. */
+export interface OpenBlockMenu {
+  blockId: string
+  listId: string
+  activeId: string
+}
 
 export interface BlockEditorContext {
   blockIndex: Ref<number | null>
   blocks: Ref<BlockNode[]>
+  /** `focus(offset)`: a line block's offset is in its raw Markdown line; undefined = the end. */
   registerSurface: (blockId: string, surface: { focus: (offset?: number) => void, getOffset: () => number }) => void
   unregisterSurface: (blockId: string) => void
   vaultNotes: Ref<Array<{ id: string, title: string }>>
   requestInlinePrompt: (kind: InlinePromptKind) => Promise<string | null>
+  readonly: Ref<boolean>
+  /** How rendered lines resolve and link wikilinks and tags. */
+  preview: Ref<PreviewLinks | undefined>
+  menu: Ref<OpenBlockMenu | null>
+  /** A key in a block: the open menu takes it first; true when it did. */
+  menuKeydown: (event: KeyboardEvent) => boolean
+  /** ⌘/ and the block handle: the "Turn into" menu for this block. */
+  openBlockMenu: (blockId: string, anchor: DOMRect) => void
 }
 
 export const blockEditorContextKey: InjectionKey<BlockEditorContext> = Symbol('blockEditorContext')

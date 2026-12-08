@@ -1,18 +1,14 @@
 import type { Component } from 'vue'
 
-import BlockquoteBlock from './components/blocks/BlockquoteBlock.vue'
 import CalloutBlock from './components/blocks/CalloutBlock.vue'
 import CodeBlock from './components/blocks/CodeBlock.vue'
 import DividerBlock from './components/blocks/DividerBlock.vue'
 import FallbackBlock from './components/blocks/FallbackBlock.vue'
-import HeadingBlock from './components/blocks/HeadingBlock.vue'
 import ImageBlock from './components/blocks/ImageBlock.vue'
-import ListBlock from './components/blocks/ListBlock.vue'
+import LineBlock from './components/blocks/LineBlock.vue'
 import MermaidBlock from './components/blocks/MermaidBlock.vue'
 import NoteLinkBlock from './components/blocks/NoteLinkBlock.vue'
-import ParagraphBlock from './components/blocks/ParagraphBlock.vue'
 import TableBlock from './components/blocks/TableBlock.vue'
-import TaskListBlock from './components/blocks/TaskListBlock.vue'
 import { defineBlock } from './registry'
 
 let registered = false
@@ -23,12 +19,10 @@ export function registerDefaultBlocks(): void {
     return
   }
   registered = true
-  defineBlock({ type: 'paragraph', component: ParagraphBlock as Component })
-  defineBlock({ type: 'heading', component: HeadingBlock as Component })
-  defineBlock({ type: 'bulletList', component: ListBlock as Component })
-  defineBlock({ type: 'orderedList', component: ListBlock as Component })
-  defineBlock({ type: 'taskList', component: TaskListBlock as Component })
-  defineBlock({ type: 'blockquote', component: BlockquoteBlock as Component })
+  // One component for every live-preview line: a type change while typing keeps the
+  // same element (and the caret).
+  for (const type of ['paragraph', 'heading', 'bulletList', 'orderedList', 'taskList', 'blockquote'] as const)
+    defineBlock({ type, component: LineBlock as Component })
   defineBlock({ type: 'callout', component: CalloutBlock as Component })
   defineBlock({ type: 'divider', component: DividerBlock as Component })
   defineBlock({ type: 'image', component: ImageBlock as Component })
