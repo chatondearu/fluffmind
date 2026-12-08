@@ -17,6 +17,11 @@ All notable changes to Fluffmind are listed here. The format follows
 - **Signed-in apps.** Team members see them in Settings → Security → Your sessions ("App on
   …") and sign them out there; a locked solo server lists them in Settings → Security and signs
   one out without changing the lock (`GET|DELETE /api/devices`).
+- **Start at login with Homebrew:** `brew services start fluffmind` serves Fluffmind on
+  http://127.0.0.1:8788 now and at every login (`fluffmind serve`: no browser opens), with your
+  usual data dir and vaults; it restarts after a crash, and `brew services stop fluffmind`
+  ends it. Logs: `$(brew --prefix)/var/log/fluffmind.log`. `fluffmind` then just opens the
+  running one.
 
 ### Changed
 

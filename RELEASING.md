@@ -83,7 +83,9 @@ image is pushed.
   below for the first release).
 - After the formula PR (step 5) is merged: `brew update && brew upgrade fluffmind` (or
   `brew install fluffmind` after the `brew tap` of README § Homebrew), then
-  `brew test fluffmind` and `fluffmind --version`.
+  `brew test fluffmind` and `fluffmind --version`. With the service on (`brew services
+  start fluffmind`), `brew services restart fluffmind` runs the new binary; `brew services
+  list` shows it `started`.
 
 **First release only**: GHCR creates the `fluffmind` package **private**, even from a public
 repository. Make it public once: GitHub profile → **Packages** → `fluffmind` → **Package

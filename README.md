@@ -40,6 +40,21 @@ release, pre-releases included. The formula is bumped for each release
 signed by Apple, and Gatekeeper blocks it when a browser downloads it; Homebrew downloads with
 `curl`, which leaves no quarantine mark, so it runs as is.
 
+#### Start at login (`brew services`)
+
+```sh
+brew services start fluffmind   # serve now and at every login, on http://127.0.0.1:8788
+brew services list              # fluffmind: started
+brew services stop fluffmind    # stop it, and its start at login
+```
+
+The service runs `fluffmind serve`: loopback only, no browser at login. It runs as you, with
+your `HOME`, so it uses the same data dir (`~/.fluffmind`) and vaults as `fluffmind` run by
+hand. It restarts after a crash, not after a clean stop. Logs:
+`$(brew --prefix)/var/log/fluffmind.log`. With the service running, `fluffmind` sees it
+(`/health`) and only opens your browser on it. After `brew upgrade fluffmind`, run
+`brew services restart fluffmind` to serve the new version.
+
 Name clash: the agent CLI's `scripts/install-cli.sh` writes `~/.local/bin/fluffmind` (no
 `serve` command). If `~/.local/bin` comes before the Homebrew prefix in `PATH`, it hides the
 server: `which -a fluffmind` lists both. Fix: put the Homebrew prefix first in `PATH`, or
