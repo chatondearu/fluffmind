@@ -27,7 +27,7 @@ async function call(method, path, body) {
   return text ? JSON.parse(text) : null
 }
 
-// The first start created the default vault (FLUFFMIND_DEFAULT_VAULT of the image).
+// The first start created the default vault (/vaults/notes: the image has /vaults).
 const first = await fetch(`${base}/api/vaults`, { headers: { cookie } }).then(r => r.json())
 assert(first.some?.(v => v.id === 'notes'), `GET /api/vaults has no default vault: ${JSON.stringify(first).slice(0, 200)}`)
 

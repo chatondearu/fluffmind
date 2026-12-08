@@ -8,8 +8,8 @@
 #
 # Setup: create the resource from this file, set FLUFFMIND_ADMIN_EMAIL, deploy. Then sign in
 # at the generated URL with that email and SERVICE_PASSWORD_ADMIN. The first start creates the
-# admin and vault `notes` at /vaults/notes (the image's FLUFFMIND_DEFAULT_VAULT; set it empty
-# to start without it); later starts ignore these variables. More vaults go under /vaults
+# admin and vault `notes` at /vaults/notes (FLUFFMIND_DEFAULT_VAULT: another folder, or empty
+# for none; a /vaults it cannot write only warns); later starts ignore these variables. More vaults go under /vaults
 # (README § VPS). A resource that ran v1: docker-compose.coolify-from-v1.yml instead.
 
 services:

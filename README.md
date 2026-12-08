@@ -38,7 +38,8 @@ bridge for AI agents, and accounts when you want them ([ADR-021](./foam/decision
 The first `serve` without `--vault` creates vault `notes` in `~/Documents/FluffMind/notes`
 (`~/FluffMind/notes` without a Documents folder; `FLUFFMIND_DEFAULT_VAULT` picks another
 folder, an empty value none) and records it in `~/.fluffmind/fluffmind.toml`. It happens once:
-a data dir that ever had a vault never gets it again.
+a data dir that ever had a vault never gets it again. If the folder cannot be created, `serve`
+warns and starts without a vault (unless `FLUFFMIND_DEFAULT_VAULT` named it: then it stops).
 
 No account: an unlocked instance listens on loopback only. To lock it against other local
 users, run `fluffmind set-pin` (6+ digits) or `fluffmind set-password` (8+ characters), then
@@ -68,8 +69,10 @@ curl -b jar -X PUT -H 'content-type: application/json' \
 ```
 
 The container has two volumes: `/data` (`fluffmind.toml`, `fluffmind.db`) and `/vaults` (the
-notes; a vault may not sit inside the data dir). The image sets
-`FLUFFMIND_DEFAULT_VAULT=/vaults/notes`; set it empty to start with no vault. A vault may set `"git": "commit"` or
+notes; a vault may not sit inside the data dir). The default vault goes to `/vaults/notes`
+because `/vaults` exists; `FLUFFMIND_DEFAULT_VAULT` picks another folder (empty: none). If
+`/vaults` is not writable (a root-owned bind mount), the server logs a warning and starts
+without a vault; an explicit `FLUFFMIND_DEFAULT_VAULT` it cannot use stops the start. A vault may set `"git": "commit"` or
 `"sync"` (and `"gitInit": true` for a new folder). Behind an SSO proxy, `[forward_auth]` in
 `/data/fluffmind.toml` replaces passwords (`apps/docs`, deployment guide).
 
