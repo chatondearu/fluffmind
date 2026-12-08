@@ -23,8 +23,8 @@ one device credential each, over a hardened HTTP client.
   `https`, or `http` to a literal loopback IP (`127.0.0.0/8`, `::1`); the name `localhost` is
   refused; no path, user info, query or fragment.
 - Table `remote` in the local `fluffmind.db`: `id` (vault-id rules), `name`, `origin` (unique),
-  `account` (email or null), `token`, `api`, `status`, `checked_at`; **if PRD-045 Q1 = yes**, also
-  `vaults` (last list: id, name, role — metadata only).
+  `account` (email or null), `token`, `api`, `status`, `checked_at`, `vaults` (last list: id,
+  name, role — metadata only, PRD-045 Q1; refreshed by every successful probe).
 - Routes (owner only). **Off (404)** on a team-mode, non-loopback or `FLUFFMIND_ALLOW_OPEN=1`
   instance (Q8). On every other instance they answer 403 to a non-loopback `Host` (whatever the
   lock: the open-instance Host check alone is not enough) and to `Sec-Fetch-Site: cross-site`.

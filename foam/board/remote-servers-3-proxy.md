@@ -21,8 +21,7 @@ back unchanged, writes included; failures map to `offline` / `signed-out`.
 - Local `GET /api/vaults` appends each remote's vaults:
   `{ id: "<server>~<vault>", name, role, server: { id, name }, status }` from the cached status
   (never waits > 2 s; a background probe refreshes stale entries in parallel). An unreachable
-  server lists its remembered vaults as `offline` if PRD-045 Q1 = yes, else one placeholder row
-  per server.
+  server lists its remembered vaults (RS2's `vaults`, PRD-045 Q1) as `offline`.
 - Interception after the local `gate` (local lock and loopback rules first): a request whose
   `?vault=` (or the `/api/vaults/{v}/prefs/pins` path segment) contains `~` goes to the proxy,
   never to the local handlers. Split on the first `~`, both halves pass `is_valid_id`, unknown

@@ -1,6 +1,6 @@
 # ADR-025 — Remote servers through the local binary (proxy + per-device credential)
 
-- **Status**: proposed (owner decisions R1–R4 of 2026-12-08; open questions in [[../../prd/PRD-045-remote-servers|PRD-045]] § 9)
+- **Status**: accepted (owner, 2026-12-08: decisions R1–R4 and Q1–Q8 in [[../../prd/PRD-045-remote-servers|PRD-045]] § 2 and § 9)
 - **Date**: 2026-12-08
 - **Tags**: #architecture #auth #desktop #security
 - **PRD**: [[../../prd/PRD-045-remote-servers|PRD-045]] · Board: [[../board/epic-remote-servers|epic-remote-servers]]
@@ -39,7 +39,8 @@ no offline cache (R1a, R2b, R3a, R4). What exists:
 3. **Sign-in = the remote's own `/login`, asking for a device credential.** `POST /login` with an
    extra `device` name answers `{ token, api, version }` in the body instead of a cookie. The
    token (`fm_device_…`) is a `session` row of kind `device` (90 days idle expiry, renewed on use,
-   plus a 1-year absolute cap if PRD-045 Q7 says so; label = device name), so every existing revoke path and the member's session list cover it, and
+   and at most 1 year from sign-in (PRD-045 Q4, Q7); label = device name; a solo server lists and
+   revokes them one by one, Q6), so every existing revoke path and the member's session list cover it, and
    the browser login's limiters and lockouts apply unchanged. The remote accepts it only as
    `Authorization: Bearer` and only on the proxied allowlist (+ `/api/vaults`, `/api/session`,
    `/logout`): admin, account, lock, session-management, agent-token and `/core/v1` routes answer
@@ -50,7 +51,7 @@ no offline cache (R1a, R2b, R3a, R4). What exists:
    lookup).
 4. **The password is never stored.** It passes browser → local (loopback) → remote (HTTPS) once.
    The local binary stores the device credential, the origin, the account email, the API version
-   and (if PRD-045 Q1 says so) the last vault list in its own `fluffmind.db` (0600; ADR-021 § 6:
+   and the last vault list (metadata only, PRD-045 Q1) in its own `fluffmind.db` (0600; ADR-021 § 6:
    what the app writes, not the hand-edited `fluffmind.toml`, which people copy and commit). Never
    logged, never sent to the browser. The credential is stored **in plain** (the local binary must
    present it), which breaks a property `fluffmind.db` has today: "a copy of the database opens

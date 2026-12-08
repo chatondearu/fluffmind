@@ -38,7 +38,7 @@ the whole feature is covered end to end and documented.
 ## Acceptance
 
 - [ ] The five e2e scenarios above pass on CI (job `parity-ui`, app target).
-- [ ] PRD-045 success metrics written in the PRD; ADR-025 → `accepted`; epic acceptance ticked.
+- [ ] PRD-045 success metrics written in the PRD (status → `shipped`); epic acceptance ticked.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, cargo checks green.
 
 ## Guard tests

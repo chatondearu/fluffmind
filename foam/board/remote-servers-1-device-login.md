@@ -1,14 +1,14 @@
 ---
 title: "feat(server): device sign-in (bearer session of kind device) and API version on /health"
-status: backlog
+status: ready
 priority: P1
 updated: 2026-12-08
 ---
 
 Epic: [[epic-remote-servers]] · PRD [[../../prd/PRD-045-remote-servers|PRD-045]] § 6–7 ·
 ADR [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] § 3, 8. Remote side only: no
-local registry, no proxy, no UI except the remote's own device list (Q6). Stays `backlog` until
-the owner answers PRD-045 § 9 and accepts ADR-025 (epic gate).
+local registry, no proxy, no UI except the remote's own device list (Q6). Owner decisions
+Q1–Q8 (2026-12-08) are in PRD-045 § 9; ADR-025 is accepted.
 
 ## Goal
 
@@ -21,8 +21,8 @@ vault routes, through its existing `/login` and limiters.
 - `POST /login` (solo `{ secret }`, team `{ email, password }`) accepts an optional
   `device: "<name>"` (≤ 100 characters): same limiter keys, lockout and global ceiling, same
   `create_session_if` hash check; answers `200 { token: "fm_device_…", api, version }` with **no**
-  `Set-Cookie`. Device rows: 90 days idle expiry, renewed when `last_seen_at` is refreshed;
-  if Q7 = yes, also ended 1 year after sign-in whatever the use.
+  `Set-Cookie`. Device rows: 90 days idle expiry, renewed when `last_seen_at` is refreshed
+  (Q4), and ended 1 year after sign-in whatever the use (Q7).
 - `gate`: an `Authorization: Bearer fm_device_…` that matches a live `device` row stands for that
   session (owner in solo, the account in team mode). A disabled account's device → 401, like its
   cookie sessions (`Store::member` filters `disabled`), so the app shows "signed out". Allowed
@@ -42,7 +42,7 @@ vault routes, through its existing `/login` and limiters.
   (`REMOTE_API` constant next to the proxied-route allowlist of ADR-025).
 - Team `GET /api/sessions` lists device rows with their label (UI-9 Settings → Sessions shows
   them; one string "App on <label>", EN/FR).
-- If Q6 = yes: solo owner `GET /api/devices` (`{ id: public_id, label, createdAt, lastSeenAt }`,
+- Solo device list (Q6): solo owner `GET /api/devices` (`{ id: public_id, label, createdAt, lastSeenAt }`,
   device rows only) and `DELETE /api/devices/{id}`, listed in the remote's Settings → Security
   (i18n EN/FR, `DESIGN.md` tokens).
 
@@ -53,7 +53,7 @@ vault routes, through its existing `/login` and limiters.
       `retryAfter`, 429).
 - [ ] Every revoke path ends device rows **and their open event streams**: `POST /logout`
       (bearer), team revoke-all, team `DELETE /api/sessions/{id}`, admin `…/sign-out`, disabled
-      account, team password change, solo `PUT /api/lock` and `set-pin|set-password`, and (Q6)
+      account, team password change, solo `PUT /api/lock` and `set-pin|set-password`, and
       `DELETE /api/devices/{id}`.
 - [ ] `/health` shape and `api = 1`.
 - [ ] Clippy, fmt, `cargo test`, `pnpm run parity` clean.
@@ -69,5 +69,5 @@ vault routes, through its existing `/login` and limiters.
 - Revoke matrix above, one assertion each: the next device call → 401, and an `/api/events`
   stream opened with that device before the revoke ends within one tick (solo and team).
 - Disabled account: device call → 401 (not 403).
-- Expiry: a row idle past 90 days → 401; (Q7) a row used daily → 401 after 1 year (clock
+- Expiry: a row idle past 90 days → 401; a row used daily → 401 after 1 year (clock
   injected).
