@@ -25,5 +25,15 @@
   { "case": "closing hashes are stripped", "file": "# Heading ##\n", "title": "Heading" },
   { "case": "inline markdown kept as plain text", "file": "# *Deep* **bold** `code` [link](x.md) ![alt](i.png)\n", "title": "Deep bold code link alt" },
   { "case": "unclosed frontmatter: no frontmatter, first line is the fence", "file": "---\ntitle: Front\n# Heading\n", "title": "name" },
-  { "case": "no title, no heading: file name", "file": "Just text\n", "title": "name" }
+  { "case": "no title, no heading: file name", "file": "Just text\n", "title": "name" },
+  { "case": "NBSP-only first line, then the H1", "file": "\u00A0\n# Heading\n", "title": "Heading" },
+  { "case": "U+0085-only first line, then the H1", "file": "\u0085\n# Heading\n", "title": "Heading" },
+  { "case": "opening fence with a trailing space", "file": "--- \ntitle: Front\n---\n# Heading\n", "title": "Front" },
+  { "case": "opening fence with a language", "file": "---yaml\ntitle: Front\n---\n", "title": "Front" },
+  { "case": "empty frontmatter block", "file": "---\n---\n# Heading\n", "title": "Heading" },
+  { "case": "four-dash closing fence closes the block", "file": "---\ntitle: Front\n----\n# Heading\n", "title": "Front" },
+  { "case": "four-dash closing fence leaves a dash before the H1", "file": "---\ntags: [a]\n----\n# Heading\n", "title": "name" },
+  { "case": "float-like title as written", "file": "---\ntitle: 1e3\n---\n", "title": "1e3" },
+  { "case": "hex title as written", "file": "---\ntitle: 0x1F\n---\n", "title": "0x1F" },
+  { "case": "null title (~) with an H1", "file": "---\ntitle: ~\n---\n# Heading\n", "title": "Heading" }
 ]

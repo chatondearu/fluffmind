@@ -1,16 +1,20 @@
-import { serializeDocument } from '@fluffmind/editor-blocks/src/document'
 import type { BlockNode } from '@fluffmind/editor-blocks/src/types'
 import type { Ref } from 'vue'
 
 import { isDocumentEmpty } from './note-document'
 import { parseNoteSourceFile } from './note-source'
-import { blocksWithTitle, isBodyEmpty } from './note-title'
+import { blocksWithTitle, documentMarkdown, isBodyEmpty, type TitleHeading } from './note-title'
 
 export type EditorMode = 'blocks' | 'source'
 
-/** What a save writes; `null` = nothing worth a file (an empty note with no frontmatter). */
+/**
+ * What a save writes; `null` = nothing worth a file (an empty note with no frontmatter).
+ * `title` is the heading text; `heading` the first-line heading it was read from, written back
+ * as is while the text is unchanged.
+ */
 export function resolvePayload(options: {
   title: Ref<string>
+  heading?: Ref<TitleHeading | null>
   blocks: Ref<BlockNode[]>
   frontmatter?: Ref<Record<string, unknown>>
   editorMode?: Ref<EditorMode>
@@ -38,7 +42,7 @@ export function resolvePayload(options: {
     return null
   }
 
-  const content = serializeDocument({ blocks: documentBlocks })
+  const content = documentMarkdown(options.heading?.value ?? null, options.title.value, options.blocks.value)
   if (!hasFrontmatter && !content.trim() && !options.title.value.trim()) {
     return null
   }

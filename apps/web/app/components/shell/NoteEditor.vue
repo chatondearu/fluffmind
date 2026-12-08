@@ -5,7 +5,6 @@ import {
   createEmptyBlock,
   parseMarkdownToDocument,
   provideEditorTranslate,
-  serializeDocument,
   stripTrailingEmptyBlocks,
 } from '@fluffmind/editor-blocks'
 import type { BlockNode, PreviewLinks } from '@fluffmind/editor-blocks'
@@ -14,7 +13,17 @@ import { useI18n } from 'vue-i18n'
 import { useNoteAutosave } from '../../composables/useNoteAutosave'
 import type { EditorMode } from '../../utils/note-autosave'
 import { buildNoteSourceFile, parseNoteSourceFile } from '../../utils/note-source'
-import { blocksWithTitle, frontmatterTitle, noteFileName, splitTitleFromBlocks } from '../../utils/note-title'
+import {
+  documentMarkdown,
+  frontmatterTitle,
+  headingToBody,
+  noteDisplayTitle,
+  pageTitle,
+  takeTitleHeading,
+  titleInFrontmatter,
+  type TitleHeading,
+  type WrittenTitle,
+} from '../../utils/note-title'
 import { otherPaneInVault, resolveWikilink, tagColor, type NoteDetail } from '../../utils/shell'
 
 // The note page (PRD-044 UI-5, wireframes 1–2): icon, title, properties, the live-preview
@@ -35,17 +44,22 @@ const saveState = useSaveState()
 
 const noteId = ref(props.note.id)
 const isNew = ref(false)
-/** The first-line `# ` heading, out of the body while editing. */
-const heading = ref('')
+/** The first-line `# ` heading, out of the body while editing, and the header's text for it. */
+const heading = ref<TitleHeading | null>(null)
+const headingText = ref('')
 const frontmatter = ref<Record<string, unknown>>({ ...props.note.frontmatter })
-// The page title follows the note title rule: the frontmatter `title` when the note has one
-// (edited there), else the first-line heading; the file name is the placeholder.
-const titleInFrontmatter = computed(() => 'title' in frontmatter.value)
+// The note title rule (`utils/note-title.ts`): the header edits a frontmatter `title`, else
+// the first-line heading. A loaded `title` shows as written (the binary's title), not as JSON.
+const written = ref<WrittenTitle>({
+  value: props.note.frontmatter.title,
+  text: frontmatterTitle(props.note.frontmatter) === null ? null : props.note.title,
+})
+const titleFromFrontmatter = computed(() => titleInFrontmatter(frontmatter.value))
 const title = computed({
-  get: () => titleInFrontmatter.value ? frontmatterTitle(frontmatter.value) ?? '' : heading.value,
+  get: () => pageTitle(frontmatter.value, written.value, headingText.value),
   set: (value: string) => {
-    if (titleInFrontmatter.value) frontmatter.value = { ...frontmatter.value, title: value }
-    else heading.value = value
+    if (titleFromFrontmatter.value) frontmatter.value = { ...frontmatter.value, title: value }
+    else headingText.value = value
   },
 })
 const blocks = ref<BlockNode[]>([])
@@ -72,20 +86,42 @@ const preview = computed<PreviewLinks>(() => {
 })
 const icon = computed(() => typeof frontmatter.value.icon === 'string' ? frontmatter.value.icon : '')
 
-function loadBody(markdown: string) {
-  const parsed = parseMarkdownToDocument(markdown).blocks
-  const all = parsed.length > 0 ? parsed : [createEmptyBlock('paragraph')]
-  // With a frontmatter title, a first-line heading is body text.
-  const split = titleInFrontmatter.value ? { title: '', bodyBlocks: all } : splitTitleFromBlocks(all, markdown)
-  heading.value = split.title
+/** Shows `markdown`; a first-line heading becomes the header unless a `title` names the note. */
+function setBody(blockList: BlockNode[], markdown: string) {
+  const split = titleFromFrontmatter.value ? { heading: null, bodyBlocks: blockList } : takeTitleHeading(blockList, markdown)
+  heading.value = split.heading
+  headingText.value = split.heading?.text ?? ''
   blocks.value = split.bodyBlocks.length > 0 ? split.bodyBlocks : [createEmptyBlock('paragraph')]
 }
+
+function loadBody(markdown: string) {
+  setBody(parseMarkdownToDocument(markdown).blocks, markdown)
+}
 loadBody(props.note.content)
+
+// A `title` added or removed in the properties: the first-line heading goes back to the body
+// as a normal block, or comes out of it, so the header always shows the note's title.
+watch(titleFromFrontmatter, (fromFrontmatter) => {
+  if (fromFrontmatter) {
+    blocks.value = headingToBody(heading.value, headingText.value, blocks.value)
+    heading.value = null
+    headingText.value = ''
+  }
+  else if (!heading.value && !headingText.value) {
+    setBody(blocks.value, documentMarkdown(null, '', blocks.value))
+  }
+}, { flush: 'sync' })
+
+/** Shown in an empty header: the note's title without it (a heading left in the body, the file name). */
+const titlePlaceholder = computed(() => title.value.trim()
+  ? ''
+  : noteDisplayTitle({ id: noteId.value, frontmatterTitle: null, content: documentMarkdown(heading.value, headingText.value, blocks.value) }))
 
 const { status, errorMessage, dirty, markClean, isClean } = useNoteAutosave({
   vault: props.vault,
   noteId,
-  title: heading,
+  title: headingText,
+  heading,
   blocks,
   frontmatter,
   editorMode,
@@ -125,7 +161,7 @@ function switchToSource() {
   sourceError.value = null
   sourceText.value = buildNoteSourceFile(
     frontmatter.value,
-    serializeDocument({ blocks: blocksWithTitle(heading.value, blocks.value) }),
+    documentMarkdown(heading.value, headingText.value, blocks.value),
   )
   editorMode.value = 'source'
   // Re-baseline after a lossless mode switch so round-trip noise does not save.
@@ -141,6 +177,7 @@ function switchToBlocks(): boolean {
     return false
   }
   sourceError.value = null
+  written.value = { value: parsed.frontmatter.title, text: frontmatterTitle(parsed.frontmatter, parsed.titleText) }
   frontmatter.value = { ...parsed.frontmatter }
   loadBody(parsed.content)
   editorMode.value = 'blocks'
@@ -202,7 +239,7 @@ onBeforeUnmount(() => {
           :role="readOnly ? undefined : 'textbox'"
           :aria-label="readOnly ? undefined : t('notePage.titleLabel')"
           spellcheck="false"
-          :data-placeholder="noteFileName(noteId)"
+          :data-placeholder="titlePlaceholder"
           @input="onTitleInput"
           @keydown="onTitleKeydown"
           @paste="onTitlePaste"

@@ -31,10 +31,13 @@ agent listings), its title is, in this order:
 - [x] `pnpm run parity` clean (`expected.json` updated, the change listed in its README).
 - [x] User guide section, CHANGELOG [Unreleased] Changed.
 
-## Known limits
+## Review (#210) follow-ups, done
 
-- The page header picks its source when the `title` key exists: a `title: ""` key keeps the
-  header on the frontmatter (placeholder = file name) even if the body opens with a `#` heading,
-  which the tree then shows. Reload shows the same once the key is removed.
-- A frontmatter `title: 1.0` is "1.0" for the binary (as written) but "1" in the page header,
-  which reads the parsed value. Dates and other scalars agree (shared case table).
+- An unedited first-line heading is written back as written (links, marks, HTML); an edit
+  replaces only that line (`documentMarkdown`).
+- A `title` added in the properties puts the heading back in the body as a normal block; a
+  `title` removed takes a first-line heading out again (`headingToBody`, `takeTitleHeading`).
+- The header shows a loaded `title` as written (the binary's title, not the JSON value); a
+  null, list or map `title` leaves the header on the heading; an empty header shows the note's
+  title without it (`noteDisplayTitle`) as placeholder.
+- The SPA splits frontmatter with gray-matter's fences and Rust's blank lines (NBSP, U+0085).

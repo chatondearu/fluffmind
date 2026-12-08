@@ -3,7 +3,7 @@ import { $fetch } from 'ofetch'
 import type { BlockNode } from '@fluffmind/editor-blocks'
 import type { Ref } from 'vue'
 
-import { blocksWithTitle } from '../utils/note-title'
+import { blocksWithTitle, type TitleHeading } from '../utils/note-title'
 import { noteIdFromBlocks } from '../utils/note-document'
 import {
   autosaveSnapshot,
@@ -40,6 +40,8 @@ export function useNoteAutosave(options: {
   vault: string
   noteId: Ref<string>
   title: Ref<string>
+  /** The first-line heading `title` was read from (`resolvePayload`). */
+  heading?: Ref<TitleHeading | null>
   blocks: Ref<BlockNode[]>
   isNew: Ref<boolean>
   frontmatter?: Ref<Record<string, unknown>>
@@ -177,6 +179,7 @@ export function useNoteAutosave(options: {
   const sources = () => [
     options.blocks.value,
     options.title.value,
+    options.heading?.value,
     options.frontmatter?.value,
     options.sourceText?.value,
     // editorMode intentionally omitted: a mode switch alone must not save.
