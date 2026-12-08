@@ -29,10 +29,11 @@ go, what is allowed and how it is served.
 
 ## Acceptance
 
-- [ ] New specs pass on CI (Chromium; the PDF viewer case also on Firefox if the runner has it).
+- [ ] New specs pass on CI (headless Chromium: the PDF case asserts the `attachment-card` fallback;
+      the native viewers are A3's owner manual check).
 - [ ] Docs and AGENTS.md updated; PRD-046 metrics filled.
 
 ## Guard tests
 
-- The specs above are the guard: each security smoke fails if A1's headers or type check are
+- The specs above are the guard: each security smoke fails if A1a's headers or type check are
   removed (checked once by hand by reverting the header in a scratch run).

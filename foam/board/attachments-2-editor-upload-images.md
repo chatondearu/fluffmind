@@ -3,7 +3,7 @@ title: "feat(editor): upload by paste, drop and button; render vault images and 
 status: backlog
 priority: P1
 updated: 2026-12-08
-blocked_by: [attachments-1-server-routes]
+blocked_by: [attachments-1b-upload]
 ---
 
 Epic: [[epic-attachments]] · PRD [[../../prd/PRD-046-attachments|PRD-046]] § 6 (editor, resolution) ·
@@ -39,13 +39,15 @@ Obsidian `![[photo.png]]` lines render from the vault.
   `<input type="file" accept="…" multiple>`. Hidden for a `read` role.
 - Insertion: a placeholder line per file after the current block, then `![](<relative path>)` (empty
   alt: the image block's existing alt prompt asks for one); on error the placeholder goes and an
-  error `toast` names the reason (413 too large, 415 type, 403 permission, network).
+  error `toast` names the reason (413 too large, 415 type, 403 permission, 507 vault size limit,
+  network).
 - Rendering: `mdast-to-blocks.ts` also maps a paragraph that is only `![[target]]` or
   `![[target|alt]]` to the image block, keeping the source text exactly for `blocks-to-markdown.ts`
   (round-trip test). `ImageBlock.vue` resolves a non-URL `src` to
   `/api/attachments/<path>?vault=<v>` (segments encoded); unresolved → `broken-embed`.
-- `img src` sanitizer: `http:`, `https:` and resolved vault paths only (fixes today's unchecked
-  binding); SVG only through `<img>`.
+- `img src` check: extend `sanitizeLinkUrl` (`inline-dom.ts`) with an image mode (`http:`,
+  `https:` and relative paths only) instead of a second sanitizer, and use it in `ImageBlock.vue`
+  (fixes today's unchecked binding); link mode keeps `mailto:` and `tel:`. SVG only through `<img>`.
 - i18n EN/FR for every new string (`editor-i18n.ts`, `apps/web` locales).
 
 ## Acceptance
@@ -64,8 +66,9 @@ Obsidian `![[photo.png]]` lines render from the vault.
 - Resolution unit tests: relative with `..`, `..` above the root → unresolved, vault-root fallback,
   basename fallback unique / ambiguous / case, percent-encoded spaces, `|alt` suffix, `#heading`
   suffix ignored.
-- Sanitizer unit tests: `javascript:alert(1)`, `JaVaScRiPt:`, `data:image/svg+xml,…`, `file:///`,
-  `//evil.example/x.png` (protocol-relative) → not bound to `src`.
+- `sanitizeLinkUrl` unit tests, image mode: `javascript:alert(1)`, `JaVaScRiPt:`,
+  `data:image/svg+xml,…`, `file:///`, `mailto:`, `//evil.example/x.png` (protocol-relative) → not
+  bound to `src`; link mode: existing cases unchanged, `mailto:` and `tel:` still allowed.
 - An SVG attachment renders through `<img>` only (component test: no `v-html`, no `<object>`).
 - Paste of plain text and drag of a block keep their current behaviour (existing tests stay green,
   one new test each for the file path).
