@@ -22,6 +22,12 @@
 //! `PUT|DELETE teams/{id}/members/{user}`, `POST invitations` (`{ team?, vault?, role? }`),
 //! `GET vaults`, `PUT|DELETE vaults/{id}` (`vault_routes`, also served in the other modes:
 //! the solo owner adds vaults too, UI-8).
+//!
+//! UI-9 (Settings): any account, `GET /api/sessions` (own sessions), `DELETE
+//! /api/sessions/{id}`, `POST /api/sessions/revoke-all`, `POST /api/account/password` (`{
+//! current, password }`, limited like `/login`). Admins: `GET invitations` (pending, no link:
+//! tokens are stored hashed), `DELETE invitations/{id}`, `POST users/{id}/password-link`,
+//! `POST users/{id}/sign-out`.
 
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
@@ -32,15 +38,16 @@ use axum::extract::rejection::BytesRejection;
 use axum::extract::{Path as UrlPath, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Extension, Json, Router};
 use rusqlite::{params, ErrorCode, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::agent::iso;
 use crate::auth::{
-    self, check_secret, client_key, hash_secret, random_token, token_key, unix_now, verify,
-    Limiter, Prompt, Secret, Store,
+    self, check_secret, client_key, hash_secret, random_token, token_key, unix_now, user_agent,
+    verify, Limiter, Prompt, Secret, Store,
 };
 use crate::config::{self, RawEntry};
 use crate::forward::client_ip;
@@ -303,25 +310,150 @@ impl Store {
     }
 
     /// The active account of a live session. A database error counts as none (fail closed).
+    /// Marks the session used when its `last_seen_at` is older than `SEEN_EVERY`.
     pub(crate) fn member(&self, session: &str) -> Option<Member> {
-        self.conn()
+        let now = unix_now();
+        let conn = self.conn();
+        let (member, seen) = conn
             .query_row(
-                "SELECT u.id, u.email, u.name, u.admin FROM session s JOIN user u ON u.id = s.user_id \
+                "SELECT u.id, u.email, u.name, u.admin, s.last_seen_at FROM session s \
+                 JOIN user u ON u.id = s.user_id \
                  WHERE s.id = ?1 AND s.expires_at > ?2 AND u.disabled = 0",
-                params![session, unix_now()],
+                params![session, now],
                 |row| {
-                    Ok(Member {
+                    let member = Member {
                         id: row.get(0)?,
                         email: row.get(1)?,
                         name: row.get(2)?,
                         admin: row.get(3)?,
                         session: Some(session.to_string()),
-                    })
+                    };
+                    Ok((member, row.get::<_, Option<i64>>(4)?))
                 },
             )
             .optional()
             .ok()
-            .flatten()
+            .flatten()?;
+        if seen.is_none_or(|seen| now - seen >= auth::SEEN_EVERY) {
+            // Only a list shows it: a failed write costs nothing.
+            let _ = conn.execute(
+                "UPDATE session SET last_seen_at = ?2 WHERE id = ?1",
+                params![session, now],
+            );
+        }
+        Some(member)
+    }
+
+    /// `user`'s live sessions, newest first: `{ id, current, userAgent, createdAt,
+    /// lastSeenAt }`, `id` the session's public id (never its stored key).
+    fn sessions(&self, user: i64, current: Option<&str>) -> Result<Vec<Value>, ApiError> {
+        let conn = self.conn();
+        let mut statement = conn
+            .prepare(
+                "SELECT public_id, id, user_agent, created_at, last_seen_at FROM session \
+                 WHERE user_id = ?1 AND expires_at > ?2 ORDER BY created_at DESC, rowid DESC",
+            )
+            .map_err(db)?;
+        let rows = statement
+            .query_map(params![user, unix_now()], |row| {
+                let created: i64 = row.get(3)?;
+                Ok(json!({
+                    "id": row.get::<_, Option<String>>(0)?,
+                    "current": current == Some(row.get::<_, String>(1)?.as_str()),
+                    "userAgent": row.get::<_, Option<String>>(2)?,
+                    "createdAt": iso(created),
+                    "lastSeenAt": iso(row.get::<_, Option<i64>>(4)?.unwrap_or(created)),
+                }))
+            })
+            .map_err(db)?;
+        rows.collect::<Result<_, _>>().map_err(db)
+    }
+
+    /// Ends `user`'s session named by its public id; `false` when they have none by it.
+    fn end_session(&self, user: i64, public_id: &str) -> Result<bool, ApiError> {
+        self.conn()
+            .execute(
+                "DELETE FROM session WHERE public_id = ?1 AND user_id = ?2",
+                params![public_id, user],
+            )
+            .map(|n| n > 0)
+            .map_err(db)
+    }
+
+    /// Ends every session of `user` but the one stored as `keep`.
+    fn end_sessions(&self, user: i64, keep: Option<&str>) -> Result<(), ApiError> {
+        self.conn()
+            .execute(
+                "DELETE FROM session WHERE user_id = ?1 AND id IS NOT ?2",
+                params![user, keep],
+            )
+            .map(|_| ())
+            .map_err(db)
+    }
+
+    fn set_hash(&self, user: i64, hash: &str) -> Result<(), ApiError> {
+        self.conn()
+            .execute(
+                "UPDATE user SET hash = ?2 WHERE id = ?1",
+                params![user, hash],
+            )
+            .map(|_| ())
+            .map_err(db)
+    }
+
+    /// `Some(disabled)` of the account `id`, `None` when there is none.
+    fn user_disabled(&self, id: i64) -> Result<Option<bool>, ApiError> {
+        self.conn()
+            .query_row("SELECT disabled FROM user WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(db)
+    }
+
+    /// Pending invitations (unused, not expired), newest first. `id` is the row number: the
+    /// token itself is never stored, so no link can be shown again.
+    fn invitations(&self) -> Result<Vec<Value>, ApiError> {
+        let conn = self.conn();
+        let mut statement = conn
+            .prepare(
+                "SELECT i.rowid, i.team_id, t.name, i.vault, i.role, i.created_at, i.expires_at \
+                 FROM invitation i LEFT JOIN team t ON t.id = i.team_id \
+                 WHERE i.used_at IS NULL AND i.expires_at > ?1 \
+                 ORDER BY i.created_at DESC, i.rowid DESC",
+            )
+            .map_err(db)?;
+        let rows = statement
+            .query_map([unix_now()], |row| {
+                let team = match (
+                    row.get::<_, Option<i64>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ) {
+                    (Some(id), Some(name)) => json!({ "id": id, "name": name }),
+                    _ => Value::Null,
+                };
+                Ok(json!({
+                    "id": row.get::<_, i64>(0)?,
+                    "team": team,
+                    "vault": row.get::<_, Option<String>>(3)?,
+                    "role": row.get::<_, Option<String>>(4)?,
+                    "createdAt": iso(row.get(5)?),
+                    "expiresAt": iso(row.get(6)?),
+                }))
+            })
+            .map_err(db)?;
+        rows.collect::<Result<_, _>>().map_err(db)
+    }
+
+    /// Deletes a pending invitation; `false` when none has that id.
+    fn revoke_invitation(&self, id: i64) -> Result<bool, ApiError> {
+        self.conn()
+            .execute(
+                "DELETE FROM invitation WHERE rowid = ?1 AND used_at IS NULL",
+                [id],
+            )
+            .map(|n| n > 0)
+            .map_err(db)
     }
 
     /// `(account, disabled)` of `email` (case-insensitive), as forward-auth names it.
@@ -790,15 +922,28 @@ pub(crate) fn routes() -> Router<Shared> {
             put(set_grant).delete(remove_grant),
         )
         .route("/api/vaults/{vault}/invitations", post(invite_to_vault))
+        .route("/api/sessions", get(list_sessions))
+        .route("/api/sessions/revoke-all", post(end_all_sessions))
+        .route("/api/sessions/{id}", delete(end_session))
+        .route("/api/account/password", post(change_password))
         .route("/api/admin/users", get(list_users))
         .route("/api/admin/users/{id}", patch(update_user))
+        .route(
+            "/api/admin/users/{id}/password-link",
+            post(user_password_link),
+        )
+        .route("/api/admin/users/{id}/sign-out", post(sign_out_user))
         .route("/api/admin/teams", get(list_teams).post(create_team))
-        .route("/api/admin/teams/{id}", axum::routing::delete(delete_team))
+        .route("/api/admin/teams/{id}", delete(delete_team))
         .route(
             "/api/admin/teams/{id}/members/{user}",
             put(add_member).delete(remove_member),
         )
-        .route("/api/admin/invitations", post(admin_invite))
+        .route(
+            "/api/admin/invitations",
+            get(list_invitations).post(admin_invite),
+        )
+        .route("/api/admin/invitations/{id}", delete(revoke_invitation))
 }
 
 /// Vault entries, in every mode (UI-8 onboarding): a team admin (the gate's `Need::Admin`),
@@ -900,7 +1045,7 @@ async fn login(State(state): State<Shared>, request: Request) -> Result<Response
     }
     let token = team
         .store
-        .create_session(Some(user))
+        .create_session_from(Some(user), user_agent(&parts.headers).as_deref())
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
     Ok(auth::signed_in(&token, team.secure_cookie))
 }
@@ -936,6 +1081,7 @@ async fn invite_page(
 async fn accept(
     State(state): State<Shared>,
     UrlPath(token): UrlPath<String>,
+    headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
     let team = team(&state)?;
@@ -961,7 +1107,7 @@ async fn accept(
         .redeem(&token, unix_now(), &email, &name, &hash)?;
     let session = team
         .store
-        .create_session(Some(user))
+        .create_session_from(Some(user), user_agent(&headers).as_deref())
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
     Ok(auth::signed_in(&session, team.secure_cookie))
 }
@@ -984,6 +1130,7 @@ async fn password_page(
 async fn set_password(
     State(state): State<Shared>,
     UrlPath(token): UrlPath<String>,
+    headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
     let team = team(&state)?;
@@ -1001,7 +1148,7 @@ async fn set_password(
     let user = team.store.use_password_link(&token, unix_now(), &hash)?;
     let session = team
         .store
-        .create_session(Some(user))
+        .create_session_from(Some(user), user_agent(&headers).as_deref())
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
     Ok(auth::signed_in(&session, team.secure_cookie))
 }
@@ -1156,6 +1303,163 @@ async fn update_user(
         let _ = state.revoked.send(());
     }
     Ok(Json(json!({ "ok": true })))
+}
+
+fn ok() -> Json<Value> {
+    Json(json!({ "ok": true }))
+}
+
+/// The signed-in account (a session or a trusted proxy); the core's bearer has none.
+fn account(caller: Caller) -> Result<Member, ApiError> {
+    caller
+        .map(|c| c.0)
+        .ok_or_else(|| ApiError::not_found("No account"))
+}
+
+/// `GET /api/sessions` (UI-9, Settings → Security): the caller's own sessions.
+async fn list_sessions(
+    State(state): State<Shared>,
+    caller: Caller,
+) -> Result<Json<Value>, ApiError> {
+    let team = team(&state)?;
+    let me = account(caller)?;
+    Ok(Json(json!(team
+        .store
+        .sessions(me.id, me.session.as_deref())?)))
+}
+
+/// Ends one of the caller's sessions (another account's id is unknown: 404).
+async fn end_session(
+    State(state): State<Shared>,
+    caller: Caller,
+    UrlPath(id): UrlPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let team = team(&state)?;
+    let me = account(caller)?;
+    if !team.store.end_session(me.id, &id)? {
+        return Err(ApiError::not_found("Unknown session"));
+    }
+    let _ = state.revoked.send(());
+    Ok(ok())
+}
+
+/// "Sign out everywhere": every session of the caller, this one included.
+async fn end_all_sessions(
+    State(state): State<Shared>,
+    caller: Caller,
+) -> Result<Response, ApiError> {
+    let team = team(&state)?;
+    let me = account(caller)?;
+    team.store.end_sessions(me.id, None)?;
+    let _ = state.revoked.send(());
+    let cookie = auth::session_cookie("", 0, team.secure_cookie);
+    Ok(([(axum::http::header::SET_COOKIE, cookie)], ok()).into_response())
+}
+
+/// `POST /api/account/password` `{ current, password }`: the caller's own password. The
+/// current one is checked through the login limiter (same keys as `/login`); the caller's
+/// other sessions end.
+async fn change_password(
+    State(state): State<Shared>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    let team = team(&state)?;
+    let (parts, body) = request.into_parts();
+    let me = parts
+        .extensions
+        .get::<Member>()
+        .cloned()
+        .ok_or_else(|| ApiError::not_found("No account"))?;
+    let client = client_ip(state.forward.as_ref(), &parts.extensions, &parts.headers)
+        .map_or("unknown".into(), client_key);
+    let body = axum::body::to_bytes(body, auth::LOGIN_BODY_LIMIT)
+        .await
+        .map_err(|_| bad("Invalid body"))?;
+    let body = json_body(Ok(body))?;
+    let current = str_field(&body, "current")?.to_string();
+    let password = str_field(&body, "password")?.to_string();
+    check_secret(Secret::Password, &password).map_err(|e| bad(&e))?;
+
+    let account = format!("account:{}", me.email.to_lowercase());
+    let client = format!("client:{client}");
+    let keys = [account.as_str(), client.as_str()];
+    if let Err(wait) = team.limiter().attempt(&keys, Instant::now()) {
+        return Ok(auth::locked_out(wait));
+    }
+    let hash = team
+        .store
+        .login(&me.email)?
+        .and_then(|(_, hash, _)| hash)
+        .unwrap_or_else(|| dummy_hash().to_string());
+    let ok_current = tokio::task::spawn_blocking(move || verify(&hash, &current))
+        .await
+        .unwrap_or(false);
+    if !ok_current {
+        return Ok(auth::wrong_secret(&team.limiter(), &keys, "Wrong password"));
+    }
+    team.limiter().succeeded(&keys);
+    let hash = tokio::task::spawn_blocking(move || hash_secret(&password))
+        .await
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+    team.store.set_hash(me.id, &hash)?;
+    team.store.end_sessions(me.id, me.session.as_deref())?;
+    let _ = state.revoked.send(());
+    Ok(ok().into_response())
+}
+
+/// 404 for an unknown account, else whether it is disabled.
+fn known_user(team: &Team, id: i64) -> Result<bool, ApiError> {
+    team.store
+        .user_disabled(id)?
+        .ok_or_else(|| ApiError::not_found("Unknown user"))
+}
+
+/// `{ path, expiresAt }`: a set-password link for the account (a forgotten password), copied
+/// by hand like an invitation.
+async fn user_password_link(
+    State(state): State<Shared>,
+    UrlPath(id): UrlPath<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let team = team(&state)?;
+    if known_user(team, id)? {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "This account is disabled: enable it first",
+        ));
+    }
+    let expires_at = unix_now() + PASSWORD_LINK_SECS;
+    let token = team.store.create_password_link(id, expires_at)?;
+    Ok(Json(json!({
+        "path": format!("/password/{token}"),
+        "expiresAt": iso(expires_at),
+    })))
+}
+
+/// Ends every session of the account.
+async fn sign_out_user(
+    State(state): State<Shared>,
+    UrlPath(id): UrlPath<i64>,
+) -> Result<Json<Value>, ApiError> {
+    let team = team(&state)?;
+    known_user(team, id)?;
+    team.store.end_sessions(id, None)?;
+    let _ = state.revoked.send(());
+    Ok(ok())
+}
+
+async fn list_invitations(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!(team(&state)?.store.invitations()?)))
+}
+
+async fn revoke_invitation(
+    State(state): State<Shared>,
+    UrlPath(id): UrlPath<i64>,
+) -> Result<Json<Value>, ApiError> {
+    if !team(&state)?.store.revoke_invitation(id)? {
+        return Err(ApiError::not_found("Unknown invitation"));
+    }
+    Ok(ok())
 }
 
 async fn list_teams(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {

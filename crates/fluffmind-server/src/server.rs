@@ -26,6 +26,10 @@
 //!
 //! R6, agents (`agent.rs`, `mcp.rs`): `/api/mcp` and `/api/agent/*` take an agent token only;
 //! vault owners manage the tokens under `/api/vaults/{vault}/agent`.
+//!
+//! UI-9, settings: `PUT /api/lock` (the solo owner sets or changes the lock, `auth.rs`); in
+//! team mode a member's own sessions and password, admins' invitation list and per-user
+//! actions (`team.rs`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -39,7 +43,7 @@ use axum::http::{header, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use axum::{Extension, Json, Router};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -131,12 +135,14 @@ pub(crate) struct AppState {
     pub(crate) events: broadcast::Sender<VaultEvent>,
     /// A session ended (logout, a disabled account): open event streams re-check theirs.
     pub(crate) revoked: broadcast::Sender<()>,
+    /// The solo owner (any mode but `users`, with a data dir): the lock, if any, and
+    /// `fluffmind.db` (sessions, preferences). An instance without a lock may get one while
+    /// it runs (`PUT /api/lock`, UI-9).
     pub(crate) solo: Option<Solo>,
     pub(crate) team: Option<Team>,
     pub(crate) forward: Option<ForwardAuth>,
-    /// `fluffmind.db` of an instance without a lock or accounts (the solo owner's
-    /// preferences); a lock or team mode has its own.
-    open_store: Option<Store>,
+    /// Bound to loopback only (no `Secure` cookie): a PIN may lock it.
+    loopback: bool,
     /// Vault entries come from `data_dir`'s `fluffmind.toml` (not `--vault`): editable.
     pub(crate) editable_vaults: bool,
     /// One `fluffmind.toml` edit at a time.
@@ -150,9 +156,17 @@ impl AppState {
     pub(crate) fn store(&self) -> Option<&Store> {
         match (&self.solo, &self.team) {
             (Some(solo), _) => Some(&solo.store),
-            (None, Some(team)) => Some(&team.store),
-            (None, None) => self.open_store.as_ref(),
+            (None, team) => team.as_ref().map(|team| &team.store),
         }
+    }
+
+    /// The solo lock in force now (`None`: no lock, or team mode).
+    pub(crate) fn solo_secret(&self) -> Option<Secret> {
+        self.solo.as_ref().and_then(Solo::secret)
+    }
+
+    pub(crate) fn loopback(&self) -> bool {
+        self.loopback
     }
 
     /// A note or folder moved (`to`) or went away (`None`) through the API: the pins follow
@@ -177,7 +191,10 @@ impl AppState {
     /// No token, lock or accounts, and `FLUFFMIND_ALLOW_OPEN=1`: anyone who reaches it is
     /// the owner.
     pub(crate) fn open_off_loopback(&self) -> bool {
-        self.allow_open && self.token.is_none() && self.solo.is_none() && self.team.is_none()
+        self.allow_open
+            && self.token.is_none()
+            && self.solo_secret().is_none()
+            && self.team.is_none()
     }
 
     fn vaults(&self) -> std::sync::RwLockReadGuard<'_, Vaults> {
@@ -292,15 +309,15 @@ pub fn router(config: Config) -> Result<Router, String> {
         .merge(prefs::routes())
         .merge(agent::routes())
         .merge(team::vault_routes());
+    // The solo routes answer once a lock is set, even one set while running.
     let routes = if state.team.is_some() {
         routes.merge(team::routes())
-    } else if state.solo.is_some() {
-        routes.merge(auth::routes())
     } else {
-        routes
+        routes.merge(auth::routes())
     };
     Ok(routes
         .route_service("/api/mcp", mcp::http_service(state.clone()))
+        .route("/api/lock", put(auth::set_lock))
         .route("/api/session", get(session))
         .route("/api/vaults", get(list_vaults))
         .route("/health", get(health))
@@ -333,18 +350,19 @@ pub fn router(config: Config) -> Result<Router, String> {
 
 /// The server's state without its routes (`router`; `fluffmind mcp` serves it over stdio).
 pub(crate) fn state(config: Config) -> Result<Shared, String> {
-    let solo = match config.lock {
-        Some(lock) => {
-            let dir = config
-                .data_dir
-                .as_deref()
-                .ok_or("A lock needs a data dir for its sessions")?;
-            Some(Solo::new(lock, dir, config.secure_cookie)?)
-        }
-        None => None,
+    let secret = config.lock.as_ref().map(|lock| lock.secret);
+    let solo = match (secret, config.users, config.data_dir.as_deref()) {
+        (Some(_), true, _) => return Err("Auth mode users takes no PIN or password".into()),
+        (Some(_), false, None) => return Err("A lock needs a data dir for its sessions".into()),
+        (Some(_), false, Some(dir)) => Some(Solo::new(secret, dir, config.secure_cookie)?),
+        // An open instance served without a database before R5c: a data dir it cannot write
+        // only turns the pins (and a lock set from the UI) off, it does not stop the server.
+        (None, false, Some(dir)) => Solo::new(None, dir, config.secure_cookie)
+            .inspect_err(|e| eprintln!("preferences off (no fluffmind.db): {e}"))
+            .ok(),
+        (None, _, _) => None,
     };
     let team = match config.users {
-        true if solo.is_some() => return Err("Auth mode users takes no PIN or password".into()),
         true => {
             let dir = config
                 .data_dir
@@ -354,20 +372,12 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
         }
         false => None,
     };
-    if config.forward.is_some() && solo.is_none() && team.is_none() {
+    if config.forward.is_some() && secret.is_none() && team.is_none() {
         return Err(
             "[forward_auth] needs an [auth] mode: \"password\", \"pin\" or \"users\" (an open instance has no one to sign in)"
                 .into(),
         );
     }
-    // An open instance served without a database before R5c: a data dir it cannot write
-    // only turns the pins off (503), it does not stop the server.
-    let open_store = match (&solo, &team, &config.data_dir) {
-        (None, None, Some(dir)) => Store::open(dir)
-            .inspect_err(|e| eprintln!("preferences off (no fluffmind.db): {e}"))
-            .ok(),
-        _ => None,
-    };
     let state: Shared = Arc::new(AppState {
         vaults: RwLock::default(),
         git: config.git,
@@ -381,7 +391,8 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
         solo,
         team,
         forward: config.forward,
-        open_store,
+        // `secure_cookie` is set exactly when the server binds a non-loopback host.
+        loopback: !config.secure_cookie,
         editable_vaults: config.editable_vaults,
         config_edit: Mutex::new(()),
         agents: Default::default(),
@@ -501,9 +512,13 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
     if ui {
         return Need::Ui(read_or_write);
     }
+    // A member's own sessions and password (UI-9).
+    if path == "/api/sessions" || path.starts_with("/api/sessions/") {
+        return Need::Signed;
+    }
     if path == "/api" || path.starts_with("/api/") {
         return match path {
-            "/api/session" | "/api/vaults" => Need::Signed,
+            "/api/session" | "/api/vaults" | "/api/account/password" => Need::Signed,
             // Unknown routes (404): only an admin learns that, others get 403.
             _ => Need::Admin,
         };
@@ -585,7 +600,9 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
         .forward
         .as_ref()
         .and_then(|forward| forward.take_identity(&mut request));
-    let password = state.solo.as_ref().map(Solo::secret) == Some(Secret::Password);
+    // Read once per request: the owner may set a lock while the server runs (UI-9).
+    let secret = state.solo_secret();
+    let password = secret == Some(Secret::Password);
     if state.token.is_none() && !state.allow_open && !password && state.team.is_none() {
         // A missing Host is not a browser (they always send it): HTTP/1.0 probes and
         // in-process tests.
@@ -601,9 +618,9 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
         && !path.starts_with("/core/");
     let agent = need == Need::Agent;
     let public = path == "/health"
-        || (path == "/login" && (state.solo.is_some() || state.team.is_some()))
+        || (path == "/login" && (secret.is_some() || state.team.is_some()))
         || (need == Need::Public && state.team.is_some());
-    let locked = state.token.is_some() || state.solo.is_some() || state.team.is_some();
+    let locked = state.token.is_some() || secret.is_some() || state.team.is_some();
     if agent {
         match agent::authenticate(&state, &request) {
             Ok(auth) => {
@@ -616,10 +633,11 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
             .token
             .as_deref()
             .is_some_and(|token| has_bearer(token, &request));
-        let solo = state
-            .solo
-            .as_ref()
-            .is_some_and(|solo| forwarded.is_some() || solo.has_session(request.headers()));
+        let solo = secret.is_some()
+            && state
+                .solo
+                .as_ref()
+                .is_some_and(|solo| forwarded.is_some() || solo.has_session(request.headers()));
         let member = match (&state.team, bearer, &forwarded) {
             (Some(team), false, Some(identity)) => {
                 let auto_create = state.forward.as_ref().is_some_and(|f| f.auto_create);
@@ -652,10 +670,9 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
                 Err(forbidden) => return forbidden.into_response(),
             }
         } else if !bearer && !solo {
-            let prompt = match (&state.solo, &state.team) {
-                (Some(solo), _) => Some(Prompt::from(solo.secret())),
-                (None, Some(_)) => Some(Prompt::SignIn),
-                (None, None) => None,
+            let prompt = match &state.team {
+                Some(_) => Some(Prompt::SignIn),
+                None => state.solo.as_ref().and_then(Solo::prompt),
             };
             return match prompt {
                 Some(prompt) if is_page => {
@@ -689,16 +706,26 @@ pub(crate) fn vault(state: &AppState, id: &str) -> Result<Arc<Vault>, ApiError> 
 }
 
 /// `{ mode, git, user? }`: the auth mode, whether snapshots can run (a host `git`, UI-8
-/// onboarding), and in team mode the signed-in account.
+/// onboarding), and in team mode the signed-in account. Outside team mode also (UI-9)
+/// `loopback` (a PIN may lock it), `lockEditable` (`PUT /api/lock` may set the lock) and,
+/// for a PIN, `pinLength`.
 async fn session(State(state): State<Shared>, member: Option<Extension<Member>>) -> Json<Value> {
-    let mode = match (&state.solo, &state.team) {
-        (Some(solo), _) => solo.secret().name(),
+    let secret = state.solo_secret();
+    let mode = match (secret, &state.team) {
+        (Some(secret), _) => secret.name(),
         (None, Some(_)) => "users",
         (None, None) => "none",
     };
     let mut body = json!({ "mode": mode, "git": state.git.is_some() });
     if let Some(Extension(m)) = member {
         body["user"] = json!({ "id": m.id, "email": m.email, "name": m.name, "admin": m.admin });
+    }
+    if state.team.is_none() {
+        body["loopback"] = json!(state.loopback);
+        body["lockEditable"] = json!(state.solo.is_some() && !state.open_off_loopback());
+    }
+    if let (Some(Secret::Pin), Some(solo)) = (secret, &state.solo) {
+        body["pinLength"] = json!(solo.pin_length());
     }
     Json(body)
 }

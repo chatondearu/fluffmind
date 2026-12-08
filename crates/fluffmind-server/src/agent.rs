@@ -662,7 +662,7 @@ pub fn revoke(data_dir: &Path, id: &str) -> Result<bool, String> {
 }
 
 /// Unix seconds → `YYYY-MM-DDTHH:MM:SS.000Z`, the `Date.toISOString()` shape Node answered.
-fn iso(secs: i64) -> String {
+pub(crate) fn iso(secs: i64) -> String {
     // Days to civil date (H. Hinnant's algorithm), proleptic Gregorian, UTC.
     let (days, rest) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
     let z = days + 719_468;

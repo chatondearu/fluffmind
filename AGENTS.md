@@ -49,8 +49,8 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
 - `apps/web` — the Nuxt **SPA source** (`ssr: false`; `build` = `nuxt generate` into
   `.output/public`, embedded by the binary). No `server/` directory: every API is the
   binary's. `nuxi dev` proxies `/api` to `FLUFFMIND_CORE_URL` (default
-  `http://127.0.0.1:8788`, a running `fluffmind serve`). Some SPA screens still call routes
-  that never existed in the binary; their replacements are UI-lane cards (UI-9).
+  `http://127.0.0.1:8788`, a running `fluffmind serve`). Since UI-9 every SPA screen calls
+  the binary's routes (Settings replaced the last v1 screens).
 - `packages/design-system` — Reka UI + UnoCSS + Material Design 3 tokens. Has real
   content.
 - `crates/fluffmind-daemon` — the sync daemon in **Rust** (ADR-020), **frozen**: HTTP
@@ -131,7 +131,7 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `packages/cli` (`/api/agent/*`), the 7 Node tools with the same names and schemas. Both take
   an agent token only (`fm_agent_…`, never a session: `server::Need::Agent`), stored as
   SHA-256 in table `agent_token`, per vault, `read`/`write`; a vault owner turns agent access on
-  and manages tokens at `/api/vaults/{vault}/agent[/tokens[/{id}]]` (no screen until UI-9) or
+  and manages tokens at `/api/vaults/{vault}/agent[/tokens[/{id}]]` (Settings → Agents since UI-9) or
   with `fluffmind token create|list|revoke` on the machine. Team mode caps a token at its
   issuer's role on each request. Every tool goes through the vault guards; answers over 1 MiB
   are refused (MCP tool error, REST 422). `packages/cli/src/core.test.ts` runs the
@@ -147,6 +147,17 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `fluffmind password-link --user <email>`). Draft moves never land on an existing path (a
   dangling link included), through a symlinked folder, or under `.git`; only the six v1
   `public.*` tables of the dump are read.
+  Since UI-9 (Settings) the solo owner sets or changes the lock with `PUT /api/lock`
+  (`{ mode, secret, current? }`: the current secret through the `/login` limiter, a PIN on
+  loopback only, applies at once, ends the other sessions; removing a lock stays CLI-only;
+  `[auth] pin_length` sizes the lock page's digit fields), and `GET /api/session` adds
+  `loopback`, `lockEditable`, `pinLength`. Team mode adds a member's own `GET /api/sessions`,
+  `DELETE /api/sessions/{id}` (a random `public_id`, never the stored key),
+  `POST /api/sessions/revoke-all` and `POST /api/account/password` (`{ current, password }`,
+  limited like `/login`), and for admins `GET|DELETE /api/admin/invitations[/{id}]` (pending
+  only, no link: tokens stay hashed), `POST /api/admin/users/{id}/password-link` and
+  `…/sign-out`. The lock, sign-in, invitation and set-password pages send
+  `Referrer-Policy: no-referrer`.
   Since R8 the binary is the only server: one image (`Dockerfile`: SPA → static musl
   build → Alpine `runner` with `git`, volumes `/data` and `/vaults`) and one binary per OS
   (`release-portable.yml`, SPA embedded, smoked by `scripts/portable-smoke.mjs`).

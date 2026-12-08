@@ -346,7 +346,10 @@ async fn the_proxy_opens_a_solo_lock_as_the_owner() {
     let spoofed = get_as(&app, STRANGER, uri, "owner").await;
     assert_eq!(spoofed.status, StatusCode::UNAUTHORIZED);
     let session = get_as(&app, PROXY, "/api/session", "owner").await;
-    assert_eq!(session.json(), json!({ "mode": "password", "git": false }));
+    assert_eq!(
+        session.json(),
+        json!({ "mode": "password", "git": false, "loopback": true, "lockEditable": true })
+    );
 }
 
 #[tokio::test]

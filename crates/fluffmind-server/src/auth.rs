@@ -5,12 +5,13 @@
 //! the app, so nothing of the vault or the SPA renders before unlock.
 //!
 //! `POST /login` `{ "secret": "…" }` → 200 + session cookie, 401 wrong secret, 429 while
-//! locked out (`Retry-After`). `POST /logout` ends the session.
+//! locked out (`Retry-After`). `POST /logout` ends the session. `PUT /api/lock` (UI-9) sets
+//! or changes the lock while running (`set_lock`).
 
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use argon2::password_hash::phc::PasswordHash;
@@ -18,18 +19,18 @@ use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 use argon2::Argon2;
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
-use axum::response::{Html, IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::config::CONFIG_FILE;
 use crate::forward::client_ip;
 use crate::fsio::{create_private_dir, tighten, touch_private, PRIVATE_DIR, PRIVATE_FILE};
-use crate::server::{json_body, ApiError, Shared};
+use crate::server::{json_body, ApiError, AppState, Shared};
 
 pub const DB_FILE: &str = "fluffmind.db";
 const COOKIE: &str = "fm_session";
@@ -61,7 +62,14 @@ pub struct Lock {
     pub secret: Secret,
     /// argon2id PHC string (`$argon2id$v=19$…`).
     pub hash: String,
+    /// A PIN's digit count (`[auth] pin_length`, UI-9): the lock page shows that many fields.
+    /// `None`: a password, a PIN longer than `MAX_PIN_FIELDS`, or one set before UI-9 (6
+    /// fields; a longer PIN is pasted whole).
+    pub pin_length: Option<usize>,
 }
+
+/// The most one-digit fields the lock page shows.
+pub const MAX_PIN_FIELDS: usize = 12;
 
 impl Lock {
     /// Checks `value` (`check_secret`) and hashes it.
@@ -70,6 +78,8 @@ impl Lock {
         Ok(Self {
             secret,
             hash: hash_secret(value)?,
+            pin_length: (secret == Secret::Pin && value.len() <= MAX_PIN_FIELDS)
+                .then_some(value.len()),
         })
     }
 }
@@ -137,8 +147,11 @@ pub(crate) fn random_token() -> Result<String, String> {
 /// Steps 12–13 are agent access (R6, `agent.rs`): a vault listed in `agent_vault` accepts
 /// tokens; a token is stored by its SHA-256 and dies with the account that issued it (`NULL`:
 /// the solo owner). Step 14 is the set-password links of migrated accounts (R7, `migrate.rs`),
-/// stored like invitations.
-const MIGRATIONS: [&str; 14] = [
+/// stored like invitations. Steps 15–19 let a member list and end their sessions (UI-9): a
+/// random `public_id` names a session to the client (never its stored key), with the browser
+/// that signed in and when it was last used (`last_seen_at`, refreshed at most every
+/// `SEEN_EVERY`).
+const MIGRATIONS: [&str; 19] = [
     "CREATE TABLE session (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
     "CREATE TABLE user (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, hash TEXT, admin INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
     "CREATE TABLE team (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)",
@@ -154,7 +167,25 @@ const MIGRATIONS: [&str; 14] = [
     "CREATE TABLE agent_vault (vault TEXT PRIMARY KEY)",
     "CREATE TABLE agent_token (id TEXT PRIMARY KEY, vault TEXT NOT NULL, name TEXT NOT NULL, scope TEXT NOT NULL CHECK (scope IN ('read', 'write')), prefix TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, created_by INTEGER REFERENCES user(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, last_used_at INTEGER, revoked_at INTEGER)",
     "CREATE TABLE password_link (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES user(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL, used_at INTEGER)",
+    "ALTER TABLE session ADD COLUMN public_id TEXT",
+    "UPDATE session SET public_id = lower(hex(randomblob(16))) WHERE public_id IS NULL",
+    "CREATE UNIQUE INDEX session_public ON session (public_id)",
+    "ALTER TABLE session ADD COLUMN user_agent TEXT",
+    "ALTER TABLE session ADD COLUMN last_seen_at INTEGER",
 ];
+
+/// How stale `session.last_seen_at` may get before a request refreshes it: no write per request.
+pub(crate) const SEEN_EVERY: i64 = 300;
+/// The longest `User-Agent` kept with a session.
+const MAX_USER_AGENT: usize = 200;
+
+/// The request's `User-Agent`, cut to `MAX_USER_AGENT` characters.
+pub(crate) fn user_agent(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.chars().take(MAX_USER_AGENT).collect())
+}
 
 /// `fluffmind.db`. Queries are a few microseconds, so they run inline under the mutex.
 pub struct Store(Mutex<Connection>);
@@ -184,18 +215,32 @@ impl Store {
     /// A new session (`user` in team mode, none for the solo owner); also drops the expired
     /// ones. Returns the token for the cookie.
     pub fn create_session(&self, user: Option<i64>) -> Result<String, String> {
+        self.create_session_from(user, None)
+    }
+
+    /// `create_session`, remembering the browser that signed in (`user_agent`).
+    pub(crate) fn create_session_from(
+        &self,
+        user: Option<i64>,
+        agent: Option<&str>,
+    ) -> Result<String, String> {
         let token = random_token()?;
+        // Its own random value: the client never sees anything derived from the token.
+        let public_id = random_token()?[..32].to_string();
         let now = unix_now();
         let conn = self.conn();
         conn.execute("DELETE FROM session WHERE expires_at <= ?1", [now])
             .map_err(|e| e.to_string())?;
         conn.execute(
-            "INSERT INTO session (id, created_at, expires_at, user_id) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO session (id, created_at, expires_at, user_id, public_id, user_agent, last_seen_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?2)",
             params![
                 token_key(&token),
                 now,
                 now + SESSION_TTL.as_secs() as i64,
-                user
+                user,
+                public_id,
+                agent
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -414,9 +459,12 @@ pub(crate) fn client_key(ip: IpAddr) -> String {
 
 // --- HTTP -----------------------------------------------------------------------------------
 
-/// The lock of a running server.
+/// The one owner of a solo instance (no accounts): its lock, if any, and its sessions. An
+/// instance started without a lock has one too (its `fluffmind.db` holds the owner's
+/// preferences), so the owner can lock it while it runs (`PUT /api/lock`, UI-9).
 pub(crate) struct Solo {
-    lock: Lock,
+    /// What unlocks the instance now; `None`: no lock (yet).
+    secret: RwLock<Option<Secret>>,
     data_dir: PathBuf,
     pub(crate) store: Store,
     /// Never held across the argon2id check (`Limiter::attempt` reserves the try).
@@ -425,9 +473,13 @@ pub(crate) struct Solo {
 }
 
 impl Solo {
-    pub(crate) fn new(lock: Lock, data_dir: &Path, secure_cookie: bool) -> Result<Self, String> {
+    pub(crate) fn new(
+        secret: Option<Secret>,
+        data_dir: &Path,
+        secure_cookie: bool,
+    ) -> Result<Self, String> {
         Ok(Self {
-            lock,
+            secret: RwLock::new(secret),
             data_dir: data_dir.to_path_buf(),
             store: Store::open(data_dir)?,
             limiter: Default::default(),
@@ -435,8 +487,8 @@ impl Solo {
         })
     }
 
-    pub(crate) fn secret(&self) -> Secret {
-        self.lock.secret
+    pub(crate) fn secret(&self) -> Option<Secret> {
+        *self.secret.read().unwrap_or_else(|e| e.into_inner())
     }
 
     fn limiter(&self) -> std::sync::MutexGuard<'_, Limiter> {
@@ -444,17 +496,75 @@ impl Solo {
     }
 
     /// The hash in `fluffmind.toml` now, so `set-pin` / `set-password` apply without a
-    /// restart. `None` (no login at all, fail closed) after a switch between PIN and
-    /// password (the bind rules differ: restart), or when the file no longer reads.
+    /// restart. `None` (no login at all, fail closed) without a lock, after a switch between
+    /// PIN and password made outside this server (the bind rules differ: restart), or when
+    /// the file no longer reads.
     fn current_hash(&self) -> Option<String> {
-        match crate::config::load_lock(&self.data_dir) {
-            Ok(Some(lock)) if lock.secret == self.lock.secret => Some(lock.hash),
+        match (crate::config::load_lock(&self.data_dir), self.secret()) {
+            (Ok(Some(lock)), Some(secret)) if lock.secret == secret => Some(lock.hash),
             _ => None,
         }
     }
 
+    /// The lock page's prompt; `None` without a lock.
+    pub(crate) fn prompt(&self) -> Option<Prompt> {
+        Some(match self.secret()? {
+            Secret::Pin => Prompt::Pin(self.pin_length()),
+            Secret::Password => Prompt::Password,
+        })
+    }
+
+    /// The PIN's digit count saved in `fluffmind.toml`, 6 when it says none.
+    pub(crate) fn pin_length(&self) -> usize {
+        crate::config::load_lock(&self.data_dir)
+            .ok()
+            .flatten()
+            .and_then(|lock| lock.pin_length)
+            .unwrap_or(MIN_PIN)
+    }
+
     pub(crate) fn has_session(&self, headers: &HeaderMap) -> bool {
-        session_token(headers).is_some_and(|token| self.store.has_session(&token))
+        self.secret().is_some()
+            && session_token(headers).is_some_and(|token| self.store.has_session(&token))
+    }
+
+    /// The limiter key of a login (or a lock change) from this request: one shared key for a
+    /// PIN (one owner, one machine), the client for a password (reachable from the network).
+    fn login_key(&self, state: &AppState, parts: &axum::http::request::Parts) -> String {
+        match self.secret() {
+            Some(Secret::Pin) | None => "owner".to_string(),
+            Some(Secret::Password) => {
+                client_ip(state.forward.as_ref(), &parts.extensions, &parts.headers)
+                    .map_or("unknown".into(), client_key)
+            }
+        }
+    }
+
+    /// Checks `value` against the current secret through the login limiter (the same
+    /// counters as `/login`). The refusal to send, `None` when `value` is right.
+    async fn check_current(&self, key: &str, value: String) -> Option<Response> {
+        let keys = [key];
+        if let Err(wait) = self.limiter().attempt(&keys, Instant::now()) {
+            return Some(locked_out(wait));
+        }
+        let Some(hash) = self.current_hash() else {
+            self.limiter().succeeded(&keys); // not a guess
+            return Some(
+                ApiError::new(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "The lock changed kind or fluffmind.toml does not read: restart fluffmind",
+                )
+                .into_response(),
+            );
+        };
+        let ok = tokio::task::spawn_blocking(move || verify(&hash, &value))
+            .await
+            .unwrap_or(false);
+        if !ok {
+            return Some(wrong_secret(&self.limiter(), &keys, "Wrong secret"));
+        }
+        self.limiter().succeeded(&keys);
+        None
     }
 }
 
@@ -483,15 +593,36 @@ pub(crate) fn routes() -> Router<Shared> {
         .route("/logout", post(logout))
 }
 
+/// The solo owner's lock, when one is set.
 fn solo(state: &Shared) -> Result<&Solo, ApiError> {
     state
         .solo
         .as_ref()
+        .filter(|solo| solo.secret().is_some())
         .ok_or_else(|| ApiError::not_found("Not found"))
 }
 
-async fn page(State(state): State<Shared>, headers: HeaderMap) -> Result<Response, ApiError> {
-    Ok(lock_page(solo(&state)?.secret(), &headers, StatusCode::OK))
+/// Without a lock there is nothing to unlock: the app.
+async fn page(State(state): State<Shared>, headers: HeaderMap) -> Response {
+    match state.solo.as_ref().and_then(Solo::prompt) {
+        Some(prompt) => lock_page(prompt, &headers, StatusCode::OK),
+        None => Redirect::to("/").into_response(),
+    }
+}
+
+async fn read_body(body: axum::body::Body) -> Result<Value, ApiError> {
+    let body = axum::body::to_bytes(body, LOGIN_BODY_LIMIT)
+        .await
+        .map_err(|_| ApiError::bad_request("Invalid body"))?;
+    json_body(Ok(body))
+}
+
+fn secret_field(body: &Value, field: &str) -> Result<String, ApiError> {
+    body.get(field)
+        .and_then(|v| v.as_str())
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| ApiError::bad_request(&format!("Body must include string \"{field}\"")))
 }
 
 async fn login(State(state): State<Shared>, request: Request) -> Result<Response, ApiError> {
@@ -501,46 +632,76 @@ async fn login(State(state): State<Shared>, request: Request) -> Result<Response
     // lock the owner out (the global ceiling still caps the total rate). Behind a proxy
     // listed in [forward_auth], the client it names (`client_ip`).
     let (parts, body) = request.into_parts();
-    let key = match solo.secret() {
-        Secret::Pin => "owner".to_string(),
-        Secret::Password => client_ip(state.forward.as_ref(), &parts.extensions, &parts.headers)
-            .map_or("unknown".into(), client_key),
-    };
-    let body = axum::body::to_bytes(body, LOGIN_BODY_LIMIT)
-        .await
-        .map_err(|_| ApiError::bad_request("Invalid body"))?;
-    let body = json_body(Ok(body))?;
-    let value = body
-        .get("secret")
-        .and_then(|v| v.as_str())
-        .filter(|v| !v.is_empty())
-        .ok_or_else(|| ApiError::bad_request("Body must include string \"secret\""))?
-        .to_string();
-
-    let keys = [key.as_str()];
-    let reserved = solo.limiter().attempt(&keys, Instant::now());
-    if let Err(wait) = reserved {
-        return Ok(locked_out(wait));
+    let key = solo.login_key(&state, &parts);
+    let value = secret_field(&read_body(body).await?, "secret")?;
+    if let Some(refused) = solo.check_current(&key, value).await {
+        return Ok(refused);
     }
-    let Some(hash) = solo.current_hash() else {
-        solo.limiter().succeeded(&keys); // not a guess
-        return Err(ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "The lock changed kind or fluffmind.toml does not read: restart fluffmind",
-        ));
-    };
-    let ok = tokio::task::spawn_blocking(move || verify(&hash, &value))
-        .await
-        .unwrap_or(false);
-    if !ok {
-        return Ok(wrong_secret(&solo.limiter(), &keys, "Wrong secret"));
-    }
-    solo.limiter().succeeded(&keys);
-
     let token = solo
         .store
         .create_session(None)
         .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+    Ok(signed_in(&token, solo.secure_cookie))
+}
+
+/// `PUT /api/lock` `{ mode: "pin" | "password", secret, current? }` (UI-9): the solo owner
+/// sets or changes the lock from Settings → Security, with the rules of `set-pin` /
+/// `set-password` (a PIN only on a loopback bind). Changing a lock takes the current secret,
+/// checked by the login limiter; a first lock takes none (an open instance is the owner's,
+/// on loopback). Removing a lock is CLI-only. Every other session ends; the caller gets a
+/// fresh one. Applies at once: the gate reads the lock of `Solo` on every request.
+pub(crate) async fn set_lock(
+    State(state): State<Shared>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    if state.team.is_some() || state.open_off_loopback() {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "This instance has no solo lock to change here",
+        ));
+    }
+    let solo = state
+        .solo
+        .as_ref()
+        .ok_or_else(|| ApiError::not_found("No data dir: the lock needs fluffmind.db"))?;
+    let (parts, body) = request.into_parts();
+    let body = read_body(body).await?;
+    let secret = match body.get("mode").and_then(Value::as_str) {
+        Some("pin") => Secret::Pin,
+        Some("password") => Secret::Password,
+        _ => {
+            return Err(ApiError::bad_request(
+                "\"mode\" must be \"pin\" or \"password\"",
+            ))
+        }
+    };
+    let value = secret_field(&body, "secret")?;
+    check_secret(secret, &value).map_err(|e| ApiError::bad_request(&e))?;
+    if secret == Secret::Pin && !state.loopback() {
+        return Err(ApiError::bad_request(
+            "A PIN only locks a loopback instance: use a password",
+        ));
+    }
+    if solo.secret().is_some() {
+        let current = secret_field(&body, "current")?;
+        let key = solo.login_key(&state, &parts);
+        if let Some(refused) = solo.check_current(&key, current).await {
+            return Ok(refused);
+        }
+    }
+    let lock = tokio::task::spawn_blocking(move || Lock::new(secret, &value))
+        .await
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?
+        .map_err(|e| ApiError::bad_request(&e))?;
+    let server_error = |e: String| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e);
+    {
+        let _edit = state.config_edit();
+        crate::config::save_lock_now(&solo.data_dir, &lock).map_err(server_error)?;
+        *solo.secret.write().unwrap_or_else(|e| e.into_inner()) = Some(secret);
+    }
+    solo.store.revoke_all().map_err(server_error)?;
+    let _ = state.revoked.send(());
+    let token = solo.store.create_session(None).map_err(server_error)?;
     Ok(signed_in(&token, solo.secure_cookie))
 }
 
@@ -617,8 +778,9 @@ struct Strings {
     unlock_title: &'static str,
     /// The location line of a PIN lock (a PIN only binds to loopback).
     pin_where: &'static str,
+    /// `{n}` = the PIN's digit count.
     pin_legend: &'static str,
-    /// `{n}` = 1 to 6.
+    /// `{n}` = 1 to `{total}`, the PIN's digit count.
     pin_digit: &'static str,
     pin_caption: &'static str,
     master_password: &'static str,
@@ -659,8 +821,8 @@ const EN: Strings = Strings {
     lang: "en",
     unlock_title: "Unlock FluffMind",
     pin_where: "Your notes · on this computer",
-    pin_legend: "6-digit PIN",
-    pin_digit: "PIN digit {n} of 6",
+    pin_legend: "{n}-digit PIN",
+    pin_digit: "PIN digit {n} of {total}",
     pin_caption: "Forgot your PIN? Run fluffmind set-pin.",
     master_password: "Master password",
     password_caption: "Forgot it? Run fluffmind set-password.",
@@ -699,8 +861,8 @@ const FR: Strings = Strings {
     lang: "fr",
     unlock_title: "Déverrouiller FluffMind",
     pin_where: "Vos notes · sur cet ordinateur",
-    pin_legend: "Code PIN à 6 chiffres",
-    pin_digit: "Chiffre {n} sur 6 du code PIN",
+    pin_legend: "Code PIN à {n} chiffres",
+    pin_digit: "Chiffre {n} sur {total} du code PIN",
     pin_caption: "PIN oublié ? Lancez fluffmind set-pin.",
     master_password: "Mot de passe principal",
     password_caption: "Oublié ? Lancez fluffmind set-password.",
@@ -738,7 +900,8 @@ const FR: Strings = Strings {
 /// What the binary's own page asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Prompt {
-    Pin,
+    /// One field per digit of the PIN (`Solo::pin_length`).
+    Pin(usize),
     Password,
     /// Team mode: email + password.
     SignIn,
@@ -748,15 +911,6 @@ pub(crate) enum Prompt {
     NewPassword,
     /// Forward-auth (R5b): the proxy's identity has no active account here. No form.
     Refused,
-}
-
-impl From<Secret> for Prompt {
-    fn from(secret: Secret) -> Self {
-        match secret {
-            Secret::Pin => Self::Pin,
-            Secret::Password => Self::Password,
-        }
-    }
 }
 
 /// One labelled field; only the first of a page takes the focus.
@@ -771,20 +925,24 @@ fn fields(list: &[String]) -> String {
     format!(r#"<div class="fields">{}</div>"#, list.concat())
 }
 
-/// 6 one-digit fields (`inputmode="numeric"`); the page's script joins them.
-fn pin_fields(t: &Strings) -> String {
-    let digits: String = (1..=6)
+/// `total` one-digit fields (`inputmode="numeric"`); the page's script joins them. No
+/// `maxlength`: an autofilled PIN lands whole in one field, and the script spreads it.
+fn pin_fields(t: &Strings, total: usize) -> String {
+    let total = total.clamp(MIN_PIN, MAX_PIN_FIELDS);
+    let digits: String = (1..=total)
         .map(|n| {
             let autofocus = if n == 1 { " autofocus" } else { "" };
             format!(
-                r#"<input inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="1" aria-label="{}" aria-describedby="lock-msg" data-pin{autofocus}>"#,
-                t.pin_digit.replace("{n}", &n.to_string())
+                r#"<input inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-label="{}" aria-describedby="lock-msg" data-pin{autofocus}>"#,
+                t.pin_digit
+                    .replace("{n}", &n.to_string())
+                    .replace("{total}", &total.to_string())
             )
         })
         .collect();
     format!(
         r#"<fieldset class="pin"><legend class="sr-only">{}</legend>{digits}</fieldset>"#,
-        t.pin_legend
+        t.pin_legend.replace("{n}", &total.to_string())
     )
 }
 
@@ -808,22 +966,17 @@ fn strings(headers: &HeaderMap) -> &'static Strings {
 }
 
 /// Only constant strings go into the page: nothing from the request is echoed.
-pub(crate) fn lock_page(
-    prompt: impl Into<Prompt>,
-    headers: &HeaderMap,
-    status: StatusCode,
-) -> Response {
+pub(crate) fn lock_page(prompt: Prompt, headers: &HeaderMap, status: StatusCode) -> Response {
     let t = strings(headers);
-    let prompt: Prompt = prompt.into();
     const EMAIL: &str = r#"type="email" autocomplete="username" maxlength="254""#;
     const NEW_PASSWORD: &str = r#"type="password" autocomplete="new-password" minlength="8""#;
     // The location line: a PIN's is constant; the others show the browser's own address
     // (`data-host`, filled by the script), so nothing from the request is echoed.
     let (title, here, body, button, caption, messages) = match prompt {
-        Prompt::Pin => (
+        Prompt::Pin(total) => (
             t.unlock_title,
             t.pin_where,
-            pin_fields(t),
+            pin_fields(t, total),
             t.unlock,
             t.pin_caption,
             format!(r#"data-s401="{}""#, t.wrong_pin),
@@ -905,7 +1058,7 @@ pub(crate) fn lock_page(
     };
     // Wrong PIN, password or sign-in: the tries left before a lockout.
     let left = match prompt {
-        Prompt::Pin | Prompt::Password | Prompt::SignIn => format!(
+        Prompt::Pin(_) | Prompt::Password | Prompt::SignIn => format!(
             r#" data-left-one="{}" data-left-many="{}""#,
             t.left_one, t.left_many
         ),
@@ -924,7 +1077,7 @@ pub(crate) fn lock_page(
     // A link posts back to itself (the token is never echoed into the page).
     let action = match prompt {
         Prompt::Invitation | Prompt::NewPassword | Prompt::Refused => "",
-        Prompt::Pin | Prompt::Password | Prompt::SignIn => "/login",
+        Prompt::Pin(_) | Prompt::Password | Prompt::SignIn => "/login",
     };
     let host = if here.is_empty() { "data-host" } else { "" };
     let html = PAGE
@@ -944,6 +1097,8 @@ pub(crate) fn lock_page(
             (header::CACHE_CONTROL, "no-store"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             (header::HeaderName::from_static("x-frame-options"), "DENY"),
+            // An invitation or set-password link carries its token in the path.
+            (header::REFERRER_POLICY, "no-referrer"),
         ],
         Html(html),
     )

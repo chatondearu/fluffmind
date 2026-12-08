@@ -11,6 +11,7 @@
 //! [auth]               # optional solo lock (R4b), written by `fluffmind set-pin|set-password`
 //! mode = "password"    # "none" (default) | "pin" (loopback only) | "password" | "users"
 //! hash = "$argon2id$…"   # pin / password only; `users` keeps accounts in fluffmind.db (R5a)
+//! pin_length = 6       # pin only (UI-9): the lock page's digit fields (6 when absent)
 //!
 //! [forward_auth]       # optional, with pin / password / users (R5b, `forward.rs`)
 //! header = "Remote-Email"
@@ -32,7 +33,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::auth::{check_hash, Lock, Secret};
+use crate::auth::{check_hash, Lock, Secret, MAX_PIN_FIELDS};
 use crate::forward::ForwardAuth;
 use crate::snapshot::GitMode;
 
@@ -209,6 +210,7 @@ struct RawAuthFile {
 struct RawAuth {
     mode: Option<String>,
     hash: Option<String>,
+    pin_length: Option<usize>,
 }
 
 fn read_config(data_dir: &Path) -> Result<Option<String>, String> {
@@ -254,7 +256,16 @@ pub fn load_auth(data_dir: &Path) -> Result<Auth, String> {
         format!("{CONFIG_FILE}: [auth] mode \"{name}\" needs a hash: run `fluffmind set-{name}`")
     })?;
     check_hash(&hash).map_err(|e| format!("{CONFIG_FILE}: {e}"))?;
-    Ok(Auth::Solo(Lock { secret, hash }))
+    // A hand-edited length the lock page cannot show counts as none (6 fields).
+    let pin_length = raw
+        .auth
+        .pin_length
+        .filter(|n| secret == Secret::Pin && (6..=MAX_PIN_FIELDS).contains(n));
+    Ok(Auth::Solo(Lock {
+        secret,
+        hash,
+        pin_length,
+    }))
 }
 
 /// The solo lock of `fluffmind.toml`, if its mode is `pin` or `password`.
@@ -294,9 +305,18 @@ fn edit(text: &str) -> Result<toml_edit::DocumentMut, String> {
     text.parse().map_err(|e| format!("{CONFIG_FILE}: {e}"))
 }
 
-/// `text` with `[auth] mode` (and `hash`, or none) set; everything else (comments too) is
-/// kept.
+/// `text` with `[auth] mode` (and `hash`, or none) set, `pin_length` removed; everything
+/// else (comments too) is kept.
 pub(crate) fn with_auth(text: &str, mode: &str, hash: Option<&str>) -> Result<String, String> {
+    with_lock(text, mode, hash, None)
+}
+
+fn with_lock(
+    text: &str,
+    mode: &str,
+    hash: Option<&str>,
+    pin_length: Option<usize>,
+) -> Result<String, String> {
     let mut doc = edit(text)?;
     let auth = doc
         .entry("auth")
@@ -307,6 +327,10 @@ pub(crate) fn with_auth(text: &str, mode: &str, hash: Option<&str>) -> Result<St
     match hash {
         Some(hash) => auth.insert("hash", toml_edit::value(hash)),
         None => auth.remove("hash"),
+    };
+    match pin_length {
+        Some(n) => auth.insert("pin_length", toml_edit::value(n as i64)),
+        None => auth.remove("pin_length"),
     };
     Ok(doc.to_string())
 }
@@ -328,10 +352,16 @@ pub fn config_text(data_dir: &Path) -> Result<String, String> {
 
 /// Writes the lock into `<data dir>/fluffmind.toml` (created if missing); returns its path.
 pub async fn save_lock(data_dir: &Path, lock: &Lock) -> Result<PathBuf, String> {
-    let text = with_auth(
+    save_lock_now(data_dir, lock)
+}
+
+/// `save_lock` for a caller holding a lock guard (`AppState::config_edit`).
+pub(crate) fn save_lock_now(data_dir: &Path, lock: &Lock) -> Result<PathBuf, String> {
+    let text = with_lock(
         &config_text(data_dir)?,
         lock.secret.name(),
         Some(&lock.hash),
+        lock.pin_length,
     )?;
     save_config(data_dir, &text)
 }
@@ -798,7 +828,8 @@ mod tests {
             load_lock(dir.path()).unwrap(),
             Some(Lock {
                 secret: Secret::Pin,
-                hash
+                hash,
+                pin_length: None,
             })
         );
         write("[auth]\nmode = \"users\"\n");
@@ -1149,6 +1180,7 @@ mod tests {
         let lock = Lock {
             secret: Secret::Password,
             hash: a_hash(),
+            pin_length: None,
         };
         save_lock(dir.path(), &lock).await.unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
@@ -1160,5 +1192,33 @@ mod tests {
         let fresh = dir.path().join("new");
         save_lock(&fresh, &lock).await.unwrap();
         assert_eq!(load_lock(&fresh).unwrap(), Some(lock));
+    }
+
+    #[tokio::test]
+    async fn a_pin_keeps_its_length_for_the_lock_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let pin = Lock::new(Secret::Pin, "12345678").unwrap();
+        assert_eq!(pin.pin_length, Some(8));
+        save_lock(dir.path(), &pin).await.unwrap();
+        let text = std::fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap();
+        assert!(text.contains("pin_length = 8"), "{text}");
+        assert_eq!(load_lock(dir.path()).unwrap(), Some(pin));
+        // A password drops it; a PIN too long for the page has none (pasted whole).
+        let password = Lock::new(Secret::Password, "long enough").unwrap();
+        save_lock(dir.path(), &password).await.unwrap();
+        let text = std::fs::read_to_string(dir.path().join(CONFIG_FILE)).unwrap();
+        assert!(!text.contains("pin_length"), "{text}");
+        assert_eq!(
+            Lock::new(Secret::Pin, &"1".repeat(13)).unwrap().pin_length,
+            None
+        );
+        // A hand-edited length out of range counts as none.
+        let hash = a_hash();
+        std::fs::write(
+            dir.path().join(CONFIG_FILE),
+            format!("[auth]\nmode = \"pin\"\nhash = \"{hash}\"\npin_length = 99\n"),
+        )
+        .unwrap();
+        assert_eq!(load_lock(dir.path()).unwrap().unwrap().pin_length, None);
     }
 }
