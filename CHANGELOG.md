@@ -37,8 +37,8 @@ browser opens on it, and install the UI as a window of its own.
 ### Security
 
 - A locked instance now serves the web manifest and its three icons without a session, like
-  `/health`, so a browser can install the app from the lock page. They are static build files
-  with no data; every other file still needs a session.
+  `/health`: a browser fetches them without the session cookie when it installs the app. They
+  are static build files with no data; every other file still needs a session.
 
 ## [2.0.0-beta.2] - 2026-12-08
 
