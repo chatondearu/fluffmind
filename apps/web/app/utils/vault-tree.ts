@@ -1,6 +1,6 @@
 import { isKanbanBoard } from '@fluffmind/kanban'
 
-import type { NoteSummary } from '../../server/vault/index'
+import type { NoteSummary } from './vault-types'
 
 export interface VaultTreeNode {
   kind: 'folder' | 'page'

@@ -11,7 +11,7 @@ import {
 } from '@fluffmind/kanban'
 import type { KanbanBoard as KanbanBoardModel } from '@fluffmind/kanban'
 import { useI18n } from 'vue-i18n'
-import type { NoteSummary, ResolvedLink } from '../../../server/vault/index'
+import type { NoteSummary, ResolvedLink } from '../../utils/vault-types'
 
 const { t } = useI18n()
 

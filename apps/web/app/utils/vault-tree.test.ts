@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { NoteSummary } from '../../server/vault/index'
+import type { NoteSummary } from './vault-types'
 
 import { buildVaultTree, prefixNoteId, sanitizeFolderQuery } from './vault-tree'
 
@@ -9,7 +9,6 @@ function note(id: string, title = id, frontmatter: Record<string, unknown> = {})
     id,
     title,
     frontmatter,
-    filePath: `/vault/${id}.md`,
   }
 }
 
