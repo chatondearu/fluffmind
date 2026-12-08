@@ -22,7 +22,8 @@ use crate::desktop::{
 enum UserEvent {
     /// The page's answer to a close question (JSON).
     Answer(String),
-    /// Quit from the menu (Cmd-Q): a close like the window's button.
+    /// Quit from the menu (Cmd-Q): a close like the window's button. Only macOS has the menu.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Quit,
 }
 
