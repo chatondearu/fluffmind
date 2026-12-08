@@ -1,6 +1,6 @@
 ---
 title: "feat(web): settings sections for vault, agents, security and team"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-08
 blocked_by: [rust-core-r4a-spa-front-door, rust-core-r5a-team-mode, rust-core-r6-mcp-agent-api, ui-redesign-0-parity-suite, ui-redesign-3-app-shell]
