@@ -9,9 +9,11 @@ const props = defineProps<{ vault: string, id: string }>()
 
 const { t } = useI18n()
 const { onNoteClick } = useShell()
-const { data } = useFetch<NoteDetail>(() => noteApi(props.vault, props.id), {
-  key: () => `note:${props.vault}:${props.id}`,
-})
+// Mounted per note (layouts/default.vue keys it), so plain component state (see NotePane).
+const data = ref<NoteDetail | null>(null)
+$fetch<NoteDetail>(noteApi(props.vault, props.id)).then((d) => {
+  data.value = d
+}, () => {})
 const backlinks = computed(() => data.value?.backlinks ?? [])
 </script>
 

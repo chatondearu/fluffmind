@@ -9,7 +9,11 @@ const { t } = useI18n()
 const route = useRoute()
 const vault = computed(() => String(route.params.vault))
 watch(vault, v => rememberVaultId(v), { immediate: true })
-const { data } = useFetch<GraphData>(() => vaultApi(vault.value, 'graph'))
+// Page state (the page is mounted per vault), not useFetch: see NotePane.
+const data = ref<GraphData | null>(null)
+$fetch<GraphData>(vaultApi(vault.value, 'graph')).then((g) => {
+  data.value = g
+}, () => {})
 useViewTitle(() => t('graph.title'))
 </script>
 
