@@ -77,9 +77,22 @@ pub struct Graph {
     pub edges: Vec<GraphEdge>,
 }
 
+/// `GET /api/search` hit (PRD-044 UI-4): `snippet` is set when only the body matched.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SearchHit {
+    pub id: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub snippet: Option<String>,
+}
+
 struct Entry {
     summary: NoteSummary,
     links: Vec<WikiLink>,
+    // shortcut: the body is kept twice (as written, and lowercased for the palette search);
+    // move to an on-disk full-text index if large vaults use too much memory.
+    body: String,
+    body_lower: String,
 }
 
 #[derive(Default)]
@@ -247,6 +260,8 @@ impl Index {
                     frontmatter: note.frontmatter,
                 },
                 links: note.links,
+                body_lower: note.content.to_lowercase(),
+                body: note.content,
             }),
             Err(e) => {
                 // One bad file must never take down the whole vault (apps/web AGENTS.md).
@@ -446,6 +461,89 @@ impl Index {
         hits.truncate(limit.clamp(1, 100) as usize);
         Ok(hits)
     }
+
+    /// The command palette's search: case-insensitive substring of the title, id or body.
+    /// Title/id hits come first, then body-only hits with a snippet around the first match;
+    /// each group sorted by title, at most `limit` (clamped to 1–100).
+    pub fn find(&self, query: &str, limit: i64) -> io::Result<Vec<SearchHit>> {
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut state = lock(&self.state);
+        self.refresh(&mut state)?;
+        let mut hits: Vec<(bool, &Entry)> = state
+            .notes
+            .values()
+            .filter_map(|e| {
+                let n = &e.summary;
+                if n.id.to_lowercase().contains(&needle) || n.title.to_lowercase().contains(&needle)
+                {
+                    Some((false, e))
+                } else if e.body_lower.contains(&needle) {
+                    Some((true, e))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        hits.sort_by(|(a_body, a), (b_body, b)| {
+            a_body
+                .cmp(b_body)
+                .then_with(|| collate(&a.summary.title, &b.summary.title))
+        });
+        hits.truncate(limit.clamp(1, 100) as usize);
+        Ok(hits
+            .into_iter()
+            .map(|(in_body, e)| SearchHit {
+                id: e.summary.id.clone(),
+                title: e.summary.title.clone(),
+                snippet: in_body.then(|| snippet(&e.body, &needle)).flatten(),
+            })
+            .collect())
+    }
+}
+
+/// Byte range in `hay` of the first case-insensitive match of `needle` (already lowercase).
+/// Walks the text as written, so the range is valid even when lowercasing changes lengths.
+fn find_ci(hay: &str, needle: &str) -> Option<(usize, usize)> {
+    for (start, _) in hay.char_indices() {
+        let mut lowered = String::new();
+        for (offset, c) in hay[start..].char_indices() {
+            lowered.extend(c.to_lowercase());
+            if lowered.len() >= needle.len() {
+                if lowered == needle {
+                    return Some((start, start + offset + c.len_utf8()));
+                }
+                break;
+            }
+            if !needle.starts_with(&lowered) {
+                break;
+            }
+        }
+    }
+    None
+}
+
+/// About 30 characters before the match and 50 after, on one line, `…` where cut.
+fn snippet(body: &str, needle: &str) -> Option<String> {
+    let (start, end) = find_ci(body, needle)?;
+    let from = body[..start]
+        .char_indices()
+        .rev()
+        .nth(29)
+        .map_or(0, |(i, _)| i);
+    let to = body[end..]
+        .char_indices()
+        .nth(50)
+        .map_or(body.len(), |(i, _)| end + i);
+    let text = body[from..to]
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let before = if from > 0 { "…" } else { "" };
+    let after = if to < body.len() { "…" } else { "" };
+    Some(format!("{before}{text}{after}"))
 }
 
 /// Exact id first, else the one note with that basename (Foam/Obsidian short links).
@@ -538,5 +636,81 @@ mod tests {
         );
         assert_eq!(relative_posix(root, Path::new("/v/a/.git/x.md")), None);
         assert_eq!(relative_posix(root, Path::new("/elsewhere/x.md")), None);
+    }
+
+    #[test]
+    fn find_matches_titles_first_then_bodies_with_a_snippet() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir(root.join("guides")).unwrap();
+        std::fs::write(
+            root.join("guides/onboarding.md"),
+            "# Onboarding\n\nFirst week.\nPair with a teammate on your first PR.\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("pairing.md"), "# Pairing rules\n\nShort.\n").unwrap();
+        std::fs::write(root.join("other.md"), "# Other\n\nNothing here.\n").unwrap();
+        let index = Index::open(root.canonicalize().unwrap(), Vec::new());
+
+        let hits = index.find("PAIR", 20).unwrap();
+        let found: Vec<_> = hits.iter().map(|h| h.id.as_str()).collect();
+        assert_eq!(found, ["pairing", "guides/onboarding"]);
+        assert_eq!(hits[0].snippet, None, "a title hit needs no snippet");
+        assert_eq!(
+            hits[1].snippet.as_deref(),
+            Some("# Onboarding First week. Pair with a teammate on your first PR.")
+        );
+        assert_eq!(
+            index.find("guides/", 20).unwrap()[0].id,
+            "guides/onboarding"
+        );
+        assert!(index.find("   ", 20).unwrap().is_empty());
+        assert_eq!(index.find("e", 1).unwrap().len(), 1);
+    }
+
+    /// PRD-044 UI-4: palette results under 100 ms on a 5 000-note vault. A measurement, not a
+    /// gate: `cargo test --release -p fluffmind-server -- --ignored --nocapture search_latency`.
+    #[test]
+    #[ignore]
+    fn search_latency_on_5000_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = "Some words about the project, its people and its process. ".repeat(40);
+        for i in 0..5000 {
+            let folder = dir.path().join(format!("f{}", i % 50));
+            std::fs::create_dir_all(&folder).unwrap();
+            let text = format!(
+                "---\ntags: [t{}]\n---\n# Note {i}\n\n{body}[[n{}]]\n",
+                i % 30,
+                i + 1
+            );
+            std::fs::write(folder.join(format!("n{i}.md")), text).unwrap();
+        }
+        let index = Index::open(dir.path().canonicalize().unwrap(), Vec::new());
+        index.list().unwrap();
+        for query in ["note 4999", "process", "zzz-nothing"] {
+            let start = std::time::Instant::now();
+            let hits = index.find(query, 20).unwrap();
+            eprintln!(
+                "find({query:?}): {} hits in {:?}",
+                hits.len(),
+                start.elapsed()
+            );
+            assert!(start.elapsed() < std::time::Duration::from_millis(100));
+        }
+    }
+
+    #[test]
+    fn snippets_cut_on_characters_and_survive_case_folding() {
+        // `İ` lowercases to two characters: the match range is still the text as written.
+        assert_eq!(
+            find_ci("xİstanbul", &"İstanbul".to_lowercase()),
+            Some((1, 10))
+        );
+        assert_eq!(find_ci("Café", "fé"), Some((2, 5)));
+        assert_eq!(find_ci("abc", "abd"), None);
+        let body = format!("{}needle{}", "é".repeat(40), "ü".repeat(60));
+        let s = snippet(&body, "needle").unwrap();
+        assert!(s.starts_with('…') && s.ends_with('…'), "{s}");
+        assert_eq!(s.chars().count(), 1 + 30 + 6 + 50 + 1);
     }
 }

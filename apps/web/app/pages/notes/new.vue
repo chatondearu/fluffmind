@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { BlockEditor, createEmptyBlock, stripTrailingEmptyBlocks } from '@fluffmind/editor-blocks'
 import type { BlockNode } from '@fluffmind/editor-blocks'
-import { FluffmindButton, FluffmindDialog, FluffmindTextField } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
 import { sanitizeFolderFromQuery } from '../../utils/note-document'
@@ -14,43 +13,7 @@ const noteId = ref('new')
 const isNew = ref(true)
 const title = ref(t('note.untitled'))
 const blocks = ref<BlockNode[]>([createEmptyBlock('paragraph')])
-const inlinePromptOpen = ref(false)
-const inlinePromptKind = ref<'link' | 'wikilink'>('link')
-const inlinePromptValue = ref('')
-let inlinePromptConfirm: ((value: string | null) => void) | null = null
-
-const inlinePromptTitle = computed(() =>
-  inlinePromptKind.value === 'link' ? t('note.linkUrl') : t('note.wikilinkTarget'),
-)
-const inlinePromptPlaceholder = computed(() =>
-  inlinePromptKind.value === 'link' ? t('notePage.linkUrlPlaceholder') : t('note.wikilinkPlaceholder'),
-)
-
-function onInlinePrompt(payload: {
-  kind: 'link' | 'wikilink'
-  confirm: (value: string | null) => void
-}) {
-  inlinePromptKind.value = payload.kind
-  inlinePromptConfirm = payload.confirm
-  inlinePromptValue.value = ''
-  inlinePromptOpen.value = true
-}
-
-function onInlinePromptConfirm() {
-  const value = inlinePromptValue.value.trim()
-  if (!value) return
-  inlinePromptConfirm?.(value)
-  inlinePromptOpen.value = false
-}
-
-watch(inlinePromptOpen, (open) => {
-  if (!open) {
-    // Closing without confirm still settles the pending Promise.
-    // The controller ignores this when submit already settled the request.
-    inlinePromptConfirm?.(null)
-    inlinePromptConfirm = null
-  }
-})
+const prompt = ref<{ request: (p: { kind: 'link' | 'wikilink', confirm: (value: string | null) => void }) => void } | null>(null)
 
 const vault = useVaultId().value
 const { status, errorMessage } = useNoteAutosave({
@@ -87,33 +50,13 @@ onBeforeUnmount(() => {
 
     <BlockEditor
       v-model="blocks"
-      @inline-prompt="onInlinePrompt"
+      @inline-prompt="prompt?.request($event)"
     />
 
     <p v-if="errorMessage" class="mt-4 text-sm text-error">
       {{ errorMessage }}
     </p>
 
-    <FluffmindDialog
-      v-model:open="inlinePromptOpen"
-      :title="inlinePromptTitle"
-      :close-label="t('common.close')"
-      @submit="onInlinePromptConfirm"
-    >
-      <FluffmindTextField
-        v-model="inlinePromptValue"
-        :aria-label="inlinePromptTitle"
-        :placeholder="inlinePromptPlaceholder"
-        autocomplete="off"
-      />
-      <template #actions>
-        <FluffmindButton variant="secondary" @click="inlinePromptOpen = false">
-          {{ t('dialog.cancel') }}
-        </FluffmindButton>
-        <FluffmindButton type="submit" :disabled="!inlinePromptValue.trim()">
-          {{ t('dialog.ok') }}
-        </FluffmindButton>
-      </template>
-    </FluffmindDialog>
+    <ShellInlinePrompt ref="prompt" />
   </div>
 </template>

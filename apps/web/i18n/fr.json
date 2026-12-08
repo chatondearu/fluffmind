@@ -219,7 +219,6 @@
     "folderPrefix": "Dossier : {folder}",
     "frontmatterInvalid": "Frontmatter YAML invalide",
     "frontmatterNotMapping": "Le frontmatter doit être un dictionnaire YAML",
-    "linkUrl": "URL du lien",
     "properties": {
       "add": "Ajouter",
       "addTagPlaceholder": "Ajouter un tag",
@@ -240,9 +239,7 @@
     "saveFailed": "Échec de l’enregistrement.",
     "saved": "Enregistré",
     "saving": "Enregistrement…",
-    "untitled": "Sans titre",
-    "wikilinkPlaceholder": "chemin de la note",
-    "wikilinkTarget": "Cible du wikilink"
+    "untitled": "Sans titre"
   },
   "notePage": {
     "backlinks": "Liens entrants",
@@ -262,9 +259,51 @@
     "saved": "Enregistré",
     "saving": "Enregistrement…",
     "shortcuts": "Raccourcis clavier",
-    "untitled": "Sans titre",
-    "wikilinkTarget": "Cible du wikilink",
-    "wikilinkTargetPlaceholder": "chemin de la note"
+    "untitled": "Sans titre"
+  },
+  "palette": {
+    "command": {
+      "addVault": "Ajouter un vault…",
+      "graph": "Ouvrir le graphe",
+      "invite": "Inviter des personnes…",
+      "lock": "Verrouiller maintenant",
+      "newNote": "Nouvelle note",
+      "openRight": "Ouvrir une note à droite…",
+      "settings": "Ouvrir les réglages",
+      "snapshot": "Instantané maintenant",
+      "switchVault": "Changer de vault…",
+      "today": "Ouvrir la note du jour",
+      "toggleMarkdown": "Basculer Markdown / Rendu",
+      "toggleRail": "Afficher ou masquer les notes liées",
+      "toggleTheme": "Changer de thème"
+    },
+    "count": "Aucun résultat | {n} résultat | {n} résultats",
+    "create": "Créer la note « {title} »",
+    "current": "actuel",
+    "group": {
+      "commands": "Commandes",
+      "create": "Créer",
+      "notes": "Notes",
+      "recent": "Récentes",
+      "tags": "Tags",
+      "vaults": "Vaults"
+    },
+    "keys": {
+      "esc": "Échap",
+      "navigate": "naviguer",
+      "open": "ouvrir",
+      "openRight": "ouvrir à droite"
+    },
+    "noResults": "Aucun résultat",
+    "placeholder": "Chercher des notes, des tags, ou tapez > pour les commandes",
+    "results": "Résultats",
+    "tagCount": "{n} note | {n} notes",
+    "title": {
+      "all": "Palette de commandes",
+      "link": "Lier à quelle note ?",
+      "notes": "Aller à une note",
+      "vaults": "Changer de vault"
+    }
   },
   "settings": {
     "agent": {
@@ -534,6 +573,11 @@
       "newTab": "{mod}clic",
       "split": "Alt+clic"
     },
+    "loadFailed": {
+      "body": "Le serveur n’a pas répondu. Vérifiez la connexion, puis réessayez.",
+      "retry": "Réessayer",
+      "title": "Impossible de charger ce vault"
+    },
     "markdownSource": "Source Markdown de {title}",
     "menu": {
       "copyLink": "Copier le lien",
@@ -604,7 +648,6 @@
     "renameFolderHelp": "Nouveau nom pour ce dossier.",
     "renameNoteHelp": "Nouveau titre pour cette note (utilisé comme identifiant).",
     "search": "Rechercher",
-    "searchPlaceholder": "Rechercher une note…",
     "signIn": "Se connecter",
     "signOut": "Se déconnecter",
     "signingOut": "Déconnexion…",

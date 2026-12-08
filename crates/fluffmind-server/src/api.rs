@@ -42,6 +42,7 @@ pub(crate) fn routes() -> Router<Shared> {
             patch(rename_folder).delete(delete_folder),
         )
         .route("/api/graph", get(graph))
+        .route("/api/search", get(search))
         .route("/api/sync-status", get(sync_status))
         .route("/api/sync/snapshot", post(snapshot_now))
         .route("/api/events", get(events))
@@ -261,6 +262,20 @@ async fn delete_folder(
 
 async fn graph(Ui(_, vault): Ui) -> Result<Json<Value>, ApiError> {
     Ok(Json(json!(vault.graph().await?)))
+}
+
+/// `[{ id, title, snippet? }]` (PRD-044 UI-4, the command palette): title, id and body
+/// matches, `limit` defaulting to 20.
+async fn search(
+    Ui(_, vault): Ui,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let query = params.get("q").cloned().unwrap_or_default();
+    let limit = params
+        .get("limit")
+        .and_then(|l| l.trim().parse().ok())
+        .unwrap_or(20);
+    Ok(Json(json!(vault.find(query, limit).await?)))
 }
 
 /// `{ snapshot }`, as Node answers for a core-backed vault (R3).

@@ -35,7 +35,7 @@ const board = computed(() => !!data.value && isBoard(data.value.note))
 // "Show Markdown" on a board opens its file in the editor (UI-7 adds the Board / Markdown switch).
 const asMarkdown = ref(false)
 watch(() => state.value.markdown, (r) => {
-  if (r?.vault === props.vault && r.id === props.id) asMarkdown.value = true
+  if (r?.vault === props.vault && r.id === props.id) asMarkdown.value = r.toggle ? !asMarkdown.value : true
 })
 
 if (props.pane === 0) {

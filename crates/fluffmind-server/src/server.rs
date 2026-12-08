@@ -472,7 +472,11 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
         .any(|p| path == *p || path.starts_with(&format!("{p}/")))
         || matches!(
             path,
-            "/api/graph" | "/api/sync-status" | "/api/sync/snapshot" | "/api/events"
+            "/api/graph"
+                | "/api/search"
+                | "/api/sync-status"
+                | "/api/sync/snapshot"
+                | "/api/events"
         );
     if ui {
         return Need::Ui(read_or_write);

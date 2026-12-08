@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { FluffmindIconButton, FluffmindTextField } from '@fluffmind/design-system/src/components'
+import { FluffmindIconButton } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
-import { buildVaultTree } from '../utils/vault-tree'
-import { noteTags, tagColor, vaultTags } from '../utils/shell'
+import { endSession } from '../composables/useVaults'
+import { tagColor, vaultTags } from '../utils/shell'
 
 // The sidebar landmark "Vault" (prototype sidebarHtml). On mobile it is the drawer, in the
 // order it shows: the tree scrolls on top, Search / New note / Today's note / Graph and the
@@ -13,65 +13,25 @@ const props = defineProps<{ mobile: boolean }>()
 const { t } = useI18n()
 const route = useRoute()
 const { vaultId: vault, readOnly, lockable, team } = useVaults()
-const { currentNote, createNote } = useShell()
+const { currentNote, newNote: createNewNote, todaysNote: createTodaysNote } = useShell()
 const { effective: theme, toggle: toggleTheme } = useTheme()
 const { notes, tree, isExpanded, setExpanded, expandTo } = useVaultTree(vault)
 const { pins } = usePins(vault)
+const palette = usePalette()
 
 const activeId = computed(() => currentNote.value?.vault === vault.value ? currentNote.value.id : null)
 watch(activeId, id => id && expandTo(id), { immediate: true })
 
-// "Search" filters the tree until the command palette (UI-4) takes it over.
-const filtering = ref(false)
-const query = ref('')
-const filterField = ref<{ $el: HTMLElement } | null>(null)
-async function search() {
-  filtering.value = !filtering.value
-  query.value = ''
-  await nextTick()
-  filterField.value?.$el.querySelector('input')?.focus()
-}
-const shownTree = computed(() => {
-  const q = query.value.trim().toLowerCase()
-  if (!q) return tree.value
-  return buildVaultTree(notes.value.filter(n => `${n.title} ${n.id} ${noteTags(n).join(' ')}`.toLowerCase().includes(q)))
-})
-const expanded = (path: string) => !!query.value.trim() || isExpanded(path)
-
 const titleOf = (id: string) => notes.value.find(n => n.id === id)?.title ?? id.split('/').pop()!
 const pinned = computed(() => pins.value.filter(id => notes.value.some(n => n.id === id)))
 const tags = computed(() => vaultTags(notes.value).slice(0, 8))
+const newNote = () => void createNewNote(vault.value)
+const todaysNote = () => void createTodaysNote(vault.value)
 
-function newNote() {
-  const base = slugifyNoteId(t('note.untitled'))
-  let id = base
-  for (let i = 2; notes.value.some(n => n.id === id); i++) id = `${base}-${i}`
-  void createNote(vault.value, id, `# ${t('note.untitled')}\n\n`)
-}
-
-function todaysNote() {
-  const d = new Date()
-  const day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-')
-  void createNote(vault.value, `journal/${day}`, `---\ntags: [journal]\n---\n# ${day}\n\n- \n`)
-}
-
-interface SnapshotStatus { mode: string, status: 'off' | 'unavailable' | 'clean' | 'pending' | 'diverged' | 'error' }
 // The sidebar is mounted per vault (layouts/default.vue): its vault never changes.
-const snapshot = ref<SnapshotStatus>()
+const { status: snapshot, label: snapshotLabel } = useSnapshotStatus(vault.value)
 onMounted(async () => {
   snapshot.value = (await $fetch<{ snapshot?: SnapshotStatus }>(vaultApi(vault.value, 'sync-status')).catch(() => null))?.snapshot
-})
-const snapshotLabel = computed(() => {
-  const s = snapshot.value
-  if (!s) return ''
-  if (s.mode === 'off' || s.status === 'off') return t('sync.snapshot.off')
-  return {
-    unavailable: t('sync.snapshot.unavailable'),
-    clean: t('sync.snapshot.clean'),
-    pending: t('sync.snapshot.pending'),
-    diverged: t('sync.snapshot.diverged'),
-    error: t('sync.snapshot.error'),
-  }[s.status]
 })
 const snapshotDot = computed(() => ({
   off: 'dot-off',
@@ -81,12 +41,6 @@ const snapshotDot = computed(() => ({
   diverged: 'dot-error',
   error: 'dot-error',
 })[snapshot.value?.mode === 'off' ? 'off' : snapshot.value?.status ?? 'off'])
-
-/** Lock (solo PIN/password) or sign out (team): the binary then serves its own page. */
-async function endSession() {
-  await $fetch('/logout', { method: 'POST', body: {} }).catch(() => {})
-  window.location.reload()
-}
 </script>
 
 <template>
@@ -96,19 +50,9 @@ async function endSession() {
     </div>
     <div class="sidebar-scroll">
       <div v-if="!props.mobile" class="sb-actions" data-testid="sb-actions">
-        <ShellSidebarActions :read-only="readOnly" @search="search" @new-note="newNote" @today="todaysNote" />
+        <ShellSidebarActions :read-only="readOnly" @search="palette.open('all')" @new-note="newNote" @today="todaysNote" />
       </div>
       <div class="sb-tree">
-        <FluffmindTextField
-          v-if="filtering"
-          ref="filterField"
-          v-model="query"
-          type="search"
-          class="mx-2 mt-2"
-          :aria-label="t('sidebar.searchPlaceholder')"
-          :placeholder="t('sidebar.searchPlaceholder')"
-          @keydown.esc.stop="filtering = false"
-        />
         <div v-if="pinned.length" class="sb-section" data-testid="sb-pinned">
           <div class="sb-label">
             {{ t('sidebar.pinned') }}
@@ -127,12 +71,12 @@ async function endSession() {
           </div>
           <ul class="tree">
             <VaultTreeItem
-              v-for="node in shownTree"
+              v-for="node in tree"
               :key="node.path"
               :node="node"
               :vault="vault"
               :active-id="activeId"
-              :is-expanded="expanded"
+              :is-expanded="isExpanded"
               :read-only="readOnly"
               @toggle="path => setExpanded(path, !isExpanded(path))"
             />
@@ -157,7 +101,7 @@ async function endSession() {
     </div>
     <template v-if="props.mobile">
       <div class="sb-actions" data-testid="sb-actions">
-        <ShellSidebarActions :read-only="readOnly" @search="search" @new-note="newNote" @today="todaysNote" />
+        <ShellSidebarActions :read-only="readOnly" @search="palette.open('all')" @new-note="newNote" @today="todaysNote" />
       </div>
       <div class="sidebar-head">
         <ShellVaultSwitcher />

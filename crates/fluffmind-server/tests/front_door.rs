@@ -174,6 +174,13 @@ async fn notes_and_folders_work_like_the_node_api() {
     assert_eq!(body["folders"], json!(["work"]));
     let (status, _) = send(&app, Method::GET, "/api/graph", None).await;
     assert_eq!(status, StatusCode::OK);
+    // The command palette searches bodies too (UI-4); `snippet` only for a body match.
+    let (status, body) = send(&app, Method::GET, "/api/search?q=WORK", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body[0]["id"], "work/ideas");
+    assert!(body[0].get("snippet").is_none());
+    let (_, body) = send(&app, Method::GET, "/api/search?q=", None).await;
+    assert_eq!(body, json!([]));
 
     let (status, _) = send(&app, Method::DELETE, "/api/folders/work", None).await;
     assert_eq!(status, StatusCode::CONFLICT, "not empty without recursive");

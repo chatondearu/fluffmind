@@ -73,9 +73,45 @@ test('meta: item tests never skip on their own (the shape gate is the only way o
   expect(offenders).toEqual([])
 })
 
-test('meta: every status.json item has exactly one test', () => {
+/** `item('id', …, { part: 'x' })` calls of the spec files: `id` or `id#part`, one per test. */
+function itemTests (sources: string[]) {
+  return sources.flatMap(src => [...src.matchAll(/item\('([^']+)'[^\n]*/g)].map((m) => {
+    const part = /part: '([^']+)'/.exec(m[0])?.[1]
+    return part ? `${m[1]}#${part}` : m[1]!
+  }))
+}
+
+/** Items without exactly one test: one plain test, or two or more tests with distinct parts. */
+function badItemTests (tests: string[], ids: string[]) {
+  const byId = new Map<string, string[]>()
+  for (const t of tests) {
+    const id = t.split('#')[0]!
+    byId.set(id, [...byId.get(id) ?? [], t])
+  }
+  const ok = (list: string[]) => list.length === 1
+    ? !list[0]!.includes('#')
+    : list.length > 1 && list.every(t => t.includes('#')) && new Set(list).size === list.length
+  return [
+    ...ids.filter(id => !ok(byId.get(id) ?? [])),
+    ...[...byId.keys()].filter(id => !ids.includes(id)),
+  ].sort()
+}
+
+test('meta: every status.json item has exactly one test (or one per shape part)', () => {
   test.skip(test.info().project.name !== 'prototype', 'repository check, once per run')
-  const ids = readdirSync(__dirname).filter(f => f.endsWith('.spec.ts'))
-    .flatMap(f => [...readFileSync(path.join(__dirname, f), 'utf8').matchAll(/item\('([^']+)'/g)].map(m => m[1]))
-  expect(ids.sort()).toEqual(Object.keys(items).sort())
+  const sources = readdirSync(__dirname).filter(f => f.endsWith('.spec.ts') && f !== 'meta.spec.ts')
+    .map(f => readFileSync(path.join(__dirname, f), 'utf8'))
+  expect(badItemTests(itemTests(sources), Object.keys(items))).toEqual([])
+})
+
+test('meta: a split item has distinct parts and no plain test next to them', () => {
+  const ids = ['a.one', 'b.two']
+  expect(badItemTests(['a.one', 'b.two#solo', 'b.two#team'], ids)).toEqual([])
+  expect(badItemTests(['a.one', 'a.one', 'b.two'], ids)).toEqual(['a.one'])
+  expect(badItemTests(['a.one', 'b.two', 'b.two#team'], ids)).toEqual(['b.two'])
+  expect(badItemTests(['a.one', 'b.two#solo', 'b.two#solo'], ids)).toEqual(['b.two'])
+  expect(badItemTests(['a.one'], ids)).toEqual(['b.two'])
+  expect(badItemTests(['a.one', 'b.two', 'c.three'], ids)).toEqual(['c.three'])
+  expect(itemTests([`test(...item('b.two', 'x', { part: 'solo' }), async () => {})\ntest(...item('a.one', 'y'), …)`]))
+    .toEqual(['b.two#solo', 'a.one'])
 })

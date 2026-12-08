@@ -1,5 +1,5 @@
 import type { MaybeRefOrGetter } from 'vue'
-import { reactive, toValue } from 'vue'
+import { computed, reactive, ref, toValue, watch } from 'vue'
 import type { NoteSummary } from '../utils/vault-types'
 
 import { noteTitle } from '../utils/shell'
@@ -11,6 +11,8 @@ export interface VaultNotes { notes: NoteSummary[], folders?: string[] }
 // empty flash when a vault comes back) and fetched again on each mount. Not useFetch: a key
 // whose components all unmounted came back empty (Nuxt 4 purge), e.g. on a vault round trip.
 const store = reactive<Record<string, VaultNotes>>({})
+/** The vault's last list request failed. */
+const failed = reactive<Record<string, boolean>>({})
 const loading = new Map<string, Promise<void>>()
 
 function load(vault: string, force = false): Promise<void> {
@@ -19,9 +21,11 @@ function load(vault: string, force = false): Promise<void> {
   const next = $fetch<VaultNotes>(vaultApi(vault, 'notes'))
     .then((data) => {
       store[vault] = { ...data, notes: data.notes.map(n => ({ ...n, title: noteTitle(n) })) }
+      failed[vault] = false
+    }, () => {
+      // The last list stays; `error` tells a failed first load from an empty vault.
+      failed[vault] = true
     })
-    // The last list stays; the pages say what failed.
-    .catch(() => {})
     .finally(() => {
       if (loading.get(vault) === next) loading.delete(vault)
     })
@@ -33,7 +37,21 @@ function load(vault: string, force = false): Promise<void> {
 export function useVaultNotes(vault: MaybeRefOrGetter<string>) {
   const data = computed<VaultNotes | undefined>(() => store[toValue(vault)])
   const ready = load(toValue(vault))
-  return { data, ready, pending: computed(() => !data.value), refresh: () => load(toValue(vault), true) }
+  // A vault getter (NoteDialogs) can change without a remount: fetch the new vault then.
+  watch(() => toValue(vault), v => void load(v))
+  return {
+    data,
+    ready,
+    pending: computed(() => !data.value),
+    /** No list could be loaded (an empty vault has `data` with no notes). */
+    error: computed(() => !data.value && !!failed[toValue(vault)]),
+    refresh: () => load(toValue(vault), true),
+  }
+}
+
+/** The loaded notes of a vault, outside a component (none before its first answer). */
+export function notesOf(vault: string) {
+  return store[vault]?.notes ?? []
 }
 
 /** After a write: a new request, never one that started before the write. */

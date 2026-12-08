@@ -1,9 +1,36 @@
 import { describe, expect, it } from 'vitest'
 import { inlinesToMarkdown, inlinesToPlainText } from './inlines'
-import { selectionHasMark, splitInlinesAt, toggleMark, wrapLink, wrapWikilink } from './inline-marks'
+import {
+  insertWikilinkAt,
+  matchLinkTrigger,
+  selectionHasMark,
+  splitInlinesAt,
+  toggleMark,
+  wrapLink,
+  wrapWikilink,
+} from './inline-marks'
 import type { InlineNode } from './types'
 
 const plain = (value: string): InlineNode[] => [{ type: 'text', value }]
+
+describe('[[ link picker trigger', () => {
+  it('fires on a typed [[ in plain text only', () => {
+    expect(matchLinkTrigger(plain('see [['), 6)).toBe(4)
+    expect(matchLinkTrigger(plain('[['), 2)).toBe(0)
+    expect(matchLinkTrigger(plain('see [[x'), 7)).toBeNull()
+    expect(matchLinkTrigger(plain('[[['), 3)).toBeNull()
+    expect(matchLinkTrigger(plain('\\[['), 3)).toBeNull()
+    expect(matchLinkTrigger([{ type: 'inlineCode', value: 'a[[' }], 3)).toBeNull()
+    expect(matchLinkTrigger([...helloWorldBold, { type: 'text', value: ' [[' }], 14)).toBe(12)
+  })
+
+  it('replaces the brackets with the picked note', () => {
+    const { inlines, caret } = insertWikilinkAt(plain('see [[ now'), 4, 'roadmap')
+    expect(inlinesToMarkdown(inlines)).toBe('see [[roadmap]] now')
+    expect(caret).toBe(11)
+    expect(inlinesToMarkdown(insertWikilinkAt(plain('[['), 0, 'guides/a').inlines)).toBe('[[guides/a]]')
+  })
+})
 
 const helloWorldBold: InlineNode[] = [
   { type: 'text', value: 'hello ' },

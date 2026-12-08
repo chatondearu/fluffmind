@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
 use crate::fsio::write_atomic;
-use crate::index::{in_content_roots, Graph, GraphNode, Index, NoteRead, NoteSummary};
+use crate::index::{in_content_roots, Graph, GraphNode, Index, NoteRead, NoteSummary, SearchHit};
 use crate::parser::{parse_note, serialize_note_file};
 
 /// Marks an explicit (possibly empty) folder; same name as the Node server's.
@@ -163,6 +163,11 @@ impl Vault {
 
     pub async fn search(&self, query: String, limit: i64) -> Result<Vec<GraphNode>, VaultError> {
         self.with_index(move |index| index.search(&query, limit))
+            .await
+    }
+
+    pub async fn find(&self, query: String, limit: i64) -> Result<Vec<SearchHit>, VaultError> {
+        self.with_index(move |index| index.find(&query, limit))
             .await
     }
 

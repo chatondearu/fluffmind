@@ -1,0 +1,289 @@
+<script setup lang="ts">
+import { useToast } from '@fluffmind/design-system/src/components'
+import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
+import { useI18n } from 'vue-i18n'
+
+import { MOD, recentNotes } from '../../composables/useShell'
+import { endSession } from '../../composables/useVaults'
+import { slugifyNoteId } from '../../utils/note-document'
+import { availableCommands, paletteItems, type CommandId, type PaletteItem, type SearchHit } from '../../utils/palette'
+import { isBoard, vaultTags } from '../../utils/shell'
+
+// The command palette, quick switcher, vault switcher and `[[` link picker (PRD-044 UI-4,
+// prototype openPalette): a combobox over a listbox in a modal dialog. Below 768px it is a
+// bottom sheet with the input under the results ("mobile tout en bas", owner 2026-12-07).
+// Mounted per vault (layouts/default.vue).
+const { t } = useI18n()
+const toast = useToast()
+const { request, open, close } = usePalette()
+const shell = useShell()
+const { vaultId: vault, vaults, readOnly, lockable, team, admin, canAddVault } = useVaults()
+const { toggle: toggleTheme } = useTheme()
+const { data } = useVaultNotes(vault)
+const { status: snapshot, label: snapshotLabel } = useSnapshotStatus(vault.value)
+
+const mode = computed(() => request.value?.mode ?? 'all')
+const query = ref('')
+const sel = ref(0)
+const hits = ref<SearchHit[]>([])
+const input = ref<HTMLInputElement | null>(null)
+/** A pick handed the focus to its requester: no focus back to the opener. */
+let handOff = false
+
+const COMMANDS = computed<Record<CommandId, { label: string, icon: string, hint?: string }>>(() => ({
+  newNote: { label: t('palette.command.newNote'), icon: 'i-lucide-plus' },
+  today: { label: t('palette.command.today'), icon: 'i-lucide-calendar' },
+  toggleMarkdown: { label: t('palette.command.toggleMarkdown'), icon: 'i-lucide-code', hint: `${MOD}⇧M` },
+  graph: { label: t('palette.command.graph'), icon: 'i-lucide-git-fork' },
+  switchVault: { label: t('palette.command.switchVault'), icon: 'i-lucide-folder' },
+  toggleTheme: { label: t('palette.command.toggleTheme'), icon: 'i-lucide-moon' },
+  toggleRail: { label: t('palette.command.toggleRail'), icon: 'i-lucide-panel-right' },
+  openRight: { label: t('palette.command.openRight'), icon: 'i-lucide-columns-2' },
+  snapshot: { label: t('palette.command.snapshot'), icon: 'i-lucide-git-commit-horizontal' },
+  settings: { label: t('palette.command.settings'), icon: 'i-lucide-settings-2' },
+  addVault: { label: t('palette.command.addVault'), icon: 'i-lucide-plus' },
+  lock: { label: t('palette.command.lock'), icon: 'i-lucide-lock' },
+  invite: { label: t('palette.command.invite'), icon: 'i-lucide-users' },
+}))
+const commands = computed(() => availableCommands({
+  readOnly: readOnly.value,
+  lockable: lockable.value,
+  team: team.value,
+  admin: admin.value,
+  canAddVault: canAddVault.value,
+}).map(id => ({ id, ...COMMANDS.value[id] })))
+
+const notes = computed(() => data.value?.notes ?? [])
+// Read when the palette opens: the notes shown since are on the page anyway.
+const recent = ref<string[]>([])
+const items = computed(() => paletteItems({
+  mode: mode.value,
+  query: query.value,
+  notes: notes.value.map(n => ({ id: n.id, title: n.title, board: isBoard(n) })),
+  hits: hits.value,
+  recent: recent.value,
+  tags: vaultTags(notes.value),
+  commands: commands.value,
+  vaults: vaults.value,
+}))
+
+const GROUPS = computed(() => ({
+  recent: t('palette.group.recent'),
+  notes: t('palette.group.notes'),
+  tags: t('palette.group.tags'),
+  commands: t('palette.group.commands'),
+  create: t('palette.group.create'),
+  vaults: t('palette.group.vaults'),
+}))
+const title = computed(() => ({
+  all: t('palette.title.all'),
+  notes: t('palette.title.notes'),
+  link: t('palette.title.link'),
+  vaults: t('palette.title.vaults'),
+})[mode.value])
+const placeholder = computed(() => mode.value === 'all' ? t('palette.placeholder') : title.value)
+
+function label(item: PaletteItem) {
+  if (item.kind === 'tag') return `#${item.tag}`
+  if (item.kind === 'create') return t('palette.create', { title: item.title })
+  return item.label
+}
+function hint(item: PaletteItem) {
+  switch (item.kind) {
+    case 'note': return item.snippet ?? `${item.id}.md`
+    case 'tag': return t('palette.tagCount', { n: item.count }, item.count)
+    case 'command': return item.hint ?? ''
+    case 'vault': return item.vault === vault.value ? t('palette.current') : ''
+    default: return ''
+  }
+}
+function icon(item: PaletteItem) {
+  switch (item.kind) {
+    case 'note': return item.board ? 'i-lucide-square-kanban' : 'i-lucide-file'
+    case 'tag': return 'i-lucide-tag'
+    case 'command': return item.icon
+    case 'create': return 'i-lucide-plus'
+    case 'vault': return 'i-lucide-folder'
+  }
+  return ''
+}
+
+// A new request (another mode) starts over: empty query, first row.
+watch(request, (r) => {
+  if (!r) return
+  query.value = ''
+  sel.value = 0
+  recent.value = recentNotes(vault.value)
+  nextTick(() => input.value?.focus())
+})
+
+// Body matches come from the server (`GET /api/search`); a later query wins.
+let searching: Promise<void> | null = null
+let seq = 0
+watch([query, mode], ([q]) => {
+  sel.value = 0
+  hits.value = []
+  const term = q.trim()
+  const n = ++seq
+  if (!request.value || mode.value === 'vaults' || !term || term.startsWith('>')) {
+    searching = null
+    return
+  }
+  searching = $fetch<SearchHit[]>(vaultApi(vault.value, `search?q=${encodeURIComponent(term)}&limit=20`))
+    .then((found) => {
+      if (n === seq) hits.value = found
+    }, () => {})
+})
+watch(items, (list) => {
+  sel.value = Math.min(sel.value, Math.max(0, list.length - 1))
+})
+
+const optionId = (i: number) => `palette-option-${i}`
+const active = computed(() => items.value.length ? optionId(sel.value) : undefined)
+watch(sel, i => nextTick(() => document.getElementById(optionId(i))?.scrollIntoView({ block: 'nearest' })))
+
+async function snapshotNow() {
+  try {
+    const res = await $fetch<{ snapshot: SnapshotStatus }>(vaultApi(vault.value, 'sync/snapshot'), { method: 'POST', body: {} })
+    snapshot.value = res.snapshot
+    toast.show(snapshotLabel.value)
+  }
+  catch {
+    toast.show(t('sync.snapshotFailed'), 'error')
+  }
+}
+
+function run(id: CommandId) {
+  const v = vault.value
+  // These two stay open, in another mode.
+  if (id === 'switchVault') return open('vaults')
+  if (id === 'openRight') return open('notes', { onPick: note => shell.openSplit(v, note) })
+  close(true)
+  switch (id) {
+    case 'newNote': return void shell.newNote(v)
+    case 'today': return void shell.todaysNote(v)
+    case 'toggleMarkdown': return shell.toggleMarkdown()
+    case 'graph': return void navigateTo(`/v/${encodeURIComponent(v)}/graph`)
+    case 'toggleTheme': return toggleTheme()
+    case 'toggleRail': return shell.toggleRail()
+    case 'snapshot': return void snapshotNow()
+    case 'settings': return void navigateTo('/settings/appearance')
+    // Its screens are UI-8 (onboarding) and UI-9 (team settings).
+    case 'addVault': return void navigateTo('/onboarding')
+    case 'lock': return void endSession()
+    case 'invite': return void navigateTo('/settings/team')
+  }
+}
+
+/** `split`: ⌘↵ / ⌘-click opens a note to the right. */
+async function pick(i: number, split = false) {
+  const item = items.value[i]
+  if (!item) return
+  const v = vault.value
+  if (item.kind === 'command') return run(item.command)
+  const onPick = request.value?.onPick
+  close(true)
+  if (item.kind === 'note') {
+    // The requester (the editor) puts the focus back itself, after the link.
+    handOff = !!onPick
+    if (onPick) return onPick(item.id)
+    return split ? shell.openSplit(v, item.id) : void shell.go(v, item.id)
+  }
+  if (item.kind === 'create') return void shell.createNote(v, slugifyNoteId(item.title), `# ${item.title}\n\n`)
+  if (item.kind === 'tag') return void navigateTo(`/v/${encodeURIComponent(v)}/tag/${encodeURIComponent(item.tag)}`)
+  if (item.kind === 'vault') return void navigateTo(`/v/${encodeURIComponent(item.vault)}`)
+}
+
+async function onKeydown(event: KeyboardEvent) {
+  const last = items.value.length - 1
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    sel.value = Math.min(sel.value + 1, last)
+  }
+  else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    sel.value = Math.max(sel.value - 1, 0)
+  }
+  else if (event.key === 'Enter' && !event.isComposing) {
+    event.preventDefault()
+    const split = event.metaKey || event.ctrlKey
+    // A body match may still be on its way: pick from the answer to what was typed.
+    if (searching) await searching
+    void pick(sel.value, split)
+  }
+}
+
+function onOpenChange(isOpen: boolean) {
+  if (!isOpen) close()
+}
+
+function onCloseAutoFocus(event: Event) {
+  if (handOff) event.preventDefault()
+  handOff = false
+}
+
+// A request still open when the vault's palette goes (another vault) is cancelled.
+onBeforeUnmount(() => {
+  if (request.value) close()
+})
+</script>
+
+<template>
+  <DialogRoot :open="!!request" @update:open="onOpenChange">
+    <DialogPortal>
+      <DialogOverlay class="scrim palette-scrim" />
+      <DialogContent class="palette" :aria-describedby="undefined" @open-auto-focus.prevent="input?.focus()" @close-auto-focus="onCloseAutoFocus">
+        <DialogTitle class="sr-only">
+          {{ title }}
+        </DialogTitle>
+        <div class="palette-input">
+          <span class="i-lucide-search icon" aria-hidden="true" />
+          <input
+            ref="input"
+            v-model="query"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="palette-list"
+            aria-autocomplete="list"
+            :aria-activedescendant="active"
+            :aria-label="placeholder"
+            :placeholder="placeholder"
+            autocomplete="off"
+            spellcheck="false"
+            @keydown="onKeydown"
+          >
+          <kbd>{{ t('palette.keys.esc') }}</kbd>
+        </div>
+        <ul id="palette-list" class="palette-list" role="listbox" :aria-label="t('palette.results')">
+          <template v-for="(item, i) in items" :key="`${item.group}:${i}`">
+            <li v-if="i === 0 || items[i - 1]!.group !== item.group" class="group" role="presentation">
+              {{ GROUPS[item.group] }}
+            </li>
+            <li
+              :id="optionId(i)"
+              role="option"
+              :aria-selected="i === sel"
+              @click="pick(i, $event.metaKey || $event.ctrlKey)"
+              @mousemove="sel = i"
+            >
+              <span :class="icon(item)" class="icon" aria-hidden="true" />
+              <span class="grow">{{ label(item) }}</span>
+              <span class="caption hint">{{ hint(item) }}</span>
+            </li>
+          </template>
+          <li v-if="!items.length" class="group" role="presentation">
+            {{ t('palette.noResults') }}
+          </li>
+        </ul>
+        <div class="palette-foot">
+          <span><kbd>↑</kbd><kbd>↓</kbd> {{ t('palette.keys.navigate') }}</span>
+          <span><kbd>↵</kbd> {{ t('palette.keys.open') }}</span>
+          <span v-if="mode === 'all' || mode === 'notes'"><kbd>{{ `${MOD}↵` }}</kbd> {{ t('palette.keys.openRight') }}</span>
+        </div>
+        <div class="sr-only" aria-live="polite" aria-atomic="true">
+          {{ t('palette.count', { n: items.length }, items.length) }}
+        </div>
+      </DialogContent>
+    </DialogPortal>
+  </DialogRoot>
+</template>

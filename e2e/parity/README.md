@@ -69,7 +69,9 @@ Checklist: [`foam/board/epic-ui-redesign.md`](../../foam/board/epic-ui-redesign.
   always means "ran and passed on the app" (`shapeGate` in `parity.ts`, proven by `meta.spec.ts`). The
   first `open()` of a test picks its instance; a later `open()` of another shape (a test with a solo page and
   a team page, e.g. `settings.layout`, `palette.commands`) fails once its item is done, since no single
-  instance runs it whole: split the test or its shapes before setting it done. Add an
+  instance runs it whole: split the test or its shapes before setting it done (one test per
+shape under the same id, `item(id, title, { part: 'solo' })` / `{ part: 'team' }`, as
+`palette.commands` does; `meta.spec.ts` allows two or more distinct parts instead of one test). Add an
   instance (a project) when a done item needs a new shape. The `parity-ui` job builds the SPA and the
   server and runs the suite with `PARITY_APP_BIN`.
 - **Clock**: `page.clock` fakes the browser's time only. On the app, the lockout (`lock.lockout`) is

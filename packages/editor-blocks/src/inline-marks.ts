@@ -276,3 +276,34 @@ export function wrapWikilink(
   }
   return normalizeInlines([...left, wikilink, ...right])
 }
+
+/**
+ * `[[` just typed in plain text, right before `caret` (PRD-044 UI-4: it opens the link
+ * picker): the offset of the brackets, else null. A third `[` or an escaped one is text.
+ */
+export function matchLinkTrigger(inlines: InlineNode[], caret: number): number | null {
+  const at = caret - 2
+  if (at < 0) return null
+  // The brackets must sit in one text node, not in code or a link. Offsets are the DOM's
+  // (`getSelectionOffset`), caret artifacts included.
+  const { left, right } = splitInlines(inlines, at)
+  const node = right[0]
+  if (node?.type !== 'text' || !node.value.startsWith('[[')) return null
+  const before = inlinesToPlainText(left)
+  return before.endsWith('[') || before.endsWith('\\') ? null : at
+}
+
+/** Replaces the `[[` at `at` with a wikilink to `target`; the caret goes after it. */
+export function insertWikilinkAt(
+  inlines: InlineNode[],
+  at: number,
+  target: string,
+): { inlines: InlineNode[], caret: number } {
+  const { left, right } = splitInlines(inlines, at)
+  const { right: rest } = splitInlines(right, 2)
+  const link: InlineNode = { type: 'wikilink', value: target, target }
+  return {
+    inlines: normalizeInlines([...left, link, ...(rest.length ? rest : [{ type: 'text' as const, value: '' }])]),
+    caret: at + target.length,
+  }
+}
