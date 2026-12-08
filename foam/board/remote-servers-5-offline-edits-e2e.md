@@ -1,0 +1,45 @@
+---
+title: "feat(web): no lost edit when a remote drops; remote e2e and docs"
+status: backlog
+priority: P1
+updated: 2026-12-08
+blocked_by: [remote-servers-4-switcher-ui]
+---
+
+Epic: [[epic-remote-servers]] · PRD [[../../prd/PRD-045-remote-servers|PRD-045]] § 3, 5, 10 ·
+ADR [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] § 7. Closes the epic.
+
+## Goal
+
+Editing a remote note never loses text when the server drops or the credential is revoked, and
+the whole feature is covered end to end and documented.
+
+## Scope
+
+- `useNoteAutosave` / `useBoardAutosave`: a `502 offline` keeps the buffer, shows "Offline — not
+  saved" (note and board), retries when the vault's status is back `online` (status poll on
+  focus and every 30 s while dirty, plus the SSE reconnect) with the same `expectedContentHash`,
+  so a change made on the server meanwhile is the usual 409 conflict, never an overwrite.
+  `502 signed-out` keeps the buffer and offers Sign in again. `beforeunload` warns while a remote
+  buffer is unsaved. No local cache (R3a): a reload drops the unsaved buffer after the warning.
+- Create / rename / delete / move on an offline remote: refused with the offline message, nothing
+  half-done locally.
+- e2e (extends `e2e/parity/remote.spec.ts`): live update both ways (save on the laptop instance,
+  the remote's own tab updates, and back); remote stopped mid-edit → banner → remote restarted →
+  saved; note changed on the remote meanwhile → conflict shown; device revoked on the remote
+  (Settings → Sessions) → "signed out" → sign in again → saved.
+- Docs: `apps/docs` page "Connect to a remote server" (modes supported, HTTPS rule, SSH tunnel for
+  a PIN server, revoke a laptop, forward-auth not supported); README one paragraph;
+  AGENTS.md (registry, proxy, device credential, route tables); PRD-045 metrics measured.
+
+## Acceptance
+
+- [ ] The four e2e scenarios above pass on CI (job `parity-ui`, app target).
+- [ ] PRD-045 success metrics written in the PRD; ADR-025 → `accepted`; epic acceptance ticked.
+- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, cargo checks green.
+
+## Guard tests
+
+- Unit (autosave): 502 offline keeps the buffer and retries with the old hash; 409 after a retry
+  shows the conflict; 502 signed-out never retries by itself.
+- e2e scenarios above (one test each).
