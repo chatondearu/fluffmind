@@ -70,27 +70,21 @@ impl Launch<'_> {
 
 #[derive(Debug, PartialEq)]
 pub enum Nav {
-    /// The app's own page: stays in the window.
+    /// The app's own page (any frame): loads in the window.
     Stay,
-    /// A web or mail link, or a file the app's API serves (an attachment): the default
-    /// browser (or mail app) opens it.
+    /// A web or mail address.
     External,
-    /// Anything else (`file:`, `data:`, custom schemes): nowhere.
+    /// Anything else (`file:`, `data:`, custom schemes).
     Block,
 }
 
-/// Where a URL the window is asked to load goes. `app` is [`app_url`] (with its trailing
-/// slash, so `http://127.0.0.1:87881/` or `http://127.0.0.1:8788@evil/` never match).
+/// What a URL the window meets is. `app` is [`app_url`] (with its trailing slash, so
+/// `http://127.0.0.1:87881/` or `http://127.0.0.1:8788@evil/` never match). The window loads
+/// only `Stay`; a navigation to anything else is dropped (it may come from a frame or a
+/// script: only a click on a link in the page, [`LINKS_JS`], opens the browser).
 pub fn route(app: &str, url: &str) -> Nav {
-    // The window has no back button: a PDF or image from /api/ would replace the app.
-    if let Some(path) = url.strip_prefix(app) {
-        return if path.starts_with("api/") {
-            Nav::External
-        } else {
-            Nav::Stay
-        };
-    }
-    let own = url == app.trim_end_matches('/')
+    let own = url.starts_with(app)
+        || url == app.trim_end_matches('/')
         || url
             .strip_prefix("blob:")
             .is_some_and(|u| u.starts_with(app))
@@ -119,15 +113,64 @@ pub fn leaves(app: &str, url: &str) -> bool {
     }
 }
 
-/// Runs a native window on `url` until it closes, then ends the process (the server with it,
-/// when this process started one). Returns only when the window could not open (no WebView2
-/// on Windows, a build without feature `window`): the browser opens instead.
-pub fn open_window(url: &str) {
+/// Injected in the window's top frame (ADR-027): a click on a link off the app, or to a file
+/// its API serves (`/api/…`: the window has no back button), goes through `window.open`, which
+/// the window hands to the browser ([`leaves`]). Frames and scripts never open it.
+pub const LINKS_JS: &str = r#"if (window.top === window) document.addEventListener('click', (e) => {
+  const a = e.target instanceof Element && e.target.closest('a[href]')
+  if (!a || e.button !== 0) return
+  const u = new URL(a.href, location.href)
+  if (u.origin === location.origin && !u.pathname.startsWith('/api/')) return
+  e.preventDefault()
+  window.open(u.href, '_blank')
+}, true)"#;
+
+/// Starts the page's close (apps/web `utils/window-close.ts`): saves, then asks an editor that
+/// cannot save. No hook (the lock page, a page not loaded yet): close.
+pub const CLOSE_START_JS: &str =
+    "window.__fluffmindClose ? window.__fluffmindClose.start() : 'close'";
+/// Polled while the page answers `saving` or `asking`.
+pub const CLOSE_STATE_JS: &str =
+    "window.__fluffmindClose ? window.__fluffmindClose.state() : 'close'";
+/// How often the window asks the page again.
+pub const CLOSE_POLL: Duration = Duration::from_millis(100);
+/// Saves that take longer than this no longer hold the window (a hung request).
+pub const CLOSE_SAVE_LIMIT: Duration = Duration::from_secs(10);
+
+#[derive(Debug, PartialEq)]
+pub enum CloseStep {
+    /// Ask the page again after [`CLOSE_POLL`].
+    Wait,
+    /// Close: the server drains, then the process ends.
+    Close,
+    /// The user keeps unsaved edits: the window stays open.
+    Stay,
+}
+
+/// The window's next step on the page's answer (JSON, as the WebView serializes it) after
+/// `waited` since the close started. A question to the user has no time limit; saves do.
+pub fn close_step(answer: &str, waited: Duration) -> CloseStep {
+    match answer.trim().trim_matches('"') {
+        "stay" => CloseStep::Stay,
+        "asking" => CloseStep::Wait,
+        "saving" if waited < CLOSE_SAVE_LIMIT => CloseStep::Wait,
+        // `close`, no hook (`null`, empty), an error, or saves past the limit.
+        _ => CloseStep::Close,
+    }
+}
+
+/// Runs a native window on `url` until it closes, then ends the process. `before_exit` runs
+/// once the page has saved (the server's drain, when this process started one). The WebView
+/// keeps its data in `<data dir>/webview`. Returns only when the window could not open (no
+/// WebView2 on Windows, a build without feature `window`): the browser opens instead.
+pub fn open_window(url: &str, data_dir: &Path, before_exit: Box<dyn FnOnce()>) {
     #[cfg(feature = "window")]
     {
-        let Err(e) = crate::window::run(url);
-        eprintln!("Could not open a window ({e}): opening the browser.");
+        let Err(e) = crate::window::run(url, &data_dir.join("webview"), before_exit);
+        eprintln!("Could not open the app window: {e}. Opening the browser instead.");
     }
+    #[cfg(not(feature = "window"))]
+    let _ = (data_dir, before_exit);
     open_in_browser(url);
 }
 
@@ -356,13 +399,14 @@ mod tests {
             "http://127.0.0.1:8788",
             "http://127.0.0.1:8788/v/notes/a?b=1#c",
             "http://127.0.0.1:8788/login",
+            // An embedded attachment (a PDF in a frame) loads; a click on it goes out (LINKS_JS).
+            "http://127.0.0.1:8788/api/attachments/notes/plan.pdf",
             "blob:http://127.0.0.1:8788/5f1c",
             "about:blank",
         ] {
             assert_eq!(route(app, url), Nav::Stay, "{url}");
         }
         for url in [
-            "http://127.0.0.1:8788/api/attachments/notes/plan.pdf",
             "https://example.com/",
             "HTTP://example.com",
             "http://127.0.0.1:87881/",
@@ -392,6 +436,22 @@ mod tests {
         assert!(leaves(app, "http://127.0.0.1:8788/v/notes/a"));
         for url in ["about:blank", "blob:http://127.0.0.1:8788/1", "file:///x"] {
             assert!(!leaves(app, url), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_close_waits_for_saves_and_answers_but_saves_have_a_limit() {
+        let now = Duration::ZERO;
+        let late = CLOSE_SAVE_LIMIT;
+        assert_eq!(close_step("\"saving\"", now), CloseStep::Wait);
+        assert_eq!(close_step("\"saving\"", late), CloseStep::Close);
+        // The user deciding about unsaved edits is never cut short.
+        assert_eq!(close_step("\"asking\"", late * 10), CloseStep::Wait);
+        assert_eq!(close_step("\"stay\"", now), CloseStep::Stay);
+        assert_eq!(close_step("\"close\"", now), CloseStep::Close);
+        // No hook on the page (the lock page), or nothing the page could say.
+        for answer in ["null", "", "undefined", "\"idle\""] {
+            assert_eq!(close_step(answer, now), CloseStep::Close, "{answer}");
         }
     }
 

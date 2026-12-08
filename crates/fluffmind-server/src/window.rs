@@ -1,23 +1,41 @@
 //! The native window of desktop mode (feature `window`, ADR-027): a system WebView (WKWebView,
-//! WebView2, WebKitGTK) on the loopback app, the pattern of neomind's console window. It shows
-//! the app's origin only: web and mail links, new windows and downloads go to the default
-//! browser (or mail app), anything else is dropped.
+//! WebView2, WebKitGTK) on the loopback app, the pattern of neomind's console window. It loads
+//! the app's origin only; a click on a link off the app, a new window or a download goes to the
+//! default browser (or mail app); anything else is dropped. Closing it asks the page to save
+//! first (`desktop::close_step`), as a browser's `beforeunload` would.
 
 use std::convert::Infallible;
+use std::path::Path;
+use std::time::Instant;
 
 use tao::dpi::LogicalSize;
-use tao::event::{Event, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoopBuilder};
+use tao::event::{Event, StartCause, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::WindowBuilder;
-use wry::{NewWindowResponse, WebViewBuilder};
+use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
 
-use crate::desktop::{leaves, open_in_browser, route, Nav};
+use crate::desktop::{
+    close_step, leaves, open_in_browser, route, CloseStep, Nav, CLOSE_POLL, CLOSE_START_JS,
+    CLOSE_STATE_JS, LINKS_JS,
+};
+
+enum UserEvent {
+    /// The page's answer to a close question (JSON).
+    Answer(String),
+    /// Quit from the menu (Cmd-Q): a close like the window's button.
+    Quit,
+}
 
 /// Runs the window on `url` (the app's [`crate::desktop::app_url`]) on this thread, which
-/// must be the main one (macOS). Closing it ends the process; only a window that cannot
-/// open returns.
-pub fn run(url: &str) -> Result<Infallible, String> {
-    let mut loop_builder = EventLoopBuilder::new();
+/// must be the main one (macOS). A close lets the page save, then runs `before_exit` and ends
+/// the process; only a window that cannot open returns. The WebView keeps its data (WebView2's
+/// profile on Windows) in `data_dir`, never next to the executable.
+pub fn run(
+    url: &str,
+    data_dir: &Path,
+    before_exit: Box<dyn FnOnce()>,
+) -> Result<Infallible, String> {
+    let mut loop_builder = EventLoopBuilder::<UserEvent>::with_user_event();
     #[cfg(any(
         target_os = "linux",
         target_os = "dragonfly",
@@ -30,40 +48,38 @@ pub fn run(url: &str) -> Result<Infallible, String> {
         loop_builder.with_app_id("fluffmind");
     }
     let event_loop = loop_builder.build();
+    let proxy = event_loop.create_proxy();
     // A missing menu only costs shortcuts; keep the window.
     #[cfg(target_os = "macos")]
-    let _menu = macos_menu().map_err(|e| eprintln!("menu bar: {e}")).ok();
+    let _menu = macos_menu(proxy.clone())
+        .map_err(|e| eprintln!("menu bar: {e}"))
+        .ok();
     let window = WindowBuilder::new()
         .with_title("FluffMind")
         .with_inner_size(LogicalSize::new(1280.0, 800.0))
         .with_min_inner_size(LogicalSize::new(360.0, 480.0))
         .build(&event_loop)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("window: {e}"))?;
 
-    let app = url.to_string();
-    let nav_app = app.clone();
-    let new_window_app = app.clone();
-    let download_app = app.clone();
-    let wv = WebViewBuilder::new()
+    let mut context = WebContext::new(Some(data_dir.to_path_buf()));
+    let nav_app = url.to_string();
+    let new_window_app = url.to_string();
+    let download_app = url.to_string();
+    let wv = WebViewBuilder::new_with_web_context(&mut context)
         .with_url(url)
         // Release builds have no devtools anyway (wry's `devtools` feature is off).
         .with_devtools(cfg!(debug_assertions))
-        .with_navigation_handler(move |url| match route(&nav_app, &url) {
-            Nav::Stay => true,
-            Nav::External => {
-                open_in_browser(&url);
-                false
-            }
-            Nav::Block => false,
-        })
-        // `target="_blank"`, `window.open`: never a second WebView.
+        .with_initialization_script(LINKS_JS)
+        // Any frame, any script: only the app loads; nothing opens the browser from here.
+        .with_navigation_handler(move |url| route(&nav_app, &url) == Nav::Stay)
+        // `target="_blank"`, `window.open` (LINKS_JS): never a second WebView.
         .with_new_window_req_handler(move |url, _| {
             if leaves(&new_window_app, &url) {
                 open_in_browser(&url);
             }
             NewWindowResponse::Deny
         })
-        // An attachment or a PDF the WebView would save: the browser opens it instead.
+        // A file the WebView would save: the browser opens it instead.
         .with_download_started_handler(move |url, _| {
             if leaves(&download_app, &url) {
                 open_in_browser(&url);
@@ -71,32 +87,100 @@ pub fn run(url: &str) -> Result<Infallible, String> {
             false
         });
     #[cfg(any(target_os = "windows", target_os = "macos"))]
-    let _webview = wv.build(&window).map_err(|e| e.to_string())?;
+    let webview = wv.build(&window).map_err(|e| format!("WebView: {e}"))?;
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let _webview = {
+    let webview = {
         use tao::platform::unix::WindowExtUnix;
         use wry::WebViewBuilderExtUnix;
         let vbox = window
             .default_vbox()
             .ok_or_else(|| "gtk box missing".to_string())?;
-        wv.build_gtk(vbox).map_err(|e| e.to_string())?
+        wv.build_gtk(vbox).map_err(|e| format!("WebView: {e}"))?
     };
+
+    // When the close started, and when to ask the page again.
+    let mut closing: Option<Instant> = None;
+    let mut poll_at: Option<Instant> = None;
+    let mut before_exit = Some(before_exit);
     event_loop.run(move |event, _, control_flow| {
-        *control_flow = ControlFlow::Wait;
-        if let Event::WindowEvent {
-            event: WindowEvent::CloseRequested,
-            ..
-        } = event
-        {
-            *control_flow = ControlFlow::Exit;
+        // Kept for the WebView's life (wry: dropping it loses the data directory on Windows).
+        let _ = &context;
+        match event {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            }
+            | Event::UserEvent(UserEvent::Quit) => {
+                if closing.is_none() {
+                    closing = Some(Instant::now());
+                    ask(&webview, CLOSE_START_JS, &proxy);
+                }
+            }
+            Event::UserEvent(UserEvent::Answer(answer)) => {
+                let Some(started) = closing else { return };
+                match close_step(&answer, started.elapsed()) {
+                    CloseStep::Wait => poll_at = Some(Instant::now() + CLOSE_POLL),
+                    // The page keeps unsaved edits: a later close asks again.
+                    CloseStep::Stay => closing = None,
+                    CloseStep::Close => {
+                        window.set_visible(false);
+                        if let Some(before_exit) = before_exit.take() {
+                            before_exit();
+                        }
+                        *control_flow = ControlFlow::Exit;
+                        return;
+                    }
+                }
+            }
+            Event::NewEvents(StartCause::ResumeTimeReached { .. })
+                if poll_at.is_some_and(|at| Instant::now() >= at) =>
+            {
+                poll_at = None;
+                ask(&webview, CLOSE_STATE_JS, &proxy);
+            }
+            _ => {}
         }
+        *control_flow = match poll_at {
+            Some(at) => ControlFlow::WaitUntil(at),
+            None => ControlFlow::Wait,
+        };
     })
 }
 
-/// App menu (Quit) and Edit menu: WKWebView routes Cmd-C/V/X/A/Z through it.
+/// Evaluates `js` in the page; its answer comes back as a [`UserEvent::Answer`] (an empty
+/// one when the page cannot be asked: the window closes).
+fn ask(webview: &WebView, js: &str, proxy: &EventLoopProxy<UserEvent>) {
+    let answer = proxy.clone();
+    if webview
+        .evaluate_script_with_callback(js, move |json| {
+            let _ = answer.send_event(UserEvent::Answer(json));
+        })
+        .is_err()
+    {
+        let _ = proxy.send_event(UserEvent::Answer(String::new()));
+    }
+}
+
+/// App menu (Quit through the page's close, not NSApp's terminate) and Edit menu: WKWebView
+/// routes Cmd-C/V/X/A/Z through it.
 #[cfg(target_os = "macos")]
-fn macos_menu() -> Result<muda::Menu, String> {
-    use muda::{Menu, PredefinedMenuItem as P, Submenu};
+fn macos_menu(proxy: EventLoopProxy<UserEvent>) -> Result<muda::Menu, String> {
+    use muda::accelerator::{Accelerator, Code, Modifiers};
+    use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem as P, Submenu};
+    let quit = MenuItem::with_id(
+        "quit",
+        "Quit FluffMind",
+        true,
+        Some(Accelerator::new(Modifiers::META, Code::KeyQ)),
+    );
+    let proxy = std::sync::Mutex::new(proxy);
+    MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+        if event.id.0 == "quit" {
+            if let Ok(proxy) = proxy.lock() {
+                let _ = proxy.send_event(UserEvent::Quit);
+            }
+        }
+    }));
     let app = Submenu::with_items(
         "FluffMind",
         true,
@@ -107,7 +191,7 @@ fn macos_menu() -> Result<muda::Menu, String> {
             &P::hide_others(None),
             &P::show_all(None),
             &P::separator(),
-            &P::quit(None),
+            &quit,
         ],
     )
     .map_err(|e| e.to_string())?;

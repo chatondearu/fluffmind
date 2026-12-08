@@ -272,26 +272,30 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         host: &args.host,
     };
     let show = launch.show();
-    let open: Option<fn(&str)> = match show {
-        desktop::Show::Window => Some(desktop::open_window),
-        desktop::Show::Browser => Some(desktop::open_in_browser),
-        desktop::Show::Skip => None,
-        desktop::Show::Refuse(why) => {
-            println!("not opening the app: {why}");
-            None
-        }
-    };
+    if let desktop::Show::Refuse(why) = show {
+        println!("not opening the app: {why}");
+    }
+    let dir = data_dir(args.data_dir.as_ref())?;
     // Before anything is written: a second double-click only brings the app up again (a
     // window on the running one, e.g. the brew service, ends with this process alone).
-    if let Some(open) = open {
-        if desktop::reuse_running(&args.host, args.port, open).await {
-            return Ok(());
+    let reused = match show {
+        desktop::Show::Window => {
+            desktop::reuse_running(&args.host, args.port, |url| {
+                desktop::open_window(url, &dir, Box::new(|| {}))
+            })
+            .await
         }
+        desktop::Show::Browser => {
+            desktop::reuse_running(&args.host, args.port, desktop::open_in_browser).await
+        }
+        desktop::Show::Skip | desktop::Show::Refuse(_) => false,
+    };
+    if reused {
+        return Ok(());
     }
     let token = env_token();
     // Exactly "1", as the Node server's S0 guard.
     let allow_open = std::env::var("FLUFFMIND_ALLOW_OPEN").is_ok_and(|v| v == "1");
-    let dir = data_dir(args.data_dir.as_ref())?;
     let admin_password = std::env::var("FLUFFMIND_ADMIN_PASSWORD").ok();
     let admin_email = std::env::var("FLUFFMIND_ADMIN_EMAIL").ok();
     let (lock, users) =
@@ -377,7 +381,7 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         github_manual_gap: None,
         lock,
         users,
-        data_dir: Some(dir),
+        data_dir: Some(dir.clone()),
         editable_vaults: args.vault.is_none(),
         secure_cookie: !is_loopback(&args.host),
         forward,
@@ -398,10 +402,16 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
     println!("Press Ctrl+C to stop.");
     // An open event stream never ends by itself: give connections 1 s after the signal.
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    // The window's close, once the page has saved: the same drain as Ctrl+C.
+    let (quit, quit_rx) = tokio::sync::oneshot::channel::<()>();
     // The peer address keys the per-client login limiter.
     let app = app.into_make_service_with_connect_info::<SocketAddr>();
     let server = axum::serve(listener, app).with_graceful_shutdown(async move {
-        shutdown_signal().await;
+        tokio::select! {
+            _ = shutdown_signal() => {}
+            // A dropped sender (no window) disables this branch.
+            Ok(()) = quit_rx => {}
+        }
         let _ = stop.send(());
     });
     let window = show == desktop::Show::Window;
@@ -414,7 +424,7 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             } => Ok(()),
         };
-        // Ctrl+C with a window open: nothing else would end the process.
+        // With a window open (Ctrl+C, or its close once drained) nothing else ends the process.
         if window {
             if let Err(e) = &result {
                 eprintln!("{e}");
@@ -423,8 +433,18 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         }
         result
     });
-    if let Some(open) = open {
-        open(&url);
+    match show {
+        desktop::Show::Window => desktop::open_window(
+            &url,
+            &dir,
+            Box::new(move || {
+                let _ = quit.send(());
+                // The drain ends the process (above, ≤ 1 s); this only bounds a stuck one.
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }),
+        ),
+        desktop::Show::Browser => desktop::open_in_browser(&url),
+        desktop::Show::Skip | desktop::Show::Refuse(_) => {}
     }
     serving.await.map_err(|e| e.to_string())?
 }

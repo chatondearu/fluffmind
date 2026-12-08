@@ -18,6 +18,7 @@ import { useBoardAutosave, type BoardFile } from '../../composables/useBoardAuto
 import { addCard, addColumn, boardBody, boardFromBody, deleteColumn, editCard, moveCard, moveColumn, renameColumn } from '../../utils/board'
 import { buildNoteSourceFile, parseNoteSourceFile } from '../../utils/note-source'
 import { otherPaneInVault, resolveWikilink, tagColor, type NoteDetail } from '../../utils/shell'
+import { onWindowClose } from '../../utils/window-close'
 
 // A Kanban note (PRD-044 UI-7, prototype `boardHtml`): the board in the wide page container,
 // or its whole file in Markdown mode (the top bar's Board | Markdown, per vault). Edits save
@@ -101,6 +102,8 @@ if (props.pane === 0) {
 useEventListener(window, 'beforeunload', (event: BeforeUnloadEvent) => {
   if (unsaved.value) event.preventDefault()
 })
+// The desktop window has no beforeunload (ADR-027): it asks here, in the app.
+onWindowClose({ confirm: confirmLeave })
 
 /** Back to the board; a file whose YAML does not parse stays in Markdown, with the error. */
 function showBoard(): boolean {

@@ -13,6 +13,7 @@ import {
   resolvePayload,
   shouldAutosave,
 } from '../utils/note-autosave'
+import { onWindowClose } from '../utils/window-close'
 import { i18n } from './useLocale'
 import { noteApi, vaultApi } from './useVaultRoute'
 import { refreshVaultNotes } from './useVaultTree'
@@ -65,6 +66,8 @@ export function useNoteAutosave(options: {
   const lastSavedContentHash = ref<string | null>(options.contentHash ?? null)
   let saveInFlight = false
   let saveQueued = false
+  /** `flush` callers waiting for the saves in flight (and the one queued behind) to end. */
+  let idle: Array<() => void> = []
 
   function currentSnapshot(): string | null {
     const payload = resolvePayload(options)
@@ -179,8 +182,21 @@ export function useNoteAutosave(options: {
         saveQueued = false
         void persist()
       }
+      // A queued save that had nothing to write does not set it again.
+      if (!saveInFlight) {
+        idle.forEach(resolve => resolve())
+        idle = []
+      }
     }
   }
+
+  /** Saves now and waits for every save in flight: the desktop window's close. */
+  async function flush() {
+    await persist()
+    while (saveInFlight)
+      await new Promise<void>(resolve => idle.push(resolve))
+  }
+  onWindowClose({ flush })
 
   const sources = () => [
     options.blocks.value,

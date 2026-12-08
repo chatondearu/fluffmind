@@ -2,6 +2,7 @@ import { watchDebounced } from '@vueuse/core'
 import type { Ref } from 'vue'
 import { computed, getCurrentInstance, onBeforeUnmount, ref } from 'vue'
 
+import { onWindowClose } from '../utils/window-close'
 import { i18n } from './useLocale'
 import { noteApi } from './useVaultRoute'
 import { refreshVaultNotes } from './useVaultTree'
@@ -29,6 +30,8 @@ export function useBoardAutosave(options: {
   let hash: string | null = null
   let inFlight = false
   let queued = false
+  /** `flush` callers waiting for the writes in flight (and the one queued behind) to end. */
+  let idle: Array<() => void> = []
 
   const dirty = computed(() => {
     const now = snapshot(options.file.value)
@@ -68,17 +71,30 @@ export function useBoardAutosave(options: {
         queued = false
         void persist()
       }
+      if (!inFlight) {
+        idle.forEach(resolve => resolve())
+        idle = []
+      }
     }
+  }
+
+  /** Writes now and waits for every write in flight: the desktop window's close. */
+  async function flush() {
+    await persist()
+    while (inFlight)
+      await new Promise<void>(resolve => idle.push(resolve))
   }
 
   watchDebounced(options.file, () => void persist(), { debounce: DEBOUNCE_MS, maxWait: MAX_WAIT_MS, deep: true })
   if (getCurrentInstance()) onBeforeUnmount(() => void persist())
+  onWindowClose({ flush })
 
   return {
     status,
     errorMessage,
     dirty,
     saveNow: persist,
+    flush,
     /** The current state is what the file holds (after a lossless mode switch). */
     markClean: () => {
       saved.value = snapshot(options.file.value) ?? saved.value

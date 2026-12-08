@@ -74,6 +74,27 @@ describe('useBoardAutosave', () => {
     expect(puts()).toHaveLength(1)
   })
 
+  it('flush (the desktop window closing) waits for the write in flight and the one queued behind it', async () => {
+    let release = () => {}
+    fetch.mockImplementation(async (_url, init) => {
+      if (init?.method !== 'PUT') return { notes: [] }
+      if (puts().length === 1) await new Promise<void>((resolve) => { release = resolve })
+      return { contentHash: HASH_1 }
+    })
+    const { file, saver } = board()
+    file.value = { ...file.value!, content: 'a' }
+    const first = saver.saveNow()
+    file.value = { ...file.value!, content: 'b' }
+    let flushed = false
+    const flush = saver.flush().then(() => { flushed = true })
+    await Promise.resolve()
+    expect(flushed).toBe(false)
+    release()
+    await Promise.all([first, flush])
+    expect(puts().map(([, init]) => init.body.content)).toEqual(['a', 'b'])
+    expect(saver.dirty.value).toBe(false)
+  })
+
   it('a lossless mode switch marks the new form clean', async () => {
     const { file, saver } = board()
     file.value = { ...file.value!, content: `\n${file.value!.content}` }
