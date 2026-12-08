@@ -28,8 +28,11 @@ registerDefaultBlocks()
 
 const props = withDefaults(defineProps<{
   vaultNotes?: Array<{ id: string, title: string }>
+  /** Focus the first block on mount (a new note). Off for an opened note: Tab starts at the skip link. */
+  autofocus?: boolean
 }>(), {
   vaultNotes: () => [],
+  autofocus: true,
 })
 
 const blocks = defineModel<BlockNode[]>({ required: true })
@@ -151,7 +154,7 @@ const promoteBlockAtIndex = useDebounceFn((index: number) => {
 
 onMounted(() => {
   setBlocks(blocks.value)
-  nextTick(() => focusBlock(0, 0))
+  if (props.autofocus) nextTick(() => focusBlock(0, 0))
   window.addEventListener('keydown', onGlobalKeydown)
 })
 

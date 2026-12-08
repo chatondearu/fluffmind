@@ -106,7 +106,10 @@ function writeDom(value: string, preserveOffset = false) {
   isSyncingDom.value = true
   root.value.innerText = value
   nextTick(() => {
-    setSelectionOffset(root.value!, offset)
+    // Placing a caret in a contenteditable focuses it: only an edited surface keeps its caret
+    // (an opened note must not take the focus from the page, UI-3 skip link).
+    if (document.activeElement === root.value)
+      setSelectionOffset(root.value!, offset)
     isSyncingDom.value = false
   })
 }

@@ -475,3 +475,75 @@ async fn events_replace_the_websocket_for_the_ui_vault_only() {
         ]
     );
 }
+
+/// PRD-044 UI-3: `?vault=<id>` picks the vault of a UI call (the page's `/v/<vault>/…`),
+/// events included; without it, the first vault; an unknown or encoded id is a 404.
+#[tokio::test]
+async fn the_ui_api_works_on_the_vault_the_call_names() {
+    let first = tempfile::tempdir().unwrap();
+    let second = tempfile::tempdir().unwrap();
+    std::fs::write(first.path().join("one.md"), "# One\n").unwrap();
+    std::fs::write(second.path().join("two.md"), "# Two\n").unwrap();
+    let app = router(Config {
+        vaults: vec![
+            entry("notes", first.path(), &[]),
+            entry("work", second.path(), &[]),
+        ],
+        ..Default::default()
+    })
+    .unwrap();
+    let ids = |body: Value| -> Vec<String> {
+        body["notes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let (status, body) = send(&app, Method::GET, "/api/notes", None).await;
+    assert_eq!(
+        (status, ids(body)),
+        (StatusCode::OK, vec!["one".to_string()])
+    );
+    let (status, body) = send(&app, Method::GET, "/api/notes?vault=work", None).await;
+    assert_eq!(
+        (status, ids(body)),
+        (StatusCode::OK, vec!["two".to_string()])
+    );
+    let (status, body) = send(&app, Method::GET, "/api/notes/two?vault=work", None).await;
+    assert_eq!(
+        (status, body["note"]["title"].clone()),
+        (StatusCode::OK, json!("Two"))
+    );
+
+    let response = app
+        .clone()
+        .oneshot(get("/api/events?vault=work"))
+        .await
+        .unwrap();
+    let mut stream = response.into_body();
+    let created = Some(json!({ "id": "new", "content": "x" }));
+    let (status, _) = send(&app, Method::POST, "/api/notes?vault=work", created).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(second.path().join("new.md").exists());
+    assert!(!first.path().join("new.md").exists());
+    let gone = Some(json!({}));
+    let (status, _) = send(&app, Method::DELETE, "/api/notes/one?vault=work", gone).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        first.path().join("one.md").exists(),
+        "a delete stays in the vault it names"
+    );
+    let wait = std::time::Duration::from_millis(500);
+    assert_eq!(
+        next_events(&mut stream, 1, wait).await,
+        [
+            json!({ "type": "vault-invalidate", "workspaceId": "work", "reason": "note-write", "noteId": "new" })
+        ]
+    );
+
+    for uri in ["/api/notes?vault=nope", "/api/notes?vault=%77ork"] {
+        let (status, _) = send(&app, Method::GET, uri, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+    }
+}

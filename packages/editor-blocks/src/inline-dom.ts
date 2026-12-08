@@ -102,6 +102,8 @@ function renderInline(document: Document, inline: InlineNode): Node {
     link.href = `/notes/${encodeURI(target)}`
     link.className = WIKILINK_CLASS
     link.dataset.wikilink = 'true'
+    // The parity suite's name for a wikilink (e2e/parity/README.md); the shell opens it.
+    link.dataset.testid = 'wikilink'
     link.dataset.target = target
     if (inline.alias !== undefined) link.dataset.alias = inline.alias
     link.title = target

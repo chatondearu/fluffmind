@@ -1,7 +1,8 @@
 //! The front door's `/api/*` (PLAN-043 R4a): the routes the SPA calls, with the request and
-//! answer shapes of the former Node server, on the first configured vault (in team mode, the
-//! first one the member can read). There is no Git on the save path, so `committed` and
-//! `pushed` are always false. Any other `/api/*` request is a 404.
+//! answer shapes of the former Node server, on the vault named by `?vault=<id>` (PRD-044
+//! UI-3, the vault switcher), else the first configured vault (in team mode, the first one
+//! the member can read). There is no Git on the save path, so `committed` and `pushed` are
+//! always false. Any other `/api/*` request is a 404.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -46,9 +47,8 @@ pub(crate) fn routes() -> Router<Shared> {
         .route("/api/events", get(events))
 }
 
-/// The vault the UI edits: the one the gate chose for a team member (`UiVault`), else the
-/// first one configured (`--vault` = `default`).
-// shortcut: one vault per UI; the vault switcher (PRD-044 UI-3) picks among them.
+/// The vault the UI edits: the one the gate authorized for a team member (`UiVault`), else
+/// the one the call names (`?vault=`), else the first one configured (`--vault` = `default`).
 pub(crate) struct Ui(String, Arc<Vault>);
 
 impl FromRequestParts<Shared> for Ui {
@@ -57,9 +57,12 @@ impl FromRequestParts<Shared> for Ui {
     async fn from_request_parts(parts: &mut Parts, state: &Shared) -> Result<Self, ApiError> {
         let id = match parts.extensions.get::<UiVault>() {
             Some(ui) => ui.0.clone(),
-            None => state
-                .first_vault()
-                .ok_or_else(|| ApiError::not_found("No vault configured"))?,
+            None => match crate::server::requested_vault(&parts.uri) {
+                Some(id) => id,
+                None => state
+                    .first_vault()
+                    .ok_or_else(|| ApiError::not_found("No vault configured"))?,
+            },
         };
         let vault = crate::server::vault(state, &id)?;
         Ok(Self(id, vault))

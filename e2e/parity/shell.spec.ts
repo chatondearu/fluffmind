@@ -88,7 +88,7 @@ test(...item('shell.tree', 'file tree: folders, notes, indentation, expanded sta
   await expect(page.getByTestId('sb-notes').getByRole('link', { name: 'Roadmap' })).toHaveAttribute('aria-current', 'page')
 })
 
-test(...item('shell.row-menu', 'row ⋯ menu on hover and focus; rename refuses existing; delete confirms'), async ({ page, ui }) => {
+test(...item('shell.row-menu', 'row ⋯ menu on hover and focus; rename refuses existing; delete confirms', { mutates: true }), async ({ page, ui }) => {
   await ui.open(NOTE)
   const tree = ui.sidebar().getByTestId('sb-notes')
   const more = tree.getByRole('button', { name: 'More actions for Roadmap' })
@@ -267,7 +267,7 @@ test(...item('shell.page-container', 'one page container, left-aligned; the boar
   await expect(board).toHaveCSS('max-width', 'none')
 })
 
-test(...item('shell.missing-note', 'missing note: empty state with "Create it"'), async ({ page, ui }) => {
+test(...item('shell.missing-note', 'missing note: empty state with "Create it"', { mutates: true }), async ({ page, ui }) => {
   await ui.open('/v/handbook/n/nope')
   const empty = page.getByTestId('page').getByTestId('empty-state')
   await expect(empty.getByRole('heading', { name: 'This note does not exist' })).toBeVisible()

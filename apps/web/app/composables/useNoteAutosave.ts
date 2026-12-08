@@ -13,6 +13,7 @@ import {
   shouldAutosave,
 } from '../utils/note-autosave'
 import { i18n } from './useLocale'
+import { noteApi, vaultApi } from './useVaultRoute'
 import { refreshVaultNotes } from './useVaultTree'
 
 export type AutosaveStatus = 'idle' | 'saving' | 'saved' | 'error'
@@ -76,6 +77,8 @@ function resolvePayload(options: {
 }
 
 export function useNoteAutosave(options: {
+  /** The vault the note lives in: fixed for the editor's life, so a late save never moves. */
+  vault: string
   noteId: Ref<string>
   title: Ref<string>
   blocks: Ref<BlockNode[]>
@@ -167,12 +170,12 @@ export function useNoteAutosave(options: {
         let id = noteIdFromBlocks(documentBlocks, folder)
         let created: { contentHash: string }
         try {
-          created = await $fetch<{ contentHash: string }>('/api/notes', { method: 'POST', body: { id, ...saveBody } })
+          created = await $fetch<{ contentHash: string }>(vaultApi(options.vault, 'notes'), { method: 'POST', body: { id, ...saveBody } })
         } catch (error) {
           const asRecord = error as { statusCode?: number }
           if (asRecord.statusCode === 409) {
             id = `${id}-${Date.now().toString(36).slice(-4)}`
-            created = await $fetch<{ contentHash: string }>('/api/notes', { method: 'POST', body: { id, ...saveBody } })
+            created = await $fetch<{ contentHash: string }>(vaultApi(options.vault, 'notes'), { method: 'POST', body: { id, ...saveBody } })
           } else {
             throw error
           }
@@ -181,19 +184,19 @@ export function useNoteAutosave(options: {
         options.noteId.value = id
         lastSavedSnapshot.value = snapshot
         lastSavedContentHash.value = created.contentHash
-        await refreshVaultNotes()
+        await refreshVaultNotes(options.vault)
         await options.onCreated(id)
       } else {
         if (lastSavedContentHash.value) {
           saveBody.expectedContentHash = lastSavedContentHash.value
         }
         const updated = await $fetch<{ contentHash: string }>(
-          `/api/notes/${options.noteId.value}`,
+          noteApi(options.vault, options.noteId.value),
           { method: 'PUT', body: saveBody },
         )
         lastSavedSnapshot.value = snapshot
         lastSavedContentHash.value = updated.contentHash
-        await refreshVaultNotes()
+        await refreshVaultNotes(options.vault)
       }
 
       status.value = 'saved'

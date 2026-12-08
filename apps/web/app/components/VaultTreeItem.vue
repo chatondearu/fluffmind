@@ -1,98 +1,73 @@
 <script setup lang="ts">
-import { FluffmindListItem } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
 
 import type { VaultTreeNode } from '../utils/vault-tree'
 
+// One file-tree row: a folder is a button (`aria-expanded`), a note a link (`aria-current`)
+// with its `⋯` menu, shown on hover and on keyboard focus.
 const props = defineProps<{
   node: VaultTreeNode
-  depth: number
+  vault: string
   activeId: string | null
   isExpanded: (path: string) => boolean
+  readOnly: boolean
 }>()
 
 const emit = defineEmits<{
   toggle: [path: string]
-  newPage: [folder: string | null]
-  newFolder: [parent: string | null]
-  rename: [node: VaultTreeNode]
-  delete: [node: VaultTreeNode]
-  navigate: []
 }>()
 
-const isActive = computed(() =>
-  props.node.kind === 'page' && props.node.noteId === props.activeId,
-)
-
-const isFolderExpanded = computed(() =>
-  props.node.kind === 'folder' && props.isExpanded(props.node.path),
-)
-
-function onFolderClick() {
-  if (props.node.kind === 'folder') {
-    emit('toggle', props.node.path)
-  }
-}
+const { t } = useI18n()
+const { onNoteClick } = useShell()
+const open = computed(() => props.node.kind === 'folder' && props.isExpanded(props.node.path))
 </script>
 
 <template>
-  <li class="group/list list-none">
-    <div
-      class="group flex items-center gap-0.5"
-      :style="{ paddingLeft: depth > 0 ? `${depth * 10}px` : undefined }"
-    >
-      <FluffmindListItem
+  <li>
+    <div class="tree-row">
+      <button
         v-if="node.kind === 'folder'"
-        as="button"
         type="button"
-        class="min-w-0 flex-1"
-        @click="onFolderClick"
+        class="sb-row"
+        :aria-expanded="open"
+        @click="emit('toggle', node.path)"
       >
-        <template #leading>
-          <span aria-hidden="true" :class="isFolderExpanded ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" />
-        </template>
-        {{ node.name }}
-      </FluffmindListItem>
-
-      <NuxtLink
-        v-else
-        :to="node.href"
-        class="min-w-0 flex-1"
-        @click="emit('navigate')"
-      >
-        <FluffmindListItem :active="isActive">
-          <template #leading>
-            <span aria-hidden="true" class="i-lucide-file-text text-slate" />
-          </template>
-          {{ node.title }}
-        </FluffmindListItem>
-      </NuxtLink>
-
-      <VaultContextMenu
-        :node="node"
-        @new-page="emit('newPage', $event)"
-        @new-folder="emit('newFolder', $event)"
-        @rename="emit('rename', $event)"
-        @delete="emit('delete', $event)"
-      />
+        <span :class="open ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" class="icon" aria-hidden="true" />
+        <span class="i-lucide-folder icon" aria-hidden="true" />
+        <span class="grow">{{ node.name }}</span>
+      </button>
+      <template v-else>
+        <span class="spacer" />
+        <NuxtLink
+          :to="notePath(vault, node.noteId!)"
+          class="sb-row"
+          :aria-current="node.noteId === activeId ? 'page' : undefined"
+          @click="onNoteClick($event, vault, node.noteId!)"
+        >
+          <span :class="node.board ? 'i-lucide-square-kanban' : 'i-lucide-file'" class="icon" aria-hidden="true" />
+          <span class="grow">{{ node.title }}</span>
+        </NuxtLink>
+        <span class="row-actions">
+          <ShellNoteMenu
+            :id="node.noteId!"
+            :vault="vault"
+            :title="node.title"
+            :label="t('tree.actionsFor', { name: node.title })"
+            :read-only="readOnly"
+          />
+        </span>
+      </template>
     </div>
-
-    <ul
-      v-if="node.kind === 'folder' && isFolderExpanded"
-      class="m-0 flex list-none flex-col gap-0.5 p-0"
-    >
+    <ul v-if="open" class="tree">
       <VaultTreeItem
         v-for="child in node.children"
         :key="child.path"
         :node="child"
-        :depth="depth + 1"
+        :vault="vault"
         :active-id="activeId"
         :is-expanded="isExpanded"
+        :read-only="readOnly"
         @toggle="emit('toggle', $event)"
-        @new-page="emit('newPage', $event)"
-        @new-folder="emit('newFolder', $event)"
-        @rename="emit('rename', $event)"
-        @delete="emit('delete', $event)"
-        @navigate="emit('navigate')"
       />
     </ul>
   </li>

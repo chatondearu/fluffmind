@@ -52,14 +52,16 @@ watch(inlinePromptOpen, (open) => {
   }
 })
 
+const vault = useVaultId().value
 const { status, errorMessage } = useNoteAutosave({
+  vault,
   noteId,
   title,
   blocks,
   isNew,
   folderPrefix,
   async onCreated(id) {
-    await navigateTo(`/notes/${id}`, { replace: true })
+    await navigateTo(notePath(vault, id), { replace: true })
   },
 })
 
@@ -69,7 +71,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="md3-page max-w-3xl">
+  <div class="md3-page max-w-3xl">
     <div class="mb-6 flex items-center justify-end gap-4">
       <span class="md3-label-md">
         <template v-if="folderPrefix">
@@ -113,5 +115,5 @@ onBeforeUnmount(() => {
         </FluffmindButton>
       </template>
     </FluffmindDialog>
-  </main>
+  </div>
 </template>

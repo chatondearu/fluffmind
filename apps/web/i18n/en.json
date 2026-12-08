@@ -160,6 +160,7 @@
     }
   },
   "board": {
+    "caption": "A board is a Markdown file (Obsidian Kanban format). “Show Markdown” in the note menu edits the file.",
     "card": "Card",
     "cardPlaceholder": "Card text",
     "column": "Column",
@@ -514,14 +515,75 @@
     }
   },
   "shell": {
+    "actionsFor": "Actions for {title}",
+    "alreadyOpen": "Already open on the left. Pick another note to open to the right.",
     "appName": "FluffMind",
+    "closeRight": "Close right pane",
+    "closeTab": "Close {title}",
+    "delete": {
+      "description": "This deletes {path} from the vault folder. With Git snapshots on, the last snapshot still has it.",
+      "done": "Deleted {path}",
+      "title": "Delete “{title}”?"
+    },
+    "emptyVault": {
+      "body": "This vault has no notes yet. Create the first one.",
+      "firstNote": "Home",
+      "title": "No notes yet"
+    },
+    "hint": {
+      "newTab": "{mod}click",
+      "split": "Alt+click"
+    },
+    "markdownSource": "Markdown source of {title}",
+    "menu": {
+      "copyLink": "Copy link",
+      "delete": "Delete…",
+      "newTab": "Open in new tab",
+      "openRight": "Open to the right",
+      "pin": "Pin to the sidebar",
+      "rename": "Rename…",
+      "showMarkdown": "Show Markdown",
+      "unpin": "Unpin"
+    },
+    "missing": {
+      "body": "Nothing at {path}.",
+      "create": "Create it",
+      "heading": "This note does not exist",
+      "title": "Note not found"
+    },
     "myVault": "My vault",
     "newWorkspace": "New workspace",
+    "noBacklinks": "No other note links here yet.",
     "noWorkspace": "No workspace yet. Create one to continue.",
+    "noteActions": "Note actions",
+    "openNotes": "Open notes",
     "openSidebar": "Open sidebar",
     "prepareWorkspaceFailed": "Could not prepare a workspace for this account.",
+    "rail": "Linked notes",
+    "readOnly": "Read-only",
+    "rename": {
+      "exists": "{path}.md already exists. Pick another path.",
+      "help": "Moves {path}.",
+      "path": "File path",
+      "title": "Rename note"
+    },
     "settings": "Settings",
+    "sidebarToggle": "Sidebar ({shortcut})",
+    "skip": "Skip to content",
+    "splitView": "Split view",
     "switchWorkspaceFailed": "Could not switch workspace.",
+    "tagCount": "{n} note with this tag | {n} notes with this tag",
+    "vault": {
+      "add": "Add vault…",
+      "button": "Vault: {name}. Switch vault",
+      "heading": "Vaults",
+      "menu": "Switch vault",
+      "readOnly": "read-only",
+      "role": {
+        "write": "write"
+      },
+      "settings": "Vault settings"
+    },
     "workspace": "Workspace",
     "workspaceCreatedGithubWarning": "Workspace created, but the GitHub repository could not be created or linked: {warning}"
   },
@@ -536,12 +598,19 @@
     "landmark": "Vault",
     "lightTheme": "Light theme",
     "loading": "Loading…",
+    "lock": "Lock",
+    "notes": "Notes",
+    "pinned": "Pinned",
     "renameFolderHelp": "New name for this folder.",
     "renameNoteHelp": "New title for this note (also its file name).",
+    "search": "Search",
     "searchPlaceholder": "Search notes…",
     "signIn": "Sign in",
     "signOut": "Sign out",
-    "signingOut": "Signing out…"
+    "signingOut": "Signing out…",
+    "snapshotStatus": "Git snapshot status",
+    "tags": "Tags",
+    "today": "Today’s note"
   },
   "sync": {
     "ahead": "{count} ahead",
@@ -555,6 +624,7 @@
       "clean": "Snapshot saved",
       "diverged": "Diverged from remote",
       "error": "Snapshot failed",
+      "off": "Snapshot off",
       "pending": "Snapshot pending",
       "unavailable": "Snapshot unavailable"
     },

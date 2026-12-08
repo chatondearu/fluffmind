@@ -56,7 +56,7 @@ function rename() {
 </script>
 
 <template>
-  <main class="mx-auto grid max-w-[var(--fm-settings-content-width)] gap-10 px-4 py-8 md:px-8">
+  <div class="mx-auto grid max-w-[var(--fm-settings-content-width)] gap-10 px-4 py-8 md:px-8">
     <h1 class="m-0 text-h1 font-semibold text-ink">
       Components
     </h1>
@@ -261,5 +261,5 @@ function rename() {
       :close-label="t('common.close')"
       @confirm="show('Handbook removed.')"
     />
-  </main>
+  </div>
 </template>

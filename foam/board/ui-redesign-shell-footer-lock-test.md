@@ -1,0 +1,18 @@
+---
+title: "ci(parity-ui): PIN-locked app instance, then shell.footer done on the app"
+status: backlog
+priority: P2
+updated: 2026-12-08
+blocked_by: [ui-redesign-8-lock-onboarding]
+---
+
+Deferred from [[ui-redesign-3-app-shell|UI-3]] (epic [[epic-ui-redesign]] § Deferred work).
+
+## Why deferred
+
+UI-3 ships the sidebar footer (Settings, Light/Dark theme, Lock when a PIN or password is set, Git snapshot status with its dot). Its parity test `shell.footer` opens a **PIN-locked solo** instance, types the PIN on the lock page, and expects the redesigned lock card ("Unlock FluffMind", six digit fields that submit by themselves) after **Lock**. The run has no PIN instance (`global-setup.ts` starts solo/none and team/users only) and the binary's lock page is UI-8's to redesign (`lock.pin`), so the item moved to UI-8 in `status.json` and the epic.
+
+## Acceptance
+
+- [ ] `parity-ui` starts a solo instance locked with a PIN (`fluffmind set-pin` reads one stdin line) on its own copy of the test vault, project `app-pin` (shape `solo` / `pin`), stopped by the same teardown.
+- [ ] `shell.footer` and the `lock.*` items that need the PIN shape run there; `shell.footer` is `done: true` and passes on the `app` target.
