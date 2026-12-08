@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { notePath } from './useVaultRoute'
+import { noteApi, notePath, vaultApi } from './useVaultRoute'
+
+describe('vaultApi', () => {
+  it('names the vault of every UI call', () => {
+    expect(vaultApi('handbook', 'notes')).toBe('/api/notes?vault=handbook')
+    expect(vaultApi('handbook', 'folders/a?recursive=1')).toBe('/api/folders/a?recursive=1&vault=handbook')
+    expect(noteApi('my vault', 'guides/a#b')).toBe('/api/notes/guides/a%23b?vault=my%20vault')
+  })
+})
 
 describe('notePath', () => {
   it('keeps folder slashes', () => {

@@ -445,18 +445,22 @@ async fn the_vault_list_and_the_session_follow_the_grants() {
         .json()
     };
     let reader = sign_in(app, "reader").await;
+    // No `name` in fluffmind.toml: the id stands for it.
     assert_eq!(
         vaults(reader.clone()).await,
-        json!([{ "id": "handbook", "role": "read" }])
+        json!([{ "id": "handbook", "name": "handbook", "role": "read" }])
     );
     assert_eq!(
         vaults(sign_in(app, "writer").await).await,
-        json!([{ "id": "handbook", "role": "write" }])
+        json!([{ "id": "handbook", "name": "handbook", "role": "write" }])
     );
     assert_eq!(vaults(sign_in(app, "outsider").await).await, json!([]));
     assert_eq!(
         vaults(sign_in(app, "admin").await).await,
-        json!([{ "id": "handbook", "role": "owner" }, { "id": "archive", "role": "owner" }])
+        json!([
+            { "id": "handbook", "name": "handbook", "role": "owner" },
+            { "id": "archive", "name": "archive", "role": "owner" }
+        ])
     );
     let session = call(
         app,
@@ -468,6 +472,95 @@ async fn the_vault_list_and_the_session_follow_the_grants() {
         json!({ "mode": "users", "user": {
             "id": fixture.ids["reader"], "email": "reader@example.org", "name": "reader", "admin": false
         } })
+    );
+}
+
+/// PRD-044 UI-3: a UI call names its vault (`?vault=`); the member's role on that vault
+/// decides, never their role on another one. An encoded id names no vault (403).
+#[tokio::test]
+async fn the_ui_api_checks_the_role_on_the_vault_the_call_names() {
+    let fixture = team();
+    let app = &fixture.app;
+    let vaults = fixture.root.path().join("vaults");
+    let reader = sign_in(app, "reader").await;
+    let writer = sign_in(app, "writer").await;
+    let admin = sign_in(app, "admin").await;
+    let status = |method: Method, uri: &str, body: Option<Value>, cookie: &str| {
+        let request = request(&method, uri, body, Some(cookie));
+        async move { call(app, request).await.status }
+    };
+    let note = |id: &str| Some(json!({ "id": id, "content": "x" }));
+
+    assert_eq!(
+        status(Method::GET, "/api/notes?vault=handbook", None, &reader).await,
+        StatusCode::OK
+    );
+    for uri in [
+        "/api/notes?vault=archive",
+        "/api/notes/old?vault=archive",
+        "/api/events?vault=archive",
+    ] {
+        assert_eq!(
+            status(Method::GET, uri, None, &reader).await,
+            StatusCode::FORBIDDEN,
+            "{uri}"
+        );
+    }
+    assert_eq!(
+        status(Method::GET, "/api/notes?vault=%68andbook", None, &reader).await,
+        StatusCode::FORBIDDEN
+    );
+    // Read on handbook: no write there, whatever the vault named.
+    assert_eq!(
+        status(
+            Method::POST,
+            "/api/notes?vault=handbook",
+            note("by-reader"),
+            &reader
+        )
+        .await,
+        StatusCode::FORBIDDEN
+    );
+    // Write on handbook only.
+    assert_eq!(
+        status(
+            Method::POST,
+            "/api/notes?vault=handbook",
+            note("by-writer"),
+            &writer
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        status(
+            Method::POST,
+            "/api/notes?vault=archive",
+            note("by-writer"),
+            &writer
+        )
+        .await,
+        StatusCode::FORBIDDEN
+    );
+    // The admin owns every vault: the write lands in the vault named, not the first one.
+    assert_eq!(
+        status(
+            Method::POST,
+            "/api/notes?vault=archive",
+            note("by-admin"),
+            &admin
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert!(vaults.join("handbook/by-writer.md").exists());
+    assert!(vaults.join("archive/by-admin.md").exists());
+    assert!(!vaults.join("handbook/by-admin.md").exists());
+    assert!(!vaults.join("handbook/by-reader.md").exists());
+    assert!(!vaults.join("archive/by-writer.md").exists());
+    assert_eq!(
+        status(Method::GET, "/api/notes?vault=nope", None, &admin).await,
+        StatusCode::NOT_FOUND
     );
 }
 
@@ -846,7 +939,7 @@ async fn an_invitation_link_is_single_use_expires_and_grants_what_it_names() {
     .await;
     assert_eq!(
         vaults.json(),
-        json!([{ "id": "handbook", "role": "write" }])
+        json!([{ "id": "handbook", "name": "handbook", "role": "write" }])
     );
     let reader = sign_in(app, "reader").await;
     let by_reader = request(

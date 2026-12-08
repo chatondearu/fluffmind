@@ -38,6 +38,8 @@ pub const CONFIG_FILE: &str = "fluffmind.toml";
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VaultEntry {
     pub id: String,
+    /// Display name (the vault switcher, PRD-044 UI-3); the id when absent.
+    pub name: Option<String>,
     pub path: PathBuf,
     /// Normalized vault-relative folders the index sees; empty = all.
     pub content_roots: Vec<String>,
@@ -45,8 +47,8 @@ pub struct VaultEntry {
     pub git_init: bool,
 }
 
-// Other entry fields of PRD-043 (name, remote) belong to later slices; serde ignores
-// them until then.
+// Other entry fields of PRD-043 (remote) belong to later slices; serde ignores them until
+// then.
 #[derive(Deserialize)]
 struct RawConfig {
     #[serde(default)]
@@ -56,6 +58,8 @@ struct RawConfig {
 #[derive(Deserialize)]
 struct RawVault {
     id: String,
+    #[serde(default)]
+    name: Option<String>,
     path: PathBuf,
     #[serde(default)]
     content_roots: Vec<String>,
@@ -136,6 +140,10 @@ pub fn parse_entries(text: &str, base: &Path) -> Result<Vec<VaultEntry>, String>
             .map_err(|e| format!("{CONFIG_FILE}: vault \"{}\": {e}", vault.id))?;
         entries.push(VaultEntry {
             id: vault.id,
+            name: vault
+                .name
+                .map(|n| n.trim().to_string())
+                .filter(|n| !n.is_empty()),
             path: base.join(vault.path),
             content_roots,
             git: vault.git,
@@ -584,6 +592,7 @@ mod tests {
             vec![
                 VaultEntry {
                     id: "a".into(),
+                    name: Some("A".into()),
                     path: "/srv/a".into(),
                     content_roots: vec!["foam".into(), "docs/x".into()],
                     git: GitMode::Sync,

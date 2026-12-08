@@ -35,7 +35,7 @@ use std::time::Duration;
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, Request, State};
-use axum::http::{header, Method, StatusCode};
+use axum::http::{header, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -488,9 +488,21 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
     Need::Signed
 }
 
-/// The vault the UI edits for a team member: the first configured one they can read.
+/// The vault the UI edits for a team member: the one it asks for (`requested_vault`), else
+/// the first configured one they can read.
 #[derive(Clone, Debug)]
 pub(crate) struct UiVault(pub(crate) String);
+
+/// The vault a UI call names with `?vault=<id>` (PRD-044 UI-3: the vault of the page's
+/// `/v/<vault>/…` URL), read the same way by the gate and `api::Ui`. Not decoded: a vault id
+/// never needs encoding, so an encoded value names no vault and fails closed.
+pub(crate) fn requested_vault(uri: &Uri) -> Option<String> {
+    uri.query()?
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("vault="))
+        .filter(|id| !id.is_empty())
+        .map(str::to_string)
+}
 
 /// Checks `need` for `member`; `Err` is the 403 to answer.
 fn authorize(
@@ -498,6 +510,7 @@ fn authorize(
     team: &Team,
     member: &Member,
     need: &Need,
+    requested: Option<&str>,
 ) -> Result<Option<UiVault>, ApiError> {
     let forbidden = || ApiError(StatusCode::FORBIDDEN, "Forbidden".into());
     match need {
@@ -510,13 +523,19 @@ fn authorize(
             _ => Err(forbidden()),
         },
         Need::Ui(role) => {
-            let (vault, granted) = state
-                .vault_ids()
-                .into_iter()
-                .find_map(|id| team.store.role(member, &id).map(|role| (id, role)))
-                .ok_or_else(|| {
-                    ApiError(StatusCode::FORBIDDEN, "No vault is shared with you".into())
-                })?;
+            let (vault, granted) = match requested {
+                Some(id) => (
+                    id.to_string(),
+                    team.store.role(member, id).ok_or_else(forbidden)?,
+                ),
+                None => state
+                    .vault_ids()
+                    .into_iter()
+                    .find_map(|id| team.store.role(member, &id).map(|role| (id, role)))
+                    .ok_or_else(|| {
+                        ApiError(StatusCode::FORBIDDEN, "No vault is shared with you".into())
+                    })?,
+            };
             if granted < *role {
                 return Err(forbidden());
             }
@@ -586,7 +605,8 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
             _ => None,
         };
         if let (Some(team), Some(member)) = (&state.team, member) {
-            match authorize(&state, team, &member, &need) {
+            let requested = requested_vault(request.uri());
+            match authorize(&state, team, &member, &need, requested.as_deref()) {
                 Ok(ui) => {
                     if let Some(ui) = ui {
                         request.extensions_mut().insert(ui);
@@ -649,21 +669,23 @@ async fn session(State(state): State<Shared>, member: Option<Extension<Member>>)
     Json(body)
 }
 
-/// `[{ id, role }]` in `fluffmind.toml` order: in team mode only the vaults the caller can
-/// read; otherwise (one owner, or the core's bearer) every vault, as `owner`.
+/// `[{ id, name, role }]` in `fluffmind.toml` order (`name` is the id without one): in team
+/// mode only the vaults the caller can read; otherwise (one owner, or the core's bearer)
+/// every vault, as `owner`.
 async fn list_vaults(
     State(state): State<Shared>,
     member: Option<Extension<Member>>,
 ) -> Json<Value> {
     let vaults: Vec<Value> = state
-        .vault_ids()
+        .vault_entries()
         .into_iter()
-        .filter_map(|id| {
+        .filter_map(|entry| {
             let role = match (&state.team, &member) {
-                (Some(team), Some(Extension(m))) => team.store.role(m, &id)?,
+                (Some(team), Some(Extension(m))) => team.store.role(m, &entry.id)?,
                 _ => Role::Owner,
             };
-            Some(json!({ "id": id, "role": role }))
+            let name = entry.name.unwrap_or_else(|| entry.id.clone());
+            Some(json!({ "id": entry.id, "name": name, "role": role }))
         })
         .collect();
     Json(json!(vaults))

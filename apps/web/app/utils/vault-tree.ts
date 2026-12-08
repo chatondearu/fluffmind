@@ -11,6 +11,8 @@ export interface VaultTreeNode {
   noteId?: string
   href: string
   title: string
+  /** A Kanban board note (its own icon in the tree). */
+  board?: boolean
   children: VaultTreeNode[]
 }
 
@@ -28,6 +30,7 @@ interface MutablePage {
   noteId: string
   href: string
   title: string
+  board: boolean
 }
 
 function noteHref(note: NoteSummary): string {
@@ -65,6 +68,7 @@ function mutableToNodes(map: Map<string, MutableFolder | MutablePage>): VaultTre
         noteId: entry.noteId,
         href: entry.href,
         title: entry.title,
+        board: entry.board,
         children: [],
       })
     }
@@ -130,33 +134,11 @@ export function buildVaultTree(notes: NoteSummary[], folderPaths: string[] = [])
       noteId: note.id,
       href: noteHref(note),
       title: note.title,
+      board: isKanbanBoard(note.frontmatter),
     })
   }
 
   return mutableToNodes(root)
-}
-
-/** Wraps vault nodes under a workspace root folder. */
-export function wrapVaultTreeRoot(workspaceName: string, children: VaultTreeNode[]): VaultTreeNode[] {
-  if (children.length === 0) {
-    return [{
-      kind: 'folder',
-      name: workspaceName,
-      path: '',
-      href: '',
-      title: workspaceName,
-      children: [],
-    }]
-  }
-
-  return [{
-    kind: 'folder',
-    name: workspaceName,
-    path: '',
-    href: '',
-    title: workspaceName,
-    children,
-  }]
 }
 
 export function sanitizeFolderQuery(value: unknown): string | null {

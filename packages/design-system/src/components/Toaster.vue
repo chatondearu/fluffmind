@@ -19,7 +19,9 @@ const errors = computed(() => toasts.value.filter(t => t.tone === 'error'))
 </script>
 
 <template>
-  <div class="pointer-events-none fixed bottom-4 left-1/2 z-70 grid w-max max-w-[calc(100vw-var(--fm-space-xxl))] -translate-x-1/2 font-sans">
+  <!-- Below 768px the app's bottom bar holds the primary controls: toasts sit above it, and
+       above the iOS on-screen keyboard (`--keyboard-inset`, set by the app shell). -->
+  <div class="pointer-events-none fixed bottom-4 left-1/2 z-70 grid w-max max-w-[calc(100vw-var(--fm-space-xxl))] -translate-x-1/2 font-sans lt-md:bottom-[calc(var(--fm-top-bar-height)+var(--fm-space-xl)+env(safe-area-inset-bottom)+var(--keyboard-inset,0rem))]">
     <div role="alert" class="grid gap-2" :class="{ 'mb-2': errors.length && info.length }">
       <div
         v-for="toast in errors"

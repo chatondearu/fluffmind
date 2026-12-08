@@ -5,12 +5,21 @@ import { pathToFileURL } from 'node:url'
 import { defineConfig, devices } from '@playwright/test'
 
 // One `app*` project per running instance; its metadata is the instance's shape (README.md § Targets).
-// With PARITY_APP_BIN, global-setup.ts starts both on these ports and stops them after the run.
+// With PARITY_APP_BIN, global-setup.ts starts them on these ports and stops them after the run.
 const bin = process.env.PARITY_APP_BIN
 const instances = [
   { name: 'app', url: process.env.PARITY_APP_URL ?? (bin && 'http://127.0.0.1:8788'), mode: process.env.PARITY_APP_MODE ?? 'solo', lock: process.env.PARITY_APP_LOCK ?? 'none' },
   { name: 'app-team', url: process.env.PARITY_APP_TEAM_URL ?? (bin && 'http://127.0.0.1:8789'), mode: 'team', lock: 'users' },
+  // Tests that change the vault for good (`item(…, { mutates: true })`: a delete, a create)
+  // get their own solo instance, so no other test sees the change.
+  { name: 'app-mutates', url: process.env.PARITY_APP_MUTATES_URL ?? (bin && 'http://127.0.0.1:8790'), mode: 'solo', lock: 'none' },
 ]
+const apps = instances.filter(i => i.url)
+const mutates = apps.some(i => i.name === 'app-mutates')
+// Without that instance the solo one runs them too (a mutating test may then upset another).
+const filter = (name: string) => name === 'app-mutates'
+  ? { grep: /@mutates/ }
+  : name === 'app-team' || mutates ? { grepInvert: /@mutates/ } : {}
 const report = path.join(__dirname, '../../playwright-report')
 
 export default defineConfig({
@@ -40,11 +49,13 @@ export default defineConfig({
     viewport: { width: 1440, height: 900 },
     locale: 'en-US',
     timezoneId: 'UTC',
+    // The app's copy buttons say "Copied" only when the clipboard took the text (found.toasts).
+    permissions: ['clipboard-read', 'clipboard-write'],
     trace: 'retain-on-failure',
   },
   projects: [
     { name: 'prototype', use: { baseURL: pathToFileURL(path.resolve(__dirname, '../../prototypes/ui-redesign/index.html')).href } },
     // The app target exists only when a running SPA is given (R4a); see README.md.
-    ...instances.filter(i => i.url).map(i => ({ name: i.name, use: { baseURL: i.url }, metadata: { mode: i.mode, lock: i.lock } })),
+    ...apps.map(i => ({ name: i.name, ...filter(i.name), use: { baseURL: i.url }, metadata: { mode: i.mode, lock: i.lock } })),
   ],
 })

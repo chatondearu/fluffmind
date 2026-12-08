@@ -19,7 +19,7 @@ a class in `server.rs::need` and a row in its route-table tests.
   body sends `body: {}`.
 - API answer shapes live in `app/utils/vault-types.ts` (the former Node server's shapes, kept
   by the binary: `GET /api/notes`, `/api/notes/:id`, `/api/graph`).
-- Live updates: `useVaultInvalidate` opens `EventSource('/api/events')`.
+- Live updates: `useVaultInvalidate` opens `EventSource('/api/events?vault=<id>')`.
 - Some screens still call routes the binary never had (e.g. GitHub, v1 workspaces); the
   settings, team and sign-in screens that replace them are cards UI-8 and UI-9.
 
@@ -35,3 +35,23 @@ a class in `server.rs::need` and a row in its route-table tests.
 - Pages: standard Nuxt file-based routing under `app/pages/**/*.vue`. Catch-all routes (note
   ids contain slashes) use the `[...param]` naming, e.g. `app/pages/v/[vault]/n/[...slug].vue`.
 - `pages/dev/*` (the components demo) exists in `nuxi dev` only, never in a build.
+
+## App shell (PRD-044 UI-3)
+
+- `layouts/default.vue` is the shell (sidebar `VaultSidebar.vue`, `components/shell/*`, the
+  "Linked notes" rail, the mobile bottom bar and drawer), its vault parts mounted per vault;
+  a page without the shell (lock, onboarding: UI-8) sets `definePageMeta({ layout: 'bare' })`.
+  The layout owns the one `<main id="main">`: a page renders a `<div>` (or
+  `<section class="pane">` regions), never its own `main`.
+- Every UI API call names its vault: `vaultApi(vault, path)` / `noteApi(vault, id)`
+  (`composables/useVaultRoute.ts`) add `?vault=<id>`; the Rust front door checks the role on
+  that vault. Take the vault from the page (a prop, the route) when the call starts, never
+  from "the current route" later, so a late save cannot land in another vault.
+- Shared state: `useShell()` (tabs per vault and the last note per vault in localStorage,
+  the split pane, the note dialogs), `useVaults()` (`/api/vaults`, `/api/session`),
+  `useVaultNotes(vault)` (one shared list per vault, fetched again on each mount: a `useFetch`
+  key whose components had all unmounted came back empty), `usePins(vault)` (R5c per-user
+  pins). Content pages sit in `ShellPage` (the one page container; `wide` for a board) under
+  a `ShellPaneHeader`.
+- Pure helpers (tags, default note, wikilink resolution, tabs) live in `utils/shell.ts`
+  with their tests.

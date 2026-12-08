@@ -77,9 +77,11 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `PATH`, never `git init`s by itself, and fails closed on a probe error. Since R4a it is
   the front door: the Nuxt SPA (`ssr: false`, `nuxi generate` output
   embedded by `rust-embed` from `apps/web/.output/public`; debug builds read the folder)
-  and the UI's `/api/*` (`api.rs`, Node's shapes, first configured vault, SSE
-  `/api/events` instead of `/ws/vault`); any other `/api/*` is a 404 (403 for a non-admin in
-  team mode; R8 removed the `FLUFFMIND_LEGACY_URL` proxy). Auth mode `none`: no `FLUFFMIND_CORE_TOKEN` + non-loopback `--host` exits
+  and the UI's `/api/*` (`api.rs`, Node's shapes, on the vault the call names with `?vault=`
+  (UI-3, the page's `/v/<vault>/…`; the member's role on it in team mode) else the first
+  configured one, SSE `/api/events` instead of `/ws/vault`; `GET /api/vaults` gives each
+  vault's `name`); any other `/api/*` is a 404 (403 for a non-admin in team mode; R8
+  removed the `FLUFFMIND_LEGACY_URL` proxy). Auth mode `none`: no `FLUFFMIND_CORE_TOKEN` + non-loopback `--host` exits
   with the S0 message unless `FLUFFMIND_ALLOW_OPEN=1`; every write must be JSON (CSRF
   guard), so UI calls without a body send `body: {}`. Since R4b (`auth.rs`) a solo instance
   can be locked: `fluffmind set-pin` (6+ digits, loopback bind only) or `set-password` (8+

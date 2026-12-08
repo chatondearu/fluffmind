@@ -108,7 +108,10 @@ async fn the_header_signs_in_from_the_proxy_only() {
     assert_eq!(ok.status, StatusCode::OK, "{}", ok.text);
     assert_eq!(ok.json()["user"]["email"], "ann@example.org");
     let vaults = get_as(&app, PROXY, "/api/vaults", "ANN@example.org").await;
-    assert_eq!(vaults.json(), json!([{ "id": "handbook", "role": "read" }]));
+    assert_eq!(
+        vaults.json(),
+        json!([{ "id": "handbook", "name": "handbook", "role": "read" }])
+    );
     let note = get_as(
         &app,
         PROXY,

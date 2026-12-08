@@ -1,7 +1,8 @@
 // The `app` instances of the parity suite (README.md § Targets), started by global-setup.ts
 // and always stopped by its teardown:
 //
-// - solo (project `app`): `fluffmind serve` on the test vault (test-vault.mjs);
+// - solo (project `app`): `fluffmind serve` on the test vault (test-vault.mjs), with the
+//   prototype's pinned notes (per user, R5c: set through the API, never in the vault);
 // - team (project `app-team`): the same on its own copy, in team mode (the data.js admin, Ada,
 //   is the first admin), then given the prototype's people (prototypes/ui-redesign/data.js
 //   `users`, `teams`, `grants`) through the R5a API: everyone else joins through an invitation
@@ -59,6 +60,8 @@ export async function startInstance ({ bin, out, port, team = false }) {
     }
     if (team)
       await seed(base)
+    else
+      await seedPins(base)
   }
   catch (error) {
     await stop()
@@ -67,17 +70,32 @@ export async function startInstance ({ bin, out, port, team = false }) {
   return { url: base, stop }
 }
 
-async function seed (base) {
-  async function call (method, url, body, cookie) {
-    const res = await fetch(new URL(url, base), {
-      method,
-      headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
-    if (!res.ok)
-      throw new Error(`${method} ${url}: ${res.status} ${await res.text()}`)
-    return res
+async function send (base, method, url, body, cookie) {
+  const res = await fetch(new URL(url, base), {
+    method,
+    headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!res.ok)
+    throw new Error(`${method} ${url}: ${res.status} ${await res.text()}`)
+  return res
+}
+
+/**
+ * The prototype's pinned notes (app.js sidebarHtml: index, roadmap, memory/index where they
+ * exist), for whoever `cookie` signs in (the solo owner without one): pins are per user (R5c).
+ */
+async function seedPins (base, cookie) {
+  const vaults = await (await send(base, 'GET', '/api/vaults', undefined, cookie)).json()
+  for (const { id } of vaults) {
+    const notes = Object.keys(context.window.FM_DATA.vaults.find(v => v.id === id)?.notes ?? {})
+    const pins = ['index', 'roadmap', 'memory/index'].filter(p => notes.includes(p))
+    await send(base, 'PUT', `/api/vaults/${id}/prefs/pins`, { pins }, cookie)
   }
+}
+
+async function seed (base) {
+  const call = (method, url, body, cookie) => send(base, method, url, body, cookie)
   const signIn = async email => (await call('POST', '/login', { email, password: PASSWORD }))
     .headers.getSetCookie().find(c => c.startsWith('fm_session='))?.split(';')[0]
 
@@ -123,7 +141,11 @@ async function seed (base) {
   const disabled = (await api('GET', '/api/admin/users')).filter(a => a.disabled).map(a => a.email)
   assert.deepEqual(disabled, users.filter(u => u.disabled).map(u => u.email), 'disabled accounts')
   // The member parity.ts signs in as for read-only checks (OpenOptions.user 'linus').
-  const roles = await (await call('GET', '/api/vaults', undefined, await signIn('linus@example.org'))).json()
-  assert.deepEqual(roles, [{ id: 'handbook', role: 'owner' }, { id: 'archive', role: 'read' }], 'Linus: Handbook owner, Archive read')
+  const linus = await signIn('linus@example.org')
+  const roles = await (await call('GET', '/api/vaults', undefined, linus)).json()
+  assert.deepEqual(roles.map(v => `${v.id} ${v.role}`), ['handbook owner', 'archive read'], 'Linus: Handbook owner, Archive read')
+  // The prototype's pins, for both people the tests sign in as.
+  await seedPins(base, cookie)
+  await seedPins(base, linus)
   console.log(`team instance on ${base}: ${users.length} users, ${teams.length} teams, grants on ${Object.keys(grants).join(', ')}`)
 }

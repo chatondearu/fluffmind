@@ -30,6 +30,7 @@ export default defineNuxtConfig({
     '@fluffmind/design-system/src/tokens/fluffmind.css',
     '~/assets/css/fonts.css',
     '~/assets/css/app.css',
+    '~/assets/css/shell.css',
   ],
   build: {
     transpile: ['@fluffmind/editor-blocks', '@fluffmind/kanban', 'mermaid'],
@@ -56,6 +57,11 @@ export default defineNuxtConfig({
     head: {
       // Inter is self-hosted (assets/css/fonts.css): no font request leaves the instance.
       htmlAttrs: { lang: 'en' },
+      // UI-3 (real phones): the shell may reach under the iOS home indicator (it pads by
+      // env(safe-area-inset-*)), and Android shrinks the layout above the keyboard.
+      meta: [
+        { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content' },
+      ],
       script: [
         {
           // Applies a stored theme preference before Vue mounts, to avoid a flash of

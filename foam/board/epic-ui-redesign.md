@@ -65,6 +65,11 @@ Cards created by UI slices for work they did not ship.
 
 - [[ui-redesign-editor-strings-i18n]] (from UI-1): `packages/editor-blocks` strings (slash menu, block placeholders, toolbars) through i18n; with UI-5.
 - [[ui-redesign-parity-team-instance]] (from UI-1): team-shape app instance in `parity-ui` (Archive read-only grant); before the first team-shape item is done (UI-3).
+- [[ui-redesign-shell-footer-lock-test]] (from UI-3): the footer ships in UI-3, its test `shell.footer` needs a PIN-locked app instance and UI-8's lock card, so the item moved to UI-8.
+- [[ui-redesign-vault-menu-agents-hint]] (from UI-3): the "agents" hint of `shell.vault-menu` needs the vault list to say which vaults have agent access; with UI-9.
+- [[ui-redesign-tree-folder-actions]] (from UI-3): folder create / rename / delete in the tree (the old sidebar had them, the prototype has none); owner decision first.
+- Found in UI-3, for UI-5 (`note.editing-keys`): the editor keeps Tab inside a note (the title and every block take it), so keyboard users cannot Tab out of a note body; the shell is reachable before it (skip link, sidebar, top bar).
+- Left to their owning cards, not new work: the Search row opens the command palette in UI-4 (until then it filters the tree), "Add vault…" opens `/onboarding` (UI-8) and "Vault settings" `/settings/vault` (UI-9), the bottom bar's view switch comes with `note.view-toggle` (UI-5), the rail's tabs with `note.rail-tabs` (UI-5).
 
 ## Definition of done for every slice
 
@@ -106,32 +111,32 @@ Also at the bottom: graph filters (below the graph) and zoom buttons (bottom-rig
 - [ ] `found.buttons` Buttons primary / secondary / ghost / danger / danger-fill, icon buttons with labels → UI-9 (components: UI-2)
 - [ ] `found.fields` Text fields, selects, radio groups, checkboxes with label, help and error text → UI-8 (components: UI-2)
 - [ ] `found.segmented-tabs` Segmented control (`aria-pressed`) and underline tabs (ARIA tabs) → UI-5 (components: UI-2)
-- [ ] `found.menus` Menus: keyboard arrows, Esc returns focus to the trigger, outside click closes, opens above when no room below → UI-3 (components: UI-2)
-- [ ] `found.dialog` Modal dialog (native-dialog behaviour: focus inside, Esc, backdrop, focus back to the trigger), Enter submits the primary action → UI-3 (components: UI-2)
-- [ ] `found.toasts` Toasts at the bottom centre, `role="status"`, auto-dismiss; "Copied: …" after every copy button → UI-3 (components: UI-2)
+- [x] `found.menus` Menus: keyboard arrows, Esc returns focus to the trigger, outside click closes, opens above when no room below → UI-3 (components: UI-2)
+- [x] `found.dialog` Modal dialog (native-dialog behaviour: focus inside, Esc, backdrop, focus back to the trigger), Enter submits the primary action → UI-3 (components: UI-2)
+- [x] `found.toasts` Toasts at the bottom centre, `role="status"`, auto-dismiss; "Copied: …" after every copy button → UI-3 (components: UI-2)
 - [ ] `found.secret` Secret/endpoint box with a copy button → UI-9 (components: UI-2)
 
 The seven `found.*` items above test the components on the screens that use them (sidebar menus, Rename dialog, note top bar, onboarding form, graph filters, settings Agents/Vault), so each one is ticked by the card that ships its screen, not by UI-2 (orchestrator decision on the UI-2 scope ask, 2026-12-07). UI-2 ships the components and a dev-only demo route (`/dev/components`).
 
 ### App shell
 
-- [ ] `shell.a11y` Skip link, landmarks (`nav` sidebar, `main`, `aside` rail), route changes announced → UI-3
-- [ ] `shell.vault-button` Sidebar head: vault button (letter avatar in a tag tint, name, chevron) → UI-3
-- [ ] `shell.vault-menu` Vault menu: "Vaults" heading, one row per vault with ✓ on the current one, read-only / role / "agents" hints, "Add vault…" (solo owner, admins), "Vault settings"; switching keeps the last note per vault → UI-3
-- [ ] `shell.sidebar-rows` Sidebar rows: Search (`⌘K` hint), New note (hidden on read-only vaults), Today's note, Graph (current state when on the graph) → UI-3
-- [ ] `shell.pinned` Pinned section, pins stored per user (PRD-044 decision 4) → UI-3
-- [ ] `shell.tree` Notes section: "+" button, file tree with folder rows (chevron + folder icon, `aria-expanded`), note rows (file or board icon, `aria-current`), indentation per level, expanded state remembered, the path to the current note auto-expanded → UI-3
-- [ ] `shell.row-menu` Row `⋯` menu visible on hover **and** keyboard focus: Open in new tab, Open to the right, Copy link, Show Markdown, Rename… (dialog, refuses an existing path), Delete… (confirm dialog, danger) → UI-3
-- [ ] `shell.tags` Tags section: coloured dot, name, count; current tag highlighted → UI-3
-- [ ] `shell.footer` Sidebar footer: Settings, Light/Dark theme toggle, Lock (only when a lock is set), Git snapshot status with dot → UI-3
-- [ ] `shell.topbar` Top bar (the bottom bar on mobile, `shell.mobile`): sidebar toggle (`⌘\`, hides the sidebar), tab strip, note `⋯` menu (same items as the row menu) → UI-3
-- [ ] `shell.tabs` Tabs: one per open note, current highlighted, close button per tab, `⌘`/`Ctrl`-click opens a new tab, kept per vault in localStorage (PRD-044 decision 5) → UI-3
-- [ ] `shell.split` Split: button, `Alt`-click and "Open to the right"; the right pane has its own header and a close button; links clicked in the right pane open there; one note is never open in both panes → UI-3
-- [ ] `shell.pane-header` Pane header: breadcrumb `vault / folders / note`, Read-only badge → UI-3
-- [ ] `shell.mobile` Mobile (< 768px): a bottom bar holds ☰, the view switch and the note `⋯`; ☰ opens the sidebar as a drawer with a scrim, its Search / New note / Today's note / Graph rows and vault switcher at the bottom, under the tree; Esc/scrim close it and focus returns to ☰; tabs and split hidden; the title shows at the top; 44px touch targets → UI-3
-- [ ] `shell.page-container` One page container for every content page (note, tag view, missing note): pane header with breadcrumb, then the note column; title, captions and lists left-aligned, never centred; the board uses the same container and left edge without a max width (brief § Page containers) → UI-3
-- [ ] `shell.missing-note` Missing note: empty state "This note does not exist" with "Create it", inside the page container → UI-3
-- [ ] `shell.root-route` `/` opens the vault's last note, or its index → UI-3
+- [x] `shell.a11y` Skip link, landmarks (`nav` sidebar, `main`, `aside` rail), route changes announced → UI-3
+- [x] `shell.vault-button` Sidebar head: vault button (letter avatar in a tag tint, name, chevron) → UI-3
+- [x] `shell.vault-menu` Vault menu: "Vaults" heading, one row per vault with ✓ on the current one, read-only / role / "agents" hints, "Add vault…" (solo owner, admins), "Vault settings"; switching keeps the last note per vault → UI-3
+- [x] `shell.sidebar-rows` Sidebar rows: Search (`⌘K` hint), New note (hidden on read-only vaults), Today's note, Graph (current state when on the graph) → UI-3
+- [x] `shell.pinned` Pinned section, pins stored per user (PRD-044 decision 4) → UI-3
+- [x] `shell.tree` Notes section: "+" button, file tree with folder rows (chevron + folder icon, `aria-expanded`), note rows (file or board icon, `aria-current`), indentation per level, expanded state remembered, the path to the current note auto-expanded → UI-3
+- [x] `shell.row-menu` Row `⋯` menu visible on hover **and** keyboard focus: Open in new tab, Open to the right, Copy link, Show Markdown, Rename… (dialog, refuses an existing path), Delete… (confirm dialog, danger) → UI-3
+- [x] `shell.tags` Tags section: coloured dot, name, count; current tag highlighted → UI-3
+- [ ] `shell.footer` Sidebar footer: Settings, Light/Dark theme toggle, Lock (only when a lock is set), Git snapshot status with dot → UI-8 (built in UI-3; its test signs in on the PIN lock page of UI-8, see § Deferred work)
+- [x] `shell.topbar` Top bar (the bottom bar on mobile, `shell.mobile`): sidebar toggle (`⌘\`, hides the sidebar), tab strip, note `⋯` menu (same items as the row menu) → UI-3
+- [x] `shell.tabs` Tabs: one per open note, current highlighted, close button per tab, `⌘`/`Ctrl`-click opens a new tab, kept per vault in localStorage (PRD-044 decision 5) → UI-3
+- [x] `shell.split` Split: button, `Alt`-click and "Open to the right"; the right pane has its own header and a close button; links clicked in the right pane open there; one note is never open in both panes → UI-3
+- [x] `shell.pane-header` Pane header: breadcrumb `vault / folders / note`, Read-only badge → UI-3
+- [x] `shell.mobile` Mobile (< 768px): a bottom bar holds ☰, the view switch and the note `⋯`; ☰ opens the sidebar as a drawer with a scrim, its Search / New note / Today's note / Graph rows and vault switcher at the bottom, under the tree; Esc/scrim close it and focus returns to ☰; tabs and split hidden; the title shows at the top; 44px touch targets → UI-3
+- [x] `shell.page-container` One page container for every content page (note, tag view, missing note): pane header with breadcrumb, then the note column; title, captions and lists left-aligned, never centred; the board uses the same container and left edge without a max width (brief § Page containers) → UI-3
+- [x] `shell.missing-note` Missing note: empty state "This note does not exist" with "Create it", inside the page container → UI-3
+- [x] `shell.root-route` `/` opens the vault's last note, or its index → UI-3
 
 ### Command palette, quick switcher, tag view
 

@@ -51,10 +51,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <!-- Buttons keep the editor's focus (mousedown.prevent): the block stays the caret's home. -->
+  <!-- Buttons keep the editor's focus (mousedown.prevent): the block stays the caret's home.
+       Above the hovered block, so it never covers the text (or a link) under the pointer. -->
   <div
     ref="root"
-    class="absolute right-0 top-0 z-10 flex items-center gap-0.5 rounded-md border border-hairline bg-canvas p-0.5 shadow-subtle transition-opacity"
+    class="absolute bottom-full right-0 z-10 flex items-center gap-0.5 rounded-md border border-hairline bg-canvas p-0.5 shadow-subtle transition-opacity"
     :class="isInteractive ? 'opacity-100' : 'pointer-events-none opacity-0'"
   >
     <FluffmindButton

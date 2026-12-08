@@ -7,22 +7,22 @@ export interface VaultInvalidateClientEvent {
 
 /**
  * Subscribe to vault invalidate events (client-only): Server-Sent Events on `/api/events`,
- * served by the Node server and the Rust front door alike (PLAN-043 R4a). The stream only
- * carries the active workspace; `workspaceId` reconnects it when that changes.
+ * served by the Node server and the Rust front door alike (PLAN-043 R4a). The stream
+ * carries one vault (`?vault=`, UI-3); a new `vault` reconnects it.
  * Call refresh from the caller when an event arrives.
  */
 export function useVaultInvalidate(
-  workspaceId: MaybeRefOrGetter<string>,
+  vault: MaybeRefOrGetter<string>,
   onInvalidate: (event: VaultInvalidateClientEvent) => void,
 ) {
   let source: EventSource | undefined
 
   function connect() {
-    if (!import.meta.client || !toValue(workspaceId))
+    if (!import.meta.client || !toValue(vault))
       return
 
     // EventSource reconnects by itself after a dropped connection.
-    source = new EventSource('/api/events')
+    source = new EventSource(vaultApi(toValue(vault), 'events'))
     source.addEventListener('message', (event) => {
       try {
         const data = JSON.parse(String(event.data)) as VaultInvalidateClientEvent
@@ -43,7 +43,7 @@ export function useVaultInvalidate(
   if (import.meta.client) {
     onMounted(() => connect())
     onBeforeUnmount(() => disconnect())
-    watch(() => toValue(workspaceId), () => {
+    watch(() => toValue(vault), () => {
       disconnect()
       connect()
     })

@@ -1,124 +1,114 @@
-import type { MaybeRef } from 'vue'
-import { toValue } from 'vue'
+import type { MaybeRefOrGetter } from 'vue'
+import { reactive, toValue } from 'vue'
 import type { NoteSummary } from '../utils/vault-types'
 
-import { buildVaultTree, slugifyFolderName, wrapVaultTreeRoot, type VaultTreeNode } from '../utils/vault-tree'
+import { noteTitle } from '../utils/shell'
+import { buildVaultTree, slugifyFolderName, type VaultTreeNode } from '../utils/vault-tree'
 
-const NOTES_FETCH_KEY = 'vault-notes'
+export interface VaultNotes { notes: NoteSummary[], folders?: string[] }
 
-function storageKey(workspaceId: string): string {
-  return `fluffmind-sidebar-expanded:${workspaceId}`
+// One list per vault, shared by the sidebar, tabs, panes and tag view. Kept across mounts (no
+// empty flash when a vault comes back) and fetched again on each mount. Not useFetch: a key
+// whose components all unmounted came back empty (Nuxt 4 purge), e.g. on a vault round trip.
+const store = reactive<Record<string, VaultNotes>>({})
+const loading = new Map<string, Promise<void>>()
+
+function load(vault: string, force = false): Promise<void> {
+  const running = loading.get(vault)
+  if (running && !force) return running
+  const next = $fetch<VaultNotes>(vaultApi(vault, 'notes'))
+    .then((data) => {
+      store[vault] = { ...data, notes: data.notes.map(n => ({ ...n, title: noteTitle(n) })) }
+    })
+    // The last list stays; the pages say what failed.
+    .catch(() => {})
+    .finally(() => {
+      if (loading.get(vault) === next) loading.delete(vault)
+    })
+  loading.set(vault, next)
+  return next
 }
 
-function readExpanded(workspaceId: string): Set<string> {
-  if (!import.meta.client) return new Set([''])
+/** The notes of one vault; `ready` settles once the first answer is in. */
+export function useVaultNotes(vault: MaybeRefOrGetter<string>) {
+  const data = computed<VaultNotes | undefined>(() => store[toValue(vault)])
+  const ready = load(toValue(vault))
+  return { data, ready, pending: computed(() => !data.value), refresh: () => load(toValue(vault), true) }
+}
+
+/** After a write: a new request, never one that started before the write. */
+export async function refreshVaultNotes(vault: string) {
+  await load(vault, true)
+}
+
+function storageKey(vault: string): string {
+  return `fluffmind-sidebar-expanded:${vault}`
+}
+
+function readExpanded(vault: string): Set<string> {
+  if (!import.meta.client) return new Set()
   try {
-    const raw = localStorage.getItem(storageKey(workspaceId))
-    const parsed = raw ? JSON.parse(raw) as unknown : null
-    const paths = Array.isArray(parsed)
-      ? parsed.filter((value): value is string => typeof value === 'string')
-      : []
-    return new Set(['', ...paths])
-  } catch {
-    return new Set([''])
+    const parsed = JSON.parse(localStorage.getItem(storageKey(vault)) ?? '[]') as unknown
+    return new Set(Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === 'string') : [])
+  }
+  catch {
+    return new Set()
   }
 }
 
-function writeExpanded(workspaceId: string, paths: Set<string>) {
-  if (!import.meta.client) return
-  const stored = [...paths].filter(path => path.length > 0)
-  localStorage.setItem(storageKey(workspaceId), JSON.stringify(stored))
+function writeExpanded(vault: string, paths: Set<string>) {
+  try {
+    localStorage.setItem(storageKey(vault), JSON.stringify([...paths]))
+  }
+  catch {
+    // Private mode or full storage: the tree still works, it just forgets.
+  }
 }
 
-export function useVaultTree(workspaceId = 'default', workspaceName: MaybeRef<string> = 'Workspace') {
-  const { data, pending, refresh } = useFetch<{ notes: NoteSummary[], folders?: string[] }>('/api/notes', {
-    key: NOTES_FETCH_KEY,
-  })
+/** The sidebar's file tree of one vault; folders open per vault, kept in localStorage. */
+export function useVaultTree(vault: MaybeRefOrGetter<string>) {
+  const { data, pending, refresh } = useVaultNotes(vault)
 
-  // Multi-browser mesh: refresh the tree when another peer writes (PRD-042 T5).
-  useVaultInvalidate(workspaceId, () => {
+  // Another tab, an agent or a peer wrote to the vault: refresh the tree (PRD-042 T5).
+  useVaultInvalidate(vault, () => {
     void refresh()
   })
 
-  const search = ref('')
-  const expandedPaths = ref<Set<string>>(readExpanded(workspaceId))
-  const workspaceLabel = computed(() => toValue(workspaceName).trim() || 'Workspace')
-
-  const tree = computed<VaultTreeNode[]>(() => {
-    const notes = data.value?.notes ?? []
-    const folders = data.value?.folders ?? []
-    const query = search.value.trim().toLowerCase()
-
-    let filteredNotes = notes
-    if (query) {
-      filteredNotes = notes.filter((note) => {
-        const tags = Array.isArray(note.frontmatter.tags) ? note.frontmatter.tags.join(' ') : ''
-        return `${note.title} ${note.id} ${tags}`.toLowerCase().includes(query)
-      })
-    }
-
-    const children = buildVaultTree(filteredNotes, query ? [] : folders)
-    return wrapVaultTreeRoot(workspaceLabel.value, children)
+  const expanded = ref<Set<string>>(readExpanded(toValue(vault)))
+  watch(() => toValue(vault), (v) => {
+    expanded.value = readExpanded(v)
   })
 
+  const tree = computed<VaultTreeNode[]>(() => buildVaultTree(data.value?.notes ?? [], data.value?.folders ?? []))
+
   function isExpanded(path: string): boolean {
-    return expandedPaths.value.has(path)
+    return expanded.value.has(path)
   }
 
-  function toggleFolder(path: string) {
-    const next = new Set(expandedPaths.value)
-    if (next.has(path)) {
-      next.delete(path)
-    } else {
-      next.add(path)
-    }
-    expandedPaths.value = next
-    writeExpanded(workspaceId, next)
+  function setExpanded(path: string, open: boolean) {
+    if (expanded.value.has(path) === open) return
+    const next = new Set(expanded.value)
+    if (open) next.add(path)
+    else next.delete(path)
+    expanded.value = next
+    writeExpanded(toValue(vault), next)
   }
 
-  function ensureExpanded(path: string) {
-    if (expandedPaths.value.has(path)) return
-    const next = new Set(expandedPaths.value)
-    next.add(path)
-    expandedPaths.value = next
-    writeExpanded(workspaceId, next)
+  /** Opens every folder above a note, so the current note shows in the tree. */
+  function expandTo(noteId: string) {
+    const parts = noteId.split('/')
+    for (let i = 1; i < parts.length; i++) setExpanded(parts.slice(0, i).join('/'), true)
   }
 
-  async function refreshTree() {
+  async function createFolder(parent: string | null, name: string) {
+    const slug = slugifyFolderName(name)
+    if (!slug) return
+    const path = parent ? `${parent}/${slug}` : slug
+    await $fetch(vaultApi(toValue(vault), 'folders'), { method: 'POST', body: { path } })
+    if (parent) setExpanded(parent, true)
+    setExpanded(path, true)
     await refresh()
   }
 
-  async function createFolder(parentPath: string | null, folderName: string) {
-    const slug = slugifyFolderName(folderName)
-    if (!slug) return
-    const path = parentPath ? `${parentPath}/${slug}` : slug
-    await $fetch('/api/folders', { method: 'POST', body: { path } })
-    ensureExpanded('')
-    if (parentPath) ensureExpanded(parentPath)
-    ensureExpanded(path)
-    await refreshTree()
-  }
-
-  watch(
-    () => workspaceId,
-    (id) => {
-      expandedPaths.value = readExpanded(id)
-    },
-  )
-
-  return {
-    tree,
-    pending,
-    search,
-    expandedPaths,
-    isExpanded,
-    toggleFolder,
-    ensureExpanded,
-    refreshTree,
-    createFolder,
-  }
-}
-
-export async function refreshVaultNotes() {
-  await refreshNuxtData(NOTES_FETCH_KEY)
+  return { notes: computed(() => data.value?.notes ?? []), tree, pending, refresh, isExpanded, setExpanded, expandTo, createFolder }
 }

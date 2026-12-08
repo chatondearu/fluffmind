@@ -15,7 +15,7 @@ Checklist: [`foam/board/epic-ui-redesign.md`](../../foam/board/epic-ui-redesign.
 | `parity.ts` | The shared fixture: `ui.open(path, { mode, lock, scheme })`, helpers. Target-specific code lives only here. |
 | `__screenshots__/` | Prototype baselines (Linux, rendered in CI). Shared by both targets. |
 | `test-vault.mjs` | Writes the prototype's `data.js` out as the test vault the app serves. |
-| `instances.mjs` | Starts one app instance (solo, or team mode seeded with data.js's people); `stop()` kills it. |
+| `instances.mjs` | Starts one app instance (solo, or team mode seeded with data.js's people; both with the prototype's pins); `stop()` kills it. |
 | `global-setup.ts` | With `PARITY_APP_BIN`, starts one instance per `app*` project and stops them all after the run. |
 | `summary.mjs` | Markdown summary of a CI run for the job summary. |
 
@@ -35,6 +35,13 @@ Checklist: [`foam/board/epic-ui-redesign.md`](../../foam/board/epic-ui-redesign.
   | ------- | -------- | ----- | --- |
   | `app` | `fluffmind serve` on the test vault (UI-1), in `target/parity-app` | `PARITY_APP_MODE` (`solo`, default) / `PARITY_APP_LOCK` (`none`, default; or `pin`, `password`, which `PARITY_APP_BIN` does not start) | `PARITY_APP_URL`, else `127.0.0.1:8788` with `PARITY_APP_BIN` |
   | `app-team` | team mode on its own copy of the test vault (`target/parity-app-team`), with data.js's users, teams and grants set through the R5a API (Archive `read` for `core`, neomind owned by Ada, Bob disabled; every password `fluffmind-parity`) | `team` / `users` | `PARITY_APP_TEAM_URL`, else `127.0.0.1:8789` with `PARITY_APP_BIN` |
+  | `app-mutates` | a third solo instance on its own copy (`target/parity-app-mutates`), for the tests that change the vault for good: `item(id, title, { mutates: true })` (tag `@mutates`: a delete, a create). The other projects leave them out, so no other test sees the change; without this instance (`PARITY_APP_URL` alone) they run on `app`. A `@mutates` test is solo-shaped (`open()` refuses a team one). | `solo` / `none` | `PARITY_APP_MUTATES_URL`, else `127.0.0.1:8790` with `PARITY_APP_BIN` |
+
+  Every instance starts like the prototype (UI-3): the prototype's pinned notes (index, roadmap,
+  memory/index) are set through the per-user preferences API (R5c) for the solo owner, Ada and
+  Linus, and `open()` opens the prototype's initial folders (guides, memory) in the app's
+  localStorage on the first load. The browser context may write the clipboard (copy buttons
+  say "Copied" only when it took the text).
 
   With `PARITY_APP_BIN`, `global-setup.ts` writes a fresh test vault per instance, starts the servers as
   children of the runner, seeds the team one, and its teardown stops them after the run, also when a start
@@ -82,12 +89,12 @@ pnpm run test:parity --project=prototype
 pnpm run test:parity --grep @ui-redesign-3-app-shell   # one card's items
 ```
 
-The app target locally (what CI does); the suite starts and stops both instances itself:
+The app target locally (what CI does); the suite starts and stops its instances itself:
 
 ```sh
 pnpm run web:generate                                 # the SPA (a debug build serves the folder)
 cargo build -p fluffmind-server
-pnpm run test:parity:app                              # prototype + app (8788) + app-team (8789)
+pnpm run test:parity:app                              # prototype + app (8788) + app-team (8789) + app-mutates (8790)
 pnpm run test:parity:app --grep @ui-redesign-1-tokens
 ```
 
@@ -131,6 +138,6 @@ checks "in the lowest quarter of the viewport". The list per card is in the epic
 ## CI
 
 Job `parity-ui` in `.github/workflows/ci.yml`: installs Chromium, builds the SPA and `fluffmind-server`,
-runs every target in one run with `PARITY_APP_BIN` (the suite starts and stops the solo and team
-instances), writes a summary, uploads the HTML report (with the servers' logs) and the baselines. With no committed baselines, it renders them (`--update-snapshots`) and asks for them to
+runs every target in one run with `PARITY_APP_BIN` (the suite starts and stops the solo, team and
+mutates instances), writes a summary, uploads the HTML report (with the servers' logs) and the baselines. With no committed baselines, it renders them (`--update-snapshots`) and asks for them to
 be committed from the `parity-ui-baselines` artifact.

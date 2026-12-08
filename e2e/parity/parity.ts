@@ -85,7 +85,10 @@ export class UI {
       await this.page.goto(`#${path}`)
       return
     }
-    const { project, config } = test.info()
+    const { project, config, tags } = test.info()
+    // Only the solo instance has a project for its vault-changing tests (app-mutates).
+    if (tags.includes(MUTATES) && opts.mode === 'team')
+      throw new Error(`a ${MUTATES} test runs on the solo app instance only: give the team one an app-team-mutates project first`)
     const instance = (p: typeof project): Instance => ({ name: p.name, ...p.metadata as { mode: Mode, lock: Lock } })
     const here = instance(project)
     // Only a test's first open() may hand it to another instance: a later shape that this
@@ -94,6 +97,16 @@ export class UI {
     const skip = shapeGate(opts, this.required, here, run)
     test.skip(!!skip, skip ?? '')
     this.shared.opened = true
+    await this.page.addInitScript(() => {
+      // First load only, as for the prototype: later reloads keep what the test changed.
+      if (sessionStorage.getItem('parity-init'))
+        return
+      sessionStorage.setItem('parity-init', '1')
+      // The prototype starts with these folders open (app.js `S.expanded`); the app keeps a
+      // vault's open folders in localStorage (UI-3), so start it the same way.
+      localStorage.setItem('fluffmind-sidebar-expanded:handbook', '["guides"]')
+      localStorage.setItem('fluffmind-sidebar-expanded:neomind', '["memory"]')
+    })
     if (signsIn(opts)) {
       // The request context shares the page's cookies, so the session cookie applies to goto().
       const email = TEAM_ACCOUNTS[opts.user ?? 'ada']
@@ -170,10 +183,16 @@ export const test = base.extend<{ ui: UI }>({
 /**
  * Name and details of the test for one parity checklist item (foam/board/epic-ui-redesign.md):
  * `test(...item('shell.tabs', '…'), async ({ page, ui }) => { … })`.
+ *
+ * `mutates`: the test changes the app's vault for good (deletes or creates a note). On the
+ * app it runs on its own solo instance, the `app-mutates` project (README.md § Targets).
  */
-export function item (id: string, title: string): [string, TestDetails] {
+export function item (id: string, title: string, opts: { mutates?: boolean } = {}): [string, TestDetails] {
   const entry = items[id]
   if (!entry)
     throw new Error(`${id}: missing from e2e/parity/status.json`)
-  return [`${id} ${title}`, { tag: [`@${entry.card}`], annotation: { type: 'parity-item', description: id } }]
+  const tag = [`@${entry.card}`, ...(opts.mutates ? [MUTATES] : [])]
+  return [`${id} ${title}`, { tag, annotation: { type: 'parity-item', description: id } }]
 }
+
+export const MUTATES = '@mutates'

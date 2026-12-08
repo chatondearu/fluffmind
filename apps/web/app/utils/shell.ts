@@ -1,0 +1,94 @@
+// Pure helpers of the app shell (PRD-044 UI-3): tags, default note, wikilinks, tabs.
+import { isKanbanBoard } from '@fluffmind/kanban'
+
+import type { NoteSummary, ResolvedLink } from './vault-types'
+
+/** `GET /api/notes/<id>`: the note, its links and its backlinks. */
+export interface NoteDetail {
+  note: { id: string, title: string, frontmatter: Record<string, unknown>, content: string }
+  links: ResolvedLink[]
+  backlinks: NoteSummary[]
+}
+
+export const TAG_COLORS = ['gray', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red'] as const
+export type TagColor = typeof TAG_COLORS[number]
+
+/** A stable colour per name (tags, vault avatars), the prototype's hash. */
+export function tagColor(name: string): TagColor {
+  let h = 0
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0
+  return TAG_COLORS[h % TAG_COLORS.length]!
+}
+
+/** Frontmatter `tags` (a list or one value). */
+export function noteTags(note: Pick<NoteSummary, 'frontmatter'>): string[] {
+  const tags = (note.frontmatter as { tags?: unknown } | null)?.tags
+  const list = Array.isArray(tags) ? tags : tags == null ? [] : [tags]
+  return [...new Set(list.map(t => String(t).trim()).filter(Boolean))]
+}
+
+/** `[tag, count]`, most used first, then by name. */
+export function vaultTags(notes: Pick<NoteSummary, 'frontmatter'>[]): [string, number][] {
+  const count = new Map<string, number>()
+  for (const note of notes) {
+    for (const tag of noteTags(note)) count.set(tag, (count.get(tag) ?? 0) + 1)
+  }
+  return [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+}
+
+export function isBoard(note: Pick<NoteSummary, 'frontmatter'> | undefined): boolean {
+  return !!note && isKanbanBoard(note.frontmatter as Record<string, unknown>)
+}
+
+/** A board's `##` headings are its columns, not its title: it goes by its file name. */
+export function noteTitle(note: Pick<NoteSummary, 'id' | 'title' | 'frontmatter'>): string {
+  return isBoard(note) ? note.id.split('/').pop()! : note.title
+}
+
+/** The note a vault opens on: the last one (if it still exists), else its index, else the first. */
+export function defaultNoteId(ids: string[], last?: string | null): string | null {
+  if (last && ids.includes(last)) return last
+  if (ids.includes('index')) return 'index'
+  const depth = (id: string) => id.split('/').length
+  const index = ids.filter(id => id.endsWith('/index')).sort((a, b) => depth(a) - depth(b) || a.localeCompare(b))[0]
+  return index ?? [...ids].sort()[0] ?? null
+}
+
+/** A wikilink target → note id: the id, else a note whose file name or title matches (any case). */
+export function resolveWikilink(target: string, notes: Pick<NoteSummary, 'id' | 'title'>[]): string | null {
+  const t = target.trim().replace(/\.md$/i, '')
+  if (notes.some(n => n.id === t)) return t
+  const lower = t.toLowerCase()
+  return notes.find(n => n.id.split('/').pop()!.toLowerCase() === lower || n.title.toLowerCase() === lower)?.id ?? null
+}
+
+export interface Tabs { list: string[], active: number }
+
+/**
+ * Shows `id` in the tab strip: its tab when open, else a new tab (`newTab`, or no tab yet),
+ * else it replaces the current tab (Obsidian).
+ */
+export function openTab(tabs: Tabs, id: string, newTab: boolean): Tabs {
+  const i = tabs.list.indexOf(id)
+  if (i >= 0) return { list: tabs.list, active: i }
+  if (newTab || !tabs.list.length) return { list: [...tabs.list, id], active: tabs.list.length }
+  const list = [...tabs.list]
+  list[Math.min(tabs.active, list.length - 1)] = id
+  return { list, active: Math.min(tabs.active, list.length - 1) }
+}
+
+export function closeTab(tabs: Tabs, i: number): Tabs {
+  const list = tabs.list.filter((_, j) => j !== i)
+  const active = tabs.active >= i ? Math.max(0, tabs.active - 1) : tabs.active
+  return { list, active: Math.min(active, Math.max(0, list.length - 1)) }
+}
+
+/** A note gone (deleted) or moved (`to`): its tabs follow. */
+export function renameTab(tabs: Tabs, from: string, to: string | null): Tabs {
+  const i = tabs.list.indexOf(from)
+  if (i < 0) return tabs
+  if (to === null) return closeTab(tabs, i)
+  const list = [...tabs.list]
+  list[i] = to
+  return { list, active: tabs.active }
+}

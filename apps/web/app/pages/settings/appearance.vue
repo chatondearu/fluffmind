@@ -24,7 +24,7 @@ const localeLabel = (code: Locale) => ({
 </script>
 
 <template>
-  <main class="md3-page flex flex-col gap-8">
+  <div class="md3-page flex flex-col gap-8">
     <h1 class="md3-display-sm">
       {{ t('appearance.title') }}
     </h1>
@@ -42,5 +42,5 @@ const localeLabel = (code: Locale) => ({
       :options="LOCALES.map(code => ({ value: code, label: localeLabel(code), lang: code }))"
       @update:model-value="setLocale($event as Locale)"
     />
-  </main>
+  </div>
 </template>

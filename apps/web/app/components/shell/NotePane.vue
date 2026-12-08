@@ -1,0 +1,91 @@
+<script setup lang="ts">
+import { FluffmindButton } from '@fluffmind/design-system/src/components'
+import { useI18n } from 'vue-i18n'
+
+import { isBoard, noteTitle, resolveWikilink, type NoteDetail } from '../../utils/shell'
+
+// One pane of the note view: a region named after the note, its header, then the note
+// editor, the board (a Kanban note) or the missing-note empty state, in the page container.
+const props = defineProps<{ vault: string, id: string, pane: 0 | 1 }>()
+
+const { t } = useI18n()
+const { state, noteShown, closeSplit, openSplit, go, createNote } = useShell()
+const { readOnly } = useVaults()
+const { data: vaultData } = useVaultNotes(() => props.vault)
+
+const { data, error, refresh } = useFetch<NoteDetail>(() => noteApi(props.vault, props.id), {
+  key: () => `note:${props.vault}:${props.id}`,
+})
+const missing = computed(() => !!error.value && !data.value)
+const title = computed(() => data.value ? noteTitle(data.value.note) : (missing.value ? t('shell.missing.title') : props.id.split('/').pop()!))
+const folders = computed(() => props.id.split('/').slice(0, -1))
+const crumb = computed(() => missing.value ? props.id.split('/').pop()! : title.value)
+const board = computed(() => !!data.value && isBoard(data.value.note))
+// "Show Markdown" on a board opens its file in the editor (UI-7 adds the Board / Markdown switch).
+const asMarkdown = ref(false)
+watch(() => state.value.markdown, (r) => {
+  if (r?.vault === props.vault && r.id === props.id) asMarkdown.value = true
+})
+
+if (props.pane === 0) {
+  useViewTitle(title)
+  watch(data, (d) => {
+    if (d) noteShown(props.vault, props.id)
+  }, { immediate: true })
+}
+
+async function create() {
+  await createNote(props.vault, props.id)
+  await refresh()
+}
+
+/**
+ * Wikilinks open here, as the prototype's links do: in the right pane when clicked there
+ * (or with Alt), in a new tab with ⌘/Ctrl; an unresolved one creates its note.
+ */
+function onClick(event: MouseEvent) {
+  const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-wikilink]')
+  if (!link || event.button !== 0) return
+  event.preventDefault()
+  const target = link.dataset.target ?? ''
+  const id = resolveWikilink(target, vaultData.value?.notes ?? [])
+  if (!id) {
+    if (!readOnly.value) void createNote(props.vault, target.trim())
+    return
+  }
+  if (props.pane === 1 || event.altKey) return openSplit(props.vault, id)
+  void go(props.vault, id, event.metaKey || event.ctrlKey)
+}
+</script>
+
+<template>
+  <section class="pane" :aria-label="title" :data-pane="pane" @click.capture="onClick">
+    <ShellPaneHeader
+      :folders="folders"
+      :current="crumb"
+      :read-only="readOnly && !missing"
+      :closable="pane === 1"
+      @close="closeSplit"
+    />
+    <ShellPage v-if="missing">
+      <div class="empty" data-testid="empty-state">
+        <span class="i-lucide-file icon" aria-hidden="true" />
+        <h2>{{ t('shell.missing.heading') }}</h2>
+        <i18n-t keypath="shell.missing.body" tag="p">
+          <template #path>
+            <code>{{ `${id}.md` }}</code>
+          </template>
+        </i18n-t>
+        <FluffmindButton v-if="!readOnly" size="lg" @click="create">
+          {{ t('shell.missing.create') }}
+        </FluffmindButton>
+      </div>
+    </ShellPage>
+    <ShellPage v-else-if="data && board && !asMarkdown" wide>
+      <ShellNoteBoard :vault="vault" :note="data.note" :read-only="readOnly" @saved="refresh()" />
+    </ShellPage>
+    <ShellPage v-else-if="data">
+      <ShellNoteEditor :vault="vault" :note="data.note" :start-in-source="asMarkdown" />
+    </ShellPage>
+  </section>
+</template>

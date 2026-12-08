@@ -1,18 +1,16 @@
 <script setup lang="ts">
-import { useI18n } from 'vue-i18n'
+import { lastVault } from '../composables/useShell'
+import type { VaultInfo } from '../composables/useVaults'
 
-const { t } = useI18n()
+// `/` opens the last vault this browser used (else the first one) at its last note.
+const { data } = await useFetch<VaultInfo[]>('/api/vaults', { key: 'vaults' })
+const ids = (data.value ?? []).map(v => v.id)
+const last = lastVault()
+// The Node server has no vault list: its one vault is `default`.
+const vault = last && ids.includes(last) ? last : ids[0] ?? 'default'
+await navigateTo(`/v/${encodeURIComponent(vault)}`, { replace: true })
 </script>
 
 <template>
-  <main class="md3-page max-w-3xl">
-    <h1 class="md3-display-sm">
-      {{ t('home.welcome') }}
-    </h1>
-    <i18n-t keypath="home.intro" tag="p" class="mt-2 md3-body-md text-on-surface-variant">
-      <template #plus>
-        <strong>+</strong>
-      </template>
-    </i18n-t>
-  </main>
+  <div />
 </template>

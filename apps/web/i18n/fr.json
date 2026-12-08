@@ -160,6 +160,7 @@
     }
   },
   "board": {
+    "caption": "Un tableau est un fichier Markdown (format Kanban d’Obsidian). « Afficher le Markdown » dans le menu de la note modifie le fichier.",
     "card": "Carte",
     "cardPlaceholder": "Texte de la carte",
     "column": "Colonne",
@@ -514,14 +515,75 @@
     }
   },
   "shell": {
+    "actionsFor": "Actions pour {title}",
+    "alreadyOpen": "Déjà ouverte à gauche. Choisissez une autre note à ouvrir à droite.",
     "appName": "FluffMind",
+    "closeRight": "Fermer le volet de droite",
+    "closeTab": "Fermer {title}",
+    "delete": {
+      "description": "Cela supprime {path} du dossier du vault. Avec les instantanés Git, le dernier instantané le garde.",
+      "done": "{path} supprimé",
+      "title": "Supprimer « {title} » ?"
+    },
+    "emptyVault": {
+      "body": "Ce vault n’a pas encore de note. Créez la première.",
+      "firstNote": "Accueil",
+      "title": "Aucune note"
+    },
+    "hint": {
+      "newTab": "{mod}clic",
+      "split": "Alt+clic"
+    },
+    "markdownSource": "Source Markdown de {title}",
+    "menu": {
+      "copyLink": "Copier le lien",
+      "delete": "Supprimer…",
+      "newTab": "Ouvrir dans un nouvel onglet",
+      "openRight": "Ouvrir à droite",
+      "pin": "Épingler dans la barre latérale",
+      "rename": "Renommer…",
+      "showMarkdown": "Afficher le Markdown",
+      "unpin": "Désépingler"
+    },
+    "missing": {
+      "body": "Rien à {path}.",
+      "create": "La créer",
+      "heading": "Cette note n’existe pas",
+      "title": "Note introuvable"
+    },
     "myVault": "Mon vault",
     "newWorkspace": "Nouveau workspace",
+    "noBacklinks": "Aucune autre note ne pointe ici pour l’instant.",
     "noWorkspace": "Aucun workspace. Créez-en un pour continuer.",
+    "noteActions": "Actions de la note",
+    "openNotes": "Notes ouvertes",
     "openSidebar": "Ouvrir la barre latérale",
     "prepareWorkspaceFailed": "Impossible de préparer un workspace pour ce compte.",
+    "rail": "Notes liées",
+    "readOnly": "Lecture seule",
+    "rename": {
+      "exists": "{path}.md existe déjà. Choisissez un autre chemin.",
+      "help": "Déplace {path}.",
+      "path": "Chemin du fichier",
+      "title": "Renommer la note"
+    },
     "settings": "Paramètres",
+    "sidebarToggle": "Barre latérale ({shortcut})",
+    "skip": "Aller au contenu",
+    "splitView": "Vue partagée",
     "switchWorkspaceFailed": "Impossible de changer de workspace.",
+    "tagCount": "{n} note avec ce tag | {n} notes avec ce tag",
+    "vault": {
+      "add": "Ajouter un vault…",
+      "button": "Vault : {name}. Changer de vault",
+      "heading": "Vaults",
+      "menu": "Changer de vault",
+      "readOnly": "lecture seule",
+      "role": {
+        "write": "écriture"
+      },
+      "settings": "Réglages du vault"
+    },
     "workspace": "Workspace",
     "workspaceCreatedGithubWarning": "Workspace créé, mais le dépôt GitHub n’a pas pu être créé ou lié : {warning}"
   },
@@ -536,12 +598,19 @@
     "landmark": "Vault",
     "lightTheme": "Thème clair",
     "loading": "Chargement…",
+    "lock": "Verrouiller",
+    "notes": "Notes",
+    "pinned": "Épinglées",
     "renameFolderHelp": "Nouveau nom pour ce dossier.",
     "renameNoteHelp": "Nouveau titre pour cette note (utilisé comme identifiant).",
+    "search": "Rechercher",
     "searchPlaceholder": "Rechercher une note…",
     "signIn": "Se connecter",
     "signOut": "Se déconnecter",
-    "signingOut": "Déconnexion…"
+    "signingOut": "Déconnexion…",
+    "snapshotStatus": "État des instantanés Git",
+    "tags": "Tags",
+    "today": "Note du jour"
   },
   "sync": {
     "ahead": "{count} en avance",
@@ -555,6 +624,7 @@
       "clean": "Instantané enregistré",
       "diverged": "Divergé du dépôt distant",
       "error": "Échec de l’instantané",
+      "off": "Instantanés désactivés",
       "pending": "Instantané en attente",
       "unavailable": "Instantané indisponible"
     },
