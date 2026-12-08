@@ -60,7 +60,8 @@ async function save() {
     name.value = entry.value.name ?? id.value
     return
   }
-  const next = { ...entry.value, name: label, contentRoots: parseRoots(roots.value), git: git.value }
+  // Turning snapshots on may init the folder's repository, as the onboarding does.
+  const next = { ...entry.value, name: label, contentRoots: parseRoots(roots.value), git: git.value, gitInit: entry.value.gitInit || git.value !== 'off' }
   try {
     await $fetch(`/api/admin/vaults/${encodeURIComponent(id.value)}`, {
       method: 'PUT',
