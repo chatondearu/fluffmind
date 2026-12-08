@@ -1,8 +1,8 @@
 ---
 title: "feat(server): proxy remote vault calls (<server>~<vault>)"
-status: backlog
+status: in-progress
 priority: P1
-updated: 2026-12-08
+updated: 2026-12-09
 blocked_by: [remote-servers-2-registry]
 ---
 
@@ -43,10 +43,14 @@ back unchanged, writes included; failures map to `offline` / `signed-out`.
 
 ## Acceptance
 
-- [ ] Against a second in-process instance (team mode, a `write` and a `read` grant): list, read,
+- [x] Against a second in-process instance (team mode, a `write` and a `read` grant): list, read,
       create, save (with `expectedContentHash`), rename, delete notes and folders, graph, search,
       tags, daily template, pins, snapshot status — same JSON as calling the remote directly.
-- [ ] Clippy, fmt, `cargo test`, `pnpm run parity` clean.
+- [x] Clippy, fmt, `cargo test`, `pnpm run parity` clean.
+
+Notes: tags have no route of their own (they come in the note list's frontmatter, compared with
+it). The attachments line waits: A1a/A1b are not done, so whichever ships second adds it
+(epic-attachments). The error's `server` is `{ id, name }`, as in `GET /api/vaults`.
 
 ## Guard tests
 
