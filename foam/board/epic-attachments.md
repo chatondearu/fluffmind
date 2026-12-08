@@ -16,8 +16,9 @@ M5, 2026-12-08).
 
 ## Gate
 
-Owner decisions recorded in PRD-046 § 2 (2026-12-08). PRD-046 § 9 Q1–Q4 carry a recommendation
-each; A1 applies Q1's recommendation (first content root) unless the owner answers otherwise.
+Owner decisions recorded in PRD-046 § 2 (2026-12-08). PRD-046 § 9 Q1–Q7 are **pending owner**,
+each with a recommendation. A1a can start now (no open question touches it); A1b waits for Q1
+(where `attachments/` goes with content roots) and Q7 (quota).
 
 ## Slices, in order
 
@@ -25,17 +26,18 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks. One slice in progress at a time
 
 | # | Card | Size | Blocked by | Side |
 | - | ---- | ---- | ---------- | ---- |
-| A1 | [[attachments-1-server-routes]] | M | — | server |
-| A2 | [[attachments-2-editor-upload-images]] | M | A1 | editor + SPA |
+| A1a | [[attachments-1a-serve-list]] | M | — | server (index, serve, list, headers) |
+| A1b | [[attachments-1b-upload]] | M | A1a | server (upload, CSRF exception, snapshot, tree cap) |
+| A2 | [[attachments-2-editor-upload-images]] | M | A1b | editor + SPA |
 | A3 | [[attachments-3-pdf-links-picker]] | M | A2 | editor + SPA (+ PDF CSP check) |
 | A4 | [[attachments-4-e2e-docs]] | S | A3 | e2e + docs |
 
-Independent of the remote-servers epic: whichever of A1 and RS3 ships second carries ADR-026 § 8
-(proxy allowlist line; a line is already on [[remote-servers-3-proxy]]).
+Independent of the remote-servers epic: whichever of A1a/A1b and RS3 ships second carries
+ADR-026 § 8 (proxy allowlist line; a line is already on [[remote-servers-3-proxy]]).
 
 ## Acceptance
 
-- [ ] A1–A4 `done`.
+- [ ] A1a, A1b, A2–A4 `done`.
 - [ ] PRD-046 success metrics checked and written in the PRD.
 - [x] ADR-026 `accepted` (owner decisions 2026-12-08).
 - [ ] AGENTS.md describes the attachment routes, the upload content type and the served-file headers.

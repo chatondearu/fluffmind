@@ -4,8 +4,8 @@
 - **Date**: 2026-12-08
 - **Tags**: #architecture #storage #security #editor
 - **PRD**: [[../../prd/PRD-046-attachments|PRD-046]] · Board: [[../board/epic-attachments|epic-attachments]]
-- **Amends**: [[ADR-021-rust-core-single-binary|ADR-021]] (the vault serves non-note files; one non-JSON write), [[ADR-025-remote-servers-local-proxy|ADR-025]] § 3 and § 6 (device allowlist and proxy allowlist gain `/api/attachments`, with its own body cap)
-- **Unaffected**: [[ADR-001-markdown-git-source-of-truth|ADR-001]] (files stay the source of truth), [[ADR-024-github-vault-deploy-keys|ADR-024]] (tree caps and the filter-driver refusal stay as they are), [[ADR-011-agent-tokens-and-cli|ADR-011]] (no agent tool change)
+- **Amends**: [[ADR-021-rust-core-single-binary|ADR-021]] (the vault serves non-note files; one non-JSON write), [[ADR-024-github-vault-deploy-keys|ADR-024]] § 3 (its tree caps also gate uploads to a GitHub vault, § 7 below), [[ADR-025-remote-servers-local-proxy|ADR-025]] § 3 and § 6 (device allowlist and proxy allowlist gain `/api/attachments`, with its own body cap)
+- **Unaffected**: [[ADR-001-markdown-git-source-of-truth|ADR-001]] (files stay the source of truth), [[ADR-011-agent-tokens-and-cli|ADR-011]] (no agent tool change)
 
 ## Context
 
@@ -36,7 +36,9 @@ non-note file and no response carries a Content-Security-Policy.
    **Resolution** is one pure client function: a Markdown path relative to the note, else from the
    vault root, else the only attachment with that file name; an Obsidian target by exact vault path,
    else the only attachment with that file name (case-insensitive); several matches → unresolved.
-   `http(s)` URLs pass through; every other scheme is refused for `img src` and links. The
+   `http(s)` URLs pass through; `img src` takes `http:`, `https:` and relative paths only, and
+   links keep `sanitizeLinkUrl`'s rules (`mailto:`, `tel:` too) — one function with an image mode
+   (`inline-dom.ts`). The
    server's wikilink resolver, graph, backlinks and search are unchanged (no parity change).
 3. **Routes**, all `Ui` class (`server.rs::need` `ui` list), on the `?vault=` the call names:
    - `POST /api/attachments?vault=&name=` — upload, role `write`, answers `201 { path, name, size, type }`;
@@ -58,18 +60,24 @@ non-note file and no response carries a Content-Security-Policy.
    buffering.
 5. **Serving safely (owner M5).** Only the 7 allowed types are ever served. The extension must be in
    the allowlist and the first bytes must match it (hand-written magic-byte checks for PNG, JPEG,
-   GIF, WebP, AVIF `ftyp` brands, PDF `%PDF-`; SVG = XML text that starts with `<?xml`, `<svg` or a
-   comment), on upload and again on serve (a hand-placed file is checked too); a mismatch is a 415.
-   `Content-Type` is the sniffed type. Every served file carries `X-Content-Type-Options: nosniff`,
-   `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox`,
-   `Content-Disposition: inline; filename=…; filename*=UTF-8''…`,
+   GIF, WebP, AVIF `ftyp` brands, PDF `%PDF-`; SVG = optional UTF-8 BOM and whitespace, then
+   `<?xml`, `<!--`, `<!DOCTYPE svg` or `<svg`, with an `svg` root element — an `<html>` / XHTML
+   root is refused), on upload and again on serve (a hand-placed file is checked too); a mismatch
+   is a 415. `Content-Type` is the sniffed type. Serving uses **one file handle**: open without
+   following a symlink, check it is a regular file, sniff and stream from that same handle (no
+   check-then-open gap like `vault.rs` `contained`). Every served file carries
+   `X-Content-Type-Options: nosniff`, `Content-Disposition: inline; filename=…; filename*=UTF-8''…`,
    `Cross-Origin-Resource-Policy: same-origin`, `Cache-Control: private, no-cache` and an `ETag`
-   (size + mtime; `If-None-Match` → 304). The app shows SVG through `<img>` only, where scripts never
-   run; the CSP `sandbox` covers an SVG opened as a page. *Constraint for PDFs:* browsers' built-in
-   viewers may refuse a document served with CSP `sandbox` (Chromium is known to); slice A3 checks
-   Chromium, Firefox and WebKit, and if a viewer refuses it, PDFs alone drop `sandbox` and keep
-   `default-src 'none'; frame-ancestors 'self'` — a PDF is never parsed as HTML (`application/pdf`
-   + `nosniff`). The result is written back here.
+   (size + mtime; `If-None-Match` → 304). CSP:
+   - every type except PDF (SVG included):
+     `default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox`. The app shows
+     SVG through `<img>` only, where scripts never run; `sandbox` covers an SVG opened as a page.
+   - PDF: `default-src 'none'; frame-ancestors 'self'`, **without `sandbox`** (*technical choice,
+     decided 2026-12-08*): browsers' built-in PDF viewers refuse a sandboxed document (Chromium
+     shows "blocked"), and CI cannot settle it (headless Chromium has no PDF viewer). A PDF is never
+     parsed as HTML (`application/pdf` + `nosniff`), and Firefox runs PDF scripting in its own
+     sandbox. CI asserts the headers and the file-card fallback; the owner checks the real viewers
+     by hand (list on card A3).
 6. **Upload path (owner M5: 25 MB).** *Technical choice:* the cap is 25 MiB (26 214 400 bytes, the
    unit of `BODY_LIMIT`). The route opts out of the router's `DefaultBodyLimit` and enforces its own
    cap: `Content-Length` over the cap → 413 before reading; then the body is streamed to a temp file
@@ -80,18 +88,29 @@ non-note file and no response carries a Content-Security-Policy.
    system a case variant is a collision too) and renames the temp file onto it. Paths go through
    `join_relative`, no dot segment, `contained` (canonical ancestor inside the vault) and `writable`
    (content roots); a symlinked `attachments/` or final path is refused (409).
-7. **Git (owner M5).** Attachments are committed as they are by the existing snapshot. *Technical
-   choice:* the snapshot's `git add` excludes `:(exclude,glob)**/.fluffmind-*.tmp`, so a temp file
-   being streamed outside the write lock is never committed. No LFS; ADR-024's tree caps and
-   filter refusal are unchanged; the 25 MiB cap keeps uploads under GitHub's 50 MB warning.
+7. **Git (owner M5).** Attachments are committed as they are by the existing snapshot. No LFS;
+   ADR-024's filter refusal stays; the 25 MiB cap keeps each upload under GitHub's 50 MB warning.
+   *Technical choices:*
+   - the snapshot's `status --porcelain` **and** `add -A` both exclude
+     `:(exclude,glob)**/.fluffmind-*.tmp`, so a temp file streamed outside the write lock never
+     makes the vault look dirty (an empty `commit` would exit 1) and is never committed;
+   - **tree cap at upload time.** ADR-024's caps (2 GiB, 200 000 files) are checked only on
+     upstream trees (before a clone, fast-forward or rebase: `snapshot.rs` `check_tree`,
+     `github.rs` import), never on local commits; about 80 uploads of 25 MiB would push a local tree
+     over 2 GiB, and the next sync of that vault would then refuse its own upstream. So on a GitHub
+     vault an upload is refused (`507 { reason: "tree-limit" }`) when the tracked size of `HEAD`
+     (`git ls-tree -r -l`, cached per vault, dropped after each snapshot commit) plus the files
+     uploaded since plus the new file exceeds `MAX_TREE_BYTES`, or the file count would exceed
+     `MAX_TREE_FILES`. Files placed by hand are not counted until committed.
 8. **Remote servers (amends ADR-025).** `/api/attachments` is a `Ui` route, so RS1's device bearer
    reaches it on the remote like the note routes (`device_route` allows `Need::Ui`). The RS3 proxy
    allowlist gains `/api/attachments[/…]`: the upload is streamed with the same 25 MiB cap (above
    the proxy's 16 MiB body limit, for this route only), the answer keeps `Content-Type`,
    `Content-Disposition` and `ETag` (≤ 32 MiB as today), and the **local** binary sets its own
    `nosniff`, CSP and CORP headers on it instead of trusting the remote's.
-9. **Out of the gate.** Agent tokens (`fm_agent_…`) get 403 on these routes (`Need::Agent` routes
-   only); MCP tools and `/core/v1` do not change.
+9. **Out of the gate.** An agent token (`fm_agent_…`) is not a credential on these routes (it only
+   authenticates `Need::Agent` routes), so it gets 401 like no credential; MCP tools and `/core/v1`
+   do not change.
 
 ## Alternatives considered
 
@@ -128,4 +147,4 @@ non-note file and no response carries a Content-Security-Policy.
   `IGNORED_DIRS`, `in_content_roots`), `snapshot.rs` (`git add -A`, `check_tree`), `fsio.rs`
 - `packages/editor-blocks/src/components/ImageBlock.vue`, `mdast-to-blocks.ts`,
   `blocks-to-markdown.ts`, `apps/web/app/utils/shell.ts` (`resolveWikilink`)
-- [[../board/epic-attachments|epic-attachments]] (slices A1–A4)
+- [[../board/epic-attachments|epic-attachments]] (slices A1a, A1b, A2–A4)

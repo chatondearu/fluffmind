@@ -7,7 +7,7 @@ blocked_by: [attachments-2-editor-upload-images]
 ---
 
 Epic: [[epic-attachments]] · PRD [[../../prd/PRD-046-attachments|PRD-046]] § 6 ·
-ADR [[../decisions/ADR-026-vault-attachments|ADR-026]] § 2, 5 (PDF CSP check).
+ADR [[../decisions/ADR-026-vault-attachments|ADR-026]] § 2, 5 (PDF headers).
 
 ## Goal
 
@@ -24,10 +24,10 @@ Markdown links to attachments open the file; the `[[` picker suggests attachment
   `src=/api/attachments/<path>?vault=<v>`; `attachment-card` below 768px or when
   `navigator.pdfViewerEnabled === false`. "Open" = new tab, `rel="noopener noreferrer"`. Source text
   kept byte for byte.
-- **PDF CSP check:** load a served PDF top-level and in the iframe on Chromium, Firefox and WebKit
-  (Playwright) with A1's headers. If a viewer refuses `sandbox`, PDFs alone drop it and keep
-  `default-src 'none'; frame-ancestors 'self'` (server change + test), and ADR-026 § 5 records the
-  result either way.
+- **PDF headers are decided** (ADR-026 § 5): PDFs are served with
+  `default-src 'none'; frame-ancestors 'self'` + `nosniff`, without `sandbox` (A1a). CI runs headless
+  Chromium only, where `navigator.pdfViewerEnabled` is `false`: CI asserts the PDF response headers
+  and that the `attachment-card` fallback shows. The native viewers are checked by hand (list below).
 - Links: a wikilink `[[target]]` or `[[target|text]]` whose target has an allowed extension resolves
   with the attachment rules (not the note rules) and opens the file in a new tab; a Markdown link
   `[text](path)` to an allowed type that resolves in the vault does the same; unresolved → the
@@ -44,8 +44,14 @@ Markdown links to attachments open the file; the `[[` picker suggests attachment
 - [ ] `[[spec.pdf]]`, `[[photo.png]]` and `[spec](../attachments/spec.pdf)` open the file; a note
       link `[[Plan]]` still opens the note.
 - [ ] `[[` + "spe" lists `spec.pdf` under Attachments; picking it inserts `[[spec.pdf]]`.
-- [ ] ADR-026 § 5 updated with the PDF CSP result per engine.
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` green; `cda-design-loop` run.
+- [ ] Owner manual check (results written in the PR), on real desktop Chrome, Firefox and Safari:
+  1. `![[spec.pdf]]` shows the PDF inside the page and scrolls inside its frame.
+  2. "Open" shows the browser's full PDF viewer in a new tab.
+  3. The address bar of that tab is `/api/attachments/…`, and the devtools response headers show
+     `nosniff` and the PDF CSP.
+  4. An SVG with `<script>` opened in a new tab shows the drawing and no alert.
+  5. On a phone (or 375px width) the PDF is an `attachment-card` with "Open".
 
 ## Guard tests
 
@@ -53,7 +59,8 @@ Markdown links to attachments open the file; the `[[` picker suggests attachment
   route; `[[../../etc/passwd.pdf]]` → unresolved.
 - An SVG opened through a link loads top-level with the CSP `sandbox` (Playwright: an embedded
   `<script>` sets no global, an `onload` handler does not run).
-- The PDF iframe's document cannot reach `window.parent` script state (the response is
-  `application/pdf` + `nosniff`; Playwright asserts the frame's content type).
+- The PDF frame's response is `application/pdf` + `nosniff` with `default-src 'none'` and
+  `frame-ancestors 'self'` (Playwright asserts the headers of the frame's request); with
+  `pdfViewerEnabled === false` (headless Chromium) the `attachment-card` shows instead of the frame.
 - Picker: notes stay first; an attachment with the same name as a note is listed under Attachments
   only and inserts its extension.

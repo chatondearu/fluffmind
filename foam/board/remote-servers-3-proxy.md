@@ -30,7 +30,7 @@ back unchanged, writes included; failures map to `offline` / `signed-out`.
 - Allowlist (the ADR-025 contract, next to `REMOTE_API`): `/api/notes[/…]`, `/api/folders[/…]`,
   `/api/graph`, `/api/search`, `/api/daily-template`, `/api/sync-status`, `/api/sync/snapshot`,
   `/api/vaults/{v}/prefs/pins` (and `/api/events`, served by RS4). Anything else with a remote
-  vault → 404. If [[attachments-1-server-routes]] is done first: also `/api/attachments[/…]`
+  vault → 404. If [[attachments-1a-serve-list]] / [[attachments-1b-upload]] are done first: also `/api/attachments[/…]`
   (ADR-026 § 8: upload streamed with a 25 MiB cap, answer headers `Content-Disposition` and `ETag`
   kept, local `nosniff` / CSP / CORP set on the answer).
 - Upstream `<origin>/api/<path>?<query with vault=<remote id>>`, method and JSON body kept;

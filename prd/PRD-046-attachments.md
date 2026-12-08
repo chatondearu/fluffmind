@@ -88,7 +88,7 @@ wrong folder, is covered by the reader's fallback (§ 6, "Resolution") and by Q2
       ADR-026 § 4). Answers `201 { path, name, size, type }` (`path` is vault-relative, e.g.
       `attachments/photo-1.png`). Needs the `write` role on the vault.
 - [ ] The file goes to `attachments/` at the vault root (created if missing), under a sanitized name
-      (§ 7), with `-1`, `-2`, … before the extension on a collision (never overwrites, also on a
+      (§ 6, "File names"), with `-1`, `-2`, … before the extension on a collision (never overwrites, also on a
       case-insensitive file system).
 - [ ] **Serve** `GET /api/attachments/{path}?vault=<v>` (and `HEAD`) for any file of an allowed
       type anywhere in the vault's readable area (the index's area: content roots, hidden folders and
@@ -134,8 +134,10 @@ From the note id and the written target:
 2. Obsidian `![[target]]` / `[[target]]`: the exact vault path, else the only attachment with that
    file name (case-insensitive, like `resolveWikilink` in `utils/shell.ts`). Several → unresolved
    ("2 files named photo.png").
-3. `http:` / `https:` URLs stay as they are; any other scheme (`javascript:`, `data:`, `file:`, …)
-   is refused for `img src` and links (today `ImageBlock.vue` binds any URL).
+3. `http:` / `https:` URLs stay as they are. `img src` accepts `http:`, `https:` and relative paths
+   only (`javascript:`, `data:`, `file:`, `mailto:` … refused; today `ImageBlock.vue` binds any
+   URL); links keep today's `sanitizeLinkUrl` rules (`mailto:` and `tel:` stay allowed). One
+   function with an image mode, not a second sanitizer.
 
 ### Non-functional / security
 
@@ -145,14 +147,19 @@ From the note id and the written target:
       itself included: a symlinked `attachments/` → 409, the upload is refused).
 - [ ] **Access:** the same gate as notes (`server.rs::need` `Ui` class): solo lock, team role per
       vault (`read` serves and lists, `write` uploads), PRD-045's device bearer (RS1 allows `Ui`
-      routes), 403 for agent tokens. Listed in `tests/solo_lock.rs` and `tests/team_mode.rs`.
+      routes); an agent token is not a credential there (401). Listed in `tests/solo_lock.rs` and
+      `tests/team_mode.rs`.
 - [ ] **Type by content:** the extension must be in the allowlist **and** the first bytes must match
-      that type (PNG, JPEG, GIF, WebP, AVIF, PDF magic bytes; SVG = XML text starting with `<?xml`,
-      `<svg` or a comment). Mismatch → 415 on upload and on serve. `Content-Type` is the sniffed
-      type, never the client's.
-- [ ] **Response headers** of a served file: `X-Content-Type-Options: nosniff`;
-      `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox`
-      (scripts blocked even when an SVG is opened as a page; for PDFs see ADR-026 § 5);
+      that type (PNG, JPEG, GIF, WebP, AVIF, PDF magic bytes; SVG = optional BOM and whitespace, then
+      `<?xml`, `<!--`, `<!DOCTYPE svg` or `<svg`, with an `svg` root; XHTML refused). Mismatch → 415
+      on upload and on serve. `Content-Type` is the sniffed type, never the client's. Serving opens
+      the file once without following symlinks, checks it is a regular file and sniffs and streams
+      from that same handle.
+- [ ] **Response headers** of a served file: `X-Content-Type-Options: nosniff`; CSP
+      `default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox` for every type
+      but PDF (scripts blocked even when an SVG is opened as a page); PDF:
+      `default-src 'none'; frame-ancestors 'self'` without `sandbox`, which breaks the browsers'
+      PDF viewers (ADR-026 § 5);
       `Content-Disposition: inline; filename=…` (only allowlisted types are ever served);
       `Cross-Origin-Resource-Policy: same-origin`; `Cache-Control: private, no-cache` with an `ETag`.
 - [ ] **SVG** is only shown through `<img>` in the app (never `v-html`, `<object>` or inline SVG).
@@ -169,11 +176,14 @@ From the note id and the written target:
       dot or dash, no trailing dot or space, Windows reserved stems (`CON`, `PRN`, `AUX`, `NUL`, `COM0-9`, `LPT0-9`) suffixed, stem
       at most 80 characters, empty → `file`, extension lower-cased.
 - [ ] **Git:** an upload is committed by the existing snapshot (`git add -A`, ADR-021 R3) and pushed
-      as any file; a temp file being streamed is never committed; GitHub vault tree caps (2 GiB,
-      200 000 files, ADR-024) apply unchanged. No LFS (a `.gitattributes` filter stays refused).
+      as any file; a temp file being streamed never makes the vault look dirty nor gets committed
+      (`status --porcelain` and `add` exclude it). ADR-024's tree caps (2 GiB, 200 000 files) are
+      only checked on upstream trees today, so on a GitHub vault an upload that would take the
+      tracked tree over them is refused (`507 tree-limit`, ADR-026 § 7). No LFS (a `.gitattributes`
+      filter stays refused).
 - [ ] **Remote servers (PRD-045):** a remote vault's attachments go through the local proxy (RS3)
       with the same 25 MiB upload cap, and the local binary sets its own security headers on the
-      answer (ADR-026 § 7).
+      answer (ADR-026 § 8).
 
 ## 7. Related project memory
 
@@ -205,24 +215,31 @@ From the note id and the written target:
 - The gate accepts JSON writes only (415 otherwise); one 16 MiB body limit for the router.
 - No `Content-Security-Policy` anywhere; `nosniff` on static build files and the lock page only.
 
-## 9. Open questions (each with the recommendation taken unless the owner says otherwise)
+## 9. Open questions (all pending owner, 2026-12-08)
 
-| # | Question | Recommendation |
-| - | -------- | -------------- |
-| Q1 | A vault with `content_roots` (e.g. only `docs/` of a code repository): `attachments/` at the vault root sits outside the readable and writable area. | **Use `attachments/` inside the first content root** (`docs/attachments/`). Without content roots it is the vault root, as M1a says. Writing outside the roots would break ADR-012's promise that the app only touches those folders. |
-| Q2 | Moving a note to another folder depth breaks its relative image links on GitHub (the app still shows them through the vault-root and file-name fallbacks). Rewrite them on move? | **No in v1.** Note moves do not rewrite wikilinks either; add a card if it bites. |
-| Q3 | Agents: an MCP / agent tool to upload or read attachments? | **No in v1.** `read_note` returns the links; binary content over MCP needs its own size and type rules. |
-| Q4 | Remote `https://` images load straight from third-party hosts (they see the reader's IP; no CSP limits it). Keep? | **Keep** (Notion and Obsidian do the same); a later SPA CSP card can add an opt-in "block remote images". |
+None of these is answered yet. Each carries the planner's recommendation; the cards follow it until
+the owner answers, and the answer is recorded here with its date.
+
+| # | Question | Recommendation | Owner |
+| - | -------- | -------------- | ----- |
+| Q1 | A vault with `content_roots` (e.g. only `docs/` of a code repository): `attachments/` at the vault root sits outside the readable and writable area. | **Use `attachments/` inside the first content root** (`docs/attachments/`). Without content roots it is the vault root, as M1a says. Writing outside the roots would break ADR-012's promise that the app only touches those folders. | pending |
+| Q2 | Moving a note to another folder depth breaks its relative image links on GitHub (the app still shows them through the vault-root and file-name fallbacks). Rewrite them on move? | **No in v1.** Note moves do not rewrite wikilinks either; add a card if it bites. | pending |
+| Q3 | Agents: an MCP / agent tool to upload or read attachments? | **No in v1.** `read_note` returns the links; binary content over MCP needs its own size and type rules. | pending |
+| Q4 | Remote `https://` images load straight from third-party hosts (they see the reader's IP; no CSP limits it). Keep? | **Keep** (Notion and Obsidian do the same); a later SPA CSP card can add an opt-in "block remote images". | pending |
+| Q5 | Delete an attachment from the app? | **No in v1** (§ 4): files are removed through the file system or Git; an app delete needs a "still used by N notes" check. | pending |
+| Q6 | Strip EXIF metadata (GPS location of phone photos) on upload? | **No in v1**, files kept byte for byte (as Obsidian does); the docs warn that photos keep their location, which matters on a public GitHub repository. Stripping JPEG EXIF also drops the orientation tag (photos turn sideways) unless the image is re-encoded. | pending |
+| Q7 | A storage quota per vault or per user? | **No quota in v1**: disk is the operator's, uploads are capped per file (25 MiB) and GitHub vaults by the tree cap (§ 6 Git). | pending |
 
 ## 10. Success metrics
 
 - Paste a screenshot → visible in the page in ≤ 2 s on loopback; the note line renders on github.com
   after the next snapshot of a GitHub vault.
 - An Obsidian vault with `![[...]]` images shows them with no change to its files.
-- Every guard test of A1 passes (traversal, symlink, type, size, CSRF, role, device bearer).
+- Every guard test of A1a and A1b passes (traversal, symlink, type, size, CSRF, role, device bearer,
+  tree cap).
 
 ## 11. Implementation pointer
 
-Slices on the board: [[../foam/board/epic-attachments|epic-attachments]] — A1 server routes →
-A2 editor upload and image rendering → A3 PDF preview, attachment links and picker → A4 end-to-end
+Slices on the board: [[../foam/board/epic-attachments|epic-attachments]] — A1a serve, list and
+headers → A1b upload → A2 editor upload and image rendering → A3 PDF preview, attachment links and picker → A4 end-to-end
 tests and docs. No separate plan file: each card carries its acceptance and guard tests.
