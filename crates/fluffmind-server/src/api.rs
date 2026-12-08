@@ -1,24 +1,20 @@
-//! The front door's `/api/*` (PLAN-043 R4a): the Node routes the SPA calls in solo mode,
-//! with the same request and answer shapes, on the first configured vault (in team mode, the
+//! The front door's `/api/*` (PLAN-043 R4a): the routes the SPA calls, with the request and
+//! answer shapes of the former Node server, on the first configured vault (in team mode, the
 //! first one the member can read). There is no Git on the save path, so `committed` and
-//! `pushed` are always false. Any other `/api/*` request goes to `FLUFFMIND_LEGACY_URL`
-//! when it is set, else 404.
+//! `pushed` are always false. Any other `/api/*` request is a 404.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::body::{Body, Bytes};
+use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{FromRequestParts, Path as UrlPath, Query, Request, State};
 use axum::http::request::Parts;
-use axum::http::{Method, StatusCode, Uri, Version};
+use axum::http::Method;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Extension, Json, Router};
-use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::client::legacy::Client;
-use hyper_util::rt::TokioExecutor;
 use serde_json::{json, Value};
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 use tokio_stream::{Stream, StreamExt};
@@ -324,112 +320,14 @@ async fn events(
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
-// --- Legacy proxy ---------------------------------------------------------------------------
-
-/// The Node server for the `/api/*` routes not ported yet (`FLUFFMIND_LEGACY_URL`).
-pub struct Legacy {
-    /// `http://host[:port]`, no trailing slash.
-    base: String,
-    client: Client<HttpConnector, Body>,
-}
-
-/// Hop-by-hop headers (RFC 9110 § 7.6.1) and `Host`, which the client sets from the target.
-const HOP_HEADERS: [&str; 7] = [
-    "host",
-    "connection",
-    "keep-alive",
-    "proxy-connection",
-    "te",
-    "trailer",
-    "upgrade",
-];
-
-impl Legacy {
-    /// An `http://` origin: no path, query or credentials (the proxy only adds the request's
-    /// own path).
-    pub fn new(url: &str) -> Result<Self, String> {
-        let base = url.trim().trim_end_matches('/');
-        let uri: Uri = base
-            .parse()
-            .map_err(|_| format!("FLUFFMIND_LEGACY_URL \"{base}\" is not a URL"))?;
-        let plain = uri.scheme_str() == Some("http")
-            && uri.authority().is_some_and(|a| !a.as_str().contains('@'))
-            && uri.path_and_query().is_none_or(|p| p.as_str() == "/");
-        if !plain {
-            return Err(format!(
-                "FLUFFMIND_LEGACY_URL must be an http://host:port origin, got \"{base}\""
-            ));
-        }
-        Ok(Self {
-            base: base.to_string(),
-            client: Client::builder(TokioExecutor::new()).build_http(),
-        })
-    }
-
-    async fn forward(&self, mut request: Request) -> Response {
-        let path = request.uri().path_and_query().map_or("/", |p| p.as_str());
-        let Ok(uri) = format!("{}{path}", self.base).parse::<Uri>() else {
-            return ApiError::bad_request("Invalid request path").into_response();
-        };
-        *request.uri_mut() = uri;
-        *request.version_mut() = Version::HTTP_11;
-        for name in HOP_HEADERS {
-            request.headers_mut().remove(name);
-        }
-        crate::auth::strip_session_cookie(request.headers_mut());
-        match self.client.request(request).await {
-            Ok(response) => {
-                let mut response = response.map(Body::new);
-                for name in HOP_HEADERS {
-                    response.headers_mut().remove(name);
-                }
-                response
-            }
-            Err(e) => ApiError::new(
-                StatusCode::BAD_GATEWAY,
-                &format!("Legacy server unreachable: {e}"),
-            )
-            .into_response(),
-        }
-    }
-}
-
-/// Unrouted requests (and wrong methods): `/api/*` to the legacy server or 404, a `GET`
-/// elsewhere to the SPA (except the core's own `/core/` and `/health`), the rest 404.
+/// Unrouted requests (and wrong methods): `/api/*` 404, a `GET` elsewhere to the SPA
+/// (except the core's own `/core/` and `/health`), the rest 404.
 pub(crate) async fn fallback(State(state): State<Shared>, request: Request) -> Response {
     let path = request.uri().path();
-    if path == "/api" || path.starts_with("/api/") {
-        return match &state.legacy {
-            Some(legacy) => legacy.forward(request).await,
-            None => ApiError::not_found("Not found").into_response(),
-        };
-    }
+    let is_api = path == "/api" || path.starts_with("/api/");
     let is_read = matches!(*request.method(), Method::GET | Method::HEAD);
-    if is_read && !path.starts_with("/core/") && path != "/health" {
+    if !is_api && is_read && !path.starts_with("/core/") && path != "/health" {
         return crate::spa::serve(state.spa_dir.as_deref(), path).await;
     }
     ApiError::not_found("Not found").into_response()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn legacy_url_is_a_plain_http_origin() {
-        assert_eq!(
-            Legacy::new(" http://127.0.0.1:3000/ ").unwrap().base,
-            "http://127.0.0.1:3000"
-        );
-        for bad in [
-            "",
-            "127.0.0.1:3000",
-            "https://example.com",
-            "http://user:pw@127.0.0.1:3000",
-            "http://127.0.0.1:3000/app",
-            "http://127.0.0.1:3000/?x=1",
-        ] {
-            assert!(Legacy::new(bad).is_err(), "{bad}");
-        }
-    }
 }

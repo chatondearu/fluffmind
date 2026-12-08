@@ -18,8 +18,6 @@ argon2 = "0.6"
 axum = "0.8"
 clap = { version = "4", features = ["derive", "env"] }
 getrandom = "0.4"
-# HTTP client of the legacy proxy (R4a); already in the tree through axum.
-hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
 notify = "9.0.0"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 # MCP (R6): streamable HTTP at /api/mcp and stdio (`fluffmind mcp`); tools are hand-written.

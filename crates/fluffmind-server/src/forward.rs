@@ -2,7 +2,7 @@
 //! Serve, Coolify's Traefik with a forward-auth middleware) signs people in and names them
 //! in a header. FluffMind believes that header only from the proxy's own addresses
 //! (`trusted_proxies`, exact IPs or CIDRs, matched on the TCP peer). The gate removes it from
-//! every request, so a spoofed header never reaches a handler or the legacy server.
+//! every request, so a spoofed header never reaches a handler.
 //!
 //! ```toml
 //! [forward_auth]

@@ -457,32 +457,6 @@ pub(crate) fn session_token(headers: &HeaderMap) -> Option<String> {
         .map(str::to_string)
 }
 
-/// Drops the session cookie from requests leaving for the legacy server: it never needs it.
-pub(crate) fn strip_session_cookie(headers: &mut HeaderMap) {
-    let kept: Vec<String> = headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .map(|v| {
-            v.split(';')
-                .map(str::trim)
-                .filter(|pair| {
-                    pair.split_once('=')
-                        .is_none_or(|(name, _)| name.trim() != COOKIE)
-                })
-                .collect::<Vec<_>>()
-                .join("; ")
-        })
-        .filter(|v| !v.is_empty())
-        .collect();
-    headers.remove(header::COOKIE);
-    for value in kept {
-        if let Ok(value) = HeaderValue::from_str(&value) {
-            headers.append(header::COOKIE, value);
-        }
-    }
-}
-
 pub(crate) fn routes() -> Router<Shared> {
     Router::new()
         .route("/login", get(page).post(login))
@@ -971,16 +945,6 @@ mod tests {
         assert_eq!(key("2001:db8:1:2::1"), "2001:db8:1:2::/64");
         assert_eq!(key("2001:db8:1:2:ffff::9"), key("2001:db8:1:2::1"));
         assert_ne!(key("2001:db8:1:3::1"), key("2001:db8:1:2::1"));
-    }
-
-    #[test]
-    fn the_session_cookie_never_reaches_the_legacy_server() {
-        let mut headers = HeaderMap::new();
-        headers.append(header::COOKIE, "a=1; fm_session=tok; b=2".parse().unwrap());
-        headers.append(header::COOKIE, "fm_session=tok".parse().unwrap());
-        strip_session_cookie(&mut headers);
-        let left: Vec<_> = headers.get_all(header::COOKIE).iter().collect();
-        assert_eq!(left, ["a=1; b=2"]);
     }
 
     #[cfg(unix)]
