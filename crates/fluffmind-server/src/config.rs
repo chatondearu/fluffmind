@@ -15,11 +15,17 @@
 //! [forward_auth]       # optional, with pin / password / users (R5b, `forward.rs`)
 //! header = "Remote-Email"
 //! trusted_proxies = ["172.16.0.0/12"]
+//!
+//! [setup]              # written with the first vault edit
+//! default_vault = false   # never create vault `notes` again (`ensure_default_vault`)
 //! ```
 //!
 //! In mode `users` an admin edits the `[[vaults]]` entries from the API (`team.rs`):
 //! `with_vault` / `without_vault` change one entry and keep the rest of the file.
+//!
+//! A data dir that never had a vault gets vault `notes` on `serve` (`ensure_default_vault`).
 
+use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -34,6 +40,13 @@ use crate::snapshot::GitMode;
 pub const DEFAULT_VAULT_ID: &str = "default";
 
 pub const CONFIG_FILE: &str = "fluffmind.toml";
+
+/// Id of the vault a fresh install starts with (`ensure_default_vault`).
+pub const FIRST_VAULT_ID: &str = "notes";
+
+/// `[setup] default_vault` of `fluffmind.toml`: `false` once a vault was configured.
+const SETUP_TABLE: &str = "setup";
+const DEFAULT_VAULT_KEY: &str = "default_vault";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VaultEntry {
@@ -417,6 +430,7 @@ pub fn with_vault(text: &str, raw: &RawEntry) -> Result<String, String> {
     } else {
         table.remove("git_init");
     }
+    mark_vaults_configured(&mut doc)?;
     Ok(doc.to_string())
 }
 
@@ -431,6 +445,7 @@ pub fn without_vault(text: &str, id: &str) -> Result<Option<String>, String> {
         return Ok(None);
     };
     tables.remove(index);
+    mark_vaults_configured(&mut doc)?;
     Ok(Some(doc.to_string()))
 }
 
@@ -449,6 +464,75 @@ pub fn raw_entries(text: &str) -> Result<Vec<RawEntry>, String> {
             git_init: v.git_init,
         })
         .collect())
+}
+
+fn vaults_configured(doc: &toml_edit::DocumentMut) -> bool {
+    doc.get(SETUP_TABLE)
+        .and_then(|setup| setup.get(DEFAULT_VAULT_KEY))
+        .and_then(|v| v.as_bool())
+        == Some(false)
+}
+
+/// Every vault edit sets `[setup] default_vault = false` (a new table goes at the end, so
+/// the file's comments stay put): removing every vault never brings the default one back.
+fn mark_vaults_configured(doc: &mut toml_edit::DocumentMut) -> Result<(), String> {
+    if vaults_configured(doc) {
+        return Ok(());
+    }
+    doc.entry(SETUP_TABLE)
+        .or_insert(toml_edit::table())
+        .as_table_like_mut()
+        .ok_or_else(|| format!("{CONFIG_FILE}: setup must be a table"))?
+        .insert(DEFAULT_VAULT_KEY, toml_edit::value(false));
+    Ok(())
+}
+
+/// Where the default vault goes: `FLUFFMIND_DEFAULT_VAULT` when set (empty: no default
+/// vault; the image sets `/vaults/notes`), else `~/Documents/FluffMind/notes`, or
+/// `~/FluffMind/notes` without a Documents folder.
+pub fn default_vault_path(env: Option<OsString>, home: Option<&Path>) -> Option<PathBuf> {
+    if let Some(path) = env {
+        return (!path.is_empty()).then(|| PathBuf::from(path));
+    }
+    let home = home?;
+    let documents = home.join("Documents");
+    let parent = if documents.is_dir() {
+        documents
+    } else {
+        home.to_path_buf()
+    };
+    Some(parent.join("FluffMind").join(FIRST_VAULT_ID))
+}
+
+/// On a data dir that never had a vault (no `[[vaults]]` and no `default_vault = false`),
+/// adds vault `notes` at `path` as the admin API would: absolute real path, `check_roots`,
+/// folder created, `fluffmind.toml` written (comments kept). Returns the folder it added.
+/// A path that fails the checks is an error: `serve` refuses to start.
+pub fn ensure_default_vault(
+    data_dir: &Path,
+    path: Option<&Path>,
+) -> Result<Option<PathBuf>, String> {
+    let text = config_text(data_dir)?;
+    if vaults_configured(&edit(&text)?) || !parse_entries(&text, data_dir)?.is_empty() {
+        return Ok(None);
+    }
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    let refused = |e: String| {
+        format!("Cannot create the default vault at {}: {e}. Set FLUFFMIND_DEFAULT_VAULT to another folder, or to an empty value to start without it.", path.display())
+    };
+    let root = canonical_root(path).map_err(refused)?;
+    let raw = RawEntry {
+        id: FIRST_VAULT_ID.into(),
+        path: root.display().to_string(),
+        ..Default::default()
+    };
+    let text = with_vault(&text, &raw)?;
+    check_roots(&parse_entries(&text, data_dir)?, Some(data_dir)).map_err(refused)?;
+    std::fs::create_dir_all(&root).map_err(|e| refused(e.to_string()))?;
+    save_config(data_dir, &text)?;
+    Ok(Some(root))
 }
 
 /// The real path of `path` (symlinks and `..` resolved). A missing tail (a folder an admin
@@ -955,6 +1039,79 @@ mod tests {
             let into_data = vaults.join("data-link");
             std::os::unix::fs::symlink(&data, &into_data).unwrap();
             refused(&[entry("x", &into_data.join("sub"))], "data dir");
+        }
+    }
+
+    #[test]
+    fn the_default_vault_path_follows_the_variable_then_documents() {
+        let home = tempfile::tempdir().unwrap();
+        let env = |v: &str| Some(OsString::from(v));
+        assert_eq!(default_vault_path(env(""), Some(home.path())), None);
+        assert_eq!(
+            default_vault_path(env("/vaults/notes"), None),
+            Some(PathBuf::from("/vaults/notes"))
+        );
+        assert_eq!(
+            default_vault_path(None, Some(home.path())),
+            Some(home.path().join("FluffMind/notes"))
+        );
+        std::fs::create_dir(home.path().join("Documents")).unwrap();
+        assert_eq!(
+            default_vault_path(None, Some(home.path())),
+            Some(home.path().join("Documents/FluffMind/notes"))
+        );
+        assert_eq!(default_vault_path(None, None), None);
+    }
+
+    #[test]
+    fn the_default_vault_is_created_on_a_fresh_data_dir_only() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        let notes = root.path().join("vaults/notes");
+        // Off: nothing written.
+        assert_eq!(ensure_default_vault(&data, None).unwrap(), None);
+        assert!(!data.join(CONFIG_FILE).exists());
+
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join(CONFIG_FILE), "# mine\n[auth]\nmode = \"users\"\n").unwrap();
+        let created = ensure_default_vault(&data, Some(&notes)).unwrap().unwrap();
+        assert_eq!(created, canonical_root(&notes).unwrap());
+        assert!(notes.is_dir());
+        let text = config_text(&data).unwrap();
+        assert!(text.contains("# mine"), "{text}");
+        assert_eq!(load_auth(&data).unwrap(), Auth::Users);
+        let entries = parse(&text, &data).unwrap();
+        assert_eq!(
+            (entries[0].id.as_str(), &entries[0].path),
+            ("notes", &created)
+        );
+
+        // Once a vault exists, or existed: never again.
+        assert_eq!(ensure_default_vault(&data, Some(&notes)).unwrap(), None);
+        let emptied = without_vault(&text, "notes").unwrap().unwrap();
+        save_config(&data, &emptied).unwrap();
+        assert_eq!(ensure_default_vault(&data, Some(&notes)).unwrap(), None);
+        assert!(load_entries(&data).unwrap().is_empty());
+
+        // A hand-written vault (no flag) also keeps it away.
+        let other = tempfile::tempdir().unwrap();
+        let text = format!("[[vaults]]\nid = \"a\"\npath = \"{}\"\n", notes.display());
+        std::fs::write(other.path().join(CONFIG_FILE), &text).unwrap();
+        assert_eq!(
+            ensure_default_vault(other.path(), Some(&notes)).unwrap(),
+            None
+        );
+        assert_eq!(config_text(other.path()).unwrap(), text, "untouched");
+    }
+
+    #[test]
+    fn a_default_vault_path_that_fails_the_checks_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("data");
+        for path in [data.join("notes"), PathBuf::from("/etc/notes")] {
+            let refused = ensure_default_vault(&data, Some(&path)).unwrap_err();
+            assert!(refused.contains("FLUFFMIND_DEFAULT_VAULT"), "{refused}");
+            assert!(!data.join(CONFIG_FILE).exists(), "nothing written");
         }
     }
 

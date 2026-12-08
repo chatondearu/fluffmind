@@ -42,8 +42,10 @@ RUN apk add --no-cache git ca-certificates \
 COPY --from=build /src/target/release/fluffmind /usr/local/bin/fluffmind
 USER fluffmind
 # Two volumes: the data dir (fluffmind.toml, fluffmind.db) and the notes. A vault may not sit
-# inside the data dir (config::check_roots), so vaults go under /vaults.
+# inside the data dir (config::check_roots), so vaults go under /vaults. A first start with
+# no vault creates vault `notes` there (an empty FLUFFMIND_DEFAULT_VAULT turns it off).
 ENV FLUFFMIND_DATA_DIR=/data
+ENV FLUFFMIND_DEFAULT_VAULT=/vaults/notes
 VOLUME ["/data", "/vaults"]
 EXPOSE 8788
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

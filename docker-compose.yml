@@ -3,7 +3,8 @@
 # `docker compose up --build` and open http://127.0.0.1:8788.
 #
 # The port is published on loopback only. Notes live in the `vaults` volume (or bind-mount
-# a host folder there); the data dir (fluffmind.toml, fluffmind.db) in `data`.
+# a host folder there; the first start creates vault `notes` at /vaults/notes); the data dir
+# (fluffmind.toml, fluffmind.db) in `data`.
 
 services:
   fluffmind:
@@ -14,6 +15,8 @@ services:
     environment:
       FLUFFMIND_ADMIN_PASSWORD: ${FLUFFMIND_ADMIN_PASSWORD:?set FLUFFMIND_ADMIN_PASSWORD in .env (8+ characters)}
       FLUFFMIND_ADMIN_EMAIL: ${FLUFFMIND_ADMIN_EMAIL:-}
+      # Unset: the image's /vaults/notes; empty: no default vault.
+      FLUFFMIND_DEFAULT_VAULT: ${FLUFFMIND_DEFAULT_VAULT-/vaults/notes}
     volumes:
       - data:/data
       - vaults:/vaults
