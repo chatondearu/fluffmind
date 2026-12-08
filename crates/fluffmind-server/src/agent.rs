@@ -214,12 +214,13 @@ impl Store {
         Ok((row, token))
     }
 
-    /// Every token of `vault` (`None`: of every vault), revoked ones included, oldest first.
+    /// Every token of `vault` (`None`: of every vault), revoked ones included, oldest first
+    /// (tokens made in one second keep the order they were made in: `rowid`, not the random id).
     pub fn agent_tokens(&self, vault: Option<&str>) -> Result<Vec<Value>, ApiError> {
         let conn = self.conn();
         let mut statement = conn
             .prepare(&format!(
-                "SELECT {COLUMNS} FROM agent_token WHERE ?1 IS NULL OR vault = ?1 ORDER BY created_at, id"
+                "SELECT {COLUMNS} FROM agent_token WHERE ?1 IS NULL OR vault = ?1 ORDER BY created_at, rowid"
             ))
             .map_err(db)?;
         let rows = statement.query_map([vault], row_json).map_err(db)?;

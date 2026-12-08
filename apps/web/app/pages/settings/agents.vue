@@ -16,7 +16,8 @@ interface Token { id: string, name: string, scope: 'read' | 'write', createdAt: 
 const id = computed(() => vault.value?.id ?? '')
 const owner = computed(() => vault.value?.role === 'owner')
 const api = (path = '') => `/api/vaults/${encodeURIComponent(id.value)}/agent${path}`
-const endpoint = `${window.location.origin}/api/mcp`
+// The token names the vault; `?vault=` (ignored by the binary) says which one, as the prototype.
+const endpoint = computed(() => `${window.location.origin}/api/mcp?vault=${encodeURIComponent(id.value)}`)
 // Command names, not words to translate.
 const ENV = { url: 'FLUFFMIND_URL', token: 'FLUFFMIND_TOKEN' }
 
