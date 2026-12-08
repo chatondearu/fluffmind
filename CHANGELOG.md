@@ -6,11 +6,9 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
-### Fixed
+## [2.0.0-beta.2] - 2026-12-08
 
-- Release workflow with immutable releases: the GitHub Release is created as a draft, gets
-  its binaries and `SHA256SUMS`, then is published (`v2.0.0-beta.1` was published first and
-  has no binaries; its image is on GHCR).
+A security fix for GitHub vaults, and the first pre-release with downloadable binaries.
 
 ### Security
 
@@ -22,6 +20,14 @@ All notable changes to Fluffmind are listed here. The format follows
   Every other git answer is capped at 64 MiB.
 - A new vault id that differs from an existing one only by case (`Notes` / `notes`) is
   refused: on a case-insensitive filesystem both would share one deploy key folder.
+
+### Fixed
+
+- Release workflow with immutable releases: the GitHub Release is created as a draft, gets
+  its binaries and `SHA256SUMS`, then is published. **`v2.0.0-beta.1` shipped only the GHCR
+  image** (`ghcr.io/chatondearu/fluffmind:2.0.0-beta.1`): it was published before its
+  binaries were attached, and an immutable release cannot take them afterwards. Download
+  the binaries from this release.
 
 ## [2.0.0-beta.1] - 2026-12-08
 
@@ -135,5 +141,6 @@ on a copy of your notes first, and report issues on GitHub.
 - **macOS binaries are not signed** yet: the first run needs
   `xattr -d com.apple.quarantine fluffmind` (README § Laptop).
 
-[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.1...HEAD
+[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.2...HEAD
+[2.0.0-beta.2]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.1...v2.0.0-beta.2
 [2.0.0-beta.1]: https://github.com/chatondearu/fluffmind/releases/tag/v2.0.0-beta.1
