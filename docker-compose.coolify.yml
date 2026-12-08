@@ -1,5 +1,6 @@
 # Coolify deployment (Docker Compose resource type), PLAN-043 R8: one service, the fluffmind
-# image built from this repo's Dockerfile. Coolify substitutes its "magic" variables:
+# image built from this repo's Dockerfile (the published image instead:
+# docker-compose.coolify-image.yml; keep the two aligned). Coolify substitutes its "magic" variables:
 #   - SERVICE_FQDN_FLUFFMIND_8788  a generated domain routed (HTTPS, Coolify's proxy) to the
 #                                  service on 8788. A bare key, no value.
 #   - SERVICE_PASSWORD_ADMIN       a random password, generated once and kept across

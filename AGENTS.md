@@ -212,7 +212,10 @@ job); iroh stays pinned to an exact version in `crates/fluffmind-daemon/Cargo.to
 Packaging: `docker compose up --build` (`.env.example`: `FLUFFMIND_ADMIN_PASSWORD`, plus
 `FLUFFMIND_ADMIN_EMAIL` for team mode), smoked by `scripts/image-smoke.mjs` in CI job
 `image`; a release binary is smoked by `node scripts/portable-smoke.mjs <binary>` and packed
-by `node scripts/package-portable.mjs --target <os-arch> --bin <binary>`.
+by `node scripts/package-portable.mjs --target <os-arch> --bin <binary>`. Releases
+(`RELEASING.md`): the version lives in `crates/fluffmind-server/Cargo.toml` (+ `Cargo.lock`)
+and the root `package.json`, a `v*` tag must match both and have a `CHANGELOG.md` section,
+and it publishes the binaries, the GHCR image and the GitHub Release.
 
 Environment (all optional; `.env.example` lists them): `FLUFFMIND_DATA_DIR`,
 `FLUFFMIND_ADMIN_PASSWORD` / `FLUFFMIND_ADMIN_EMAIL` (first start only),
@@ -255,9 +258,10 @@ gone; `migrate-from-v1` still reads `VAULT_PATH`, `WORKSPACES_ROOT` and `SYNC_MO
 - **Snapshots shell out to the host `git`** (`snapshot.rs`): the image's `runner` installs
   it; the binary sets a commit identity when the repo has none and never `git init`s by
   itself (only an entry with `git_init = true`).
-- **Compose parity.** Keep `.env.example`, `docker-compose.yml`, `docker-compose.coolify.yml`
-  and `docker-compose.coolify-from-v1.yml` (the same plus the v1 note volumes under `/vaults`)
-  aligned when a variable or a volume changes: one `fluffmind` service, volumes `/data` (data
+- **Compose parity.** Keep `.env.example`, `docker-compose.yml`, `docker-compose.coolify.yml`,
+  `docker-compose.coolify-image.yml` (the same with the published GHCR image instead of a
+  build) and `docker-compose.coolify-from-v1.yml` (the same plus the v1 note volumes under
+  `/vaults`) aligned when a variable or a volume changes: one `fluffmind` service, volumes `/data` (data
   dir) and `/vaults` (a vault may not sit inside the data dir). Base images in the
   `Dockerfile` are pinned by digest: bump tag and digest together.
 - **Dockerfile: `runner` must stay the last stage.** A plain `docker build .` (Coolify has no

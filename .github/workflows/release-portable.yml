@@ -1,8 +1,13 @@
-# One `fluffmind` binary per OS (PLAN-043 R8): the SPA is built once per runner and embedded
-# by `rust-embed` in the release build; no Node runtime ships. Each binary is smoke-tested
-# (start → save → snapshot → MCP → stop) before upload. linux-x64 is static musl so it does
-# not depend on the runner's glibc.
-name: Release portable
+# A release (RELEASING.md). One `fluffmind` binary per OS (PLAN-043 R8): the SPA is built once
+# per runner and embedded by `rust-embed` in the release build; no Node runtime ships. Each
+# binary is smoke-tested (start → save → snapshot → MCP → stop) before upload. linux-x64 is
+# static musl so it does not depend on the runner's glibc.
+#
+# On a `v*` tag, after every binary smoked: the image is built, smoked like CI job `image` and
+# pushed to GHCR, then the GitHub Release is created (a pre-release when the version has a
+# `-` suffix) with the CHANGELOG section as notes, the archives and SHA256SUMS. A manual run
+# only builds, smokes and uploads the binaries as workflow artifacts.
+name: Release
 
 on:
   workflow_dispatch:
@@ -23,10 +28,45 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  # The tag, Cargo.toml and package.json must name the same version, and CHANGELOG.md must
+  # have its section, before anything is built.
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check version
+        id: version
+        shell: bash
+        run: |
+          version="$(grep -m1 '^version' crates/fluffmind-server/Cargo.toml | cut -d'"' -f2)"
+          pkg="$(node -p "require('./package.json').version")"
+          if [[ "$pkg" != "$version" ]]; then
+            echo "::error::package.json says $pkg, crates/fluffmind-server/Cargo.toml says $version"
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            if [[ "${GITHUB_REF_NAME#v}" != "$version" ]]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $version"
+              exit 1
+            fi
+            if ! grep -qF "## [$version]" CHANGELOG.md; then
+              echo "::error::CHANGELOG.md has no '## [$version]' section"
+              exit 1
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then echo "prerelease=true"; else echo "prerelease=false"; fi >> "$GITHUB_OUTPUT"
+
   package:
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -106,6 +146,14 @@ jobs:
             cargo build --release --locked -p fluffmind-server
           fi
 
+      - name: Version
+        if: env.RUN == 'true'
+        shell: bash
+        run: |
+          out="$("${{ matrix.bin }}" --version)"
+          echo "$out"
+          [[ "$out" == "fluffmind ${{ needs.version.outputs.version }}" ]]
+
       - name: Smoke
         if: env.RUN == 'true'
         run: node scripts/portable-smoke.mjs "${{ matrix.bin }}"
@@ -124,11 +172,74 @@ jobs:
             dist/portable/SHA256SUMS
           if-no-files-found: error
 
-  release:
-    needs: package
+  # The image, smoked as in ci.yml job `image`, then pushed: ghcr.io/<owner>/fluffmind:<version>,
+  # plus :beta for a pre-release or :latest otherwise (linux/amd64 only).
+  image:
+    needs: [version, package]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      FLUFFMIND_ADMIN_EMAIL: admin@example.com
+      FLUFFMIND_ADMIN_PASSWORD: ci-smoke-password
+      VERSION: ${{ needs.version.outputs.version }}
+      PRERELEASE: ${{ needs.version.outputs.prerelease }}
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build and start
+        run: docker compose up -d --build --wait
+
+      - name: Smoke
+        run: node scripts/image-smoke.mjs http://127.0.0.1:8788 "$FLUFFMIND_ADMIN_EMAIL" "$FLUFFMIND_ADMIN_PASSWORD"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push
+        shell: bash
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          built="$(docker compose images -q fluffmind)"
+          if [[ "$PRERELEASE" == true ]]; then channel=beta; else channel=latest; fi
+          for tag in "$VERSION" "$channel"; do
+            docker tag "$built" "$repo:$tag"
+            docker push "$repo:$tag"
+            echo "pushed $repo:$tag" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Logs
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop
+        if: always()
+        run: docker compose down -v
+
+  release:
+    needs: [version, package, image]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
@@ -143,10 +254,33 @@ jobs:
           find artifacts -type f -name SHA256SUMS -exec cat {} + | sort -u > release-assets/SHA256SUMS
           ls -la release-assets
 
+      # The notes: this version's CHANGELOG.md section (its heading and the link references
+      # excluded; relative links pointed at the tag's files), then the image.
+      - name: Release notes
+        shell: bash
+        run: |
+          awk -v head="## [$VERSION]" '
+            index($0, "## [") == 1 { if (on) exit; on = index($0, head) == 1; next }
+            /^\[[^]]*\]: / { next }
+            on
+          ' CHANGELOG.md \
+            | sed "s#](\./#](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/#g" > release-notes.md
+          test -s release-notes.md
+          {
+            echo
+            echo "**Container image:** \`ghcr.io/${GITHUB_REPOSITORY,,}:$VERSION\`"
+            echo
+            echo "**Binaries:** check them against \`SHA256SUMS\`. The macOS binaries are not signed yet: see the README § Laptop for the one-time Gatekeeper step."
+          } >> release-notes.md
+          cat release-notes.md
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: Fluffmind ${{ needs.version.outputs.version }}
+          body_path: release-notes.md
+          prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
           files: release-assets/*
-          generate_release_notes: true
+          fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

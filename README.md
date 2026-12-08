@@ -27,7 +27,28 @@ bridge for AI agents, and accounts when you want them ([ADR-021](./foam/decision
 
 ### Laptop (2 steps, 1 file)
 
-1. Download `fluffmind-<os>-<arch>` from the [latest release](https://github.com/chatondearu/fluffmind/releases) and unpack it (one file: `fluffmind`, or `fluffmind.exe`).
+1. Download your archive from the [releases](https://github.com/chatondearu/fluffmind/releases)
+   and unpack it (one file: `fluffmind`, or `fluffmind.exe`):
+
+   | OS | Archive |
+   | -- | ------- |
+   | macOS, Apple silicon | `fluffmind-darwin-arm64.tar.gz` |
+   | macOS, Intel | `fluffmind-darwin-x64.tar.gz` |
+   | Linux x86-64 (static, any distribution) | `fluffmind-linux-x64.tar.gz` |
+   | Windows x86-64 | `fluffmind-win-x64.zip` |
+
+   ```sh
+   # <tag>: the release's tag, e.g. v2.0.0-beta.1. Once a stable release exists,
+   # releases/latest/download/<archive> always names the newest stable one.
+   curl -fLO https://github.com/chatondearu/fluffmind/releases/download/<tag>/fluffmind-darwin-arm64.tar.gz
+   curl -fLO https://github.com/chatondearu/fluffmind/releases/download/<tag>/SHA256SUMS
+   shasum -a 256 -c SHA256SUMS --ignore-missing     # optional: check the download
+   tar -xzf fluffmind-darwin-arm64.tar.gz
+   ```
+
+   **macOS:** the binary is not signed yet. Downloaded with a browser, macOS refuses to run it
+   ("cannot be verified"): run `xattr -d com.apple.quarantine fluffmind` once. **Windows:**
+   SmartScreen may warn the same way: More info → Run anyway.
 2. Run it, then open http://127.0.0.1:8788:
 
    ```sh
@@ -49,14 +70,24 @@ Git repository; `fluffmind serve --help` lists the rest.
 
 ### VPS (3 steps, 1 container)
 
-With Coolify ([`docker-compose.coolify.yml`](./docker-compose.coolify.yml), a "Docker Compose"
-resource on this repository):
+With Coolify, either from the **published image** (recommended: no build on your server) or
+**built from this repository**:
 
-1. Create the resource from the repository and that file.
+1. Create the resource:
+   - published image: a "Docker Compose Empty" resource with the content of
+     [`docker-compose.coolify-image.yml`](./docker-compose.coolify-image.yml). It pulls
+     `ghcr.io/chatondearu/fluffmind:beta` (the newest pre-release); set
+     `FLUFFMIND_IMAGE_TAG` to an exact version (e.g. `2.0.0-beta.1`) to choose when you
+     upgrade, or to `latest` for stable releases once there is one;
+   - from source: a "Docker Compose" resource on this repository with
+     [`docker-compose.coolify.yml`](./docker-compose.coolify.yml) (builds the `Dockerfile`;
+     pick the branch or tag to deploy).
 2. Set `FLUFFMIND_ADMIN_EMAIL` (the first admin). Coolify generates the password
    (`SERVICE_PASSWORD_ADMIN`, shown in its environment UI).
 3. Deploy, open the generated URL and sign in: the first start created vault `notes` at
    `/vaults/notes`, ready to use.
+
+The image is `linux/amd64` only for now; on an ARM server, build from source.
 
 Optional: more vaults. Until the settings screen ships
 ([UI-9](./foam/board/ui-redesign-9-settings-team.md)), add one with the admin API, signed in:
@@ -222,28 +253,9 @@ More detail: [`apps/docs/guide/mcp.md`](./apps/docs/guide/mcp.md).
 
 ## Releasing
 
-[`.github/workflows/release-portable.yml`](.github/workflows/release-portable.yml) builds one
-`fluffmind` per OS (`darwin-arm64`, `darwin-x64`, `linux-x64` static musl, `win-x64`) with the
-SPA embedded, smokes each (`scripts/portable-smoke.mjs`: start → save → snapshot → MCP →
-stop), and packs it alone with `SHA256SUMS`. A `v*` tag also publishes the GitHub Release;
-a manual run (**Actions → Release portable**) only uploads artifacts.
-
-Local dry run (current machine):
-
-```sh
-pnpm build && cargo build --release -p fluffmind-server
-node scripts/portable-smoke.mjs target/release/fluffmind
-node scripts/package-portable.mjs --target darwin-arm64 --bin target/release/fluffmind
-```
-
-The image: CI job `image` builds it with `docker-compose.yml`, smokes it in team mode
-(`scripts/image-smoke.mjs`) and prints its size. Locally:
-
-```sh
-FLUFFMIND_ADMIN_EMAIL=admin@example.com FLUFFMIND_ADMIN_PASSWORD=smoke-password docker compose up -d --build --wait
-node scripts/image-smoke.mjs http://127.0.0.1:8788 admin@example.com smoke-password
-docker compose down -v
-```
+A `v*` tag builds, smokes and publishes the four binaries, the GHCR image and the GitHub
+Release: [RELEASING.md](./RELEASING.md) (how to cut one, dry run, rollback). Changes per
+version: [CHANGELOG.md](./CHANGELOG.md).
 
 ---
 

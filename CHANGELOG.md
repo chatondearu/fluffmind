@@ -1,0 +1,122 @@
+# Changelog
+
+All notable changes to Fluffmind are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/). How a release is cut: [RELEASING.md](./RELEASING.md).
+
+## [Unreleased]
+
+## [2.0.0-beta.1] - 2026-12-08
+
+The first release of Fluffmind 2. Version 1 (never tagged) was a Node app: a Nuxt server,
+Postgres, Better Auth and a sync daemon. Version 2 is **one Rust program, `fluffmind`**, with
+the web UI embedded: one file on a laptop, one container on a server, no Node, Postgres or Git
+needed to run it ([ADR-021](./foam/decisions/ADR-021-rust-core-single-binary.md),
+[PRD-043](./prd/PRD-043-rust-core.md), [PLAN-043](./plans/PLAN-043-rust-core.md)). The UI was
+redesigned at the same time ([PRD-044](./prd/PRD-044-ui-redesign.md)). This is a beta: try it
+on a copy of your notes first, and report issues on GitHub.
+
+### Added
+
+- **One binary** (`fluffmind serve`): vault file API with path guards and atomic writes (R1,
+  #165); markdown parser and index with v1's front-matter rules, wikilinks, `content_roots` and
+  a file watcher (R2a, #167); backlinks, link graph, search and a server-sent event stream
+  (R2b, #170); vaults listed in `<data dir>/fluffmind.toml`, several per instance.
+- **Optional Git snapshots** per vault: `git = "commit"` or `"sync"`, debounced, using the
+  host's `git`; a save never waits on Git and the binary never runs `git init` by itself
+  (R3, #173).
+- **Embedded web UI** served by the binary, with the UI's `/api/*` routes (R4a, #175).
+- **Solo lock**: `fluffmind set-pin` (6+ digits, loopback only) or `set-password` (8+
+  characters), argon2id hashes, sessions in SQLite (`fluffmind.db`), login rate limits and
+  lockouts (R4b, #176).
+- **Team mode** (`[auth] mode = "users"`): accounts, teams, per-vault `read` / `write` /
+  `owner` grants, single-use invitation links, admin vault management without a restart
+  (R5a, #178).
+- **Forward auth** behind an SSO proxy: `[forward_auth]` trusts an identity header from listed
+  proxy addresses only (R5b, #179).
+- **Per-user pinned notes** (R5c, #181).
+- **MCP and the agent API** in the binary: MCP over HTTP at `/api/mcp` and over stdio
+  (`fluffmind mcp --vault …`), the agent REST API at `/api/agent/*` (the 7 v1 tools, same
+  names and schemas), per-vault agent tokens (`fm_agent_…`, `read` / `write`) managed with
+  `fluffmind token create|list|revoke` or in Settings → Agents (R6, #183).
+- **`fluffmind migrate-from-v1`**: reads a v1 `pg_dump` and the v1 note folders, writes vault
+  entries, accounts (each with a set-password link), teams and grants; `--dry-run` prints
+  the exact plan; never deletes a file (R7, #185).
+- **Default vault**: the first `serve` with no vault creates vault `notes`
+  (`~/Documents/FluffMind/notes` on a laptop, `/vaults/notes` in the image;
+  `FLUFFMIND_DEFAULT_VAULT` picks another folder or turns it off) (#194).
+- **Release artifacts**: one archive per OS (`darwin-arm64`, `darwin-x64`, `linux-x64` static
+  musl, `win-x64`) with `SHA256SUMS`, and the container image
+  `ghcr.io/chatondearu/fluffmind`, each smoke-tested before publishing (#187, this release).
+- **Redesigned UI** (UI-0 … UI-9), checked against the clickable prototype by a Playwright
+  parity suite (#177, #186):
+  - design tokens (Notion-derived), Inter, Lucide icons, English and French strings (UI-1,
+    #182) and restyled components: menu, toast, segmented control (UI-2, #184);
+  - app shell: vault switcher, file tree, tabs, split view, mobile drawer with primary
+    controls at the bottom (UI-3, #188);
+  - command palette, quick switcher, `[[` link picker and tag view (UI-4, #189);
+  - note page: live preview, properties, Rendered / Markdown switch and side rail (UI-5,
+    #190);
+  - graph view: filters, colour by, zoom, keyboard list (UI-6, #191);
+  - boards: restyled, autosaved, Board / Markdown switch (UI-7, #192);
+  - lock page, sign-in and first-vault onboarding (UI-8, #193);
+  - settings: vault, agents, security (lock, sessions, password) and team (members,
+    invitations) (UI-9, #195).
+
+### Changed
+
+- **Deployment**: one container (`Dockerfile`: SPA build → static musl binary → Alpine with
+  `git`, about 39 MB), two volumes: `/data` (`fluffmind.toml`, `fluffmind.db`) and `/vaults`
+  (the notes; a vault may not sit inside the data dir) (R8, #187).
+- **Laptop**: one file per OS instead of the portable Node bundle and its launcher scripts;
+  no sync daemon (#162, #187).
+- An instance with no lock listens on loopback only: binding a public address needs a
+  password, accounts, forward auth, `FLUFFMIND_CORE_TOKEN`, or `FLUFFMIND_ALLOW_OPEN=1`
+  (#162, carried into the binary in R4a).
+
+### Removed
+
+- The Node server (Nuxt/Nitro API, MCP, vault engine), Postgres and its migrations, Better
+  Auth and GitHub sign-in, the `packages/db` and `packages/integrations` packages, the
+  portable Node launchers, and the sync daemon and iroh relay from the image and the
+  releases (`crates/fluffmind-daemon` stays in the repository, frozen) (R8, #187).
+- v1 environment variables: `AUTH_DISABLED`, `BETTER_AUTH_*`, `GITHUB_*`, `DATABASE_URL`,
+  `WORKSPACES_ROOT`, `VAULT_READONLY`, `SYNC_MODE`, `FLUFFMIND_DAEMON_*` and the rest. The
+  whole list of v2 variables is `.env.example`: `FLUFFMIND_ADMIN_PASSWORD`,
+  `FLUFFMIND_ADMIN_EMAIL`, `FLUFFMIND_DATA_DIR`, `FLUFFMIND_DEFAULT_VAULT`,
+  `FLUFFMIND_CORE_TOKEN`, `FLUFFMIND_ALLOW_OPEN`.
+- v1 MCP tokens (`fm_mcp_…`): re-issue them as agent tokens.
+
+### Fixed
+
+- The UI never calls a vault the session cannot see (404s on Coolify) (#196).
+
+### Security
+
+- Front matter is never evaluated as JavaScript: `---js` / `---javascript` front matter
+  (gray-matter's `eval` engine) is refused in the board parser, which runs in the browser.
+  The Rust parser only reads data YAML (#168).
+- No open instance by default (`AUTH_DISABLED=true` no longer starts a public instance) and
+  no nested Git repository: Fluffmind never runs `git init` inside another work tree, and a
+  failed Git probe skips Git instead of guessing (S0, #162, #164).
+- Login limits (per account, per client, global), `HttpOnly; SameSite=Strict` session cookie
+  (`Secure` off loopback), JSON-only writes (CSRF), a `0700` data dir and `0600` config and
+  database files (#175, #176, #178).
+
+### Breaking changes and upgrade notes
+
+- **There is no in-place upgrade from v1.** Dump the v1 database, deploy v2, then run
+  `fluffmind migrate-from-v1` (dry run first): README
+  [§ From v1](./README.md#from-v1-node--postgres), and for Coolify
+  [§ VPS / Coolify from v1](./README.md#vps--coolify-from-v1), including how to roll back.
+- **Compose**: one `fluffmind` service and the volumes `/data` and `/vaults`; no `postgres`
+  or `sync` service. A Coolify resource that ran v1 uses `docker-compose.coolify-from-v1.yml`,
+  which mounts the v1 note volumes under `/vaults`.
+- **Auth**: Better Auth sessions and GitHub sign-in are gone. Migrated accounts get a
+  set-password link; the first admin comes from `FLUFFMIND_ADMIN_EMAIL` and
+  `FLUFFMIND_ADMIN_PASSWORD`.
+- **macOS binaries are not signed** yet: the first run needs
+  `xattr -d com.apple.quarantine fluffmind` (README § Laptop).
+
+[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.1...HEAD
+[2.0.0-beta.1]: https://github.com/chatondearu/fluffmind/releases/tag/v2.0.0-beta.1

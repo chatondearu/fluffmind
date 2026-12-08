@@ -1,0 +1,41 @@
+# Coolify deployment from the published image (RELEASING.md): the same service as
+# docker-compose.coolify.yml, but pulled from GHCR instead of built from this repository, so a
+# deploy takes seconds and runs exactly the image the release workflow smoked.
+# FLUFFMIND_IMAGE_TAG picks the tag: `beta` (default: the latest pre-release), `latest` (the
+# latest stable release, once there is one) or an exact version such as `2.0.0-beta.1` (pin it
+# to control upgrades; redeploy to pull a moved `beta`). The image is linux/amd64 only.
+# Coolify substitutes its "magic" variables:
+#   - SERVICE_FQDN_FLUFFMIND_8788  a generated domain routed (HTTPS, Coolify's proxy) to the
+#                                  service on 8788. A bare key, no value.
+#   - SERVICE_PASSWORD_ADMIN       a random password, generated once and kept across
+#                                  redeploys: the first admin's, shown in the environment UI.
+# See https://coolify.io/docs/knowledge-base/environment-variables.
+#
+# Setup: create a "Docker Compose Empty" resource with this file, set FLUFFMIND_ADMIN_EMAIL,
+# deploy. Then sign in at the generated URL with that email and SERVICE_PASSWORD_ADMIN. The
+# first start creates the admin and vault `notes` at /vaults/notes (FLUFFMIND_DEFAULT_VAULT:
+# another folder, or empty for none); later starts ignore these variables.
+
+services:
+  fluffmind:
+    image: ghcr.io/chatondearu/fluffmind:${FLUFFMIND_IMAGE_TAG:-beta}
+    restart: unless-stopped
+    environment:
+      - SERVICE_FQDN_FLUFFMIND_8788
+      - FLUFFMIND_ADMIN_EMAIL=${FLUFFMIND_ADMIN_EMAIL:?}
+      - FLUFFMIND_ADMIN_PASSWORD=${SERVICE_PASSWORD_ADMIN}
+    volumes:
+      # fluffmind.toml and fluffmind.db (sessions, accounts, tokens).
+      - data:/data
+      # The notes: a vault may not sit inside the data dir.
+      - vaults:/vaults
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1:8788/health']
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  data:
+  vaults:
