@@ -2,7 +2,7 @@
 //! up to date and snapshotted back to it with the R3 engine (`snapshot.rs`).
 //!
 //! - **Access**: a private repository is reached over SSH with a per-vault ed25519 deploy key
-//!   the server generates. The private key stays in `<data dir>/keys/<vault>` (0600) and never
+//!   the server generates. The private key stays in `<data dir>/keys/<vault>/id_ed25519` (0600) and never
 //!   leaves the server: no route answers it, no message prints it. The public key goes into
 //!   GitHub → repository → Settings → Deploy keys ("Allow write access" for push). A public
 //!   `https://` repository needs no key, and commits only (no credentials to push with).
@@ -26,24 +26,25 @@
 //! owners: `GET /api/vaults/{vault}/git`, `POST …/git/check`, `POST …/git/apply`.
 
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{Path as UrlPath, State};
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::{json, Value};
-use tokio::io::AsyncReadExt;
 
 use crate::config::{self, GitRemote, RawEntry};
 use crate::server::{json_body, snapshotter, ApiError, Shared};
-use crate::snapshot::{run_git, GitMode, RemoteEnv, UpdateMode};
+use crate::snapshot::{
+    check_tree, run_git, run_git_capped, GitMode, Manual, RemoteEnv, UpdateMode,
+    MAX_DOWNLOAD_BYTES, MAX_TREE_BYTES, MAX_TREE_FILES,
+};
 use crate::team::{
     apply, bad, entry_json, not_editable, optional_bool, server_error, str_field, valid_name,
     vault_config,
@@ -57,16 +58,20 @@ github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAA
 github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
 ";
 
-/// Deploy keys and the pinned `known_hosts`, under the data dir (owner-only).
+/// Under the data dir (owner-only): `keys/<vault>/` holds one vault's deploy key and nothing
+/// else, so no vault id can name another vault's file; the pinned `known_hosts` sits outside
+/// `keys/`, so no vault id can name it either.
 const KEYS_DIR: &str = "keys";
+const PRIVATE_KEY: &str = "id_ed25519";
+const PUBLIC_KEY: &str = "id_ed25519.pub";
 const KNOWN_HOSTS_FILE: &str = "github_known_hosts";
 
 pub const DEFAULT_INTERVAL_MINUTES: u64 = 5;
 pub const MAX_INTERVAL_MINUTES: u64 = 24 * 60;
 
-/// A clone that runs longer or grows bigger is stopped and its folder removed.
+/// A clone that runs longer or downloads more (`MAX_DOWNLOAD_BYTES`) is stopped and its
+/// folder removed.
 const CLONE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
-const CLONE_MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const LS_REMOTE_TIMEOUT: Duration = Duration::from_secs(60);
 const LOCAL_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -143,20 +148,26 @@ pub fn valid_branch(b: &str) -> bool {
 
 // --- Deploy keys -----------------------------------------------------------------------------
 
-fn keys_dir(data_dir: &Path) -> PathBuf {
-    data_dir.join(KEYS_DIR)
+/// The vault's own key folder, `keys/<vault>/`. Callers pass a checked id
+/// (`config::is_valid_id`: no `/`, never `.` or `..`).
+fn vault_keys(data_dir: &Path, vault: &str) -> PathBuf {
+    debug_assert!(config::is_valid_id(vault), "{vault}");
+    data_dir.join(KEYS_DIR).join(vault)
 }
 
-/// The vault's private deploy key (the vault id is a file name: `config::is_valid_id`).
+/// The vault's private deploy key.
 pub fn key_file(data_dir: &Path, vault: &str) -> PathBuf {
-    keys_dir(data_dir).join(vault)
+    vault_keys(data_dir, vault).join(PRIVATE_KEY)
 }
 
 fn public_file(data_dir: &Path, vault: &str) -> PathBuf {
-    keys_dir(data_dir).join(format!("{vault}.pub"))
+    vault_keys(data_dir, vault).join(PUBLIC_KEY)
 }
 
 pub fn public_key(data_dir: &Path, vault: &str) -> Option<String> {
+    if !config::is_valid_id(vault) {
+        return None;
+    }
     std::fs::read_to_string(public_file(data_dir, vault))
         .ok()
         .map(|k| k.trim().to_string())
@@ -164,6 +175,9 @@ pub fn public_key(data_dir: &Path, vault: &str) -> Option<String> {
 
 /// A new deploy key for `vault` (replacing any): writes both halves, returns the public one.
 pub fn create_key(data_dir: &Path, vault: &str) -> Result<String, String> {
+    if !config::is_valid_id(vault) {
+        return Err(format!("\"{vault}\" is not a vault id"));
+    }
     let mut seed = [0u8; 32];
     let mut check = [0u8; 4];
     getrandom::fill(&mut seed).map_err(|e| e.to_string())?;
@@ -184,17 +198,16 @@ pub fn create_key(data_dir: &Path, vault: &str) -> Result<String, String> {
     Ok(public)
 }
 
-/// Removes both halves; false when there was no key.
+/// Removes the vault's key folder; false when there was none.
 pub fn delete_key(data_dir: &Path, vault: &str) -> std::io::Result<bool> {
-    let mut removed = false;
-    for file in [key_file(data_dir, vault), public_file(data_dir, vault)] {
-        match std::fs::remove_file(file) {
-            Ok(()) => removed = true,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e),
-        }
+    if !config::is_valid_id(vault) {
+        return Ok(false);
     }
-    Ok(removed)
+    match std::fs::remove_dir_all(vault_keys(data_dir, vault)) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 fn put_string(out: &mut Vec<u8>, data: &[u8]) {
@@ -275,7 +288,7 @@ pub fn remote_env(
     if !over_ssh {
         return Ok(RemoteEnv { ssh_command: None });
     }
-    let known_hosts = keys_dir(data_dir).join(KNOWN_HOSTS_FILE);
+    let known_hosts = data_dir.join(KNOWN_HOSTS_FILE);
     crate::fsio::write_private(&known_hosts, KNOWN_HOSTS.as_bytes())
         .map_err(|e| format!("{}: {e}", known_hosts.display()))?;
     let path = |p: &Path| shell_quote(&p.to_string_lossy());
@@ -333,7 +346,8 @@ fn parse_ls_remote(out: &str) -> (Vec<String>, Option<String>) {
             .strip_prefix("ref: refs/heads/")
             .and_then(|l| l.strip_suffix("\tHEAD"))
         {
-            default = Some(head.to_string());
+            // The default branch is preselected, so it passes the same check as the list.
+            default = Some(head.to_string()).filter(|h| valid_branch(h));
         } else if let Some((_, name)) = line.split_once("\trefs/heads/") {
             if valid_branch(name) {
                 branches.push(name.to_string());
@@ -355,20 +369,6 @@ fn declares_filter(text: &str) -> bool {
                 .skip(1)
                 .any(|a| a.starts_with("filter="))
         })
-}
-
-fn dir_size(path: &Path) -> u64 {
-    let Ok(entries) = std::fs::read_dir(path) else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .map(|e| match e.file_type() {
-            Ok(t) if t.is_dir() => dir_size(&e.path()),
-            Ok(_) => e.metadata().map_or(0, |m| m.len()),
-            Err(_) => 0,
-        })
-        .sum()
 }
 
 /// Clones `branch` of `url` into `target` (which must not exist), then checks it out; on any
@@ -423,39 +423,27 @@ async fn clone_checked(
         url,
         &dest,
     ];
-    let mut child = crate::snapshot::git_command(git, cwd, &args, Some(env))
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("git clone: {e}"))?;
-    let mut stderr = child.stderr.take().expect("piped");
-    let errors = tokio::spawn(async move {
-        let mut text = String::new();
-        let _ = stderr.read_to_string(&mut text).await;
-        text
-    });
-    let start = Instant::now();
-    let status = loop {
-        tokio::select! {
-            status = child.wait() => break status.map_err(|e| format!("git clone: {e}"))?,
-            _ = tokio::time::sleep(Duration::from_secs(1)) => {
-                let stop = if start.elapsed() > CLONE_TIMEOUT {
-                    Some(format!("The clone took longer than {} minutes: stopped", CLONE_TIMEOUT.as_secs() / 60))
-                } else if dir_size(target) > CLONE_MAX_BYTES {
-                    Some(format!("The repository is larger than {} GiB: clone stopped", CLONE_MAX_BYTES >> 30))
-                } else {
-                    None
-                };
-                if let Some(stop) = stop {
-                    let _ = child.kill().await;
-                    return Err(stop);
-                }
-            }
-        }
-    };
-    if !status.success() {
-        return Err(explain(errors.await.unwrap_or_default().trim().to_string()));
-    }
+    run_git_capped(
+        git,
+        cwd,
+        &args,
+        Some(env),
+        CLONE_TIMEOUT,
+        target,
+        MAX_DOWNLOAD_BYTES,
+    )
+    .await
+    .map_err(explain)?;
+    // The checkout's size, counted before it is written (a few KB of pack can expand to GBs).
+    check_tree(
+        git,
+        target,
+        "HEAD",
+        Some(env),
+        MAX_TREE_BYTES,
+        MAX_TREE_FILES,
+    )
+    .await?;
     let ls_tree = ["ls-tree", "-r", "-z", "--name-only", "HEAD"];
     let files = run_git(git, target, &ls_tree, Some(env), LOCAL_TIMEOUT).await?;
     for name in files
@@ -765,18 +753,37 @@ fn describe(state: &Shared, vault: &str, status: &crate::snapshot::Status) -> Va
 async fn check_now(
     State(state): State<Shared>,
     UrlPath(vault): UrlPath<String>,
-) -> Result<Json<Value>, ApiError> {
-    let status = snapshotter(&state, &vault)?.check_now().await;
-    Ok(Json(describe(&state, &vault, &status)))
+) -> Result<Response, ApiError> {
+    let snapshot = snapshotter(&state, &vault)?;
+    if let Err(wait) = snapshot.manual_slot(Manual::Check) {
+        return Ok(too_soon(wait));
+    }
+    let status = snapshot.check_now().await;
+    Ok(Json(describe(&state, &vault, &status)).into_response())
 }
 
 /// "Apply" (`notify` mode): rebase on the fetched commits, then push.
 async fn apply_update(
     State(state): State<Shared>,
     UrlPath(vault): UrlPath<String>,
-) -> Result<Json<Value>, ApiError> {
-    let status = snapshotter(&state, &vault)?.apply().await;
-    Ok(Json(describe(&state, &vault, &status)))
+) -> Result<Response, ApiError> {
+    let snapshot = snapshotter(&state, &vault)?;
+    if let Err(wait) = snapshot.manual_slot(Manual::Apply) {
+        return Ok(too_soon(wait));
+    }
+    let status = snapshot.apply().await;
+    Ok(Json(describe(&state, &vault, &status)).into_response())
+}
+
+/// 429 with `Retry-After` (whole seconds, at least 1).
+fn too_soon(wait: Duration) -> Response {
+    let seconds = wait.as_secs() + 1;
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        [(header::RETRY_AFTER, seconds.to_string())],
+        Json(json!({ "error": "GitHub was asked a moment ago: try again shortly", "retryAfter": seconds })),
+    )
+        .into_response()
 }
 
 #[cfg(test)]
@@ -864,6 +871,9 @@ mod tests {
             parse_ls_remote(out),
             (vec!["dev".into(), "main".into()], Some("main".into()))
         );
+        // A default branch is preselected: one that fails `valid_branch` is no default.
+        let odd = "ref: refs/heads/--upload-pack=x\tHEAD\n2222\trefs/heads/main\n";
+        assert_eq!(parse_ls_remote(odd), (vec!["main".into()], None));
     }
 
     #[test]

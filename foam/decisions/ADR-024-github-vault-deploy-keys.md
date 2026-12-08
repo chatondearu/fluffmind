@@ -17,7 +17,8 @@ ADR-021 keeps Git as an optional snapshot that shells out to the host `git` (ADR
 Owner decisions 2026-12-08 (1a 2a 3a):
 
 1. **Private repositories over SSH with a deploy key the server generates per vault**
-   (ed25519, `<data dir>/keys/<vault>`, 0600). The private half never leaves the server: no
+   (ed25519, `<data dir>/keys/<vault>/id_ed25519`, 0600: one folder per vault, so no vault id
+   names another vault's file; the pinned `known_hosts` sits outside `keys/`). The private half never leaves the server: no
    route answers it and no message prints it. The public key is shown to copy into GitHub →
    repository → Settings → Deploy keys ("Allow write access" for push). A public `https://`
    repository needs no key and commits only.
@@ -28,7 +29,11 @@ Owner decisions 2026-12-08 (1a 2a 3a):
    `git` (hooks, fsmonitor, `ext::` off, local-config allowlist, no system config) plus, for
    these vaults, https/ssh transports only, no global config, no submodule. A clone is full
    history under a size and time cap, never checked out before its `.gitattributes` are read
-   (a filter driver is refused).
+   (a filter driver is refused). Every clone and fetch is capped (2 GiB downloaded, partial
+   packs removed when stopped), and every tree is counted (`git ls-tree -r -l`: 2 GiB, 200 000
+   files) before a checkout, fast-forward or rebase writes it: a few KB of pack can expand to
+   GBs. "Check now" and "Apply" run at most once per 10 s per vault; failing periodic checks
+   back off (doubling, up to 6 h).
 4. **Updates**: `update = "auto"` (default) rebases local snapshots on new commits every
    `update_interval` minutes (5), a conflict gives `diverged`; `notify` only fetches and the
    UI offers "Apply". Snapshots are `sync` over SSH; a push refused for lack of write access

@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
@@ -170,8 +171,12 @@ cd '{github}' && exec sh -c "$last"
 }
 
 /// A solo instance (no vault yet) and a fake GitHub with `o/notes` (`main` with `index.md`,
-/// and `dev`).
+/// and `dev`); manual checks never wait.
 fn fixture() -> Fixture {
+    fixture_with(Duration::ZERO)
+}
+
+fn fixture_with(gap: Duration) -> Fixture {
     let root = tempfile::tempdir().unwrap();
     let data = root.path().join("data");
     std::fs::create_dir_all(&data).unwrap();
@@ -195,6 +200,9 @@ fn fixture() -> Fixture {
         editable_vaults: true,
         git: Some(find_git().expect("these tests need git on PATH")),
         ssh: Some(ssh),
+        // The flows below check and apply back to back; `manual_checks_are_rate_limited`
+        // keeps the default.
+        github_manual_gap: Some(gap),
         ..Default::default()
     })
     .unwrap();
@@ -275,10 +283,10 @@ async fn deploy_keys_are_created_rotated_and_deleted_and_never_answered() {
     let got = f.ok(Method::GET, "/api/admin/vaults/gh/key", None).await;
     assert_eq!(got["publicKey"], rotated["publicKey"]);
 
-    let private = std::fs::read_to_string(f.data().join("keys/gh")).unwrap();
+    let private = std::fs::read_to_string(f.data().join("keys/gh/id_ed25519")).unwrap();
     assert!(private.starts_with("-----BEGIN OPENSSH PRIVATE KEY-----"));
     use std::os::unix::fs::PermissionsExt;
-    let mode = std::fs::metadata(f.data().join("keys/gh"))
+    let mode = std::fs::metadata(f.data().join("keys/gh/id_ed25519"))
         .unwrap()
         .permissions()
         .mode();
@@ -296,6 +304,134 @@ async fn deploy_keys_are_created_rotated_and_deleted_and_never_answered() {
         StatusCode::NOT_FOUND
     );
     assert!(!f.data().join("keys/gh").exists());
+}
+
+/// Review of #199: ids `x` and `x.pub` (and one named like the known_hosts file) used to share
+/// files, so one vault's key route answered another vault's private key.
+#[tokio::test]
+async fn no_vault_id_reaches_another_vaults_key_or_the_known_hosts() {
+    let f = fixture();
+    for id in ["x", "x.pub", "github_known_hosts", "id_ed25519"] {
+        f.ok(Method::POST, &format!("/api/admin/vaults/{id}/key"), None)
+            .await;
+    }
+    // A known_hosts write (any SSH call) and every key route still answer public keys only.
+    f.send(
+        Method::POST,
+        "/api/admin/vaults/x/branches",
+        Some(json!({ "url": URL })),
+    )
+    .await;
+    let mut publics = Vec::new();
+    for id in ["x", "x.pub", "github_known_hosts", "id_ed25519"] {
+        let key = f
+            .ok(Method::GET, &format!("/api/admin/vaults/{id}/key"), None)
+            .await;
+        let key = key["publicKey"].as_str().unwrap().to_string();
+        assert!(
+            key.starts_with("ssh-ed25519 ") && key.ends_with(&format!("fluffmind-{id}")),
+            "{id}: {key}"
+        );
+        publics.push(key);
+        let private =
+            std::fs::read_to_string(f.data().join(format!("keys/{id}/id_ed25519"))).unwrap();
+        assert!(
+            private.starts_with("-----BEGIN OPENSSH PRIVATE KEY-----"),
+            "{id}"
+        );
+    }
+    publics.sort();
+    publics.dedup();
+    assert_eq!(publics.len(), 4);
+    let known = std::fs::read_to_string(f.data().join("github_known_hosts")).unwrap();
+    assert!(known.starts_with("github.com ssh-ed25519 "));
+    for id in ["x", "x.pub", "github_known_hosts", "id_ed25519"] {
+        no_private_key_answered(
+            &f,
+            &std::fs::read_to_string(f.data().join(format!("keys/{id}/id_ed25519"))).unwrap(),
+        );
+    }
+    // Deleting one vault's key leaves the others.
+    f.ok(Method::DELETE, "/api/admin/vaults/x/key", None).await;
+    assert!(f.data().join("keys/x.pub/id_ed25519").is_file());
+}
+
+/// "Check now" and "Apply" each reach GitHub at most once per 10 s per vault.
+#[tokio::test]
+async fn manual_checks_are_rate_limited() {
+    let f = fixture_with(fluffmind_server::snapshot::DEFAULT_MANUAL_GAP);
+    f.clone("notes", "notify").await;
+    f.git_status("notes", "check").await;
+    let (status, body) = f
+        .send(Method::POST, "/api/vaults/notes/git/check", Some(json!({})))
+        .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert!(body["retryAfter"].as_u64().unwrap() >= 1);
+    // Apply has its own slot.
+    f.git_status("notes", "apply").await;
+    let (status, _) = f
+        .send(Method::POST, "/api/vaults/notes/git/apply", Some(json!({})))
+        .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+/// Review of #199: a repository of a few KB whose tree repeats one blob would check out to
+/// gigabytes; the tree is counted before the clone checks it out, and before an update writes it.
+#[tokio::test]
+async fn a_tree_that_would_check_out_too_big_is_refused() {
+    let f = fixture();
+    f.clone("notes", "auto").await;
+    // An update whose tree lists one blob under more paths than the file cap allows.
+    let work = f.path("work");
+    git(
+        f.root.path(),
+        &["clone", "-q", &f.bare().to_string_lossy(), "work"],
+    );
+    let blob = git(&work, &["hash-object", "-w", "index.md"]);
+    let entries: String = (0..200_001)
+        .map(|i| format!("100644 blob {blob}\tf{i}.md\n"))
+        .collect();
+    let list = f.path("tree.txt");
+    std::fs::write(&list, entries).unwrap();
+    let tree = Command::new("git")
+        .args(["mktree"])
+        .current_dir(&work)
+        .stdin(std::fs::File::open(&list).unwrap())
+        .output()
+        .unwrap();
+    assert!(tree.status.success());
+    let tree = String::from_utf8_lossy(&tree.stdout).trim().to_string();
+    let commit = git(&work, &["commit-tree", &tree, "-p", "HEAD", "-m", "bomb"]);
+    git(
+        &work,
+        &["push", "-q", "origin", &format!("{commit}:refs/heads/main")],
+    );
+    let checked = f.git_status("notes", "check").await;
+    assert_eq!(checked["snapshot"]["status"], "error", "{checked}");
+    assert!(
+        checked["snapshot"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("once checked out"),
+        "{checked}"
+    );
+    assert!(!f.path("vaults/notes/f0.md").exists());
+
+    // The same branch as a new vault: refused before any checkout, folder removed.
+    f.ok(Method::POST, "/api/admin/vaults/big/key", None).await;
+    let (status, body) = f
+        .send(
+            Method::POST,
+            "/api/admin/vaults/big/clone",
+            Some(json!({ "url": URL, "branch": "main", "path": f.path("vaults/big") })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body["error"].as_str().unwrap().contains("once checked out"),
+        "{body}"
+    );
+    assert!(!f.path("vaults/big").exists());
 }
 
 fn no_private_key_answered(f: &Fixture, private: &str) {
@@ -335,7 +471,7 @@ async fn a_cloned_repository_becomes_a_synced_vault() {
     let toml = std::fs::read_to_string(f.data().join("fluffmind.toml")).unwrap();
     assert!(toml.contains(&format!("remote = \"{URL}\"")), "{toml}");
     assert!(toml.contains("branch = \"main\""), "{toml}");
-    assert!(f.data().join("keys/github_known_hosts").is_file());
+    assert!(f.data().join("github_known_hosts").is_file());
 
     let note = f
         .ok(Method::GET, "/core/v1/vaults/notes/notes/index", None)
@@ -394,7 +530,7 @@ async fn a_cloned_repository_becomes_a_synced_vault() {
     assert!(!f.path("vaults/again").exists());
     no_private_key_answered(
         &f,
-        &std::fs::read_to_string(f.data().join("keys/notes")).unwrap(),
+        &std::fs::read_to_string(f.data().join("keys/notes/id_ed25519")).unwrap(),
     );
 }
 

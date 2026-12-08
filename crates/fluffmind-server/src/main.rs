@@ -326,6 +326,7 @@ async fn serve(args: ServeArgs) -> Result<(), String> {
         ssh: std::env::var_os("FLUFFMIND_GIT_SSH")
             .filter(|s| !s.is_empty())
             .map(PathBuf::from),
+        github_manual_gap: None,
         lock,
         users,
         data_dir: Some(dir),

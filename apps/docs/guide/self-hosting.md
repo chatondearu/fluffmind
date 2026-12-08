@@ -82,12 +82,15 @@ Admins add one from the app: vault menu → **Add vault…** → **Git remote**.
    `https://github.com/owner/repo` (public: no key, commits stay local). Only `github.com`.
 2. Private: **Create deploy key**, then add the key on GitHub (repository → Settings → Deploy
    keys), with "Allow write access" if snapshots should push. Fluffmind made this key for the
-   vault alone; its private half stays in `/data/keys/<vault>` (0600) and is never shown.
+   vault alone; its private half stays in `/data/keys/<vault>/id_ed25519` (0600) and is never shown.
 3. **Load branches**, pick one (the default is preselected), choose the updates, open the vault.
 
 The server clones the branch into a new folder under `/vaults` (full history, at most 2 GiB
 and 10 minutes; a repository whose `.gitattributes` declares a filter driver, such as Git LFS,
-is refused). SSH runs with that key only and trusts GitHub's host keys built into the binary,
+is refused). Every later fetch is capped the same way, and a branch whose files would take
+more than 2 GiB or 200 000 files once checked out is refused before anything is written.
+**Check now** and **Apply** run at most once per 10 seconds; periodic checks that keep failing
+wait longer each time (up to 6 hours). SSH runs with that key only and trusts GitHub's host keys built into the binary,
 never one learned on first use.
 
 | Setting (`fluffmind.toml`) | Values |

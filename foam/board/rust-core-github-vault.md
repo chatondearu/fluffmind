@@ -44,6 +44,11 @@ UI-8). Epic: [[epic-rust-core]]. Decision record: [[../decisions/ADR-024-github-
       Not a parity checklist item: the prototype has no screen for it (the checklist is prototype
       parity, and its item tests may not skip the prototype).
 - [x] README (VPS / laptop), docs, ADR-024, image installs `openssh-client`.
+- [x] Security review of #199: one key folder per vault (`keys/<id>/id_ed25519`, known_hosts
+      outside `keys/`; ids `x` / `x.pub` / `github_known_hosts` tested); clone and fetch capped
+      (2 GiB, partial packs removed), every tree counted before a checkout, fast-forward or rebase
+      (2 GiB / 200 000 files); Check now / Apply once per 10 s (429), failing periodic checks back
+      off up to 6 h; the remote's default branch passes `valid_branch`.
 
 ## Known limits
 
