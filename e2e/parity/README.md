@@ -35,7 +35,7 @@ Checklist: [`foam/board/epic-ui-redesign.md`](../../foam/board/epic-ui-redesign.
   | ------- | -------- | ----- | --- |
   | `app` | `fluffmind serve` on the test vault (UI-1), in `target/parity-app` | `PARITY_APP_MODE` (`solo`, default) / `PARITY_APP_LOCK` (`none`, default; or `pin`, `password`, which `PARITY_APP_BIN` does not start) | `PARITY_APP_URL`, else `127.0.0.1:8788` with `PARITY_APP_BIN` |
   | `app-team` | team mode on its own copy of the test vault (`target/parity-app-team`), with data.js's users, teams and grants set through the R5a API (Archive `read` for `core`, neomind owned by Ada, Bob disabled; every password `fluffmind-parity`) | `team` / `users` | `PARITY_APP_TEAM_URL`, else `127.0.0.1:8789` with `PARITY_APP_BIN` |
-  | `app-mutates` | a third solo instance on its own copy (`target/parity-app-mutates`), for the tests that change the vault for good: `item(id, title, { mutates: true })` (tag `@mutates`: a delete, a create). The other projects leave them out, so no other test sees the change; without this instance (`PARITY_APP_URL` alone) they run on `app`. A `@mutates` test is solo-shaped (`open()` refuses a team one). | `solo` / `none` | `PARITY_APP_MUTATES_URL`, else `127.0.0.1:8790` with `PARITY_APP_BIN` |
+  | `app-mutates` | a third solo instance on its own copy (`target/parity-app-mutates`), for the tests that change the vault for good: `item(id, title, { mutates: true })` (tag `@mutates`: a create, a delete, an edit the note saves). The other projects leave them out, so no other test sees the change; without this instance (`PARITY_APP_URL` alone) they run on `app`. With `PARITY_APP_BIN`, each `@mutates` test also gets a **fresh solo instance of its own** (`target/parity-test-<id>`, a free port; the `ui` fixture starts it and stops it after the test), since edits persist and two editing tests on one instance would see each other's notes (UI-5). A `@mutates` test is solo-shaped (`open()` refuses a team one). | `solo` / `none` | `PARITY_APP_MUTATES_URL`, else `127.0.0.1:8790` with `PARITY_APP_BIN` |
 
   Every instance starts like the prototype (UI-3): the prototype's pinned notes (index, roadmap,
   memory/index) are set through the per-user preferences API (R5c) for the solo owner, Ada and
@@ -98,6 +98,7 @@ pnpm run web:generate                                 # the SPA (a debug build s
 cargo build -p fluffmind-server
 pnpm run test:parity:app                              # prototype + app (8788) + app-team (8789) + app-mutates (8790)
 pnpm run test:parity:app --grep @ui-redesign-1-tokens
+pnpm run test:parity:app:alt-ports                    # the same on 18788–18790 (another run holds 8788)
 ```
 
 `pnpm run parity:vault` writes the test vault alone (`target/parity-vault`), to browse it with your own
@@ -126,7 +127,7 @@ is marked `Prototype gap` in the test). Next to each, what the same test still c
 | `shell.tabs` | tabs survive a reload | tabs kept per vault and across a settings round trip |
 | `note.width` | Full width widens the note column | the radio works; Readable gives a 720px column |
 | `settings.team-members` | the filter filters the rows | the filter field takes text |
-| `note.daily` | — | `journal/YYYY-MM-DD.md` with the journal tag; the Foam template branch is a UI-5 acceptance item (Foam vault fixture) |
+| `note.daily` | — | `journal/YYYY-MM-DD.md` with the journal tag; the Foam template branch is tested outside the suite, against the binary on a Foam vault fixture (`apps/web/app/utils/daily-note.core.test.ts`, CI job `parity`) |
 
 ## Mobile rule
 

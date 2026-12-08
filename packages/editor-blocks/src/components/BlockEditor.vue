@@ -490,7 +490,7 @@ let menuCount = 0
       />
     </div>
     <FluffmindButton v-if="!readonly" variant="ghost" class="add-block" @click="addBlock">
-      <span class="i-lucide-plus" aria-hidden="true" />{{ t('addBlock') }}<kbd aria-hidden="true">/</kbd>
+      <span class="i-lucide-plus add-block-icon" aria-hidden="true" />{{ t('addBlock') }}<kbd aria-hidden="true">/</kbd>
     </FluffmindButton>
 
     <SlashMenu
@@ -549,7 +549,8 @@ let menuCount = 0
 .b-ul::before, .b-ol::before { flex: none; width: 1.25rem; padding-top: 0.1875rem; text-align: right; color: var(--fm-charcoal); }
 .b-ul::before { content: "•"; }
 .b-ol::before { content: attr(data-n) "."; }
-.b-task > input { width: 1rem; height: 1rem; margin-top: 0.4375rem; accent-color: var(--fm-primary); }
+/* The browser's checkbox margins (the prototype keeps them), top aligned with the text. */
+.b-task > input { width: 1rem; height: 1rem; margin: 0.4375rem 0.1875rem 0.1875rem 0.25rem; accent-color: var(--fm-primary); }
 .b-task.done > .bt { color: var(--fm-slate); text-decoration: line-through; }
 .b-quote > .bt { padding-left: 0.875rem; border-left: 0.1875rem solid var(--fm-charcoal); }
 .b-hr [role="separator"] { height: 0.0625rem; margin: 0.875rem 0; background: var(--fm-hairline); outline-offset: 0.25rem; }
@@ -559,8 +560,8 @@ let menuCount = 0
 .bt .wikilink.unresolved { color: var(--fm-slate); text-decoration: underline dashed; text-underline-offset: 0.1875rem; }
 .bt .web-link { color: var(--fm-link); }
 .bt .tag { vertical-align: baseline; cursor: pointer; }
-.blocks > .add-block { margin-top: var(--fm-space-xs); color: var(--fm-slate); }
-.blocks > .add-block kbd { margin-left: var(--fm-space-xxs); }
+.blocks > .add-block { margin-top: var(--fm-space-xs); padding: 0 var(--fm-space-xs); color: var(--fm-slate); }
+.blocks > .add-block .add-block-icon { width: 1rem; height: 1rem; }
 .block-menu {
   position: fixed;
   z-index: 50;

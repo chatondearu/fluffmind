@@ -65,3 +65,18 @@ a class in `server.rs::need` and a row in its route-table tests.
 - The editor's `inline-prompt` goes through `ShellInlinePrompt`: a note link opens the
   palette's link mode, a web link asks for its URL. `⌘K` belongs to the palette, also in the
   editor.
+
+## Note page (PRD-044 UI-5)
+
+- `components/shell/NoteEditor.vue`: icon, the `h1` title (plain text, Enter goes to the first
+  block), `NoteProperties` (rows of the frontmatter; edits write the YAML through the save),
+  the live-preview `BlockEditor` (focused line = its Markdown, see
+  `packages/editor-blocks/src/line-block.ts`), or the whole file in Markdown mode.
+- View state lives in `composables/useNoteView.ts` (module state, usable from key handlers):
+  Rendered / Markdown per vault, note width, the left pane's save state (top bar) and its
+  headings (the rail's Outline). `⌘⇧M` and "Show Markdown" change the vault's mode.
+- The editor's strings are the app's `editor.*` messages: a page mounting `BlockEditor` calls
+  `provideEditorTranslate` (the package shows the key when nobody does).
+- "Today's note": `utils/daily-note.ts` (Foam template variables, `foam_template.filepath`,
+  journal fallback), the template from `GET /api/daily-template`; `daily-note.core.test.ts`
+  runs it against the binary on `utils/fixtures/foam-vault`.
