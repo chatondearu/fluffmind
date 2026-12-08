@@ -202,16 +202,17 @@ fn etag_matches(if_none_match: Option<&HeaderValue>, etag: &str) -> bool {
 
 /// `{ attachments: [{ path, size }], truncated }`, sorted by path, from the index.
 async fn list(Ui(_, vault): Ui) -> Result<Json<Value>, ApiError> {
-    let all = vault.attachments().await?;
-    let truncated = all.len() > MAX_LISTED;
+    Ok(Json(listing(vault.attachments().await?, MAX_LISTED)))
+}
+
+fn listing(all: Vec<(String, u64)>, max: usize) -> Value {
+    let truncated = all.len() > max;
     let attachments: Vec<Value> = all
         .into_iter()
-        .take(MAX_LISTED)
+        .take(max)
         .map(|(path, size)| json!({ "path": path, "size": size }))
         .collect();
-    Ok(Json(
-        json!({ "attachments": attachments, "truncated": truncated }),
-    ))
+    json!({ "attachments": attachments, "truncated": truncated })
 }
 
 /// One attachment, sniffed and streamed from the handle `Vault::open_attachment` opened.
@@ -388,6 +389,18 @@ mod tests {
             "inline; filename=\"_t_ _x_.pdf\"; filename*=UTF-8''%C3%A9t%C3%A9%20%22x%22.pdf"
         );
         assert!(HeaderValue::from_str(&disposition("a\r\nb\u{202e}.png")).is_ok());
+    }
+
+    #[test]
+    fn the_list_is_cut_and_says_so() {
+        let all = |n: u64| (0..n).map(|i| (format!("{i}.png"), i)).collect::<Vec<_>>();
+        assert_eq!(
+            listing(all(2), 2),
+            json!({ "attachments": [{ "path": "0.png", "size": 0 }, { "path": "1.png", "size": 1 }], "truncated": false })
+        );
+        let cut = listing(all(3), 2);
+        assert_eq!(cut["truncated"], true);
+        assert_eq!(cut["attachments"].as_array().unwrap().len(), 2);
     }
 
     #[test]
