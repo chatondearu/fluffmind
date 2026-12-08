@@ -16,7 +16,7 @@ import {
 } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
-import type { NoteSummary, ResolvedLink } from '../../../../../server/vault/index'
+import type { NoteSummary, ResolvedLink } from '../../../../utils/vault-types'
 
 import { useNoteAutosave, type EditorMode } from '../../../../composables/useNoteAutosave'
 import { buildNoteSourceFile, parseNoteSourceFile } from '../../../../utils/note-source'

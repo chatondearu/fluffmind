@@ -1,6 +1,6 @@
 import type { MaybeRef } from 'vue'
 import { toValue } from 'vue'
-import type { NoteSummary } from '../../server/vault/index'
+import type { NoteSummary } from '../utils/vault-types'
 
 import { buildVaultTree, slugifyFolderName, wrapVaultTreeRoot, type VaultTreeNode } from '../utils/vault-tree'
 

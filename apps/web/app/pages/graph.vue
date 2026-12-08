@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { GraphData } from '../../server/vault/index'
+import type { GraphData } from '../utils/vault-types'
 import { FluffmindButton } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 

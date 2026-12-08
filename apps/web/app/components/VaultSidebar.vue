@@ -17,37 +17,20 @@ const props = withDefaults(defineProps<{
   workspaceId?: string
   workspaceName?: string
   mobileOpen?: boolean
-  authEnabled?: boolean
-  isAuthenticated?: boolean
-  authPending?: boolean
-  loggingOut?: boolean
 }>(), {
   workspaceId: 'default',
   workspaceName: 'Workspace',
   mobileOpen: false,
-  authEnabled: false,
-  isAuthenticated: false,
-  authPending: false,
-  loggingOut: false,
 })
 
 const emit = defineEmits<{
   navigate: []
   close: []
-  login: []
-  logout: []
 }>()
 
 const { t } = useI18n()
 const { effective: theme, toggle: toggleTheme } = useTheme()
 const vaultId = useVaultId()
-
-const showLogin = computed(() =>
-  props.authEnabled && !props.isAuthenticated && !props.authPending,
-)
-const showLogout = computed(() =>
-  props.authEnabled && props.isAuthenticated,
-)
 
 const route = useRoute()
 const workspaceLabel = computed(() => props.workspaceName?.trim() || t('shell.workspace'))
@@ -287,27 +270,6 @@ function extractErrorMessage(err: unknown): string {
           <span :class="theme === 'dark' ? 'i-lucide-sun' : 'i-lucide-moon'" aria-hidden="true" />
         </FluffmindIconButton>
       </div>
-
-      <FluffmindButton
-        v-if="showLogin"
-        variant="secondary"
-        size="sm"
-        class="w-full"
-        @click="emit('login'); onNavigate()"
-      >
-        {{ t('sidebar.signIn') }}
-      </FluffmindButton>
-
-      <FluffmindButton
-        v-if="showLogout"
-        variant="secondary"
-        size="sm"
-        class="w-full"
-        :disabled="loggingOut"
-        @click="emit('logout'); onNavigate()"
-      >
-        {{ loggingOut ? t('sidebar.signingOut') : t('sidebar.signOut') }}
-      </FluffmindButton>
     </div>
 
     <FluffmindDialog

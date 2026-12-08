@@ -1,14 +1,16 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 
-/** Portable fluffmind-daemon base URL (empty = hosted / Nuxt vault API). */
-const daemonUrl = process.env.NUXT_PUBLIC_DAEMON_URL?.trim() || ''
-const authEnabled = process.env.AUTH_DISABLED !== 'true' && Boolean(process.env.DATABASE_URL)
-
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
-  // SPA (PLAN-043 R4a): `nuxi generate` output is embedded in the Rust binary; the Node
-  // server still serves the same shell and the API until R8.
+  // SPA only (PLAN-043): `nuxi generate` output is embedded in the Rust binary, which
+  // serves the API. There is no Nuxt server.
   ssr: false,
+  // `nuxi dev` only: the API comes from a running `fluffmind serve`.
+  nitro: {
+    devProxy: {
+      '/api': { target: `${process.env.FLUFFMIND_CORE_URL || 'http://127.0.0.1:8788'}/api`, changeOrigin: true },
+    },
+  },
   // Skip anonymous telemetry consent prompt (blocks non-interactive builds).
   telemetry: false,
   devtools: { enabled: true },
@@ -45,15 +47,6 @@ export default defineNuxtConfig({
       __VUE_I18N_FULL_INSTALL__: 'true',
       __VUE_I18N_LEGACY_API__: 'false',
       __INTLIFY_PROD_DEVTOOLS__: 'false',
-    },
-  },
-  runtimeConfig: {
-    public: {
-      authEnabled,
-      githubOAuthEnabled: Boolean(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET),
-      authPublicSignupEnabled: process.env.AUTH_PUBLIC_SIGNUP === 'true',
-      // When set, note autosave prefers daemon PUT /v1/notes (portable, no Git API).
-      daemonUrl,
     },
   },
   typescript: {

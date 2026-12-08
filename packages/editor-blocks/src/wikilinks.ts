@@ -1,6 +1,6 @@
 import type { InlineNode } from './types'
 
-/** Foam/Obsidian-style wikilink pattern (matches apps/web/server/vault/wikilinks.ts). */
+/** Foam/Obsidian-style wikilink pattern (matches the server's, crates/fluffmind-server/src/parser.rs). */
 export const WIKILINK_RE = /\[\[([^[\]|]+)(?:\|([^[\]]+))?\]\]/g
 
 /** Split plain text into text + wikilink inline nodes. */
