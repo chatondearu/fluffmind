@@ -325,6 +325,14 @@ impl Limiter {
         (until > now).then(|| until - now)
     }
 
+    /// Failures `keys` may still make before a lockout (the fewest of its keys).
+    pub fn left(&self, keys: &[&str]) -> u32 {
+        keys.iter()
+            .map(|key| FREE_TRIES.saturating_sub(self.clients.get(*key).map_or(0, |f| f.count)))
+            .min()
+            .unwrap_or(FREE_TRIES)
+    }
+
     /// Reserves one login attempt: `Err(wait)` while locked out, else it counts as a
     /// failure until `succeeded`. Counting before the argon2id check lets the check run
     /// outside the lock without parallel guesses slipping past the lockout.
@@ -513,7 +521,7 @@ async fn login(State(state): State<Shared>, request: Request) -> Result<Response
         .await
         .unwrap_or(false);
     if !ok {
-        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Wrong secret"));
+        return Ok(wrong_secret(&solo.limiter(), &keys, "Wrong secret"));
     }
     solo.limiter().succeeded(&keys);
 
@@ -537,13 +545,27 @@ pub(crate) fn signed_in(token: &str, secure: bool) -> Response {
 }
 
 pub(crate) fn locked_out(wait: Duration) -> Response {
-    let seconds = wait.as_secs() + 1;
+    let seconds = retry_seconds(wait);
     (
         StatusCode::TOO_MANY_REQUESTS,
         [(header::RETRY_AFTER, seconds.to_string())],
         Json(json!({ "error": "Too many attempts", "retryAfter": seconds })),
     )
         .into_response()
+}
+
+fn retry_seconds(wait: Duration) -> u64 {
+    wait.as_secs() + 1
+}
+
+/// 401 for a wrong secret, with the tries left before a lockout (`attemptsLeft`) and, when
+/// this try started one, its length (`retryAfter`): the lock page shows both (UI-8).
+pub(crate) fn wrong_secret(limiter: &Limiter, keys: &[&str], message: &str) -> Response {
+    let mut body = json!({ "error": message, "attemptsLeft": limiter.left(keys) });
+    if let Some(wait) = limiter.wait(keys, Instant::now()) {
+        body["retryAfter"] = json!(retry_seconds(wait));
+    }
+    (StatusCode::UNAUTHORIZED, Json(body)).into_response()
 }
 
 /// Reached only with a session (the gate).
@@ -572,24 +594,33 @@ const PAGE: &str = include_str!("lock.html");
 /// The `--fm-*` tokens (DESIGN.md § Implementation path names this file the reference).
 const TOKENS: &str = include_str!("../../../prototypes/ui-redesign/tokens.css");
 
+/// The page's words. `{n}`, `{s}`: a number filled in by the page's script.
 struct Strings {
     lang: &'static str,
-    title: &'static str,
-    pin_hint: &'static str,
-    password_hint: &'static str,
-    pin_label: &'static str,
-    password_label: &'static str,
+    unlock_title: &'static str,
+    /// The location line of a PIN lock (a PIN only binds to loopback).
+    pin_where: &'static str,
+    pin_legend: &'static str,
+    /// `{n}` = 1 to 6.
+    pin_digit: &'static str,
+    pin_caption: &'static str,
+    master_password: &'static str,
+    password_caption: &'static str,
+    show: &'static str,
+    hide: &'static str,
     unlock: &'static str,
     wrong_pin: &'static str,
     wrong_password: &'static str,
-    /// `{s}` = seconds.
+    left_one: &'static str,
+    left_many: &'static str,
     locked: &'static str,
     offline: &'static str,
     signin_title: &'static str,
-    signin_hint: &'static str,
+    signin_caption: &'static str,
     invite_title: &'static str,
-    invite_hint: &'static str,
+    invite_caption: &'static str,
     email_label: &'static str,
+    password_label: &'static str,
     name_label: &'static str,
     sign_in: &'static str,
     join: &'static str,
@@ -599,30 +630,38 @@ struct Strings {
     /// Any refused invitation form (a bad field or a taken email: never told apart).
     invalid: &'static str,
     new_password_title: &'static str,
-    new_password_hint: &'static str,
+    new_password_caption: &'static str,
     save_password: &'static str,
     link_gone: &'static str,
     short_password: &'static str,
+    refused_title: &'static str,
+    refused_caption: &'static str,
 }
 
 const EN: Strings = Strings {
     lang: "en",
-    title: "FluffMind is locked",
-    pin_hint: "Enter your PIN to unlock.",
-    password_hint: "Enter the master password to unlock.",
-    pin_label: "PIN",
-    password_label: "Password",
+    unlock_title: "Unlock FluffMind",
+    pin_where: "Your notes · on this computer",
+    pin_legend: "6-digit PIN",
+    pin_digit: "PIN digit {n} of 6",
+    pin_caption: "Forgot your PIN? Run fluffmind set-pin.",
+    master_password: "Master password",
+    password_caption: "Forgot it? Run fluffmind set-password.",
+    show: "Show",
+    hide: "Hide",
     unlock: "Unlock",
     wrong_pin: "Wrong PIN.",
     wrong_password: "Wrong password.",
+    left_one: "1 attempt left.",
+    left_many: "{n} attempts left.",
     locked: "Too many attempts. Try again in {s} s.",
     offline: "Cannot reach the server.",
     signin_title: "Sign in to FluffMind",
-    signin_hint:
-        "Sign in with your email and password. No account? Ask an admin for an invitation link.",
+    signin_caption: "No account? Ask an admin for an invitation link.",
     invite_title: "Join FluffMind",
-    invite_hint: "Choose your name, email and password.",
+    invite_caption: "Choose your name, email and password.",
     email_label: "Email",
+    password_label: "Password",
     name_label: "Name",
     sign_in: "Sign in",
     join: "Create my account",
@@ -631,29 +670,38 @@ const EN: Strings = Strings {
     gone: "This invitation link has expired or was already used.",
     invalid: "This account cannot be created: check the fields (a password has 8+ characters) or use another email.",
     new_password_title: "Set your password",
-    new_password_hint: "Choose the password of your FluffMind account.",
+    new_password_caption: "Choose the password of your FluffMind account.",
     save_password: "Save and sign in",
     link_gone: "This link has expired or was already used.",
     short_password: "A password has 8+ characters.",
+    refused_title: "You cannot sign in here",
+    refused_caption: "Your sign-in service knows you, but this FluffMind has no active account for you. Ask an admin for an invitation link.",
 };
 
 const FR: Strings = Strings {
     lang: "fr",
-    title: "FluffMind est verrouillé",
-    pin_hint: "Saisissez votre code PIN pour déverrouiller.",
-    password_hint: "Saisissez le mot de passe principal pour déverrouiller.",
-    pin_label: "Code PIN",
-    password_label: "Mot de passe",
+    unlock_title: "Déverrouiller FluffMind",
+    pin_where: "Vos notes · sur cet ordinateur",
+    pin_legend: "Code PIN à 6 chiffres",
+    pin_digit: "Chiffre {n} sur 6 du code PIN",
+    pin_caption: "PIN oublié ? Lancez fluffmind set-pin.",
+    master_password: "Mot de passe principal",
+    password_caption: "Oublié ? Lancez fluffmind set-password.",
+    show: "Afficher",
+    hide: "Masquer",
     unlock: "Déverrouiller",
     wrong_pin: "Code PIN incorrect.",
     wrong_password: "Mot de passe incorrect.",
+    left_one: "Encore 1 essai.",
+    left_many: "Encore {n} essais.",
     locked: "Trop de tentatives. Réessayez dans {s} s.",
     offline: "Serveur injoignable.",
     signin_title: "Connexion à FluffMind",
-    signin_hint: "Connectez-vous avec votre e-mail et votre mot de passe. Pas de compte ? Demandez un lien d’invitation à un admin.",
+    signin_caption: "Pas de compte ? Demandez un lien d’invitation à un admin.",
     invite_title: "Rejoindre FluffMind",
-    invite_hint: "Choisissez votre nom, votre e-mail et votre mot de passe.",
+    invite_caption: "Choisissez votre nom, votre e-mail et votre mot de passe.",
     email_label: "E-mail",
+    password_label: "Mot de passe",
     name_label: "Nom",
     sign_in: "Se connecter",
     join: "Créer mon compte",
@@ -662,10 +710,12 @@ const FR: Strings = Strings {
     gone: "Ce lien d’invitation a expiré ou a déjà servi.",
     invalid: "Ce compte ne peut pas être créé : vérifiez les champs (un mot de passe compte 8 caractères ou plus) ou utilisez un autre e-mail.",
     new_password_title: "Choisissez votre mot de passe",
-    new_password_hint: "Choisissez le mot de passe de votre compte FluffMind.",
+    new_password_caption: "Choisissez le mot de passe de votre compte FluffMind.",
     save_password: "Enregistrer et se connecter",
     link_gone: "Ce lien a expiré ou a déjà servi.",
     short_password: "Un mot de passe compte 8 caractères ou plus.",
+    refused_title: "Connexion impossible ici",
+    refused_caption: "Votre service de connexion vous connaît, mais ce FluffMind n’a pas de compte actif pour vous. Demandez un lien d’invitation à un admin.",
 };
 
 /// What the binary's own page asks for.
@@ -679,6 +729,8 @@ pub(crate) enum Prompt {
     Invitation,
     /// Team mode, `/password/{token}`: a new password for a migrated account (R7).
     NewPassword,
+    /// Forward-auth (R5b): the proxy's identity has no active account here. No form.
+    Refused,
 }
 
 impl From<Secret> for Prompt {
@@ -690,11 +742,32 @@ impl From<Secret> for Prompt {
     }
 }
 
+/// One labelled field; only the first of a page takes the focus.
 fn field(id: &str, label: &str, attributes: &str, first: bool) -> String {
     let autofocus = if first { " autofocus" } else { "" };
     format!(
-        r#"<label for="{id}">{label}</label>
-      <input id="{id}" name="{id}" {attributes} required{autofocus} aria-describedby="lock-msg">"#
+        r#"<div class="field"><label for="{id}">{label}</label><input id="{id}" name="{id}" class="input" {attributes} required{autofocus} aria-describedby="lock-msg"></div>"#
+    )
+}
+
+fn fields(list: &[String]) -> String {
+    format!(r#"<div class="fields">{}</div>"#, list.concat())
+}
+
+/// 6 one-digit fields (`inputmode="numeric"`); the page's script joins them.
+fn pin_fields(t: &Strings) -> String {
+    let digits: String = (1..=6)
+        .map(|n| {
+            let autofocus = if n == 1 { " autofocus" } else { "" };
+            format!(
+                r#"<input inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="1" aria-label="{}" aria-describedby="lock-msg" data-pin{autofocus}>"#,
+                t.pin_digit.replace("{n}", &n.to_string())
+            )
+        })
+        .collect();
+    format!(
+        r#"<fieldset class="pin"><legend class="sr-only">{}</legend>{digits}</fieldset>"#,
+        t.pin_legend
     )
 }
 
@@ -726,35 +799,36 @@ pub(crate) fn lock_page(
     let t = strings(headers);
     let prompt: Prompt = prompt.into();
     const EMAIL: &str = r#"type="email" autocomplete="username" maxlength="254""#;
-    let (title, hint, fields, button, messages) = match prompt {
+    const NEW_PASSWORD: &str = r#"type="password" autocomplete="new-password" minlength="8""#;
+    // The location line: a PIN's is constant; the others show the browser's own address
+    // (`data-host`, filled by the script), so nothing from the request is echoed.
+    let (title, here, body, button, caption, messages) = match prompt {
         Prompt::Pin => (
-            t.title,
-            t.pin_hint,
-            field(
-                "secret",
-                t.pin_label,
-                r#"type="password" inputmode="numeric" pattern="[0-9]*" minlength="6" autocomplete="off""#,
-                true,
-            ),
+            t.unlock_title,
+            t.pin_where,
+            pin_fields(t),
             t.unlock,
+            t.pin_caption,
             format!(r#"data-s401="{}""#, t.wrong_pin),
         ),
         Prompt::Password => (
-            t.title,
-            t.password_hint,
-            field(
-                "secret",
-                t.password_label,
-                r#"type="password" autocomplete="current-password""#,
-                true,
+            t.unlock_title,
+            "",
+            format!(
+                r#"<div class="field fields"><label for="secret">{}</label><div class="pw-row"><input id="secret" name="secret" class="input" type="password" autocomplete="current-password" required autofocus aria-describedby="lock-msg"><button type="button" class="btn btn-secondary btn-lg" data-show aria-pressed="false">{}</button></div></div>"#,
+                t.master_password, t.show
             ),
             t.unlock,
-            format!(r#"data-s401="{}""#, t.wrong_password),
+            t.password_caption,
+            format!(
+                r#"data-s401="{}" data-show="{}" data-hide="{}""#,
+                t.wrong_password, t.show, t.hide
+            ),
         ),
         Prompt::SignIn => (
             t.signin_title,
-            t.signin_hint,
-            [
+            "",
+            fields(&[
                 field("email", t.email_label, EMAIL, true),
                 field(
                     "password",
@@ -762,9 +836,9 @@ pub(crate) fn lock_page(
                     r#"type="password" autocomplete="current-password""#,
                     false,
                 ),
-            ]
-            .join("\n      "),
+            ]),
             t.sign_in,
+            t.signin_caption,
             format!(
                 r#"data-s401="{}" data-s403="{}""#,
                 t.wrong_login, t.disabled
@@ -772,8 +846,8 @@ pub(crate) fn lock_page(
         ),
         Prompt::Invitation => (
             t.invite_title,
-            t.invite_hint,
-            [
+            "",
+            fields(&[
                 field(
                     "name",
                     t.name_label,
@@ -781,15 +855,10 @@ pub(crate) fn lock_page(
                     true,
                 ),
                 field("email", t.email_label, EMAIL, false),
-                field(
-                    "password",
-                    t.password_label,
-                    r#"type="password" autocomplete="new-password" minlength="8""#,
-                    false,
-                ),
-            ]
-            .join("\n      "),
+                field("password", t.password_label, NEW_PASSWORD, false),
+            ]),
             t.join,
+            t.invite_caption,
             format!(
                 r#"data-s401="{gone}" data-s410="{gone}" data-s400="{}""#,
                 t.invalid,
@@ -798,37 +867,60 @@ pub(crate) fn lock_page(
         ),
         Prompt::NewPassword => (
             t.new_password_title,
-            t.new_password_hint,
-            field(
-                "password",
-                t.password_label,
-                r#"type="password" autocomplete="new-password" minlength="8""#,
-                true,
-            ),
+            "",
+            fields(&[field("password", t.password_label, NEW_PASSWORD, true)]),
             t.save_password,
+            t.new_password_caption,
             format!(
                 r#"data-s401="{gone}" data-s410="{gone}" data-s400="{}""#,
                 t.short_password,
                 gone = t.link_gone
             ),
         ),
+        Prompt::Refused => (
+            t.refused_title,
+            "",
+            String::new(),
+            "",
+            t.refused_caption,
+            String::new(),
+        ),
+    };
+    // Wrong PIN, password or sign-in: the tries left before a lockout.
+    let left = match prompt {
+        Prompt::Pin | Prompt::Password | Prompt::SignIn => format!(
+            r#" data-left-one="{}" data-left-many="{}""#,
+            t.left_one, t.left_many
+        ),
+        _ => String::new(),
+    };
+    let messages = format!(
+        r#"{messages}{left} data-locked="{}" data-offline="{}""#,
+        t.locked, t.offline
+    );
+    let button = match button {
+        "" => String::new(),
+        label => format!(
+            r#"<button class="btn btn-primary btn-lg submit" type="submit">{label}</button>"#
+        ),
     };
     // A link posts back to itself (the token is never echoed into the page).
     let action = match prompt {
-        Prompt::Invitation | Prompt::NewPassword => "",
+        Prompt::Invitation | Prompt::NewPassword | Prompt::Refused => "",
         Prompt::Pin | Prompt::Password | Prompt::SignIn => "/login",
     };
+    let host = if here.is_empty() { "data-host" } else { "" };
     let html = PAGE
         .replace("{{tokens}}", TOKENS)
         .replace("{{lang}}", t.lang)
         .replace("{{title}}", title)
-        .replace("{{hint}}", hint)
-        .replace("{{fields}}", &fields)
+        .replace("{{host}}", host)
+        .replace("{{where}}", here)
+        .replace("{{fields}}", &body)
+        .replace("{{button}}", &button)
+        .replace("{{caption}}", caption)
         .replace("{{action}}", action)
-        .replace("{{messages}}", &messages)
-        .replace("{{unlock}}", button)
-        .replace("{{locked}}", t.locked)
-        .replace("{{offline}}", t.offline);
+        .replace("{{messages}}", &messages);
     (
         status,
         [

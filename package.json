@@ -18,7 +18,7 @@
     "parity:vault": "node e2e/parity/test-vault.mjs target/parity-vault",
     "test:parity": "playwright test -c e2e/parity",
     "test:parity:app": "PARITY_APP_BIN=target/debug/fluffmind playwright test -c e2e/parity",
-    "test:parity:app:alt-ports": "PARITY_APP_BIN=target/debug/fluffmind PARITY_APP_URL=http://127.0.0.1:18788 PARITY_APP_TEAM_URL=http://127.0.0.1:18789 PARITY_APP_MUTATES_URL=http://127.0.0.1:18790 playwright test -c e2e/parity",
+    "test:parity:app:alt-ports": "PARITY_APP_BIN=target/debug/fluffmind PARITY_APP_URL=http://127.0.0.1:18788 PARITY_APP_TEAM_URL=http://127.0.0.1:18789 PARITY_APP_MUTATES_URL=http://127.0.0.1:18790 PARITY_APP_PIN_URL=http://127.0.0.1:18791 PARITY_APP_PASSWORD_URL=http://127.0.0.1:18792 playwright test -c e2e/parity",
     "test:parity:update": "playwright test -c e2e/parity --project=prototype --update-snapshots",
     "test:parity:install": "playwright install chromium",
     "web:dev": "pnpm --filter @fluffmind/web dev",

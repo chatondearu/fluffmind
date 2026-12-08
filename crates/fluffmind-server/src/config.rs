@@ -365,6 +365,8 @@ pub async fn start_auth(
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RawEntry {
     pub id: String,
+    /// Display name; `None` keeps the entry's current one (or none).
+    pub name: Option<String>,
     pub path: String,
     pub content_roots: Vec<String>,
     pub git: GitMode,
@@ -395,6 +397,9 @@ pub fn with_vault(text: &str, raw: &RawEntry) -> Result<String, String> {
             tables.get_mut(tables.len() - 1).expect("just pushed")
         }
     };
+    if let Some(name) = &raw.name {
+        table.insert("name", toml_edit::value(name.as_str()));
+    }
     table.insert("path", toml_edit::value(raw.path.as_str()));
     if raw.content_roots.is_empty() {
         table.remove("content_roots");
@@ -437,6 +442,7 @@ pub fn raw_entries(text: &str) -> Result<Vec<RawEntry>, String> {
         .into_iter()
         .map(|v| RawEntry {
             id: v.id,
+            name: v.name,
             path: v.path.to_string_lossy().into_owned(),
             content_roots: v.content_roots,
             git: v.git,
@@ -805,6 +811,7 @@ mod tests {
             text,
             &RawEntry {
                 id: "archive".into(),
+                name: Some("Old notes".into()),
                 path: "/srv/archive".into(),
                 content_roots: vec!["docs".into()],
                 git: GitMode::Sync,
@@ -817,6 +824,7 @@ mod tests {
             entries.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
             ["handbook", "archive"]
         );
+        assert_eq!(entries[1].name.as_deref(), Some("Old notes"));
         assert_eq!(entries[1].content_roots, ["docs"]);
         assert_eq!((entries[1].git, entries[1].git_init), (GitMode::Sync, true));
         assert_eq!(load_auth_text(&added), "users");

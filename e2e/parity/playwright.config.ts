@@ -13,13 +13,16 @@ const instances = [
   // Tests that change the vault for good (`item(…, { mutates: true })`: a delete, a create)
   // get their own solo instance, so no other test sees the change.
   { name: 'app-mutates', url: process.env.PARITY_APP_MUTATES_URL ?? (bin && 'http://127.0.0.1:8790'), mode: 'solo', lock: 'none' },
+  // Locked solo instances (UI-8): the lock page, then the app behind it.
+  { name: 'app-pin', url: process.env.PARITY_APP_PIN_URL ?? (bin && 'http://127.0.0.1:8791'), mode: 'solo', lock: 'pin' },
+  { name: 'app-password', url: process.env.PARITY_APP_PASSWORD_URL ?? (bin && 'http://127.0.0.1:8792'), mode: 'solo', lock: 'password' },
 ]
 const apps = instances.filter(i => i.url)
 const mutates = apps.some(i => i.name === 'app-mutates')
 // Without that instance the solo one runs them too (a mutating test may then upset another).
 const filter = (name: string) => name === 'app-mutates'
   ? { grep: /@mutates/ }
-  : name === 'app-team' || mutates ? { grepInvert: /@mutates/ } : {}
+  : name !== 'app' || mutates ? { grepInvert: /@mutates/ } : {}
 const report = path.join(__dirname, '../../playwright-report')
 
 export default defineConfig({

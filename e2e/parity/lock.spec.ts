@@ -34,7 +34,11 @@ test(...item('lock.password', 'password lock: field + Show/Hide (aria-pressed)')
   await expect(ui.title()).toHaveText('Onboarding')
 })
 
-test(...item('lock.lockout', 'wrong attempts left, then a live countdown with fields disabled, doubling'), async ({ page, ui }) => {
+// The binary's limits (R4b): 5 tries, a 30 s lockout, then each further failure doubles it.
+// On the app the server counts the lockout, so the test waits it out for real; `mutates`
+// gives it a PIN instance of its own (a lockout would stop every other test of the run).
+test(...item('lock.lockout', 'wrong attempts left, then a live countdown with fields disabled, doubling', { mutates: true }), async ({ page, ui }) => {
+  test.setTimeout(120_000)
   await page.clock.install()
   await ui.open(NOTE, { mode: 'solo', lock: 'pin' })
   const digits = page.getByLabel(/^PIN digit \d of 6$/)
@@ -47,14 +51,16 @@ test(...item('lock.lockout', 'wrong attempts left, then a live countdown with fi
     await expect(page.getByText(`Wrong PIN. ${left} attempt${left === 1 ? '' : 's'} left.`)).toBeVisible()
   }
   await wrong()
-  await expect(page.getByText('Too many attempts. Try again in 15 s.')).toBeVisible()
+  await expect(page.getByText('Too many attempts. Try again in 30 s.')).toBeVisible()
   await expect(digits.first()).toBeDisabled()
   await page.clock.fastForward(1000)
-  await expect(page.getByText('Too many attempts. Try again in 14 s.')).toBeVisible()
-  await page.clock.fastForward(15000)
+  await expect(page.getByText('Too many attempts. Try again in 29 s.')).toBeVisible()
+  if (ui.target === 'app')
+    await new Promise(resolve => setTimeout(resolve, 30_000))
+  await page.clock.fastForward(30000)
   await expect(digits.first()).toBeEnabled()
-  for (let i = 0; i < 5; i++) await wrong()
-  await expect(page.getByText('Too many attempts. Try again in 30 s.')).toBeVisible()
+  await wrong()
+  await expect(page.getByText('Too many attempts. Try again in 60 s.')).toBeVisible()
 })
 
 test(...item('lock.team-signin', 'team sign-in: email + password, invitation hint'), async ({ page, ui }) => {
@@ -66,7 +72,7 @@ test(...item('lock.team-signin', 'team sign-in: email + password, invitation hin
   await expect(page.getByText('No account? Ask an admin for an invitation link.')).toBeVisible()
 })
 
-test(...item('lock.onboarding', 'onboarding: source cards, name error, folder help, snapshots, opens the new vault'), async ({ page, ui }) => {
+test(...item('lock.onboarding', 'onboarding: source cards, name error, folder help, snapshots, opens the new vault', { mutates: true }), async ({ page, ui }) => {
   await ui.open('/onboarding', { mode: 'solo' })
   await expect(page.getByRole('heading', { name: 'Welcome to FluffMind' })).toBeVisible()
   await expect(page.getByText(/Step 1 of 2/)).toBeVisible()

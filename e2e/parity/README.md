@@ -35,7 +35,9 @@ Checklist: [`foam/board/epic-ui-redesign.md`](../../foam/board/epic-ui-redesign.
   | ------- | -------- | ----- | --- |
   | `app` | `fluffmind serve` on the test vault (UI-1), in `target/parity-app` | `PARITY_APP_MODE` (`solo`, default) / `PARITY_APP_LOCK` (`none`, default; or `pin`, `password`, which `PARITY_APP_BIN` does not start) | `PARITY_APP_URL`, else `127.0.0.1:8788` with `PARITY_APP_BIN` |
   | `app-team` | team mode on its own copy of the test vault (`target/parity-app-team`), with data.js's users, teams and grants set through the R5a API (Archive `read` for `core`, neomind owned by Ada, Bob disabled; every password `fluffmind-parity`) | `team` / `users` | `PARITY_APP_TEAM_URL`, else `127.0.0.1:8789` with `PARITY_APP_BIN` |
-  | `app-mutates` | a third solo instance on its own copy (`target/parity-app-mutates`), for the tests that change the vault for good: `item(id, title, { mutates: true })` (tag `@mutates`: a create, a delete, an edit the note saves). The other projects leave them out, so no other test sees the change; without this instance (`PARITY_APP_URL` alone) they run on `app`. With `PARITY_APP_BIN`, each `@mutates` test also gets a **fresh solo instance of its own** (`target/parity-test-<id>`, a free port; the `ui` fixture starts it and stops it after the test), since edits persist and two editing tests on one instance would see each other's notes (UI-5). A `@mutates` test is solo-shaped (`open()` refuses a team one). | `solo` / `none` | `PARITY_APP_MUTATES_URL`, else `127.0.0.1:8790` with `PARITY_APP_BIN` |
+  | `app-mutates` | a third solo instance on its own copy (`target/parity-app-mutates`), for the tests that change the vault for good: `item(id, title, { mutates: true })` (tag `@mutates`: a create, a delete, an edit the note saves). The other projects leave them out, so no other test sees the change; without this instance (`PARITY_APP_URL` alone) they run on `app`. With `PARITY_APP_BIN`, each `@mutates` test also gets a **fresh solo instance of its own** (`target/parity-test-<id>`, a free port; the `ui` fixture starts it and stops it after the test), since edits persist and two editing tests on one instance would see each other's notes (UI-5). A `@mutates` test is solo-shaped (`open()` refuses a team one); its own instance takes the lock of its first `open()` (UI-8: `lock.lockout` locks a PIN instance out, which would stop every other PIN test). | `solo` / `none` | `PARITY_APP_MUTATES_URL`, else `127.0.0.1:8790` with `PARITY_APP_BIN` |
+  | `app-pin` | a solo instance on its own copy (`target/parity-app-pin`), locked with `fluffmind set-pin` (one stdin line: the prototype's `123456`) before it starts (UI-8) | `solo` / `pin` | `PARITY_APP_PIN_URL`, else `127.0.0.1:8791` with `PARITY_APP_BIN` |
+  | `app-password` | the same, locked with `fluffmind set-password` (the prototype's `fluffmind`) | `solo` / `password` | `PARITY_APP_PASSWORD_URL`, else `127.0.0.1:8792` with `PARITY_APP_BIN` |
 
   Every instance starts like the prototype (UI-3): the prototype's pinned notes (index, roadmap,
   memory/index) are set through the per-user preferences API (R5c) for the solo owner, Ada and
@@ -75,7 +77,8 @@ shape under the same id, `item(id, title, { part: 'solo' })` / `{ part: 'team' }
   instance (a project) when a done item needs a new shape. The `parity-ui` job builds the SPA and the
   server and runs the suite with `PARITY_APP_BIN`.
 - **Clock**: `page.clock` fakes the browser's time only. On the app, the lockout (`lock.lockout`) is
-  counted by the server (R4b), so the app target needs a server-time hook (or real waits) for that test.
+  counted by the server (R4b), so that test waits the 30 s lockout out for real on the app (UI-8; no
+  test-only clock in the binary).
 
 Tests use only what both targets share: roles, accessible names, the `--fm-*` tokens, and a few
 `data-testid`s added to the prototype (`page`, `breadcrumb`, `block-<type>`, `block-text`, `tag-chip`,
@@ -96,9 +99,9 @@ The app target locally (what CI does); the suite starts and stops its instances 
 ```sh
 pnpm run web:generate                                 # the SPA (a debug build serves the folder)
 cargo build -p fluffmind-server
-pnpm run test:parity:app                              # prototype + app (8788) + app-team (8789) + app-mutates (8790)
+pnpm run test:parity:app                              # prototype + app (8788) + app-team (8789) + app-mutates (8790) + app-pin (8791) + app-password (8792)
 pnpm run test:parity:app --grep @ui-redesign-1-tokens
-pnpm run test:parity:app:alt-ports                    # the same on 18788–18790 (another run holds 8788)
+pnpm run test:parity:app:alt-ports                    # the same on 18788–18792 (another run holds 8788)
 ```
 
 `pnpm run parity:vault` writes the test vault alone (`target/parity-vault`), to browse it with your own

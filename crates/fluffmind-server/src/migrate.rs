@@ -736,7 +736,7 @@ fn plan_with(data_dir: &Path, source: &Source, db: &DbState) -> Result<Report, S
                     path: path.display().to_string(),
                     content_roots: roots.clone(),
                     git,
-                    git_init: false,
+                    ..Default::default()
                 },
                 remote.clone(),
             ));

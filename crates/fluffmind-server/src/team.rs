@@ -20,9 +20,10 @@
 //! `/api/vaults/{vault}`. Admins, under `/api/admin`: `GET users`, `PATCH users/{id}`
 //! (`{ name?, admin?, disabled? }`), `GET|POST teams`, `DELETE teams/{id}`,
 //! `PUT|DELETE teams/{id}/members/{user}`, `POST invitations` (`{ team?, vault?, role? }`),
-//! `GET vaults`, `PUT|DELETE vaults/{id}`.
+//! `GET vaults`, `PUT|DELETE vaults/{id}` (`vault_routes`, also served in the other modes:
+//! the solo owner adds vaults too, UI-8).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
@@ -43,7 +44,7 @@ use crate::auth::{
 };
 use crate::config::{self, RawEntry};
 use crate::forward::client_ip;
-use crate::server::{json_body, ApiError, Shared};
+use crate::server::{json_body, ApiError, AppState, Shared};
 use crate::snapshot::GitMode;
 
 /// Failures from all clients together per minute that pause every login. Logins are
@@ -95,30 +96,18 @@ pub struct Member {
 
 /// Team mode of a running server.
 pub(crate) struct Team {
-    pub(crate) data_dir: PathBuf,
     pub(crate) store: Store,
     /// Never held across the argon2id check (`Limiter::attempt` reserves the try).
     limiter: Mutex<Limiter>,
     pub(crate) secure_cookie: bool,
-    /// Vault entries come from `fluffmind.toml` (not `--vault`), so admins may edit them.
-    editable: bool,
-    /// One `fluffmind.toml` edit at a time.
-    config: Mutex<()>,
 }
 
 impl Team {
-    pub(crate) fn new(
-        data_dir: &Path,
-        secure_cookie: bool,
-        editable: bool,
-    ) -> Result<Self, String> {
+    pub(crate) fn new(data_dir: &Path, secure_cookie: bool) -> Result<Self, String> {
         Ok(Self {
-            data_dir: data_dir.to_path_buf(),
             store: Store::open(data_dir)?,
             limiter: Mutex::new(Limiter::with_ceiling(TEAM_GLOBAL_MAX)),
             secure_cookie,
-            editable,
-            config: Mutex::new(()),
         })
     }
 
@@ -810,6 +799,12 @@ pub(crate) fn routes() -> Router<Shared> {
             put(add_member).delete(remove_member),
         )
         .route("/api/admin/invitations", post(admin_invite))
+}
+
+/// Vault entries, in every mode (UI-8 onboarding): a team admin (the gate's `Need::Admin`),
+/// the solo owner, or the core's bearer token.
+pub(crate) fn vault_routes() -> Router<Shared> {
+    Router::new()
         .route("/api/admin/vaults", get(list_vaults))
         .route(
             "/api/admin/vaults/{id}",
@@ -890,8 +885,9 @@ async fn login(State(state): State<Shared>, request: Request) -> Result<Response
         .await
         .unwrap_or(false);
     let Some((user, _, disabled)) = found.filter(|_| ok) else {
-        return Err(ApiError::new(
-            StatusCode::UNAUTHORIZED,
+        return Ok(auth::wrong_secret(
+            &team.limiter(),
+            &keys,
             "Wrong email or password",
         ));
     };
@@ -1203,6 +1199,7 @@ async fn remove_member(
 fn entry_json(entry: &RawEntry) -> Value {
     json!({
         "id": entry.id,
+        "name": entry.name,
         "path": entry.path,
         "contentRoots": entry.content_roots,
         "git": entry.git,
@@ -1210,18 +1207,33 @@ fn entry_json(entry: &RawEntry) -> Value {
     })
 }
 
-/// `{ editable, vaults: [{ id, path, contentRoots, git, gitInit }] }`, paths as written in
-/// `fluffmind.toml` (`editable: false` when the server runs a `--vault` folder).
+/// The data dir whose `fluffmind.toml` lists the vaults, or `None` when they come from
+/// `--vault` (not editable). An open instance reachable off loopback answers 403: with no
+/// owner to tell apart from a stranger, a vault entry would hand anyone a folder of this
+/// machine.
+fn vault_config(state: &AppState) -> Result<Option<&Path>, ApiError> {
+    if state.open_off_loopback() {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "An open instance reachable from the network cannot edit vaults: lock it first",
+        ));
+    }
+    Ok(state.data_dir().filter(|_| state.editable_vaults))
+}
+
+/// `{ editable, vaults: [{ id, name, path, contentRoots, git, gitInit }] }`, paths as
+/// written in `fluffmind.toml` (`editable: false` when the server runs a `--vault` folder).
 async fn list_vaults(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
-    let team = team(&state)?;
-    let entries = match team.editable {
-        true => config::raw_entries(&config::config_text(&team.data_dir).map_err(server_error)?)
+    let dir = vault_config(&state)?;
+    let entries = match dir {
+        Some(dir) => config::raw_entries(&config::config_text(dir).map_err(server_error)?)
             .map_err(server_error)?,
-        false => state
+        None => state
             .vault_entries()
             .into_iter()
             .map(|e| RawEntry {
                 id: e.id,
+                name: e.name,
                 path: e.path.to_string_lossy().into_owned(),
                 content_roots: e.content_roots,
                 git: e.git,
@@ -1230,7 +1242,7 @@ async fn list_vaults(State(state): State<Shared>) -> Result<Json<Value>, ApiErro
             .collect(),
     };
     let vaults: Vec<Value> = entries.iter().map(entry_json).collect();
-    Ok(Json(json!({ "editable": team.editable, "vaults": vaults })))
+    Ok(Json(json!({ "editable": dir.is_some(), "vaults": vaults })))
 }
 
 fn server_error(message: String) -> ApiError {
@@ -1247,34 +1259,38 @@ fn not_editable() -> ApiError {
 /// Applies a new `fluffmind.toml` text: every vault root must pass `config::check_roots`
 /// (before an added one's folder is created) and open before the file is written, then the
 /// server serves the new list at once.
-fn apply(state: &Shared, team: &Team, text: &str, created: Option<&str>) -> Result<(), ApiError> {
-    let entries = config::parse_entries(text, &team.data_dir).map_err(|e| bad(&e))?;
-    config::check_roots(&entries, Some(&team.data_dir)).map_err(|e| bad(&e))?;
+fn apply(state: &Shared, dir: &Path, text: &str, created: Option<&str>) -> Result<(), ApiError> {
+    let entries = config::parse_entries(text, dir).map_err(|e| bad(&e))?;
+    config::check_roots(&entries, Some(dir)).map_err(|e| bad(&e))?;
     if let Some(entry) = created.and_then(|id| entries.iter().find(|e| e.id == id)) {
         std::fs::create_dir_all(&entry.path)
             .map_err(|e| bad(&format!("{}: {e}", entry.path.display())))?;
     }
     let vaults = state.open_vaults(entries).map_err(|e| bad(&e))?;
-    config::save_config(&team.data_dir, text).map_err(server_error)?;
+    config::save_config(dir, text).map_err(server_error)?;
     state.install_vaults(vaults);
     Ok(())
 }
 
-/// Adds or replaces the entry `id` (`{ path, contentRoots?, git?, gitInit? }`).
+/// Adds or replaces the entry `id` (`{ path, name?, contentRoots?, git?, gitInit? }`).
 async fn put_vault(
     State(state): State<Shared>,
     UrlPath(id): UrlPath<String>,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
-    let team = team(&state)?;
-    if !team.editable {
-        return Err(not_editable());
-    }
+    let dir = vault_config(&state)?.ok_or_else(not_editable)?;
     let body = json_body(body)?;
     let path = str_field(&body, "path")?.trim();
     if path.is_empty() {
         return Err(bad("\"path\" must not be empty"));
     }
+    let name = match body.get("name") {
+        None => None,
+        Some(v) => Some(valid_name(
+            v.as_str().ok_or_else(|| bad("\"name\" must be a string"))?,
+            "A vault name",
+        )?),
+    };
     let content_roots = match body.get("contentRoots") {
         None => Vec::new(),
         Some(Value::Array(roots)) => roots
@@ -1294,19 +1310,20 @@ async fn put_vault(
     };
     let raw = RawEntry {
         id: id.clone(),
+        name,
         path: path.to_string(),
         content_roots,
         git,
         git_init: optional_bool(&body, "gitInit")?.unwrap_or(false),
     };
-    let _edit = team.config.lock().unwrap_or_else(|e| e.into_inner());
-    let text = config::config_text(&team.data_dir).map_err(server_error)?;
+    let _edit = state.config_edit();
+    let text = config::config_text(dir).map_err(server_error)?;
     let created = !config::raw_entries(&text)
         .map_err(|e| bad(&e))?
         .iter()
         .any(|e| e.id == id);
     let text = config::with_vault(&text, &raw).map_err(|e| bad(&e))?;
-    apply(&state, team, &text, created.then_some(id.as_str()))?;
+    apply(&state, dir, &text, created.then_some(id.as_str()))?;
     let status = if created {
         StatusCode::CREATED
     } else {
@@ -1320,17 +1337,16 @@ async fn delete_vault(
     State(state): State<Shared>,
     UrlPath(id): UrlPath<String>,
 ) -> Result<Json<Value>, ApiError> {
-    let team = team(&state)?;
-    if !team.editable {
-        return Err(not_editable());
-    }
-    let _edit = team.config.lock().unwrap_or_else(|e| e.into_inner());
-    let text = config::config_text(&team.data_dir).map_err(server_error)?;
+    let dir = vault_config(&state)?.ok_or_else(not_editable)?;
+    let _edit = state.config_edit();
+    let text = config::config_text(dir).map_err(server_error)?;
     let text = config::without_vault(&text, &id)
         .map_err(|e| bad(&e))?
         .ok_or_else(|| ApiError::not_found("Unknown vault"))?;
-    apply(&state, team, &text, None)?;
-    team.store.forget_vault(&id)?;
+    apply(&state, dir, &text, None)?;
+    if let Some(store) = state.store() {
+        store.forget_vault(&id)?;
+    }
     Ok(Json(json!({ "id": id, "deleted": true })))
 }
 

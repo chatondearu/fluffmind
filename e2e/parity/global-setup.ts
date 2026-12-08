@@ -4,6 +4,9 @@
 import path from 'node:path'
 import type { FullConfig } from '@playwright/test'
 
+/** The shapes instances.mjs can start: `mode/lock`. */
+const SHAPES = ['solo/none', 'solo/pin', 'solo/password', 'team/users']
+
 export default async function globalSetup (config: FullConfig) {
   const bin = process.env.PARITY_APP_BIN
   if (!bin)
@@ -13,10 +16,10 @@ export default async function globalSetup (config: FullConfig) {
   // async: a refused shape rejects like a failed start, after the others have started.
   const started = await Promise.allSettled(config.projects.filter(p => p.metadata.mode).map(async (p) => {
     const { mode, lock } = p.metadata
-    if (!(mode === 'solo' && lock === 'none') && !(mode === 'team' && lock === 'users'))
-      throw new Error(`PARITY_APP_BIN starts solo/none and team/users instances only; ${p.name} is ${mode}/${lock}`)
+    if (!SHAPES.includes(`${mode}/${lock}`))
+      throw new Error(`PARITY_APP_BIN starts ${SHAPES.join(', ')} instances only; ${p.name} is ${mode}/${lock}`)
     const port = Number(new URL(p.use.baseURL!).port)
-    return startInstance({ bin, out: path.join(target, `parity-${p.name}`), port, team: mode === 'team' })
+    return startInstance({ bin, out: path.join(target, `parity-${p.name}`), port, team: mode === 'team', lock })
   }))
   const stops = started.flatMap(s => s.status === 'fulfilled' ? [s.value.stop] : [])
   const teardown = async () => { await Promise.all(stops.map(stop => stop())) }

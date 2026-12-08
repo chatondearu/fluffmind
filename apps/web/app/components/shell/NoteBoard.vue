@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   FluffmindButton,
+  FluffmindConfirmDialog,
   FluffmindIconButton,
   FluffmindMenu,
   FluffmindMenuItem,
@@ -9,7 +10,7 @@ import {
 import { parseInlineMarkdown, writeInlinesToDom } from '@fluffmind/editor-blocks'
 import type { PreviewLinks } from '@fluffmind/editor-blocks'
 import type { KanbanBoard } from '@fluffmind/kanban'
-import { useMediaQuery } from '@vueuse/core'
+import { useEventListener, useMediaQuery } from '@vueuse/core'
 import type { ComponentPublicInstance, Directive } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -66,10 +67,40 @@ function update(next: KanbanBoard) {
 function showMarkdown() {
   const clean = !dirty.value
   source.value = buildNoteSourceFile(frontmatter.value, body.value)
+  sourceAtOpen.value = source.value
   markdown.value = true
   // The same file written another way (YAML style) is not an edit.
   if (clean) markClean()
 }
+
+// While the YAML does not parse nothing saves the Markdown: leaving would drop the edits,
+// so ask first (UI-7 review). A route change asks in the app; closing the tab, the browser.
+const sourceAtOpen = ref('')
+const unsaved = computed(() => !!parsedSource.value?.error && source.value !== sourceAtOpen.value)
+const leaving = ref(false)
+let answer: ((leave: boolean) => void) | null = null
+function confirmLeave() {
+  if (!unsaved.value) return true
+  leaving.value = true
+  return new Promise<boolean>((resolve) => {
+    answer = resolve
+  })
+}
+function settle(leave: boolean) {
+  answer?.(leave)
+  answer = null
+}
+watch(leaving, (open) => {
+  if (!open) settle(false)
+})
+// The left pane is the route's; the right pane is not left by a route change.
+if (props.pane === 0) {
+  onBeforeRouteLeave(confirmLeave)
+  onBeforeRouteUpdate(confirmLeave)
+}
+useEventListener(window, 'beforeunload', (event: BeforeUnloadEvent) => {
+  if (unsaved.value) event.preventDefault()
+})
 
 /** Back to the board; a file whose YAML does not parse stays in Markdown, with the error. */
 function showBoard(): boolean {
@@ -194,7 +225,39 @@ function onDrop(col: number, card: number | undefined, event: DragEvent) {
   if (!from) return
   event.preventDefault()
   event.stopPropagation()
-  update(from.kind === 'column' ? moveColumn(board.value, from.col, col) : moveCard(board.value, from.col, from.card, col, card))
+  if (from.kind === 'column') {
+    const title = board.value.columns[from.col]!.title
+    update(moveColumn(board.value, from.col, col))
+    announce(t('board.movedColumn', { column: title }))
+  }
+  else {
+    moveCardTo(from.col, from.card, col, card)
+  }
+}
+
+// Moves are said out loud (the board changes where the eye is not); a card moved from its
+// menu keeps the focus on its own `⋯` in the new column (UI-7 review).
+const announced = ref('')
+function announce(text: string) {
+  announced.value = ''
+  nextTick(() => {
+    announced.value = text
+  })
+}
+const boardEl = ref<HTMLElement | null>(null)
+function moveCardTo(col: number, card: number, to: number, before?: number, refocus = false) {
+  const next = moveCard(board.value, col, card, to, before)
+  if (next === board.value) return
+  update(next)
+  announce(t('board.movedCard', { column: next.columns[to]!.title }))
+  if (!refocus) return
+  const at = before ?? next.columns[to]!.cards.length - 1
+  // After the menu closed and handed the focus back to its (moved) trigger.
+  nextTick(() => setTimeout(() => {
+    boardEl.value?.querySelectorAll('.col')[to]?.querySelectorAll<HTMLElement>('.card')[at]
+      ?.querySelector<HTMLElement>('.card-actions button')
+      ?.focus()
+  }))
 }
 </script>
 
@@ -219,6 +282,16 @@ function onDrop(col: number, card: number | undefined, event: DragEvent) {
     <p v-if="errorMessage" class="save-error" role="alert">
       {{ t('notePage.saveError') }}: {{ errorMessage }}
     </p>
+    <FluffmindConfirmDialog
+      v-model:open="leaving"
+      :title="t('board.leaveTitle')"
+      :description="t('board.leaveBody')"
+      :confirm-label="t('board.leave')"
+      :cancel-label="t('board.stay')"
+      :close-label="t('common.close')"
+      danger
+      @confirm="settle(true)"
+    />
   </article>
   <template v-else>
     <div class="page-spacer" />
@@ -232,7 +305,10 @@ function onDrop(col: number, card: number | undefined, event: DragEvent) {
     <p v-if="errorMessage" class="save-error" role="alert">
       {{ t('notePage.saveError') }}: {{ errorMessage }}
     </p>
-    <div class="board" :class="{ dragging: !!drag }">
+    <p class="sr-only" aria-live="polite" aria-atomic="true">
+      {{ announced }}
+    </p>
+    <div ref="boardEl" class="board" :class="{ dragging: !!drag }">
       <section
         v-for="(column, c) in board.columns"
         :key="c"
@@ -320,7 +396,7 @@ function onDrop(col: number, card: number | undefined, event: DragEvent) {
                 <FluffmindMenuSeparator />
                 <!-- The keyboard way to move a card (drag and drop is mouse only). -->
                 <template v-for="(other, o) in board.columns" :key="o">
-                  <FluffmindMenuItem v-if="o !== c" icon="i-lucide-arrow-right" @select="update(moveCard(board, c, k, o))">
+                  <FluffmindMenuItem v-if="o !== c" icon="i-lucide-arrow-right" @select="moveCardTo(c, k, o, undefined, true)">
                     {{ t('board.moveTo', { title: other.title }) }}
                   </FluffmindMenuItem>
                 </template>

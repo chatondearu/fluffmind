@@ -3,6 +3,8 @@ export interface SelectOption {
   label: string
   /** Language of the label when it differs from the page (a language named in itself). */
   lang?: string
+  /** This option cannot be picked (say why in the group's help). */
+  disabled?: boolean
 }
 
 /** One segment of a SegmentedControl or one tab of Tabs. */

@@ -14,6 +14,6 @@ UI-3 ships the sidebar footer (Settings, Light/Dark theme, Lock when a PIN or pa
 
 ## Acceptance
 
-- [ ] `parity-ui` starts a solo instance locked with a PIN (`fluffmind set-pin` reads one stdin line) on its own copy of the test vault, project `app-pin` (shape `solo` / `pin`), stopped by the same teardown.
-- [ ] `shell.footer` and the `lock.*` items that need the PIN shape run there; `shell.footer` is `done: true` and passes on the `app` target.
-- [ ] `palette.commands` gets a third part (`part: 'pin'`, `{ mode: 'solo', lock: 'pin' }`) that runs there: "Lock now" is listed when a lock is set (deferred from [[ui-redesign-4-command-palette|UI-4]], whose solo part runs on the unlocked instance and checks it is absent).
+- [x] `parity-ui` starts a solo instance locked with a PIN (`fluffmind set-pin` reads one stdin line) on its own copy of the test vault, project `app-pin` (shape `solo` / `pin`), stopped by the same teardown. — Folded into UI-8, with `app-password` (`set-password`) next to it; `lock.lockout` gets a PIN instance of its own (`@mutates`: its lockout would stop the other PIN tests).
+- [x] `shell.footer` and the `lock.*` items that need the PIN shape run there; `shell.footer` is `done: true` and passes on the `app` target.
+- [x] `palette.commands` gets a third part (`part: 'pin'`, `{ mode: 'solo', lock: 'pin' }`) that runs there: "Lock now" is listed when a lock is set (deferred from [[ui-redesign-4-command-palette|UI-4]], whose solo part runs on the unlocked instance and checks it is absent).

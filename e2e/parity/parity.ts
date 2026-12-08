@@ -63,15 +63,23 @@ export function shapeGate (opts: OpenOptions, required: boolean, here: Instance,
   return reason
 }
 
+/** State of one test, shared by its pages (`UI.on`). */
+interface TestState {
+  opened: boolean
+  /** The test's own app instance, once started (a `@mutates` test with PARITY_APP_BIN), else ''. */
+  base: string
+  /** Starts that instance in the shape of the test's first `open()`. */
+  own?: (lock: Lock) => Promise<string>
+}
+
 export class UI {
-  /**
-   * `required`: the test's item or screen is done, so it must run on the app target.
-   * `base`: the test's own app instance (a `@mutates` test with PARITY_APP_BIN), else ''.
-   */
-  constructor (readonly page: Page, readonly target: Target, readonly required = false, private readonly shared = { opened: false }, readonly base = '') {}
+  /** `required`: the test's item or screen is done, so it must run on the app target. */
+  constructor (readonly page: Page, readonly target: Target, readonly required = false, private readonly shared: TestState = { opened: false, base: '' }) {}
+
+  get base () { return this.shared.base }
 
   /** The same target and requirement on another page (a second tab of the same test). */
-  on (page: Page) { return new UI(page, this.target, this.required, this.shared, this.base) }
+  on (page: Page) { return new UI(page, this.target, this.required, this.shared) }
 
   /** Opens an app path such as `/v/handbook/n/index` (the prototype serves it as a hash route). */
   async open (path: string, opts: OpenOptions = {}) {
@@ -94,13 +102,19 @@ export class UI {
     // Only the solo instance has a project for its vault-changing tests (app-mutates).
     if (tags.includes(MUTATES) && opts.mode === 'team')
       throw new Error(`a ${MUTATES} test runs on the solo app instance only: give the team one an app-team-mutates project first`)
-    const instance = (p: typeof project): Instance => ({ name: p.name, ...p.metadata as { mode: Mode, lock: Lock } })
-    const here = instance(project)
-    // Only a test's first open() may hand it to another instance: a later shape that this
-    // instance lacks (a test mixing solo and team pages) has no instance that runs it whole.
-    const run = this.shared.opened ? [here] : config.projects.filter(p => p.metadata.mode).map(instance)
-    const skip = shapeGate(opts, this.required, here, run)
-    test.skip(!!skip, skip ?? '')
+    if (this.shared.own && !this.shared.opened) {
+      // Its own fresh instance, locked as the test asks (`lock.lockout` locks it out for good).
+      this.shared.base = await this.shared.own(opts.lock ?? 'none')
+    }
+    else if (!this.shared.base) {
+      const instance = (p: typeof project): Instance => ({ name: p.name, ...p.metadata as { mode: Mode, lock: Lock } })
+      const here = instance(project)
+      // Only a test's first open() may hand it to another instance: a later shape that this
+      // instance lacks (a test mixing solo and team pages) has no instance that runs it whole.
+      const run = this.shared.opened ? [here] : config.projects.filter(p => p.metadata.mode).map(instance)
+      const skip = shapeGate(opts, this.required, here, run)
+      test.skip(!!skip, skip ?? '')
+    }
     this.shared.opened = true
     await this.page.addInitScript(() => {
       // First load only, as for the prototype: later reloads keep what the test changed.
@@ -182,16 +196,23 @@ export const test = base.extend<{ ui: UI }>({
     const screen = info.annotations.find(a => a.type === 'parity-screen')?.description
     const done = id ? items[id].done : screen ? screens[screen].done : false
     // A test that changes the vault gets a fresh instance of its own (README.md § Targets):
-    // edits persist, so two such tests on one instance would see each other's changes.
+    // edits persist, so two such tests on one instance would see each other's changes. Its
+    // first open() starts it, in that open()'s lock.
     const bin = process.env.PARITY_APP_BIN
+    let stop: (() => Promise<void>) | undefined
     const own = target === 'app' && bin && info.tags.includes(MUTATES)
-      ? await (await import('./instances.mjs')).startInstance({ bin, out: path.join(__dirname, '../../target', `parity-test-${info.testId}`), port: await freePort() })
-      : null
+      ? async (lock: Lock) => {
+        const { startInstance } = await import('./instances.mjs')
+        const started = await startInstance({ bin, out: path.join(__dirname, '../../target', `parity-test-${info.testId}`), port: await freePort(), lock })
+        stop = started.stop
+        return started.url
+      }
+      : undefined
     try {
-      await use(new UI(page, target, target === 'app' && done, undefined, own?.url ?? ''))
+      await use(new UI(page, target, target === 'app' && done, { opened: false, base: '', own }))
     }
     finally {
-      await own?.stop()
+      await stop?.()
     }
   },
 })

@@ -6,75 +6,184 @@
 <meta name="robots" content="noindex">
 <title>{{title}}</title>
 <script>
-  if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark'
+  // The app's theme choice (same origin), else the system's: no flash of the wrong theme.
+  var theme = null
+  try { theme = localStorage.getItem('fluffmind-theme') } catch (e) {}
+  if (theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.theme = 'dark'
 </script>
 <style>
 {{tokens}}
-* { box-sizing: border-box; }
-body { margin: 0; font: 400 14px/1.5 var(--fm-font-sans); color: var(--fm-charcoal); background: var(--fm-sidebar); }
-main { min-height: 100vh; display: grid; place-items: center; padding: var(--fm-space-md); }
-.lock-card { width: min(360px, 100%); padding: var(--fm-space-xxl) var(--fm-space-xl); background: var(--fm-canvas); border: 1px solid var(--fm-hairline); border-radius: var(--fm-radius-lg); text-align: center; }
+/* The prototype's lock card (prototypes/ui-redesign/styles.css, DESIGN.md `lock-card`). */
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--fm-canvas); color: var(--fm-charcoal); font: 400 14px/1.5 var(--fm-font-sans); -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--fm-primary); outline-offset: 2px; border-radius: var(--fm-radius-xs); }
+::placeholder { color: var(--fm-placeholder); opacity: 1; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.muted { color: var(--fm-slate); }
+.caption { font-size: 13px; line-height: 1.4; color: var(--fm-slate); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--fm-radius-md); border: 1px solid transparent; background: transparent; font-weight: 500; cursor: pointer; white-space: nowrap; transition: background var(--fm-duration) var(--fm-easing); }
+.btn-lg { height: 40px; padding: 0 18px; }
+.btn-primary { background: var(--fm-primary); color: var(--fm-on-primary); }
+.btn-primary:hover { background: var(--fm-primary-pressed); }
+.btn-primary:disabled { background: var(--fm-surface-high); color: var(--fm-slate); cursor: not-allowed; }
+.btn-secondary { border-color: var(--fm-border-input); color: var(--fm-charcoal); }
+.btn-secondary:hover { background: var(--fm-surface); }
+.field { display: grid; gap: 4px; margin-bottom: 16px; }
+.field > label { font-weight: 500; color: var(--fm-ink); }
+.input { height: 40px; width: 100%; padding: 0 12px; background: var(--fm-canvas); border: 1px solid var(--fm-border-input); border-radius: var(--fm-radius-md); }
+.input:focus-visible { outline: 2px solid var(--fm-primary); outline-offset: 0; }
+.input[aria-invalid="true"], .pin input[aria-invalid="true"] { border-color: var(--fm-error); }
+input:disabled { cursor: not-allowed; opacity: 0.6; }
+.center-screen { min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--fm-sidebar); }
+.lock-card { width: min(360px, 100%); padding: 32px 28px; background: var(--fm-canvas); border: 1px solid var(--fm-hairline); border-radius: var(--fm-radius-lg); text-align: center; }
 .logo { width: 40px; height: 40px; border-radius: var(--fm-radius-md); background: var(--fm-primary); color: var(--fm-on-primary); display: inline-grid; place-items: center; font-weight: 700; font-size: 20px; }
-h1 { font-size: 24px; font-weight: 600; line-height: 1.2; color: var(--fm-ink); margin: var(--fm-space-md) 0 var(--fm-space-xxs); }
-p { margin: 0; color: var(--fm-slate); }
-form { display: grid; gap: var(--fm-space-xs); margin-top: var(--fm-space-xl); text-align: left; }
-label { font-weight: 500; color: var(--fm-ink); }
-input { height: 40px; padding: 0 var(--fm-space-sm); font: inherit; font-size: 16px; color: var(--fm-ink); background: var(--fm-canvas); border: 1px solid var(--fm-border-input); border-radius: var(--fm-radius-md); }
-button { height: 40px; margin-top: var(--fm-space-xs); font: inherit; font-weight: 500; color: var(--fm-on-primary); background: var(--fm-primary); border: 0; border-radius: var(--fm-radius-md); cursor: pointer; transition: background var(--fm-duration) var(--fm-easing); }
-button:hover { background: var(--fm-primary-pressed); }
-button:disabled { cursor: progress; }
-input:focus-visible, button:focus-visible { outline: 2px solid var(--fm-primary); outline-offset: 2px; }
-.lock-msg { min-height: 20px; font-size: 13px; color: var(--fm-error); }
-@media (max-width: 767px) { input, button { height: 44px; } }
+.display { font-size: 24px; font-weight: 600; line-height: 1.2; color: var(--fm-ink); margin: 16px 0 4px; }
+.where { margin: 0; }
+.fields { text-align: left; margin-top: 24px; }
+.pw-row { display: flex; gap: 8px; }
+.pin { display: flex; justify-content: center; gap: 8px; margin: 24px 0 16px; border: 0; padding: 0; }
+.pin input { width: 40px; height: 48px; text-align: center; font-size: 20px; border: 1px solid var(--fm-border-input); border-radius: var(--fm-radius-md); background: var(--fm-canvas); }
+.pin input:focus-visible { outline: 2px solid var(--fm-primary); outline-offset: 0; }
+.submit { width: 100%; margin-top: 8px; }
+.lock-msg { min-height: 20px; margin-top: 12px; font-size: 13px; color: var(--fm-error); }
 </style>
 </head>
 <body>
-<main>
-  <div class="lock-card">
-    <div class="logo" aria-hidden="true">F</div>
-    <h1>{{title}}</h1>
-    <p>{{hint}}</p>
-    <form id="unlock" data-action="{{action}}" {{messages}} data-locked="{{locked}}" data-offline="{{offline}}">
-      {{fields}}
-      <p id="lock-msg" class="lock-msg" role="alert"></p>
-      <button type="submit">{{unlock}}</button>
-    </form>
-  </div>
+<main id="main" class="center-screen">
+  <form class="lock-card" id="unlock" novalidate data-action="{{action}}" {{messages}}>
+    <span class="logo" aria-hidden="true">F</span>
+    <h1 class="display">{{title}}</h1>
+    <p class="muted where" {{host}}>{{where}}</p>
+    {{fields}}
+    {{button}}
+    <p class="lock-msg" id="lock-msg" aria-live="polite"></p>
+    <p class="caption">{{caption}}</p>
+  </form>
 </main>
 <script>
   const form = document.getElementById('unlock')
   const message = document.getElementById('lock-msg')
-  form.addEventListener('submit', async (event) => {
-    event.preventDefault()
-    const button = form.querySelector('button')
-    button.disabled = true
-    message.textContent = ''
+  const pins = [...form.querySelectorAll('[data-pin]')]
+  const showButton = form.querySelector('[data-show]')
+  const t = form.dataset
+  let busy = false
+  let timer = 0
+
+  // The address in the browser's bar: the server echoes nothing from the request.
+  const host = document.querySelector('[data-host]')
+  if (host) host.textContent = location.host
+
+  const inputs = () => [...form.querySelectorAll('input')]
+  const first = () => inputs().find(i => !i.disabled)
+  // Errors are linked to every field (aria-describedby="lock-msg" in the markup).
+  function say (text, invalid) {
+    message.textContent = text
+    for (const input of inputs()) {
+      if (invalid) input.setAttribute('aria-invalid', 'true')
+      else input.removeAttribute('aria-invalid')
+    }
+  }
+  function clearSecrets () {
+    for (const input of inputs()) {
+      if (input.dataset.pin !== undefined || input.type === 'password' || input.name === 'secret') input.value = ''
+    }
+  }
+
+  // The server counts the lockout (R4b): the page only shows its length, ticking down.
+  function lockFor (seconds) {
+    const until = Date.now() + seconds * 1000
+    const controls = form.querySelectorAll('input, button')
+    controls.forEach((c) => { c.disabled = true })
+    const tick = () => {
+      const left = Math.ceil((until - Date.now()) / 1000)
+      if (left > 0) return say(t.locked.replace('{s}', left), false)
+      clearInterval(timer)
+      controls.forEach((c) => { c.disabled = false })
+      say('', false)
+      first()?.focus()
+    }
+    clearInterval(timer)
+    tick()
+    timer = setInterval(tick, 1000)
+  }
+
+  async function submit (secret) {
+    if (busy) return
+    busy = true
+    let body = Object.fromEntries(new FormData(form))
+    if (pins.length) body = { secret: secret ?? pins.map(p => p.value).join('') }
     try {
       // JSON only: the server refuses form posts (CSRF guard). An invitation or a
       // set-password link posts back to its own link.
-      const response = await fetch(form.dataset.action || location.pathname, {
+      const response = await fetch(t.action || location.pathname, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(Object.fromEntries(new FormData(form))),
+        body: JSON.stringify(body),
       })
       if (response.ok) {
         if (location.pathname === '/login' || /^\/(invite|password)\//.test(location.pathname)) location.replace('/')
         else location.reload()
         return
       }
-      message.textContent = response.status === 429
-        ? form.dataset.locked.replace('{s}', response.headers.get('retry-after') || '30')
-        : form.dataset['s' + response.status] || form.dataset.s401
-      const secret = form.querySelector('input[type=password]')
-      secret.value = ''
-      secret.focus()
+      const answer = await response.json().catch(() => ({}))
+      clearSecrets()
+      const wait = response.status === 429 ? Number(response.headers.get('retry-after')) || 30 : answer.retryAfter
+      if (wait) return lockFor(wait)
+      let text = t['s' + response.status] || t.s401
+      const left = answer.attemptsLeft
+      if (response.status === 401 && typeof left === 'number' && t.leftMany)
+        text += ' ' + (left === 1 ? t.leftOne : t.leftMany.replace('{n}', left))
+      say(text, true)
+      ;(pins[0] || form.querySelector('input[type=password]') || first())?.focus()
     }
     catch {
-      message.textContent = form.dataset.offline
+      say(t.offline, false)
     }
     finally {
-      button.disabled = false
+      busy = false
     }
+  }
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault()
+    submit()
+  })
+
+  // PIN: one digit per field, auto-advance, Backspace goes back, paste fills, the sixth
+  // digit submits. A longer PIN (set-pin takes 6+ digits) is pasted whole.
+  pins.forEach((pin, i) => {
+    pin.addEventListener('input', () => {
+      pin.value = pin.value.replace(/\D/g, '').slice(-1)
+      if (pin.value && pins[i + 1]) pins[i + 1].focus()
+      if (pins.every(p => p.value)) submit()
+    })
+    pin.addEventListener('keydown', (event) => {
+      if (event.key === 'Backspace' && !pin.value && pins[i - 1]) {
+        event.preventDefault()
+        pins[i - 1].value = ''
+        pins[i - 1].focus()
+      }
+    })
+    pin.addEventListener('paste', (event) => {
+      const digits = (event.clipboardData?.getData('text') || '').replace(/\D/g, '')
+      if (!digits) return
+      event.preventDefault()
+      pins.forEach((p, j) => { if (j >= i) p.value = digits[j - i] || '' })
+      const filled = pins.findIndex(p => !p.value)
+      if (filled !== -1) return pins[filled].focus()
+      const typed = pins.slice(0, i).map(p => p.value).join('')
+      submit(typed + digits)
+    })
+  })
+
+  showButton?.addEventListener('click', () => {
+    const field = form.querySelector('#secret')
+    const show = field.type === 'password'
+    field.type = show ? 'text' : 'password'
+    showButton.setAttribute('aria-pressed', String(show))
+    showButton.textContent = show ? t.hide : t.show
   })
 </script>
 </body>

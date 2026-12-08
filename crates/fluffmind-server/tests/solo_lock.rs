@@ -431,6 +431,23 @@ async fn five_wrong_pins_lock_out_even_the_right_pin() {
 }
 
 #[tokio::test]
+async fn a_wrong_pin_says_the_tries_left_then_the_lockout() {
+    // The lock page shows both (UI-8): "Wrong PIN. N attempts left.", then the countdown.
+    let fixture = locked(Secret::Pin, PIN, None, false);
+    let app = &fixture.app;
+    for left in (1..=4).rev() {
+        let wrong = login(app, "000000").await;
+        assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
+        let body: Value = serde_json::from_str(&wrong.text).unwrap();
+        assert_eq!(body["attemptsLeft"], left, "{body}");
+        assert!(body.get("retryAfter").is_none(), "{body}");
+    }
+    let fifth: Value = serde_json::from_str(&login(app, "000000").await.text).unwrap();
+    assert_eq!(fifth["attemptsLeft"], 0);
+    assert_eq!(fifth["retryAfter"], 30, "the first lockout: {fifth}");
+}
+
+#[tokio::test]
 async fn password_failures_lock_out_that_client_only() {
     let fixture = locked(Secret::Password, PASSWORD, None, false);
     let app = &fixture.app;
@@ -487,6 +504,126 @@ async fn the_bearer_token_still_opens_a_locked_core() {
         call(&fixture.app, wrong).await.status,
         StatusCode::UNAUTHORIZED
     );
+}
+
+/// A solo instance whose vaults come from `fluffmind.toml`, as `fluffmind serve` without
+/// `--vault` runs it; `lock` adds a PIN.
+fn editable(lock: bool, allow_open: bool) -> (tempfile::TempDir, Router) {
+    let root = tempfile::tempdir().unwrap();
+    let vault = root.path().join("vaults/handbook");
+    let data = root.path().join("data");
+    std::fs::create_dir_all(&vault).unwrap();
+    std::fs::create_dir_all(&data).unwrap();
+    let pin = Lock::new(Secret::Pin, PIN).unwrap();
+    let auth = if lock {
+        format!("[auth]\nmode = \"pin\"\nhash = \"{}\"\n\n", pin.hash)
+    } else {
+        String::new()
+    };
+    let toml = format!(
+        "{auth}[[vaults]]\nid = \"handbook\"\npath = {:?}\n",
+        vault.display().to_string()
+    );
+    std::fs::write(data.join("fluffmind.toml"), toml).unwrap();
+    let app = router(Config {
+        vaults: vec![VaultEntry {
+            id: "handbook".into(),
+            path: vault,
+            ..Default::default()
+        }],
+        lock: lock.then_some(pin),
+        allow_open,
+        data_dir: Some(data),
+        editable_vaults: true,
+        ..Default::default()
+    })
+    .unwrap();
+    (root, app)
+}
+
+#[tokio::test]
+async fn the_solo_owner_adds_a_vault() {
+    // UI-8 onboarding: the owner (a session) adds a folder; it is created and served at once.
+    let (root, app) = editable(true, false);
+    let folder = root.path().join("vaults/research");
+    let body = json!({ "path": folder.display().to_string(), "name": "Research", "git": "commit" });
+    let refused = call(
+        &app,
+        request(
+            &Method::PUT,
+            "/api/admin/vaults/research",
+            Some(body.clone()),
+            None,
+        ),
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+    assert!(!folder.exists());
+
+    let cookie = session_cookie(&login(&app, PIN).await);
+    let added = call(
+        &app,
+        request(
+            &Method::PUT,
+            "/api/admin/vaults/research",
+            Some(body),
+            Some(&cookie),
+        ),
+    )
+    .await;
+    assert_eq!(added.status, StatusCode::CREATED, "{}", added.text);
+    assert!(folder.is_dir());
+    let vaults: Value = serde_json::from_str(
+        &call(
+            &app,
+            request(&Method::GET, "/api/vaults", None, Some(&cookie)),
+        )
+        .await
+        .text,
+    )
+    .unwrap();
+    assert_eq!(
+        vaults,
+        json!([
+            { "id": "handbook", "name": "handbook", "role": "owner" },
+            { "id": "research", "name": "Research", "role": "owner" },
+        ])
+    );
+    let toml = std::fs::read_to_string(root.path().join("data/fluffmind.toml")).unwrap();
+    assert!(
+        toml.contains("[auth]") && toml.contains("name = \"Research\""),
+        "{toml}"
+    );
+}
+
+#[tokio::test]
+async fn an_open_instance_edits_vaults_on_loopback_only() {
+    let (root, app) = editable(false, false);
+    let body = |name: &str| {
+        Some(json!({ "path": root.path().join("vaults").join(name).display().to_string() }))
+    };
+    let local = call(
+        &app,
+        request(&Method::PUT, "/api/admin/vaults/a", body("a"), None),
+    )
+    .await;
+    assert_eq!(local.status, StatusCode::CREATED, "{}", local.text);
+
+    // FLUFFMIND_ALLOW_OPEN=1: anyone on the network is "the owner"; no folders for them.
+    let (root, app) = editable(false, true);
+    for (method, uri, body) in [
+        (Method::GET, "/api/admin/vaults", None),
+        (
+            Method::PUT,
+            "/api/admin/vaults/b",
+            Some(json!({ "path": root.path().join("vaults/b").display().to_string() })),
+        ),
+        (Method::DELETE, "/api/admin/vaults/handbook", None),
+    ] {
+        let answer = call(&app, request(&method, uri, body, None)).await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN, "{method} {uri}");
+    }
+    assert!(!root.path().join("vaults/b").exists());
 }
 
 #[tokio::test]

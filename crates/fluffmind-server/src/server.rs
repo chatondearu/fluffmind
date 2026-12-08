@@ -29,7 +29,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -137,6 +137,10 @@ pub(crate) struct AppState {
     /// `fluffmind.db` of an instance without a lock or accounts (the solo owner's
     /// preferences); a lock or team mode has its own.
     open_store: Option<Store>,
+    /// Vault entries come from `data_dir`'s `fluffmind.toml` (not `--vault`): editable.
+    pub(crate) editable_vaults: bool,
+    /// One `fluffmind.toml` edit at a time.
+    config_edit: Mutex<()>,
     /// Rate limits of the agent routes (R6).
     pub(crate) agents: crate::agent::Agents,
 }
@@ -160,6 +164,20 @@ impl AppState {
         {
             eprintln!("pins of vault {vault} not updated: {}", e.1);
         }
+    }
+
+    pub(crate) fn data_dir(&self) -> Option<&std::path::Path> {
+        self.data_dir.as_deref()
+    }
+
+    pub(crate) fn config_edit(&self) -> MutexGuard<'_, ()> {
+        self.config_edit.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// No token, lock or accounts, and `FLUFFMIND_ALLOW_OPEN=1`: anyone who reaches it is
+    /// the owner.
+    pub(crate) fn open_off_loopback(&self) -> bool {
+        self.allow_open && self.token.is_none() && self.solo.is_none() && self.team.is_none()
     }
 
     fn vaults(&self) -> std::sync::RwLockReadGuard<'_, Vaults> {
@@ -270,7 +288,10 @@ impl IntoResponse for ApiError {
 /// Opens (canonicalizes) every vault root; a missing folder fails startup.
 pub fn router(config: Config) -> Result<Router, String> {
     let state = state(config)?;
-    let routes = api::routes().merge(prefs::routes()).merge(agent::routes());
+    let routes = api::routes()
+        .merge(prefs::routes())
+        .merge(agent::routes())
+        .merge(team::vault_routes());
     let routes = if state.team.is_some() {
         routes.merge(team::routes())
     } else if state.solo.is_some() {
@@ -329,11 +350,7 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
                 .data_dir
                 .as_deref()
                 .ok_or("Auth mode users needs a data dir for its accounts")?;
-            Some(Team::new(
-                dir,
-                config.secure_cookie,
-                config.editable_vaults,
-            )?)
+            Some(Team::new(dir, config.secure_cookie)?)
         }
         false => None,
     };
@@ -365,6 +382,8 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
         team,
         forward: config.forward,
         open_store,
+        editable_vaults: config.editable_vaults,
+        config_edit: Mutex::new(()),
         agents: Default::default(),
     });
     state.install_vaults(state.open_vaults(config.vaults)?);
@@ -577,6 +596,9 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
     }
     let path = request.uri().path();
     let need = need(request.method(), path);
+    let is_page = matches!(*request.method(), Method::GET | Method::HEAD)
+        && !path.starts_with("/api/")
+        && !path.starts_with("/core/");
     let agent = need == Need::Agent;
     let public = path == "/health"
         || (path == "/login" && (state.solo.is_some() || state.team.is_some()))
@@ -603,6 +625,15 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
                 let auto_create = state.forward.as_ref().is_some_and(|f| f.auto_create);
                 match team.forwarded(identity, auto_create) {
                     Ok(member) => Some(member),
+                    // A person sent here by the SSO proxy reads why, never a JSON body
+                    // (one page for every reason: it names no account).
+                    Err(_) if is_page => {
+                        return auth::lock_page(
+                            Prompt::Refused,
+                            request.headers(),
+                            StatusCode::FORBIDDEN,
+                        )
+                    }
                     Err(forbidden) => return forbidden.into_response(),
                 }
             }
@@ -621,9 +652,6 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
                 Err(forbidden) => return forbidden.into_response(),
             }
         } else if !bearer && !solo {
-            let is_page = matches!(*request.method(), Method::GET | Method::HEAD)
-                && !path.starts_with("/api/")
-                && !path.starts_with("/core/");
             let prompt = match (&state.solo, &state.team) {
                 (Some(solo), _) => Some(Prompt::from(solo.secret())),
                 (None, Some(_)) => Some(Prompt::SignIn),
@@ -660,14 +688,15 @@ pub(crate) fn vault(state: &AppState, id: &str) -> Result<Arc<Vault>, ApiError> 
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown vault".into()))
 }
 
-/// `{ mode, user? }`: the auth mode, and in team mode the signed-in account.
+/// `{ mode, git, user? }`: the auth mode, whether snapshots can run (a host `git`, UI-8
+/// onboarding), and in team mode the signed-in account.
 async fn session(State(state): State<Shared>, member: Option<Extension<Member>>) -> Json<Value> {
     let mode = match (&state.solo, &state.team) {
         (Some(solo), _) => solo.secret().name(),
         (None, Some(_)) => "users",
         (None, None) => "none",
     };
-    let mut body = json!({ "mode": mode });
+    let mut body = json!({ "mode": mode, "git": state.git.is_some() });
     if let Some(Extension(m)) = member {
         body["user"] = json!({ "id": m.id, "email": m.email, "name": m.name, "admin": m.admin });
     }

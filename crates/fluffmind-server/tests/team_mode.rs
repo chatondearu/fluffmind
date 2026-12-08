@@ -471,7 +471,7 @@ async fn the_vault_list_and_the_session_follow_the_grants() {
     .await;
     assert_eq!(
         session.json(),
-        json!({ "mode": "users", "user": {
+        json!({ "mode": "users", "git": false, "user": {
             "id": fixture.ids["reader"], "email": "reader@example.org", "name": "reader", "admin": false
         } })
     );
