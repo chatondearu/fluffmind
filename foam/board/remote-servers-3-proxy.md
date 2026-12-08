@@ -1,6 +1,6 @@
 ---
 title: "feat(server): proxy remote vault calls (<server>~<vault>)"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-09
 blocked_by: [remote-servers-2-registry]
@@ -47,6 +47,8 @@ back unchanged, writes included; failures map to `offline` / `signed-out`.
       create, save (with `expectedContentHash`), rename, delete notes and folders, graph, search,
       tags, daily template, pins, snapshot status — same JSON as calling the remote directly.
 - [x] Clippy, fmt, `cargo test`, `pnpm run parity` clean.
+
+PR: https://github.com/chatondearu/fluffmind/pull/216
 
 Notes: tags have no route of their own (they come in the note list's frontmatter, compared with
 it). The attachments line waits: A1a/A1b are not done, so whichever ships second adds it
