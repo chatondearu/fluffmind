@@ -488,6 +488,14 @@ fn vault_tables(doc: &mut toml_edit::DocumentMut) -> Result<&mut toml_edit::Arra
         .ok_or_else(|| format!("{CONFIG_FILE}: vaults must be [[vaults]] tables: edit it by hand"))
 }
 
+/// The id among `ids` that differs from `id` only by case: on a case-insensitive filesystem
+/// (macOS, Windows) both would share one deploy key folder (`keys/<id>/`).
+pub fn case_twin<'a>(ids: impl IntoIterator<Item = &'a str>, id: &str) -> Option<String> {
+    ids.into_iter()
+        .find(|other| *other != id && other.eq_ignore_ascii_case(id))
+        .map(str::to_string)
+}
+
 /// `text` with the entry `raw.id` added, or changed in place (its comments and unknown keys
 /// stay); every other line is kept. Default values are left out of the file.
 pub fn with_vault(text: &str, raw: &RawEntry) -> Result<String, String> {
@@ -499,6 +507,14 @@ pub fn with_vault(text: &str, raw: &RawEntry) -> Result<String, String> {
     let table = match index {
         Some(i) => tables.get_mut(i).expect("position is in range"),
         None => {
+            if let Some(twin) =
+                case_twin(tables.iter().filter_map(|t| t.get("id")?.as_str()), &raw.id)
+            {
+                return Err(format!(
+                    "Vault id \"{}\" differs from \"{twin}\" only by case: choose another id",
+                    raw.id
+                ));
+            }
             let mut table = toml_edit::Table::new();
             table.insert("id", toml_edit::value(raw.id.as_str()));
             tables.push(table);
@@ -1086,6 +1102,23 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(open, Auth::Open);
+    }
+
+    #[test]
+    fn a_new_vault_id_may_not_differ_only_by_case() {
+        let text = "[[vaults]]\nid = \"Notes\"\npath = \"/srv/notes\"\n";
+        let raw = |id: &str| RawEntry {
+            id: id.into(),
+            path: "/srv/other".into(),
+            ..Default::default()
+        };
+        let refused = with_vault(text, &raw("notes")).unwrap_err();
+        assert!(refused.contains("only by case"), "{refused}");
+        // The same id is an edit, another id an addition.
+        assert!(with_vault(text, &raw("Notes")).is_ok());
+        assert!(with_vault(text, &raw("notes2")).is_ok());
+        assert_eq!(case_twin(["Notes", "x"], "NOTES").as_deref(), Some("Notes"));
+        assert_eq!(case_twin(["Notes"], "Notes"), None);
     }
 
     #[test]

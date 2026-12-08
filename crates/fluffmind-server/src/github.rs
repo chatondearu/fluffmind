@@ -499,7 +499,16 @@ fn keys_home(state: &Shared, id: &str) -> Result<PathBuf, ApiError> {
             "A vault id uses letters, digits, \".\", \"_\" or \"-\"",
         ));
     }
-    Ok(vault_config(state)?.ok_or_else(not_editable)?.to_path_buf())
+    let dir = vault_config(state)?.ok_or_else(not_editable)?.to_path_buf();
+    let entries = config::raw_entries(&config::config_text(&dir).map_err(server_error)?)
+        .map_err(server_error)?;
+    if let Some(twin) = config::case_twin(entries.iter().map(|e| e.id.as_str()), id) {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            &format!("Vault id \"{id}\" differs from \"{twin}\" only by case: choose another id"),
+        ));
+    }
+    Ok(dir)
 }
 
 async fn get_key(

@@ -809,18 +809,13 @@ pub(crate) async fn run_git_capped(
     watch: &Path,
     max_bytes: u64,
 ) -> Result<String, String> {
-    use tokio::io::AsyncReadExt;
     let mut child = git_command(git, dir, args, remote)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("git {}: {e}", args[0]))?;
-    let read = |mut pipe: Box<dyn tokio::io::AsyncRead + Send + Unpin>| {
-        tokio::spawn(async move {
-            let mut text = String::new();
-            let _ = pipe.read_to_string(&mut text).await;
-            text
-        })
+    let read = |pipe: Box<dyn tokio::io::AsyncRead + Send + Unpin>| {
+        tokio::spawn(async move { String::from_utf8_lossy(&read_head(pipe).await).into_owned() })
     };
     let stdout = read(Box::new(child.stdout.take().expect("piped")));
     let stderr = read(Box::new(child.stderr.take().expect("piped")));
@@ -856,6 +851,8 @@ pub(crate) async fn run_git_capped(
 
 /// Refuses a tree (`rev`) whose files would take more than `max_bytes` or number more than
 /// `max_files` once checked out (`git ls-tree -r -l`: every path counts, a repeated blob too).
+/// The listing is read as git writes it and git is stopped at the first entry over a cap: a
+/// few KB of nested trees can list billions of paths.
 pub(crate) async fn check_tree(
     git: &Path,
     dir: &Path,
@@ -864,33 +861,82 @@ pub(crate) async fn check_tree(
     max_bytes: u64,
     max_files: u64,
 ) -> Result<(), String> {
-    let out = run_git(
-        git,
-        dir,
-        &["ls-tree", "-r", "-l", "-z", rev],
-        remote,
-        GIT_TIMEOUT,
-    )
-    .await?;
-    let (mut bytes, mut files) = (0u64, 0u64);
-    for entry in out.split('\0').filter(|e| !e.is_empty()) {
-        files += 1;
-        // `<mode> <type> <object> <size>\t<path>`; `-` for a submodule.
-        let size = entry
-            .split('\t')
-            .next()
-            .and_then(|meta| meta.split_whitespace().nth(3))
-            .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or(0);
-        bytes = bytes.saturating_add(size);
-        if files > max_files || bytes > max_bytes {
-            return Err(format!(
-                "The repository's files would take more than {} MiB or {max_files} files once checked out: refused",
-                max_bytes >> 20
-            ));
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt};
+    let args = ["ls-tree", "-r", "-l", "-z", rev];
+    run_git_with(git, dir, &args, remote, GIT_TIMEOUT, |out| async move {
+        let mut out = tokio::io::BufReader::new(out);
+        let (mut bytes, mut files) = (0u64, 0u64);
+        let mut entry = Vec::new();
+        loop {
+            entry.clear();
+            (&mut out)
+                .take(MAX_TREE_ENTRY + 1)
+                .read_until(0, &mut entry)
+                .await
+                .map_err(|e| format!("git ls-tree: {e}"))?;
+            if entry.is_empty() {
+                return Ok(());
+            }
+            if entry.len() as u64 > MAX_TREE_ENTRY {
+                return Err(format!(
+                    "The repository has a path longer than {MAX_PATH} bytes: refused"
+                ));
+            }
+            files += 1;
+            // `<mode> <type> <object> <size>\t<path>`; `-` for a submodule.
+            let size = entry
+                .split(|b| *b == b'\t')
+                .next()
+                .and_then(|meta| std::str::from_utf8(meta).ok())
+                .and_then(|meta| meta.split_whitespace().nth(3))
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0);
+            bytes = bytes.saturating_add(size);
+            if files > max_files || bytes > max_bytes {
+                return Err(format!(
+                    "The repository's files would take more than {} MiB or {max_files} files once checked out: refused",
+                    max_bytes >> 20
+                ));
+            }
         }
+    })
+    .await
+}
+
+/// The longest path `check_tree` accepts (Linux's `PATH_MAX`: a longer one cannot be checked
+/// out), and so the longest `ls-tree -l -z` entry (mode, type, object id, size, path, NUL).
+const MAX_PATH: u64 = 4096;
+const MAX_TREE_ENTRY: u64 = MAX_PATH + 128;
+
+/// The most of a git call's stdout or stderr held in memory: a repository sets the size of
+/// some answers (a ref list, a file list, a blob, conflict messages).
+const MAX_GIT_OUTPUT: u64 = 64 * 1024 * 1024;
+
+/// All of `pipe`, or an error past `MAX_GIT_OUTPUT` (read no further).
+async fn read_capped(pipe: impl tokio::io::AsyncRead + Unpin) -> Result<Vec<u8>, String> {
+    use tokio::io::AsyncReadExt;
+    let mut buf = Vec::new();
+    pipe.take(MAX_GIT_OUTPUT + 1)
+        .read_to_end(&mut buf)
+        .await
+        .map_err(|e| format!("git output: {e}"))?;
+    if buf.len() as u64 > MAX_GIT_OUTPUT {
+        return Err(format!(
+            "git wrote more than {} MiB: stopped",
+            MAX_GIT_OUTPUT >> 20
+        ));
     }
-    Ok(())
+    Ok(buf)
+}
+
+/// The first `MAX_GIT_OUTPUT` bytes of `pipe` (an error message); the rest is read and dropped,
+/// so git is never blocked or stopped in the middle of a write (a rebase) by its own messages.
+async fn read_head(mut pipe: impl tokio::io::AsyncRead + Unpin) -> Vec<u8> {
+    use tokio::io::AsyncReadExt;
+    let mut buf = Vec::new();
+    let _ = (&mut pipe).take(MAX_GIT_OUTPUT).read_to_end(&mut buf).await;
+    let _ = tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await;
+    buf
 }
 
 /// The temporary packs a stopped fetch leaves in `objects`.
@@ -913,7 +959,8 @@ pub(crate) fn remove_partial_downloads(objects: &Path) {
     }
 }
 
-/// Runs `git_command`: stdout, or stderr as the error.
+/// Runs `git_command`: stdout (git is stopped past `MAX_GIT_OUTPUT`: a cut answer could hide
+/// a file from a check), or stderr (its head) as the error.
 pub(crate) async fn run_git(
     git: &Path,
     dir: &Path,
@@ -921,18 +968,59 @@ pub(crate) async fn run_git(
     remote: Option<&RemoteEnv>,
     timeout: Duration,
 ) -> Result<String, String> {
-    let mut command = git_command(git, dir, args, remote);
-    let output = match tokio::time::timeout(timeout, command.output()).await {
-        Ok(Ok(output)) => output,
-        Ok(Err(e)) => return Err(format!("git {}: {e}", args[0])),
-        Err(_) => return Err(format!("git {} timed out", args[0])),
+    run_git_with(git, dir, args, remote, timeout, |out| async move {
+        read_capped(out)
+            .await
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+    })
+    .await
+}
+
+/// Runs `git_command` with `consume` reading its stdout: `consume`'s value, or stderr as the
+/// error. Git is killed at `timeout`, or as soon as `consume` fails.
+async fn run_git_with<T, F>(
+    git: &Path,
+    dir: &Path,
+    args: &[&str],
+    remote: Option<&RemoteEnv>,
+    timeout: Duration,
+    consume: impl FnOnce(tokio::process::ChildStdout) -> F,
+) -> Result<T, String>
+where
+    F: std::future::Future<Output = Result<T, String>>,
+{
+    let mut child = git_command(git, dir, args, remote)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("git {}: {e}", args[0]))?;
+    let stdout = consume(child.stdout.take().expect("piped"));
+    let stderr = read_head(child.stderr.take().expect("piped"));
+    let run = async {
+        let (value, stderr) = tokio::try_join!(stdout, async { Ok(stderr.await) })?;
+        let status = child
+            .wait()
+            .await
+            .map_err(|e| format!("git {}: {e}", args[0]))?;
+        Ok::<_, String>((value, stderr, status))
     };
-    if output.status.success() {
-        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+    let (value, stderr, status) = match tokio::time::timeout(timeout, run).await {
+        Ok(Ok(done)) => done,
+        Ok(Err(e)) => {
+            let _ = child.kill().await;
+            return Err(e);
+        }
+        Err(_) => {
+            let _ = child.kill().await;
+            return Err(format!("git {} timed out", args[0]));
+        }
+    };
+    if status.success() {
+        return Ok(value);
     }
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let stderr = String::from_utf8_lossy(&stderr).trim().to_string();
     Err(if stderr.is_empty() {
-        format!("git {} failed ({})", args[0], output.status)
+        format!("git {} failed ({status})", args[0])
     } else {
         stderr
     })
@@ -1084,5 +1172,87 @@ mod tests {
         assert!(check_tree(&git, repo, "HEAD", None, 30, 3).await.is_ok());
         assert!(check_tree(&git, repo, "HEAD", None, 29, 3).await.is_err());
         assert!(check_tree(&git, repo, "HEAD", None, 30, 2).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn git_output_is_held_up_to_its_cap() {
+        use tokio::io::AsyncReadExt;
+        let over = || tokio::io::repeat(b'x').take(MAX_GIT_OUTPUT + 10);
+        assert!(read_capped(over())
+            .await
+            .unwrap_err()
+            .contains("more than 64 MiB"));
+        // stderr: the head is kept, the rest drained (never an error).
+        assert_eq!(read_head(over()).await.len() as u64, MAX_GIT_OUTPUT);
+        assert_eq!(read_capped(&b"ok"[..]).await.unwrap(), b"ok");
+    }
+
+    /// `git mktree` of `entries`: the new tree's id.
+    fn mktree(dir: &Path, entries: &str) -> String {
+        use std::io::Write;
+        let mut child = std::process::Command::new("git")
+            .arg("mktree")
+            .current_dir(dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(entries.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    }
+
+    /// A few KB of nested trees that list 10^9 paths: git is stopped at the cap, long before
+    /// its timeout and with the listing never held in memory.
+    #[tokio::test]
+    async fn a_tree_bomb_is_refused_at_once() {
+        let Some(git) = find_git() else { return };
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        test_git(repo, &["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("x"), "x").unwrap();
+        let out = std::process::Command::new("git")
+            .args(["hash-object", "-w", "x"])
+            .current_dir(repo)
+            .output()
+            .unwrap();
+        let blob = String::from_utf8(out.stdout).unwrap();
+        let blob = blob.trim();
+        let mut tree = mktree(
+            repo,
+            &(0..10)
+                .map(|i| format!("100644 blob {blob}\tf{i}\n"))
+                .collect::<String>(),
+        );
+        for _ in 0..8 {
+            let entries = (0..10)
+                .map(|i| format!("040000 tree {tree}\td{i}\n"))
+                .collect::<String>();
+            tree = mktree(repo, &entries);
+        }
+        // A lower file cap keeps the test short (the real one takes ~3 s: git's own pace).
+        let start = std::time::Instant::now();
+        let refused = check_tree(&git, repo, &tree, None, MAX_TREE_BYTES, 20_000)
+            .await
+            .unwrap_err();
+        assert!(refused.contains("20000 files"), "{refused}");
+        assert!(start.elapsed() < GIT_TIMEOUT / 6, "{:?}", start.elapsed());
+
+        // One path past `MAX_PATH` is refused too.
+        let long = mktree(repo, &format!("100644 blob {blob}\t{}\n", "a".repeat(250)));
+        let mut deep = long;
+        for _ in 0..20 {
+            deep = mktree(repo, &format!("040000 tree {deep}\t{}\n", "b".repeat(250)));
+        }
+        let refused = check_tree(&git, repo, &deep, None, MAX_TREE_BYTES, MAX_TREE_FILES)
+            .await
+            .unwrap_err();
+        assert!(refused.contains("longer than 4096"), "{refused}");
     }
 }
