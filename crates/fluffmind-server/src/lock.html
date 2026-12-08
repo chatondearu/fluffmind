@@ -92,19 +92,27 @@ input:disabled { cursor: not-allowed; opacity: 0.6; }
   }
 
   // The server counts the lockout (R4b): the page only shows its length, ticking down.
+  // Screen readers hear it once: the live region goes quiet while the seconds tick.
   function lockFor (seconds) {
     const until = Date.now() + seconds * 1000
     const controls = form.querySelectorAll('input, button')
     controls.forEach((c) => { c.disabled = true })
+    let firstTick = true
     const tick = () => {
       const left = Math.ceil((until - Date.now()) / 1000)
-      if (left > 0) return say(t.locked.replace('{s}', left), false)
+      if (left > 0) {
+        if (!firstTick) message.setAttribute('aria-live', 'off')
+        firstTick = false
+        return say(t.locked.replace('{s}', left), false)
+      }
       clearInterval(timer)
       controls.forEach((c) => { c.disabled = false })
+      message.setAttribute('aria-live', 'polite')
       say('', false)
       first()?.focus()
     }
     clearInterval(timer)
+    message.setAttribute('aria-live', 'polite')
     tick()
     timer = setInterval(tick, 1000)
   }
@@ -151,11 +159,26 @@ input:disabled { cursor: not-allowed; opacity: 0.6; }
     submit()
   })
 
-  // PIN: one digit per field, auto-advance, Backspace goes back, paste fills, the sixth
-  // digit submits. A longer PIN (set-pin takes 6+ digits) is pasted whole.
+  // Digits typed, pasted or autofilled from field `i` on fill the fields in turn; all
+  // filled submits (with the digits past the last field: a PIN longer than its fields).
+  function spread (i, digits) {
+    pins.forEach((p, j) => { if (j >= i) p.value = digits[j - i] || '' })
+    const filled = pins.findIndex(p => !p.value)
+    if (filled !== -1) return pins[filled].focus()
+    const typed = pins.slice(0, i).map(p => p.value).join('')
+    submit(typed + digits)
+  }
+
+  // PIN: one digit per field (as many fields as the PIN has digits, `pin_length`),
+  // auto-advance, Backspace goes back, paste or autofill fills, the last digit submits.
   pins.forEach((pin, i) => {
+    // A digit typed into a filled field replaces it (so a longer value is an autofill).
+    pin.addEventListener('focus', () => pin.select())
     pin.addEventListener('input', () => {
-      pin.value = pin.value.replace(/\D/g, '').slice(-1)
+      const digits = pin.value.replace(/\D/g, '')
+      // An autofilled PIN lands whole in one field (no maxlength).
+      if (digits.length > 1) return spread(i, digits)
+      pin.value = digits
       if (pin.value && pins[i + 1]) pins[i + 1].focus()
       if (pins.every(p => p.value)) submit()
     })
@@ -170,11 +193,7 @@ input:disabled { cursor: not-allowed; opacity: 0.6; }
       const digits = (event.clipboardData?.getData('text') || '').replace(/\D/g, '')
       if (!digits) return
       event.preventDefault()
-      pins.forEach((p, j) => { if (j >= i) p.value = digits[j - i] || '' })
-      const filled = pins.findIndex(p => !p.value)
-      if (filled !== -1) return pins[filled].focus()
-      const typed = pins.slice(0, i).map(p => p.value).join('')
-      submit(typed + digits)
+      spread(i, digits)
     })
   })
 

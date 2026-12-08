@@ -230,6 +230,25 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
             "/api/admin/vaults/x",
             Some(json!({ "path": "/" })),
         ),
+        // UI-9: the lock from Settings (no `current`: 400 with a session, nothing changes),
+        // and the team-mode routes of Settings, which a solo lock still gates.
+        (
+            Method::PUT,
+            "/api/lock",
+            Some(json!({ "mode": "pin", "secret": "999999" })),
+        ),
+        (get.clone(), "/api/sessions", None),
+        (Method::DELETE, "/api/sessions/x", None),
+        (Method::POST, "/api/sessions/revoke-all", None),
+        (
+            Method::POST,
+            "/api/account/password",
+            Some(json!({ "current": PIN, "password": "a new password" })),
+        ),
+        (get.clone(), "/api/admin/invitations", None),
+        (Method::DELETE, "/api/admin/invitations/1", None),
+        (Method::POST, "/api/admin/users/1/password-link", None),
+        (Method::POST, "/api/admin/users/1/sign-out", None),
         (get.clone(), "/invite/0000", None),
         (get.clone(), "/password/0000", None),
         (get.clone(), "/", None),
@@ -626,6 +645,175 @@ async fn an_open_instance_edits_vaults_on_loopback_only() {
     assert!(!root.path().join("vaults/b").exists());
 }
 
+fn put_lock(body: Value, cookie: Option<&str>) -> Request<Body> {
+    let mut request = request(&Method::PUT, "/api/lock", Some(body), cookie);
+    request
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 50000))));
+    request
+}
+
+fn json_of(answer: &Answer) -> Value {
+    serde_json::from_str(&answer.text).unwrap_or(Value::Null)
+}
+
+/// UI-9, Settings → Security: the owner changes the lock with the current secret, through
+/// the login limiter; it applies at once and ends the other sessions.
+#[tokio::test]
+async fn the_owner_changes_the_lock_with_the_current_secret() {
+    let fixture = locked(Secret::Pin, PIN, None, false);
+    let app = &fixture.app;
+    let mine = session_cookie(&login(app, PIN).await);
+    let other = session_cookie(&login(app, PIN).await);
+    let new_pin = json!({ "mode": "pin", "secret": "13579135" });
+
+    let missing = call(app, put_lock(new_pin.clone(), Some(&mine))).await;
+    assert_eq!(missing.status, StatusCode::BAD_REQUEST, "{}", missing.text);
+    let mut wrong = new_pin.clone();
+    wrong["current"] = json!("000000");
+    let refused = call(app, put_lock(wrong, Some(&mine))).await;
+    assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(json_of(&refused)["attemptsLeft"], 4);
+    // The same counter as the lock page's.
+    assert_eq!(
+        json_of(&login(app, "000000").await)["attemptsLeft"],
+        3,
+        "shared with /login"
+    );
+    for (body, why) in [
+        (
+            json!({ "mode": "pin", "secret": "12345", "current": PIN }),
+            "short",
+        ),
+        (
+            json!({ "mode": "none", "secret": "x", "current": PIN }),
+            "no lock: CLI only",
+        ),
+    ] {
+        let answer = call(app, put_lock(body, Some(&mine))).await;
+        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{why}");
+    }
+
+    let mut right = new_pin.clone();
+    right["current"] = json!(PIN);
+    let changed = call(app, put_lock(right, Some(&mine))).await;
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.text);
+    let fresh = session_cookie(&changed);
+    let notes = |cookie: &str| request(&Method::GET, "/api/notes", None, Some(cookie));
+    for (cookie, status) in [
+        (&other, StatusCode::UNAUTHORIZED),
+        (&mine, StatusCode::UNAUTHORIZED),
+        (&fresh, StatusCode::OK),
+    ] {
+        assert_eq!(call(app, notes(cookie)).await.status, status, "{cookie}");
+    }
+    let toml = std::fs::read_to_string(fixture.data.path().join("fluffmind.toml")).unwrap();
+    assert!(toml.contains("pin_length = 8"), "{toml}");
+    let page = call(app, request(&Method::GET, "/login", None, None)).await;
+    assert!(page.text.contains("PIN digit 8 of 8"), "{}", page.text);
+    assert!(
+        !page.text.contains("maxlength=\"1\""),
+        "autofill lands whole"
+    );
+    assert_eq!(page.headers[header::REFERRER_POLICY], "no-referrer");
+    assert_eq!(login(app, PIN).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(login(app, "13579135").await.status, StatusCode::OK);
+    let session: Value = json_of(
+        &call(
+            app,
+            request(&Method::GET, "/api/session", None, Some(&fresh)),
+        )
+        .await,
+    );
+    assert_eq!(session["pinLength"], 8, "{session}");
+    assert_eq!(session["loopback"], true);
+    assert_eq!(session["lockEditable"], true);
+
+    // From a PIN to a password, at once (no restart).
+    let password = json!({ "mode": "password", "secret": PASSWORD, "current": "13579135" });
+    let switched = call(app, put_lock(password, Some(&fresh))).await;
+    assert_eq!(switched.status, StatusCode::OK, "{}", switched.text);
+    let page = call(app, request(&Method::GET, "/login", None, None)).await;
+    assert!(page.text.contains("Master password"), "{}", page.text);
+    assert_eq!(login(app, PASSWORD).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_pin_set_from_the_ui_needs_a_loopback_bind() {
+    let fixture = locked(Secret::Password, PASSWORD, None, true);
+    let cookie = session_cookie(&login(&fixture.app, PASSWORD).await);
+    let body = json!({ "mode": "pin", "secret": "123456", "current": PASSWORD });
+    let answer = call(&fixture.app, put_lock(body, Some(&cookie))).await;
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST);
+    assert!(answer.text.contains("loopback"), "{}", answer.text);
+    assert_eq!(login(&fixture.app, PASSWORD).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn an_open_instance_gets_its_first_lock_at_once() {
+    let (root, app) = editable(false, false);
+    let vaults = |cookie: Option<&str>| request(&Method::GET, "/api/vaults", None, cookie);
+    assert_eq!(call(&app, vaults(None)).await.status, StatusCode::OK);
+    let session = json_of(&call(&app, request(&Method::GET, "/api/session", None, None)).await);
+    assert_eq!(session["mode"], "none");
+    assert_eq!(session["lockEditable"], true);
+    assert!(session.get("pinLength").is_none());
+    // Nothing to unlock yet: the lock page sends to the app.
+    let page = call(&app, request(&Method::GET, "/login", None, None)).await;
+    assert_eq!(page.status, StatusCode::SEE_OTHER);
+
+    // A first lock takes no current secret.
+    let set = call(
+        &app,
+        put_lock(json!({ "mode": "pin", "secret": PIN }), None),
+    )
+    .await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.text);
+    let cookie = session_cookie(&set);
+    assert_eq!(
+        call(&app, vaults(None)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let page = call(&app, request(&Method::GET, "/notes/x", None, None)).await;
+    assert!(page.text.contains("PIN digit 1 of 6"), "{}", page.text);
+    assert_eq!(
+        call(&app, vaults(Some(&cookie))).await.status,
+        StatusCode::OK
+    );
+    let toml = std::fs::read_to_string(root.path().join("data/fluffmind.toml")).unwrap();
+    assert!(
+        toml.contains("mode = \"pin\"") && toml.contains("[[vaults]]"),
+        "{toml}"
+    );
+    // Now it takes the current one, and the session of the first lock is the caller's.
+    let again = call(
+        &app,
+        put_lock(json!({ "mode": "pin", "secret": "654321" }), Some(&cookie)),
+    )
+    .await;
+    assert_eq!(again.status, StatusCode::BAD_REQUEST);
+    assert_eq!(login(&app, PIN).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn an_open_instance_off_loopback_cannot_be_locked_from_the_network() {
+    let (_root, app) = editable(false, true);
+    let answer = call(
+        &app,
+        put_lock(json!({ "mode": "password", "secret": PASSWORD }), None),
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    let session = json_of(&call(&app, request(&Method::GET, "/api/session", None, None)).await);
+    assert_eq!(session["lockEditable"], false);
+    assert_eq!(
+        call(&app, request(&Method::GET, "/api/vaults", None, None))
+            .await
+            .status,
+        StatusCode::OK
+    );
+}
+
 #[tokio::test]
 async fn a_lock_needs_a_data_dir() {
     let vault = tempfile::tempdir().unwrap();
@@ -638,6 +826,7 @@ async fn a_lock_needs_a_data_dir() {
         lock: Some(Lock {
             secret: Secret::Pin,
             hash: hash_secret(PIN).unwrap(),
+            pin_length: None,
         }),
         ..Default::default()
     })

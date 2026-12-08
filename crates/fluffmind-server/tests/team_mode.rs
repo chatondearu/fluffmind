@@ -15,6 +15,7 @@ use fluffmind_server::server::{router, Config};
 use fluffmind_server::team::{bootstrap_admin, Role, Subject};
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
+use sha2::Digest;
 use tower::ServiceExt;
 
 const PASSWORD: &str = "correct horse battery";
@@ -227,6 +228,13 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
                 "/api/admin/teams".into(),
                 Some(json!({ "name": format!("team-{who}") })),
             ),
+            // UI-9: pending invitations, a set-password link (the outsider's, id 5).
+            (Method::GET, "/api/admin/invitations".into(), None),
+            (
+                Method::POST,
+                "/api/admin/users/5/password-link".into(),
+                None,
+            ),
         ],
         Class::UiRead => vec![
             (Method::GET, "/api/notes".into(), None),
@@ -252,6 +260,8 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
             (Method::GET, "/api/session".into(), None),
             (Method::GET, "/api/vaults".into(), None),
             (Method::GET, "/".into(), None),
+            // UI-9: one's own sessions.
+            (Method::GET, "/api/sessions".into(), None),
         ],
     }
 }
@@ -611,6 +621,21 @@ async fn every_route_but_health_login_and_invitations_needs_an_account() {
         ),
         (Method::DELETE, "/api/admin/vaults/handbook", None),
         (Method::DELETE, "/api/vaults/handbook/agent/tokens/x", None),
+        // UI-9.
+        (Method::DELETE, "/api/sessions/x", None),
+        (Method::POST, "/api/sessions/revoke-all", None),
+        (
+            Method::POST,
+            "/api/account/password",
+            Some(json!({ "current": PASSWORD, "password": "a new password" })),
+        ),
+        (Method::DELETE, "/api/admin/invitations/1", None),
+        (Method::POST, "/api/admin/users/2/sign-out", None),
+        (
+            Method::PUT,
+            "/api/lock",
+            Some(json!({ "mode": "password", "secret": "a new password" })),
+        ),
         // R6: agent routes take an agent token, never a session.
         (Method::GET, "/api/agent/workspace", None),
         (Method::GET, "/api/agent/notes/search?q=w", None),
@@ -1298,4 +1323,318 @@ async fn logins_are_limited_per_account_and_one_guesser_pauses_nobody_else() {
     }
     let writer = login_from(app, &email("WRITER"), PASSWORD, [198, 51, 100, 10]).await;
     assert_eq!(writer.status, StatusCode::OK, "email is case-insensitive");
+}
+
+const FIREFOX: &str = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0";
+
+/// `fm_session=…` of `who`, signed in from a browser that says `agent`.
+async fn sign_in_with(app: &Router, who: &str, agent: &str) -> String {
+    let mut request = request(
+        &Method::POST,
+        "/login",
+        Some(json!({ "email": email(who), "password": PASSWORD })),
+        None,
+    );
+    request
+        .headers_mut()
+        .insert(header::USER_AGENT, agent.parse().unwrap());
+    request
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 50000))));
+    let answer = call(app, request).await;
+    assert_eq!(answer.status, StatusCode::OK, "{who}: {}", answer.text);
+    cookie_of(&answer)
+}
+
+fn with_peer(mut request: Request<Body>) -> Request<Body> {
+    request
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 50000))));
+    request
+}
+
+async fn status_of(app: &Router, cookie: &str) -> StatusCode {
+    call(app, request(&Method::GET, "/api/notes", None, Some(cookie)))
+        .await
+        .status
+}
+
+/// UI-9, Settings → Security (team): a member lists and ends their own sessions, never
+/// another account's; a session is named by a random id, nothing derived from its token.
+#[tokio::test]
+async fn members_list_and_end_their_own_sessions_only() {
+    let fixture = team();
+    let app = &fixture.app;
+    let here = sign_in_with(app, "reader", "Chrome on Mac").await;
+    let firefox = sign_in_with(app, "reader", FIREFOX).await;
+    let writer = sign_in(app, "writer").await;
+
+    let list = call(
+        app,
+        request(&Method::GET, "/api/sessions", None, Some(&here)),
+    )
+    .await;
+    assert_eq!(list.status, StatusCode::OK, "{}", list.text);
+    let sessions = list.json();
+    let sessions = sessions.as_array().unwrap();
+    assert_eq!(sessions.len(), 2, "{sessions:?}");
+    let current: Vec<_> = sessions.iter().filter(|s| s["current"] == true).collect();
+    assert_eq!(current.len(), 1);
+    assert_eq!(current[0]["userAgent"], "Chrome on Mac");
+    let other = sessions.iter().find(|s| s["current"] == false).unwrap();
+    assert_eq!(other["userAgent"], FIREFOX);
+    assert!(other["createdAt"].as_str().unwrap().ends_with('Z'));
+    assert!(other["lastSeenAt"].is_string());
+    let id = other["id"].as_str().unwrap().to_string();
+    assert_eq!(id.len(), 32);
+    // Neither the token nor its stored key (SHA-256) shows.
+    for cookie in [&here, &firefox] {
+        let token = cookie.trim_start_matches("fm_session=");
+        let key = format!("{:x}", sha2::Sha256::digest(token.as_bytes()));
+        assert!(!list.text.contains(token) && !list.text.contains(&key[..16]));
+    }
+
+    // Another account cannot end it.
+    let theirs = request(
+        &Method::DELETE,
+        &format!("/api/sessions/{id}"),
+        None,
+        Some(&writer),
+    );
+    assert_eq!(call(app, theirs).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(status_of(app, &firefox).await, StatusCode::OK);
+    let mine = request(
+        &Method::DELETE,
+        &format!("/api/sessions/{id}"),
+        None,
+        Some(&here),
+    );
+    assert_eq!(call(app, mine).await.status, StatusCode::OK);
+    assert_eq!(status_of(app, &firefox).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(status_of(app, &here).await, StatusCode::OK);
+
+    // Sign out everywhere: this session too, and the cookie goes.
+    let again = sign_in(app, "reader").await;
+    let all = call(
+        app,
+        request(&Method::POST, "/api/sessions/revoke-all", None, Some(&here)),
+    )
+    .await;
+    assert_eq!(all.status, StatusCode::OK);
+    assert!(all.headers[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .contains("Max-Age=0"));
+    for cookie in [&here, &again] {
+        assert_eq!(status_of(app, cookie).await, StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(status_of(app, &writer).await, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_member_changes_their_password_with_the_current_one() {
+    let fixture = team();
+    let app = &fixture.app;
+    let here = sign_in(app, "reader").await;
+    let elsewhere = sign_in(app, "reader").await;
+    let change = |current: &str, password: &str, cookie: &str| {
+        with_peer(request(
+            &Method::POST,
+            "/api/account/password",
+            Some(json!({ "current": current, "password": password })),
+            Some(cookie),
+        ))
+    };
+    let short = call(app, change(PASSWORD, "short", &here)).await;
+    assert_eq!(short.status, StatusCode::BAD_REQUEST);
+    let wrong = call(app, change("not it", "a brand new one", &here)).await;
+    assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(wrong.json()["attemptsLeft"], 4);
+
+    let done = call(app, change(PASSWORD, "a brand new one", &here)).await;
+    assert_eq!(done.status, StatusCode::OK, "{}", done.text);
+    assert_eq!(
+        status_of(app, &here).await,
+        StatusCode::OK,
+        "this one stays"
+    );
+    assert_eq!(status_of(app, &elsewhere).await, StatusCode::UNAUTHORIZED);
+    let old = login_from(app, &email("reader"), PASSWORD, [127, 0, 0, 1]).await;
+    assert_eq!(old.status, StatusCode::UNAUTHORIZED);
+    let new = login_from(app, &email("reader"), "a brand new one", [127, 0, 0, 1]).await;
+    assert_eq!(new.status, StatusCode::OK);
+
+    // Wrong guesses lock the account out like failed logins do.
+    let writer = sign_in(app, "writer").await;
+    for _ in 0..5 {
+        let answer = call(app, change("guess guess", "a brand new one", &writer)).await;
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+    }
+    let locked = call(app, change(PASSWORD, "a brand new one", &writer)).await;
+    assert_eq!(locked.status, StatusCode::TOO_MANY_REQUESTS);
+    let login = login_from(app, &email("writer"), PASSWORD, [198, 51, 100, 7]).await;
+    assert_eq!(
+        login.status,
+        StatusCode::TOO_MANY_REQUESTS,
+        "same account key"
+    );
+}
+
+/// UI-9, Settings → Team: admins list and revoke pending invitations (no link: tokens are
+/// stored hashed), give a set-password link, sign a user out everywhere; members get 403.
+#[tokio::test]
+async fn admins_list_invitations_and_act_on_accounts() {
+    let fixture = team();
+    let app = &fixture.app;
+    let admin = sign_in(app, "admin").await;
+    let invite = |body: Value| {
+        request(
+            &Method::POST,
+            "/api/admin/invitations",
+            Some(body),
+            Some(&admin),
+        )
+    };
+    let team_link = call(
+        app,
+        invite(json!({ "team": fixture.writers, "vault": "handbook", "role": "write", "expiresInHours": 144 })),
+    )
+    .await
+    .json()["path"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let used = call(app, invite(json!({ "vault": "archive", "role": "read" })))
+        .await
+        .json()["path"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(accept(app, &used, "joiner").await.status, StatusCode::OK);
+    let store = Store::open(&fixture.data).unwrap();
+    store
+        .create_invitation(Some(fixture.writers), None, None, 1)
+        .unwrap();
+    let vault_link = call(app, invite(json!({ "vault": "archive", "role": "read" })))
+        .await
+        .json()["path"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let list = call(
+        app,
+        request(&Method::GET, "/api/admin/invitations", None, Some(&admin)),
+    )
+    .await;
+    assert_eq!(list.status, StatusCode::OK, "{}", list.text);
+    let pending = list.json();
+    let pending = pending.as_array().unwrap().clone();
+    assert_eq!(
+        pending.len(),
+        2,
+        "used and expired ones are left out: {pending:?}"
+    );
+    assert_eq!(pending[0]["vault"], "archive", "newest first");
+    assert_eq!(pending[0]["team"], Value::Null);
+    let first = &pending[1];
+    assert_eq!(first["team"]["name"], "Writers");
+    assert_eq!(first["team"]["id"], fixture.writers);
+    assert_eq!(
+        (first["vault"].clone(), first["role"].clone()),
+        (json!("handbook"), json!("write"))
+    );
+    assert!(first["expiresAt"].as_str().unwrap().ends_with('Z'));
+    for link in [&team_link, &vault_link] {
+        let token = link.trim_start_matches("/invite/");
+        assert!(!list.text.contains(token), "no link in the list");
+    }
+
+    let id = first["id"].as_i64().unwrap();
+    let revoke = || {
+        request(
+            &Method::DELETE,
+            &format!("/api/admin/invitations/{id}"),
+            None,
+            Some(&admin),
+        )
+    };
+    assert_eq!(call(app, revoke()).await.status, StatusCode::OK);
+    assert_eq!(call(app, revoke()).await.status, StatusCode::NOT_FOUND);
+    let page = call(app, request(&Method::GET, &team_link, None, None)).await;
+    assert_eq!(page.status, StatusCode::GONE);
+    let page = call(app, request(&Method::GET, &vault_link, None, None)).await;
+    assert_eq!(page.headers[header::REFERRER_POLICY], "no-referrer");
+
+    // A set-password link for the reader, copied by hand.
+    let reader = sign_in(app, "reader").await;
+    let link = call(
+        app,
+        request(
+            &Method::POST,
+            &format!("/api/admin/users/{}/password-link", fixture.ids["reader"]),
+            None,
+            Some(&admin),
+        ),
+    )
+    .await;
+    assert_eq!(link.status, StatusCode::OK, "{}", link.text);
+    let path = link.json()["path"].as_str().unwrap().to_string();
+    assert!(path.starts_with("/password/"), "{path}");
+    let page = call(app, request(&Method::GET, &path, None, None)).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert_eq!(page.headers[header::REFERRER_POLICY], "no-referrer");
+    for (uri, status) in [
+        ("/api/admin/users/99/password-link", StatusCode::NOT_FOUND),
+        ("/api/admin/users/99/sign-out", StatusCode::NOT_FOUND),
+    ] {
+        let answer = call(app, request(&Method::POST, uri, None, Some(&admin))).await;
+        assert_eq!(answer.status, status, "{uri}");
+    }
+
+    // Sign the reader out everywhere.
+    let out = request(
+        &Method::POST,
+        &format!("/api/admin/users/{}/sign-out", fixture.ids["reader"]),
+        None,
+        Some(&admin),
+    );
+    assert_eq!(call(app, out).await.status, StatusCode::OK);
+    assert_eq!(status_of(app, &reader).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(status_of(app, &admin).await, StatusCode::OK);
+
+    // A disabled account gets no link.
+    store
+        .update_user(fixture.ids["outsider"], None, None, Some(true))
+        .unwrap();
+    let disabled = request(
+        &Method::POST,
+        &format!("/api/admin/users/{}/password-link", fixture.ids["outsider"]),
+        None,
+        Some(&admin),
+    );
+    assert_eq!(call(app, disabled).await.status, StatusCode::CONFLICT);
+
+    // Members, even a vault owner: 403 on every admin route, and no solo lock to change.
+    let owner = sign_in(app, "owner").await;
+    for (method, uri) in [
+        (Method::GET, "/api/admin/invitations".to_string()),
+        (Method::DELETE, format!("/api/admin/invitations/{id}")),
+        (
+            Method::POST,
+            format!("/api/admin/users/{}/password-link", fixture.ids["writer"]),
+        ),
+        (
+            Method::POST,
+            format!("/api/admin/users/{}/sign-out", fixture.ids["writer"]),
+        ),
+    ] {
+        let answer = call(app, request(&method, &uri, None, Some(&owner))).await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN, "{method} {uri}");
+    }
+    let body = json!({ "mode": "password", "secret": "a new password" });
+    for cookie in [&owner, &admin] {
+        let lock = request(&Method::PUT, "/api/lock", Some(body.clone()), Some(cookie));
+        assert_eq!(call(app, lock).await.status, StatusCode::FORBIDDEN);
+    }
 }
