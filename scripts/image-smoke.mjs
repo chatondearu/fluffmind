@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Smoke of a running fluffmind container in team mode (PLAN-043 R8), as an admin sets up a
- * VPS: sign in → add a vault under /vaults with a Git snapshot → a save → "Snapshot now"
+ * VPS: sign in → the default vault `notes` exists → add a vault under /vaults with a Git snapshot → a save → "Snapshot now"
  * commits it → an MCP call with an agent token reads it back. CI job `image`.
  *
  * Usage: node scripts/image-smoke.mjs <base url> <admin email> <admin password> [vaults dir]
@@ -27,13 +27,17 @@ async function call(method, path, body) {
   return text ? JSON.parse(text) : null
 }
 
+// The first start created the default vault (FLUFFMIND_DEFAULT_VAULT of the image).
+const first = await fetch(`${base}/api/vaults`, { headers: { cookie } }).then(r => r.json())
+assert(first.some?.(v => v.id === 'notes'), `GET /api/vaults has no default vault: ${JSON.stringify(first).slice(0, 200)}`)
+
 // A new folder under the vaults volume; `gitInit` lets the snapshot create its repository.
 await call('PUT', '/api/admin/vaults/smoke', { path: `${vaults}/smoke`, git: 'commit', gitInit: true })
-await call('PUT', '/api/notes/smoke', { content: '# Smoke\n\nimage-ok\n' })
-const read = await fetch(`${base}/api/notes/smoke`, { headers: { cookie } }).then(r => r.json())
+await call('PUT', '/api/notes/smoke?vault=smoke', { content: '# Smoke\n\nimage-ok\n' })
+const read = await fetch(`${base}/api/notes/smoke?vault=smoke`, { headers: { cookie } }).then(r => r.json())
 assert(read.note?.content?.includes('image-ok'), `GET /api/notes/smoke: ${JSON.stringify(read).slice(0, 200)}`)
 
-const snap = await call('POST', '/api/sync/snapshot')
+const snap = await call('POST', '/api/sync/snapshot?vault=smoke')
 assert(snap.snapshot?.status === 'clean', `snapshot: ${JSON.stringify(snap)}`)
 
 await call('PATCH', '/api/vaults/smoke/agent', { agentEnabled: true })

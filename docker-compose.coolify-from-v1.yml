@@ -14,6 +14,8 @@ services:
       - SERVICE_FQDN_FLUFFMIND_8788
       - FLUFFMIND_ADMIN_EMAIL=${FLUFFMIND_ADMIN_EMAIL:?}
       - FLUFFMIND_ADMIN_PASSWORD=${SERVICE_PASSWORD_ADMIN}
+      # Empty: no default vault `notes`; migrate-from-v1 writes the vaults.
+      - FLUFFMIND_DEFAULT_VAULT=
     volumes:
       - data:/data
       - vaults:/vaults

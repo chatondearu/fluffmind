@@ -28,11 +28,17 @@ bridge for AI agents, and accounts when you want them ([ADR-021](./foam/decision
 ### Laptop (2 steps, 1 file)
 
 1. Download `fluffmind-<os>-<arch>` from the [latest release](https://github.com/chatondearu/fluffmind/releases) and unpack it (one file: `fluffmind`, or `fluffmind.exe`).
-2. Run it on a folder of notes, then open http://127.0.0.1:8788:
+2. Run it, then open http://127.0.0.1:8788:
 
    ```sh
-   ./fluffmind serve --vault ~/notes
+   ./fluffmind serve                   # first start: creates vault `notes`, see below
+   ./fluffmind serve --vault ~/notes   # or serve a folder of notes you already have
    ```
+
+The first `serve` without `--vault` creates vault `notes` in `~/Documents/FluffMind/notes`
+(`~/FluffMind/notes` without a Documents folder; `FLUFFMIND_DEFAULT_VAULT` picks another
+folder, an empty value none) and records it in `~/.fluffmind/fluffmind.toml`. It happens once:
+a data dir that ever had a vault never gets it again.
 
 No account: an unlocked instance listens on loopback only. To lock it against other local
 users, run `fluffmind set-pin` (6+ digits) or `fluffmind set-password` (8+ characters), then
@@ -48,18 +54,22 @@ resource on this repository):
 1. Create the resource from the repository and that file.
 2. Set `FLUFFMIND_ADMIN_EMAIL` (the first admin). Coolify generates the password
    (`SERVICE_PASSWORD_ADMIN`, shown in its environment UI).
-3. Deploy, open the generated URL, sign in, and add a vault. Until the settings screen ships
-   ([UI-9](./foam/board/ui-redesign-9-settings-team.md)), add it with the admin API, signed in:
+3. Deploy, open the generated URL and sign in: the first start created vault `notes` at
+   `/vaults/notes`, ready to use.
 
-   ```sh
-   curl -c jar -H 'content-type: application/json' \
-     -d '{"email":"you@example.com","password":"<password>"}' https://<your-url>/login
-   curl -b jar -X PUT -H 'content-type: application/json' \
-     -d '{"path":"/vaults/notes"}' https://<your-url>/api/admin/vaults/notes
-   ```
+Optional: more vaults. Until the settings screen ships
+([UI-9](./foam/board/ui-redesign-9-settings-team.md)), add one with the admin API, signed in:
+
+```sh
+curl -c jar -H 'content-type: application/json' \
+  -d '{"email":"you@example.com","password":"<password>"}' https://<your-url>/login
+curl -b jar -X PUT -H 'content-type: application/json' \
+  -d '{"path":"/vaults/work"}' https://<your-url>/api/admin/vaults/work
+```
 
 The container has two volumes: `/data` (`fluffmind.toml`, `fluffmind.db`) and `/vaults` (the
-notes; a vault may not sit inside the data dir). A vault may set `"git": "commit"` or
+notes; a vault may not sit inside the data dir). The image sets
+`FLUFFMIND_DEFAULT_VAULT=/vaults/notes`; set it empty to start with no vault. A vault may set `"git": "commit"` or
 `"sync"` (and `"gitInit": true` for a new folder). Behind an SSO proxy, `[forward_auth]` in
 `/data/fluffmind.toml` replaces passwords (`apps/docs`, deployment guide).
 

@@ -67,6 +67,7 @@ Cards created by UI slices for work they did not ship.
 - [[ui-redesign-parity-team-instance]] (from UI-1): team-shape app instance in `parity-ui` (Archive read-only grant); before the first team-shape item is done (UI-3).
 - [[ui-redesign-shell-footer-lock-test]] (from UI-3): the footer ships in UI-3, its test `shell.footer` needs a PIN-locked app instance and UI-8's lock card, so the item moved to UI-8. **Done in UI-8** (projects `app-pin`, `app-password`; `palette.commands` part `pin`).
 - [[ui-redesign-onboarding-git-clone]] (from UI-8): the onboarding's "Git remote" card is shown disabled ("not available yet"): the binary cannot clone a repository. Existing folder and new empty folder ship.
+- [[ui-redesign-onboarding-default-vault]] (after UI-8, from [[rust-core-default-vault]]): a fresh install starts with vault `notes`; the onboarding should show and rename it instead of forcing a creation.
 - From UI-8, for UI-9 (`settings.security-solo`): the lock page types a PIN in 6 one-digit fields, while `fluffmind set-pin` (PRD-043) and the prototype's "Change…" dialog ("New PIN (6+ digits)") take 6 or more; a longer PIN is pasted whole. The Change dialog should say so, or PINs become exactly 6 digits (owner decision).
 - [[ui-redesign-vault-menu-agents-hint]] (from UI-3): the "agents" hint of `shell.vault-menu` needs the vault list to say which vaults have agent access; with UI-9.
 - [[ui-redesign-tree-folder-actions]] (from UI-3): folder create / rename / delete in the tree (the old sidebar had them, the prototype has none); owner decision first.

@@ -8,18 +8,20 @@ A server runs the same `fluffmind` binary in one container, from the repository'
 1. Create a **Docker Compose** resource on the repository with `docker-compose.coolify.yml`.
 2. Set `FLUFFMIND_ADMIN_EMAIL`: the first admin. Coolify generates the password
    (`SERVICE_PASSWORD_ADMIN`, shown in the environment UI) and a domain on port 8788.
-3. Deploy, open the domain and sign in. Add a vault (until the settings screen ships, with
-   the admin API, signed in):
+3. Deploy, open the domain and sign in: vault `notes` (`/vaults/notes`) is ready.
 
-   ```sh
-   curl -c jar -H 'content-type: application/json' \
-     -d '{"email":"you@example.com","password":"<password>"}' https://<domain>/login
-   curl -b jar -X PUT -H 'content-type: application/json' \
-     -d '{"path":"/vaults/notes","git":"commit","gitInit":true}' https://<domain>/api/admin/vaults/notes
-   ```
+Optional: more vaults (until the settings screen ships, with the admin API, signed in):
 
-The first start writes `[auth] mode = "users"` and creates the admin; later starts ignore
-both variables. Admins invite people by link (`POST /api/admin/invitations`), make teams and
+```sh
+curl -c jar -H 'content-type: application/json' \
+  -d '{"email":"you@example.com","password":"<password>"}' https://<domain>/login
+curl -b jar -X PUT -H 'content-type: application/json' \
+  -d '{"path":"/vaults/work","git":"commit","gitInit":true}' https://<domain>/api/admin/vaults/work
+```
+
+The first start writes `[auth] mode = "users"`, creates the admin and, since no vault was
+ever configured, vault `notes` at `FLUFFMIND_DEFAULT_VAULT`; later starts ignore these
+variables. Admins invite people by link (`POST /api/admin/invitations`), make teams and
 grant `read`, `write` or `owner` per vault.
 
 ## Volumes
@@ -38,6 +40,7 @@ Back up both. Notes are plain files: `/vaults` alone is enough to recover them.
 | `FLUFFMIND_ADMIN_PASSWORD` | First start only, 8+ characters. Alone: a solo password lock. |
 | `FLUFFMIND_ADMIN_EMAIL` | With the password: team mode, this account is the first admin. |
 | `FLUFFMIND_DATA_DIR` | `/data` in the image. |
+| `FLUFFMIND_DEFAULT_VAULT` | Folder of vault `notes`, created on a first start with no vault ever configured: `/vaults/notes` in the image. Empty: none. |
 | `FLUFFMIND_CORE_TOKEN` | Optional bearer for scripts (`/core/v1`). |
 | `FLUFFMIND_ALLOW_OPEN` | `1` lets an instance with no lock listen publicly. Avoid. |
 
