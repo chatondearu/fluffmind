@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { FluffmindButton, FluffmindRadioGroup, FluffmindTextField, useToast } from '@fluffmind/design-system/src/components'
+import { FluffmindButton, FluffmindRadioGroup, FluffmindSecretBox, FluffmindTextField, useToast } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
 import { loadVaults } from '../composables/useVaults'
-import { defaultVaultPath, vaultIdFor } from '../utils/onboarding'
+import { defaultVaultPath, isSshRepoUrl, vaultIdFor } from '../utils/onboarding'
 
 // Add a vault (PRD-044 UI-8, prototype `#/onboarding`): the solo owner or a team admin
 // writes a `[[vaults]]` entry through `PUT /api/admin/vaults/{id}`; the binary creates the
-// folder and serves it at once. Replaces v1's auto-opening WorkspaceCreateDialog.
+// folder and serves it at once. Replaces v1's auto-opening WorkspaceCreateDialog. A GitHub
+// repository goes through `…/key`, `…/branches` and `…/clone` instead (github.rs; not in the
+// prototype: app-only parity item `lock.onboarding-github`).
 definePageMeta({ layout: 'bare' })
 
 const { t } = useI18n()
@@ -30,8 +32,7 @@ type Source = 'folder' | 'new' | 'git'
 const sources: { value: Source, icon: string, disabled?: boolean }[] = [
   { value: 'folder', icon: 'i-lucide-folder' },
   { value: 'new', icon: 'i-lucide-plus' },
-  // shortcut: the binary cannot clone yet (card ui-redesign-onboarding-git-clone).
-  { value: 'git', icon: 'i-lucide-git-branch', disabled: true },
+  { value: 'git', icon: 'i-lucide-git-branch' },
 ]
 const source = ref<Source>('folder')
 const name = ref('')
@@ -56,16 +57,122 @@ const GIT = 'git'
 const focus = (id: string) => nextTick(() => document.getElementById(id)?.focus())
 onMounted(() => focus('onb-name'))
 
+// A GitHub repository (github.rs): a deploy key over SSH, its branch, then the binary clones.
+const url = ref('')
+const urlError = ref('')
+const overSsh = computed(() => isSshRepoUrl(url.value))
+// The key belongs to the vault id it was made for: a later name change keeps that id.
+const keyId = ref<string | null>(null)
+const publicKey = ref('')
+const branches = ref<string[]>([])
+const branch = ref('')
+const update = ref<'auto' | 'notify'>('auto')
+const busy = ref(false)
+const updateOptions = computed(() => [
+  { value: 'auto', label: t('onboarding.github.update.auto') },
+  { value: 'notify', label: t('onboarding.github.update.notify') },
+])
+const errorOf = (error: unknown) => (error as { data?: { error?: string } }).data?.error
+
+/** The id of the vault being added (the deploy key's, once made). */
+function gitVaultId(): string | null {
+  if (keyId.value) return keyId.value
+  const label = name.value.trim()
+  if (!label) {
+    nameError.value = t('onboarding.nameRequired')
+    focus('onb-name')
+    return null
+  }
+  return vaultIdFor(label, taken)
+}
+
+async function createKey() {
+  const id = gitVaultId()
+  if (!id || busy.value) return
+  busy.value = true
+  try {
+    const res = await $fetch<{ publicKey: string }>(`/api/admin/vaults/${encodeURIComponent(id)}/key`, { method: 'POST', body: {} })
+    keyId.value = id
+    publicKey.value = res.publicKey
+  }
+  catch (error) {
+    toast.show(errorOf(error) ?? t('onboarding.github.keyFailed'), 'error')
+  }
+  finally {
+    busy.value = false
+  }
+}
+
+async function loadBranches() {
+  urlError.value = ''
+  if (!url.value.trim()) {
+    urlError.value = t('onboarding.github.urlRequired')
+    return focus('onb-url')
+  }
+  const id = gitVaultId()
+  if (!id || busy.value) return
+  busy.value = true
+  try {
+    const res = await $fetch<{ branches: string[], default: string | null }>(`/api/admin/vaults/${encodeURIComponent(id)}/branches`, { method: 'POST', body: { url: url.value.trim() } })
+    branches.value = res.branches
+    branch.value = res.default && res.branches.includes(res.default) ? res.default : res.branches[0] ?? ''
+    if (!res.branches.length) urlError.value = t('onboarding.github.noBranch')
+  }
+  catch (error) {
+    branches.value = []
+    urlError.value = errorOf(error) ?? t('onboarding.github.cloneFailed')
+    focus('onb-url')
+  }
+  finally {
+    busy.value = false
+  }
+}
+
+async function cloneVault(label: string) {
+  if (!url.value.trim()) {
+    urlError.value = t('onboarding.github.urlRequired')
+    return focus('onb-url')
+  }
+  if (!branch.value) {
+    urlError.value = t('onboarding.github.branchRequired')
+    return focus('onb-url')
+  }
+  const id = gitVaultId()
+  if (!id) return
+  const folder = path.value.trim() || defaultVaultPath(paths, id)
+  if (!folder) {
+    pathError.value = t('onboarding.pathRequired')
+    return focus('onb-path')
+  }
+  saving.value = true
+  try {
+    await $fetch(`/api/admin/vaults/${encodeURIComponent(id)}/clone`, {
+      method: 'POST',
+      body: { url: url.value.trim(), branch: branch.value, path: folder, name: label, update: update.value },
+    })
+  }
+  catch (error) {
+    saving.value = false
+    urlError.value = errorOf(error) ?? t('onboarding.github.cloneFailed')
+    return focus('onb-url')
+  }
+  await loadVaults()
+  toast.show(t('onboarding.added', { name: label }))
+  await navigateTo(`/v/${encodeURIComponent(id)}`)
+}
+
 async function submit() {
   if (saving.value) return
   nameError.value = ''
   pathError.value = ''
+  urlError.value = ''
   const label = name.value.trim()
   if (!label) {
     nameError.value = t('onboarding.nameRequired')
     return focus('onb-name')
   }
   if (!listed) return toast.show(t('onboarding.failed'), 'error')
+  if (source.value === 'git') return cloneVault(label)
   const id = vaultIdFor(label, taken)
   const folder = path.value.trim() || defaultVaultPath(paths, id)
   if (!folder) {
@@ -143,6 +250,62 @@ function back() {
           maxlength="100"
         />
       </div>
+      <template v-if="source === 'git'">
+        <div class="onb-field">
+          <FluffmindTextField
+            id="onb-url"
+            v-model="url"
+            :label="t('onboarding.github.url')"
+            :help="t('onboarding.github.urlHelp')"
+            :error="urlError"
+            :placeholder="t('onboarding.github.urlPlaceholder')"
+            autocomplete="off"
+            spellcheck="false"
+            @change="branches = []; branch = ''"
+          />
+        </div>
+        <section v-if="overSsh" class="onb-key" :aria-label="t('onboarding.github.key')">
+          <p class="setting-title">
+            {{ t('onboarding.github.key') }}
+          </p>
+          <template v-if="publicKey">
+            <p class="help key-help">
+              {{ t('onboarding.github.keyIntro') }}
+            </p>
+            <FluffmindSecretBox
+              :value="publicKey"
+              :copy-label="t('onboarding.github.copyKey')"
+              :copied-message="t('onboarding.github.keyCopied')"
+              :copy-failed-message="t('common.copyFailed')"
+            />
+          </template>
+          <template v-else>
+            <p class="help key-help">
+              {{ t('onboarding.github.keyWhy') }}
+            </p>
+            <FluffmindButton variant="secondary" :disabled="busy" @click="createKey">
+              <span class="i-lucide-key-round icon" aria-hidden="true" />
+              {{ t('onboarding.github.createKey') }}
+            </FluffmindButton>
+          </template>
+        </section>
+        <div class="onb-field onb-branch">
+          <label for="onb-branch" class="setting-title">{{ t('onboarding.github.branch') }}</label>
+          <div class="branch-row">
+            <select id="onb-branch" v-model="branch" class="settings-select" :disabled="!branches.length">
+              <option v-if="!branches.length" value="">
+                {{ t('onboarding.github.noBranchYet') }}
+              </option>
+              <option v-for="b in branches" :key="b" :value="b">
+                {{ b }}
+              </option>
+            </select>
+            <FluffmindButton variant="secondary" :disabled="busy || (overSsh && !publicKey)" @click="loadBranches">
+              {{ t('onboarding.github.loadBranches') }}
+            </FluffmindButton>
+          </div>
+        </div>
+      </template>
       <div class="onb-field">
         <FluffmindTextField
           id="onb-path"
@@ -156,25 +319,36 @@ function back() {
         />
       </div>
 
-      <p class="step">
-        {{ t('onboarding.step2') }}
-      </p>
-      <p class="help snap-intro">
-        {{ t('onboarding.snapshotsIntro') }}
-      </p>
-      <FluffmindRadioGroup v-model="snapshots" :label="t('onboarding.snapshots.label')" label-hidden :options="snapshotOptions" />
-      <i18n-t :keypath="git ? 'onboarding.gitHint' : 'onboarding.noGit'" tag="p" class="help">
-        <template #git>
-          <code class="raw-code">{{ GIT }}</code>
-        </template>
-      </i18n-t>
+      <template v-if="source === 'git'">
+        <p class="step">
+          {{ t('onboarding.github.step2') }}
+        </p>
+        <FluffmindRadioGroup v-model="update" :label="t('onboarding.github.update.label')" label-hidden :options="updateOptions" />
+        <p class="help">
+          {{ t('onboarding.github.updateHelp') }}
+        </p>
+      </template>
+      <template v-else>
+        <p class="step">
+          {{ t('onboarding.step2') }}
+        </p>
+        <p class="help snap-intro">
+          {{ t('onboarding.snapshotsIntro') }}
+        </p>
+        <FluffmindRadioGroup v-model="snapshots" :label="t('onboarding.snapshots.label')" label-hidden :options="snapshotOptions" />
+        <i18n-t :keypath="git ? 'onboarding.gitHint' : 'onboarding.noGit'" tag="p" class="help">
+          <template #git>
+            <code class="raw-code">{{ GIT }}</code>
+          </template>
+        </i18n-t>
+      </template>
 
       <div class="onb-actions">
         <FluffmindButton variant="secondary" size="lg" @click="back">
           {{ t('onboarding.back') }}
         </FluffmindButton>
         <FluffmindButton type="submit" size="lg" :disabled="saving">
-          {{ t('onboarding.open') }}
+          {{ saving && source === 'git' ? t('onboarding.github.cloning') : t('onboarding.open') }}
         </FluffmindButton>
       </div>
     </form>
@@ -216,9 +390,16 @@ function back() {
 .snap-intro { margin: 0 0 var(--fm-space-xs); }
 .raw-code { font-family: var(--fm-font-mono); font-size: 0.875em; background: var(--fm-surface); border-radius: var(--fm-radius-xs); padding: 0.0625rem 0.25rem; color: var(--fm-error); }
 .onb-actions { display: flex; justify-content: flex-end; gap: var(--fm-space-xs); margin-top: var(--fm-space-xl); }
+.onb-key { display: grid; gap: var(--fm-space-xs); justify-items: start; margin-bottom: var(--fm-space-md); }
+.onb-key > * { max-width: 100%; }
+.onb-key .setting-title, .onb-branch .setting-title { margin: 0; font-weight: 500; color: var(--fm-ink); }
+.key-help { margin: 0; }
+.onb-branch { display: grid; gap: var(--fm-space-xxs); }
+.branch-row { display: flex; gap: var(--fm-space-xs); }
 .empty { text-align: center; }
 @media (max-width: 47.99rem) {
   .choice-grid { grid-template-columns: 1fr; }
   .onb { padding: var(--fm-space-xl) var(--fm-space-md); }
+  .branch-row { flex-direction: column; }
 }
 </style>

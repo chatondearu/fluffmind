@@ -92,6 +92,7 @@ onBeforeUnmount(() => {
         <ShellTopBar v-else-if="vaultId" :key="vaultId" :mobile="false" />
         <div class="workspace">
           <main id="main" class="workspace-main" tabindex="-1">
+            <ShellGithubBanner v-if="vaultId" :key="vaultId" :vault="vaultId" />
             <slot />
           </main>
           <ShellNoteRail v-if="currentNote && !state.railHidden" :id="currentNote.id" :key="`${currentNote.vault}:${currentNote.id}`" :vault="currentNote.vault" />

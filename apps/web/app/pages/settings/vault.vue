@@ -3,6 +3,7 @@ import { FluffmindButton, FluffmindCheckbox, FluffmindConfirmDialog, FluffmindRa
 import { useI18n } from 'vue-i18n'
 
 import type { SnapshotStatus } from '../../composables/useVaults'
+import { fetchGithubStatus } from '../../composables/useGithubStatus'
 import { loadVaults } from '../../composables/useVaults'
 import { parseRoots } from '../../utils/settings'
 
@@ -33,6 +34,9 @@ const hasGit = computed(() => session.value?.git !== false)
 const justNow = ref(false)
 const snapshotting = ref(false)
 const removing = ref(false)
+
+// A GitHub vault (github.rs, vault owners): its repository, updates and deploy key.
+const github = ref(owner.value ? await fetchGithubStatus(id.value) : null)
 
 // Agent access (R6, vault owners): whether this vault's agent tokens work at all.
 const agentApi = () => `/api/vaults/${encodeURIComponent(id.value)}/agent`
@@ -164,6 +168,14 @@ async function remove() {
         {{ t('sync.snapshotNow') }}
       </FluffmindButton>
     </div>
+
+    <SettingsVaultGithub
+      v-if="github"
+      :vault="id"
+      :status="github"
+      :can-edit="editable"
+      @changed="(next) => { github = next; snapshot = next.snapshot }"
+    />
 
     <template v-if="agents !== null">
       <h2>{{ t('settings.agents.title') }}</h2>

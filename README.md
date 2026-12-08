@@ -68,6 +68,15 @@ restart `serve`. Settings and sessions live in `~/.fluffmind` (`--data-dir` /
 `FLUFFMIND_DATA_DIR`). Git snapshots: `--git commit` (or `sync`) on a folder that already is a
 Git repository; `fluffmind serve --help` lists the rest.
 
+Notes in a GitHub repository: vault menu → **Add vault…** → **Git remote** (needs `git`, and
+`ssh` for a private repository). A private one (`git@github.com:owner/repo.git`) gets a deploy
+key made for that vault: copy it into GitHub → repository → Settings → Deploy keys, tick
+"Allow write access" so snapshots can push, then load the branches and open the vault. A public
+`https://github.com/owner/repo` needs no key and only commits locally. The vault then fetches
+its branch every 5 minutes and applies new commits (or, set to "Ask me", shows "New version
+available" with Apply); Settings → Vault shows its state, "Check now" and the key. The private
+key stays in `~/.fluffmind/keys/` (owner-only).
+
 ### VPS (3 steps, 1 container)
 
 With Coolify, either from the **published image** (recommended: no build on your server) or
@@ -108,6 +117,16 @@ because `/vaults` exists; `FLUFFMIND_DEFAULT_VAULT` picks another folder (empty:
 without a vault; an explicit `FLUFFMIND_DEFAULT_VAULT` it cannot use stops the start. A vault may set `"git": "commit"` or
 `"sync"` (and `"gitInit": true` for a new folder). Behind an SSO proxy, `[forward_auth]` in
 `/data/fluffmind.toml` replaces passwords (`apps/docs`, deployment guide).
+
+A vault can also come from a GitHub repository (admins: vault menu → **Add vault…** → **Git
+remote**; the image ships `git` and `ssh`). FluffMind makes a deploy key for the vault: add it
+to the repository (Settings → Deploy keys, "Allow write access" to push snapshots), pick the
+branch, and the server clones it into a new folder under `/vaults`. Its private half stays in
+`/data/keys/` and is never shown again; SSH only trusts GitHub's host keys built into the
+binary. Updates: `auto` (every 5 min, rebase, `diverged` on a conflict) or `notify` (a "New
+version available" banner with Apply), set in Settings → Vault, which also rotates or deletes
+the key. In `fluffmind.toml` such a vault carries `remote`, `branch`, and optionally
+`update = "notify"` and `update_interval` (minutes).
 
 Plain Docker Compose works the same way: `cp .env.example .env`, set
 `FLUFFMIND_ADMIN_PASSWORD` (alone: a solo password lock; with `FLUFFMIND_ADMIN_EMAIL`: team

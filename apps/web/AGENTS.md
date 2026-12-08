@@ -116,7 +116,10 @@ a class in `server.rs::need` and a row in its route-table tests.
   vault. It writes the entry with `PUT /api/admin/vaults/{id}` (`{ name, path, git, gitInit }`;
   the solo owner and team admins), adds an `index` note to an empty folder, then opens
   `/v/<id>`. Id and default folder (next to the first vault) are `utils/onboarding.ts`. The
-  Git remote source is disabled until the binary clones (`ui-redesign-onboarding-git-clone`).
+  Git remote source clones a GitHub repository (`…/key`, `…/branches`, `…/clone`, ADR-024);
+  Settings → Vault's `SettingsVaultGithub` and the shell's `ShellGithubBanner` ("New version
+  available", `notify` mode) read `GET /api/vaults/{vault}/git` (`useGithubStatus`). Not in the
+  prototype: covered by the app-only `e2e/parity/github.spec.ts`, not a checklist item.
 
 ## Settings (PRD-044 UI-9)
 
