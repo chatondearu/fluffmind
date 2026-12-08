@@ -48,9 +48,17 @@ the browser run one as a page, and nothing outside the vault's readable area is 
 
 PR: https://github.com/chatondearu/fluffmind/pull/213
 
-RS3 (the proxy) is not done: its allowlist line stays on [[remote-servers-3-proxy]] (ADR-026 § 8).
-Guard tests: `crates/fluffmind-server/tests/attachments.rs`, the access rows in `solo_lock.rs` and
-`team_mode.rs`, the sniffer's unit tests in `src/attachments.rs`.
+RS3 (the proxy, #216) lands after this card and adds `/api/attachments` to its allowlist
+(ADR-026 § 8). Guard tests: `crates/fluffmind-server/tests/attachments.rs`, the access rows in
+`solo_lock.rs` and `team_mode.rs`, the sniffer's unit tests in `src/attachments.rs`.
+
+## Follow-ups (review of #213, no code in this card)
+
+- After the open, check the handle's real path (`F_GETPATH` on macOS, `/proc/self/fd/<n>` on
+  Linux, `GetFinalPathNameByHandle` on Windows) is inside the canonical vault root, closing the
+  gap between `real_parent` and the open when a parent folder is swapped for a symlink.
+- The Windows branch of `vault.rs` `open_no_follow` was never compiled: add a
+  `cargo check --target x86_64-pc-windows-msvc` step to CI.
 
 ## Guard tests
 
