@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 
-import { closeTab, defaultNoteId, noteTags, noteTitle, openTab, renameTab, resolveWikilink, tagColor, vaultTags } from './shell'
+import { closeTab, defaultNoteId, noteTags, noteTitle, openTab, otherPaneInVault, renameTab, resolveWikilink, tagColor, vaultTags } from './shell'
+
+describe('otherPaneInVault', () => {
+  it('looks at the split from the left pane and at the route from the right one', () => {
+    expect(otherPaneInVault('a', 0, 'a', 'a', 'x')).toBe(true)
+    expect(otherPaneInVault('a', 0, 'a', 'b', 'x')).toBe(false)
+    expect(otherPaneInVault('a', 0, 'a', 'a', null)).toBe(false)
+    expect(otherPaneInVault('a', 1, 'a', 'a', 'x')).toBe(true)
+    expect(otherPaneInVault('a', 1, 'b', 'a', 'x')).toBe(false)
+  })
+})
 
 describe('tags', () => {
   it('reads a list or one value, counts and ranks them', () => {

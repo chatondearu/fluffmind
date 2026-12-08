@@ -228,6 +228,7 @@ onUnmounted(() => {
     :aria-multiline="readonly ? undefined : 'true'"
     :aria-placeholder="readonly ? undefined : placeholder"
     :data-placeholder="placeholder"
+    :aria-haspopup="menu ? 'listbox' : undefined"
     :aria-controls="menu?.listId"
     :aria-activedescendant="menu?.activeId"
     spellcheck="true"

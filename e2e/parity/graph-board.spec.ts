@@ -7,6 +7,8 @@ const fill = (node: Locator) => node.locator('circle').evaluate(c => getComputed
 
 test(...item('graph.global', 'global graph: size by links, labels, current note in primary, colour by'), async ({ page, ui }) => {
   await ui.open('/v/handbook/n/guides/onboarding')
+  // The note is shown (so it is the vault's last note) before the graph opens.
+  await expect(ui.title()).toHaveText('Onboarding')
   await ui.go('/v/handbook/graph')
   const svg = page.getByRole('img', { name: /^Graph of 10 notes/ })
   const nodes = svg.getByTestId('graph-node')

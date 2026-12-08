@@ -62,6 +62,14 @@ export function resolveWikilink(target: string, notes: Pick<NoteSummary, 'id' | 
   return notes.find(n => n.id.split('/').pop()!.toLowerCase() === lower || n.title.toLowerCase() === lower)?.id ?? null
 }
 
+/**
+ * Whether the other pane shows a note of `vault`: pane 0 is the route's (`left`, its vault),
+ * pane 1 the split (`splitVault`, `split`).
+ */
+export function otherPaneInVault(vault: string, pane: 0 | 1, left: string | null, splitVault: string | null, split: string | null): boolean {
+  return pane === 0 ? splitVault === vault && !!split : left === vault
+}
+
 export interface Tabs { list: string[], active: number }
 
 /**

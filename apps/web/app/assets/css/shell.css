@@ -233,9 +233,9 @@
    The blocks' own styles ship with the editor (packages/editor-blocks BlockEditor.vue). */
 .page.page-full { max-width: none; }
 .page-icon { margin: var(--fm-space-md) 0 var(--fm-space-xs); font-size: 3.5rem; line-height: 1; }
-.note .page-title { outline: none; }
-.note .page-title:focus-visible { outline: var(--fm-focus-width) solid var(--fm-primary); outline-offset: 0.25rem; }
-.note .page-title:empty::before { content: attr(data-placeholder); color: var(--fm-placeholder); }
+.page-title-text { display: block; outline: none; }
+.page-title-text:focus-visible { outline: var(--fm-focus-width) solid var(--fm-primary); outline-offset: 0.25rem; }
+.page-title-text:empty::before { content: attr(data-placeholder); color: var(--fm-placeholder); }
 /* The prototype's ghost buttons: 8px padding (the component's default is 12px). */
 .note .props-toggle, .note .add-prop { padding: 0 var(--fm-space-xs); }
 .props-toggle { margin: 0 0 var(--fm-space-xs) calc(-1 * var(--fm-space-xs)); }
@@ -281,10 +281,62 @@
 .rail-graph-label a { text-decoration: underline; }
 .graph-svg { display: block; width: 100%; height: 100%; }
 .graph-svg line { stroke: var(--fm-hairline); stroke-width: 1; }
+.graph-svg line.hl { stroke: var(--fm-primary); stroke-width: 1.5; }
 .graph-svg circle { fill: var(--fm-slate); cursor: pointer; }
+.graph-svg g.dim { opacity: 0.25; }
 .graph-svg g.current circle { fill: var(--fm-primary); stroke: var(--fm-canvas); stroke-width: 2; }
 .graph-svg text { font-size: 0.6875rem; fill: var(--fm-slate); pointer-events: none; }
 .graph-svg g:hover text, .graph-svg g.current text { fill: var(--fm-ink); font-weight: 500; }
+
+/* Global graph (UI-6, prototype .graph-*): the graph fills the viewport under the top bar,
+   the filters panel sits over it (below it on mobile), the zoom buttons bottom-right. */
+.graph-page { position: relative; }
+.graph-wrap { position: relative; height: calc(100dvh - var(--fm-top-bar-height) - var(--fm-space-xs)); min-height: 26.25rem; }
+.graph-panel {
+  position: absolute;
+  top: var(--fm-space-sm);
+  left: var(--fm-space-sm);
+  z-index: 1;
+  width: 13.75rem;
+  padding: var(--fm-space-sm);
+  background: var(--fm-canvas);
+  border: 0.0625rem solid var(--fm-hairline);
+  border-radius: var(--fm-radius-lg);
+  box-shadow: var(--fm-shadow-card);
+}
+.graph-field { display: grid; gap: var(--fm-space-xxs); margin-bottom: 0.625rem; }
+.graph-field label { font-weight: 500; color: var(--fm-ink); }
+.graph-input {
+  width: 100%;
+  height: 2rem;
+  padding: 0 var(--fm-space-sm);
+  background: var(--fm-canvas);
+  border: 0.0625rem solid var(--fm-border-input);
+  border-radius: var(--fm-radius-md);
+  color: var(--fm-ink);
+}
+.graph-input::placeholder { color: var(--fm-placeholder); }
+.graph-input:focus-visible { outline: var(--fm-focus-width) solid var(--fm-primary); outline-offset: 0; }
+.graph-check { display: flex; gap: var(--fm-space-xs); align-items: center; }
+/* The browser's own checkbox margin, which the reset removes (the prototype keeps it). */
+.graph-check input { width: 1rem; height: 1rem; margin: 0.1875rem 0.1875rem 0.1875rem 0.25rem; accent-color: var(--fm-primary); }
+.graph-help { margin: 0.625rem 0 0; }
+.graph-zoom {
+  position: absolute;
+  right: var(--fm-space-sm);
+  bottom: var(--fm-space-sm);
+  display: flex;
+  gap: 0.125rem;
+  padding: 0.125rem;
+  background: var(--fm-canvas);
+  border: 0.0625rem solid var(--fm-hairline);
+  border-radius: var(--fm-radius-md);
+  box-shadow: var(--fm-shadow-card);
+}
+.graph-list { padding: var(--fm-space-md) var(--fm-space-xl) 2.5rem; }
+.graph-list h2 { margin: 0.625rem 0; }
+.graph-list ul { columns: 2; margin: 0.875rem 0; padding-left: 1.125rem; list-style: disc; }
+.graph-list a { color: var(--fm-link); text-decoration: underline; }
 
 /* Command palette (UI-4, prototype .palette): above the mobile drawer, which may open it. */
 .palette-scrim { z-index: 70; }
@@ -386,6 +438,10 @@
   .page { padding: var(--fm-space-md) var(--fm-space-md) 6rem; }
   .page-title { font-size: 2rem; }
   .props { grid-template-columns: 6rem 1fr; }
+  /* Graph: filters below the graph (GraphView renders them after it), 44px zoom buttons. */
+  .graph-panel { position: static; width: auto; margin: var(--fm-space-sm); }
+  .graph-zoom button { width: 2.75rem; height: 2.75rem; }
+  .graph-list ul { columns: 1; }
   /* Rendered | Markdown in the bottom bar: the prototype's 36px segments. */
   .bottombar [role="group"] button { min-width: 0; min-height: 0; height: 2.25rem; }
   .pane + .pane { display: none; }

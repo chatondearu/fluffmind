@@ -80,3 +80,11 @@ a class in `server.rs::need` and a row in its route-table tests.
 - "Today's note": `utils/daily-note.ts` (Foam template variables, `foam_template.filepath`,
   journal fallback), the template from `GET /api/daily-template`; `daily-note.core.test.ts`
   runs it against the binary on `utils/fixtures/foam-vault`.
+
+## Graph (PRD-044 UI-6)
+
+- `components/GraphView.vue` is a plain SVG (ADR-023, no graph library): `utils/graph-layout.ts`
+  is the prototype's force layout, run once on the notes sorted by id (the `graph` screenshot
+  depends on it: change it together with `prototypes/ui-redesign/app.js` until UI-10), and the
+  `viewBox` the zoom buttons change. Filters sit over the graph, below it on mobile (rendered
+  after it there, so the focus order follows). The rail's local graph is `NoteRail.vue`.
