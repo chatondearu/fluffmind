@@ -1,58 +1,70 @@
 <script setup lang="ts">
 import {
   BlockEditor,
+  blockPlainText,
   createEmptyBlock,
   parseMarkdownToDocument,
+  provideEditorTranslate,
   serializeDocument,
   stripTrailingEmptyBlocks,
 } from '@fluffmind/editor-blocks'
-import type { BlockNode } from '@fluffmind/editor-blocks'
-import { FluffmindButton, FluffmindIconButton } from '@fluffmind/design-system/src/components'
+import type { BlockNode, PreviewLinks } from '@fluffmind/editor-blocks'
 import { useI18n } from 'vue-i18n'
 
 import { useNoteAutosave, type EditorMode } from '../../composables/useNoteAutosave'
 import { buildNoteSourceFile, parseNoteSourceFile } from '../../utils/note-source'
 import { splitTitleFromBlocks, blocksWithTitle } from '../../utils/note-title'
-import type { NoteDetail } from '../../utils/shell'
+import { resolveWikilink, tagColor, type NoteDetail } from '../../utils/shell'
 
-// The note editor of one pane (moved from the note page; UI-5 redesigns it). Mounted once
-// per note: the pane keys it by vault and id, so autosave never writes to another note.
+// The note page (PRD-044 UI-5, wireframes 1–2): icon, title, properties, the live-preview
+// block editor (ADR-008), or the whole file in Markdown mode. Mounted once per note: the
+// pane keys it by vault and id, so autosave never writes to another note.
 const props = defineProps<{
   vault: string
   note: NoteDetail['note']
-  startInSource?: boolean
+  pane: 0 | 1
+  readOnly: boolean
 }>()
 
 const { t } = useI18n()
-const { state } = useShell()
+provideEditorTranslate((key, params) => t(`editor.${key}`, params ?? {}))
+
+const mode = useViewMode(() => props.vault)
+const saveState = useSaveState()
 
 const noteId = ref(props.note.id)
 const isNew = ref(false)
-const title = ref(t('notePage.untitled'))
-const frontmatter = ref<Record<string, unknown>>({})
-const blocks = ref<BlockNode[]>([createEmptyBlock('paragraph')])
+const title = ref('')
+const frontmatter = ref<Record<string, unknown>>({ ...props.note.frontmatter })
+const blocks = ref<BlockNode[]>([])
 const editorMode = ref<EditorMode>('blocks')
 const sourceText = ref('')
 const sourceError = ref<string | null>(null)
-const frontmatterOpen = ref(false)
-const shortcutsOpen = ref(false)
 const prompt = ref<{ request: (p: { kind: 'link' | 'wikilink', confirm: (value: string | null) => void }) => void } | null>(null)
+const editor = ref<InstanceType<typeof BlockEditor> | null>(null)
+const titleEl = ref<HTMLElement | null>(null)
 
 const { data: vaultData } = useVaultNotes(props.vault)
 const vaultNotes = computed(() =>
   (vaultData.value?.notes ?? []).map(note => ({ id: note.id, title: note.title })),
 )
-
-const parsed = parseMarkdownToDocument(props.note.content).blocks
-const split = splitTitleFromBlocks(parsed.length > 0 ? parsed : [createEmptyBlock('paragraph')])
-title.value = split.title || props.note.title
-frontmatter.value = { ...props.note.frontmatter }
-blocks.value = split.bodyBlocks.length > 0 ? split.bodyBlocks : [createEmptyBlock('paragraph')]
-sourceText.value = buildNoteSourceFile(frontmatter.value, serializeDocument({
-  blocks: blocksWithTitle(title.value, blocks.value),
+const preview = computed<PreviewLinks>(() => ({
+  resolve: target => resolveWikilink(target, vaultData.value?.notes ?? []),
+  noteHref: id => notePath(props.vault, id),
+  tagHref: tag => tagPath(props.vault, tag),
+  tagColor,
 }))
+const icon = computed(() => typeof frontmatter.value.icon === 'string' ? frontmatter.value.icon : '')
 
-const { status, errorMessage, markClean, isClean } = useNoteAutosave({
+function loadBody(markdown: string) {
+  const parsed = parseMarkdownToDocument(markdown).blocks
+  const split = splitTitleFromBlocks(parsed.length > 0 ? parsed : [createEmptyBlock('paragraph')])
+  title.value = split.title
+  blocks.value = split.bodyBlocks.length > 0 ? split.bodyBlocks : [createEmptyBlock('paragraph')]
+}
+loadBody(props.note.content)
+
+const { status, errorMessage, dirty, markClean, isClean } = useNoteAutosave({
   vault: props.vault,
   noteId,
   title,
@@ -67,6 +79,29 @@ const { status, errorMessage, markClean, isClean } = useNoteAutosave({
 })
 markClean()
 
+// The top bar shows the left pane's save state ("Saving…" from the first keystroke), the
+// rail its headings.
+if (props.pane === 0) {
+  const outline = useNoteOutline()
+  watchEffect(() => {
+    saveState.value = {
+      vault: props.vault,
+      id: noteId.value,
+      status: status.value === 'error' ? 'error' : dirty.value || status.value === 'saving' ? 'saving' : 'saved',
+    }
+  })
+  watchEffect(() => {
+    const items = editorMode.value === 'blocks'
+      ? blocks.value.filter(b => b.type === 'heading').map(b => ({ blockId: b.id, level: b.level ?? 1, text: blockPlainText(b) }))
+      : []
+    outline.value = { vault: props.vault, id: noteId.value, items }
+  })
+  onBeforeUnmount(() => {
+    if (saveState.value?.id === noteId.value) saveState.value = null
+    if (outline.value?.id === noteId.value) outline.value = null
+  })
+}
+
 function switchToSource() {
   const wasClean = isClean()
   sourceError.value = null
@@ -79,30 +114,48 @@ function switchToSource() {
   if (wasClean) markClean()
 }
 
-function switchToBlocks() {
+/** Back to Rendered; a file whose YAML does not parse stays in Markdown, with the error. */
+function switchToBlocks(): boolean {
   const wasClean = isClean()
   const parsed = parseNoteSourceFile(sourceText.value)
   if (parsed.error) {
     sourceError.value = parsed.error
-    return
+    return false
   }
   sourceError.value = null
   frontmatter.value = { ...parsed.frontmatter }
-  const document = parseMarkdownToDocument(parsed.content)
-  const split = splitTitleFromBlocks(document.blocks.length > 0 ? document.blocks : [createEmptyBlock('paragraph')])
-  title.value = split.title
-  blocks.value = split.bodyBlocks.length > 0 ? split.bodyBlocks : [createEmptyBlock('paragraph')]
+  loadBody(parsed.content)
   editorMode.value = 'blocks'
   if (wasClean) markClean()
+  return true
 }
 
-if (props.startInSource) switchToSource()
-// "Show Markdown" from a note menu; "Toggle Markdown / Rendered" (palette, ⌘⇧M) goes both ways.
-watch(() => state.value.markdown, (request) => {
-  if (request?.vault !== props.vault || request.id !== noteId.value) return
-  if (editorMode.value === 'blocks') switchToSource()
-  else if (request.toggle) switchToBlocks()
-})
+watch(mode, (next) => {
+  if (next === 'markdown' && editorMode.value === 'blocks') switchToSource()
+  else if (next === 'rendered' && editorMode.value === 'source' && !switchToBlocks()) mode.value = 'markdown'
+}, { immediate: true })
+
+// The title is a plain-text `h1`: written by hand, so a re-render never moves the caret.
+function showTitle() {
+  if (titleEl.value && document.activeElement !== titleEl.value) titleEl.value.textContent = title.value
+}
+watch(title, showTitle)
+watch(titleEl, showTitle)
+
+function onTitleInput() {
+  title.value = (titleEl.value?.textContent ?? '').replace(/\n/g, ' ')
+}
+
+function onTitleKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Enter') return
+  event.preventDefault()
+  editor.value?.focusFirst()
+}
+
+function onTitlePaste(event: ClipboardEvent) {
+  event.preventDefault()
+  document.execCommand('insertText', false, (event.clipboardData?.getData('text/plain') ?? '').replace(/\s*\n\s*/g, ' '))
+}
 
 onBeforeUnmount(() => {
   blocks.value = stripTrailingEmptyBlocks(blocks.value)
@@ -110,76 +163,55 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div>
-    <div class="mb-6 flex flex-wrap items-center justify-end gap-2">
-      <FluffmindIconButton
-        :label="t('notePage.shortcuts')"
-        :aria-expanded="shortcutsOpen"
-        @click="shortcutsOpen = !shortcutsOpen"
-      >
-        <span class="i-lucide-keyboard" aria-hidden="true" />
-      </FluffmindIconButton>
-      <FluffmindButton
-        variant="secondary"
-        size="sm"
-        @click="frontmatterOpen = true"
-      >
-        {{ t('notePage.properties') }}
-      </FluffmindButton>
-      <FluffmindButton
-        variant="secondary"
-        size="sm"
-        @click="editorMode === 'blocks' ? switchToSource() : switchToBlocks()"
-      >
-        {{ editorMode === 'blocks' ? t('notePage.markdown') : t('notePage.blocks') }}
-      </FluffmindButton>
-      <span class="md3-label-md">
-        <template v-if="status === 'saving'">{{ t('notePage.saving') }}</template>
-        <template v-else-if="status === 'saved'">{{ t('notePage.saved') }}</template>
-        <template v-else-if="status === 'error'">{{ t('notePage.saveError') }}</template>
-      </span>
-    </div>
-
-    <div
-      v-if="shortcutsOpen"
-      class="md3-card mb-4 p-3 md3-body-sm text-on-surface-variant"
-    >
-      <p><strong>{{ t('notePage.keyDel') }}</strong> — {{ t('notePage.keyDelHelp') }}</p>
-      <p><strong>{{ t('notePage.keyDelete') }}</strong> — {{ t('notePage.keyDeleteHelp') }}</p>
-      <p><strong>{{ t('notePage.keyEnter') }}</strong> — {{ t('notePage.keyEnterHelp') }}</p>
-    </div>
-
-    <NoteTitleField v-model="title" />
-
-    <BlockEditor
-      v-if="editorMode === 'blocks'"
-      v-model="blocks"
-      :vault-notes="vaultNotes"
-      :autofocus="false"
-      @inline-prompt="prompt?.request($event)"
-    />
-
-    <div v-else class="flex flex-col gap-2">
-      <textarea
-        v-model="sourceText"
-        rows="24"
-        class="md3-field min-h-[60vh] resize-y font-mono md3-body-md"
-        :aria-label="t('shell.markdownSource', { title })"
+  <article class="note" :data-pane="pane">
+    <template v-if="editorMode === 'blocks'">
+      <div v-if="icon" class="page-icon" aria-hidden="true" data-testid="page-icon">
+        {{ icon }}
+      </div>
+      <div v-else class="page-spacer" />
+      <h1
+        ref="titleEl"
+        class="page-title"
+        :contenteditable="readOnly ? undefined : 'true'"
         spellcheck="false"
+        :data-placeholder="t('notePage.untitled')"
+        @input="onTitleInput"
+        @keydown="onTitleKeydown"
+        @paste="onTitlePaste"
       />
-      <p v-if="sourceError" class="text-sm text-error">
+      <ShellNoteProperties :id="noteId" v-model="frontmatter" :vault="vault" :read-only="readOnly" />
+      <BlockEditor
+        ref="editor"
+        v-model="blocks"
+        :vault-notes="vaultNotes"
+        :autofocus="false"
+        :readonly="readOnly"
+        :preview="preview"
+        @inline-prompt="prompt?.request($event)"
+      />
+    </template>
+    <template v-else>
+      <label class="sr-only" :for="`md-source-${pane}`">{{ t('shell.markdownSource', { title }) }}</label>
+      <textarea
+        :id="`md-source-${pane}`"
+        v-model="sourceText"
+        class="md-source"
+        spellcheck="false"
+        :readonly="readOnly"
+      />
+      <i18n-t keypath="notePage.source" tag="p" class="caption">
+        <template #path>
+          <code class="raw-code">{{ `${noteId}.md` }}</code>
+        </template>
+      </i18n-t>
+      <p v-if="sourceError" class="save-error" role="alert">
         {{ sourceError }}
       </p>
-    </div>
+    </template>
 
-    <p v-if="errorMessage" class="mt-4 text-sm text-error">
-      {{ errorMessage }}
+    <p v-if="errorMessage" class="save-error" role="alert">
+      {{ t('notePage.saveError') }}: {{ errorMessage }}
     </p>
-
-    <NoteFrontmatterPanel
-      v-model:open="frontmatterOpen"
-      v-model:frontmatter="frontmatter"
-    />
     <ShellInlinePrompt ref="prompt" />
-  </div>
+  </article>
 </template>

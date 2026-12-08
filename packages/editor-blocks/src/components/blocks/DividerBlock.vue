@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inject, onMounted, onUnmounted, ref } from 'vue'
+import { computed, inject, onMounted, onUnmounted, ref } from 'vue'
 
 import { blockEditorContextKey } from '../../block-editor-context'
 import type { BlockNode } from '../../types'
@@ -12,16 +12,15 @@ const props = defineProps<{
 const emit = defineEmits<{
   update: [block: BlockNode]
   enter: [offset: number]
-  shiftEnter: [offset: number]
-  backspaceEmpty: []
   deleteBlock: []
-  slashChange: [payload: { active: boolean, query: string, rect: DOMRect | null }]
+  navigate: [direction: 'up' | 'down']
   blur: []
   focus: []
 }>()
 
 const editor = inject(blockEditorContextKey, null)
 const root = ref<HTMLElement | null>(null)
+const readonly = computed(() => editor?.readonly.value ?? false)
 
 onMounted(() => {
   editor?.registerSurface(props.block.id, {
@@ -35,28 +34,34 @@ onUnmounted(() => {
 })
 
 function onKeydown(event: KeyboardEvent) {
+  if (editor?.menuKeydown(event)) return
   if (event.key === 'Enter') {
     event.preventDefault()
     emit('enter', 0)
-    return
   }
-  if (event.key === 'Backspace' || event.key === 'Delete') {
+  else if (event.key === 'Backspace' || event.key === 'Delete') {
     event.preventDefault()
     emit('deleteBlock')
+  }
+  else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    event.preventDefault()
+    emit('navigate', event.key === 'ArrowUp' ? 'up' : 'down')
+  }
+  else if (event.key === '/' && (event.metaKey || event.ctrlKey)) {
+    event.preventDefault()
+    editor?.openBlockMenu(props.block.id, root.value!.getBoundingClientRect())
   }
 }
 </script>
 
 <template>
+  <!-- A divider is focusable (Enter adds a block after it, Backspace removes it). -->
   <div
     ref="root"
-    class="flex items-center py-2"
     role="separator"
-    tabindex="0"
-    @keydown="onKeydown"
+    :tabindex="readonly ? undefined : 0"
+    @keydown="readonly || onKeydown($event)"
     @focus="emit('focus')"
     @blur="emit('blur')"
-  >
-    <hr class="w-full border-0 border-t border-outline-variant">
-  </div>
+  />
 </template>

@@ -3,6 +3,7 @@ import { FluffmindSelect, FluffmindTextField } from '@fluffmind/design-system/sr
 import { computed, inject, onMounted, onUnmounted, ref } from 'vue'
 
 import { blockEditorContextKey } from '../../block-editor-context'
+import { useEditorT } from '../../editor-i18n'
 import type { BlockNode, InlineNode } from '../../types'
 import InlineRichSurface from '../InlineRichSurface.vue'
 
@@ -30,8 +31,6 @@ const emit = defineEmits<{
   update: [block: BlockNode]
   enter: [offset: number]
   shiftEnter: [offset: number]
-  tab: []
-  shiftTab: []
   backspaceEmpty: []
   deleteBlock: []
   slashChange: [payload: { active: boolean, query: string, rect: DOMRect | null }]
@@ -40,6 +39,7 @@ const emit = defineEmits<{
 }>()
 
 const editor = inject(blockEditorContextKey, null)
+const t = useEditorT()
 const bodySurface = ref<InstanceType<typeof InlineRichSurface> | null>(null)
 
 const kind = computed({
@@ -80,15 +80,15 @@ onUnmounted(() => {
       <div class="w-36">
         <FluffmindSelect
           v-model="kind"
-          aria-label="Type de callout"
+          :aria-label="t('callout.kind')"
           :options="kindOptions"
         />
       </div>
       <div class="min-w-0 flex-1">
         <FluffmindTextField
           v-model="title"
-          aria-label="Titre"
-          placeholder="Titre"
+          :aria-label="t('callout.title')"
+          :placeholder="t('callout.title')"
           @focus="emit('focus')"
           @blur="emit('blur')"
         />
@@ -97,11 +97,9 @@ onUnmounted(() => {
     <InlineRichSurface
       ref="bodySurface"
       v-model:inlines="inlines"
-      placeholder="Contenu du callout"
+      :placeholder="t('callout.body')"
       @enter="emit('enter', $event)"
       @shift-enter="emit('shiftEnter', $event)"
-      @tab="emit('tab')"
-      @shift-tab="emit('shiftTab')"
       @backspace-empty="emit('backspaceEmpty')"
       @delete-block="emit('deleteBlock')"
       @slash-change="emit('slashChange', $event)"

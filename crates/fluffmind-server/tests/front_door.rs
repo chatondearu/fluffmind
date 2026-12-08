@@ -196,6 +196,63 @@ async fn notes_and_folders_work_like_the_node_api() {
 }
 
 #[tokio::test]
+async fn a_search_query_is_cut_to_200_characters() {
+    let dir = tempfile::tempdir().unwrap();
+    let phrase = "a".repeat(200);
+    std::fs::write(dir.path().join("long.md"), format!("# Long\n\n{phrase}\n")).unwrap();
+    let app = app(dir.path());
+    // Past 200 characters the query is cut, so the tail never reaches the body scan.
+    let uri = format!("/api/search?q={phrase}{}", "z".repeat(5000));
+    let (status, body) = send(&app, Method::GET, &uri, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body[0]["id"], "long");
+}
+
+#[tokio::test]
+async fn the_daily_template_is_the_foam_one_or_null() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let app = app(root);
+    let (status, body) = send(&app, Method::GET, "/api/daily-template", None).await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::OK, json!({ "template": null }))
+    );
+
+    let template =
+        "---\nfoam_template:\n  filepath: daily/$FOAM_DATE_YEAR.md\n---\n# $FOAM_TITLE\n";
+    std::fs::create_dir_all(root.join(".foam/templates")).unwrap();
+    std::fs::write(root.join(".foam/templates/daily-note.md"), template).unwrap();
+    let (status, body) = send(&app, Method::GET, "/api/daily-template", None).await;
+    assert_eq!(
+        (status, body),
+        (StatusCode::OK, json!({ "template": template }))
+    );
+    // `.foam` stays out of the notes.
+    let (_, body) = send(&app, Method::GET, "/api/notes", None).await;
+    assert_eq!(body["notes"], json!([]));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_daily_template_symlinked_out_of_the_vault_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path().join("vault");
+    std::fs::create_dir_all(vault.join(".foam")).unwrap();
+    std::fs::write(dir.path().join("secret.txt"), "outside").unwrap();
+    std::os::unix::fs::symlink(dir.path(), vault.join(".foam/templates")).unwrap();
+    std::fs::rename(
+        dir.path().join("secret.txt"),
+        dir.path().join("daily-note.md"),
+    )
+    .unwrap();
+    let app = app(&vault);
+    let (status, body) = send(&app, Method::GET, "/api/daily-template", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(!body.to_string().contains("outside"));
+}
+
+#[tokio::test]
 async fn a_body_only_save_never_drops_a_frontmatter_it_cannot_read() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("bad.md");

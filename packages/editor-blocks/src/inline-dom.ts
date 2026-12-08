@@ -84,51 +84,114 @@ export function domToInlines(root: HTMLElement): InlineNode[] {
   return domChildrenToInlines(root)
 }
 
-function renderInline(document: Document, inline: InlineNode): Node {
+/**
+ * The rendered (not focused) look of a live-preview block (PRD-044 UI-5): wikilinks resolved
+ * against the vault (an unresolved one is dashed and creates its note), `#tags` as chips
+ * linking to the tag view. Text only goes through text nodes and checked attributes: note
+ * content never becomes markup.
+ */
+export interface PreviewLinks {
+  /** A wikilink target → its note id, or null when no note has it. */
+  resolve: (target: string) => string | null
+  noteHref: (id: string) => string
+  tagHref: (tag: string) => string
+  /** The tag's tint name (`data-c`, the shell's tag colours). */
+  tagColor: (tag: string) => string
+}
+
+// `#tag` after a space or at the start, as the prototype marks tags in text.
+const TAG_RE = /(^|\s)#([\p{L}\p{N}_/-]+)/gu
+
+function renderText(document: Document, value: string, preview?: PreviewLinks): Node[] {
+  if (!preview) return [document.createTextNode(value)]
+  const nodes: Node[] = []
+  let last = 0
+  for (const m of value.matchAll(TAG_RE)) {
+    const start = m.index + m[1]!.length
+    if (start > last) nodes.push(document.createTextNode(value.slice(last, start)))
+    const tag = m[2]!
+    const chip = document.createElement('a')
+    chip.className = 'tag'
+    chip.href = preview.tagHref(tag)
+    chip.dataset.c = preview.tagColor(tag)
+    chip.dataset.tag = tag
+    chip.dataset.testid = 'tag-chip'
+    chip.contentEditable = 'false'
+    chip.textContent = `#${tag}`
+    nodes.push(chip)
+    last = start + tag.length + 1
+  }
+  if (last < value.length || !nodes.length) nodes.push(document.createTextNode(value.slice(last)))
+  return nodes
+}
+
+function renderWikilink(document: Document, inline: InlineNode, preview?: PreviewLinks): Node {
+  const link = document.createElement('a')
+  const target = inline.target ?? ''
+  const id = preview ? preview.resolve(target) : target
+  link.dataset.wikilink = 'true'
+  link.dataset.target = target
+  if (inline.alias !== undefined) link.dataset.alias = inline.alias
+  link.textContent = inline.alias ?? (inline.value || target)
+  if (!preview) {
+    link.href = `/notes/${encodeURI(target)}`
+    link.className = WIKILINK_CLASS
+    // The parity suite's name for a wikilink (e2e/parity/README.md); the shell opens it.
+    link.dataset.testid = 'wikilink'
+    link.title = target
+    return link
+  }
+  link.contentEditable = 'false'
+  if (id) {
+    link.href = preview.noteHref(id)
+    link.className = 'wikilink'
+    link.dataset.testid = 'wikilink'
+    link.title = target
+  }
+  else {
+    // A click creates the note (the shell's handler), so no href to follow.
+    link.href = '#'
+    link.className = 'wikilink unresolved'
+    link.dataset.testid = 'wikilink-unresolved'
+  }
+  return link
+}
+
+function renderInline(document: Document, inline: InlineNode, preview?: PreviewLinks): Node[] {
   if (inline.type === 'text') {
-    return document.createTextNode(inline.value)
+    return renderText(document, inline.value, preview)
   }
 
   if (inline.type === 'inlineCode') {
     const code = document.createElement('code')
-    code.className = INLINE_CODE_CLASS
+    if (!preview) code.className = INLINE_CODE_CLASS
     code.textContent = inline.value
-    return code
+    return [code]
   }
 
   if (inline.type === 'wikilink') {
-    const link = document.createElement('a')
-    const target = inline.target ?? ''
-    link.href = `/notes/${encodeURI(target)}`
-    link.className = WIKILINK_CLASS
-    link.dataset.wikilink = 'true'
-    // The parity suite's name for a wikilink (e2e/parity/README.md); the shell opens it.
-    link.dataset.testid = 'wikilink'
-    link.dataset.target = target
-    if (inline.alias !== undefined) link.dataset.alias = inline.alias
-    link.title = target
-    link.textContent = inline.alias ?? (inline.value || target)
-    return link
+    return [renderWikilink(document, inline, preview)]
   }
 
   const element = document.createElement(inline.type === 'strong' ? 'strong' : inline.type === 'emphasis' ? 'em' : 'a')
   const children = inline.children?.length
-    ? inline.children.map(child => renderInline(document, child))
+    ? inline.children.flatMap(child => renderInline(document, child, preview))
     : [document.createTextNode(inline.value || inline.url || '')]
   element.append(...children)
 
   if (inline.type === 'link') {
     element.setAttribute('href', sanitizeLinkUrl(inline.url))
-    element.className = LINK_CLASS
+    element.className = preview ? 'web-link' : LINK_CLASS
     element.setAttribute('target', '_blank')
     element.setAttribute('rel', 'noopener noreferrer')
+    if (preview) element.contentEditable = 'false'
   }
 
-  return element
+  return [element]
 }
 
-/** Replace root children with a DOM render of inlines (no Vue). */
-export function writeInlinesToDom(root: HTMLElement, inlines: InlineNode[]): void {
+/** Replace root children with a DOM render of inlines (no Vue); `preview`: live preview's look. */
+export function writeInlinesToDom(root: HTMLElement, inlines: InlineNode[], preview?: PreviewLinks): void {
   const document = root.ownerDocument
-  root.replaceChildren(...inlines.map(inline => renderInline(document, inline)))
+  root.replaceChildren(...inlines.flatMap(inline => renderInline(document, inline, preview)))
 }

@@ -13,11 +13,15 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
 use crate::fsio::write_atomic;
-use crate::index::{in_content_roots, Graph, GraphNode, Index, NoteRead, NoteSummary, SearchHit};
+use crate::index::{
+    in_content_roots, read_lossy, Graph, GraphNode, Index, NoteRead, NoteSummary, SearchHit,
+};
 use crate::parser::{parse_note, serialize_note_file};
 
 /// Marks an explicit (possibly empty) folder; same name as the Node server's.
 pub const FOLDER_MARKER: &str = ".fluffmind-folder";
+/// Where a Foam vault keeps its daily-note template.
+const DAILY_TEMPLATE: &str = ".foam/templates/daily-note.md";
 
 #[derive(Debug)]
 pub enum VaultError {
@@ -169,6 +173,23 @@ impl Vault {
     pub async fn find(&self, query: String, limit: i64) -> Result<Vec<SearchHit>, VaultError> {
         self.with_index(move |index| index.find(&query, limit))
             .await
+    }
+
+    /// Foam's daily-note template, when the vault has one (PRD-044 decision 7): "Today's
+    /// note" fills it in. The index skips `.foam`, so it is read here; a symlink out of the
+    /// vault is refused like any other path.
+    pub async fn daily_template(&self) -> Result<Option<String>, VaultError> {
+        let path = self
+            .contained(join_relative(&self.root, DAILY_TEMPLATE, "Template path")?)
+            .await?;
+        match tokio::task::spawn_blocking(move || read_lossy(&path))
+            .await
+            .map_err(std::io::Error::other)?
+        {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// The deepest existing part of `path` must resolve inside the root: a symlinked

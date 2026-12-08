@@ -28,8 +28,6 @@ const emit = defineEmits<{
   'update:inlines': [inlines: InlineNode[]]
   enter: [offset: number]
   shiftEnter: [offset: number]
-  tab: []
-  shiftTab: []
   backspaceEmpty: []
   deleteBlock: []
   slashChange: [payload: { active: boolean, query: string, rect: DOMRect | null }]
@@ -221,6 +219,7 @@ async function promptWikilink() {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (editor?.menuKeydown(event)) return
   if ((event.metaKey || event.ctrlKey) && !event.altKey) {
     const key = event.key.toLowerCase()
     if (key === 'b') {
@@ -241,17 +240,7 @@ function onKeydown(event: KeyboardEvent) {
     // ⌘K is the app's command palette (PRD-044 UI-4): web links come from the toolbar.
   }
 
-  if (event.key === 'Tab') {
-    event.preventDefault()
-    if (event.shiftKey) {
-      emit('shiftTab')
-    }
-    else {
-      emit('tab')
-    }
-    return
-  }
-
+  // Tab is left to the browser: focus moves on, keyboard users are never trapped in a block.
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault()
     emit('enter', getSelectionOffset(root.value!))
@@ -338,9 +327,9 @@ defineExpose({
   <div class="relative w-full">
     <div
       ref="root"
-      contenteditable
-      role="textbox"
-      tabindex="0"
+      :contenteditable="editor?.readonly.value ? undefined : 'true'"
+      :role="editor?.readonly.value ? undefined : 'textbox'"
+      :tabindex="editor?.readonly.value ? undefined : 0"
       class="inline-rich-surface min-w-0 whitespace-pre-wrap break-words outline-none"
       :class="[textClass, { 'is-empty': isEmpty }]"
       :data-placeholder="placeholder"

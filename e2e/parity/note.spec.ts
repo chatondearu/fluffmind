@@ -10,7 +10,7 @@ test(...item('note.icon', 'page icon from the icon: key, above the title'), asyn
   expect((await icon.boundingBox())!.y).toBeLessThan((await ui.title().boundingBox())!.y)
 })
 
-test(...item('note.title', 'editable title; Enter goes to the first block; renaming updates the # heading'), async ({ page, ui }) => {
+test(...item('note.title', 'editable title; Enter goes to the first block; renaming updates the # heading', { mutates: true }), async ({ page, ui }) => {
   await ui.open(NOTE)
   const title = ui.title()
   await title.click()
@@ -40,7 +40,7 @@ test(...item('note.properties', 'properties: toggle, frontmatter rows, tag chips
   await expect(ui.title()).toHaveText('#people')
 })
 
-test(...item('note.blocks', 'paragraph, headings, bulleted, numbered, to-do (done struck), quote, divider'), async ({ page, ui }) => {
+test(...item('note.blocks', 'paragraph, headings, bulleted, numbered, to-do (done struck), quote, divider', { mutates: true }), async ({ page, ui }) => {
   await ui.open(NOTE)
   await expect(ui.block('p', 'Welcome to the team')).toBeVisible()
   await expect(ui.block('h2')).toHaveText(['First week', 'Tools'])
@@ -66,7 +66,7 @@ test(...item('note.blocks', 'paragraph, headings, bulleted, numbered, to-do (don
   await expect(ui.block('hr')).toHaveCount(1)
 })
 
-test(...item('note.inline', 'wikilinks (resolved / unresolved creates), #tags, code, bold, italic'), async ({ page, ui }) => {
+test(...item('note.inline', 'wikilinks (resolved / unresolved creates), #tags, code, bold, italic', { mutates: true }), async ({ page, ui }) => {
   await ui.open(NOTE)
   const welcome = ui.block('p', 'Welcome to the team')
   const resolved = welcome.getByTestId('wikilink')
@@ -92,7 +92,7 @@ test(...item('note.inline', 'wikilinks (resolved / unresolved creates), #tags, c
   await expect(ui.title()).toHaveText('glossary')
 })
 
-test(...item('note.live-preview', 'the focused block shows its Markdown line; the prefix sets the type'), async ({ page, ui }) => {
+test(...item('note.live-preview', 'the focused block shows its Markdown line; the prefix sets the type', { mutates: true }), async ({ page, ui }) => {
   await ui.open(NOTE)
   const heading = ui.blockText('h2', 'First week')
   await heading.click()
@@ -109,7 +109,7 @@ test(...item('note.live-preview', 'the focused block shows its Markdown line; th
   await expect(ui.block('quote', 'First week')).toBeVisible()
 })
 
-test(...item('note.slash', 'slash menu: block list, filter, ↑ ↓ ↵ Esc, Tab closes'), async ({ page, ui }) => {
+test(...item('note.slash', 'slash menu: block list, filter, ↑ ↓ ↵ Esc, Tab closes', { mutates: true }), async ({ page, ui }) => {
   await ui.open(NOTE)
   await page.getByRole('button', { name: 'Add a block' }).click()
   await page.keyboard.type('/')
@@ -134,7 +134,7 @@ test(...item('note.slash', 'slash menu: block list, filter, ↑ ↓ ↵ Esc, Tab
   await expect(menu).toBeHidden()
 })
 
-test(...item('note.block-handle', 'block handle and ⌘/: Turn into + Delete block'), async ({ page, ui }) => {
+test(...item('note.block-handle', 'block handle and ⌘/: Turn into + Delete block', { mutates: true }), async ({ page, ui }) => {
   await ui.open(NOTE)
   const block = ui.block('p', 'Welcome to the team')
   await block.hover()
@@ -151,7 +151,7 @@ test(...item('note.block-handle', 'block handle and ⌘/: Turn into + Delete blo
   await expect(ui.block('p', 'We write notes')).toHaveCount(0)
 })
 
-test(...item('note.editing-keys', 'Enter splits / continues lists, Backspace removes, arrows move, paste as plain text'), async ({ page, ui }) => {
+test(...item('note.editing-keys', 'Enter splits / continues lists, Backspace removes, arrows move, paste as plain text', { mutates: true }), async ({ page, ui }) => {
   await ui.open(NOTE)
   const blocks = page.locator('[data-testid^="block-"]:not([data-testid="block-text"])')
   await expect(blocks).toHaveCount(8)
@@ -216,7 +216,7 @@ test(...item('note.view-toggle', 'Rendered / Markdown control in the top bar (�
   await expect(page.getByRole('textbox', { name: /Markdown source/ })).toBeVisible()
 })
 
-test(...item('note.save-state', 'save state: "Saving…" then "Saved" with a dot'), async ({ page, ui }) => {
+test(...item('note.save-state', 'save state: "Saving…" then "Saved" with a dot', { mutates: true }), async ({ page, ui }) => {
   await ui.open(NOTE)
   const state = page.getByTestId('save-state')
   await expect(state).toHaveText('Saved')
@@ -236,7 +236,7 @@ test(...item('note.read-only', 'read-only vault: no editing, no New note, badge'
   await expect(page.getByRole('main').getByText('Read-only', { exact: true })).toBeVisible()
 })
 
-test(...item('note.rail-tabs', 'right rail: Backlinks with context, Outgoing (create unresolved), Outline jumps'), async ({ page, ui }) => {
+test(...item('note.rail-tabs', 'right rail: Backlinks with context, Outgoing (create unresolved), Outline jumps', { mutates: true }), async ({ page, ui }) => {
   await ui.open(NOTE)
   const rail = page.getByRole('complementary', { name: 'Linked notes' })
   const tabs = rail.getByRole('tablist', { name: 'Linked notes' })
@@ -272,7 +272,7 @@ test(...item('note.rail-toggle', 'rail toggle; below 1280px the rail sits under 
   expect(r.width).toBeGreaterThan(500)
 })
 
-test(...item('note.daily', 'Today\'s note creates journal/YYYY-MM-DD.md with the journal tag'), async ({ page, ui }) => {
+test(...item('note.daily', 'Today\'s note creates journal/YYYY-MM-DD.md with the journal tag', { mutates: true }), async ({ page, ui }) => {
   await ui.open(NOTE)
   await ui.sidebar().getByRole('button', { name: /Today.s note/ }).click()
   await expect(ui.title()).toHaveText(today())

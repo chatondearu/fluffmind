@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
+import { blockEditorContextKey } from '../block-editor-context'
 import { focusElement, getSelectionOffset, isSelectionCollapsed, setSelectionOffset } from '../contenteditable'
 import { matchSlashQuery } from '../slash-commands'
 
@@ -21,8 +22,6 @@ const emit = defineEmits<{
   'update:modelValue': [value: string]
   enter: [offset: number]
   shiftEnter: [offset: number]
-  tab: []
-  shiftTab: []
   backspaceEmpty: []
   deleteBlock: []
   slashChange: [payload: { active: boolean, query: string, rect: DOMRect | null }]
@@ -30,6 +29,8 @@ const emit = defineEmits<{
   focus: []
 }>()
 
+const editor = inject(blockEditorContextKey, null)
+const readonly = computed(() => editor?.readonly.value ?? false)
 const root = ref<HTMLElement | null>(null)
 const isUnmounting = ref(false)
 const isSyncingDom = ref(false)
@@ -63,18 +64,9 @@ function onBlur() {
   }
 }
 
+// Tab is left to the browser: focus moves on, keyboard users are never trapped in a block.
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Tab') {
-    event.preventDefault()
-    if (event.shiftKey) {
-      emit('shiftTab')
-    }
-    else {
-      emit('tab')
-    }
-    return
-  }
-
+  if (editor?.menuKeydown(event)) return
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault()
     const offset = getSelectionOffset(root.value!)
@@ -154,9 +146,9 @@ defineExpose({
   <div class="relative w-full">
     <div
       ref="root"
-      contenteditable
-      role="textbox"
-      tabindex="0"
+      :contenteditable="readonly ? undefined : 'true'"
+      :role="readonly ? undefined : 'textbox'"
+      :tabindex="readonly ? undefined : 0"
       class="editable-surface min-w-0 whitespace-pre-wrap break-words outline-none"
       :class="[textClass, { 'is-empty': isEmpty }]"
       :data-placeholder="placeholder"

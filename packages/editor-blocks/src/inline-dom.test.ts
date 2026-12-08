@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { domToInlines, sanitizeLinkUrl, writeInlinesToDom } from './inline-dom'
-import { inlinesToMarkdown } from './inlines'
+import { inlinesToMarkdown, parseInlineMarkdown } from './inlines'
 import type { InlineNode } from './types'
 
 describe('inline-dom', () => {
@@ -117,6 +117,35 @@ describe('inline-dom', () => {
         { type: 'link', value: 'x', url: 'javascript:alert(1)', children: [{ type: 'text', value: 'x' }] },
       ])
       expect(root.querySelector('a')?.getAttribute('href')).toBe('')
+    })
+  })
+
+  describe('live preview rendering', () => {
+    const preview = {
+      resolve: (target: string) => target === 'roadmap' ? 'roadmap' : null,
+      noteHref: (id: string) => `/v/handbook/n/${id}`,
+      tagHref: (tag: string) => `/v/handbook/tag/${encodeURIComponent(tag)}`,
+      tagColor: () => 'blue',
+    }
+
+    it('marks resolved and unresolved wikilinks and turns #tags into chips', () => {
+      const root = document.createElement('div')
+      writeInlinesToDom(root, parseInlineMarkdown('See [[roadmap]] and [[glossary]] #process, not a#b. `#code`'), preview)
+      const resolved = root.querySelector('[data-testid="wikilink"]')!
+      expect([resolved.textContent, resolved.getAttribute('href'), resolved.className]).toEqual(['roadmap', '/v/handbook/n/roadmap', 'wikilink'])
+      const unresolved = root.querySelector('[data-testid="wikilink-unresolved"]') as HTMLElement
+      expect([unresolved.textContent, unresolved.dataset.target, unresolved.className]).toEqual(['glossary', 'glossary', 'wikilink unresolved'])
+      const chips = Array.from(root.querySelectorAll('[data-testid="tag-chip"]'))
+      expect(chips.map(c => [c.textContent, c.getAttribute('href')])).toEqual([['#process', '/v/handbook/tag/process']])
+      expect(root.querySelector('code')?.textContent).toBe('#code')
+      expect(root.textContent).toBe('See roadmap and glossary #process, not a#b. #code')
+    })
+
+    it('never turns note text into markup', () => {
+      const root = document.createElement('div')
+      writeInlinesToDom(root, parseInlineMarkdown('<img src=x onerror="alert(1)"> [x](javascript:alert(1)) #<b>t</b>'), preview)
+      expect(root.querySelector('img, b, script')).toBeNull()
+      expect(root.querySelector('a.web-link')?.getAttribute('href')).toBe('')
     })
   })
 })

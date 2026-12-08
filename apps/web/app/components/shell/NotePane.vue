@@ -9,7 +9,7 @@ import { isBoard, noteTitle, resolveWikilink, type NoteDetail } from '../../util
 const props = defineProps<{ vault: string, id: string, pane: 0 | 1 }>()
 
 const { t } = useI18n()
-const { state, noteShown, closeSplit, openSplit, go, createNote } = useShell()
+const { noteShown, closeSplit, openSplit, go, createNote } = useShell()
 const { readOnly } = useVaults()
 const { data: vaultData } = useVaultNotes(() => props.vault)
 
@@ -32,11 +32,8 @@ const title = computed(() => data.value ? noteTitle(data.value.note) : (missing.
 const folders = computed(() => props.id.split('/').slice(0, -1))
 const crumb = computed(() => missing.value ? props.id.split('/').pop()! : title.value)
 const board = computed(() => !!data.value && isBoard(data.value.note))
-// "Show Markdown" on a board opens its file in the editor (UI-7 adds the Board / Markdown switch).
-const asMarkdown = ref(false)
-watch(() => state.value.markdown, (r) => {
-  if (r?.vault === props.vault && r.id === props.id) asMarkdown.value = r.toggle ? !asMarkdown.value : true
-})
+// Markdown mode (per vault, UI-5) shows a board's file too.
+const mode = useViewMode(() => props.vault)
 
 if (props.pane === 0) {
   useViewTitle(title)
@@ -55,8 +52,16 @@ async function create() {
  * (or with Alt), in a new tab with ⌘/Ctrl; an unresolved one creates its note.
  */
 function onClick(event: MouseEvent) {
+  if (event.button !== 0) return
+  // A tag chip in the text: the tag view, in the app.
+  const tag = (event.target as HTMLElement).closest<HTMLAnchorElement>('.bt a[data-tag]')
+  if (tag) {
+    event.preventDefault()
+    void navigateTo(tagPath(props.vault, tag.dataset.tag ?? ''))
+    return
+  }
   const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-wikilink]')
-  if (!link || event.button !== 0) return
+  if (!link) return
   event.preventDefault()
   const target = link.dataset.target ?? ''
   const id = resolveWikilink(target, vaultData.value?.notes ?? [])
@@ -92,11 +97,11 @@ function onClick(event: MouseEvent) {
         </FluffmindButton>
       </div>
     </ShellPage>
-    <ShellPage v-else-if="data && board && !asMarkdown" wide>
+    <ShellPage v-else-if="data && board && mode === 'rendered'" wide>
       <ShellNoteBoard :vault="vault" :note="data.note" :read-only="readOnly" @saved="refresh()" />
     </ShellPage>
     <ShellPage v-else-if="data">
-      <ShellNoteEditor :vault="vault" :note="data.note" :start-in-source="asMarkdown" />
+      <ShellNoteEditor :vault="vault" :note="data.note" :pane="pane" :read-only="readOnly" />
     </ShellPage>
   </section>
 </template>

@@ -2,6 +2,7 @@ import { useToast } from '@fluffmind/design-system/src/components'
 import type { MaybeRefOrGetter } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { openDailyNote } from '../utils/daily-note'
 import { slugifyNoteId } from '../utils/note-document'
 import { pushRecent } from '../utils/palette'
 import { closeTab, openTab, renameTab, type Tabs } from '../utils/shell'
@@ -72,17 +73,13 @@ export function useShell() {
     splitVault: null as string | null,
     /** The next note shown opens a new tab (⌘/Ctrl-click, "Open in new tab"). */
     newTab: false,
-    /**
-     * "Show Markdown": the pane showing this note switches to its source (`n` re-triggers);
-     * `toggle` ("Toggle Markdown / Rendered") switches back too.
-     */
-    markdown: null as (NoteRef & { n: number, toggle?: boolean }) | null,
     /** The "Linked notes" rail is hidden ("Toggle linked notes panel"). */
     railHidden: false,
     renaming: null as NoteRef | null,
     deleting: null as (NoteRef & { title: string }) | null,
   }))
   const allTabs = useState<Record<string, Tabs>>('shell-tabs', () => ({}))
+  const viewMode = (vault: string) => useViewMode(vault)
 
   /** The note of the left pane (the route's), or null off a note page. */
   const currentNote = computed<NoteRef | null>(() => {
@@ -158,17 +155,20 @@ export function useShell() {
     }
   }
 
+  /** "Show Markdown": the vault's notes in Markdown mode (UI-5, remembered), this one shown. */
   function showMarkdown(vault: string, id: string) {
-    state.value.markdown = { vault, id, n: (state.value.markdown?.n ?? 0) + 1 }
+    viewMode(vault).value = 'markdown'
     const onScreen = (currentNote.value?.vault === vault && currentNote.value.id === id)
       || (state.value.splitVault === vault && state.value.split === id)
     if (!onScreen) void go(vault, id)
   }
 
-  /** The left pane's note between Rendered and Markdown. */
+  /** `⌘⇧M`, "Toggle Markdown / Rendered": the current vault between the two modes. */
   function toggleMarkdown() {
     const note = currentNote.value
-    if (note) state.value.markdown = { ...note, n: (state.value.markdown?.n ?? 0) + 1, toggle: true }
+    if (!note) return
+    const mode = viewMode(note.vault)
+    mode.value = mode.value === 'markdown' ? 'rendered' : 'markdown'
   }
 
   function copyLink(id: string) {
@@ -200,11 +200,25 @@ export function useShell() {
     return createNote(vault, id, `# ${t('note.untitled')}\n\n`)
   }
 
-  /** "Today's note": `journal/YYYY-MM-DD` with the journal tag (UI-5 adds the Foam template). */
-  function todaysNote(vault: string) {
-    const d = new Date()
-    const day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-')
-    return createNote(vault, `journal/${day}`, `---\ntags: [journal]\n---\n# ${day}\n\n- \n`)
+  /**
+   * "Today's note" (PRD-044 decision 7): from the vault's Foam template when it has one, else
+   * `journal/YYYY-MM-DD` with the journal tag; an existing one just opens.
+   */
+  async function todaysNote(vault: string) {
+    try {
+      const { id } = await openDailyNote({
+        template: () => $fetch<{ template: string | null }>(vaultApi(vault, 'daily-template')).then(r => r.template),
+        create: (id, content) => $fetch(vaultApi(vault, 'notes'), { method: 'POST', body: { id, content } }).then(() => true, (error) => {
+          if ((error as { statusCode?: number }).statusCode === 409) return false
+          throw error
+        }),
+      }, new Date())
+      await refreshVaultNotes(vault)
+      await go(vault, id)
+    }
+    catch {
+      toast.show(t('sidebar.actionFailed'), 'error')
+    }
   }
 
   /** A note moved (`to`) or went away (`null`): tabs, panes and the URL follow. */

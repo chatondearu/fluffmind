@@ -109,6 +109,11 @@
       "fr": "Français",
       "label": "Language"
     },
+    "noteWidth": {
+      "full": "Full width",
+      "label": "Note width",
+      "readable": "Readable"
+    },
     "theme": {
       "dark": "Dark",
       "label": "Theme",
@@ -202,6 +207,89 @@
     "ok": "OK",
     "rename": "Rename"
   },
+  "editor": {
+    "addBlock": "Add a block",
+    "block": {
+      "done": "Done: {text}"
+    },
+    "callout": {
+      "body": "Callout text",
+      "kind": "Callout type",
+      "title": "Title"
+    },
+    "content": "Note content",
+    "format": {
+      "bold": "Bold",
+      "code": "Code",
+      "italic": "Italic",
+      "link": "Link",
+      "wikilink": "Wikilink"
+    },
+    "image": {
+      "alt": "Alt text",
+      "altMissing": "Describe the image, or mark it decorative.",
+      "altPlaceholder": "What the image shows",
+      "decorative": "Decorative image (no alt text)",
+      "empty": "No image yet: enter its URL.",
+      "url": "URL",
+      "urlPlaceholder": "https://…"
+    },
+    "menu": {
+      "blockActions": "Block actions",
+      "blocks": "Blocks",
+      "delete": "Delete block",
+      "insert": "Insert block",
+      "turnInto": "Turn into"
+    },
+    "mermaid": {
+      "error": "The diagram could not be drawn.",
+      "preview": "Preview",
+      "rendering": "Drawing…",
+      "source": "Source"
+    },
+    "noteLink": {
+      "choose": "Link to a note…",
+      "label": "Note",
+      "open": "Open"
+    },
+    "placeholder": {
+      "blockquote": "Quote",
+      "bulletList": "List",
+      "code": "Code",
+      "heading1": "Heading 1",
+      "heading2": "Heading 2",
+      "heading3": "Heading 3",
+      "orderedList": "List",
+      "paragraph": "Type ‘/’ for commands",
+      "taskList": "To-do"
+    },
+    "slash": {
+      "bulleted": "Bulleted list",
+      "callout": "Callout",
+      "code": "Code block",
+      "date": "Today’s date",
+      "divider": "Divider",
+      "heading1": "Heading 1",
+      "heading2": "Heading 2",
+      "heading3": "Heading 3",
+      "image": "Image",
+      "link": "Link to note",
+      "mermaid": "Mermaid diagram",
+      "numbered": "Numbered list",
+      "quote": "Quote",
+      "table": "Table",
+      "text": "Text",
+      "todo": "To-do"
+    },
+    "table": {
+      "addColumn": "Add column",
+      "addRow": "Add row",
+      "cell": "Row {row}, column {column}",
+      "removeColumn": "Remove column",
+      "removeRow": "Remove row"
+    },
+    "unsupported": "Unsupported block"
+  },
   "graph": {
     "hint": "Click = focus · Double-click = open",
     "notes": "Notes",
@@ -219,47 +307,50 @@
     "folderPrefix": "Folder: {folder}",
     "frontmatterInvalid": "Invalid YAML frontmatter",
     "frontmatterNotMapping": "Frontmatter must be a YAML mapping",
-    "properties": {
-      "add": "Add",
-      "addTagPlaceholder": "Add a tag",
-      "customFields": "Custom fields",
-      "description": "Tags, description and custom YAML fields.",
-      "descriptionLabel": "Description",
-      "descriptionPlaceholder": "Note summary…",
-      "field": "Field",
-      "kanbanBoard": "Kanban board",
-      "kanbanReadonly": "Kanban frontmatter is read-only here.",
-      "key": "Key",
-      "remove": "Remove",
-      "tags": "Tags",
-      "title": "Properties",
-      "value": "Value",
-      "yamlPreview": "YAML preview"
-    },
     "saveFailed": "Save failed.",
     "saved": "Saved",
     "saving": "Saving…",
     "untitled": "Untitled"
   },
   "notePage": {
-    "backlinks": "Backlinks",
-    "blocks": "Rendered",
-    "keyDel": "Del",
-    "keyDelHelp": "delete the block (text not empty)",
-    "keyDelete": "Backspace",
-    "keyDeleteHelp": "delete an empty block",
-    "keyEnter": "Enter",
-    "keyEnterHelp": "new block · in a list, next item",
     "linkUrl": "Link URL",
     "linkUrlPlaceholder": "https://…",
-    "markdown": "Markdown",
     "notFound": "This note does not exist.",
     "properties": "Properties",
+    "property": {
+      "add": "Add property",
+      "edit": "Edit {key}",
+      "key": "Property name",
+      "keyExists": "{key} is already a property.",
+      "path": "path",
+      "remove": "Remove {key}",
+      "save": "Save",
+      "value": "Value",
+      "valueHelp": "Separate list items with commas."
+    },
+    "rail": {
+      "backlinks": "Backlinks {n}",
+      "graphLabel": "Local graph: {title} and {n} linked notes (listed in Backlinks and Outgoing)",
+      "localGraph": "Local graph",
+      "noHeadings": "No headings.",
+      "noOutgoing": "This note links to nothing.",
+      "openGraph": "Open graph",
+      "outgoing": "Outgoing {n}",
+      "outline": "Outline",
+      "toCreate": "Not created yet — click to create",
+      "toggle": "Linked notes panel"
+    },
     "saveError": "Not saved",
     "saved": "Saved",
     "saving": "Saving…",
-    "shortcuts": "Keyboard shortcuts",
-    "untitled": "Untitled"
+    "source": "Editing the file as it is on disk: {path}",
+    "untitled": "Untitled",
+    "view": {
+      "board": "Board",
+      "label": "Editor mode",
+      "markdown": "Markdown",
+      "rendered": "Rendered"
+    }
   },
   "palette": {
     "command": {

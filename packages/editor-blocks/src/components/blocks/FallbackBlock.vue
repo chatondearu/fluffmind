@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
+import { useEditorT } from '../../editor-i18n'
 import { inlinesToMarkdown } from '../../inlines'
 import type { BlockNode } from '../../types'
 
@@ -8,7 +9,8 @@ const props = defineProps<{
   block: BlockNode
 }>()
 
-const label = computed(() => inlinesToMarkdown(props.block.inlines ?? []) || props.block.raw || 'Unsupported block')
+const t = useEditorT()
+const label = computed(() => inlinesToMarkdown(props.block.inlines ?? []) || props.block.raw || t('unsupported'))
 </script>
 
 <template>

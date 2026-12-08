@@ -1,7 +1,12 @@
 export { blockPlainText, blockEditableText, createEmptyBlock, isBlockEmpty, setBlockPlainText } from './block-text'
 export { blocksToMarkdown } from './blocks-to-markdown'
 export { filterSlashCommands, SLASH_COMMANDS } from './slash-commands'
+export type { SlashCommand } from './slash-commands'
 export { BlockEditor, BlockRenderer } from './components'
+export { provideEditorTranslate } from './editor-i18n'
+export type { EditorTranslate } from './editor-i18n'
+export type { PreviewLinks } from './inline-dom'
+export { blockKind, blockToLine, convertBlock, isLineBlock, lineToBlock, splitLine } from './line-block'
 export {
   assignBlockIds,
   ensureTrailingSentinel,

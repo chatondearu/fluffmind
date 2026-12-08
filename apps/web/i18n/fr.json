@@ -109,6 +109,11 @@
       "fr": "Français",
       "label": "Langue"
     },
+    "noteWidth": {
+      "full": "Pleine largeur",
+      "label": "Largeur des notes",
+      "readable": "Lisible"
+    },
     "theme": {
       "dark": "Sombre",
       "label": "Thème",
@@ -202,6 +207,89 @@
     "ok": "Valider",
     "rename": "Renommer"
   },
+  "editor": {
+    "addBlock": "Ajouter un bloc",
+    "block": {
+      "done": "Fait : {text}"
+    },
+    "callout": {
+      "body": "Texte de l’encadré",
+      "kind": "Type d’encadré",
+      "title": "Titre"
+    },
+    "content": "Contenu de la note",
+    "format": {
+      "bold": "Gras",
+      "code": "Code",
+      "italic": "Italique",
+      "link": "Lien",
+      "wikilink": "Wikilink"
+    },
+    "image": {
+      "alt": "Texte alternatif",
+      "altMissing": "Décrivez l’image, ou marquez-la décorative.",
+      "altPlaceholder": "Ce que montre l’image",
+      "decorative": "Image décorative (sans texte alternatif)",
+      "empty": "Pas encore d’image : indiquez son URL.",
+      "url": "URL",
+      "urlPlaceholder": "https://…"
+    },
+    "menu": {
+      "blockActions": "Actions du bloc",
+      "blocks": "Blocs",
+      "delete": "Supprimer le bloc",
+      "insert": "Insérer un bloc",
+      "turnInto": "Transformer en"
+    },
+    "mermaid": {
+      "error": "Le diagramme n’a pas pu être dessiné.",
+      "preview": "Aperçu",
+      "rendering": "Dessin…",
+      "source": "Source"
+    },
+    "noteLink": {
+      "choose": "Lier une note…",
+      "label": "Note",
+      "open": "Ouvrir"
+    },
+    "placeholder": {
+      "blockquote": "Citation",
+      "bulletList": "Liste",
+      "code": "Code",
+      "heading1": "Titre 1",
+      "heading2": "Titre 2",
+      "heading3": "Titre 3",
+      "orderedList": "Liste",
+      "paragraph": "Tapez « / » pour les commandes",
+      "taskList": "À faire"
+    },
+    "slash": {
+      "bulleted": "Liste à puces",
+      "callout": "Encadré",
+      "code": "Bloc de code",
+      "date": "Date du jour",
+      "divider": "Séparateur",
+      "heading1": "Titre 1",
+      "heading2": "Titre 2",
+      "heading3": "Titre 3",
+      "image": "Image",
+      "link": "Lien vers une note",
+      "mermaid": "Diagramme Mermaid",
+      "numbered": "Liste numérotée",
+      "quote": "Citation",
+      "table": "Tableau",
+      "text": "Texte",
+      "todo": "À faire"
+    },
+    "table": {
+      "addColumn": "Ajouter une colonne",
+      "addRow": "Ajouter une ligne",
+      "cell": "Ligne {row}, colonne {column}",
+      "removeColumn": "Retirer une colonne",
+      "removeRow": "Retirer une ligne"
+    },
+    "unsupported": "Bloc non pris en charge"
+  },
   "graph": {
     "hint": "Clic = focus · Double-clic = ouvrir",
     "notes": "Notes",
@@ -219,47 +307,50 @@
     "folderPrefix": "Dossier : {folder}",
     "frontmatterInvalid": "Frontmatter YAML invalide",
     "frontmatterNotMapping": "Le frontmatter doit être un dictionnaire YAML",
-    "properties": {
-      "add": "Ajouter",
-      "addTagPlaceholder": "Ajouter un tag",
-      "customFields": "Champs personnalisés",
-      "description": "Tags, description et champs YAML personnalisés.",
-      "descriptionLabel": "Description",
-      "descriptionPlaceholder": "Résumé de la note…",
-      "field": "Champ",
-      "kanbanBoard": "Tableau kanban",
-      "kanbanReadonly": "Le frontmatter kanban est en lecture seule ici.",
-      "key": "Clé",
-      "remove": "Suppr.",
-      "tags": "Tags",
-      "title": "Propriétés",
-      "value": "Valeur",
-      "yamlPreview": "Aperçu YAML"
-    },
     "saveFailed": "Échec de l’enregistrement.",
     "saved": "Enregistré",
     "saving": "Enregistrement…",
     "untitled": "Sans titre"
   },
   "notePage": {
-    "backlinks": "Liens entrants",
-    "blocks": "Rendu",
-    "keyDel": "Suppr",
-    "keyDelHelp": "supprimer le bloc (texte non vide)",
-    "keyDelete": "Retour arrière",
-    "keyDeleteHelp": "supprimer un bloc vide",
-    "keyEnter": "Entrée",
-    "keyEnterHelp": "nouveau bloc · dans une liste, puce suivante",
     "linkUrl": "URL du lien",
     "linkUrlPlaceholder": "https://…",
-    "markdown": "Markdown",
     "notFound": "Cette note n’existe pas.",
     "properties": "Propriétés",
+    "property": {
+      "add": "Ajouter une propriété",
+      "edit": "Modifier {key}",
+      "key": "Nom de la propriété",
+      "keyExists": "{key} est déjà une propriété.",
+      "path": "chemin",
+      "remove": "Retirer {key}",
+      "save": "Enregistrer",
+      "value": "Valeur",
+      "valueHelp": "Séparez les éléments d’une liste par des virgules."
+    },
+    "rail": {
+      "backlinks": "Liens entrants {n}",
+      "graphLabel": "Graphe local : {title} et {n} notes liées (listées dans Liens entrants et Liens sortants)",
+      "localGraph": "Graphe local",
+      "noHeadings": "Aucun titre.",
+      "noOutgoing": "Cette note ne mène nulle part.",
+      "openGraph": "Ouvrir le graphe",
+      "outgoing": "Liens sortants {n}",
+      "outline": "Plan",
+      "toCreate": "Pas encore créée — cliquez pour la créer",
+      "toggle": "Panneau des notes liées"
+    },
     "saveError": "Non enregistré",
     "saved": "Enregistré",
     "saving": "Enregistrement…",
-    "shortcuts": "Raccourcis clavier",
-    "untitled": "Sans titre"
+    "source": "Vous modifiez le fichier tel qu’il est sur le disque : {path}",
+    "untitled": "Sans titre",
+    "view": {
+      "board": "Tableau",
+      "label": "Mode d’édition",
+      "markdown": "Markdown",
+      "rendered": "Rendu"
+    }
   },
   "palette": {
     "command": {

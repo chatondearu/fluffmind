@@ -1,85 +1,79 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 
-import type { SlashCommand } from '../slash-commands'
+// The slash menu and the "Turn into" menu: a listbox whose active option the focused block
+// names (`aria-activedescendant`), so the caret stays in the block. Keys: BlockEditor.
+export interface MenuOption {
+  id: string
+  label: string
+  hint?: string
+  danger?: boolean
+  /** A separator above it. */
+  separated?: boolean
+}
 
 const props = defineProps<{
-  commands: SlashCommand[]
-  open: boolean
+  id: string
+  label: string
+  heading: string
+  options: MenuOption[]
+  active: number
   anchorRect: DOMRect | null
 }>()
 
 const emit = defineEmits<{
-  select: [command: SlashCommand]
-  close: []
+  select: [index: number]
 }>()
 
-const activeIndex = ref(0)
+const el = ref<HTMLElement | null>(null)
+const style = ref<Record<string, string>>({})
 
-const style = computed(() => {
-  if (!props.anchorRect) {
-    return { top: '0px', left: '0px' }
-  }
-  return {
-    top: `${props.anchorRect.bottom + 4}px`,
-    left: `${props.anchorRect.left}px`,
-  }
+// Below the block, or above it when there is no room (and never off screen).
+watch(() => [props.anchorRect, props.options.length] as const, async () => {
+  const r = props.anchorRect
+  if (!r) return
+  style.value = { top: `${r.bottom + 4}px`, left: `${r.left}px` }
+  await nextTick()
+  const h = el.value?.offsetHeight ?? 0
+  const w = el.value?.offsetWidth ?? 0
+  const top = r.bottom + 4 + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 4) : r.bottom + 4
+  style.value = { top: `${top}px`, left: `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px` }
+}, { immediate: true })
+
+watch(() => props.active, async () => {
+  await nextTick()
+  el.value?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
 })
-
-watch(
-  () => props.commands,
-  () => {
-    activeIndex.value = 0
-  },
-)
-
-function onSelect(command: SlashCommand) {
-  emit('select', command)
-}
-
-function onKeydown(event: KeyboardEvent) {
-  if (!props.open || props.commands.length === 0) return
-
-  if (event.key === 'ArrowDown') {
-    event.preventDefault()
-    activeIndex.value = (activeIndex.value + 1) % props.commands.length
-  } else if (event.key === 'ArrowUp') {
-    event.preventDefault()
-    activeIndex.value = (activeIndex.value - 1 + props.commands.length) % props.commands.length
-  } else if (event.key === 'Enter') {
-    event.preventDefault()
-    const command = props.commands[activeIndex.value]
-    if (command) onSelect(command)
-  } else if (event.key === 'Escape') {
-    event.preventDefault()
-    emit('close')
-  }
-}
-
-defineExpose({ onKeydown })
 </script>
 
 <template>
   <Teleport to="body">
     <div
-      v-if="open && commands.length > 0"
-      class="slash-menu md3-menu fixed z-50 min-w-56"
+      :id="id"
+      ref="el"
+      class="block-menu"
+      role="listbox"
+      :aria-label="label"
       :style="style"
       @mousedown.prevent
     >
-      <ul class="max-h-64 overflow-y-auto py-1">
-        <li v-for="(command, index) in commands" :key="`${command.type}-${command.level ?? 0}-${command.label}`">
-          <button
-            type="button"
-            class="md3-nav-item w-full flex-col items-start rounded-xl"
-            :class="{ 'md3-nav-item-active': index === activeIndex }"
-            @click="onSelect(command)"
-          >
-            <span class="md3-title-sm">{{ command.label }}</span>
-            <span class="md3-label-md">{{ command.description }}</span>
-          </button>
-        </li>
-      </ul>
+      <div class="block-menu-label" role="presentation">
+        {{ heading }}
+      </div>
+      <template v-for="(option, index) in options" :key="option.id">
+        <div v-if="option.separated" class="block-menu-sep" role="presentation" />
+        <div
+          :id="option.id"
+          class="block-menu-item"
+          :class="{ danger: option.danger }"
+          role="option"
+          :aria-selected="index === active"
+          @click="emit('select', index)"
+        >
+          <span class="grow">{{ option.label }}</span>
+          <span v-if="option.hint" class="desc">{{ option.hint }}</span>
+        </div>
+      </template>
     </div>
   </Teleport>
 </template>
