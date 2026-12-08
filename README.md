@@ -25,6 +25,19 @@ bridge for AI agents, and accounts when you want them ([ADR-021](./foam/decision
 
 ## Quick start
 
+### Homebrew (macOS, Linux x86-64)
+
+```sh
+brew tap chatondearu/fluffmind https://github.com/chatondearu/fluffmind
+brew install fluffmind
+fluffmind serve        # then open http://127.0.0.1:8788 (see § Laptop for what the first start does)
+```
+
+The tap is this repository (`Formula/fluffmind.rb`); it installs the binary of the newest
+release, pre-releases included. `brew upgrade fluffmind` moves to the next one. Why Homebrew
+on macOS: the binary is not signed by Apple, and Gatekeeper blocks it when a browser downloads
+it; Homebrew downloads with `curl`, which leaves no quarantine mark, so it runs as is.
+
 ### Laptop (2 steps, 1 file)
 
 1. Download your archive from the [releases](https://github.com/chatondearu/fluffmind/releases)
@@ -46,8 +59,9 @@ bridge for AI agents, and accounts when you want them ([ADR-021](./foam/decision
    tar -xzf fluffmind-darwin-arm64.tar.gz
    ```
 
-   **macOS:** the binary is not signed yet. Downloaded with a browser, macOS refuses to run it
-   ("cannot be verified"): run `xattr -d com.apple.quarantine fluffmind` once. **Windows:**
+   **macOS:** the binary is not signed. Downloaded with a browser, macOS refuses to run it
+   ("cannot be verified"): use § Homebrew, or run `xattr -dr com.apple.quarantine fluffmind`
+   once. **Windows:**
    SmartScreen may warn the same way: More info → Run anyway.
 2. Run it, then open http://127.0.0.1:8788:
 

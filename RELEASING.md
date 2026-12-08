@@ -35,6 +35,17 @@ daemon crate keeps its own version.
    git push origin v<version>
    ```
 
+5. Once the GitHub Release is published, point the Homebrew formula at it (the tap is this
+   repository, `Formula/fluffmind.rb`), on a branch, and merge the PR when CI is green:
+
+   ```sh
+   git switch -c chore/brew-<version> origin/main
+   scripts/bump-formula.sh <version>   # downloads the 3 archives, hashes them, checks SHA256SUMS
+   git commit -am "chore(brew): fluffmind <version>"
+   ```
+
+   The script stops if a hash disagrees with `SHA256SUMS`. Never push it to `main` directly.
+
 ## What CI does on the tag
 
 1. **version**: the tag, `Cargo.toml` and `package.json` agree, and `CHANGELOG.md` has a
@@ -70,6 +81,9 @@ image is pushed.
   `./fluffmind --version` prints `fluffmind <version>`.
 - `docker pull ghcr.io/chatondearu/fluffmind:<version>` works without logging in (see
   below for the first release).
+- After the formula PR (step 5) is merged: `brew update && brew upgrade fluffmind` (or
+  `brew install fluffmind` after the `brew tap` of README § Homebrew), then
+  `brew test fluffmind` and `fluffmind --version`.
 
 **First release only**: GHCR creates the `fluffmind` package **private**, even from a public
 repository. Make it public once: GitHub profile → **Packages** → `fluffmind` → **Package

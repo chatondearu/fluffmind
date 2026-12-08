@@ -5,12 +5,20 @@ files), MCP for AI agents and, on a server, accounts.
 
 ## On a laptop (2 steps)
 
+On macOS or Linux x86-64, Homebrew does step 1 (and macOS runs the unsigned binary as is,
+because Homebrew downloads with `curl`):
+
+```sh
+brew tap chatondearu/fluffmind https://github.com/chatondearu/fluffmind
+brew install fluffmind
+```
+
 1. Download `fluffmind-<os>-<arch>` from
    [Releases](https://github.com/chatondearu/fluffmind/releases) (`darwin-arm64`,
    `darwin-x64`, `linux-x64`, `win-x64`) and unpack it: one file, `fluffmind`
    (`fluffmind.exe` on Windows). `SHA256SUMS` lists each archive's checksum. The macOS
-   binary is not signed yet: if macOS refuses to run it, run
-   `xattr -d com.apple.quarantine fluffmind` once.
+   binary is not signed: if macOS refuses to run it, run
+   `xattr -dr com.apple.quarantine fluffmind` once.
 2. Run it on a folder of notes and open http://127.0.0.1:8788:
 
    ```sh
