@@ -291,10 +291,27 @@
     "unsupported": "Bloc non pris en charge"
   },
   "graph": {
-    "hint": "Clic = focus · Double-clic = ouvrir",
-    "notes": "Notes",
-    "subtitle": "Visualise les liens entre tes notes.",
-    "title": "Graphe"
+    "allTags": "Tous les tags",
+    "colour": {
+      "folder": "Dossier",
+      "none": "Aucune",
+      "tag": "Tag"
+    },
+    "colourBy": "Couleur par",
+    "filter": "Filtrer les notes",
+    "filterPlaceholder": "Titre ou chemin",
+    "filters": "Filtres du graphe",
+    "fit": "Ajuster",
+    "help": "Clique sur un nœud pour l’ouvrir. Au clavier : utilise la liste sous le graphe.",
+    "label": "Graphe de {n} notes et {e} liens. Les mêmes notes sont listées en dessous pour le clavier.",
+    "links": "— {n} lien | — {n} lien | — {n} liens",
+    "list": "Notes liées (alternative clavier)",
+    "orphans": "Afficher les orphelines",
+    "tag": "Tag",
+    "title": "Graphe",
+    "zoom": "Zoom",
+    "zoomIn": "Zoom avant",
+    "zoomOut": "Zoom arrière"
   },
   "home": {
     "intro": "Choisis une note dans la barre latérale ou crée une page avec le bouton {plus} dans un dossier.",
@@ -344,6 +361,7 @@
     "saved": "Enregistré",
     "saving": "Enregistrement…",
     "source": "Vous modifiez le fichier tel qu’il est sur le disque : {path}",
+    "titleLabel": "Titre de la note",
     "untitled": "Sans titre",
     "view": {
       "board": "Tableau",

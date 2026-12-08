@@ -14,7 +14,7 @@ import { useI18n } from 'vue-i18n'
 import { useNoteAutosave, type EditorMode } from '../../composables/useNoteAutosave'
 import { buildNoteSourceFile, parseNoteSourceFile } from '../../utils/note-source'
 import { splitTitleFromBlocks, blocksWithTitle } from '../../utils/note-title'
-import { resolveWikilink, tagColor, type NoteDetail } from '../../utils/shell'
+import { otherPaneInVault, resolveWikilink, tagColor, type NoteDetail } from '../../utils/shell'
 
 // The note page (PRD-044 UI-5, wireframes 1–2): icon, title, properties, the live-preview
 // block editor (ADR-008), or the whole file in Markdown mode. Mounted once per note: the
@@ -134,9 +134,15 @@ function switchToBlocks(): boolean {
   return true
 }
 
+// A file whose YAML does not parse stays in Markdown. The vault's mode goes back to Markdown
+// only when no other pane shows the vault: that pane keeps the mode it switched to.
+const { state: shell, currentNote } = useShell()
 watch(mode, (next) => {
   if (next === 'markdown' && editorMode.value === 'blocks') switchToSource()
-  else if (next === 'rendered' && editorMode.value === 'source' && !switchToBlocks()) mode.value = 'markdown'
+  else if (next === 'rendered' && editorMode.value === 'source' && !switchToBlocks()
+    && !otherPaneInVault(props.vault, props.pane, currentNote.value?.vault ?? null, shell.value.splitVault, shell.value.split)) {
+    mode.value = 'markdown'
+  }
 }, { immediate: true })
 
 // The title is a plain-text `h1`: written by hand, so a re-render never moves the caret.
@@ -173,16 +179,21 @@ onBeforeUnmount(() => {
         {{ icon }}
       </div>
       <div v-else class="page-spacer" />
-      <h1
-        ref="titleEl"
-        class="page-title"
-        :contenteditable="readOnly ? undefined : 'true'"
-        spellcheck="false"
-        :data-placeholder="t('notePage.untitled')"
-        @input="onTitleInput"
-        @keydown="onTitleKeydown"
-        @paste="onTitlePaste"
-      />
+      <!-- The heading stays a heading; the editable text inside it is a named textbox. -->
+      <h1 class="page-title">
+        <span
+          ref="titleEl"
+          class="page-title-text"
+          :contenteditable="readOnly ? undefined : 'true'"
+          :role="readOnly ? undefined : 'textbox'"
+          :aria-label="readOnly ? undefined : t('notePage.titleLabel')"
+          spellcheck="false"
+          :data-placeholder="t('notePage.untitled')"
+          @input="onTitleInput"
+          @keydown="onTitleKeydown"
+          @paste="onTitlePaste"
+        />
+      </h1>
       <ShellNoteProperties :id="noteId" v-model="frontmatter" :vault="vault" :read-only="readOnly" />
       <BlockEditor
         ref="editor"

@@ -49,7 +49,7 @@ function startAdd() {
 function add() {
   const key = newKey.value.trim()
   if (!key) return
-  if (key in frontmatter.value) {
+  if (Object.hasOwn(frontmatter.value, key)) {
     keyError.value = t('notePage.property.keyExists', { key })
     return
   }

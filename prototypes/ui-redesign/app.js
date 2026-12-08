@@ -581,7 +581,8 @@
       <section class="graph-list" aria-labelledby="gl-h"><h2 id="gl-h" class="micro">Linked notes (keyboard alternative)</h2><ul id="graphList"></ul></section></div>`
   }
   function graphData () {
-    const ids = Object.keys(notes())
+    // Sorted by id, as the app gets them from the core: the layout depends on the order (UI-6).
+    const ids = Object.keys(notes()).sort()
     const edges = []
     for (const a of ids) {
       for (const l of linksOf(a)) {

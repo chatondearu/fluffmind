@@ -291,10 +291,27 @@
     "unsupported": "Unsupported block"
   },
   "graph": {
-    "hint": "Click = focus · Double-click = open",
-    "notes": "Notes",
-    "subtitle": "See the links between your notes.",
-    "title": "Graph"
+    "allTags": "All tags",
+    "colour": {
+      "folder": "Folder",
+      "none": "None",
+      "tag": "Tag"
+    },
+    "colourBy": "Colour by",
+    "filter": "Filter notes",
+    "filterPlaceholder": "Title or path",
+    "filters": "Graph filters",
+    "fit": "Fit",
+    "help": "Click a node to open it. Keyboard: use the list below the graph.",
+    "label": "Graph of {n} notes and {e} links. The same notes are listed below for keyboard use.",
+    "links": "— {n} links | — {n} link | — {n} links",
+    "list": "Linked notes (keyboard alternative)",
+    "orphans": "Show orphans",
+    "tag": "Tag",
+    "title": "Graph",
+    "zoom": "Zoom",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out"
   },
   "home": {
     "intro": "Pick a note in the sidebar or create a page with the {plus} button in a folder.",
@@ -344,6 +361,7 @@
     "saved": "Saved",
     "saving": "Saving…",
     "source": "Editing the file as it is on disk: {path}",
+    "titleLabel": "Note title",
     "untitled": "Untitled",
     "view": {
       "board": "Board",

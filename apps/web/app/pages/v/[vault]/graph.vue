@@ -2,7 +2,7 @@
 import type { GraphData } from '../../../utils/vault-types'
 import { useI18n } from 'vue-i18n'
 
-// The vault's graph (moved from `/graph`; UI-6 redesigns it). One page per vault.
+// The vault's graph (PRD-044 UI-6). One page per vault.
 definePageMeta({ key: route => String(route.params.vault) })
 
 const { t } = useI18n()
@@ -19,14 +19,10 @@ useViewTitle(() => t('graph.title'))
 
 <template>
   <section class="pane" :aria-label="t('graph.title')">
-    <ShellPage wide>
-      <h1 class="page-title">
-        {{ t('graph.title') }}
-      </h1>
-      <p class="caption">
-        {{ t('graph.hint') }}
-      </p>
-      <GraphView v-if="data" :nodes="data.nodes" :edges="data.edges" @select-node="id => navigateTo(notePath(vault, id))" />
-    </ShellPage>
+    <!-- The prototype shows no title on the graph; the page still has its h1. -->
+    <h1 class="sr-only">
+      {{ t('graph.title') }}
+    </h1>
+    <GraphView v-if="data" :vault="vault" :data="data" />
   </section>
 </template>

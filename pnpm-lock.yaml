@@ -65,9 +65,6 @@ importers:
       reka-ui:
         specifier: ^2.10.1
         version: 2.10.1(vue@3.5.39(typescript@5.9.3))
-      v-network-graph:
-        specifier: ^0.9.23
-        version: 0.9.23(d3-force@3.0.0)(vue@3.5.39(typescript@5.9.3))
       vue:
         specifier: ^3.5.39
         version: 3.5.39(typescript@5.9.3)
@@ -454,9 +451,6 @@ packages:
 
   '@colordx/core@5.5.0':
     resolution: {integrity: sha512-3PxTH8itZzltK0U9jTwVVnjLXvnDYuq3m+QXsHkENxWiPRh4WaoLcs1SQjqgZ55kS+QyirpH5BVwzP2gMVG6EQ==}
-
-  '@dash14/svg-pan-zoom@3.6.9':
-    resolution: {integrity: sha512-6u+KTQec+9+3bRdk2mReix8AGsp2mB40cw0iYfQQzo22QBkeCNpXl2amnfwQzK7xB9oH/62Wvf2z7l6l2w+csA==}
 
   '@docsearch/css@3.8.2':
     resolution: {integrity: sha512-y05ayQFyUmCXze79+56v/4HpycYF3uFqB78pLPrSV5ZKAlDuIAAJNhaRi8tTdRNXh05yxX/TyNnzD6LwSM89vQ==}
@@ -6380,15 +6374,6 @@ packages:
     resolution: {integrity: sha512-6ZxzVpzDXDa3bJWaHilVayA+BH/1zmxCJoVgvmqJnid/gPoKHxUrS/aC/T6LGQtNHT+XHG9fXPJB4d+IrU30Ew==}
     hasBin: true
 
-  v-network-graph@0.9.23:
-    resolution: {integrity: sha512-DByEHnwjTxgOjpyxEW48PyWTLTYcAxGtzMg6EW1dL5Jntx1OxP07NUzFjPB8IN1Qjerd6mqRrLphJCWubXnHPw==}
-    peerDependencies:
-      d3-force: ^3.0.0
-      vue: ^3.5.13
-    peerDependenciesMeta:
-      d3-force:
-        optional: true
-
   valibot@1.4.2:
     resolution: {integrity: sha512-gjdCvJ6d3RyHAneqxMYMW9QMCwYMb3jpOO0IyHZV1bnRHFBHrX3VkIILt5XYR0WhwHiH7Mty8ovuPZ/O3gamrg==}
     peerDependencies:
@@ -7138,8 +7123,6 @@ snapshots:
   '@cloudflare/kv-asset-handler@0.4.2': {}
 
   '@colordx/core@5.5.0': {}
-
-  '@dash14/svg-pan-zoom@3.6.9': {}
 
   '@docsearch/css@3.8.2': {}
 
@@ -13700,15 +13683,6 @@ snapshots:
   util-deprecate@1.0.2: {}
 
   uuid@14.0.1: {}
-
-  v-network-graph@0.9.23(d3-force@3.0.0)(vue@3.5.39(typescript@5.9.3)):
-    dependencies:
-      '@dash14/svg-pan-zoom': 3.6.9
-      lodash-es: 4.18.1
-      mitt: 3.0.1
-      vue: 3.5.39(typescript@5.9.3)
-    optionalDependencies:
-      d3-force: 3.0.0
 
   valibot@1.4.2(typescript@5.9.3):
     optionalDependencies:
