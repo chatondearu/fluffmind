@@ -68,7 +68,8 @@ Cards created by UI slices for work they did not ship.
 - [[ui-redesign-shell-footer-lock-test]] (from UI-3): the footer ships in UI-3, its test `shell.footer` needs a PIN-locked app instance and UI-8's lock card, so the item moved to UI-8. **Done in UI-8** (projects `app-pin`, `app-password`; `palette.commands` part `pin`).
 - [[ui-redesign-onboarding-git-clone]] (from UI-8): the onboarding's "Git remote" card is shown disabled ("not available yet"): the binary cannot clone a repository. Existing folder and new empty folder ship.
 - [[ui-redesign-onboarding-default-vault]] (after UI-8, from [[rust-core-default-vault]]): a fresh install starts with vault `notes`; the onboarding should show and rename it instead of forcing a creation.
-- From UI-8, for UI-9 (`settings.security-solo`): the lock page types a PIN in 6 one-digit fields, while `fluffmind set-pin` (PRD-043) and the prototype's "Change…" dialog ("New PIN (6+ digits)") take 6 or more; a longer PIN is pasted whole. The Change dialog should say so, or PINs become exactly 6 digits (owner decision).
+- From UI-8, for UI-9 (`settings.security-solo`): the lock page types a PIN in 6 one-digit fields, while `fluffmind set-pin` (PRD-043) and the prototype's "Change…" dialog ("New PIN (6+ digits)") take 6 or more; a longer PIN is pasted whole. The Change dialog should say so, or PINs become exactly 6 digits (owner decision). **Done in UI-9**: PINs stay 6+ digits; `set-pin` and Settings → Security write `[auth] pin_length`, and the lock page renders that many fields (6 to 12; a longer or older PIN shows 6 and is pasted whole).
+- From UI-9 (`settings.team-invites`, owner decision 2026-12-08): the binary keeps invitation links hashed, so a pending row has Revoke but no "Copy link"; the link is copied in the Invite people dialog, when it is created (prototype gap in the test).
 - [[ui-redesign-vault-menu-agents-hint]] (from UI-3): the "agents" hint of `shell.vault-menu` needs the vault list to say which vaults have agent access; with UI-9.
 - [[ui-redesign-tree-folder-actions]] (from UI-3): folder create / rename / delete in the tree (the old sidebar had them, the prototype has none); owner decision first.
 - Found in UI-3, for UI-5 (`note.editing-keys`): the editor keeps Tab inside a note (the title and every block take it), so keyboard users cannot Tab out of a note body; the shell is reachable before it (skip link, sidebar, top bar). **Done in UI-5**: Tab only indents a list item that can indent, otherwise focus moves on.
@@ -116,13 +117,13 @@ Also at the bottom: graph filters (below the graph) and zoom buttons (bottom-rig
 - [x] `found.icons` Lucide line icons (UnoCSS `preset-icons`, PRD-044 decision 6) everywhere instead of Unicode glyphs (search, plus, settings, chevrons, file, folder, graph, panels, split, lock, sun/moon, tag, ×, ⋯, menu, calendar, board, grip, code, users, key, star, check, link, copy, git, trash) → UI-1
 - [x] `found.font` Inter (prototype falls back to the system font) and the type scale of the brief → UI-1
 - [x] `found.i18n` Every UI string from the EN / FR message files (English default; the prototype is English only, French is added on top) → UI-1 (setup), each slice for its screens
-- [ ] `found.buttons` Buttons primary / secondary / ghost / danger / danger-fill, icon buttons with labels → UI-9 (components: UI-2)
+- [x] `found.buttons` Buttons primary / secondary / ghost / danger / danger-fill, icon buttons with labels → UI-9 (components: UI-2)
 - [x] `found.fields` Text fields, selects, radio groups, checkboxes with label, help and error text → UI-8 (components: UI-2)
 - [x] `found.segmented-tabs` Segmented control (`aria-pressed`) and underline tabs (ARIA tabs) → UI-5 (components: UI-2)
 - [x] `found.menus` Menus: keyboard arrows, Esc returns focus to the trigger, outside click closes, opens above when no room below → UI-3 (components: UI-2)
 - [x] `found.dialog` Modal dialog (native-dialog behaviour: focus inside, Esc, backdrop, focus back to the trigger), Enter submits the primary action → UI-3 (components: UI-2)
 - [x] `found.toasts` Toasts at the bottom centre, `role="status"`, auto-dismiss; "Copied: …" after every copy button → UI-3 (components: UI-2)
-- [ ] `found.secret` Secret/endpoint box with a copy button → UI-9 (components: UI-2)
+- [x] `found.secret` Secret/endpoint box with a copy button → UI-9 (components: UI-2)
 
 The seven `found.*` items above test the components on the screens that use them (sidebar menus, Rename dialog, note top bar, onboarding form, graph filters, settings Agents/Vault), so each one is ticked by the card that ships its screen, not by UI-2 (orchestrator decision on the UI-2 scope ask, 2026-12-07). UI-2 ships the components and a dev-only demo route (`/dev/components`).
 
@@ -202,19 +203,19 @@ The seven `found.*` items above test the components on the screens that use them
 
 ### Settings
 
-- [ ] `settings.layout` Settings layout: section list (Appearance, Vault, Agents, Security, Team in team mode) + pane filling the rest of the main area; mobile: horizontal section strip at the bottom, above the bottom bar → UI-9
-- [ ] `settings.container` One settings content container: every section and every Team tab left-aligned with the same max width (`settings-content-width`); fields, tables and tabs take the container's full width; no per-section widths → UI-9
-- [ ] `settings.appearance` Appearance: Theme, Language (English / Français; not in the prototype yet), Open notes in (Rendered/Markdown), Note width → UI-9
-- [ ] `settings.vault` Vault: Name, Folder (read-only, help), Content roots, Git snapshots radios + status + "Snapshot now", owner-only notice, Danger zone "Remove vault…" with a confirm dialog that keeps the folder → UI-9
-- [ ] `settings.agents` Agents: MCP endpoint with copy, tokens table (name, scope chip, created, last used, Revoke with confirm), "Create token" dialog (name, scope) showing the secret once with copy → UI-9
-- [ ] `settings.security-solo` Security (solo): lock mode No lock / PIN / Master password with the loopback note, Change… dialog (new + repeat), Lock now → UI-9
-- [ ] `settings.security-team` Security (team): own sessions table, Sign out per session, Sign out everywhere, Change password… → UI-9
-- [ ] `settings.team-members` Team → Members: filter, Invite people, table (disabled badge, teams chips, role select, `⋯` menu: reset-password link, sign out everywhere, disable user) → UI-9
-- [ ] `settings.team-teams` Team → Teams: table with members and vaults, New team → UI-9
-- [ ] `settings.team-access` Team → Vault access: vault select, grants table (team chip or person, access select, Remove), Add team or person, role legend → UI-9
-- [ ] `settings.team-invites` Team → Invitations: pending links (grants, expiry, uses, Copy link, Revoke) → UI-9
-- [ ] `settings.invite-dialog` Invite dialog: team, vault + access, expiry, single use, "Create link" shows the link with copy and "no email is sent" → UI-9
-- [ ] `settings.mobile` Mobile: the Team tabs sit at the bottom of the section (sticky above the section strip); "Invite people", "New team" and "Create token" sit under their table, full width → UI-9
+- [x] `settings.layout` Settings layout: section list (Appearance, Vault, Agents, Security, Team in team mode) + pane filling the rest of the main area; mobile: horizontal section strip at the bottom, above the bottom bar → UI-9 (two tests: a team part and a solo part, owner decision 2026-12-08)
+- [x] `settings.container` One settings content container: every section and every Team tab left-aligned with the same max width (`settings-content-width`); fields, tables and tabs take the container's full width; no per-section widths → UI-9
+- [x] `settings.appearance` Appearance: Theme, Language (English / Français; not in the prototype yet), Open notes in (Rendered/Markdown), Note width → UI-9
+- [x] `settings.vault` Vault: Name, Folder (read-only, help), Content roots, Git snapshots radios + status + "Snapshot now", owner-only notice, Danger zone "Remove vault…" with a confirm dialog that keeps the folder → UI-9
+- [x] `settings.agents` Agents: MCP endpoint with copy, tokens table (name, scope chip, created, last used, Revoke with confirm), "Create token" dialog (name, scope) showing the secret once with copy → UI-9
+- [x] `settings.security-solo` Security (solo): lock mode No lock / PIN / Master password with the loopback note, Change… dialog (new + repeat), Lock now → UI-9 (two tests: `none`, and `pin` for Lock now on a PIN-locked instance)
+- [x] `settings.security-team` Security (team): own sessions table, Sign out per session, Sign out everywhere, Change password… → UI-9
+- [x] `settings.team-members` Team → Members: filter, Invite people, table (disabled badge, teams chips, role select, `⋯` menu: reset-password link, sign out everywhere, disable user) → UI-9
+- [x] `settings.team-teams` Team → Teams: table with members and vaults, New team → UI-9
+- [x] `settings.team-access` Team → Vault access: vault select, grants table (team chip or person, access select, Remove), Add team or person, role legend → UI-9
+- [x] `settings.team-invites` Team → Invitations: pending links (grants, expiry, uses, Copy link, Revoke) → UI-9 (app: no Copy link on a pending row, § Deferred work)
+- [x] `settings.invite-dialog` Invite dialog: team, vault + access, expiry, single use, "Create link" shows the link with copy and "no email is sent" → UI-9
+- [x] `settings.mobile` Mobile: the Team tabs sit at the bottom of the section (sticky above the section strip); "Invite people", "New team" and "Create token" sit under their table, full width → UI-9
 
 ## Acceptance
 
