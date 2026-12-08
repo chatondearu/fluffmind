@@ -52,6 +52,7 @@ Index: [[decisions/index|All ADRs]]
 | [[../prd/PRD-043-rust-core|PRD-043 Rust core]] | [[../plans/PLAN-043-rust-core|PLAN-043]] | approved; slices R0–R8 on [[board/epic-rust-core|epic card]] |
 | [[../prd/PRD-044-ui-redesign|PRD-044 UI redesign]] | _(slices on the epic card)_ | draft (proposal + prototype); UI-1…UI-10 on [[board/epic-ui-redesign|epic card]], after R4a |
 | [[../prd/PRD-045-remote-servers|PRD-045 Remote servers]] | _(slices on the epic card)_ | approved (owner 2026-12-08); RS1…RS6 on [[board/epic-remote-servers|epic card]] |
+| [[../prd/PRD-046-attachments|PRD-046 Images and PDFs]] | _(slices on the epic card)_ | approved (owner 2026-12-08); A1…A4 on [[board/epic-attachments|epic card]] |
 
 **Next / resume (2026-12-07):** direction B decided — [[board/epic-rust-core|epic Rust core]], first slice [[board/rust-core-r0-no-nested-git-init|R0]] is ready. Mesh (daemon + iroh) is frozen.
 

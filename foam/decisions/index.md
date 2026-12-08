@@ -29,6 +29,7 @@
 | [[ADR-023-plain-svg-graph|ADR-023]] | The graph is a plain SVG with the prototype's layout (no v-network-graph) | accepted |
 | [[ADR-024-github-vault-deploy-keys|ADR-024]] | GitHub vaults: per-vault SSH deploy keys, pinned host keys | accepted |
 | [[ADR-025-remote-servers-local-proxy|ADR-025]] | Remote servers through the local binary (proxy + per-device credential) | accepted |
+| [[ADR-026-vault-attachments|ADR-026]] | Vault attachments: `attachments/` folder, relative Markdown links, served behind the note gate | accepted |
 
 "Superseded" ADRs describe the v1 code that [[../../plans/PLAN-043-rust-core|PLAN-043]] slice R8 deleted (kept for history). "Frozen" ADRs describe code kept in the tree but not developed (owner D4).
 
