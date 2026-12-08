@@ -18,9 +18,11 @@ use fluffmind_server::{agent, desktop, migrate};
 
 /// Fluffmind core server (ADR-021). Saves write files only; no Git on the save path.
 ///
-/// Desktop: `fluffmind` with no command serves on 127.0.0.1:8788 and opens your browser on
-/// it (`--no-open` or FLUFFMIND_NO_OPEN=1: don't); if a fluffmind already runs there, it
-/// just opens the browser. The serve options below apply to it too.
+/// Desktop: `fluffmind` with no command serves on 127.0.0.1:8788 and opens the app on it, in
+/// its own window on macOS and Windows (closing it stops fluffmind), else in your browser
+/// (`--browser`: the browser anyway; `--no-open` or FLUFFMIND_NO_OPEN=1: neither); if a
+/// fluffmind already runs there, it just opens the app on it. The serve options below apply
+/// to it too.
 ///
 /// First start: with no vault ever configured, `serve` creates vault `notes` in
 /// FLUFFMIND_DEFAULT_VAULT (empty: none), else /vaults/notes when /vaults exists (the image),
@@ -190,9 +192,13 @@ struct ServeArgs {
     /// never off loopback or in a container)
     #[arg(long)]
     open: bool,
-    /// Never open a browser (also FLUFFMIND_NO_OPEN set to any value but empty or 0)
+    /// Never open the app (also FLUFFMIND_NO_OPEN set to any value but empty or 0)
     #[arg(long)]
     no_open: bool,
+    /// No command: open the default browser instead of the app window (builds with a window:
+    /// macOS, Windows)
+    #[arg(long)]
+    browser: bool,
 }
 
 fn env_token() -> Option<String> {
@@ -259,21 +265,28 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         open: args.open,
         no_open: args.no_open,
         env_no_open: desktop::env_opt_out(std::env::var("FLUFFMIND_NO_OPEN").ok().as_deref()),
+        browser: args.browser,
+        window: desktop::WINDOW,
         container: desktop::in_container(),
         display: desktop::has_display(),
         host: &args.host,
     };
-    let open = match launch.browser() {
-        desktop::Browser::Open => true,
-        desktop::Browser::Skip => false,
-        desktop::Browser::Refuse(why) => {
-            println!("not opening a browser: {why}");
-            false
+    let show = launch.show();
+    let open: Option<fn(&str)> = match show {
+        desktop::Show::Window => Some(desktop::open_window),
+        desktop::Show::Browser => Some(desktop::open_in_browser),
+        desktop::Show::Skip => None,
+        desktop::Show::Refuse(why) => {
+            println!("not opening the app: {why}");
+            None
         }
     };
-    // Before anything is written: a second double-click only brings the app up again.
-    if open && desktop::reuse_running(&args.host, args.port, desktop::open_in_browser).await {
-        return Ok(());
+    // Before anything is written: a second double-click only brings the app up again (a
+    // window on the running one, e.g. the brew service, ends with this process alone).
+    if let Some(open) = open {
+        if desktop::reuse_running(&args.host, args.port, open).await {
+            return Ok(());
+        }
     }
     let token = env_token();
     // Exactly "1", as the Node server's S0 guard.
@@ -383,9 +396,6 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         println!("vault {} = {}", vault.id, vault.path.display());
     }
     println!("Press Ctrl+C to stop.");
-    if open {
-        desktop::open_in_browser(&url);
-    }
     // An open event stream never ends by itself: give connections 1 s after the signal.
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     // The peer address keys the per-client login limiter.
@@ -394,13 +404,29 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         shutdown_signal().await;
         let _ = stop.send(());
     });
-    tokio::select! {
-        result = server.into_future() => result.map_err(|e| e.to_string()),
-        _ = async {
-            let _ = stopped.await;
-            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        } => Ok(()),
+    let window = show == desktop::Show::Window;
+    // Off this thread: the window holds it until it closes (and closing ends the process).
+    let serving = tokio::spawn(async move {
+        let result = tokio::select! {
+            result = server.into_future() => result.map_err(|e| e.to_string()),
+            _ = async {
+                let _ = stopped.await;
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            } => Ok(()),
+        };
+        // Ctrl+C with a window open: nothing else would end the process.
+        if window {
+            if let Err(e) = &result {
+                eprintln!("{e}");
+            }
+            std::process::exit(i32::from(result.is_err()));
+        }
+        result
+    });
+    if let Some(open) = open {
+        open(&url);
     }
+    serving.await.map_err(|e| e.to_string())?
 }
 
 fn token(args: TokenArgs) -> Result<(), String> {
@@ -544,7 +570,10 @@ async fn shutdown_signal() {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let cli = Cli::parse();
+    // Finder may pass `-psn_<n>` to Fluffmind.app's executable (a first launch): not ours.
+    let cli = Cli::parse_from(
+        std::env::args_os().filter(|arg| !arg.to_string_lossy().starts_with("-psn_")),
+    );
     let result = match cli.command {
         None => serve(cli.serve, true).await,
         Some(Command::Serve(args)) => serve(args, false).await,
@@ -599,6 +628,13 @@ mod tests {
         assert!(!cli.serve.no_open);
         let cli = Cli::try_parse_from(["fluffmind", "--no-open", "--port", "9000"]).unwrap();
         assert!(cli.serve.no_open && cli.serve.port == 9000);
+        assert!(!Cli::try_parse_from(["fluffmind"]).unwrap().serve.browser);
+        assert!(
+            Cli::try_parse_from(["fluffmind", "--browser"])
+                .unwrap()
+                .serve
+                .browser
+        );
         // Serve options belong to the bare run or to `serve`, never both.
         assert!(Cli::try_parse_from(["fluffmind", "--port", "9000", "serve"]).is_err());
         let Some(Command::Serve(serve)) =

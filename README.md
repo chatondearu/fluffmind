@@ -30,7 +30,7 @@ bridge for AI agents, and accounts when you want them ([ADR-021](./foam/decision
 ```sh
 brew tap chatondearu/fluffmind https://github.com/chatondearu/fluffmind
 brew install fluffmind
-fluffmind              # opens http://127.0.0.1:8788 in your browser (see § Laptop for what the first start does)
+fluffmind              # opens the app on http://127.0.0.1:8788: its own window on macOS, your browser on Linux (see § Laptop)
 ```
 
 The tap is this repository (`Formula/fluffmind.rb`); it installs the binary of the newest
@@ -64,7 +64,8 @@ reinstall the wrapper into a folder later in `PATH` (`FLUFFMIND_BIN_DIR`), or ca
 ### Laptop (2 steps, 1 file)
 
 1. Download your archive from the [releases](https://github.com/chatondearu/fluffmind/releases)
-   and unpack it (one file: `fluffmind`, or `fluffmind.exe`):
+   and unpack it (one file: `fluffmind`, or `fluffmind.exe`; on macOS also `Fluffmind.app`,
+   the same program to drag into Applications):
 
    | OS | Archive |
    | -- | ------- |
@@ -83,24 +84,33 @@ reinstall the wrapper into a folder later in `PATH` (`FLUFFMIND_BIN_DIR`), or ca
    ```
 
    **macOS:** the binary is not signed. Downloaded with a browser, macOS refuses to run it
-   ("cannot be verified"): use § Homebrew, or run `xattr -dr com.apple.quarantine fluffmind`
-   once. **Windows:**
+   ("cannot be verified"): use § Homebrew, or run
+   `xattr -dr com.apple.quarantine fluffmind Fluffmind.app` once. **Windows:**
    SmartScreen may warn the same way: More info → Run anyway.
-2. Run it (or double-click it): it opens Fluffmind in your browser at http://127.0.0.1:8788.
+2. Run it (or double-click it, or open `Fluffmind.app`): it serves on http://127.0.0.1:8788
+   and opens the app on it.
 
    ```sh
    ./fluffmind                   # first start: creates vault `notes`, see below
    ./fluffmind --vault ~/notes   # or a folder of notes you already have
    ```
 
-   Keep the terminal window open while you use it; Ctrl+C stops it. Running it again while it
-   runs just opens the browser on it. `--no-open` (or `FLUFFMIND_NO_OPEN` set to anything but empty or `0`) skips the browser;
-   `fluffmind serve` is the same server without it, for scripts and services.
+   **macOS and Windows:** the app opens in its own window (the system WebView: WebKit on macOS,
+   WebView2 on Windows; no browser needed). Closing the window stops Fluffmind. Links to other
+   sites, mail links and files to download open in your browser (a locked instance asks the
+   browser to sign in once). `--browser` opens your browser instead of the window.
+   **Linux:** the app opens in your browser (the Linux binary is static and has no window);
+   keep the terminal open while you use it, Ctrl+C stops it.
 
-**Install it as an app:** in Chrome or Edge, the install icon in the address bar (or menu →
-Cast, save and share → Install page as app); in Safari on macOS, File → Add to Dock. Fluffmind
-then opens in its own window with a Dock or taskbar icon. The window needs the server running:
-start `fluffmind` first.
+   Running it again while it runs just opens the app on it (a window on a running `fluffmind`,
+   a Homebrew service for instance, closes without stopping it). `--no-open` (or
+   `FLUFFMIND_NO_OPEN` set to anything but empty or `0`) opens nothing; `fluffmind serve` is the
+   same server without it, for scripts and services.
+
+**Install it as an app (browser):** in Chrome or Edge, the install icon in the address bar (or
+menu → Cast, save and share → Install page as app); in Safari on macOS, File → Add to Dock.
+Fluffmind then opens in its own window with a Dock or taskbar icon. The window needs the server
+running: start `fluffmind` first.
 
 The first run without `--vault` creates vault `notes` in `~/Documents/FluffMind/notes`
 (`~/FluffMind/notes` without a Documents folder; `FLUFFMIND_DEFAULT_VAULT` picks another

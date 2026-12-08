@@ -291,7 +291,7 @@ Order: S0 → S1 → S2 → S3 → S4 → S5a → S5b. S0 is a few hours and is 
 - No CRDT or same-note collaboration.
 - ~~No porting the server to Rust (option B) while the core UX gaps are open.~~ Overridden 2026-12-07: the owner chose option B; the port follows [[../../plans/PLAN-043-rust-core|PLAN-043]] (strangler, parity gates, Node feature freeze).
 - No new sync protocol in S1–S5. The snapshot is `git add -A && commit && pull --rebase && push`, nothing more.
-- No Electron/Tauri shell (vision non-goal stays).
+- No Electron/Tauri shell (vision non-goal stays). Amended 2026-12-09 (owner): a system WebView window inside the binary is allowed, [[../decisions/ADR-027-native-desktop-window|ADR-027]]; Electron and the Tauri framework stay out.
 
 ## 5. Migration path for existing vaults and workspaces
 

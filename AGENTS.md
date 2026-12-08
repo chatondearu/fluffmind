@@ -300,7 +300,13 @@ Desktop light mode (`desktop.rs`): `fluffmind` with no command is `serve` with i
 plus opening the default browser (`open`, `xdg-open`, ShellExecute) once listening; never off
 loopback, in a container, without a display (Linux) or with `--no-open`. When a fluffmind
 already answers `/health` (`"app": "fluffmind"`) on the port, it opens that one and exits 0.
-Tests inject the opener (`reuse_running`): never launch a real browser from a test. The SPA
+Tests inject the opener (`reuse_running`): never launch a real browser from a test.
+Native window (ADR-027, `window.rs`): cargo feature `window` (wry + tao, muda on macOS), on in
+the macOS and Windows release builds only (never the musl build or the image: WebKitGTK is
+dynamic); the no-command run then opens a system WebView window instead of the browser
+(`--browser` keeps the browser; `desktop::Launch::show`), closing it ends the process, links
+off the app origin go to the browser (`desktop::route`). Never open a real window from a test.
+`package-portable.mjs` adds `Fluffmind.app` (the binary hard-linked) to the darwin archives. The SPA
 is installable by its manifest alone (`apps/web/public/manifest.webmanifest`, icons from
 `node scripts/pwa-icons.mjs`), no service worker; the manifest and icons are public like
 `/health` (`server.rs::PWA_FILES`: static, no data), every other build file keeps the lock. Every v1 variable (`AUTH_DISABLED`, `BETTER_AUTH_*`, `GITHUB_*`,
