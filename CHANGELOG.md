@@ -6,6 +6,11 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0-beta.3] - 2026-12-08
+
+Fluffmind on a laptop feels like an app: install it with Homebrew, run `fluffmind` and the
+browser opens on it, and install the UI as a window of its own.
+
 ### Added
 
 - **Homebrew tap** in this repository: `brew tap chatondearu/fluffmind
@@ -28,6 +33,12 @@ All notable changes to Fluffmind are listed here. The format follows
 
 - `GET /health` answers `{ "ok": true, "app": "fluffmind" }` (was `{ "ok": true }`), so a
   second run can tell a running fluffmind from another program on the port.
+
+### Security
+
+- A locked instance now serves the web manifest and its three icons without a session, like
+  `/health`, so a browser can install the app from the lock page. They are static build files
+  with no data; every other file still needs a session.
 
 ## [2.0.0-beta.2] - 2026-12-08
 
@@ -164,6 +175,7 @@ on a copy of your notes first, and report issues on GitHub.
 - **macOS binaries are not signed** yet: the first run needs
   `xattr -d com.apple.quarantine fluffmind` (README § Laptop).
 
-[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.2...HEAD
+[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.3...HEAD
+[2.0.0-beta.3]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.2...v2.0.0-beta.3
 [2.0.0-beta.2]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.1...v2.0.0-beta.2
 [2.0.0-beta.1]: https://github.com/chatondearu/fluffmind/releases/tag/v2.0.0-beta.1
