@@ -637,7 +637,7 @@ fn authorize(
     }
 }
 
-/// Every route except `/health` (and `/login` when locked, `/invite/*` and `/password/*` in
+/// Every route except `/health`, the PWA files (and `/login` when locked, `/invite/*` and `/password/*` in
 /// team mode) needs
 /// the bearer token (when set) or a session (when locked or in team mode); a page request
 /// without either gets the lock or sign-in page. A team session also needs the route's role
@@ -672,6 +672,7 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
         && !path.starts_with("/core/");
     let agent = need == Need::Agent;
     let public = path == "/health"
+        || PWA_FILES.contains(&path)
         || (path == "/login" && (secret.is_some() || state.team.is_some()))
         || (need == Need::Public && state.team.is_some());
     let locked = state.token.is_some() || secret.is_some() || state.team.is_some();
@@ -745,6 +746,15 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
     }
     next.run(request).await
 }
+
+/// The installable app's manifest and icons (desktop light mode): static build files with no
+/// data, public so a browser fetching them without the session cookie still can install.
+const PWA_FILES: [&str; 4] = [
+    "/manifest.webmanifest",
+    "/icon-192.png",
+    "/icon-512.png",
+    "/apple-touch-icon.png",
+];
 
 /// `app` tells a second `fluffmind` run that this port is already its app (`desktop.rs`).
 async fn health() -> Json<Value> {

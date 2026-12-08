@@ -52,6 +52,11 @@ impl Launch<'_> {
     }
 }
 
+/// `FLUFFMIND_NO_OPEN`: any value opts out but an empty one or `0` (unset = open).
+pub fn env_opt_out(value: Option<&str>) -> bool {
+    value.is_some_and(|v| !v.is_empty() && v != "0")
+}
+
 /// Docker's and Podman's marker files.
 pub fn in_container() -> bool {
     Path::new("/.dockerenv").exists() || Path::new("/run/.containerenv").exists()
@@ -193,6 +198,16 @@ mod tests {
             ..launch()
         };
         assert_eq!(env.browser(), Browser::Skip);
+    }
+
+    #[test]
+    fn the_env_opt_out_is_any_value_but_empty_or_zero() {
+        for value in [None, Some(""), Some("0")] {
+            assert!(!env_opt_out(value), "{value:?}");
+        }
+        for value in ["1", "true", "yes"] {
+            assert!(env_opt_out(Some(value)), "{value}");
+        }
     }
 
     #[test]

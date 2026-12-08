@@ -51,6 +51,7 @@ fn team_with(token: Option<&str>) -> Fixture {
     let spa = root.path().join("spa");
     std::fs::create_dir_all(&spa).unwrap();
     std::fs::write(spa.join("200.html"), "<div id=__nuxt>the app</div>").unwrap();
+    std::fs::write(spa.join("icon-192.png"), "png").unwrap();
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(data.join("fluffmind.toml"), TOML).unwrap();
 
@@ -760,6 +761,9 @@ async fn every_route_but_health_login_and_invitations_needs_an_account() {
     assert_eq!(login.status, StatusCode::OK);
     let health = call(app, request(&Method::GET, "/health", None, None)).await;
     assert_eq!(health.status, StatusCode::OK);
+    // The installable app's icon (static, no data).
+    let icon = call(app, request(&Method::GET, "/icon-192.png", None, None)).await;
+    assert_eq!((icon.status, icon.text.as_str()), (StatusCode::OK, "png"));
     // An unknown invitation is public but gone.
     let invite = call(
         app,

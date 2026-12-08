@@ -90,7 +90,7 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   argon2id hash to `[auth]` in `fluffmind.toml` and end every session. Sessions live in
   `<data dir>/fluffmind.db` (SQLite, `schema_version` migrations at start, token stored as
   SHA-256); cookie `fm_session` is `HttpOnly; SameSite=Strict`, plus `Secure` off loopback
-  (so serve a LAN/VPS bind over HTTPS). Every route except `/health` and `/login` needs a
+  (so serve a LAN/VPS bind over HTTPS). Every route except `/health`, `/login` and the PWA files needs a
   session or the bearer token; a page request gets the binary's own lock page (401), never
   the SPA (`lock.html`, the prototype's lock card since UI-8: 6 PIN digit fields, Show/Hide,
   "N attempts left" from a 401's `attemptsLeft`, a live countdown from `retryAfter` / a 429's
@@ -243,7 +243,8 @@ loopback, in a container, without a display (Linux) or with `--no-open`. When a 
 already answers `/health` (`"app": "fluffmind"`) on the port, it opens that one and exits 0.
 Tests inject the opener (`reuse_running`): never launch a real browser from a test. The SPA
 is installable by its manifest alone (`apps/web/public/manifest.webmanifest`, icons from
-`node scripts/pwa-icons.mjs`), no service worker. Every v1 variable (`AUTH_DISABLED`, `BETTER_AUTH_*`, `GITHUB_*`,
+`node scripts/pwa-icons.mjs`), no service worker; the manifest and icons are public like
+`/health` (`server.rs::PWA_FILES`: static, no data), every other build file keeps the lock. Every v1 variable (`AUTH_DISABLED`, `BETTER_AUTH_*`, `GITHUB_*`,
 `DATABASE_URL`, `WORKSPACES_ROOT`, `VAULT_READONLY`, `SYNC_MODE`, `FLUFFMIND_DAEMON_*`, …) is
 gone; `migrate-from-v1` still reads `VAULT_PATH`, `WORKSPACES_ROOT` and `SYNC_MODE`.
 

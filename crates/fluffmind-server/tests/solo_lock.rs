@@ -30,6 +30,7 @@ fn locked(secret: Secret, value: &str, token: Option<&str>, secure_cookie: bool)
     std::fs::create_dir_all(spa.join("_nuxt")).unwrap();
     std::fs::write(spa.join("200.html"), "<div id=__nuxt>the app</div>").unwrap();
     std::fs::write(spa.join("_nuxt/app.js"), "console.log('the app')").unwrap();
+    std::fs::write(spa.join("manifest.webmanifest"), "{\"name\":\"Fluffmind\"}").unwrap();
     std::fs::write(vault.path().join("secret.md"), "# Secret note\n").unwrap();
     // As `fluffmind serve` does: the lock comes from the data dir's fluffmind.toml.
     let lock = Lock::new(secret, value).unwrap();
@@ -318,6 +319,18 @@ async fn every_route_but_health_and_login_needs_a_session() {
     // The public ones.
     let health = call(app, request(&Method::GET, "/health", None, None)).await;
     assert_eq!(health.status, StatusCode::OK);
+    // The installable app's manifest (static, no data); other build files stay locked.
+    let manifest = call(
+        app,
+        request(&Method::GET, "/manifest.webmanifest", None, None),
+    )
+    .await;
+    assert_eq!(
+        (manifest.status, manifest.text.as_str()),
+        (StatusCode::OK, "{\"name\":\"Fluffmind\"}")
+    );
+    let script = call(app, request(&Method::GET, "/_nuxt/app.js", None, None)).await;
+    assert_eq!(script.status, StatusCode::UNAUTHORIZED);
     let page = call(app, request(&Method::GET, "/login", None, None)).await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.text.contains("id=\"unlock\"") && page.text.contains("--fm-primary"));
