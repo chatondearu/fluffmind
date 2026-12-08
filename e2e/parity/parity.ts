@@ -33,7 +33,7 @@ export interface Instance { name: string, mode: Mode, lock: Lock }
 
 /** Team instance accounts `open()` signs in with (data.js users, seeded by e2e/parity/instances.mjs). */
 const TEAM_ACCOUNTS = { ada: 'ada@example.org', linus: 'linus@example.org' }
-const TEAM_PASSWORD = 'fluffmind-parity'
+export const TEAM_PASSWORD = 'fluffmind-parity'
 
 /**
  * On the app, a team test with no lock is a signed-in member: its instance has lock `users`,
@@ -224,7 +224,7 @@ export const test = base.extend<{ ui: UI }>({
 })
 
 /** A TCP port nothing listens on right now. */
-function freePort (): Promise<number> {
+export function freePort (): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer()
     server.once('error', reject)

@@ -40,13 +40,14 @@ const answers = base => fetch(`${base}/health`).then(r => r.ok, () => false)
 
 /**
  * Starts one instance; resolves to `{ url, stop }` once it answers (and, for team, is seeded).
- * `lock`: `pin` or `password` locks a solo instance first.
+ * `lock`: `pin` or `password` locks a solo instance first. `only`: that vault alone, and a team
+ * instance with its first admin only (data.js's people and grants name all three vaults).
  */
-export async function startInstance ({ bin, out, port, team = false, lock = 'none' }) {
+export async function startInstance ({ bin, out, port, team = false, lock = 'none', only }) {
   const base = `http://127.0.0.1:${port}`
   if (await answers(base))
     throw new Error(`${base} already answers /health: a parity instance left over from another run? Stop it, then run again.`)
-  const vault = spawnSync(process.execPath, [path.join(here, 'test-vault.mjs'), out], { stdio: 'inherit' })
+  const vault = spawnSync(process.execPath, [path.join(here, 'test-vault.mjs'), out, ...(only ? [only] : [])], { stdio: 'inherit' })
   if (vault.status !== 0)
     throw new Error(`test-vault.mjs ${out}: exit ${vault.status}`)
   if (lock === 'pin' || lock === 'password') {
@@ -73,7 +74,8 @@ export async function startInstance ({ bin, out, port, team = false, lock = 'non
       await sleep(200)
     }
     if (team) {
-      await seed(base)
+      if (!only)
+        await seed(base)
     }
     else {
       const cookie = SECRETS[lock] ? await unlock(base, SECRETS[lock]) : undefined

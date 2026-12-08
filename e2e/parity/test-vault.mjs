@@ -1,12 +1,12 @@
 // Writes the prototype's fake data (prototypes/ui-redesign/data.js) out as a real test vault,
 // so the `app` target serves the same notes as the prototype (README.md § Targets):
 //
-//   node e2e/parity/test-vault.mjs <out dir>
+//   node e2e/parity/test-vault.mjs <out dir> [vault id]
 //   fluffmind serve --data-dir <out dir>/data
 //
 // <out dir>/vaults/<id>/<note>.md per prototype vault (Handbook, neomind, Archive) and
 // <out dir>/data/fluffmind.toml declaring them, Handbook first (a solo instance serves the
-// first vault). Archive is read-only in the team shape through a `read` grant (data.js
+// first vault). With a vault id, that vault alone (one-vault.spec.ts). Archive is read-only in the team shape through a `read` grant (data.js
 // `grants`), which instances.mjs sets through the API: fluffmind.toml has no such field.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -16,15 +16,16 @@ import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const out = process.argv[2]
+const [out, only] = process.argv.slice(2)
 if (!out) {
-  console.error('usage: node e2e/parity/test-vault.mjs <out dir>')
+  console.error('usage: node e2e/parity/test-vault.mjs <out dir> [vault id]')
   process.exit(2)
 }
 
 const context = { window: {} }
 vm.runInNewContext(readFileSync(path.join(here, '../../prototypes/ui-redesign/data.js'), 'utf8'), context)
-const { vaults } = context.window.FM_DATA
+const vaults = context.window.FM_DATA.vaults.filter(v => !only || v.id === only)
+assert.ok(vaults.length, `no vault ${only} in data.js`)
 
 const root = path.resolve(out)
 rmSync(root, { recursive: true, force: true })
