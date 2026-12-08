@@ -883,7 +883,8 @@ mod tests {
         assert!(!text.contains("update"), "{text}");
         assert!(with_remote(&text, "missing", &auto).is_err());
         // A `remote` alone (migrate-from-v1's note, any host) is no GitHub vault.
-        let migrated = "[[vaults]]\nid = \"a\"\npath = \"/srv/a\"\nremote = \"https://git.example/r.git\"\n";
+        let migrated =
+            "[[vaults]]\nid = \"a\"\npath = \"/srv/a\"\nremote = \"https://git.example/r.git\"\n";
         assert_eq!(parse(migrated, base).unwrap()[0].remote, None);
         for bad in [
             "remote = \"file:///srv/r.git\"\nbranch = \"main\"",
