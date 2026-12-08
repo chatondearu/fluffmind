@@ -13,9 +13,20 @@ const { state, noteShown, closeSplit, openSplit, go, createNote } = useShell()
 const { readOnly } = useVaults()
 const { data: vaultData } = useVaultNotes(() => props.vault)
 
-const { data, error, refresh } = useFetch<NoteDetail>(() => noteApi(props.vault, props.id), {
-  key: () => `note:${props.vault}:${props.id}`,
-})
+// Component state, not useFetch: a pane lives for one note, and a useFetch key whose
+// components had all unmounted came back empty when the note was opened again.
+const data = ref<NoteDetail | null>(null)
+const error = ref<unknown>(null)
+async function refresh() {
+  try {
+    data.value = await $fetch<NoteDetail>(noteApi(props.vault, props.id))
+    error.value = null
+  }
+  catch (e) {
+    error.value = e
+  }
+}
+void refresh()
 const missing = computed(() => !!error.value && !data.value)
 const title = computed(() => data.value ? noteTitle(data.value.note) : (missing.value ? t('shell.missing.title') : props.id.split('/').pop()!))
 const folders = computed(() => props.id.split('/').slice(0, -1))
