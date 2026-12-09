@@ -4,16 +4,21 @@ import { useI18n } from 'vue-i18n'
 
 import { openDailyNote } from '../utils/daily-note'
 import { slugifyNoteId } from '../utils/note-document'
-import { pushRecent } from '../utils/palette'
+import { parentFolder, pushRecent } from '../utils/palette'
 import { refusedMessage } from '../utils/remotes'
 import { leaveRightPane } from './useLeaveGuard'
-import { closeTab, openTab, renameTab, type Tabs } from '../utils/shell'
-import { notesOf, refreshVaultNotes } from './useVaultTree'
+import { flushNotes, noteChanged } from './useOpenNotes'
+import { vaultInfo } from './useVaults'
+import type { VaultInvalidateClientEvent } from './useVaultInvalidate'
+import { closeTab, movedTo, moveTabs, movesWith, openTab, type Tabs } from '../utils/shell'
+import { moveSummary, refusal, type LinksReport } from '../utils/tree-menu'
+import { moveExpanded, notesOf, refreshVaultNotes, setFolderExpanded } from './useVaultTree'
 
 // App shell state (PRD-044 UI-3): sidebar, drawer, tabs (localStorage per vault, decision 5),
-// the split pane, the last note per vault, and the note dialogs the menus open.
+// the split pane, the last note per vault, and the note and folder dialogs the menus open.
 
-interface NoteRef { vault: string, id: string }
+/** A note, or a folder (`folder`, `id` its path), of a vault. */
+interface NoteRef { vault: string, id: string, folder?: boolean }
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -79,7 +84,10 @@ export function useShell() {
     railHidden: false,
     renaming: null as NoteRef | null,
     deleting: null as (NoteRef & { title: string }) | null,
+    /** "New folder here": the folder it goes in ('' = the vault root). */
+    creatingFolder: null as { vault: string, parent: string } | null,
   }))
+  const palette = usePalette()
   const allTabs = useState<Record<string, Tabs>>('shell-tabs', () => ({}))
   const viewMode = (vault: string) => useViewMode(vault)
 
@@ -200,12 +208,13 @@ export function useShell() {
     await go(vault, id)
   }
 
-  /** "New note": `untitled`, `untitled-2`, … */
-  function newNote(vault: string) {
-    const base = slugifyNoteId(t('note.untitled'))
+  /** "New note" (in `folder`: "New note here"): `untitled`, `untitled-2`, … */
+  function newNote(vault: string, folder = '') {
+    const base = (folder ? `${folder}/` : '') + slugifyNoteId(t('note.untitled'))
     const ids = new Set(notesOf(vault).map(n => n.id))
     let id = base
     for (let i = 2; ids.has(id); i++) id = `${base}-${i}`
+    if (folder) setFolderExpanded(vault, folder, true)
     return createNote(vault, id, `# ${t('note.untitled')}\n\n`)
   }
 
@@ -230,21 +239,83 @@ export function useShell() {
     }
   }
 
-  /** A note moved (`to`) or went away (`null`): tabs, panes and the URL follow. */
-  async function noteMoved(vault: string, from: string, to: string | null) {
-    setTabs(vault, renameTab(tabsOf(vault), from, to))
-    if (state.value.splitVault === vault && state.value.split === from) {
-      if (to) state.value.split = to
-      // Deleted: nothing left to save.
-      else dropSplit()
+  /**
+   * A note or folder (`folder`) moved to `to` or went away (`null`), here or in another window
+   * (the `moved` event, ADR-028 § 7): tabs, the split, the URL, recent and last notes and the
+   * open folders follow. Running it twice (the answer, then the event) changes nothing more.
+   */
+  async function itemMoved(vault: string, from: string, to: string | null, folder: boolean) {
+    const follow = (id: string) => movesWith(id, from, folder) ? to === null ? null : movedTo(id, from, to) : id
+    setTabs(vault, moveTabs(tabsOf(vault), from, to, folder))
+    const last = lastNote(vault)
+    if (last && follow(last) !== last) write(lastNoteKey(vault), follow(last))
+    const recent = recentNotes(vault)
+    if (recent.some(id => follow(id) !== id))
+      write(recentKey(vault), recent.map(follow).filter((id): id is string => id !== null))
+    if (folder) moveExpanded(vault, from, to)
+    const split = state.value.splitVault === vault ? state.value.split : null
+    if (split && follow(split) !== split) {
+      const next = follow(split)
+      // Deleted: nothing left to save. Moved elsewhere with an unsaved edit: its editor asks
+      // first; staying keeps the text, whose save then says the note moved (409 `gone`).
+      if (!next) dropSplit()
+      else if (await leaveRightPane()) state.value.split = next
     }
     await refreshVaultNotes(vault)
     const left = currentNote.value
-    if (left?.vault !== vault || left.id !== from) return
-    if (to) return navigateTo(notePath(vault, to), { replace: true })
+    if (left?.vault !== vault || follow(left.id) === left.id) return
+    const next = follow(left.id)
+    if (next) return navigateTo(notePath(vault, next), { replace: true })
     const tabs = tabsOf(vault)
-    const next = tabs.list[tabs.active]
-    return navigateTo(next ? notePath(vault, next) : `/v/${encodeURIComponent(vault)}`, { replace: true })
+    const open = tabs.list[tabs.active]
+    return navigateTo(open ? notePath(vault, open) : `/v/${encodeURIComponent(vault)}`, { replace: true })
+  }
+
+  /** "Vault root" of a vault: its first content root when it has some (PRD-047 Q4). */
+  function folderLabel(vault: string, folder: string) {
+    return folder === (vaultInfo(vault)?.root ?? '') ? t('tree.vaultRoot') : folder
+  }
+
+  /**
+   * Moves or renames a note or folder to `to` (ADR-028): the editors in it save first (a failed
+   * save stops it), then tabs, panes and the URL follow, and a toast (a live region) says where
+   * it went and the links rewritten. Returns the refusal as a sentence, or null once moved.
+   */
+  async function relocate(vault: string, from: string, to: string, folder: boolean): Promise<string | null> {
+    const name = to.slice(to.lastIndexOf('/') + 1)
+    const where = folderLabel(vault, parentFolder(to))
+    if (!await flushNotes(vault, from, folder)) return t('tree.unsaved')
+    let answer: { id?: string, path?: string, links?: LinksReport }
+    try {
+      answer = folder
+        ? await $fetch(folderApi(vault, from), { method: 'PATCH', body: { newPath: to } })
+        : await $fetch(noteApi(vault, from), { method: 'PATCH', body: { newId: to } })
+    }
+    catch (error) {
+      const data = (error as { data?: { error?: string } }).data
+      return refusal(error, t, { name, folder: where }) ?? refusedMessage(error, t) ?? data?.error ?? t('sidebar.actionFailed')
+    }
+    toast.show(moveSummary(where, answer.links, t))
+    await itemMoved(vault, from, (folder ? answer.path : answer.id) ?? to, folder)
+    return null
+  }
+
+  /** "Move to…": the palette's folder mode, then the move; a refusal is an error toast. */
+  function moveTo(vault: string, from: string, folder: boolean) {
+    palette.open('folder', {
+      moving: { path: from, folder },
+      onPick: async (target) => {
+        const name = from.slice(from.lastIndexOf('/') + 1)
+        const refused = await relocate(vault, from, target ? `${target}/${name}` : name, folder)
+        if (refused) toast.show(refused, 'error')
+      },
+    })
+  }
+
+  /** A vault event: a move made anywhere is followed; a note written elsewhere may reload. */
+  function vaultEvent(vault: string, event: VaultInvalidateClientEvent) {
+    if (event.reason === 'moved' && event.path && event.to) void itemMoved(vault, event.path, event.to, !!event.folder)
+    else if (event.reason === 'note-write' && event.noteId) noteChanged(vault, event.noteId)
   }
 
   return {
@@ -263,7 +334,10 @@ export function useShell() {
     createNote,
     newNote,
     todaysNote,
-    noteMoved,
+    itemMoved,
+    relocate,
+    moveTo,
+    vaultEvent,
     toggleSidebar: () => { state.value.sidebarHidden = !state.value.sidebarHidden },
     toggleRail: () => { state.value.railHidden = !state.value.railHidden },
   }

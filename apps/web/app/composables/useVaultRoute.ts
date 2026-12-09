@@ -47,6 +47,11 @@ export function noteApi(vault: string, id: string) {
   return vaultApi(vault, `notes/${encodeId(id)}`)
 }
 
+/** `vaultApi` for one folder (`folders/<path>`): `PATCH` moves it, `DELETE` removes it. */
+export function folderApi(vault: string, path: string) {
+  return vaultApi(vault, `folders/${encodeId(path)}`)
+}
+
 /**
  * `vaultApi` for one attachment (ADR-026): `GET` serves it, `DELETE` (with `body: {}`) removes
  * it for a writer. An upload is `POST vaultApi(vault, 'attachments?name=…')` with the raw bytes

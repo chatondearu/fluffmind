@@ -84,6 +84,11 @@
 .tree-row:hover .row-actions,
 .tree-row:focus-within .row-actions,
 .row-actions:has([aria-expanded="true"]) { opacity: 1; }
+/* Touch: no hover, so the `⋯` always shows; a long press opens the row menu, never a selection. */
+@media (hover: none) {
+  .row-actions { opacity: 1; }
+  .tree-row { user-select: none; -webkit-user-select: none; }
+}
 .sidebar-foot { display: grid; gap: 0.125rem; padding: var(--fm-space-xs); border-top: 0.0625rem solid var(--fm-hairline); }
 .vault-btn {
   display: flex;

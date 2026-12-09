@@ -8,91 +8,153 @@ import {
 } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
+import { useAttachments } from '../../composables/useAttachments'
+import { flushNotes } from '../../composables/useOpenNotes'
+import { notesOf, refreshVaultNotes, setFolderExpanded } from '../../composables/useVaultTree'
+import { parentFolder } from '../../utils/palette'
 import { refusedMessage } from '../../utils/remotes'
+import { refusal } from '../../utils/tree-menu'
 
-// Rename… and Delete… of a note, opened from any note menu (the sidebar row, the top bar).
+// Rename…, Delete… and New folder here of a note or folder, opened from any row menu (the
+// sidebar tree, the top bar). Rename changes the name only, in the same folder (PRD-047 Q3).
 const { t } = useI18n()
 const toast = useToast()
-const { state, noteMoved } = useShell()
-
+const { state, itemMoved, relocate } = useShell()
 const vaultId = useVaultId()
-const { data: notes } = useVaultNotes(() => state.value.renaming?.vault ?? vaultId.value)
+
+/** Why a write was refused, as a sentence. */
+function refusedText(error: unknown, params: { name: string, folder: string }) {
+  const data = (error as { data?: { error?: string } }).data
+  return refusal(error, t, params) ?? refusedMessage(error, t) ?? data?.error ?? t('sidebar.actionFailed')
+}
+const name = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 
 const renameOpen = computed({
   get: () => !!state.value.renaming,
   set: (open) => { if (!open) state.value.renaming = null },
 })
-const path = ref('')
-const pathError = ref('')
-watch(() => state.value.renaming, (note) => {
-  path.value = note?.id ?? ''
-  pathError.value = ''
+const newName = ref('')
+const nameError = ref('')
+watch(() => state.value.renaming, (item) => {
+  newName.value = item ? name(item.id) : ''
+  nameError.value = ''
 })
 
 async function rename() {
-  const note = state.value.renaming
-  if (!note) return
-  const target = path.value.trim().replace(/^\/+|\/+$/g, '').replace(/\.md$/i, '')
-  if (!target || target === note.id) {
+  const item = state.value.renaming
+  if (!item) return
+  const typed = newName.value.trim()
+  const next = item.folder ? typed : typed.replace(/\.md$/i, '')
+  if (next.includes('/')) {
+    nameError.value = t('tree.rename.noSlash')
+    return
+  }
+  if (!next || next === name(item.id)) {
     state.value.renaming = null
     return
   }
-  if (notes.value?.notes.some(n => n.id === target)) {
-    pathError.value = t('shell.rename.exists', { path: target })
-    return
-  }
-  try {
-    await $fetch(noteApi(note.vault, note.id), { method: 'PATCH', body: { newId: target } })
-  }
-  catch (error) {
-    const data = (error as { data?: { message?: string } }).data
-    pathError.value = refusedMessage(error, t) ?? data?.message ?? t('sidebar.actionFailed')
-    return
-  }
-  state.value.renaming = null
-  await noteMoved(note.vault, note.id, target)
+  const parent = parentFolder(item.id)
+  const refused = await relocate(item.vault, item.id, parent ? `${parent}/${next}` : next, !!item.folder)
+  if (refused) nameError.value = refused
+  else state.value.renaming = null
 }
 
 const deleteOpen = computed({
   get: () => !!state.value.deleting,
   set: (open) => { if (!open) state.value.deleting = null },
 })
+// Kept while the dialog closes, so its text does not go blank.
 const deleting = ref(state.value.deleting)
-watch(() => state.value.deleting, (note) => {
-  if (note) deleting.value = note
+watch(() => state.value.deleting, (item) => {
+  if (item) deleting.value = item
+})
+const { attachments, refresh: refreshFiles } = useAttachments(vaultId)
+watch(() => state.value.deleting?.folder, (folder) => {
+  if (folder) void refreshFiles()
+})
+/** A folder delete says what goes with it (PRD-047 § 6). */
+const deleteDescription = computed(() => {
+  const item = deleting.value
+  if (!item?.folder) return t('shell.delete.description', { path: `${item?.id ?? ''}.md` })
+  const prefix = `${item.id}/`
+  const notes = notesOf(item.vault).filter(n => n.id.startsWith(prefix)).length
+  const files = (attachments.value ?? []).filter(a => a.path.startsWith(prefix)).length
+  return t('tree.deleteFolder.description', {
+    path: item.id,
+    notes: t('tree.notes', { n: notes }, notes),
+    files: t('tree.files', { n: files }, files),
+  })
 })
 
 async function remove() {
-  const note = deleting.value
-  if (!note) return
-  try {
-    // `body: {}` sends JSON: the Rust front door refuses other writes (CSRF guard).
-    await $fetch(noteApi(note.vault, note.id), { method: 'DELETE', body: {} })
-  }
-  catch (error) {
-    toast.show(refusedMessage(error, t) ?? t('sidebar.actionFailed'), 'error')
+  const item = deleting.value
+  if (!item) return
+  const folder = !!item.folder
+  // An editor still saving would recreate the note (no hash yet) or show a needless conflict.
+  if (!await flushNotes(item.vault, item.id, folder)) {
+    toast.show(t('tree.unsaved'), 'error')
     return
   }
-  toast.show(t('shell.delete.done', { path: `${note.id}.md` }))
-  await noteMoved(note.vault, note.id, null)
+  try {
+    // `body: {}` sends JSON: the Rust front door refuses other writes (CSRF guard).
+    await $fetch(folder ? `${folderApi(item.vault, item.id)}&recursive=1` : noteApi(item.vault, item.id), { method: 'DELETE', body: {} })
+  }
+  catch (error) {
+    toast.show(refusedText(error, { name: name(item.id), folder: parentFolder(item.id) }), 'error')
+    return
+  }
+  toast.show(t('shell.delete.done', { path: folder ? item.id : `${item.id}.md` }))
+  await itemMoved(item.vault, item.id, null, folder)
+}
+
+const folderOpen = computed({
+  get: () => !!state.value.creatingFolder,
+  set: (open) => { if (!open) state.value.creatingFolder = null },
+})
+const folderName = ref('')
+const folderError = ref('')
+watch(() => state.value.creatingFolder, () => {
+  folderName.value = ''
+  folderError.value = ''
+})
+
+async function createFolder() {
+  const target = state.value.creatingFolder
+  const typed = folderName.value.trim()
+  if (!target || !typed) return
+  if (typed.includes('/')) {
+    folderError.value = t('tree.rename.noSlash')
+    return
+  }
+  const path = target.parent ? `${target.parent}/${typed}` : typed
+  try {
+    await $fetch(vaultApi(target.vault, 'folders'), { method: 'POST', body: { path } })
+  }
+  catch (error) {
+    folderError.value = refusedText(error, { name: typed, folder: target.parent || t('tree.vaultRoot') })
+    return
+  }
+  state.value.creatingFolder = null
+  if (target.parent) setFolderExpanded(target.vault, target.parent, true)
+  await refreshVaultNotes(target.vault)
 }
 </script>
 
 <template>
   <FluffmindDialog
     v-model:open="renameOpen"
-    :title="t('shell.rename.title')"
+    :title="state.renaming?.folder ? t('tree.rename.folderTitle') : t('shell.rename.title')"
     :close-label="t('common.close')"
     @submit="rename"
   >
     <FluffmindTextField
-      v-model="path"
-      :label="t('shell.rename.path')"
-      :help="t('shell.rename.help', { path: `${state.renaming?.id ?? ''}.md` })"
-      :error="pathError"
+      v-model="newName"
+      :label="t('tree.rename.name')"
+      :help="t('tree.rename.help', { folder: parentFolder(state.renaming?.id ?? '') || t('tree.vaultRoot') })"
+      :error="nameError"
       autocomplete="off"
       spellcheck="false"
-      @input="pathError = ''"
+      @input="nameError = ''"
     />
     <template #actions>
       <FluffmindButton variant="secondary" @click="renameOpen = false">
@@ -104,11 +166,36 @@ async function remove() {
     </template>
   </FluffmindDialog>
 
+  <FluffmindDialog
+    v-model:open="folderOpen"
+    :title="t('tree.newFolder.title')"
+    :close-label="t('common.close')"
+    @submit="createFolder"
+  >
+    <FluffmindTextField
+      v-model="folderName"
+      :label="t('tree.rename.name')"
+      :help="t('tree.newFolder.help', { folder: state.creatingFolder?.parent || t('tree.vaultRoot') })"
+      :error="folderError"
+      autocomplete="off"
+      spellcheck="false"
+      @input="folderError = ''"
+    />
+    <template #actions>
+      <FluffmindButton variant="secondary" @click="folderOpen = false">
+        {{ t('dialog.cancel') }}
+      </FluffmindButton>
+      <FluffmindButton type="submit">
+        {{ t('tree.newFolder.create') }}
+      </FluffmindButton>
+    </template>
+  </FluffmindDialog>
+
   <FluffmindConfirmDialog
     v-model:open="deleteOpen"
     danger
     :title="t('shell.delete.title', { title: deleting?.title ?? '' })"
-    :description="t('shell.delete.description', { path: `${deleting?.id ?? ''}.md` })"
+    :description="deleteDescription"
     :confirm-label="t('sidebar.delete')"
     :cancel-label="t('dialog.cancel')"
     :close-label="t('common.close')"

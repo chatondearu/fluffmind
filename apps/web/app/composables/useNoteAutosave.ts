@@ -16,6 +16,7 @@ import {
 import { remoteFailure, type RemoteFailure } from '../utils/remotes'
 import { onWindowClose } from '../utils/window-close'
 import { i18n } from './useLocale'
+import { onNoteOpen } from './useOpenNotes'
 import { useRemoteRetry } from './useRemoteRetry'
 import { noteApi, vaultApi } from './useVaultRoute'
 import { refreshVaultNotes } from './useVaultTree'
@@ -32,8 +33,9 @@ function extractErrorMessage(err: unknown): string {
     statusMessage?: string
     message?: string
   }
-  // The file changed on disk since it was read or last saved: never overwritten.
-  if (asRecord?.statusCode === 409) return i18n.global.t('note.conflict')
+  // The file changed on disk since it was read or last saved: never overwritten. Moved or
+  // deleted meanwhile (`gone`, ADR-028 § 7): never recreated at its old path.
+  if (asRecord?.statusCode === 409) return i18n.global.t((asRecord.data as { reason?: string } | undefined)?.reason === 'gone' ? 'note.gone' : 'note.conflict')
   return asRecord?.data?.error
     ?? asRecord?.data?.statusMessage
     ?? asRecord?.data?.message
@@ -204,6 +206,14 @@ export function useNoteAutosave(options: {
   }
   // A failed save (a 409 included) keeps its edits: the window's close asks first.
   onWindowClose({ flush, unsaved: () => status.value === 'error' || !isClean() })
+  // A move of this note saves it first; a change made elsewhere reloads it while clean.
+  onNoteOpen({
+    vault: options.vault,
+    id: () => options.noteId.value,
+    flush,
+    unsaved: () => saveInFlight || status.value === 'error' || !isClean(),
+    hash: () => lastSavedContentHash.value,
+  })
   useRemoteRetry(options.vault, remote, () => void persist())
 
   const sources = () => [

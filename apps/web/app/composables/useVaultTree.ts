@@ -1,7 +1,8 @@
 import type { MaybeRefOrGetter } from 'vue'
-import { computed, reactive, ref, toValue, watch } from 'vue'
+import { computed, reactive, toValue, watch } from 'vue'
 import type { NoteSummary } from '../utils/vault-types'
 
+import type { VaultInvalidateClientEvent } from './useVaultInvalidate'
 import { remoteFailure, type RemoteFailure } from '../utils/remotes'
 import { buildVaultTree, slugifyFolderName, type VaultTreeNode } from '../utils/vault-tree'
 
@@ -89,8 +90,41 @@ function writeExpanded(vault: string, paths: Set<string>) {
   }
 }
 
-/** The sidebar's file tree of one vault; folders open per vault, kept in localStorage. */
-export function useVaultTree(vault: MaybeRefOrGetter<string>) {
+/** The open folders of each vault, shared so a move (`moveExpanded`) reaches the sidebar. */
+const expandedStore = reactive<Record<string, Set<string>>>({})
+
+function expandedOf(vault: string): Set<string> {
+  return expandedStore[vault] ?? readExpanded(vault)
+}
+
+function storeExpanded(vault: string, next: Set<string>) {
+  expandedStore[vault] = next
+  writeExpanded(vault, next)
+}
+
+/** Opens or closes one folder of a vault's tree. */
+export function setFolderExpanded(vault: string, path: string, open: boolean) {
+  const current = expandedOf(vault)
+  if (current.has(path) === open) return
+  const next = new Set(current)
+  if (open) next.add(path)
+  else next.delete(path)
+  storeExpanded(vault, next)
+}
+
+/** A folder moved (`to`) or was deleted (`null`): it and the folders in it stay open or closed. */
+export function moveExpanded(vault: string, from: string, to: string | null) {
+  const current = expandedOf(vault)
+  const inside = (p: string) => p === from || p.startsWith(`${from}/`)
+  if (![...current].some(inside)) return
+  storeExpanded(vault, new Set([...current].flatMap(p => !inside(p) ? [p] : to === null ? [] : [to + p.slice(from.length)])))
+}
+
+/**
+ * The sidebar's file tree of one vault; folders open per vault, kept in localStorage. `onEvent`
+ * gets each of the vault's events too (the shell follows moves, ADR-028 § 7).
+ */
+export function useVaultTree(vault: MaybeRefOrGetter<string>, onEvent?: (event: VaultInvalidateClientEvent) => void) {
   const { data, pending, refresh } = useVaultNotes(vault)
 
   // Another tab, an agent or a peer wrote to the vault: refresh the tree (PRD-042 T5), or the
@@ -98,26 +132,21 @@ export function useVaultTree(vault: MaybeRefOrGetter<string>) {
   useVaultInvalidate(vault, (event) => {
     if (event.reason !== 'note-write') refreshAttachments(toValue(vault))
     if (event.reason !== 'attachment') void refresh()
+    onEvent?.(event)
   })
 
-  const expanded = ref<Set<string>>(readExpanded(toValue(vault)))
   watch(() => toValue(vault), (v) => {
-    expanded.value = readExpanded(v)
-  })
+    expandedStore[v] ??= readExpanded(v)
+  }, { immediate: true })
 
   const tree = computed<VaultTreeNode[]>(() => buildVaultTree(data.value?.notes ?? [], data.value?.folders ?? []))
 
   function isExpanded(path: string): boolean {
-    return expanded.value.has(path)
+    return expandedStore[toValue(vault)]?.has(path) ?? false
   }
 
   function setExpanded(path: string, open: boolean) {
-    if (expanded.value.has(path) === open) return
-    const next = new Set(expanded.value)
-    if (open) next.add(path)
-    else next.delete(path)
-    expanded.value = next
-    writeExpanded(toValue(vault), next)
+    setFolderExpanded(toValue(vault), path, open)
   }
 
   /** Opens every folder above a note, so the current note shows in the tree. */
