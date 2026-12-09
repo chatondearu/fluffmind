@@ -1,6 +1,6 @@
 ---
 title: "feat(editor): inline PDF preview, links to attachments, attachments in the [[ picker"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-09
 blocked_by: [attachments-2-editor-upload-images]
@@ -40,16 +40,19 @@ Markdown links to attachments open the file; the `[[` picker suggests attachment
   image block.
 - i18n EN/FR.
 
+PR: [#226](https://github.com/chatondearu/fluffmind/pull/226).
+
 ## Acceptance
 
-- [ ] Desktop: `![[spec.pdf]]` shows the PDF inline, scrolls inside the frame, "Open" opens the full
-      viewer in a new tab. Mobile width: `attachment-card` with "Open".
-- [ ] `[[spec.pdf]]`, `[[photo.png]]` and `[spec](../attachments/spec.pdf)` open the file; a note
+- [x] Desktop: `![[spec.pdf]]` shows the PDF inline, scrolls inside the frame, "Open" opens the full
+      viewer in a new tab. Mobile width: `attachment-card` with "Open". (Frame, its request's
+      headers and the card by `e2e/parity/attachments.spec.ts`; the real viewers are the owner check.)
+- [x] `[[spec.pdf]]`, `[[photo.png]]` and `[spec](../attachments/spec.pdf)` open the file; a note
       link `[[Plan]]` still opens the note.
-- [ ] `[[` + "spe" lists `spec.pdf` under Attachments; picking it inserts `[[spec.pdf]]`.
-- [ ] A writer deletes a PDF from its frame or card after confirming; a `read` member has no
+- [x] `[[` + "spe" lists `spec.pdf` under Attachments; picking it inserts `[[spec.pdf]]`.
+- [x] A writer deletes a PDF from its frame or card after confirming; a `read` member has no
       "Delete file".
-- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` green; `cda-design-loop` run.
+- [x] `pnpm lint`, `pnpm typecheck`, `pnpm test` green; `cda-design-loop` run (1440/768/375).
 - [ ] Owner manual check (results written in the PR), on real desktop Chrome, Firefox and Safari:
   1. `![[spec.pdf]]` shows the PDF inside the page and scrolls inside its frame.
   2. "Open" shows the browser's full PDF viewer in a new tab.
