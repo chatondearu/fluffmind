@@ -2,7 +2,7 @@
 title: "epic: remote servers in the local app (proxy + per-device sign-in)"
 status: in-progress
 priority: P1
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 PRD: [[../../prd/PRD-045-remote-servers|PRD-045]] · ADR: [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] (accepted)
@@ -35,10 +35,16 @@ RS1 ships alone in a release first: the owner's Dedibox must run it before RS2 c
 against it. Independent of the in-flight desktop-mode work (everything runs under
 `fluffmind serve` on loopback).
 
+## Deferred work
+
+- [[remote-servers-attachment-writes]]: attachment upload and delete on a remote vault (RS6 chose to
+  record the gap: relayed read-only, the upload and delete controls hidden there).
+
 ## Acceptance
 
-- [ ] RS1–RS6 `done`.
-- [ ] PRD-045 success metrics checked on the owner's laptop against the Dedibox, written in the PRD.
+- [ ] RS1–RS6 `done` (RS1–RS5 merged, RS6 in review; the cards close on the owner's review).
+- [ ] PRD-045 success metrics checked on the owner's laptop against the Dedibox, written in the PRD
+      (RS6 wrote the loopback measures of the e2e suite in PRD-045 § 10; the Dedibox check is the owner's).
 - [x] ADR-025 `accepted` (owner 2026-12-08).
-- [ ] AGENTS.md describes the remote registry, the proxy and the
-      device credential.
+- [x] AGENTS.md describes the remote registry, the proxy and the
+      device credential (RS1–RS6 paragraphs, `apps/web/AGENTS.md` § Remote servers).

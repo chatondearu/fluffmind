@@ -1,6 +1,6 @@
 ---
 title: "feat(web): no lost edit when a remote drops; remote e2e and docs"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-09
 blocked_by: [remote-servers-5-switcher-ui]
@@ -42,9 +42,17 @@ the whole feature is covered end to end and documented.
 
 ## Acceptance
 
-- [ ] The five e2e scenarios above pass on CI (job `parity-ui`, app target).
-- [ ] PRD-045 success metrics written in the PRD (status → `shipped`); epic acceptance ticked.
-- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, cargo checks green.
+- [x] The five e2e scenarios above pass on CI (job `parity-ui`, app target).
+- [x] PRD-045 success metrics written in the PRD (status → `shipped`); epic acceptance ticked.
+- [x] `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, cargo checks green.
+
+Notes: attachments on a remote vault took the card's second option: the gap is recorded (docs
+§ Not available, A2 hides upload and delete there) and deferred to
+[[remote-servers-attachment-writes]] (epic § Deferred work); the SPA has no upload control yet. The
+editor's "refresh" on a remote save is the sidebar and lists (the open note's text never reloads
+under an edit: a stale save is the 409). "Sign in again" from a note opens Settings → Servers in
+another tab so the edit stays; the note saves when the window gets the focus back or on Try again.
+Metrics on loopback only (PRD-045 § 10); the Dedibox check stays the owner's.
 
 ## Guard tests
 

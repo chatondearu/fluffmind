@@ -21,6 +21,7 @@ export default defineConfig({
         items: [
           { text: 'Getting started', link: '/guide/getting-started' },
           { text: 'Self-hosting', link: '/guide/self-hosting' },
+          { text: 'Connect to a remote server', link: '/guide/remote-servers' },
           { text: 'Agent access: MCP, CLI & skill', link: '/guide/agents' },
           { text: 'MCP for AI agents', link: '/guide/mcp' },
         ],
