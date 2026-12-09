@@ -1,6 +1,6 @@
 ---
 title: "feat(web): tree row menu (right-click, ⋯, long press) with Move to…, Rename, New here, Delete"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-09
 blocked_by: [tree-move-1b-relink, tree-move-1c-frontmatter-links]
