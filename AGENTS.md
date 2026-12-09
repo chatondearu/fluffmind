@@ -280,6 +280,23 @@ remote vault).
   kept); no quota. Tests: `tests/attachment_upload.rs`; in a browser against the binary
   (upload, reload, a `read` member, size and type refusals, the SVG and fake-PNG smokes, A3–A4):
   `e2e/parity/attachments.spec.ts`. User guide: `apps/docs/guide/attachments.md`.
+  Moves (ADR-028 § 6–7, card M1a; `/api` and `/core/v1` alike, `vault.rs`): `rename_note` /
+  `rename_folder` refuse with `{ error, reason }` (`VaultError::Refused` → `ApiError`'s third
+  field): a dot segment in the source or target `400 hidden`; a symlinked source, or a source or
+  target under a symlinked folder, `409 symlink`; a folder into itself or a descendant (on
+  segments) `400 into-itself`; a taken target `409 exists` (no overwrite, no auto-rename); a
+  folder holding more than `vault::MOVE_CAP` (5 000) entries `413 too-large`. Each vault probes
+  at open whether its file system folds case (`Config::folds_case` overrides it in tests, so
+  Linux CI runs those cases): then collision and into-itself compare case-folded paths and a
+  case-only rename of the same item goes through a temp name. `PUT /api/notes/{id}` with
+  `expectedContentHash` on a missing note is `409 gone` (an editor open on a moved note never
+  recreates it); without a hash it still creates. `DELETE /api/folders/{path}?recursive=1`
+  refuses a folder holding anything the app does not show (a file neither note nor attachment
+  nor folder marker, a symlink, a dot entry; or the folder itself a symlink): `409
+  unknown-files`. A move emits `moved` (`id`, `to`, `folder`; `AppState::emit_moved`) before
+  the `deleted` + `created` (note) or `tree` (folder) kept for today's listeners; `/api/events`
+  gives it as `reason: "moved"`, `path`, `to`, `folder`, and RS4 relays it. Tests:
+  `tests/move_guards.rs`.
   Since R8 the binary is the only server: one image (`Dockerfile`: SPA → static musl
   build → Alpine `runner` with `git`, volumes `/data` and `/vaults`) and one binary per OS
   (`release-portable.yml`, SPA embedded, smoked by `scripts/portable-smoke.mjs`).

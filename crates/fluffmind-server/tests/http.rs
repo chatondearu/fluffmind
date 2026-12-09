@@ -922,6 +922,7 @@ async fn a_save_emits_one_event_within_100_ms() {
         next_events(&mut stream, 7, quiet).await,
         [
             json!({ "vault": "default", "change": "changed", "id": "a/b" }),
+            json!({ "vault": "default", "change": "moved", "id": "a/b", "to": "c", "folder": false }),
             json!({ "vault": "default", "change": "deleted", "id": "a/b" }),
             json!({ "vault": "default", "change": "created", "id": "c" }),
             json!({ "vault": "default", "change": "deleted", "id": "c" }),

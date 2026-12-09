@@ -537,7 +537,7 @@ impl From<ApiError> for Refusal {
     fn from(error: ApiError) -> Self {
         Self {
             status: error.0,
-            body: json!({ "error": error.1 }),
+            body: error.body(),
             retry_after: None,
         }
     }

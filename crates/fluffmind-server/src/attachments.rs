@@ -306,7 +306,7 @@ impl Drop for TempFile {
 }
 
 fn io_error(e: std::io::Error) -> ApiError {
-    ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+    ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), None)
 }
 
 /// `507 { error, reason: "tree-limit" }`: the upload would take a GitHub vault's tree over
@@ -429,7 +429,7 @@ async fn upload(
         ));
     }
     let snapshot = crate::server::snapshotter(&state, &vault_id)?;
-    let tree_error = |e: String| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e);
+    let tree_error = |e: String| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e, None);
     if let Some(length) = length {
         if !snapshot.tree_room(length).await.map_err(tree_error)? {
             return Ok(tree_limit());
@@ -537,11 +537,12 @@ async fn serve(
         .take(SNIFF_BYTES as u64)
         .read_to_end(&mut head)
         .await
-        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string(), None))?;
     if sniff(&head) != Some(promised) {
         return Err(ApiError(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "The file's content does not match its extension".into(),
+            None,
         ));
     }
     let size = meta.len();

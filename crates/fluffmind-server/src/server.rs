@@ -139,6 +139,11 @@ pub struct Config {
     /// The tree caps (bytes, files) uploads to a GitHub vault must keep
     /// (`snapshot::MAX_TREE_BYTES`, `MAX_TREE_FILES` when unset; tests lower them).
     pub tree_caps: Option<(u64, u64)>,
+    /// Whether vault file systems fold case (ADR-028 § 6); probed per vault when unset (tests
+    /// set it, so Linux CI runs the case-insensitive checks).
+    pub folds_case: Option<bool>,
+    /// The most entries a moved folder may hold (`vault::MOVE_CAP` when unset; tests lower it).
+    pub move_cap: Option<usize>,
     /// Solo lock (R4b): every route except `/health` and `/login` needs a session (or the
     /// bearer token, when set). It must be the lock of `data_dir`'s `fluffmind.toml`, which
     /// each login reads again.
@@ -161,14 +166,19 @@ pub struct Config {
 }
 
 /// A change made through this API, sent on `GET /core/v1/events`. `change` is
-/// `created`, `changed` or `deleted` (with the note `id`), or `tree` after a folder
-/// change. Like Node's vault invalidate events, edits made outside the API send nothing.
+/// `created`, `changed` or `deleted` (with the note `id`), `tree` after a folder
+/// change, or `moved` (`id` the old path, `to` the new one, `folder`; ADR-028 § 7). Like
+/// Node's vault invalidate events, edits made outside the API send nothing.
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct VaultEvent {
     pub(crate) vault: String,
     pub(crate) change: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) to: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) folder: Option<bool>,
 }
 
 /// Events buffered per subscriber; a slower one gets `{ "change": "lagged" }` and should
@@ -190,6 +200,8 @@ pub(crate) struct AppState {
     ssh: PathBuf,
     github_manual_gap: Duration,
     tree_caps: (u64, u64),
+    folds_case: Option<bool>,
+    move_cap: usize,
     /// No vault may be this folder, a parent of it or inside it (`check_roots`).
     data_dir: Option<PathBuf>,
     token: Option<String>,
@@ -315,7 +327,12 @@ impl AppState {
                 next.snapshots.insert(entry.id.clone(), snapshot.clone());
                 continue;
             }
-            let vault = Arc::new(Vault::open(&entry.path, entry.content_roots.clone())?);
+            let vault = Arc::new(Vault::open(
+                &entry.path,
+                entry.content_roots.clone(),
+                self.folds_case,
+                self.move_cap,
+            )?);
             let mut snapshot = Snapshotter::new(
                 entry.git,
                 self.git.clone(),
@@ -338,6 +355,8 @@ impl AppState {
                         vault: id.clone(),
                         change: "tree",
                         id: None,
+                        to: None,
+                        folder: None,
                     });
                 });
                 snapshot = snapshot.with_remote(
@@ -374,26 +393,55 @@ impl AppState {
 
     /// Every successful change goes through here: it also schedules the vault's snapshot.
     pub(crate) fn emit(&self, vault: &str, change: &'static str, id: Option<&str>) {
-        if let Some(snapshot) = self.vaults().snapshots.get(vault) {
-            snapshot.touched();
-        }
-        // No subscriber is not an error.
-        let _ = self.events.send(VaultEvent {
+        self.send(VaultEvent {
             vault: vault.to_string(),
             change,
             id: id.map(|id| id.trim().to_string()),
+            to: None,
+            folder: None,
         });
+    }
+
+    /// A note or folder moved from `from` to `to` (ADR-028 § 7): one `moved`, then the events
+    /// today's listeners know (`deleted` + `created` for a note, `tree` for a folder).
+    pub(crate) fn emit_moved(&self, vault: &str, from: &str, to: &str, folder: bool) {
+        self.send(VaultEvent {
+            vault: vault.to_string(),
+            change: "moved",
+            id: Some(from.trim().to_string()),
+            to: Some(to.trim().to_string()),
+            folder: Some(folder),
+        });
+        if folder {
+            self.emit(vault, "tree", None);
+        } else {
+            self.emit(vault, "deleted", Some(from));
+            self.emit(vault, "created", Some(to));
+        }
+    }
+
+    fn send(&self, event: VaultEvent) {
+        if let Some(snapshot) = self.vaults().snapshots.get(&event.vault) {
+            snapshot.touched();
+        }
+        // No subscriber is not an error.
+        let _ = self.events.send(event);
     }
 }
 
 pub(crate) type Shared = Arc<AppState>;
 
+/// `{ error, reason? }`: `reason` names a refusal the SPA words itself (ADR-028 § 6).
 #[derive(Debug)]
-pub struct ApiError(pub(crate) StatusCode, pub(crate) String);
+pub struct ApiError(
+    pub(crate) StatusCode,
+    pub(crate) String,
+    pub(crate) Option<&'static str>,
+);
 
 impl ApiError {
     pub(crate) fn new(status: StatusCode, message: &str) -> Self {
-        Self(status, message.to_string())
+        Self(status, message.to_string(), None)
     }
 
     pub(crate) fn bad_request(message: &str) -> Self {
@@ -403,22 +451,34 @@ impl ApiError {
     pub(crate) fn not_found(message: &str) -> Self {
         Self::new(StatusCode::NOT_FOUND, message)
     }
+
+    pub(crate) fn body(&self) -> Value {
+        match self.2 {
+            Some(reason) => json!({ "error": self.1, "reason": reason }),
+            None => json!({ "error": self.1 }),
+        }
+    }
 }
 
 impl From<VaultError> for ApiError {
     fn from(error: VaultError) -> Self {
         match error {
-            VaultError::Invalid(m) => Self(StatusCode::BAD_REQUEST, m),
-            VaultError::NotFound(m) => Self(StatusCode::NOT_FOUND, m),
-            VaultError::Conflict(m) => Self(StatusCode::CONFLICT, m),
-            VaultError::Io(e) => Self(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+            VaultError::Invalid(m) => Self::new(StatusCode::BAD_REQUEST, &m),
+            VaultError::NotFound(m) => Self::new(StatusCode::NOT_FOUND, &m),
+            VaultError::Conflict(m) => Self::new(StatusCode::CONFLICT, &m),
+            VaultError::Refused(status, reason, m) => Self(
+                StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                m,
+                Some(reason),
+            ),
+            VaultError::Io(e) => Self::new(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
         }
     }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.0, Json(json!({ "error": self.1 }))).into_response()
+        (self.0, Json(self.body())).into_response()
     }
 }
 
@@ -530,6 +590,8 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
             crate::snapshot::MAX_TREE_BYTES,
             crate::snapshot::MAX_TREE_FILES,
         )),
+        folds_case: config.folds_case,
+        move_cap: config.move_cap.unwrap_or(crate::vault::MOVE_CAP),
         data_dir: config.data_dir,
         token: config.token,
         allow_open: config.allow_open,
@@ -710,7 +772,7 @@ fn authorize(
     need: &Need,
     requested: Option<&str>,
 ) -> Result<Option<UiVault>, ApiError> {
-    let forbidden = || ApiError(StatusCode::FORBIDDEN, "Forbidden".into());
+    let forbidden = || ApiError(StatusCode::FORBIDDEN, "Forbidden".into(), None);
     match need {
         Need::Public | Need::Signed => Ok(None),
         Need::Admin if member.admin => Ok(None),
@@ -731,7 +793,11 @@ fn authorize(
                     .into_iter()
                     .find_map(|id| team.store.role(member, &id).map(|role| (id, role)))
                     .ok_or_else(|| {
-                        ApiError(StatusCode::FORBIDDEN, "No vault is shared with you".into())
+                        ApiError(
+                            StatusCode::FORBIDDEN,
+                            "No vault is shared with you".into(),
+                            None,
+                        )
                     })?,
             };
             if granted < *role {
@@ -771,7 +837,7 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
         // in-process tests.
         let host = request.headers().get(header::HOST);
         if host.is_some_and(|h| !h.to_str().is_ok_and(is_loopback_host)) {
-            return ApiError(StatusCode::FORBIDDEN, "Forbidden host".into()).into_response();
+            return ApiError(StatusCode::FORBIDDEN, "Forbidden host".into(), None).into_response();
         }
     }
     let path = request.uri().path();
@@ -788,7 +854,7 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
     if agent {
         // A device credential is never an agent token (ADR-025 § 9).
         if auth::device_token(request.headers()).is_some() {
-            return ApiError(StatusCode::FORBIDDEN, "Forbidden".into()).into_response();
+            return ApiError(StatusCode::FORBIDDEN, "Forbidden".into(), None).into_response();
         }
         match agent::authenticate(&state, &request) {
             Ok(auth) => {
@@ -804,7 +870,7 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
         // A device credential (RS1) stands for its session on its routes only, never a page.
         let device = auth::device_token(request.headers()).filter(|_| !bearer);
         if device.is_some() && (is_page || !device_route(&need, path)) {
-            return ApiError(StatusCode::FORBIDDEN, "Forbidden".into()).into_response();
+            return ApiError(StatusCode::FORBIDDEN, "Forbidden".into(), None).into_response();
         }
         let solo_session = state
             .solo
@@ -856,7 +922,9 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
                 Some(prompt) if is_page => {
                     auth::lock_page(prompt, request.headers(), StatusCode::UNAUTHORIZED)
                 }
-                _ => ApiError(StatusCode::UNAUTHORIZED, "Unauthorized".into()).into_response(),
+                _ => {
+                    ApiError(StatusCode::UNAUTHORIZED, "Unauthorized".into(), None).into_response()
+                }
             };
         }
     }
@@ -864,6 +932,7 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
         return ApiError(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "Content-Type must be application/json".into(),
+            None,
         )
         .into_response();
     }
@@ -897,7 +966,7 @@ pub(crate) fn vault(state: &AppState, id: &str) -> Result<Arc<Vault>, ApiError> 
         .open
         .get(id)
         .cloned()
-        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown vault".into()))
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown vault".into(), None))
 }
 
 /// `{ mode, git, user? }`: the auth mode, whether snapshots can run (a host `git`, UI-8
@@ -1013,7 +1082,7 @@ pub(crate) fn ticks(
 
 /// Empty body = `{}`. Keeps the `{ error }` shape for the 413 raised by the body limit.
 pub(crate) fn json_body(body: Result<Bytes, BytesRejection>) -> Result<Value, ApiError> {
-    let body = body.map_err(|e| ApiError(e.status(), e.body_text()))?;
+    let body = body.map_err(|e| ApiError(e.status(), e.body_text(), None))?;
     if body.iter().all(u8::is_ascii_whitespace) {
         return Ok(json!({}));
     }
@@ -1144,8 +1213,7 @@ async fn rename_note(
     let new_id = required_str(&body, "newId")?.trim();
     vault.rename_note(&id, new_id).await?;
     state.pins_moved(&vault_id, &id, Some(new_id), false);
-    state.emit(&vault_id, "deleted", Some(&id));
-    state.emit(&vault_id, "created", Some(new_id));
+    state.emit_moved(&vault_id, &id, new_id, false);
     Ok(Json(json!({ "id": new_id })))
 }
 
@@ -1184,7 +1252,7 @@ async fn rename_folder(
     let new_path = required_str(&body, "newPath")?.trim();
     vault.rename_folder(&path, new_path).await?;
     state.pins_moved(&vault_id, &path, Some(new_path), true);
-    state.emit(&vault_id, "tree", None);
+    state.emit_moved(&vault_id, &path, new_path, true);
     Ok(Json(json!({ "path": new_path })))
 }
 
@@ -1194,7 +1262,7 @@ pub(crate) fn snapshotter(state: &AppState, id: &str) -> Result<Arc<Snapshotter>
         .snapshots
         .get(id)
         .cloned()
-        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown vault".into()))
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "Unknown vault".into(), None))
 }
 
 /// `{ mode, status, message? }`.

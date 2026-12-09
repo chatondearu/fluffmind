@@ -381,6 +381,8 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
             .map(PathBuf::from),
         github_manual_gap: None,
         tree_caps: None,
+        folds_case: None,
+        move_cap: None,
         lock,
         users,
         data_dir: Some(dir.clone()),

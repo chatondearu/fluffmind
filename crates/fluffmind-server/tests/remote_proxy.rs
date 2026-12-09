@@ -1030,6 +1030,36 @@ async fn a_remote_save_reaches_the_local_stream_under_the_local_id() {
     assert_eq!(events.next().await, None);
 }
 
+/// ADR-028 § 9: a move on the remote reaches the local stream as `moved` with its `to`, under the
+/// local id.
+#[tokio::test]
+async fn a_remote_move_reaches_the_local_stream_with_its_target() {
+    let remote = team();
+    let origin = serve(remote.app.clone()).await;
+    let local = local(None, None);
+    add(&local, &origin, "writer@example.org").await;
+    let mut events = Events::open(&local.app, "/api/events?vault=dedibox~notes").await;
+
+    let body = json!({ "newId": "archive/guide" });
+    let moved = call(
+        &local.app,
+        request(
+            Method::PATCH,
+            "/api/notes/guide?vault=dedibox~notes",
+            Some(body),
+        ),
+    )
+    .await;
+    assert_eq!(moved.status, StatusCode::OK, "{}", moved.text);
+    assert_eq!(
+        events.next().await,
+        Some(
+            json!({ "type": "vault-invalidate", "workspaceId": "dedibox~notes",
+                     "reason": "moved", "path": "guide", "to": "archive/guide", "folder": false })
+        )
+    );
+}
+
 #[tokio::test]
 async fn a_remote_event_is_relayed_under_the_local_id_up_to_64_kib() {
     let big = format!("data: {}\n\n", "x".repeat(65 * 1024));
