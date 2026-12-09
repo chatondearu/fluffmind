@@ -196,7 +196,8 @@ export function useNoteAutosave(options: {
     while (saveInFlight)
       await new Promise<void>(resolve => idle.push(resolve))
   }
-  onWindowClose({ flush })
+  // A failed save (a 409 included) keeps its edits: the window's close asks first.
+  onWindowClose({ flush, unsaved: () => status.value === 'error' || !isClean() })
 
   const sources = () => [
     options.blocks.value,

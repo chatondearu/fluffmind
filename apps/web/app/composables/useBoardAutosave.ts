@@ -87,7 +87,8 @@ export function useBoardAutosave(options: {
 
   watchDebounced(options.file, () => void persist(), { debounce: DEBOUNCE_MS, maxWait: MAX_WAIT_MS, deep: true })
   if (getCurrentInstance()) onBeforeUnmount(() => void persist())
-  onWindowClose({ flush })
+  // A failed write (a 409 included) keeps its edits: the window's close asks first.
+  onWindowClose({ flush, unsaved: () => status.value === 'error' || dirty.value })
 
   return {
     status,

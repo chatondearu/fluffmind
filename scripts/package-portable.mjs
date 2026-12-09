@@ -19,10 +19,14 @@ import { fileURLToPath } from 'node:url'
 
 const TARGETS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'win-x64']
 // Self-check of the Info.plist versions (bundleVersions).
-assert.deepEqual(bundleVersions('2.0.0-beta.3'), ['2.0.0', '203'])
-assert.deepEqual(bundleVersions('2.1.0-rc.1'), ['2.1.0', '301'])
-assert.deepEqual(bundleVersions('2.0.0'), ['2.0.0', '1000'])
-assert.throws(() => bundleVersions('2.0.0-dev'))
+assert.deepEqual(bundleVersions('2.0.0-beta.3'), ['2.0.0', '2000023'])
+assert.deepEqual(bundleVersions('2.0.0'), ['2.0.0', '2000099'])
+// Monotonic across releases and their pre-releases.
+const order = ['2.0.0-alpha.1', '2.0.0-beta.3', '2.0.0-rc.1', '2.0.0', '2.0.1', '2.1.0-beta.1', '2.1.0', '3.0.0-alpha.0']
+assert.deepEqual(order.map(v => Number(bundleVersions(v)[1])), order.map(v => Number(bundleVersions(v)[1])).sort((a, b) => a - b))
+assert.equal(new Set(order.map(v => bundleVersions(v)[1])).size, order.length)
+for (const bad of ['2.0.0-dev', '2.0.0-beta.20', '2.100.0'])
+  assert.throws(() => bundleVersions(bad), bad)
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const outDir = join(root, 'dist', 'portable')
 
@@ -60,15 +64,19 @@ appendFileSync(join(outDir, 'SHA256SUMS'), `${sum}  ${basename(archive)}\n`)
 console.log(`${archive} (${(readFileSync(archive).length / 1e6).toFixed(1)} MB)`)
 
 /**
- * macOS wants numbers: CFBundleShortVersionString is the release's `x.y.z`, CFBundleVersion a
- * build number that grows through its pre-releases to the release: alpha.N = 100+N, beta.N =
- * 200+N, rc.N = 300+N, the release 1000. Another label fails the pack (add it here first).
+ * macOS wants numbers: CFBundleShortVersionString is the release's `x.y.z`; CFBundleVersion one
+ * build number that grows with every version, pre-releases included:
+ * major*1000000 + minor*10000 + patch*100 + stage, stage = alpha.N → N, beta.N → 20+N,
+ * rc.N → 40+N, the release 99 (N from 0 to 19; minor and patch below 100). Anything else fails
+ * the pack (extend the mapping here first).
  */
 function bundleVersions(version) {
-  const [, core, label, n] = version.match(/^(\d+\.\d+\.\d+)(?:-(alpha|beta|rc)\.(\d+))?$/) ?? []
-  if (!core)
+  const [, major, minor, patch, label, n] = version.match(/^(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.(\d+))?$/) ?? []
+  const stage = label ? { alpha: 0, beta: 20, rc: 40 }[label] + Number(n) : 99
+  if (!major || Number(minor) > 99 || Number(patch) > 99 || (label && Number(n) > 19))
     throw new Error(`No Info.plist version for ${version}: see bundleVersions`)
-  return [core, label ? String({ alpha: 100, beta: 200, rc: 300 }[label] + Number(n)) : '1000']
+  const build = Number(major) * 1e6 + Number(minor) * 1e4 + Number(patch) * 100 + stage
+  return [`${major}.${minor}.${patch}`, String(build)]
 }
 
 /** Fluffmind.app around the staged binary: Info.plist (version from Cargo), icon from the PWA's. */

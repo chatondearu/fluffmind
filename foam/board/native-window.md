@@ -23,10 +23,11 @@ Windows, on the system WebView, from the same binary.
       URL instead of the browser; `--browser` keeps the browser; `--no-open` /
       `FLUFFMIND_NO_OPEN` and the loopback/container/display refusals unchanged; without the
       feature, unchanged (browser).
-- [x] Closing the window (button, Cmd-W, Cmd-Q) first lets the page save (pending autosaves
-      flushed, the board's unsaved-YAML guard asked), then the server drains (≤ 2 s) and the
-      process ends; with a fluffmind already running, a window on it and exit on close (the
-      other server keeps running).
+- [x] Closing the window (button, Cmd-W, Cmd-Q, Ctrl+C/SIGTERM) first lets the page save
+      (pending autosaves flushed); edits still unsaved (a failed save, a 409, broken YAML) ask
+      "Close anyway / Stay"; a page silent for 5 s closes (logged); then the server drains
+      (≤ 2 s) and the process ends; macOS terminate: blind 1 s flush + drain; with a fluffmind
+      already running, a window on it and exit on close (the other server keeps running).
 - [x] Only the app origin loads (any frame); top-frame link clicks off the app or to `/api/…`
       files, new windows and downloads open in the default browser; frames and scripts never
       open it; other schemes dropped; no devtools in release builds; WebView data in
@@ -45,5 +46,5 @@ Windows, on the system WebView, from the same binary.
 - Windows: the exe keeps its console window (CLI output); a GUI-subsystem launcher is not done.
 - Window size and position are not remembered.
 - Downloads open in the browser, which has no session on a locked instance.
-- Quit from the Dock menu or a logout (macOS terminate) skips the page's save: card
-  [[native-window-terminate|native-window-terminate]] if it matters.
+- An OS quit (macOS Dock/logout/shutdown: blind 1 s flush, no question; Windows logoff: no
+  flush): card [[native-window-terminate|native-window-terminate]].

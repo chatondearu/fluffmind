@@ -751,5 +751,11 @@
     "newSubfolder": "New subfolder",
     "renameFolder": "Rename folder",
     "renameNote": "Rename note"
+  },
+  "window": {
+    "closeAnyway": "Close anyway",
+    "closeBody": "Some edits are not saved: a save failed, or the file cannot be saved as it is. Close FluffMind and lose them?",
+    "closeTitle": "Close without saving?",
+    "stay": "Stay"
   }
 }

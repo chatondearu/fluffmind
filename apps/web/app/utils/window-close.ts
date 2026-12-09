@@ -1,14 +1,16 @@
-import { getCurrentInstance, onBeforeUnmount } from 'vue'
+import { getCurrentInstance, onBeforeUnmount, ref } from 'vue'
 
 // The desktop window (ADR-027) asks the page before it closes, since closing it ends the
-// binary: every open editor saves what it holds, then an editor that cannot save asks whether
-// to leave. The binary starts it with `__fluffmindClose.start()` and polls `state()`.
+// binary: every open editor saves what it holds; if any still holds edits the file does not (a
+// failed save, a 409, a file that cannot be saved as it is), the user chooses "Close anyway" or
+// "Stay" (WindowCloseDialog). The binary starts it with `__fluffmindClose.start()` and polls
+// `state()`.
 
 export interface CloseParticipant {
   /** Saves pending edits; resolves once nothing is in flight. */
   flush?: () => Promise<unknown>
-  /** Resolves false to keep the window open (unsaved edits the user keeps). */
-  confirm?: () => boolean | Promise<boolean>
+  /** After the flush: true while the editor holds edits its file does not. */
+  unsaved?: () => boolean
 }
 
 /** `saving` and `asking` keep the window open; `close` and `stay` are the answer. */
@@ -23,23 +25,40 @@ export function onWindowClose(participant: CloseParticipant) {
     onBeforeUnmount(() => participants.delete(participant))
 }
 
-export function closeHook(list: Set<CloseParticipant> = participants) {
+/** Shown by WindowCloseDialog while the close waits for the user. */
+export const closeQuestion = ref(false)
+let answer: ((close: boolean) => void) | null = null
+
+/** The user's answer; a dialog that goes away unanswered answers false (stay). */
+export function answerClose(close: boolean) {
+  answer?.(close)
+  answer = null
+  closeQuestion.value = false
+}
+
+function askUser(): Promise<boolean> {
+  answer?.(false)
+  closeQuestion.value = true
+  return new Promise((resolve) => {
+    answer = resolve
+  })
+}
+
+export function closeHook(list: Set<CloseParticipant> = participants, ask: () => Promise<boolean> = askUser) {
   let state: CloseState = 'idle'
-  async function run() {
-    // A save that fails leaves its error on the page; the close does not wait for it again.
+  async function run(): Promise<CloseState> {
     await Promise.allSettled([...list].map(p => p.flush?.()))
+    if (![...list].some(p => p.unsaved?.()))
+      return 'close'
     state = 'asking'
-    for (const p of list) {
-      if (p.confirm && !(await p.confirm()))
-        return 'stay'
-    }
-    return 'close'
+    return (await ask()) ? 'close' : 'stay'
   }
   return {
     start(): CloseState {
       if (state !== 'saving' && state !== 'asking') {
         state = 'saving'
-        run().then((answer) => { state = answer }, () => { state = 'close' })
+        // A bug here must not lose edits: stay (the window's own timeout still closes it).
+        run().then((next) => { state = next }, () => { state = 'stay' })
       }
       return state
     },
