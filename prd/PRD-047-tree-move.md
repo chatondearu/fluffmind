@@ -1,6 +1,6 @@
 # PRD-047 — Reorganise the file tree: context menu, drag and drop, links that follow
 
-- **Status**: approved (owner decisions D1a–D5a, 2026-12-09: § 2); open questions Q1–Q3 in § 9
+- **Status**: approved (owner decisions D1a–D5a, 2026-12-09: § 2); open questions Q1–Q5 pending in § 9
 - **GitHub**: none (board: [[../foam/board/epic-tree-move|epic-tree-move]])
 - **Date**: 2026-12-09
 - **Tags**: #product #ui #editor #storage
@@ -71,13 +71,16 @@ follow.
 
 ## 6. Requirements
 
-### Functional — server (card M1, ADR-028)
+### Functional — server (cards M1a, M1b, ADR-028)
 
 - [ ] `PATCH /api/notes/{id}` (`{ newId }` or `{ folder }`) and `PATCH /api/folders/{path}`
       (`{ newPath }`) rewrite links by ADR-028 § 2–3 and answer `links: { notes, links, skipped }`;
-      `/core/v1` PATCH the same (one code path).
-- [ ] All or nothing under the vault lock; one commit; plan budget 15 s; folder cap 5 000 entries
-      (ADR-028 § 5–6).
+      `/core/v1` PATCH the same (one code path). A link written with a path must still resolve by
+      exact path after the move; only bare names are exempt while they still resolve uniquely
+      (ADR-028 § 2).
+- [ ] All or nothing under the vault lock; one commit; plan budget 15 s; folder cap 5 000 entries;
+      a journal rolls an interrupted move forward at the next start (ADR-028 § 5–6).
+- [ ] `/health` says `relink: true`; remote vaults in `/api/vaults` carry `server.relink` (Q1).
 - [ ] Refusals with `{ error, reason }`: `exists` (409, D4a), `into-itself` (400), `hidden` (400,
       a dot segment), `too-large` (413), `too-slow` (503), `move-failed` (500), and on recursive
       folder delete `unknown-files` (409). Case-only renames work on case-insensitive file systems.
@@ -114,7 +117,8 @@ follow.
       alphabetical (D3a).
 - [ ] **After a move or rename**: tabs, the split pane, the URL, recent and last notes, the expanded
       folders and the pins follow (`noteMoved` and a folder variant); a toast says "Moved to
-      <folder>" plus "Links updated in N notes" when `links.notes > 0`, and names skipped notes;
+      <folder>" plus "N links updated in M notes" when `links.notes > 0`, collateral rewrites
+      included (Q5), and names skipped notes;
       the live region says the same.
 - [ ] **Before a move**: open editors on the moved items flush their pending save; a failed flush
       stops the move with the editor's message.
@@ -124,19 +128,26 @@ follow.
       <folder>", `into-itself`, `too-large`, `too-slow` ("Nothing was moved"), `gone`, remote
       `refusedMessage` (RS6).
 - [ ] **Remote vaults**: the actions show where the vault's `role` is `write` or `owner` and the
-      server is `online` (D5a, Q1).
+      server is `online`; Move to…, Rename and drag also need `server.relink` (D5a, Q1).
+- [ ] **Content roots**: in a vault with `content_roots`, "Vault root" (menu and drop zone) is the
+      first content root (Q4).
 
 ### Non-functional
 
 - [ ] Lossless: a corpus test (the 22-note `lossless-corpus` plus link cases) moves items and
       checks that each file differs from its original only in the planned link bytes.
 - [ ] Security: the ADR-028 § 6 guards each have a test (dot segment, symlinked source and target
-      folder, into-itself on a case-insensitive name, collision, case-only rename, cap).
+      folder, into-itself on a case-insensitive name, collision, case-only rename, cap). Ubuntu CI
+      runs the case-insensitive cases through the case-fold override; the real macOS file system
+      is a manual check written in the PR.
+- [ ] Resolver drift: the SPA (`resolveWikilink`: any case, titles, first of several) and the index
+      (exact, case-sensitive, unique basename) differ; a shared fixture table pins both, and the
+      rewrite protects links either one resolves (ADR-028 § 2).
 - [ ] A11y: every action reachable by keyboard through `⋯`; the menu is a Reka menu (roles,
       arrows, Esc returns focus); drop targets have a visible focus-like highlight; moves announced
       in a live region; 44 px touch targets; no hover-only control (PRD-044 audit).
 - [ ] Every string through i18n (EN, FR); tokens only (`DESIGN.md`).
-- [ ] Performance: a move in a 5 000-note vault answers in under 3 s on a laptop (measured by M1).
+- [ ] Performance: a move in a 5 000-note vault answers in under 3 s on a laptop (measured by M1b).
 
 ## 7. Related project memory
 
@@ -164,23 +175,28 @@ follow.
   rename by full path, delete); folder rows have none; `noteMoved` renames tabs for one note;
   no drag and drop in the tree; the board has its own card drag and drop.
 
-## 9. Open questions (asked 2026-12-09, with the recommendation)
+## 9. Open questions (asked 2026-12-09, pending with the owner, with the recommendation)
 
 | # | Question | Recommendation |
 | - | -------- | -------------- |
-| Q1 | A remote server running a FluffMind older than M1 moves without rewriting links (its answer has no `links`). Show the move actions on its vaults anyway? | **Yes, show them**; when the answer has no `links`, the toast says "Moved. Links were not updated: <server> runs an older FluffMind." Hiding them needs a version capability in `/health` and the vault list for one release's gap. |
+| Q1 | A remote server running a FluffMind older than M1b would move without rewriting links. What does the app do on its vaults? | **A capability flag, and hide.** `/health` gains `relink: true` (M1b); the local registry keeps it from its probe and `/api/vaults` gives `server.relink`; Move to…, Rename and drag are **hidden** on a remote vault without it (New here and Delete stay: they rewrite nothing). Better than a toast after the links already broke. |
 | Q2 | Links in frontmatter properties (`up: "[[parent]]"`, which Obsidian updates since 1.4): rewrite them too? | **No in v1.** The index, backlinks and graph do not read them either, and the frontmatter stays byte for byte; a card if it bites (it needs a YAML-aware splice like `patch_note_file`). |
 | Q3 | "Rename…" takes a full path today (so it also moves). Keep that, or name only with "Move to…" for the folder? | **Name only** (Obsidian, Notion): one action, one meaning; a `/` typed says "Use Move to…". |
+| Q4 | In a vault with `content_roots` (e.g. only `docs/`), what is "Vault root" in Move to… and the root drop zone? | **The first content root** (as PRD-046 Q1 did for `attachments/`): the vault root itself is outside the writable area (ADR-012). |
+| Q5 | The result toast: "N links updated in M notes", collateral rewrites (bare links to another note made ambiguous) included? | **Yes**: every byte the move changed is counted, so the user can check them in the snapshot. |
 
 ## 10. Success metrics
 
-- A move or rename leaves zero broken links that resolved before (graph unresolved count unchanged
-  on the e2e fixture vault and on a copy of the owner's vault).
+- No newly unresolved link: after a move or rename, every link that resolved before (by the index
+  or by the SPA) still resolves to the same item, on the e2e fixture vault and on a copy of the
+  owner's vault.
 - The lossless corpus test: every byte outside planned link targets identical.
 - One commit per move in the snapshot log (e2e on a `git = "commit"` vault).
 - Every D1a action done by keyboard only and on a 375 px touch layout (M2 design loop).
 
 ## 11. Implementation pointer
 
-No plan file: three cards on [[../foam/board/epic-tree-move|epic-tree-move]], in order M1 (server)
-→ M2 (menu and dialogs) → M3 (drag and drop, e2e, docs).
+No plan file: four cards on [[../foam/board/epic-tree-move|epic-tree-move]], in order M1a (server
+guards, live bug fixes) → M1b (link rewrite, transaction, journal) → M2 (menu and dialogs) → M3
+(drag and drop, e2e, docs). Follow-up outside the epic:
+[[../foam/board/wikilink-heading-targets|wikilink-heading-targets]].
