@@ -1,6 +1,6 @@
 ---
 title: "feat(editor): inline PDF preview, links to attachments, attachments in the [[ picker"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-09
 blocked_by: [attachments-2-editor-upload-images]
