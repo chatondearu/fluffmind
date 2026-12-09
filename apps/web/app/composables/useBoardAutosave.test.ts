@@ -7,6 +7,7 @@ vi.stubGlobal('$fetch', fetch)
 vi.stubGlobal('vaultApi', (vault: string, path: string) => `/api/${path}?vault=${vault}`)
 
 const { useBoardAutosave } = await import('./useBoardAutosave')
+const { closeHook } = await import('../utils/window-close')
 
 const HASH_1 = 'a'.repeat(64)
 const HASH_2 = 'b'.repeat(64)
@@ -60,6 +61,14 @@ describe('useBoardAutosave', () => {
     file.value = { ...file.value!, content: 'c' }
     await saver.saveNow()
     expect(puts().slice(1).map(([, init]) => init.body.expectedContentHash)).toEqual([HASH_1, HASH_1])
+
+    // The desktop window's close tries once more (409 again): the failed write keeps the window
+    // open unless the user says "Close anyway".
+    const ask = vi.fn(async () => false)
+    const close = closeHook(undefined, ask)
+    close.start()
+    await vi.waitFor(() => expect(close.state()).toBe('stay'))
+    expect(ask).toHaveBeenCalledOnce()
   })
 
   it('saves nothing while the file cannot be saved (a YAML error), then the fixed file', async () => {

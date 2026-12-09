@@ -31,14 +31,17 @@ binary and no JavaScript runtime.
    process, after the page has saved: a WebView close has no `beforeunload`, so the window asks
    the page through one hook, `window.__fluffmindClose` (`apps/web/app/utils/window-close.ts`,
    no general IPC bridge): `start()` makes every open editor save now and wait for its saves in
-   flight, then asks an editor that cannot save (a board whose YAML does not parse) whether to
-   leave, in the app's own dialog; the window polls `state()` every 100 ms
-   (`desktop::close_step`). `stay` keeps the window open; saves past 10 s no longer hold it; the
-   question to the user has no limit; a page without the hook (the lock page) closes at once.
-   Then the window hides, the server drains as on Ctrl+C (bounded at 2 s) and the process ends.
-   When a fluffmind already answers `/health` on the port, the run opens a window on it and
-   exits when the window closes (after the same save): the other server keeps running. Ctrl+C
-   in the terminal ends the process with the window.
+   flight; if any editor still holds edits its file does not (a failed save, a 409, a board
+   whose YAML does not parse), the app's own dialog asks "Close anyway" or "Stay"
+   (`WindowCloseDialog`; dismissed or unmounted unanswered: stay). The window polls `state()`
+   every 100 ms (`desktop::CloseFlow`, `close_step`): `stay` keeps it open; saves past 10 s no
+   longer hold it; the question to the user has no limit; a page without the hook (the lock
+   page) closes at once; a page that has not answered for 5 s (its script hung) closes without
+   its saves (logged). Then the window hides, the server drains (bounded at 2 s) and the process
+   ends. When a fluffmind already answers `/health` on the port, the run opens a window on it
+   and exits when the window closes (after the same save): the other server keeps running.
+   Ctrl+C or SIGTERM in the terminal goes through the same close (the drain waits for it); past
+   the save limit plus 5 s the process ends anyway, a question to the user then unanswered.
 4. **The window shows the app only.** Only the app origin loads, in any frame
    (`desktop::route`); every other navigation is dropped, wherever it comes from (a frame, a
    script). A click on a link in the top frame that leaves the app, or points at the app's own
@@ -55,8 +58,9 @@ binary and no JavaScript runtime.
    stays checked; the macOS and Windows builds of it run in `release-portable.yml`.
 6. **`Fluffmind.app`.** The macOS archives also hold `Fluffmind.app`: `Info.plist` (bundle id
    `io.github.chatondearu.fluffmind`; `CFBundleShortVersionString` the Cargo version's `x.y.z`,
-   `CFBundleVersion` a build number: alpha.N = 100+N, beta.N = 200+N, rc.N = 300+N, the release
-   1000, since macOS wants numbers), an icon made from the PWA icon at
+   `CFBundleVersion` one build number growing with every version: major·1000000 + minor·10000 +
+   patch·100 + stage, stage alpha.N = N, beta.N = 20+N, rc.N = 40+N, the release 99; macOS wants
+   numbers; self-checked in `package-portable.mjs`), an icon made from the PWA icon at
    pack time (`sips`, `iconutil`), and the same binary hard-linked as its executable. The bare
    `fluffmind` keeps its name and place in the archive (the Homebrew formula and nix-beam install
    it).
@@ -67,9 +71,16 @@ binary and no JavaScript runtime.
   macOS or Windows 10/11 (WebView2 ships with them).
 - A download or attachment opened from the window goes to the browser, which has no session: a
   locked instance asks it to sign in once. Accepted for now.
-- Quit from the Dock's menu or a logout goes through macOS's terminate, which the window does
-  not intercept: edits of the last 1.5 s (the autosave debounce) can be lost there, as when a
-  browser tab is killed. The window's button, Cmd-W and Cmd-Q save first.
+- Quit from the Dock's menu, a logout or a shutdown goes through macOS's terminate, which tao
+  0.34 reports only as it ends (`applicationWillTerminate` → `LoopDestroyed`; no
+  `applicationShouldTerminate`): the window then starts the page's saves blind, gives them 1 s,
+  drains and exits. No question is asked there, so a failed save or a board with broken YAML is
+  lost, as when a browser tab is killed. Routing terminate through the normal close needs an
+  `applicationShouldTerminate:` delegate method next to tao's (card
+  [[../board/native-window-terminate|native-window-terminate]]).
+- Windows: a logoff or shutdown (`WM_QUERYENDSESSION` / `WM_ENDSESSION`) is not intercepted by
+  tao 0.34: the process ends without the page's saves (the last 1.5 s of edits, the autosave
+  debounce). Same card.
 - The window is not signed or notarized, like the binary ([[../board/release-macos-signing|release-macos-signing]]).
 - Linux users keep the browser unless they build with `--features window` and WebKitGTK.
 

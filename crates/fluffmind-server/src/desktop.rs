@@ -4,7 +4,7 @@
 
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -136,6 +136,89 @@ pub const CLOSE_STATE_JS: &str =
 pub const CLOSE_POLL: Duration = Duration::from_millis(100);
 /// Saves that take longer than this no longer hold the window (a hung request).
 pub const CLOSE_SAVE_LIMIT: Duration = Duration::from_secs(10);
+/// A page that has not answered for this long (its script hung, it never loaded the hook's
+/// answer) no longer holds the window: it closes without the page's saves (logged).
+pub const CLOSE_SILENCE: Duration = Duration::from_secs(5);
+/// macOS terminate (Dock Quit, logout, shutdown): no answer can come back, so the window
+/// starts the page's saves and gives them this long before the drain.
+pub const TERMINATE_FLUSH: Duration = Duration::from_secs(1);
+
+#[derive(Debug, PartialEq)]
+pub enum CloseAction {
+    Nothing,
+    /// Evaluate this script; its answer goes to [`CloseFlow::answer`].
+    Ask(&'static str),
+    /// Hide the window, drain the server, end the process.
+    Exit,
+}
+
+/// The window's close, as a state machine fed by the window's events (`window.rs`), so its
+/// sequence is tested without a WebView.
+#[derive(Debug, Default)]
+pub struct CloseFlow {
+    /// When the close started; `None`: not closing.
+    started: Option<Instant>,
+    /// The page's last answer (or the start).
+    heard: Option<Instant>,
+    /// When to ask the page again.
+    poll_at: Option<Instant>,
+}
+
+impl CloseFlow {
+    /// The window's close button, Cmd-W, Cmd-Q, Ctrl+C in the terminal.
+    pub fn request(&mut self, now: Instant) -> CloseAction {
+        if self.started.is_some() {
+            // The page is saving or asking the user; a dead page is the silence timer's.
+            return self.tick(now);
+        }
+        self.started = Some(now);
+        self.heard = Some(now);
+        CloseAction::Ask(CLOSE_START_JS)
+    }
+
+    /// The page's answer (JSON) to the last [`CloseAction::Ask`].
+    pub fn answer(&mut self, answer: &str, now: Instant) -> CloseAction {
+        let Some(started) = self.started else {
+            return CloseAction::Nothing;
+        };
+        self.heard = Some(now);
+        match close_step(answer, now - started) {
+            CloseStep::Wait => {
+                self.poll_at = Some(now + CLOSE_POLL);
+                CloseAction::Nothing
+            }
+            // The user keeps unsaved edits: a later close asks again.
+            CloseStep::Stay => {
+                *self = Self::default();
+                CloseAction::Nothing
+            }
+            CloseStep::Close => CloseAction::Exit,
+        }
+    }
+
+    /// A timer the window set with [`CloseFlow::wake_at`] went off.
+    pub fn tick(&mut self, now: Instant) -> CloseAction {
+        if self.started.is_none() {
+            return CloseAction::Nothing;
+        }
+        if self.heard.is_some_and(|heard| now - heard >= CLOSE_SILENCE) {
+            eprintln!("The page did not answer the close: closing without its saves.");
+            return CloseAction::Exit;
+        }
+        if self.poll_at.is_some_and(|at| now >= at) {
+            self.poll_at = None;
+            return CloseAction::Ask(CLOSE_STATE_JS);
+        }
+        CloseAction::Nothing
+    }
+
+    /// When the window must call [`CloseFlow::tick`]; `None`: no timer.
+    pub fn wake_at(&self) -> Option<Instant> {
+        let silence = self.heard? + CLOSE_SILENCE;
+        self.started?;
+        Some(self.poll_at.map_or(silence, |at| at.min(silence)))
+    }
+}
 
 #[derive(Debug, PartialEq)]
 pub enum CloseStep {
@@ -160,17 +243,23 @@ pub fn close_step(answer: &str, waited: Duration) -> CloseStep {
 }
 
 /// Runs a native window on `url` until it closes, then ends the process. `before_exit` runs
-/// once the page has saved (the server's drain, when this process started one). The WebView
-/// keeps its data in `<data dir>/webview`. Returns only when the window could not open (no
-/// WebView2 on Windows, a build without feature `window`): the browser opens instead.
-pub fn open_window(url: &str, data_dir: &Path, before_exit: Box<dyn FnOnce()>) {
+/// once the page has saved (the server's drain, when this process started one); a message on
+/// `close` (Ctrl+C) closes it as its button does. The WebView keeps its data in
+/// `<data dir>/webview`. Returns only when the window could not open (no WebView2 on Windows, a
+/// build without feature `window`): the browser opens instead, and `close` is dropped.
+pub fn open_window(
+    url: &str,
+    data_dir: &Path,
+    before_exit: Box<dyn FnOnce()>,
+    close: tokio::sync::oneshot::Receiver<()>,
+) {
     #[cfg(feature = "window")]
     {
-        let Err(e) = crate::window::run(url, &data_dir.join("webview"), before_exit);
+        let Err(e) = crate::window::run(url, &data_dir.join("webview"), before_exit, close);
         eprintln!("Could not open the app window: {e}. Opening the browser instead.");
     }
     #[cfg(not(feature = "window"))]
-    let _ = (data_dir, before_exit);
+    let _ = (data_dir, before_exit, close);
     open_in_browser(url);
 }
 
@@ -437,6 +526,63 @@ mod tests {
         for url in ["about:blank", "blob:http://127.0.0.1:8788/1", "file:///x"] {
             assert!(!leaves(app, url), "{url}");
         }
+    }
+
+    #[test]
+    fn the_close_sequence_saves_polls_and_exits() {
+        let t0 = Instant::now();
+        let mut flow = CloseFlow::default();
+        assert_eq!(flow.wake_at(), None, "no timer while open");
+        assert_eq!(flow.tick(t0), CloseAction::Nothing);
+        assert_eq!(flow.request(t0), CloseAction::Ask(CLOSE_START_JS));
+        // Saving: ask again after the poll interval, not before.
+        assert_eq!(flow.answer("\"saving\"", t0), CloseAction::Nothing);
+        assert_eq!(flow.wake_at(), Some(t0 + CLOSE_POLL));
+        assert_eq!(flow.tick(t0), CloseAction::Nothing);
+        let t1 = t0 + CLOSE_POLL;
+        assert_eq!(flow.tick(t1), CloseAction::Ask(CLOSE_STATE_JS));
+        // A second click while the page works does not start another close.
+        assert_eq!(flow.request(t1), CloseAction::Nothing);
+        assert_eq!(flow.answer("\"close\"", t1), CloseAction::Exit);
+    }
+
+    #[test]
+    fn stay_reopens_and_a_later_close_starts_again() {
+        let t0 = Instant::now();
+        let mut flow = CloseFlow::default();
+        flow.request(t0);
+        assert_eq!(flow.answer("\"asking\"", t0), CloseAction::Nothing);
+        assert_eq!(flow.answer("\"stay\"", t0), CloseAction::Nothing);
+        assert_eq!(flow.wake_at(), None);
+        // A stale answer after "stay" changes nothing.
+        assert_eq!(flow.answer("\"close\"", t0), CloseAction::Nothing);
+        assert_eq!(flow.request(t0), CloseAction::Ask(CLOSE_START_JS));
+    }
+
+    #[test]
+    fn a_page_that_never_answers_is_closed_after_the_silence() {
+        let t0 = Instant::now();
+        let mut flow = CloseFlow::default();
+        flow.request(t0);
+        assert_eq!(flow.wake_at(), Some(t0 + CLOSE_SILENCE));
+        assert_eq!(flow.tick(t0 + CLOSE_SILENCE / 2), CloseAction::Nothing);
+        assert_eq!(flow.request(t0 + CLOSE_SILENCE / 2), CloseAction::Nothing);
+        assert_eq!(flow.tick(t0 + CLOSE_SILENCE), CloseAction::Exit);
+        // A second click after the silence closes too.
+        let mut flow = CloseFlow::default();
+        flow.request(t0);
+        assert_eq!(flow.request(t0 + CLOSE_SILENCE), CloseAction::Exit);
+        // A page that keeps answering "asking" (the user deciding) is never cut short.
+        let mut flow = CloseFlow::default();
+        flow.request(t0);
+        flow.answer("\"asking\"", t0);
+        let mut t = t0;
+        for _ in 0..200 {
+            t += CLOSE_POLL;
+            assert_eq!(flow.tick(t), CloseAction::Ask(CLOSE_STATE_JS));
+            assert_eq!(flow.answer("\"asking\"", t), CloseAction::Nothing);
+        }
+        assert!(t - t0 > CLOSE_SILENCE * 3);
     }
 
     #[test]

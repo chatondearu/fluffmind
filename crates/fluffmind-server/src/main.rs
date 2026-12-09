@@ -281,7 +281,8 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
     let reused = match show {
         desktop::Show::Window => {
             desktop::reuse_running(&args.host, args.port, |url| {
-                desktop::open_window(url, &dir, Box::new(|| {}))
+                let close = window_signals(|| std::process::exit(130));
+                desktop::open_window(url, &dir, Box::new(|| {}), close)
             })
             .await
         }
@@ -402,19 +403,21 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
     println!("Press Ctrl+C to stop.");
     // An open event stream never ends by itself: give connections 1 s after the signal.
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    // The window's close, once the page has saved: the same drain as Ctrl+C.
-    let (quit, quit_rx) = tokio::sync::oneshot::channel::<()>();
+    let window = show == desktop::Show::Window;
+    // With a window, the drain waits for its close (the page saves first; Ctrl+C goes there
+    // too, `window_signals`), not for the signal itself.
+    let quit = std::sync::Arc::new(tokio::sync::Notify::new());
+    let quit_rx = quit.clone();
     // The peer address keys the per-client login limiter.
     let app = app.into_make_service_with_connect_info::<SocketAddr>();
     let server = axum::serve(listener, app).with_graceful_shutdown(async move {
-        tokio::select! {
-            _ = shutdown_signal() => {}
-            // A dropped sender (no window) disables this branch.
-            Ok(()) = quit_rx => {}
+        if window {
+            quit_rx.notified().await;
+        } else {
+            shutdown_signal().await;
         }
         let _ = stop.send(());
     });
-    let window = show == desktop::Show::Window;
     // Off this thread: the window holds it until it closes (and closing ends the process).
     let serving = tokio::spawn(async move {
         let result = tokio::select! {
@@ -434,15 +437,21 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         result
     });
     match show {
-        desktop::Show::Window => desktop::open_window(
-            &url,
-            &dir,
-            Box::new(move || {
-                let _ = quit.send(());
-                // The drain ends the process (above, ≤ 1 s); this only bounds a stuck one.
-                std::thread::sleep(std::time::Duration::from_secs(2));
-            }),
-        ),
+        desktop::Show::Window => {
+            // No window after all (the browser opened instead): Ctrl+C drains at once.
+            let fallback = quit.clone();
+            let close = window_signals(move || fallback.notify_one());
+            desktop::open_window(
+                &url,
+                &dir,
+                Box::new(move || {
+                    quit.notify_one();
+                    // The drain ends the process (above, ≤ 1 s); this only bounds a stuck one.
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                }),
+                close,
+            )
+        }
         desktop::Show::Browser => desktop::open_in_browser(&url),
         desktop::Show::Skip | desktop::Show::Refuse(_) => {}
     }
@@ -572,6 +581,24 @@ async fn mcp(args: McpArgs) -> Result<(), String> {
         ..Default::default()
     };
     fluffmind_server::mcp::stdio(config, &id).await
+}
+
+/// Ctrl+C or SIGTERM with the app window open: the window closes as its button does (the page
+/// saves first, `desktop::CloseFlow`), and past its save limit the process ends anyway (a
+/// question to the user then goes unanswered). With no window listening, `fallback` runs.
+fn window_signals(fallback: impl FnOnce() + Send + 'static) -> tokio::sync::oneshot::Receiver<()> {
+    let (close, closed) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        shutdown_signal().await;
+        if close.send(()).is_err() {
+            return fallback();
+        }
+        let grace = desktop::CLOSE_SAVE_LIMIT + std::time::Duration::from_secs(5);
+        tokio::time::sleep(grace).await;
+        eprintln!("The window did not close in time: stopping.");
+        std::process::exit(130);
+    });
+    closed
 }
 
 /// Ctrl+C, plus SIGTERM on unix (`docker stop`).

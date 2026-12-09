@@ -11,7 +11,8 @@ All notable changes to Fluffmind are listed here. The format follows
 - **The app opens in its own window on macOS and Windows** (ADR-027). `fluffmind` with no
   command (a double-click, or the new `Fluffmind.app` in the macOS archives) shows the app in a
   native window on the system WebView (WebKit, WebView2) instead of the browser; closing it
-  saves the open notes (a board with unsaved Markdown asks first), then stops Fluffmind. With a `fluffmind` already running (a Homebrew service, say) it opens a
+  saves the open notes, then stops Fluffmind; an edit that cannot be saved (a failed save, a
+  file changed elsewhere, a board with broken YAML) asks "Close anyway" or "Stay" first. With a `fluffmind` already running (a Homebrew service, say) it opens a
   window on that one and closing it leaves the server running. Links to other sites, mail links,
   new windows and downloads open in the default browser; nothing else leaves the app.
   `--browser` keeps the browser. Linux keeps the browser: its binary is static and the image

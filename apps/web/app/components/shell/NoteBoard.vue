@@ -102,8 +102,8 @@ if (props.pane === 0) {
 useEventListener(window, 'beforeunload', (event: BeforeUnloadEvent) => {
   if (unsaved.value) event.preventDefault()
 })
-// The desktop window has no beforeunload (ADR-027): it asks here, in the app.
-onWindowClose({ confirm: confirmLeave })
+// The desktop window has no beforeunload (ADR-027): its close asks in the app (WindowCloseDialog).
+onWindowClose({ unsaved: () => unsaved.value })
 
 /** Back to the board; a file whose YAML does not parse stays in Markdown, with the error. */
 function showBoard(): boolean {

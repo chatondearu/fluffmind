@@ -15,26 +15,27 @@ use tao::window::WindowBuilder;
 use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
 
 use crate::desktop::{
-    close_step, leaves, open_in_browser, route, CloseStep, Nav, CLOSE_POLL, CLOSE_START_JS,
-    CLOSE_STATE_JS, LINKS_JS,
+    leaves, open_in_browser, route, CloseAction, CloseFlow, Nav, CLOSE_START_JS, LINKS_JS,
+    TERMINATE_FLUSH,
 };
 
 enum UserEvent {
     /// The page's answer to a close question (JSON).
     Answer(String),
-    /// Quit from the menu (Cmd-Q): a close like the window's button. Only macOS has the menu.
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    /// Quit from the menu (Cmd-Q) or Ctrl+C in the terminal: a close like the window's button.
     Quit,
 }
 
 /// Runs the window on `url` (the app's [`crate::desktop::app_url`]) on this thread, which
-/// must be the main one (macOS). A close lets the page save, then runs `before_exit` and ends
-/// the process; only a window that cannot open returns. The WebView keeps its data (WebView2's
-/// profile on Windows) in `data_dir`, never next to the executable.
+/// must be the main one (macOS). A close lets the page save ([`CloseFlow`]), then runs
+/// `before_exit` and ends the process; a message on `close` is a close too. Only a window that
+/// cannot open returns. The WebView keeps its data (WebView2's profile on Windows) in
+/// `data_dir`, never next to the executable.
 pub fn run(
     url: &str,
     data_dir: &Path,
     before_exit: Box<dyn FnOnce()>,
+    close: tokio::sync::oneshot::Receiver<()>,
 ) -> Result<Infallible, String> {
     let mut loop_builder = EventLoopBuilder::<UserEvent>::with_user_event();
     #[cfg(any(
@@ -99,49 +100,53 @@ pub fn run(
         wv.build_gtk(vbox).map_err(|e| format!("WebView: {e}"))?
     };
 
-    // When the close started, and when to ask the page again.
-    let mut closing: Option<Instant> = None;
-    let mut poll_at: Option<Instant> = None;
+    // Ctrl+C (main.rs): off the event loop, which this thread runs.
+    let ctrl_c = proxy.clone();
+    std::thread::spawn(move || {
+        if close.blocking_recv().is_ok() {
+            let _ = ctrl_c.send_event(UserEvent::Quit);
+        }
+    });
+
+    let mut flow = CloseFlow::default();
     let mut before_exit = Some(before_exit);
     event_loop.run(move |event, _, control_flow| {
         // Kept for the WebView's life (wry: dropping it loses the data directory on Windows).
         let _ = &context;
-        match event {
+        let now = Instant::now();
+        let action = match event {
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
             }
-            | Event::UserEvent(UserEvent::Quit) => {
-                if closing.is_none() {
-                    closing = Some(Instant::now());
-                    ask(&webview, CLOSE_START_JS, &proxy);
+            | Event::UserEvent(UserEvent::Quit) => flow.request(now),
+            Event::UserEvent(UserEvent::Answer(answer)) => flow.answer(&answer, now),
+            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => flow.tick(now),
+            // macOS terminate (Dock Quit, logout, shutdown) skips the close above: start the
+            // page's saves blind, give them TERMINATE_FLUSH, then drain. No question can be asked.
+            Event::LoopDestroyed => {
+                if let Some(before_exit) = before_exit.take() {
+                    let _ = webview.evaluate_script(CLOSE_START_JS);
+                    std::thread::sleep(TERMINATE_FLUSH);
+                    before_exit();
                 }
+                CloseAction::Nothing
             }
-            Event::UserEvent(UserEvent::Answer(answer)) => {
-                let Some(started) = closing else { return };
-                match close_step(&answer, started.elapsed()) {
-                    CloseStep::Wait => poll_at = Some(Instant::now() + CLOSE_POLL),
-                    // The page keeps unsaved edits: a later close asks again.
-                    CloseStep::Stay => closing = None,
-                    CloseStep::Close => {
-                        window.set_visible(false);
-                        if let Some(before_exit) = before_exit.take() {
-                            before_exit();
-                        }
-                        *control_flow = ControlFlow::Exit;
-                        return;
-                    }
+            _ => CloseAction::Nothing,
+        };
+        match action {
+            CloseAction::Ask(js) => ask(&webview, js, &proxy),
+            CloseAction::Exit => {
+                window.set_visible(false);
+                if let Some(before_exit) = before_exit.take() {
+                    before_exit();
                 }
+                *control_flow = ControlFlow::Exit;
+                return;
             }
-            Event::NewEvents(StartCause::ResumeTimeReached { .. })
-                if poll_at.is_some_and(|at| Instant::now() >= at) =>
-            {
-                poll_at = None;
-                ask(&webview, CLOSE_STATE_JS, &proxy);
-            }
-            _ => {}
+            CloseAction::Nothing => {}
         }
-        *control_flow = match poll_at {
+        *control_flow = match flow.wake_at() {
             Some(at) => ControlFlow::WaitUntil(at),
             None => ControlFlow::Wait,
         };
@@ -149,7 +154,8 @@ pub fn run(
 }
 
 /// Evaluates `js` in the page; its answer comes back as a [`UserEvent::Answer`] (an empty
-/// one when the page cannot be asked: the window closes).
+/// one when the page cannot be asked: the window closes). A page that never answers is
+/// [`crate::desktop::CLOSE_SILENCE`]'s.
 fn ask(webview: &WebView, js: &str, proxy: &EventLoopProxy<UserEvent>) {
     let answer = proxy.clone();
     if webview

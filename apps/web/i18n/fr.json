@@ -751,5 +751,11 @@
     "newSubfolder": "Nouveau sous-dossier",
     "renameFolder": "Renommer dossier",
     "renameNote": "Renommer note"
+  },
+  "window": {
+    "closeAnyway": "Fermer quand même",
+    "closeBody": "Des modifications ne sont pas enregistrées : un enregistrement a échoué, ou le fichier ne peut pas être enregistré tel quel. Fermer FluffMind et les perdre ?",
+    "closeTitle": "Fermer sans enregistrer ?",
+    "stay": "Rester"
   }
 }
