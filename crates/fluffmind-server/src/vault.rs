@@ -70,18 +70,26 @@ static EDITS_BEFORE_SWAP: std::sync::Mutex<Vec<(PathBuf, &str)>> =
     std::sync::Mutex::new(Vec::new());
 
 /// What a move rewrote (ADR-028 § 1): the notes written (ids after the move), the links
-/// changed in them, and the notes holding a link it left as it was.
+/// changed in them, and the notes holding a link it left as it was, each with why.
 #[derive(Debug, Default)]
 pub struct Relinked {
     pub notes: Vec<String>,
     pub links: usize,
-    pub skipped: Vec<String>,
+    pub skipped: Vec<Skipped>,
 }
+
+/// A note left as it was: its id after the move, and why (`Plan::Skipped`).
+pub type Skipped = (String, &'static str);
 
 impl Relinked {
     /// The answer's `links`.
     pub fn answer(&self) -> Value {
-        json!({ "notes": self.notes.len(), "links": self.links, "skipped": self.skipped })
+        let skipped: Vec<Value> = self
+            .skipped
+            .iter()
+            .map(|(id, reason)| json!({ "id": id, "reason": reason }))
+            .collect();
+        json!({ "notes": self.notes.len(), "links": self.links, "skipped": skipped })
     }
 }
 
@@ -695,7 +703,7 @@ impl Job {
                         f.id
                     );
                     let _ = std::fs::remove_file(&f.temp);
-                    skipped.push(f.id.clone());
+                    skipped.push((f.id.clone(), "changed"));
                 }
                 Err(e) => return Err(self.roll_back(&files, &written, &journal, e)),
             }
@@ -709,7 +717,7 @@ impl Job {
     }
 
     /// Read-only: every note's new text, within the budget (ADR-028 § 5).
-    fn plan(&self, mv: &Move) -> Result<(Vec<Rewrite>, Vec<String>), VaultError> {
+    fn plan(&self, mv: &Move) -> Result<(Vec<Rewrite>, Vec<Skipped>), VaultError> {
         let started = self.started;
         let (before, failed) = self.index.relink_inputs()?;
         // A note titled by its file name gets the new one.
@@ -730,13 +738,13 @@ impl Job {
             // A note not read is not checked: reported, never assumed link-free.
             let unread = match std::fs::symlink_metadata(&before_path) {
                 Err(e) if e.kind() == ErrorKind::NotFound => continue,
-                Err(_) => Some("it cannot be read"),
-                Ok(meta) if meta.is_symlink() || !meta.is_file() => Some("it is a symlink"),
-                Ok(meta) if meta.len() > MAX_NOTE_BYTES => Some("it is larger than 16 MB"),
+                Err(_) => Some("unreadable"),
+                Ok(meta) if meta.is_symlink() || !meta.is_file() => Some("symlink"),
+                Ok(meta) if meta.len() > MAX_NOTE_BYTES => Some("too-large"),
                 Ok(_) => None,
             };
             let raw = match unread {
-                None => std::fs::read(&before_path).map_err(|_| "it cannot be read"),
+                None => std::fs::read(&before_path).map_err(|_| "unreadable"),
                 Some(why) => Err(why),
             };
             let (plan, raw) = match raw {
@@ -747,7 +755,7 @@ impl Job {
                 Plan::Same => {}
                 Plan::Skipped(why) => {
                     eprintln!("fluffmind: move: \"{after_id}\" is not rewritten: {why}");
-                    skipped.push(after_id);
+                    skipped.push((after_id, why));
                 }
                 Plan::Edited { text, links } => files.push(Rewrite {
                     path: self.root.join(format!("{after_id}.md")),
@@ -1653,7 +1661,7 @@ mod tests {
         let (id, links) = vault.rename_note("old/n", "new/n").await.unwrap();
         assert_eq!(id, "new/n");
         assert_eq!((links.notes, links.links), (vec!["b".to_string()], 1));
-        assert_eq!(links.skipped, ["a"]);
+        assert_eq!(links.skipped, [("a".to_string(), "changed")]);
         assert_eq!(
             std::fs::read_to_string(root.join("a.md")).unwrap(),
             "edited meanwhile\n"

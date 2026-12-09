@@ -325,12 +325,24 @@ remote vault).
   `?query`, `#fragment`, titles; a rewritten Markdown path is note-relative and
   `encodeLinkPath`-encoded; inside `<…>` raw but `%`, `?`, `#`, `<`, `>` encoded); only the
   target bytes change, every rewritten link must find its item again after the move (both
-  resolvers), and each rewritten file must parse back the same (§ 4). A note is left as it was and
-  listed in the answer's `links: { notes, links, skipped }` (ids after the move; the reason is
-  logged) when it is not UTF-8, its frontmatter is refused, a frontmatter property links to the
-  moved item (shortcut: reported, not rewritten, until card `tree-move-1c-frontmatter-links`), a
-  wikilink's new path would hold `# | [ ] ^`, a rewritten link would not find its item, it is over
-  16 MB or a symlink, or it changed on disk before its swap. A move runs as its own task
+  resolvers), and each rewritten file must parse back the same (§ 4). Frontmatter properties (card
+  M1c): string values at any depth, never keys, holding wikilinks or being a relative note or
+  attachment path (kept a path, never encoded), go through the same oracle and are patched in the
+  block as written: `parser.rs::yaml_strings` finds each value's path, style and first byte (marks:
+  line + column in characters), `scalar_pieces` its text per style, and only the link bytes change,
+  in the value's own style (plain only while it reads back the same, `'` doubled, `"` and `\`
+  escaped, literal `|` raw); the re-parse must give the old frontmatter with only those strings
+  changed (an anchored value an alias repeats fails it). Fixtures:
+  `crates/fluffmind-server/tests/fixtures/frontmatter-links/` (`cases.json`, `<note>.md`,
+  `<note>.after.md`). A note is left as it was and listed in the answer's `links: { notes, links,
+  skipped: [{ id, reason }] }` (ids after the move; also logged) when it is not UTF-8
+  (`not-utf8`), its frontmatter is refused (`bad-frontmatter`), a frontmatter link sits in a value
+  its style cannot patch (a folded `>` block, a value over several lines, a plain value the new
+  text would need quoting: `frontmatter-style`), a wikilink's new path would hold `# | [ ] ^`
+  (`wikilink-chars`), a rewritten link would not find its item (`lost-item`), a link is written in
+  a way the rewrite does not read (`unread-link`), two edits overlap (`overlap`), it would not read
+  back the same (`read-back`), it is over 16 MB (`too-large`), a symlink (`symlink`) or unreadable
+  (`unreadable`), or it changed on disk before its swap (`changed`). A move runs as its own task
   (`server.rs::move_item`: rename, pins, events) and its job owns the vault lock
   (`lock_owned`), so a caller going away (a closed tab, the relay's 30 s) never cuts it. Under the
   lock: plan and stage (`vault::MOVE_BUDGET` 15 s from the request → `503 too-slow`, nothing

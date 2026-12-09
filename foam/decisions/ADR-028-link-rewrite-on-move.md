@@ -42,8 +42,9 @@ What exists and constrains the design:
    `/api/notes`, `/api/folders`, `/core/v1/…` and a relayed call on a remote vault behave the same.
    *Technical choice:* the link scanning and splicing is a pure module (`relink.rs`: files and the
    move in, edits out) with its own tests; the vault does the I/O. No new route; the answers gain
-   `links: { notes, links, skipped }` (notes rewritten, links rewritten, ids not rewritten) and the
-   refusals a `reason` (`{ error, reason }`, as the upload's 507).
+   `links: { notes, links, skipped }` (notes rewritten, links rewritten, notes not rewritten as
+   `{ id, reason }`, a kebab-case code the UI names, card M1c) and the refusals a `reason`
+   (`{ error, reason }`, as the upload's 507).
 
 2. **What is rewritten: the oracle.** *A link keeps its target, and keeps the way it found it.* An
    item is a note, or an attachment file moved with its folder. A link that did not resolve before

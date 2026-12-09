@@ -1,0 +1,14 @@
+[
+  { "note": "comments-quoting", "to": "new", "links": 5 },
+  { "note": "single", "to": "new", "links": 3 },
+  { "note": "block-list", "to": "new", "links": 4 },
+  { "note": "flow-list", "to": "new", "links": 3 },
+  { "note": "nested", "to": "new", "links": 2 },
+  { "note": "paths", "to": "new", "links": 3 },
+  { "note": "literal", "to": "new", "links": 2 },
+  { "note": "keys", "to": "new", "links": 2 },
+  { "note": "folded", "to": "new", "skipped": "frontmatter-style" },
+  { "note": "quoted-over-lines", "to": "new", "skipped": "frontmatter-style" },
+  { "note": "plain-needs-quotes", "to": "new: x", "skipped": "frontmatter-style" },
+  { "note": "quoted-new-text", "to": "new: x", "links": 2 }
+]
