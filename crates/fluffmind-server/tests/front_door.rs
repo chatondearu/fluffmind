@@ -360,6 +360,29 @@ async fn writes_stay_inside_the_content_roots() {
     assert!(!root.join("foam-old").exists() && !root.join("src").exists());
 }
 
+/// The app's "Vault root" of Move to… is the first content root (PRD-047 Q4).
+#[tokio::test]
+async fn the_vault_list_names_the_first_content_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+    std::fs::create_dir_all(a.join("docs")).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    let app = router(Config {
+        vaults: vec![entry("a", &a, &["docs", "notes"]), entry("b", &b, &[])],
+        ..Default::default()
+    })
+    .unwrap();
+    let (status, vaults) = send(&app, Method::GET, "/api/vaults", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        vaults,
+        json!([
+            { "id": "a", "name": "a", "role": "owner", "root": "docs" },
+            { "id": "b", "name": "b", "role": "owner" },
+        ])
+    );
+}
+
 #[tokio::test]
 async fn the_ui_api_keeps_the_csrf_and_rebinding_guards() {
     let dir = tempfile::tempdir().unwrap();
