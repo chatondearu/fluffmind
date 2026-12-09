@@ -1,6 +1,6 @@
 # PRD-047 — Reorganise the file tree: context menu, drag and drop, links that follow
 
-- **Status**: approved (owner decisions D1a–D5a, 2026-12-09: § 2; open questions Q1–Q5 answered by the owner, 2026-12-09: § 9)
+- **Status**: shipped (M1a–M3, 2026-12-09; metrics in § 10) · approved (owner decisions D1a–D5a, 2026-12-09: § 2; open questions Q1–Q5 answered by the owner, 2026-12-09: § 9)
 - **GitHub**: none (board: [[../foam/board/epic-tree-move|epic-tree-move]])
 - **Date**: 2026-12-09
 - **Tags**: #product #ui #editor #storage
@@ -112,7 +112,7 @@ follow.
       files will be deleted" from the note list and the attachment list (`useAttachments`), and
       shows the server's `unknown-files` refusal as "This folder holds files FluffMind does not
       show. Remove them outside the app first."
-- [ ] **Drag and drop** (desktop, fine pointer only): a note or folder row drags; a folder row and
+- [x] **Drag and drop** (desktop, fine pointer only; M3: `composables/useTreeDrag.ts`): a note or folder row drags; a folder row and
       the vault root zone (the "Notes" header and the empty space under the tree) are drop targets,
       highlighted on hover; a folder under the pointer for 600 ms expands; the list scrolls near its
       edges; no drop on the item itself, its current folder, or its descendants (no highlight, the
@@ -199,6 +199,16 @@ None is open any more: the cards follow these answers unconditionally.
 - The lossless corpus test: every byte outside planned link targets identical.
 - One commit per move in the snapshot log (e2e on a `git = "commit"` vault).
 - Every D1a action done by keyboard only and on a 375 px touch layout (M2 design loop).
+
+Measured (M3, 2026-12-09):
+
+| Metric | Result | How |
+| ------ | ------ | --- |
+| No newly unresolved link | Met on the fixtures and the e2e vault: every rewritten link finds its item after the move by both resolvers (a note whose rewrite would lose its item is left as it was and named, `lost-item`); a linking note and an embedded image checked in a browser. **Not measured** on a copy of the owner's vault (no access from CI or a worker): owner check. | `tests/move_links.rs`; `e2e/parity/tree-move.spec.ts` (M3 drag test: the linking note's bytes read from disk, the image's `naturalWidth`) |
+| Lossless corpus | Met: the 22-note corpus plus link cases differ only in the planned link bytes. | `move_links.rs::the_lossless_corpus_and_link_cases_change_in_their_planned_bytes_only` |
+| One commit per move | Met: a drag on a `git = "commit"` vault gives one commit holding the moved file and the rewritten note (`git show --no-renames`: `dd/b.md`, `drop/b.md`, `linker.md`). | M3 drag test; `move_links.rs::one_snapshot_commit_holds_the_move_and_the_rewrites` |
+| Keyboard only, 375 px touch | Met: Move to… by keyboard (M2 test); at 375 px no row is draggable and a long press opens the row menu (M3 test); design loop at 375 / 1440, both themes. | `tree-move.spec.ts` |
+| A move in a 5 000-note vault < 3 s | Met (debug build, laptop). | `move_links.rs::a_move_in_a_5000_note_vault_takes_under_3_s` (`--ignored`) |
 
 ## 11. Implementation pointer
 

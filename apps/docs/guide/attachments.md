@@ -40,9 +40,10 @@ from `projects/plan.md`. That form shows the image on github.com, in VS Code, in
 "relative path" setting) and in any Markdown tool. The image block then asks for an alt text,
 which screen readers read.
 
-Moving a note to another folder does not rewrite its links. The app still finds the file (it
-also tries the path from the vault root, then the only file with that name), but GitHub and other
-tools will not: fix the line by hand if you need them.
+Moving a note or folder in the app rewrites these lines, so the image still shows there and on
+GitHub ([Organise notes and folders](./organise-notes.md)). A note moved outside the app keeps its
+lines: the app still finds the file (it also tries the path from the vault root, then the only
+file with that name), but GitHub and other tools will not: fix the line by hand if you need them.
 
 ## Allowed files
 

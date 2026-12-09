@@ -1,6 +1,6 @@
 ---
 title: "feat(web): drag and drop in the file tree; e2e and docs"
-status: backlog
+status: in-progress
 priority: P2
 updated: 2026-12-09
 blocked_by: [tree-move-2-context-menu]
@@ -36,10 +36,20 @@ M2's move path; the whole feature is covered end to end and documented.
 ## Acceptance
 
 - [ ] Drag and drop moves notes and folders on desktop (Chromium, and checked by hand in Safari and
-      Firefox, written in the PR); links follow (M1b).
-- [ ] No drop on itself, its folder or a descendant; no drag for readers or below 768 px.
+      Firefox, written in the PR); links follow (M1b). Chromium: done (e2e). Safari and Firefox by
+      hand: owner (the worker that built it had no desktop browser; see the PR).
+- [x] No drop on itself, its folder or a descendant; no drag for readers or below 768 px (readers:
+      `vaultRights().move`, the same gate as Move to…, pinned by vitest).
 - [ ] E2E green on CI (three local runs green); guide and CHANGELOG written; metrics in PRD-047.
-- [ ] `cda-design-loop` at 1440 (drag states) and 375 (no drag), both themes.
+      Three local runs green, guide, CHANGELOG and metrics written; CI: see the PR.
+- [x] `cda-design-loop` at 1440 (drag states) and 375 (no drag), both themes.
+
+## Notes
+
+- The drop target rule is `utils/palette.ts` `moveTarget`, shared with Move to…'s folder list;
+  the drop calls `useShell().moveInto`, Move to…'s own path (flush, ask, toasts, refusals).
+- Guard check by hand: with `moveTarget`'s descendant clause removed, the e2e drag test fails on
+  "a folder over its own child folder: no highlight" (2026-12-09).
 
 ## Guard tests
 

@@ -40,9 +40,10 @@ Supersedes [[ui-redesign-tree-folder-actions]] (D1a).
 ## Acceptance
 
 - [ ] M1a, M1b, M1c, M2, M3 `done`.
-- [ ] PRD-047 § 10 metrics measured and written in the PRD (M3; PRD `shipped`).
+- [x] PRD-047 § 10 metrics measured and written in the PRD (M3; PRD `shipped`; the owner's vault
+      copy is the owner's check).
 - [x] ADR-028 `accepted` (owner, 2026-12-09).
-- [ ] Root `AGENTS.md` (move routes, rewrite, refusals, `PUT` rule, events), `apps/web/AGENTS.md`
+- [x] Root `AGENTS.md` (move routes, rewrite, refusals, `PUT` rule, events), `apps/web/AGENTS.md`
       (§ App shell: the row menu, drag and drop), user guide, `CHANGELOG.md`.
 
 ## Deferred work

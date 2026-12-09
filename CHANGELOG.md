@@ -6,6 +6,14 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Drag and drop in the file tree** (PRD-047, card M3). On a computer, drag a note or folder
+  row onto a folder row, the "Notes" header or the "Vault root" zone under the tree: it moves
+  like Move to… (links follow). The place that takes it lights up; its own row, its folder and a
+  folder inside it do not. Touch and the keyboard keep the row menu. Guide:
+  [Organise notes and folders](./apps/docs/guide/organise-notes.md).
+
 ## [2.0.0-beta.5] - 2026-12-09
 
 Reorganise a vault from the tree: move and rename notes and folders, and every link to them
