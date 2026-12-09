@@ -103,11 +103,39 @@ describe('useShell moves (ADR-028 § 7)', () => {
     expect(tabs().list[0]).toBe('archive/guides/a')
   })
 
+  it('saves every editor of the vault first, and asks when one elsewhere still holds edits', async () => {
+    const shell = useShell()
+    let dirty = true
+    const flush = vi.fn(async () => {})
+    // `links` links to the moved note: the move may rewrite it under its unsaved edit.
+    onNoteOpen({ vault: 'handbook', id: () => 'links', flush, unsaved: () => dirty, hash: () => null })
+    fetch.mockImplementation(async (_url: string, opts?: { method?: string }) => opts?.method === 'PATCH'
+      ? { id: 'plans/roadmap', links: { notes: 1, links: 1, skipped: [] } }
+      : { notes: [] })
+
+    const declined = shell.relocate('handbook', 'roadmap', 'plans/roadmap', false)
+    await vi.waitFor(() => expect(shell.state.value.askingMove).toBe(true))
+    expect(flush).toHaveBeenCalledOnce()
+    shell.answerMove(false)
+    expect(await declined).toBeNull()
+    expect(fetch).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'PATCH' }))
+
+    const accepted = shell.relocate('handbook', 'roadmap', 'plans/roadmap', false)
+    await vi.waitFor(() => expect(shell.state.value.askingMove).toBe(true))
+    shell.answerMove(true)
+    expect(await accepted).toBeNull()
+    expect(fetch).toHaveBeenCalledWith('/api/notes/roadmap?vault=handbook', { method: 'PATCH', body: { newId: 'plans/roadmap' } })
+    expect(shell.state.value.askingMove).toBe(false)
+    dirty = false
+  })
+
   it('stops before the move when an editor in it cannot save, and names a refusal', async () => {
     const shell = useShell()
-    onNoteOpen({ vault: 'handbook', id: () => 'guides/deep/c', flush: async () => {}, unsaved: () => true, hash: () => null })
+    let stuck = true
+    onNoteOpen({ vault: 'handbook', id: () => 'guides/deep/c', flush: async () => {}, unsaved: () => stuck, hash: () => null })
     expect(await shell.relocate('handbook', 'guides', 'archive/guides', true)).toBe('tree.unsaved')
     expect(fetch).not.toHaveBeenCalled()
+    stuck = false
 
     fetch.mockRejectedValueOnce({ statusCode: 409, data: { error: 'taken', reason: 'exists' } })
     expect(await shell.relocate('handbook', 'roadmap', 'plans/roadmap', false))

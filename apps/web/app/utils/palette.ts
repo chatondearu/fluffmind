@@ -72,10 +72,10 @@ export interface PaletteInput {
    */
   attachments?: AttachmentEntry[]
   /** `folder` mode: the vault's folders (`folderPaths`), the item that moves, and the vault's
-   * first content root (`root`: "Vault root" there, PRD-047 Q4) with its label. */
+   * content roots (`roots`: the first is "Vault root", PRD-047 Q4) with that label. */
   folders?: string[]
   moving?: { path: string, folder: boolean }
-  root?: string
+  roots?: string[]
   rootLabel?: string
 }
 
@@ -97,11 +97,14 @@ export function parentFolder(path: string): string {
 
 /**
  * "Move to…" targets: "Vault root" (the first content root when the vault has some), then each
- * folder by path, matched on its path; never where the item already is, the item itself, or a
- * folder inside it (ADR-028 § 6: into-itself).
+ * folder by path, matched on its path: with content roots, only those in one of them (the other
+ * roots by their own path); never where the item already is, the item itself, or a folder inside
+ * it (ADR-028 § 6: into-itself).
  */
 function folderItems(input: PaletteInput, q: string): PaletteItem[] {
-  const root = input.root ?? ''
+  const roots = input.roots ?? []
+  const root = roots[0] ?? ''
+  const writable = (path: string) => !roots.length || roots.some(r => path === r || path.startsWith(`${r}/`))
   const moving = input.moving
   const from = moving ? parentFolder(moving.path) : null
   const allowed = (path: string) => path !== from
@@ -110,7 +113,7 @@ function folderItems(input: PaletteInput, q: string): PaletteItem[] {
   if (allowed(root) && (input.rootLabel ?? '').toLowerCase().includes(q))
     items.push({ kind: 'folder', group: 'folders', path: root, label: input.rootLabel ?? '', root: true })
   for (const path of input.folders ?? []) {
-    if (root && !path.startsWith(`${root}/`)) continue
+    if (path === root || !writable(path)) continue
     if (allowed(path) && path.toLowerCase().includes(q))
       items.push({ kind: 'folder', group: 'folders', path, label: path, root: false })
   }

@@ -879,6 +879,11 @@
   },
   "tree": {
     "actionsFor": "More actions for {name}",
+    "askMove": {
+      "confirm": "Move anyway",
+      "description": "A note open here has edits that could not be saved. If the move rewrites its links, saving them will be refused. Copy them first, or move anyway.",
+      "title": "Move with unsaved edits open?"
+    },
     "deleteFolder": {
       "description": "{notes} and {files} in {path} will be deleted. With Git snapshots on, the last snapshot still has them."
     },
@@ -929,7 +934,7 @@
       "too-large": "it is too large",
       "unread-link": "a link is written in a way FluffMind does not read",
       "unreadable": "it could not be read",
-      "wikilink-chars": "the new path holds # | [ ] or ^"
+      "wikilink-chars": "the new path holds # {'|'} [ ] or ^"
     },
     "skippedNote": "{name} ({reason})",
     "unsaved": "A note in it has edits that could not be saved. Save or copy them first, then try again.",

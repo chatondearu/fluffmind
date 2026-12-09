@@ -2,7 +2,7 @@
 import { FluffmindButton } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
-import { changedNotes, noteKey, openNote } from '../../composables/useOpenNotes'
+import { changedNotes, changedVaults, noteKey, openNote } from '../../composables/useOpenNotes'
 import { remoteFailure } from '../../utils/remotes'
 import { isBoard, resolveWikilink, type NoteDetail } from '../../utils/shell'
 
@@ -11,7 +11,7 @@ import { isBoard, resolveWikilink, type NoteDetail } from '../../utils/shell'
 const props = defineProps<{ vault: string, id: string, pane: 0 | 1 }>()
 
 const { t } = useI18n()
-const { noteShown, closeSplit, openSplit, go, createNote } = useShell()
+const { noteShown, closeSplit, openSplit, go, createNote, itemMoved } = useShell()
 const { readOnly } = useVaults()
 const { data: vaultData } = useVaultNotes(() => props.vault)
 
@@ -32,12 +32,23 @@ void refresh()
 
 // Written elsewhere (another window, a move's link rewrite, an agent: ADR-028 § 7): a clean
 // editor shows the new text; one holding edits keeps them (its save then gets the 409).
+// Deleted elsewhere: a clean pane goes as a delete made here does (tab and pane closed); one
+// holding edits stays, its text there to copy, and its save says the note is gone.
 const editorKey = ref(0)
-watch(() => changedNotes[noteKey(props.vault, props.id)], async () => {
+watch(() => [changedNotes[noteKey(props.vault, props.id)], changedVaults[props.vault]], async () => {
   const editor = openNote(props.vault, props.id)
   if (editor?.unsaved()) return
-  const fresh = await $fetch<NoteDetail>(noteApi(props.vault, props.id)).catch(() => null)
-  if (!fresh || openNote(props.vault, props.id)?.unsaved()) return
+  let fresh: NoteDetail
+  try {
+    fresh = await $fetch<NoteDetail>(noteApi(props.vault, props.id))
+  }
+  catch (e) {
+    // Only a note this pane showed: a missing one waiting for "Create it" stays.
+    if ((e as { statusCode?: number }).statusCode === 404 && data.value && !openNote(props.vault, props.id)?.unsaved())
+      void itemMoved(props.vault, props.id, null, false)
+    return
+  }
+  if (openNote(props.vault, props.id)?.unsaved()) return
   const known = editor ? editor.hash() : data.value?.note.contentHash
   if (known && known === fresh.note.contentHash) return
   data.value = fresh

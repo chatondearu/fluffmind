@@ -69,12 +69,12 @@ const items = computed(() => paletteItems({
   vaults: vaults.value,
   // Only a requester that can link a file (`[[` in a line) gets them, never a note link block.
   attachments: request.value?.onPickFile ? cachedAttachments(vault.value) : undefined,
-  // Move to… (PRD-047): "Vault root" is the first content root when the vault has some (Q4).
+  // Move to… (PRD-047): within the content roots when the vault has some; the first is "Vault root" (Q4).
   ...(mode.value === 'folder'
     ? {
         folders: folderPaths(notes.value.map(n => n.id), data.value?.folders),
         moving: request.value?.moving,
-        root: current.value.root,
+        roots: current.value.roots,
         rootLabel: t('tree.vaultRoot'),
       }
     : {}),

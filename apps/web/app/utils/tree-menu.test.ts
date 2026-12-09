@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { createI18n } from 'vue-i18n'
 
-import { moveSummary, refusal, rowMenu, vaultRights } from './tree-menu'
+import en from '../../i18n/en.json'
+import fr from '../../i18n/fr.json'
+import { moveSummary, refusal, REFUSALS, rowMenu, SKIP_REASONS, vaultRights } from './tree-menu'
 
 // A `t` that shows the key and its parameters, plural count first.
 const t = (key: string, params: Record<string, unknown> = {}, n?: number) =>
@@ -82,5 +85,31 @@ describe('refusal', () => {
     expect(refusal({ statusCode: 502, data: { reason: 'offline', server: { id: 's' } } }, t, params)).toBeNull()
     expect(refusal({ statusCode: 400, data: { error: 'x' } }, t, params)).toBeNull()
     expect(refusal(null, t, params)).toBeNull()
+  })
+})
+
+describe('the sentences, as vue-i18n renders them', () => {
+  const i18n = createI18n({ legacy: false, locale: 'en', messages: { en, fr }, missingWarn: false, fallbackWarn: false })
+  const real = i18n.global.t as unknown as Parameters<typeof moveSummary>[2]
+
+  it('keeps a literal "|" (vue-i18n reads a bare one as a plural separator)', () => {
+    expect(real('tree.skipped.wikilink-chars')).toBe('the new path holds # | [ ] or ^')
+    i18n.global.locale.value = 'fr'
+    expect(real('tree.skipped.wikilink-chars')).toBe('le nouveau chemin contient # | [ ] ou ^')
+    i18n.global.locale.value = 'en'
+  })
+
+  it('names every reason and refusal the binary gives, in English and French', () => {
+    for (const locale of ['en', 'fr'] as const) {
+      i18n.global.locale.value = locale
+      for (const reason of SKIP_REASONS) expect(real(`tree.skipped.${reason}`), reason).not.toMatch(/^tree\.|^$/)
+      for (const reason of REFUSALS) expect(real(`tree.refused.${reason}`, { name: 'n', folder: 'f' }), reason).not.toMatch(/^tree\.|^$/)
+    }
+    i18n.global.locale.value = 'en'
+  })
+
+  it('reads as a whole sentence', () => {
+    expect(moveSummary('archive', { notes: 2, links: 3, skipped: [{ id: 'a/b', reason: 'wikilink-chars' }] }, real))
+      .toBe('Moved to archive. 3 links updated in 2 notes. 1 note not updated: b (the new path holds # | [ ] or ^).')
   })
 })

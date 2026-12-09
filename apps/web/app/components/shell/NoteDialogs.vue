@@ -20,7 +20,11 @@ import { refusal } from '../../utils/tree-menu'
 // sidebar tree, the top bar). Rename changes the name only, in the same folder (PRD-047 Q3).
 const { t } = useI18n()
 const toast = useToast()
-const { state, itemMoved, relocate } = useShell()
+const { state, itemMoved, relocate, answerMove } = useShell()
+const askOpen = computed({
+  get: () => state.value.askingMove,
+  set: (open) => { if (!open) answerMove(false) },
+})
 const vaultId = useVaultId()
 
 /** Why a write was refused, as a sentence. */
@@ -30,7 +34,7 @@ function refusedText(error: unknown, params: { name: string, folder: string }) {
 }
 const name = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 /** A folder as the dialogs say it: "Vault root" for the vault's first content root or root (Q4). */
-const folderText = (vault: string, folder: string) => folder === (vaultInfo(vault)?.root ?? '') ? t('tree.vaultRoot') : folder
+const folderText = (vault: string, folder: string) => folder === (vaultInfo(vault)?.roots?.[0] ?? '') ? t('tree.vaultRoot') : folder
 
 const renameOpen = computed({
   get: () => !!state.value.renaming,
@@ -193,6 +197,16 @@ async function createFolder() {
       </FluffmindButton>
     </template>
   </FluffmindDialog>
+
+  <FluffmindConfirmDialog
+    v-model:open="askOpen"
+    :title="t('tree.askMove.title')"
+    :description="t('tree.askMove.description')"
+    :confirm-label="t('tree.askMove.confirm')"
+    :cancel-label="t('dialog.cancel')"
+    :close-label="t('common.close')"
+    @confirm="answerMove(true)"
+  />
 
   <FluffmindConfirmDialog
     v-model:open="deleteOpen"
