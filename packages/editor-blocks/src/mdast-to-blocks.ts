@@ -52,8 +52,10 @@ export function withSources(parts: SourcePart[], doc: string, end: number, paren
 
 function partOf(node: Content, source: string, depth: number): SourcePart {
   const start = node.position?.start.offset ?? 0
-  // A node in a quote (a list) may end with the quote's blank `>` lines: they go between nodes.
-  const end = start + source.slice(start, node.position?.end.offset ?? 0).replace(/(?:\r?\n[ \t>]*)+$/, '').length
+  // A node in a quote (a list) may end with the quote's blank lines (only its `depth` markers):
+  // they go between nodes. A line with more (`>     >` in indented code) is the node's.
+  const blank = new RegExp(`(?:\\r?\\n(?:[ \\t]*>){0,${depth}}[ \\t]*)+$`)
+  const end = start + source.slice(start, node.position?.end.offset ?? 0).replace(blank, '').length
   return { blocks: blockFromTopLevel(node, source, depth), start, end }
 }
 
@@ -74,6 +76,9 @@ export function blockFromTopLevel(node: Content, source: string, depth = 0): Blo
         inlines: phrasingToInlines(node.children, source, depth),
       })]
     case 'list':
+      // Its items are flattened into blocks: a quote in an item would come out of the list
+      // when the list is written anew, so such a list stays whole and read-only.
+      if (hasQuote(node)) return [block({ type: 'fallback', raw: unquote(sourceOf(node, source), depth) })]
       return flattenList(node, 0, source, depth)
     case 'code':
       if ((node.lang ?? '').toLowerCase() === 'mermaid') {
@@ -185,6 +190,12 @@ function calloutToBlock(node: Blockquote, source: string, depth: number): BlockN
     text: head.title,
     children: withSources(parts, source, node.position?.end.offset ?? 0, node.position?.start.offset ?? 0),
   })
+}
+
+/** A quote (or callout) in one of the list's items, nested lists included. */
+function hasQuote(list: List): boolean {
+  return list.children.some(item => item.children.some(child =>
+    child.type === 'blockquote' || (child.type === 'list' && hasQuote(child))))
 }
 
 /**

@@ -6,7 +6,7 @@ import { blocksToMarkdown } from './blocks-to-markdown'
 import { calloutColor, calloutType, parseCalloutHead } from './callouts'
 import { parseMarkdownToDocument, serializeDocument } from './document'
 import { CALLOUT_KINDS } from './fixtures/lossless-corpus'
-import { convertBlock, lineToBlock, splitLine } from './line-block'
+import { canConvert, convertBlock, lineToBlock, splitLine } from './line-block'
 import type { BlockNode } from './types'
 
 const load = (markdown: string) => parseMarkdownToDocument(markdown).blocks
@@ -149,6 +149,43 @@ describe('inserting a callout', () => {
     const callout = convertBlock(paragraph, 'callout')
     expect(blocksToMarkdown([callout])).toBe('> [!note]\n> Hello **you**')
     expect(convertBlock(callout, 'callout')).toBe(callout)
-    expect(blocksToMarkdown([convertBlock(callout, 'paragraph')])).toBe('Hello you')
+  })
+})
+
+describe('Turn into never drops a callout\'s content', () => {
+  it('a callout of paragraphs keeps its Markdown: marks, links, wikilink targets', () => {
+    const [callout] = load('> [!tip] **Bold** title\n> See [[target|alias]] and [x](https://x.y)\n>\n> `code` *em*\n')
+    expect(canConvert(callout!)).toBe(true)
+    expect(blocksToMarkdown([convertBlock(callout!, 'paragraph')]))
+      .toBe('**Bold** title\nSee [[target|alias]] and [x](https://x.y)\n`code` *em*')
+  })
+
+  it('a callout or quote with a table, code or list cannot be turned into anything', () => {
+    for (const markdown of ['> [!note]\n> | a |\n> | - |\n> | 1 |\n', '> [!note]\n> ```\n> x\n> ```\n', '> text\n>\n> - item\n']) {
+      const [callout] = load(markdown)
+      expect(canConvert(callout!)).toBe(false)
+      for (const type of ['paragraph', 'heading', 'divider', 'callout'] as const)
+        expect(convertBlock(callout!, type)).toBe(callout)
+      expect(save([convertBlock(callout!, 'paragraph')])).toBe(markdown)
+    }
+  })
+})
+
+describe('quote padding and lists with a quote', () => {
+  it('a `>` content line of indented code in a quote stays the code\'s', () => {
+    const markdown = '> [!note]\n>\n>     code\n>     >\n'
+    const blocks = load(markdown)
+    expect(blocks[0]!.children!.map(child => [child.type, child.text])).toEqual([['code', 'code\n>']])
+    expect(save(at(blocks, [0, 0], block => ({ ...block, text: 'code2\n>' })))).toBe('> [!note]\n>\n> ```\n> code2\n> >\n> ```\n')
+  })
+
+  it('a list with a quote or callout in an item stays whole and read-only, in place', () => {
+    const markdown = 'Intro\n\n- a\n\n  > [!note] In list\n  > - x\n- b\n  1. c\n\n     > quoted\n\nOutro\n'
+    const blocks = load(markdown)
+    expect(shape(blocks)).toEqual(['paragraph', 'fallback', 'paragraph'])
+    expect(blocks[1]!.raw).toBe(markdown.slice(7, markdown.indexOf('\n\nOutro')))
+    expect(save(at(blocks, [0], text('Hello')))).toBe(markdown.replace('Intro', 'Hello'))
+    // A list without a quote stays editable.
+    expect(shape(load('- a\n  - b\n'))).toEqual(['bulletList', 'bulletList'])
   })
 })
