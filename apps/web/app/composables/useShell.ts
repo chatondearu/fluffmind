@@ -6,6 +6,7 @@ import { openDailyNote } from '../utils/daily-note'
 import { slugifyNoteId } from '../utils/note-document'
 import { pushRecent } from '../utils/palette'
 import { refusedMessage } from '../utils/remotes'
+import { leaveRightPane } from './useLeaveGuard'
 import { closeTab, openTab, renameTab, type Tabs } from '../utils/shell'
 import { notesOf, refreshVaultNotes } from './useVaultTree'
 
@@ -106,7 +107,7 @@ export function useShell() {
     write(lastNoteKey(vault), id)
     write(recentKey(vault), pushRecent(recentNotes(vault), id))
     write(LAST_VAULT_KEY, vault)
-    if (state.value.split === id && state.value.splitVault === vault) closeSplit()
+    if (state.value.split === id && state.value.splitVault === vault) void closeSplit()
   }
 
   function go(vault: string, id: string, newTab = false) {
@@ -123,7 +124,7 @@ export function useShell() {
     await navigateTo(id ? notePath(vault, id) : `/v/${encodeURIComponent(vault)}`)
   }
 
-  function openSplit(vault: string, id: string) {
+  async function openSplit(vault: string, id: string) {
     const left = currentNote.value
     // Two editors on one file would overwrite each other.
     if (left && left.vault === vault && left.id === id) {
@@ -131,13 +132,20 @@ export function useShell() {
       return
     }
     if (!left) return go(vault, id)
+    if (state.value.split === id && state.value.splitVault === vault) return
+    // The note it replaces may hold edits not on disk (a refused save): its editor asks first.
+    if (!await leaveRightPane()) return
     state.value.split = id
     state.value.splitVault = vault
   }
 
-  function closeSplit() {
+  function dropSplit() {
     state.value.split = null
     state.value.splitVault = null
+  }
+
+  async function closeSplit() {
+    if (await leaveRightPane()) dropSplit()
   }
 
   /**
@@ -227,7 +235,8 @@ export function useShell() {
     setTabs(vault, renameTab(tabsOf(vault), from, to))
     if (state.value.splitVault === vault && state.value.split === from) {
       if (to) state.value.split = to
-      else closeSplit()
+      // Deleted: nothing left to save.
+      else dropSplit()
     }
     await refreshVaultNotes(vault)
     const left = currentNote.value

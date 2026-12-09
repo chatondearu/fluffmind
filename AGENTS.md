@@ -234,7 +234,10 @@ remote vault).
   (`useVaultInvalidate` `reopened`), and saves again with the same `expectedContentHash` once the
   server is `online` (a change made there meanwhile is the usual 409); `signed-out` is never polled
   (Sign in again opens Settings → Servers in another tab). Create, rename, move and delete show
-  `refusedMessage` (nothing changed). User guide: `apps/docs/guide/remote-servers.md`. The e2e
+  `refusedMessage` (nothing changed). An undo back to the saved text clears the refusal; the
+  split asks before it replaces or closes a right pane holding an unsaved edit
+  (`leaveRightPane`). A timed-out save reads as offline, so its retry may 409 against its own
+  text (kept, documented). User guide: `apps/docs/guide/remote-servers.md`. The e2e
   group "edits and live updates (RS6)" of `e2e/parity/remote.spec.ts` restarts the remote with
   `instances.mjs` `restart()`.
   GitHub vaults (`github.rs`, ADR-024): an entry with `remote` + `branch` (+ `update = "auto" |

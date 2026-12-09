@@ -124,6 +124,28 @@ describe('useNoteAutosave', () => {
     expect(puts().map(([, init]) => init.body.expectedContentHash)).toEqual([READ_HASH, READ_HASH])
   })
 
+  it('an undo back to the saved text while offline clears the refusal: no retry, nothing to ask', async () => {
+    vi.useFakeTimers()
+    fetch.mockImplementation(async (url, init) => {
+      if (url === '/api/remotes') return [{ id: 'dedibox', status: 'offline' }]
+      if (init?.method === 'PUT') throw unreachable('offline')
+      return { notes: [] }
+    })
+    const { blocks, saver } = editor(READ_HASH, 'dedibox~undo')
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(saver.remote.value?.reason).toBe('offline')
+
+    blocks.value = parseMarkdownToDocument('Read\n').blocks
+    await vi.advanceTimersByTimeAsync(0)
+    expect(saver.status.value).toBe('saved')
+    expect(saver.remote.value).toBeNull()
+    expect(saver.errorMessage.value).toBeNull()
+    expect(saver.isClean()).toBe(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(probes()).toHaveLength(0)
+    expect(puts()).toHaveLength(1)
+  })
+
   it('signed out of the server: the edit stays and nothing retries by itself', async () => {
     vi.useFakeTimers()
     fetch.mockImplementation(async (url, init) => {

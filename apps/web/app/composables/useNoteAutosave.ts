@@ -221,6 +221,13 @@ export function useNoteAutosave(options: {
   // an edit that changes nothing on disk (a mode switch, undo) stays "Saved".
   watch(sources, () => {
     dirty.value = !isClean()
+    // Back to what was last saved (an undo after a refused save): nothing to save or retry.
+    // Not when nothing can be saved (`null`: a YAML error keeps its message).
+    if (status.value === 'error' && lastSavedSnapshot.value !== null && currentSnapshot() === lastSavedSnapshot.value) {
+      status.value = 'saved'
+      errorMessage.value = null
+      remote.value = null
+    }
   }, { deep: true })
 
   if (getCurrentInstance()) {

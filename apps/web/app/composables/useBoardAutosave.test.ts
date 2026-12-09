@@ -128,6 +128,22 @@ describe('useBoardAutosave', () => {
     vi.useRealTimers()
   })
 
+  it('an undo back to the written board after a refused write clears the error', async () => {
+    fetch.mockImplementation(async (_url, init) => {
+      if (init?.method === 'PUT') throw Object.assign(new Error('bad gateway'), { statusCode: 502, data: { reason: 'offline', server: { id: 'dedibox', name: 'Dedibox' } } })
+      return { notes: [] }
+    })
+    const { file, saver } = board()
+    const before = file.value
+    file.value = { ...file.value!, content: '## Doing\n' }
+    await saver.saveNow()
+    expect(saver.status.value).toBe('error')
+    file.value = before
+    await vi.waitFor(() => expect(saver.status.value).toBe('saved'))
+    expect(saver.remote.value).toBeNull()
+    expect(saver.errorMessage.value).toBeNull()
+  })
+
   it('saves nothing while the file cannot be saved (a YAML error), then the fixed file', async () => {
     fetch.mockResolvedValue({ contentHash: HASH_1, notes: [] })
     const { file, saver } = board()
