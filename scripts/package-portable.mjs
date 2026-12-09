@@ -22,7 +22,7 @@ const TARGETS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'win-x64']
 assert.deepEqual(bundleVersions('2.0.0-beta.3'), ['2.0.0', '2000023'])
 assert.deepEqual(bundleVersions('2.0.0'), ['2.0.0', '2000099'])
 // Monotonic across releases and their pre-releases.
-const order = ['2.0.0-alpha.1', '2.0.0-beta.3', '2.0.0-beta.4', '2.0.0-rc.1', '2.0.0', '2.0.1', '2.1.0-beta.1', '2.1.0', '3.0.0-alpha.0']
+const order = ['2.0.0-alpha.1', '2.0.0-beta.3', '2.0.0-beta.4', '2.0.0-beta.5', '2.0.0-rc.1', '2.0.0', '2.0.1', '2.1.0-beta.1', '2.1.0', '3.0.0-alpha.0']
 assert.deepEqual(order.map(v => Number(bundleVersions(v)[1])), order.map(v => Number(bundleVersions(v)[1])).sort((a, b) => a - b))
 assert.equal(new Set(order.map(v => bundleVersions(v)[1])).size, order.length)
 for (const bad of ['2.0.0-dev', '2.0.0-beta.20', '2.100.0'])

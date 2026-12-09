@@ -75,7 +75,7 @@ reinstall the wrapper into a folder later in `PATH` (`FLUFFMIND_BIN_DIR`), or ca
    | Windows x86-64 | `fluffmind-win-x64.zip` |
 
    ```sh
-   # <tag>: the release's tag, e.g. v2.0.0-beta.4. Once a stable release exists,
+   # <tag>: the release's tag, e.g. v2.0.0-beta.5. Once a stable release exists,
    # releases/latest/download/<archive> always names the newest stable one.
    curl -fLO https://github.com/chatondearu/fluffmind/releases/download/<tag>/fluffmind-darwin-arm64.tar.gz
    curl -fLO https://github.com/chatondearu/fluffmind/releases/download/<tag>/SHA256SUMS
@@ -145,7 +145,7 @@ With Coolify, either from the **published image** (recommended: no build on your
    - published image: a "Docker Compose Empty" resource with the content of
      [`docker-compose.coolify-image.yml`](./docker-compose.coolify-image.yml). It pulls
      `ghcr.io/chatondearu/fluffmind:beta` (the newest pre-release); set
-     `FLUFFMIND_IMAGE_TAG` to an exact version (e.g. `2.0.0-beta.4`) to choose when you
+     `FLUFFMIND_IMAGE_TAG` to an exact version (e.g. `2.0.0-beta.5`) to choose when you
      upgrade, or to `latest` for stable releases once there is one;
    - from source: a "Docker Compose" resource on this repository with
      [`docker-compose.coolify.yml`](./docker-compose.coolify.yml) (builds the `Dockerfile`;
