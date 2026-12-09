@@ -5,17 +5,17 @@
 class Fluffmind < Formula
   desc "Self-hostable, Git-backed notes app in one binary"
   homepage "https://github.com/chatondearu/fluffmind"
-  version "2.0.0-beta.3"
+  version "2.0.0-beta.4"
   license "MIT"
 
   on_macos do
     on_arm do
       url "https://github.com/chatondearu/fluffmind/releases/download/v#{version}/fluffmind-darwin-arm64.tar.gz"
-      sha256 "d14619d664e808bff18b399fde402e5f86f872e8d5b67f15735686544aaf5514"
+      sha256 "03ab31af42857ee031c3b86550fe99efea3560fda813b2500d580539aa4c09be"
     end
     on_intel do
       url "https://github.com/chatondearu/fluffmind/releases/download/v#{version}/fluffmind-darwin-x64.tar.gz"
-      sha256 "d45265d93944f53f7c177bad94ca605031e2185c63268a632a7723a6226905c0"
+      sha256 "7b0f8351dc150086112b51fb0a07691e2e9f795b0733f3a6925d27c82103c921"
     end
   end
 
@@ -23,16 +23,25 @@ class Fluffmind < Formula
   on_linux do
     on_intel do
       url "https://github.com/chatondearu/fluffmind/releases/download/v#{version}/fluffmind-linux-x64.tar.gz"
-      sha256 "81fed1b295a3345e3806426bcde65d46e0cd3822ee7b6631b9b7605cf54247ff"
+      sha256 "7e58b90de71b7a07b71afd1791fbd430083436230032ce888ef666cd3254aa94"
     end
   end
 
   def install
     bin.install "fluffmind"
+    # The darwin archives also hold Fluffmind.app, the same binary hard-linked (ADR-027).
+    on_macos do
+      prefix.install "Fluffmind.app"
+    end
   end
 
   def caveats
-    <<~EOS
+    app = <<~EOS
+      To open Fluffmind from Finder, Launchpad or Spotlight, link the app:
+        mkdir -p ~/Applications
+        ln -sf "#{opt_prefix}/Fluffmind.app" ~/Applications/
+    EOS
+    (OS.mac? ? app : "") + <<~EOS
       To start Fluffmind now and at every login (http://127.0.0.1:8788):
         brew services start fluffmind
       Stop it, and its start at login:
