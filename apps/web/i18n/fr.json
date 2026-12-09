@@ -356,6 +356,34 @@
       "vaults": "Changer de vault"
     }
   },
+  "remotes": {
+    "signInAgain": "Se reconnecter",
+    "status": {
+      "incompatible": "mise à jour requise",
+      "offline": "hors ligne",
+      "online": "en ligne",
+      "signed-out": "déconnecté"
+    },
+    "thisComputer": "Cet ordinateur",
+    "unavailable": {
+      "incompatible": {
+        "body": "{name} et cette application n’ont pas la même version de FluffMind. Mettez à jour la plus ancienne, puis réessayez.",
+        "title": "{name} doit être mis à jour"
+      },
+      "offline": {
+        "body": "Cette application ne joint pas {name}. Vos autres vaults fonctionnent toujours. Vérifiez la connexion, puis réessayez.",
+        "title": "{name} est hors ligne"
+      },
+      "signed-out": {
+        "body": "Cette application n’est plus connectée à {name} : elle y a été déconnectée, ou la connexion a expiré. Reconnectez-vous pour ouvrir ses vaults.",
+        "title": "Déconnecté de {name}"
+      },
+      "sso": {
+        "body": "{name} répond avec sa propre page de connexion : un proxy de connexion (SSO) devant FluffMind n’est pas pris en charge.",
+        "title": "Impossible d’ouvrir {name}"
+      }
+    }
+  },
   "settings": {
     "access": {
       "access": "Accès",
@@ -525,6 +553,57 @@
       "unknownDevice": "Appareil inconnu",
       "wrongCurrent": "L’actuel est incorrect.",
       "wrongCurrentLeft": "L’actuel est incorrect. Encore {n} essais."
+    },
+    "servers": {
+      "account": "Compte",
+      "actions": "Actions du serveur",
+      "add": "Ajouter un serveur",
+      "addAction": "Ajouter",
+      "addTitle": "Ajouter un serveur",
+      "added": "{name} ajouté. Ses vaults sont dans le sélecteur de vault.",
+      "credentials": "Le dossier de données FluffMind de cet ordinateur contient désormais une connexion à chaque serveur : une copie ou une sauvegarde de ce dossier les ouvre tant que vous n’avez pas déconnecté cette application sur le serveur.",
+      "email": "E-mail",
+      "emailRequired": "Saisissez votre e-mail sur ce serveur.",
+      "intro": "Ouvrez ici les vaults d’autres serveurs FluffMind, à côté de ceux de cet ordinateur. Vous vous connectez une fois avec votre mot de passe sur ce serveur : cette application garde une connexion pour cet ordinateur seulement, jamais le mot de passe.",
+      "list": "Serveurs",
+      "manageOn": "Gérer sur {name}",
+      "moreFor": "Plus d’actions pour {name}",
+      "name": "Nom",
+      "nameRequired": "Donnez un nom au serveur.",
+      "needsEmail": "Ce serveur se connecte avec un e-mail et un mot de passe.",
+      "none": "Aucun serveur pour l’instant.",
+      "pinHint": "Cette application n’a pas de verrou : toute personne qui utilise cet ordinateur peut ouvrir les vaults de ces serveurs. Définissez un code PIN dans",
+      "reason": {
+        "incompatible": "Ce serveur a une autre version de FluffMind : mettez à jour la plus ancienne.",
+        "no-lock": "Ce serveur n’a pas de verrou : définissez-y d’abord un mot de passe.",
+        "not-fluffmind": "Cette adresse n’est pas un serveur FluffMind.",
+        "offline": "Impossible de joindre ce serveur : il est hors ligne, trop lent, ou cet ordinateur ne fait pas confiance à son certificat.",
+        "sso": "Ce serveur répond avec une page de connexion : un proxy de connexion (SSO) devant FluffMind n’est pas pris en charge."
+      },
+      "remoteVault": "Ce vault est sur {name}. Ses réglages, accès, agents et Git se gèrent là-bas.",
+      "remove": "Retirer…",
+      "removeAction": "Retirer le serveur",
+      "removeDescription": "Ses vaults quittent cette application et cet ordinateur y est déconnecté. Rien ne change sur le serveur.",
+      "removeTitle": "Retirer {name} ?",
+      "removed": "{name} retiré.",
+      "rename": "Renommer…",
+      "renameTitle": "Renommer le serveur",
+      "secret": "Mot de passe ou code PIN sur ce serveur",
+      "secretRequired": "Saisissez le mot de passe ou le code PIN.",
+      "server": "Serveur",
+      "signInTitle": "Se connecter à {name}",
+      "signedIn": "Reconnecté à {name}.",
+      "status": "État",
+      "taken": "Ce serveur est déjà dans la liste.",
+      "title": "Serveurs",
+      "tooMany": "Trop d’essais. Réessayez dans {n} s.",
+      "unavailable": "Les serveurs distants ne s’ajoutent que là où FluffMind tourne pour une personne sur cet ordinateur (loopback), pas sur un serveur ni une instance ouverte.",
+      "url": "Adresse du serveur",
+      "urlHelp": "https://… — ou http://127.0.0.1:… via un tunnel SSH.",
+      "urlPlaceholder": "https://notes.example.org",
+      "urlRequired": "Saisissez l’adresse du serveur.",
+      "wrong": "Mot de passe ou code PIN incorrect.",
+      "wrongLeft": "Mot de passe ou code PIN incorrect. Encore {n} essais."
     },
     "team": {
       "access": "Accès aux vaults",

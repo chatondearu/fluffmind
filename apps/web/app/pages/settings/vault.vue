@@ -16,7 +16,9 @@ const { vault, team, admin, session } = await useSettings()
 
 interface Entry { id: string, name?: string | null, path: string, contentRoots: string[], git: string, gitInit: boolean }
 const id = computed(() => vault.value?.id ?? '')
-const owner = computed(() => vault.value?.role === 'owner')
+// A remote server's vault (RS5) is managed on that server: nothing here asks for it.
+const server = vault.value?.server ?? null
+const owner = computed(() => !server && vault.value?.role === 'owner')
 // Entry fields stay admin-only (R5a); the solo owner edits them too (UI-8).
 const canEdit = computed(() => owner.value && (!team.value || admin.value))
 const listed = canEdit.value
@@ -28,7 +30,8 @@ const editable = computed(() => canEdit.value && !!listed?.editable && !!entry.v
 const name = ref(entry.value?.name ?? vault.value?.name ?? id.value)
 const roots = ref(entry.value?.contentRoots.join(', ') ?? '')
 const { status: snapshot, label: snapshotLabel } = useSnapshotStatus(id.value)
-snapshot.value = (await $fetch<{ snapshot?: SnapshotStatus }>(vaultApi(id.value, 'sync-status')).catch(() => null))?.snapshot
+if (!server)
+  snapshot.value = (await $fetch<{ snapshot?: SnapshotStatus }>(vaultApi(id.value, 'sync-status')).catch(() => null))?.snapshot
 const git = ref(entry.value?.git ?? snapshot.value?.mode ?? 'off')
 const hasGit = computed(() => session.value?.git !== false)
 const justNow = ref(false)
@@ -130,88 +133,91 @@ async function remove() {
 <template>
   <div>
     <h1>{{ t('settings.vault.title', { name: vault?.name ?? id }) }}</h1>
-    <p v-if="notice" class="help settings-notice">
-      {{ notice }}
-    </p>
-    <div class="field">
-      <FluffmindTextField v-model="name" :label="t('settings.vault.name')" :disabled="!editable" @change="save" />
-    </div>
-    <div class="field">
-      <FluffmindTextField :model-value="entry?.path ?? ''" :label="t('settings.vault.folder')" :help="t('settings.vault.folderHelp')" disabled />
-    </div>
-    <div class="field">
-      <FluffmindTextField v-model="roots" :label="t('settings.vault.roots')" :help="t('settings.vault.rootsHelp')" :placeholder="t('settings.vault.rootsPlaceholder')" :disabled="!editable" @change="save" />
-    </div>
+    <SettingsRemoteVault v-if="server" :server="server" />
+    <template v-else>
+      <p v-if="notice" class="help settings-notice">
+        {{ notice }}
+      </p>
+      <div class="field">
+        <FluffmindTextField v-model="name" :label="t('settings.vault.name')" :disabled="!editable" @change="save" />
+      </div>
+      <div class="field">
+        <FluffmindTextField :model-value="entry?.path ?? ''" :label="t('settings.vault.folder')" :help="t('settings.vault.folderHelp')" disabled />
+      </div>
+      <div class="field">
+        <FluffmindTextField v-model="roots" :label="t('settings.vault.roots')" :help="t('settings.vault.rootsHelp')" :placeholder="t('settings.vault.rootsPlaceholder')" :disabled="!editable" @change="save" />
+      </div>
 
-    <h2>{{ t('settings.vault.git') }}</h2>
-    <p class="help">
-      {{ t('settings.vault.gitHelp') }}
-    </p>
-    <FluffmindRadioGroup
-      v-model="git"
-      :label="t('settings.vault.git')"
-      label-hidden
-      :disabled="!editable"
-      :help="hasGit ? undefined : t('settings.vault.noGit')"
-      :options="[
-        { value: 'off', label: t('settings.vault.gitOff') },
-        { value: 'commit', label: t('settings.vault.gitCommit'), disabled: !hasGit },
-        { value: 'sync', label: t('settings.vault.gitSync'), disabled: !hasGit },
-      ]"
-      @update:model-value="save"
-    />
-    <div class="settings-status">
-      <span class="dot" :class="statusDot" aria-hidden="true" />
-      <span>{{ statusText }}</span>
-      <FluffmindButton variant="secondary" :disabled="!owner || snapshotting" @click="snapshotNow">
-        <span class="i-lucide-git-commit-horizontal" aria-hidden="true" />
-        {{ t('sync.snapshotNow') }}
-      </FluffmindButton>
-    </div>
-
-    <SettingsVaultGithub
-      v-if="github"
-      :vault="id"
-      :status="github"
-      :can-edit="editable"
-      @changed="(next) => { github = next; snapshot = next.snapshot }"
-    />
-
-    <template v-if="agents !== null">
-      <h2>{{ t('settings.agents.title') }}</h2>
-      <FluffmindCheckbox
-        :model-value="agents"
-        :label="t('settings.agents.enable', { name: vault?.name ?? id })"
-        :help="`${t('settings.agents.enableHelp')} ${t('settings.agents.cli', { url: ENV.url, token: ENV.token })}`"
-        @update:model-value="setAgents"
+      <h2>{{ t('settings.vault.git') }}</h2>
+      <p class="help">
+        {{ t('settings.vault.gitHelp') }}
+      </p>
+      <FluffmindRadioGroup
+        v-model="git"
+        :label="t('settings.vault.git')"
+        label-hidden
+        :disabled="!editable"
+        :help="hasGit ? undefined : t('settings.vault.noGit')"
+        :options="[
+          { value: 'off', label: t('settings.vault.gitOff') },
+          { value: 'commit', label: t('settings.vault.gitCommit'), disabled: !hasGit },
+          { value: 'sync', label: t('settings.vault.gitSync'), disabled: !hasGit },
+        ]"
+        @update:model-value="save"
       />
-    </template>
-
-    <template v-if="editable">
-      <h2>{{ t('settings.vault.danger') }}</h2>
-      <div class="setting">
-        <div>
-          <div class="setting-title">
-            {{ t('settings.vault.removeTitle') }}
-          </div>
-          <p class="help">
-            {{ t('settings.vault.removeHelp') }}
-          </p>
-        </div>
-        <FluffmindButton variant="danger" @click="removing = true">
-          {{ t('settings.vault.remove') }}
+      <div class="settings-status">
+        <span class="dot" :class="statusDot" aria-hidden="true" />
+        <span>{{ statusText }}</span>
+        <FluffmindButton variant="secondary" :disabled="!owner || snapshotting" @click="snapshotNow">
+          <span class="i-lucide-git-commit-horizontal" aria-hidden="true" />
+          {{ t('sync.snapshotNow') }}
         </FluffmindButton>
       </div>
-      <FluffmindConfirmDialog
-        v-model:open="removing"
-        :title="t('settings.vault.removeConfirm', { name })"
-        :description="t('settings.vault.removeDescription')"
-        :confirm-label="t('settings.vault.removeAction')"
-        :cancel-label="t('dialog.cancel')"
-        :close-label="t('common.close')"
-        danger
-        @confirm="remove"
+
+      <SettingsVaultGithub
+        v-if="github"
+        :vault="id"
+        :status="github"
+        :can-edit="editable"
+        @changed="(next) => { github = next; snapshot = next.snapshot }"
       />
+
+      <template v-if="agents !== null">
+        <h2>{{ t('settings.agents.title') }}</h2>
+        <FluffmindCheckbox
+          :model-value="agents"
+          :label="t('settings.agents.enable', { name: vault?.name ?? id })"
+          :help="`${t('settings.agents.enableHelp')} ${t('settings.agents.cli', { url: ENV.url, token: ENV.token })}`"
+          @update:model-value="setAgents"
+        />
+      </template>
+
+      <template v-if="editable">
+        <h2>{{ t('settings.vault.danger') }}</h2>
+        <div class="setting">
+          <div>
+            <div class="setting-title">
+              {{ t('settings.vault.removeTitle') }}
+            </div>
+            <p class="help">
+              {{ t('settings.vault.removeHelp') }}
+            </p>
+          </div>
+          <FluffmindButton variant="danger" @click="removing = true">
+            {{ t('settings.vault.remove') }}
+          </FluffmindButton>
+        </div>
+        <FluffmindConfirmDialog
+          v-model:open="removing"
+          :title="t('settings.vault.removeConfirm', { name })"
+          :description="t('settings.vault.removeDescription')"
+          :confirm-label="t('settings.vault.removeAction')"
+          :cancel-label="t('dialog.cancel')"
+          :close-label="t('common.close')"
+          danger
+          @confirm="remove"
+        />
+      </template>
     </template>
   </div>
 </template>

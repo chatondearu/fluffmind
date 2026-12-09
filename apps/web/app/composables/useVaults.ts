@@ -1,8 +1,11 @@
 import { reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import type { RemoteServer, RemoteStatus } from '../utils/remotes'
+
 export type VaultRole = 'read' | 'write' | 'owner'
-export interface VaultInfo { id: string, name: string, role: VaultRole }
+/** A remote server's vault (RS3/RS5) has the id `<server>~<vault>`, its `server` and `status`. */
+export interface VaultInfo { id: string, name: string, role: VaultRole, server?: RemoteServer, status?: RemoteStatus }
 export interface SessionInfo {
   mode: 'none' | 'pin' | 'password' | 'users'
   /** A host `git` runs snapshots (UI-8 onboarding). */
@@ -12,6 +15,8 @@ export interface SessionInfo {
   /** Solo (UI-9): the lock can be set from the UI (not an open instance off loopback). */
   lockEditable?: boolean
   pinLength?: number
+  /** Remote servers can be added here (RS5: solo, loopback, not open): Settings → Servers. */
+  remotes?: boolean
   user?: { id: number, email: string, name: string, admin: boolean }
 }
 
@@ -90,7 +95,6 @@ export function useSnapshotStatus(vault: string) {
 export function firstVaultId(): string {
   return store.vaults?.[0]?.id ?? ''
 }
-
 /** The vault ids of the session, once loaded (`/` picks one). */
 export async function vaultIds(): Promise<string[]> {
   await loadVaults()

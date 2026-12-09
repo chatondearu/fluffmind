@@ -7,16 +7,21 @@ import {
 } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
+import { groupVaults, statusDot, statusKey } from '../../utils/remotes'
+
 // Sidebar head: the vault button and its menu (PRD-044 § Vault switcher). One vault: no
-// list, still Add vault (solo owner, team admin) and its settings.
+// list, still Add vault (solo owner, team admin) and its settings. With remote servers
+// (RS5): "This computer", then one group per server with its status.
 const { t } = useI18n()
 const { vaults, current, team, canAddVault } = useVaults()
 
 const multi = computed(() => vaults.value.length > 1)
+const groups = computed(() => groupVaults(vaults.value))
+const remote = computed(() => groups.value.some(g => g.server))
 
-/** Team mode: the member's access when it is less than owner (prototype vaultMenu). */
+/** Team mode or a remote vault: the access when it is less than owner (prototype vaultMenu). */
 function hint(role: VaultRole) {
-  if (!team.value || role === 'owner') return undefined
+  if ((!team.value && !remote.value) || role === 'owner') return undefined
   return role === 'read' ? t('shell.vault.readOnly') : t('shell.vault.role.write')
 }
 </script>
@@ -31,17 +36,26 @@ function hint(role: VaultRole) {
       </button>
     </template>
     <template v-if="multi">
-      <FluffmindMenuLabel>{{ t('shell.vault.heading') }}</FluffmindMenuLabel>
-      <FluffmindMenuItem
-        v-for="v in vaults"
-        :key="v.id"
-        :hint="hint(v.role)"
-        @select="navigateTo(`/v/${encodeURIComponent(v.id)}`)"
-      >
-        <span class="inline-flex items-center gap-2">
-          <ShellVaultAvatar :vault="v" />{{ v.name }}<span v-if="v.id === current.id" class="i-lucide-check icon" /><span v-if="v.id === current.id" class="sr-only">✓</span>
-        </span>
-      </FluffmindMenuItem>
+      <template v-for="g in groups" :key="g.server?.id ?? ''">
+        <FluffmindMenuLabel v-if="!g.server">
+          {{ remote ? t('remotes.thisComputer') : t('shell.vault.heading') }}
+        </FluffmindMenuLabel>
+        <FluffmindMenuLabel v-else>
+          <span class="inline-flex items-center gap-2" data-testid="vault-group">
+            {{ g.server.name }}<span class="dot" :class="statusDot(g.status)" aria-hidden="true" />{{ t(statusKey(g.status)) }}
+          </span>
+        </FluffmindMenuLabel>
+        <FluffmindMenuItem
+          v-for="v in g.vaults"
+          :key="v.id"
+          :hint="hint(v.role)"
+          @select="navigateTo(`/v/${encodeURIComponent(v.id)}`)"
+        >
+          <span class="inline-flex items-center gap-2">
+            <ShellVaultAvatar :vault="v" />{{ v.name }}<span v-if="v.id === current.id" class="i-lucide-check icon" /><span v-if="v.id === current.id" class="sr-only">✓</span>
+          </span>
+        </FluffmindMenuItem>
+      </template>
       <FluffmindMenuSeparator />
     </template>
     <!-- Also with one vault: the only way to add a second one from the shell. -->

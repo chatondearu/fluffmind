@@ -903,7 +903,7 @@ pub(crate) fn vault(state: &AppState, id: &str) -> Result<Arc<Vault>, ApiError> 
 /// `{ mode, git, user? }`: the auth mode, whether snapshots can run (a host `git`, UI-8
 /// onboarding), and in team mode the signed-in account. Outside team mode also (UI-9)
 /// `loopback` (a PIN may lock it), `lockEditable` (`PUT /api/lock` may set the lock) and,
-/// for a PIN, `pinLength`.
+/// for a PIN, `pinLength`; `remotes: true` where `/api/remotes` exists (RS5: Settings → Servers).
 async fn session(State(state): State<Shared>, member: Option<Extension<Member>>) -> Json<Value> {
     let secret = state.solo_secret();
     let mode = match (secret, &state.team) {
@@ -921,6 +921,9 @@ async fn session(State(state): State<Shared>, member: Option<Extension<Member>>)
     }
     if let (Some(Secret::Pin), Some(solo)) = (secret, &state.solo) {
         body["pinLength"] = json!(solo.pin_length());
+    }
+    if state.remotes_on() {
+        body["remotes"] = json!(true);
     }
     Json(body)
 }

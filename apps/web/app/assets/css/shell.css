@@ -228,6 +228,7 @@
 .empty .icon { display: inline-block; }
 .empty h2 { margin: var(--fm-space-xs) 0; font-size: var(--fm-text-h3); font-weight: 600; color: var(--fm-ink); }
 .empty p { margin: 0 0 var(--fm-space-md); }
+.empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--fm-space-sm); }
 
 /* Note page (UI-5, prototype § Note): icon, title, properties, Markdown mode, save state.
    The blocks' own styles ship with the editor (packages/editor-blocks BlockEditor.vue). */

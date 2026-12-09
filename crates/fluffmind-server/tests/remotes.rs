@@ -186,6 +186,9 @@ async fn round_trip(remote: &Instance, email: Option<&str>, secret: &str, vaults
     let local = solo(None, false, false);
     let app = &local.app;
     let mut answers = Vec::new();
+    // The SPA shows Settings → Servers where the registry exists (RS5).
+    let session = call(app, request(Method::GET, "/api/session", None)).await;
+    assert_eq!(session.json()["remotes"], true, "{}", session.text);
 
     let wrong = json!({ "url": origin, "email": email, "secret": "wrong-guess-0" });
     let wrong = call(app, request(Method::POST, "/api/remotes", Some(wrong))).await;
@@ -526,6 +529,15 @@ async fn neither_an_allow_open_nor_a_forward_auth_instance_has_a_registry() {
 }
 
 async fn assert_no_registry(local: &Instance, cookie: Option<&str>) {
+    let mut session = request(Method::GET, "/api/session", None);
+    if let Some(cookie) = cookie {
+        session
+            .headers_mut()
+            .insert(header::COOKIE, cookie.parse().unwrap());
+    }
+    let session = call(&local.app, session).await;
+    assert_eq!(session.status, StatusCode::OK, "{}", session.text);
+    assert!(session.json().get("remotes").is_none(), "{}", session.text);
     for (method, uri, body) in [
         (Method::GET, "/api/remotes", None),
         (

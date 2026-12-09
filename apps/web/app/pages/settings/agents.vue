@@ -14,7 +14,9 @@ const { vault } = await useSettings()
 
 interface Token { id: string, name: string, scope: 'read' | 'write', createdAt: string, lastUsedAt: string | null, revokedAt: string | null }
 const id = computed(() => vault.value?.id ?? '')
-const owner = computed(() => vault.value?.role === 'owner')
+// A remote server's vault (RS5): its agent tokens are that server's (PRD-045 § 7 f).
+const server = vault.value?.server ?? null
+const owner = computed(() => !server && vault.value?.role === 'owner')
 const api = (path = '') => `/api/vaults/${encodeURIComponent(id.value)}/agent${path}`
 // The token names the vault; `?vault=` (ignored by the binary) says which one, as the prototype.
 const endpoint = computed(() => `${window.location.origin}/api/mcp?vault=${encodeURIComponent(id.value)}`)
@@ -86,7 +88,7 @@ async function create() {
     <p class="help settings-intro">
       {{ t('settings.agents.intro') }}
     </p>
-    <div class="field">
+    <div v-if="!server" class="field">
       <span class="setting-title">{{ t('settings.agents.endpoint') }}</span>
       <FluffmindSecretBox
         :value="endpoint"
@@ -96,7 +98,8 @@ async function create() {
       />
     </div>
 
-    <p v-if="!owner" class="help settings-notice">
+    <SettingsRemoteVault v-if="server" :server="server" />
+    <p v-else-if="!owner" class="help settings-notice">
       {{ t('settings.agents.ownerOnly') }}
     </p>
     <p v-else-if="!state" class="help settings-notice">
