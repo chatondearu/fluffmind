@@ -2,7 +2,7 @@
 title: "feat(web): no lost edit when a remote drops; remote e2e and docs"
 status: backlog
 priority: P1
-updated: 2026-12-08
+updated: 2026-12-09
 blocked_by: [remote-servers-5-switcher-ui]
 ---
 
@@ -24,6 +24,11 @@ the whole feature is covered end to end and documented.
   buffer is unsaved. No local cache (R3a): a reload drops the unsaved buffer after the warning.
 - Create / rename / delete / move on an offline remote: refused with the offline message, nothing
   half-done locally.
+- Attachments on a remote vault (noted by the A1b review, 2026-12-09): RS3 relays them read-only
+  (list and serve). Upload (`POST /api/attachments`, `application/octet-stream`, streamed with the
+  25 MiB cap, ADR-026 § 8) and delete (`DELETE /api/attachments/{*path}`, PRD-046 Q5) are not
+  relayed to the remote server yet: relay them here (with a guard test each), or hide the upload
+  and delete controls for a remote vault and record the gap in the docs.
 - e2e (extends `e2e/parity/remote.spec.ts`): live update both ways (save on the laptop instance,
   the remote's own tab updates, and back); remote stopped mid-edit → banner → remote restarted →
   saved; **updates resume after remote restart** (remote stopped with a note open → restarted →

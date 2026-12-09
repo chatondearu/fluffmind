@@ -58,6 +58,9 @@ const UPLOAD_IDLE: Duration = Duration::from_secs(30);
 
 /// A stem longer than this is cut (PRD-046 § 6, "File names").
 const MAX_STEM_CHARS: usize = 80;
+/// …and never longer than this in UTF-8, so `<stem>-999.<ext>` fits the 255-byte name limit
+/// of ext4 and APFS (80 emoji are 320 bytes).
+const MAX_STEM_BYTES: usize = 200;
 
 pub(crate) fn routes() -> Router<Shared> {
     Router::new()
@@ -238,8 +241,9 @@ fn is_format(c: char) -> bool {
 
 /// The name an upload is saved under (PRD-046 § 6, "File names"): NFC; control and format
 /// characters, path separators and `<>:"/\|?*#%[]()^` removed; whitespace → `-` (one dash
-/// for a run); no leading or trailing dot or dash; a Windows reserved stem suffixed; the
-/// stem at most 80 characters, `file` when nothing is left; the extension lower-cased.
+/// for a run); no leading or trailing dot or dash; a Windows reserved name (before the first
+/// dot) suffixed; the stem at most 80 characters and 200 bytes, `file` when nothing is left;
+/// the extension lower-cased.
 pub(crate) fn sanitize_name(original: &str) -> String {
     let clean: String = original
         .nfc()
@@ -256,22 +260,33 @@ pub(crate) fn sanitize_name(original: &str) -> String {
             out.push(c);
         }
     }
-    let stem: String = out
+    let mut stem = String::new();
+    for c in out
         .trim_start_matches(['.', '-'])
         .chars()
         .take(MAX_STEM_CHARS)
-        .collect();
+    {
+        if stem.len() + c.len_utf8() > MAX_STEM_BYTES {
+            break;
+        }
+        stem.push(c);
+    }
     let mut stem = stem.trim_end_matches(['.', '-']).to_string();
     if stem.is_empty() {
         stem = "file".into();
     }
-    let upper = stem.to_ascii_uppercase();
+    // Windows reads the part before the first dot: `nul.tar.png` is `NUL` too.
+    let first = stem
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
     let numbered = |prefix: &str| {
-        upper.len() == 4 && upper.starts_with(prefix) && upper.as_bytes()[3].is_ascii_digit()
+        first.len() == 4 && first.starts_with(prefix) && first.as_bytes()[3].is_ascii_digit()
     };
-    if ["CON", "PRN", "AUX", "NUL"].contains(&upper.as_str()) || numbered("COM") || numbered("LPT")
+    if ["CON", "PRN", "AUX", "NUL"].contains(&first.as_str()) || numbered("COM") || numbered("LPT")
     {
-        stem.push_str("-file");
+        stem.insert_str(first.len(), "-file");
     }
     match ext.is_empty() {
         true => stem,
@@ -416,27 +431,23 @@ async fn upload(
     let snapshot = crate::server::snapshotter(&state, &vault_id)?;
     let tree_error = |e: String| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e);
     if let Some(length) = length {
-        if !snapshot
-            .tree_room(length, false)
-            .await
-            .map_err(tree_error)?
-        {
+        if !snapshot.tree_room(length).await.map_err(tree_error)? {
             return Ok(tree_limit());
         }
     }
     let (folder, folder_rel) = vault.attachment_folder().await?;
     let temp = TempFile(crate::fsio::temp_path(&folder));
     let size = receive(body, &temp.0, promised).await?;
-    let path = {
-        let lock = vault.write_lock();
-        let _held = lock.lock().await;
-        if !snapshot.tree_room(size, true).await.map_err(tree_error)? {
-            return Ok(tree_limit());
-        }
-        vault
-            .place_attachment(&temp.0, (&folder, &folder_rel), &name)
-            .await?
-    };
+    let held = vault.write_lock().lock_owned().await;
+    if !snapshot.tree_room(size).await.map_err(tree_error)? {
+        return Ok(tree_limit());
+    }
+    // Counted only once placed: a refused name (409) or an I/O error reserves nothing.
+    let (path, held) = vault
+        .place_attachment(held, &temp.0, (&folder, &folder_rel), &name)
+        .await?;
+    snapshot.tree_uploaded(&path, size).await;
+    drop(held);
     drop(temp);
     state.emit(&vault_id, "attachment", Some(&path));
     let saved = path.rsplit('/').next().unwrap_or(&path).to_string();
@@ -454,7 +465,9 @@ async fn remove(
     Ui(vault_id, vault): Ui,
     UrlPath(path): UrlPath<String>,
 ) -> Result<Json<Value>, ApiError> {
+    let snapshot = crate::server::snapshotter(&state, &vault_id)?;
     vault.delete_attachment(&path).await?;
+    snapshot.tree_deleted(path.trim()).await;
     state.emit(&vault_id, "attachment", Some(&path));
     Ok(Json(json!({ "path": path.trim(), "deleted": true })))
 }
@@ -691,6 +704,9 @@ mod tests {
         for (original, saved) in [
             ("CON.png", "CON-file.png"),
             ("lpt9.pdf", "lpt9-file.pdf"),
+            ("nul.tar.png", "nul-file.tar.png"),
+            ("con.x.pdf", "con-file.x.pdf"),
+            ("contract.x.pdf", "contract.x.pdf"),
             ("console.png", "console.png"),
             (".env.png", "env.png"),
             ("a\u{202e}b.png", "ab.png"),
@@ -714,6 +730,13 @@ mod tests {
         }
         let long = sanitize_name(&format!("{}.png", "é".repeat(300)));
         assert_eq!(long, format!("{}.png", "é".repeat(80)));
+        // 80 emoji are 320 bytes: cut at 200 on a character boundary (50 × 4 bytes), so
+        // `<stem>-999.jpeg` stays under the 255-byte name limit.
+        let emoji = sanitize_name(&format!("{}.png", "😀".repeat(80)));
+        assert_eq!(emoji, format!("{}.png", "😀".repeat(50)));
+        let mixed = sanitize_name(&format!("a{}.png", "😀".repeat(80)));
+        assert_eq!(mixed, format!("a{}.png", "😀".repeat(49)));
+        assert!(format!("{}-999.jpeg", mixed.trim_end_matches(".png")).len() <= 255);
     }
 
     #[test]

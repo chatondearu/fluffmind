@@ -204,6 +204,11 @@ fn fixture_with(gap: Duration, tree_caps: Option<(u64, u64)>) -> Fixture {
         // keeps the default.
         github_manual_gap: Some(gap),
         tree_caps,
+        // The tree cap test commits only on "Check now": no snapshot right after a change.
+        snapshot_idle: match tree_caps {
+            Some(_) => Duration::from_secs(3600),
+            None => Duration::ZERO,
+        },
         ..Default::default()
     })
     .unwrap();
@@ -486,27 +491,35 @@ async fn uploads_keep_a_github_vault_within_its_tree_caps() {
         upload(&f, "notes", "b.png", 600, false).await,
         StatusCode::INSUFFICIENT_STORAGE
     );
-    // Committed, then removed and committed again: `HEAD` is counted anew.
-    assert_eq!(
-        f.git_status("notes", "check").await["snapshot"]["status"],
-        "clean"
-    );
-    let (status, _) = f
-        .send(
-            Method::DELETE,
-            "/api/attachments/attachments/a.png?vault=notes",
-            Some(json!({})),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        f.git_status("notes", "check").await["snapshot"]["status"],
-        "clean"
-    );
+    // Deleting an upload not committed yet frees its room at once.
+    let fixture = &f;
+    let delete = |path: &'static str| async move {
+        let uri = format!("/api/attachments/attachments/{path}?vault=notes");
+        let (status, _) = fixture.send(Method::DELETE, &uri, Some(json!({}))).await;
+        assert_eq!(status, StatusCode::OK, "{path}");
+    };
+    delete("a.png").await;
     assert_eq!(
         upload(&f, "notes", "b.png", 600, false).await,
         StatusCode::CREATED
     );
+    // A refused upload (every name taken: 409) counts nothing.
+    for n in 0..1000 {
+        let name = match n {
+            0 => "full.png".to_string(),
+            n => format!("full-{n}.png"),
+        };
+        std::fs::write(folder.join(name), b"x").unwrap();
+    }
+    assert_eq!(
+        upload(&f, "notes", "full.png", 8, false).await,
+        StatusCode::CONFLICT
+    );
+    for entry in std::fs::read_dir(&folder).unwrap().flatten() {
+        if entry.file_name().to_string_lossy().starts_with("full") {
+            std::fs::remove_file(entry.path()).unwrap();
+        }
+    }
     // The file cap: `index.md`, `b.png`, then one more.
     assert_eq!(
         upload(&f, "notes", "c.png", 8, false).await,
@@ -517,6 +530,26 @@ async fn uploads_keep_a_github_vault_within_its_tree_caps() {
         StatusCode::INSUFFICIENT_STORAGE
     );
     assert!(!folder.join("d.png").exists());
+    // Committed, then a committed file removed and committed again: `HEAD` is counted anew
+    // (`index.md` + `c.png`: room for 600 bytes again).
+    assert_eq!(
+        f.git_status("notes", "check").await["snapshot"]["status"],
+        "clean"
+    );
+    delete("b.png").await;
+    assert_eq!(
+        upload(&f, "notes", "e.png", 600, false).await,
+        StatusCode::INSUFFICIENT_STORAGE,
+        "a committed file still counts until the next commit"
+    );
+    assert_eq!(
+        f.git_status("notes", "check").await["snapshot"]["status"],
+        "clean"
+    );
+    assert_eq!(
+        upload(&f, "notes", "e.png", 600, false).await,
+        StatusCode::CREATED
+    );
 
     // Another vault is never counted.
     let plain = f.path("vaults/plain");
