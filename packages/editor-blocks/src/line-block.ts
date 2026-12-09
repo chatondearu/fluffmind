@@ -2,6 +2,7 @@
 // quote) is edited as its whole Markdown line while it has the focus, and the line's prefix
 // sets its type. Offsets here are offsets in that raw line.
 import { blockPlainText, createEmptyBlock } from './block-text'
+import { parseCalloutHead } from './callouts'
 import { inlinesToMarkdown, parseInlineMarkdown } from './inlines'
 import { isListBlock, listIndent } from './list-utils'
 import type { EditorMutation } from './list-behavior'
@@ -89,15 +90,28 @@ export function lineToBlock(line: string, prev: BlockNode): BlockNode {
  */
 export function convertBlock(block: BlockNode, type: BlockType, level = 1): BlockNode {
   if (type === 'divider') return { id: block.id, type: 'divider' }
+  if (type === 'callout' && block.type === 'callout') return block
   const inlines = isLineBlock(block) ? lineInlines(block) : parseInlineMarkdown(blockPlainText(block))
+  if (type === 'callout') {
+    // The text goes in the callout's first line.
+    const callout = createEmptyBlock('callout')
+    return { ...callout, id: block.id, children: [withInlines(callout.children![0]!, inlines)] }
+  }
   const next = withInlines(createEmptyBlock(type, level), inlines)
   next.id = block.id
   if (type === 'taskList') next.checked = false
   return next
 }
 
+/** A one-line quote `> [!type]fold Title` → that callout (same id), with an empty first line. */
+export function quoteToCallout(block: BlockNode): BlockNode | null {
+  const head = block.type === 'blockquote' ? parseCalloutHead(inlinesToMarkdown(lineInlines(block))) : null
+  return head && { ...createEmptyBlock('callout'), id: block.id, calloutKind: head.kind, fold: head.fold, text: head.title }
+}
+
 /**
- * Enter in live preview at `offset` of the raw `line`: the text before stays, the text after
+ * Enter in live preview at `offset` of the raw `line`: a callout header (`> [!note] Title`)
+ * becomes that callout, the caret in its first line; the text before stays, the text after
  * goes to a new block (a list continues with an item of its type). Enter on an empty list
  * item outdents it, or turns it into text at the top level.
  */
@@ -106,6 +120,11 @@ export function splitLine(blocks: BlockNode[], index: number, line: string, offs
   const before = lineToBlock(line.slice(0, offset), block)
   const after = line.slice(offset)
   const copy = [...blocks]
+  const callout = after ? null : quoteToCallout(before)
+  if (callout) {
+    copy[index] = callout
+    return { blocks: copy, focusIndex: index, focusOffset: 0 }
+  }
   if (isListBlock(before) && !blockPlainText(before) && !after) {
     copy[index] = listIndent(before) > 0
       ? { ...before, indent: listIndent(before) - 1 }

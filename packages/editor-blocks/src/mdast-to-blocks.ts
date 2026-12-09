@@ -11,11 +11,11 @@ import type {
   TableCell,
 } from 'mdast'
 
+import { blocksToMarkdown } from './blocks-to-markdown'
+import { parseCalloutHead } from './callouts'
 import { createBlockId } from './ids'
 import type { BlockNode, InlineNode, TableRow } from './types'
 import { expandTextWithWikilinks } from './wikilinks'
-
-const CALLOUT_RE = /^\[!([a-zA-Z0-9_-]+)\](?:\s+(.*))?$/
 
 function block(partial: Omit<BlockNode, 'id'> & { id?: string }): BlockNode {
   return { id: partial.id ?? createBlockId(), ...partial }
@@ -34,18 +34,47 @@ export function sourceOf(node: Node, source: string): string {
   return source.slice(node.position?.start.offset ?? 0, node.position?.end.offset ?? 0)
 }
 
-export function blockFromTopLevel(node: Content, source: string): BlockNode[] {
+/** The blocks of a node's source slice `[start, end)`, read together. */
+export interface SourcePart { blocks: BlockNode[], start: number, end: number }
+
+/**
+ * Sibling nodes' blocks, each with the node it came from (`BlockSource`): a save writes an
+ * unchanged node as its slice of `doc` (`serializeDocument`). `end`: where the siblings' parent
+ * ends; `parent`: the start of their quote (none at the top level).
+ */
+export function withSources(parts: SourcePart[], doc: string, end: number, parent?: number): BlockNode[] {
+  const tail = doc.slice(parts.at(-1)?.end ?? end, end)
+  return parts.flatMap(({ blocks, start, end }, index) => {
+    const source = { doc, index, parent, parts: blocks.length, start, end, markdown: blocksToMarkdown(blocks), tail }
+    return blocks.map((block, part) => ({ ...block, source: { ...source, part, type: block.type } }))
+  })
+}
+
+function partOf(node: Content, source: string, depth: number): SourcePart {
+  const start = node.position?.start.offset ?? 0
+  // A node in a quote (a list) may end with the quote's blank `>` lines: they go between nodes.
+  const end = start + source.slice(start, node.position?.end.offset ?? 0).replace(/(?:\r?\n[ \t>]*)+$/, '').length
+  return { blocks: blockFromTopLevel(node, source, depth), start, end }
+}
+
+/** `raw` less the `>` markers of the `depth` quotes it is in, on each line after its first. */
+function unquote(raw: string, depth: number): string {
+  return depth ? raw.replace(new RegExp(`(\\r?\\n)(?:[ \\t]*>[ \\t]?){0,${depth}}`, 'g'), '$1') : raw
+}
+
+/** `depth`: how many quotes the node is in (its source lines start with their `>` markers). */
+export function blockFromTopLevel(node: Content, source: string, depth = 0): BlockNode[] {
   switch (node.type) {
     case 'paragraph':
-      return paragraphToBlocks(node, source)
+      return paragraphToBlocks(node, source, depth)
     case 'heading':
       return [block({
         type: 'heading',
         level: node.depth,
-        inlines: phrasingToInlines(node.children, source),
+        inlines: phrasingToInlines(node.children, source, depth),
       })]
     case 'list':
-      return flattenList(node, 0, source)
+      return flattenList(node, 0, source, depth)
     case 'code':
       if ((node.lang ?? '').toLowerCase() === 'mermaid') {
         return [block({
@@ -61,26 +90,26 @@ export function blockFromTopLevel(node: Content, source: string): BlockNode[] {
     case 'table':
       return [block({
         type: 'table',
-        rows: tableToRows(node, source),
+        rows: tableToRows(node, source, depth),
       })]
     case 'blockquote':
-      return blockquoteToBlocks(node, source)
+      return blockquoteToBlocks(node, source, depth + 1)
     case 'thematicBreak':
       return [block({ type: 'divider' })]
     case 'image':
       return [imageToBlock(node)]
     default:
       // HTML, definitions, footnotes…: shown read-only, written back as they were.
-      return [block({ type: 'fallback', raw: sourceOf(node, source) })]
+      return [block({ type: 'fallback', raw: unquote(sourceOf(node, source), depth) })]
   }
 }
 
-function paragraphToBlocks(node: Paragraph, source: string): BlockNode[] {
+function paragraphToBlocks(node: Paragraph, source: string, depth = 0): BlockNode[] {
   const children = node.children
   if (children.length === 1 && children[0]!.type === 'image') {
     return [imageToBlock(children[0])]
   }
-  return [block({ type: 'paragraph', inlines: phrasingToInlines(children, source) })]
+  return [block({ type: 'paragraph', inlines: phrasingToInlines(children, source, depth) })]
 }
 
 function imageToBlock(node: Image): BlockNode {
@@ -92,72 +121,77 @@ function imageToBlock(node: Image): BlockNode {
   })
 }
 
-function inlinePlainText(inlines: InlineNode[]): string {
-  return inlines.map(inline => {
-    if (inline.children?.length) {
-      return inlinePlainText(inline.children)
-    }
-    return inline.value
-  }).join('')
-}
-
-function blockquoteToBlocks(node: Blockquote, source: string): BlockNode[] {
-  // The quote block holds paragraphs only: one with a list, code or a nested quote stays
-  // whole and read-only, so an edit never drops them.
+/**
+ * A quote of paragraphs only is a quote line; a callout, or a quote holding other blocks, is a
+ * `callout` block whose children are its blocks. `depth`: this quote's level (1 at the top).
+ */
+function blockquoteToBlocks(node: Blockquote, source: string, depth: number): BlockNode[] {
+  const callout = calloutToBlock(node, source, depth)
+  if (callout) return [callout]
   if (node.children.some(child => child.type !== 'paragraph')) {
-    return [block({ type: 'fallback', raw: sourceOf(node, source) })]
+    const parts = node.children.map(child => partOf(child, source, depth))
+    return [block({ type: 'callout', children: withSources(parts, source, node.position?.end.offset ?? 0, node.position?.start.offset ?? 0) })]
   }
-  const paragraphs = node.children as Paragraph[]
-  if (paragraphs.length === 0) {
-    return [block({ type: 'blockquote', inlines: [{ type: 'text', value: '' }] })]
-  }
-
-  const firstInlines = phrasingToInlines(paragraphs[0]!.children, source, true)
-  const firstText = inlinePlainText(firstInlines)
-  const firstLine = firstText.split('\n')[0]?.trim() ?? ''
-  const calloutMatch = firstLine.match(CALLOUT_RE)
-  if (calloutMatch) {
-    const kind = calloutMatch[1]!.toLowerCase()
-    const title = (calloutMatch[2] ?? '').trim()
-    const bodyInlines: InlineNode[] = []
-
-    // Remainder of the first paragraph after the callout marker line.
-    const restOfFirst = firstText.includes('\n')
-      ? firstText.slice(firstText.indexOf('\n') + 1)
-      : ''
-    if (restOfFirst.length > 0) {
-      bodyInlines.push({ type: 'text', value: restOfFirst })
-    }
-
-    for (let i = 1; i < paragraphs.length; i++) {
-      if (bodyInlines.length > 0) {
-        bodyInlines.push({ type: 'text', value: '\n' })
-      }
-      bodyInlines.push(...phrasingToInlines(paragraphs[i]!.children, source, true))
-    }
-    return [block({
-      type: 'callout',
-      calloutKind: kind,
-      text: title,
-      inlines: bodyInlines.length > 0 ? bodyInlines : [{ type: 'text', value: '' }],
-    })]
-  }
-
   const inlines: InlineNode[] = []
-  for (const paragraph of paragraphs) {
+  for (const paragraph of node.children as Paragraph[]) {
     if (inlines.length > 0) {
       inlines.push({ type: 'text', value: '\n' })
     }
-    inlines.push(...phrasingToInlines(paragraph.children, source, true))
+    inlines.push(...phrasingToInlines(paragraph.children, source, depth))
   }
-  return [block({ type: 'blockquote', inlines })]
+  return [block({ type: 'blockquote', inlines: inlines.length ? inlines : [{ type: 'text', value: '' }] })]
+}
+
+/**
+ * A quote whose first line is `[!kind]fold title`. The rest of its first paragraph, after
+ * that line, is its first child; null when the header line ends inside a mark (`**a\nb**`).
+ */
+function calloutToBlock(node: Blockquote, source: string, depth: number): BlockNode | null {
+  const first = node.children[0]
+  if (first?.type !== 'paragraph') return null
+  const start = first.position?.start.offset ?? 0
+  const end = first.position?.end.offset ?? 0
+  if (source.slice(node.position?.start.offset ?? 0, start).includes('\n')) return null
+  const newline = source.indexOf('\n', start)
+  const headEnd = newline === -1 || newline > end ? end : newline - (source[newline - 1] === '\r' ? 1 : 0)
+  const head = parseCalloutHead(source.slice(start, headEnd))
+  if (!head) return null
+
+  const rest: PhrasingContent[] = []
+  for (const child of first.children) {
+    const from = child.position?.start.offset ?? 0
+    const to = child.position?.end.offset ?? 0
+    if (from >= headEnd) rest.push(child)
+    else if (to <= headEnd || child.type === 'break') continue
+    else if (child.type === 'text' && child.value.includes('\n')) {
+      const after = child.value.slice(child.value.indexOf('\n') + 1)
+      if (after) rest.push({ type: 'text', value: after })
+    }
+    else return null
+  }
+  const parts: SourcePart[] = []
+  if (rest.length) {
+    // The body's first line, past its `>` markers.
+    const lineStart = newline + 1
+    const marks = new RegExp(`^(?:[ \\t]*>){0,${depth}}[ \\t]*`).exec(source.slice(lineStart, end))![0]
+    const blocks = paragraphToBlocks({ type: 'paragraph', children: rest }, source, depth)
+    parts.push({ blocks, start: lineStart + marks.length, end })
+  }
+  parts.push(...node.children.slice(1).map(child => partOf(child, source, depth)))
+  return block({
+    type: 'callout',
+    calloutKind: head.kind,
+    fold: head.fold,
+    text: head.title,
+    children: withSources(parts, source, node.position?.end.offset ?? 0, node.position?.start.offset ?? 0),
+  })
 }
 
 /**
  * Flatten a mdast list tree into one top-level list block per item (Notion-style).
  * Nested lists become siblings with a higher `indent`.
  */
-function flattenList(list: List, depth: number, source: string): BlockNode[] {
+function flattenList(list: List, depth: number, source: string, quotes = 0): BlockNode[] {
   const result: BlockNode[] = []
   for (const item of list.children) {
     const isTask = item.checked === true || item.checked === false
@@ -166,7 +200,7 @@ function flattenList(list: List, depth: number, source: string): BlockNode[] {
       : list.ordered
         ? 'orderedList'
         : 'bulletList'
-    result.push(...flattenListItem(item, type, depth, source))
+    result.push(...flattenListItem(item, type, depth, source, quotes))
   }
   return result
 }
@@ -176,6 +210,7 @@ function flattenListItem(
   type: 'bulletList' | 'orderedList' | 'taskList',
   depth: number,
   source: string,
+  quotes: number,
 ): BlockNode[] {
   const result: BlockNode[] = []
   let paragraphInlines: InlineNode[] | null = null
@@ -185,13 +220,13 @@ function flattenListItem(
   for (const child of item.children) {
     if (child.type === 'paragraph') {
       if (paragraphInlines === null) {
-        paragraphInlines = phrasingToInlines(child.children, source)
+        paragraphInlines = phrasingToInlines(child.children, source, quotes)
       }
       else {
         paragraphInlines = [
           ...paragraphInlines,
           { type: 'text', value: '\n' },
-          ...phrasingToInlines(child.children, source),
+          ...phrasingToInlines(child.children, source, quotes),
         ]
       }
     }
@@ -199,7 +234,7 @@ function flattenListItem(
       nestedLists.push(child)
     }
     else {
-      otherBlocks.push(...blockFromTopLevel(child as Content, source))
+      otherBlocks.push(...blockFromTopLevel(child as Content, source, quotes))
     }
   }
 
@@ -219,23 +254,23 @@ function flattenListItem(
   }))
 
   for (const nested of nestedLists) {
-    result.push(...flattenList(nested, depth + 1, source))
+    result.push(...flattenList(nested, depth + 1, source, quotes))
   }
 
   result.push(...otherBlocks)
   return result
 }
 
-function tableToRows(node: { children: Array<{ children: TableCell[] }> }, source: string): TableRow[] {
+function tableToRows(node: { children: Array<{ children: TableCell[] }> }, source: string, depth: number): TableRow[] {
   return node.children.map(row => ({
-    cells: row.children.map(cell => phrasingToInlines(cell.children as PhrasingContent[], source)),
+    cells: row.children.map(cell => phrasingToInlines(cell.children as PhrasingContent[], source, depth)),
   }))
 }
 
-/** `quoted`: the nodes are in a quote, whose source lines start with its `>` marker. */
-export function phrasingToInlines(nodes: PhrasingContent[], source: string, quoted = false): InlineNode[] {
+/** `depth`: how many quotes the nodes are in (their source lines start with the `>` markers). */
+export function phrasingToInlines(nodes: PhrasingContent[], source: string, depth = 0): InlineNode[] {
   return nodes.flatMap(node => {
-    const converted = phrasingToInline(node, source, quoted)
+    const converted = phrasingToInline(node, source, depth)
     if (!converted) {
       return []
     }
@@ -243,7 +278,7 @@ export function phrasingToInlines(nodes: PhrasingContent[], source: string, quot
   })
 }
 
-function phrasingToInline(node: PhrasingContent, source: string, quoted: boolean): InlineNode | InlineNode[] | null {
+function phrasingToInline(node: PhrasingContent, source: string, depth: number): InlineNode | InlineNode[] | null {
   switch (node.type) {
     case 'text':
       return expandTextWithWikilinks(node.value)
@@ -251,13 +286,13 @@ function phrasingToInline(node: PhrasingContent, source: string, quoted: boolean
       return {
         type: 'strong',
         value: '',
-        children: phrasingToInlines(node.children, source, quoted),
+        children: phrasingToInlines(node.children, source, depth),
       }
     case 'emphasis':
       return {
         type: 'emphasis',
         value: '',
-        children: phrasingToInlines(node.children, source, quoted),
+        children: phrasingToInlines(node.children, source, depth),
       }
     case 'inlineCode':
       return { type: 'inlineCode', value: node.value }
@@ -266,7 +301,7 @@ function phrasingToInline(node: PhrasingContent, source: string, quoted: boolean
         type: 'link',
         value: '',
         url: node.url,
-        children: phrasingToInlines(node.children, source, quoted),
+        children: phrasingToInlines(node.children, source, depth),
       }
     case 'image':
       return { type: 'text', value: `![${node.alt ?? ''}](${node.url})` }
@@ -274,9 +309,8 @@ function phrasingToInline(node: PhrasingContent, source: string, quoted: boolean
       return { type: 'text', value: '\n' }
     default: {
       // Inline HTML, reference links, footnote references, strikethrough…: their text as is,
-      // less the `>` that starts each of its lines in a quote (the quote writes its own).
-      const raw = sourceOf(node, source)
-      return { type: 'text', value: quoted ? raw.replace(/(\r?\n)[ \t]*>[ \t]?/g, '$1') : raw }
+      // less the `>` markers that start each of its lines in a quote (the quote writes its own).
+      return { type: 'text', value: unquote(sourceOf(node, source), depth) }
     }
   }
 }

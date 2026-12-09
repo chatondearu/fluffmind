@@ -47,10 +47,8 @@ describe('new markdown blocks', () => {
   })
 
   it('serializes callout and mermaid blocks', () => {
-    const callout = createEmptyBlock('callout')
+    const callout = setBlockPlainText(createEmptyBlock('callout'), 'Hint\nDo this')
     callout.calloutKind = 'tip'
-    callout.text = 'Hint'
-    callout.inlines = [{ type: 'text', value: 'Do this' }]
     const mermaid = setBlockPlainText(createEmptyBlock('mermaid'), 'flowchart TD\n  A --> B')
     expect(blocksToMarkdown([callout])).toBe('> [!tip] Hint\n> Do this')
     expect(blocksToMarkdown([mermaid])).toContain('```mermaid')
