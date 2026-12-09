@@ -80,6 +80,13 @@ All notable changes to Fluffmind are listed here. The format follows
   keeps your text, shows that the file changed, and writes nothing. When the server cannot
   keep a note's properties as written (an anchor or alias, a flow mapping), it says so in its
   log with the note's id.
+- **Data loss: a board's first save overwrote a change made on disk meanwhile** (a card
+  added from another window or by an agent, then a card dragged here). It now fails with the
+  "file changed" message, like a note.
+- **Leaving a note with unsaved edits asks first.** After a refused save (the file changed
+  on disk, a YAML error) or while an edit is still waiting to be saved, opening another note
+  saves what it can and then asks before dropping the rest, and reloading or closing the tab
+  asks the browser. Before, the text was dropped silently.
 
 ### Upgrade notes
 

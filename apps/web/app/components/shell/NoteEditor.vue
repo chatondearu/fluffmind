@@ -10,6 +10,7 @@ import {
 import type { BlockNode, PreviewLinks } from '@fluffmind/editor-blocks'
 import { useI18n } from 'vue-i18n'
 
+import { useLeaveGuard } from '../../composables/useLeaveGuard'
 import { useNoteAutosave } from '../../composables/useNoteAutosave'
 import type { EditorMode } from '../../utils/note-autosave'
 import { buildNoteSourceFile, parseNoteSourceFile } from '../../utils/note-source'
@@ -117,7 +118,7 @@ const titlePlaceholder = computed(() => title.value.trim()
   ? ''
   : noteDisplayTitle({ id: noteId.value, frontmatterTitle: null, content: documentMarkdown(heading.value, headingText.value, blocks.value) }))
 
-const { status, errorMessage, dirty, markClean, isClean } = useNoteAutosave({
+const { status, errorMessage, dirty, markClean, isClean, saveNow } = useNoteAutosave({
   vault: props.vault,
   noteId,
   title: headingText,
@@ -133,6 +134,14 @@ const { status, errorMessage, dirty, markClean, isClean } = useNoteAutosave({
   },
 })
 markClean()
+
+// Edits not on disk (a refused save, a 409, a YAML error, the debounce) are lost by leaving:
+// a pending save goes first, then only what is still unsaved asks.
+const { leaving, settle } = useLeaveGuard({
+  unsaved: () => !props.readOnly && (status.value === 'error' || dirty.value),
+  flush: saveNow,
+  routes: props.pane === 0,
+})
 
 // The top bar shows the left pane's save state ("Saving…" from the first keystroke), the
 // rail its headings.
@@ -280,5 +289,15 @@ onBeforeUnmount(() => {
       {{ t('notePage.saveError') }}: {{ errorMessage }}
     </p>
     <ShellInlinePrompt ref="prompt" />
+    <FluffmindConfirmDialog
+      v-model:open="leaving"
+      :title="t('note.leaveTitle')"
+      :description="t('note.leaveBody')"
+      :confirm-label="t('note.leave')"
+      :cancel-label="t('note.stay')"
+      :close-label="t('common.close')"
+      danger
+      @confirm="settle(true)"
+    />
   </article>
 </template>

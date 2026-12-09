@@ -10,11 +10,12 @@ import {
 import { parseInlineMarkdown, writeInlinesToDom } from '@fluffmind/editor-blocks'
 import type { PreviewLinks } from '@fluffmind/editor-blocks'
 import type { KanbanBoard } from '@fluffmind/kanban'
-import { useEventListener, useMediaQuery } from '@vueuse/core'
+import { useMediaQuery } from '@vueuse/core'
 import type { ComponentPublicInstance, Directive } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useBoardAutosave, type BoardFile } from '../../composables/useBoardAutosave'
+import { useLeaveGuard } from '../../composables/useLeaveGuard'
 import { addCard, addColumn, boardBody, boardFromBody, deleteColumn, editCard, moveCard, moveColumn, renameColumn } from '../../utils/board'
 import { buildNoteSourceFile, parseNoteSourceFile } from '../../utils/note-source'
 import { otherPaneInVault, resolveWikilink, tagColor, type NoteDetail } from '../../utils/shell'
@@ -44,7 +45,7 @@ const file = computed<BoardFile | null>(() => {
   if (!parsed) return { content: body.value, frontmatter: frontmatter.value }
   return parsed.error ? null : { content: parsed.content, frontmatter: parsed.frontmatter }
 })
-const { status, errorMessage, dirty, markClean } = useBoardAutosave({ vault: props.vault, id: props.note.id, file })
+const { status, errorMessage, dirty, markClean } = useBoardAutosave({ vault: props.vault, id: props.note.id, file, contentHash: props.note.contentHash })
 
 if (props.pane === 0) {
   watchEffect(() => {
@@ -78,30 +79,7 @@ function showMarkdown() {
 // so ask first (UI-7 review). A route change asks in the app; closing the tab, the browser.
 const sourceAtOpen = ref('')
 const unsaved = computed(() => !!parsedSource.value?.error && source.value !== sourceAtOpen.value)
-const leaving = ref(false)
-let answer: ((leave: boolean) => void) | null = null
-function confirmLeave() {
-  if (!unsaved.value) return true
-  leaving.value = true
-  return new Promise<boolean>((resolve) => {
-    answer = resolve
-  })
-}
-function settle(leave: boolean) {
-  answer?.(leave)
-  answer = null
-}
-watch(leaving, (open) => {
-  if (!open) settle(false)
-})
-// The left pane is the route's; the right pane is not left by a route change.
-if (props.pane === 0) {
-  onBeforeRouteLeave(confirmLeave)
-  onBeforeRouteUpdate(confirmLeave)
-}
-useEventListener(window, 'beforeunload', (event: BeforeUnloadEvent) => {
-  if (unsaved.value) event.preventDefault()
-})
+const { leaving, settle } = useLeaveGuard({ unsaved: () => unsaved.value, routes: props.pane === 0 })
 // The desktop window has no beforeunload (ADR-027): its close asks in the app (WindowCloseDialog).
 onWindowClose({ unsaved: () => unsaved.value })
 

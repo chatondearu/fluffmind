@@ -41,6 +41,20 @@ describe('useBoardAutosave', () => {
     expect(saver.status.value).toBe('saved')
   })
 
+  it('names the hash of the file as read on the first save: a card added elsewhere is never lost', async () => {
+    fetch.mockImplementation(async (_url, init) => {
+      if (init?.method === 'PUT') throw Object.assign(new Error('conflict'), { statusCode: 409 })
+      return { notes: [] }
+    })
+    const file = ref<{ content: string, frontmatter: Record<string, unknown> } | null>({ content: '## Todo\n', frontmatter: {} })
+    const saver = useBoardAutosave({ vault: 'v', id: 'b', file, contentHash: HASH_1 })
+    file.value = { ...file.value!, content: '## Doing\n' }
+    await saver.saveNow()
+    expect(puts()[0]![1].body.expectedContentHash).toBe(HASH_1)
+    expect(saver.status.value).toBe('error')
+    expect(saver.dirty.value).toBe(true)
+  })
+
   it('never overwrites a change made elsewhere: a 409 is an error, the next write names the same hash', async () => {
     let n = 0
     fetch.mockImplementation(async (_url, init) => {

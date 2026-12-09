@@ -184,9 +184,13 @@
     "folderPrefix": "Dossier : {folder}",
     "frontmatterInvalid": "Frontmatter YAML invalide",
     "frontmatterNotMapping": "Le frontmatter doit être un dictionnaire YAML",
+    "leave": "Quitter",
+    "leaveBody": "Vos dernières modifications de cette note ne sont pas enregistrées. Quitter et les perdre ? Restez pour les copier d’abord.",
+    "leaveTitle": "Quitter sans enregistrer ?",
     "saveFailed": "Échec de l’enregistrement.",
     "saved": "Enregistré",
     "saving": "Enregistrement…",
+    "stay": "Rester",
     "untitled": "Sans titre"
   },
   "notePage": {
