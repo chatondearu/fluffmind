@@ -83,10 +83,11 @@ All notable changes to Fluffmind are listed here. The format follows
 - **Data loss: a board's first save overwrote a change made on disk meanwhile** (a card
   added from another window or by an agent, then a card dragged here). It now fails with the
   "file changed" message, like a note.
-- **Leaving a note with unsaved edits asks first.** After a refused save (the file changed
-  on disk, a YAML error) or while an edit is still waiting to be saved, opening another note
-  saves what it can and then asks before dropping the rest, and reloading or closing the tab
-  asks the browser. Before, the text was dropped silently.
+- **Leaving a note or a board with unsaved edits asks first.** After a refused save (the
+  file changed on disk, a YAML error) or while an edit is still waiting to be saved, opening
+  another note saves what it can (waiting 5 seconds at most) and then asks before dropping the
+  rest, and reloading or closing the tab asks the browser. Before, the edit was dropped
+  silently.
 
 ### Upgrade notes
 

@@ -118,7 +118,7 @@ const titlePlaceholder = computed(() => title.value.trim()
   ? ''
   : noteDisplayTitle({ id: noteId.value, frontmatterTitle: null, content: documentMarkdown(heading.value, headingText.value, blocks.value) }))
 
-const { status, errorMessage, dirty, markClean, isClean, saveNow } = useNoteAutosave({
+const { status, errorMessage, dirty, markClean, isClean, flush } = useNoteAutosave({
   vault: props.vault,
   noteId,
   title: headingText,
@@ -139,7 +139,7 @@ markClean()
 // a pending save goes first, then only what is still unsaved asks.
 const { leaving, settle } = useLeaveGuard({
   unsaved: () => !props.readOnly && (status.value === 'error' || dirty.value),
-  flush: saveNow,
+  flush,
   routes: props.pane === 0,
 })
 

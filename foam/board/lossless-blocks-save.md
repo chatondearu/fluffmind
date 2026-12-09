@@ -59,6 +59,8 @@ A save never alters the bytes of the parts the user did not edit.
 - [x] The note page asks before leaving edits that are not on disk (an error, a 409, a
   pending save): a route change saves first, then asks in the app; a reload or a closed tab
   asks the browser. One guard for the note and the board (`composables/useLeaveGuard.ts`).
+- [x] The board asks too after a refused save (a 409) or with a pending one, not only on a
+  YAML error; a save that hangs is waited for 5 s at most, then the guard asks.
 
 ## Deferred (still normalised when the user edits that part)
 
@@ -71,4 +73,3 @@ A save never alters the bytes of the parts the user did not edit.
 - An edited property is written in block style (its inline comment goes); Markdown mode shows
   the properties from their JSON (comments not shown), though a save keeps unchanged keys as
   written.
-- A board asks before leaving only on a YAML error (as before), not after a 409.

@@ -24,15 +24,22 @@ describe('useLeaveGuard', () => {
     const guard = useLeaveGuard({ unsaved: () => failed.value, flush: async () => {}, routes: false })
 
     const stay = guard.confirmLeave()
-    await nextTick()
-    expect(guard.leaving.value).toBe(true)
+    await vi.waitFor(() => expect(guard.leaving.value).toBe(true))
     await nextTick() // the dialog is open
     guard.leaving.value = false // then closed without confirming
     expect(await stay).toBe(false)
 
     const leave = guard.confirmLeave()
-    await nextTick()
+    await vi.waitFor(() => expect(guard.leaving.value).toBe(true))
     guard.settle(true)
     expect(await leave).toBe(true)
+  })
+
+  it('stops waiting for a hung save after its time limit, then asks', async () => {
+    const guard = useLeaveGuard({ unsaved: () => true, flush: () => new Promise(() => {}), routes: false, flushTimeoutMs: 10 })
+    const answer = guard.confirmLeave()
+    await vi.waitFor(() => expect(guard.leaving.value).toBe(true))
+    guard.settle(false)
+    expect(await answer).toBe(false)
   })
 })
