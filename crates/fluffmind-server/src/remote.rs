@@ -1121,8 +1121,8 @@ async fn remove(
 // --- Remote vaults (RS3) ---------------------------------------------------------------------
 
 /// Each remote's last vault list for the local `GET /api/vaults` (PRD-045 § 6, Q1): `{ id:
-/// "<server>~<vault>", name, role, server: { id, name }, status }`, a remote's vaults kept
-/// whatever its status. Remotes probed `STATUS_TTL` ago or more are probed again (once at a
+/// "<server>~<vault>", name, role, server: { id, name, origin }, status }` (`origin`: the SPA's
+/// "Manage on <server>" link, RS5), a remote's vaults kept whatever its status. Remotes probed `STATUS_TTL` ago or more are probed again (once at a
 /// time each), in parallel; the list waits `LIST_WAIT` for them at most, then answers what is
 /// stored.
 pub(crate) async fn vaults(state: &Shared) -> Vec<Value> {
@@ -1172,7 +1172,7 @@ pub(crate) async fn vaults(state: &Shared) -> Vec<Value> {
                 "id": format!("{}~{id}", row.id),
                 "name": vault["name"],
                 "role": vault["role"],
-                "server": { "id": row.id, "name": row.name },
+                "server": { "id": row.id, "name": row.name, "origin": row.origin },
                 "status": row.status,
             }));
         }

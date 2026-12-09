@@ -6,7 +6,8 @@ import { useI18n } from 'vue-i18n'
 import { MOD, recentNotes } from '../../composables/useShell'
 import { endSession } from '../../composables/useVaults'
 import { slugifyNoteId } from '../../utils/note-document'
-import { availableCommands, paletteItems, type CommandId, type PaletteItem, type SearchHit } from '../../utils/palette'
+import { availableCommands, groupKey, paletteItems, type CommandId, type PaletteItem, type SearchHit } from '../../utils/palette'
+import { statusKey } from '../../utils/remotes'
 import { isBoard, vaultTags } from '../../utils/shell'
 
 // The command palette, quick switcher, vault switcher and `[[` link picker (PRD-044 UI-4,
@@ -82,6 +83,12 @@ const title = computed(() => ({
   vaults: t('palette.title.vaults'),
 })[mode.value])
 const placeholder = computed(() => mode.value === 'all' ? t('palette.placeholder') : title.value)
+// With remote servers (RS5) the vaults sit under "This computer" and one heading per server.
+const remote = computed(() => vaults.value.some(v => v.server))
+function heading(item: PaletteItem) {
+  if (item.kind !== 'vault' || !remote.value) return GROUPS.value[item.group]
+  return item.server ? item.server.name : t('remotes.thisComputer')
+}
 
 function label(item: PaletteItem) {
   if (item.kind === 'tag') return `#${item.tag}`
@@ -93,7 +100,9 @@ function hint(item: PaletteItem) {
     case 'note': return item.snippet ?? `${item.id}.md`
     case 'tag': return t('palette.tagCount', { n: item.count }, item.count)
     case 'command': return item.hint ?? ''
-    case 'vault': return item.vault === vault.value ? t('palette.current') : ''
+    case 'vault':
+      if (item.vault === vault.value) return t('palette.current')
+      return item.server && item.status !== 'online' ? t(statusKey(item.status)) : ''
     default: return ''
   }
 }
@@ -256,8 +265,8 @@ onBeforeUnmount(() => {
         </div>
         <ul id="palette-list" class="palette-list" role="listbox" :aria-label="t('palette.results')">
           <template v-for="(item, i) in items" :key="`${item.group}:${i}`">
-            <li v-if="i === 0 || items[i - 1]!.group !== item.group" class="group" role="presentation">
-              {{ GROUPS[item.group] }}
+            <li v-if="i === 0 || groupKey(items[i - 1]!) !== groupKey(item)" class="group" role="presentation">
+              {{ heading(item) }}
             </li>
             <li
               :id="optionId(i)"

@@ -14,7 +14,7 @@ rememberVaultId(vault)
 const { readOnly } = useVaults()
 const { createNote } = useShell()
 
-const { data, ready, error, refresh } = useVaultNotes(vault)
+const { data, ready, error, unavailable, refresh } = useVaultNotes(vault)
 useViewTitle(() => error.value ? t('shell.loadFailed.title') : t('shell.emptyVault.title'))
 
 async function open() {
@@ -33,7 +33,8 @@ async function retry() {
 <template>
   <section class="pane" :aria-label="error ? t('shell.loadFailed.title') : t('shell.emptyVault.title')">
     <ShellPage>
-      <div v-if="error" class="empty" data-testid="empty-state">
+      <ShellRemoteUnavailable v-if="error && unavailable" :failure="unavailable" @retry="retry" />
+      <div v-else-if="error" class="empty" data-testid="empty-state">
         <span class="i-lucide-cloud-off icon" aria-hidden="true" />
         <h2>{{ t('shell.loadFailed.title') }}</h2>
         <p>{{ t('shell.loadFailed.body') }}</p>

@@ -356,6 +356,34 @@
       "vaults": "Switch to vault"
     }
   },
+  "remotes": {
+    "signInAgain": "Sign in again",
+    "status": {
+      "incompatible": "needs update",
+      "offline": "offline",
+      "online": "online",
+      "signed-out": "signed out"
+    },
+    "thisComputer": "This computer",
+    "unavailable": {
+      "incompatible": {
+        "body": "{name} and this app run different FluffMind versions. Update the older one, then try again.",
+        "title": "{name} needs an update"
+      },
+      "offline": {
+        "body": "This app cannot reach {name}. Your other vaults still work. Check the connection, then try again.",
+        "title": "{name} is offline"
+      },
+      "signed-out": {
+        "body": "This app is no longer signed in to {name}: it was signed out there, or the sign-in expired. Sign in again to open its vaults.",
+        "title": "Signed out of {name}"
+      },
+      "sso": {
+        "body": "{name} answers with a sign-in page of its own: a sign-in proxy (SSO) in front of FluffMind is not supported.",
+        "title": "Cannot open {name}"
+      }
+    }
+  },
   "settings": {
     "access": {
       "access": "Access",
@@ -525,6 +553,57 @@
       "unknownDevice": "Unknown device",
       "wrongCurrent": "The current one is wrong.",
       "wrongCurrentLeft": "The current one is wrong. {n} attempts left."
+    },
+    "servers": {
+      "account": "Account",
+      "actions": "Server actions",
+      "add": "Add server",
+      "addAction": "Add",
+      "addTitle": "Add a server",
+      "added": "{name} added. Its vaults are in the vault switcher.",
+      "credentials": "This computer’s FluffMind data folder now holds a sign-in for each server: a copy or a backup of it opens them until you sign this app out on the server.",
+      "email": "Email",
+      "emailRequired": "Type your email on that server.",
+      "intro": "Open the vaults of other FluffMind servers here, next to this computer’s. You sign in once with your password on that server: this app keeps a sign-in for this computer only, never the password.",
+      "list": "Servers",
+      "manageOn": "Manage on {name}",
+      "moreFor": "More actions for {name}",
+      "name": "Name",
+      "nameRequired": "Give the server a name.",
+      "needsEmail": "This server signs in with an email and a password.",
+      "none": "No server yet.",
+      "pinHint": "This app has no lock: anyone using this computer can open these servers’ vaults. Set a PIN in",
+      "reason": {
+        "incompatible": "This server runs another FluffMind version: update the older one.",
+        "no-lock": "This server has no lock: set a password on it first.",
+        "not-fluffmind": "This address is not a FluffMind server.",
+        "offline": "Cannot reach this server: it is offline, too slow, or this computer does not trust its certificate.",
+        "sso": "This server answers with a sign-in page: a sign-in proxy (SSO) in front of FluffMind is not supported."
+      },
+      "remoteVault": "This vault lives on {name}. Its settings, access, agents and Git are managed there.",
+      "remove": "Remove…",
+      "removeAction": "Remove server",
+      "removeDescription": "Its vaults leave this app and this computer is signed out of it. Nothing changes on the server.",
+      "removeTitle": "Remove {name}?",
+      "removed": "{name} removed.",
+      "rename": "Rename…",
+      "renameTitle": "Rename server",
+      "secret": "Password or PIN on that server",
+      "secretRequired": "Type the password or PIN.",
+      "server": "Server",
+      "signInTitle": "Sign in to {name}",
+      "signedIn": "Signed in to {name} again.",
+      "status": "Status",
+      "taken": "This server is already in the list.",
+      "title": "Servers",
+      "tooMany": "Too many attempts. Try again in {n} s.",
+      "unavailable": "Remote servers can be added only where FluffMind runs for one person on this computer (loopback), not on a server or an open instance.",
+      "url": "Server address",
+      "urlHelp": "https://… — or http://127.0.0.1:… through an SSH tunnel.",
+      "urlPlaceholder": "https://notes.example.org",
+      "urlRequired": "Type the server’s address.",
+      "wrong": "Wrong password or PIN.",
+      "wrongLeft": "Wrong password or PIN. {n} attempts left."
     },
     "team": {
       "access": "Vault access",

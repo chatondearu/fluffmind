@@ -1,6 +1,8 @@
 // Pure helpers of the command palette and quick switcher (PRD-044 UI-4, prototype
 // paletteItems / commands): which commands a session gets, and the result list of a query.
 
+import { groupVaults, type RemoteServer, type RemoteStatus } from './remotes'
+
 /** `GET /api/search` hit: `snippet` when only the body matched. */
 export interface SearchHit { id: string, title: string, snippet?: string }
 
@@ -47,7 +49,7 @@ export type PaletteItem
     | { kind: 'tag', group: 'tags', tag: string, count: number }
     | { kind: 'command', group: 'commands', command: CommandId, label: string, icon: string, hint?: string }
     | { kind: 'create', group: 'create', title: string }
-    | { kind: 'vault', group: 'vaults', vault: string, label: string }
+    | { kind: 'vault', group: 'vaults', vault: string, label: string, server?: RemoteServer, status?: RemoteStatus }
 
 export interface PaletteInput {
   mode: PaletteMode
@@ -59,15 +61,22 @@ export interface PaletteInput {
   recent: string[]
   tags: [string, number][]
   commands: { id: CommandId, label: string, icon: string, hint?: string }[]
-  vaults: { id: string, name: string }[]
+  /** This computer's vaults, then each remote server's (RS5), as `GET /api/vaults` lists them. */
+  vaults: { id: string, name: string, server?: RemoteServer, status?: RemoteStatus }[]
+}
+
+/** Rows under one heading: the group, and a vault's server (RS5: one heading per server). */
+export function groupKey(item: PaletteItem): string {
+  return item.kind === 'vault' && item.server ? `vaults:${item.server.id}` : item.group
 }
 
 export function paletteItems(input: PaletteInput): PaletteItem[] {
   const raw = input.query.trim()
   const q = raw.toLowerCase()
   if (input.mode === 'vaults') {
-    return input.vaults.filter(v => v.name.toLowerCase().includes(q))
-      .map(v => ({ kind: 'vault', group: 'vaults', vault: v.id, label: v.name }))
+    return groupVaults(input.vaults).flatMap(g => g.vaults)
+      .filter(v => v.name.toLowerCase().includes(q) || !!v.server?.name.toLowerCase().includes(q))
+      .map(v => ({ kind: 'vault', group: 'vaults', vault: v.id, label: v.name, ...(v.server ? { server: v.server, status: v.status } : {}) }))
   }
   const byId = new Map(input.notes.map(n => [n.id, n]))
   const note = (group: 'recent' | 'notes', id: string, snippet?: string): PaletteItem | null => {

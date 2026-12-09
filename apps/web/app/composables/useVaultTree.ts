@@ -2,6 +2,7 @@ import type { MaybeRefOrGetter } from 'vue'
 import { computed, reactive, ref, toValue, watch } from 'vue'
 import type { NoteSummary } from '../utils/vault-types'
 
+import { remoteFailure, type RemoteFailure } from '../utils/remotes'
 import { buildVaultTree, slugifyFolderName, type VaultTreeNode } from '../utils/vault-tree'
 
 export interface VaultNotes { notes: NoteSummary[], folders?: string[] }
@@ -12,6 +13,8 @@ export interface VaultNotes { notes: NoteSummary[], folders?: string[] }
 const store = reactive<Record<string, VaultNotes>>({})
 /** The vault's last list request failed. */
 const failed = reactive<Record<string, boolean>>({})
+/** Why a remote vault's last list request failed (offline, signed out…: RS5). */
+const unreachable = reactive<Record<string, RemoteFailure | null>>({})
 const loading = new Map<string, Promise<void>>()
 
 function load(vault: string, force = false): Promise<void> {
@@ -21,9 +24,11 @@ function load(vault: string, force = false): Promise<void> {
     .then((data) => {
       store[vault] = data
       failed[vault] = false
-    }, () => {
+      unreachable[vault] = null
+    }, (error) => {
       // The last list stays; `error` tells a failed first load from an empty vault.
       failed[vault] = true
+      unreachable[vault] = remoteFailure(error)
     })
     .finally(() => {
       if (loading.get(vault) === next) loading.delete(vault)
@@ -44,6 +49,8 @@ export function useVaultNotes(vault: MaybeRefOrGetter<string>) {
     pending: computed(() => !data.value),
     /** No list could be loaded (an empty vault has `data` with no notes). */
     error: computed(() => !data.value && !!failed[toValue(vault)]),
+    /** With `error`: a remote vault the local binary could not reach (its 502 reason). */
+    unavailable: computed(() => failed[toValue(vault)] ? unreachable[toValue(vault)] ?? null : null),
     refresh: () => load(toValue(vault), true),
   }
 }

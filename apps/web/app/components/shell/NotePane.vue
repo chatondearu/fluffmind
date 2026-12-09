@@ -2,6 +2,7 @@
 import { FluffmindButton } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
+import { remoteFailure } from '../../utils/remotes'
 import { isBoard, resolveWikilink, type NoteDetail } from '../../utils/shell'
 
 // One pane of the note view: a region named after the note, its header, then the note
@@ -27,7 +28,9 @@ async function refresh() {
   }
 }
 void refresh()
-const missing = computed(() => !!error.value && !data.value)
+// A remote vault's server that could not be reached is not a missing note (RS5).
+const unavailable = computed(() => data.value ? null : remoteFailure(error.value))
+const missing = computed(() => !!error.value && !data.value && !unavailable.value)
 const title = computed(() => data.value ? data.value.note.title : (missing.value ? t('shell.missing.title') : props.id.split('/').pop()!))
 const folders = computed(() => props.id.split('/').slice(0, -1))
 const crumb = computed(() => missing.value ? props.id.split('/').pop()! : title.value)
@@ -83,7 +86,10 @@ function onClick(event: MouseEvent) {
       :closable="pane === 1"
       @close="closeSplit"
     />
-    <ShellPage v-if="missing">
+    <ShellPage v-if="unavailable">
+      <ShellRemoteUnavailable :failure="unavailable" @retry="refresh" />
+    </ShellPage>
+    <ShellPage v-else-if="missing">
       <div class="empty" data-testid="empty-state">
         <span class="i-lucide-file icon" aria-hidden="true" />
         <h2>{{ t('shell.missing.heading') }}</h2>

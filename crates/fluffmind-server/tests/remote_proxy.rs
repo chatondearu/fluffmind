@@ -287,7 +287,7 @@ async fn every_ui_call_on_a_remote_vault_answers_as_the_remote_does() {
         json!([
             { "id": "notes", "name": "notes", "role": "owner" },
             { "id": "dedibox~notes", "name": "notes", "role": "write",
-              "server": { "id": "dedibox", "name": "Dedibox" }, "status": "online" },
+              "server": { "id": "dedibox", "name": "Dedibox", "origin": origin }, "status": "online" },
         ])
     );
 

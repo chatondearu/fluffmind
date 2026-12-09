@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { availableCommands, paletteItems, pushRecent, type PaletteInput } from './palette'
+import { availableCommands, groupKey, paletteItems, pushRecent, type PaletteInput } from './palette'
 
 const notes = [
   { id: 'guides/onboarding', title: 'Onboarding', board: false },
@@ -80,6 +80,21 @@ describe('paletteItems', () => {
 
   it('filters vaults by name', () => {
     expect(items({ mode: 'vaults', query: 'NEO' })).toEqual([{ kind: 'vault', group: 'vaults', vault: 'neomind', label: 'neomind' }])
+  })
+
+  it('groups remote vaults under their server, after this computer\'s (RS5)', () => {
+    const dedibox = { id: 'dedibox', name: 'Dedibox' }
+    const vaults = [
+      { id: 'handbook', name: 'Handbook' },
+      { id: 'dedibox~notes', name: 'Notes', server: dedibox, status: 'offline' as const },
+      { id: 'neomind', name: 'neomind' },
+    ]
+    const list = items({ mode: 'vaults', vaults })
+    expect(list.map(i => i.kind === 'vault' && i.vault)).toEqual(['handbook', 'neomind', 'dedibox~notes'])
+    expect(list.map(groupKey)).toEqual(['vaults', 'vaults', 'vaults:dedibox'])
+    expect(list[2]).toMatchObject({ server: dedibox, status: 'offline' })
+    // The server's name finds its vaults.
+    expect(items({ mode: 'vaults', vaults, query: 'dedi' }).map(i => i.kind === 'vault' && i.vault)).toEqual(['dedibox~notes'])
   })
 })
 
