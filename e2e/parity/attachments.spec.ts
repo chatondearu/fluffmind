@@ -1,12 +1,13 @@
-// Attachments, card A3 (PRD-046 § 6, ADR-026 § 5): a PDF line, links to vault files, the `[[`
-// picker and "Delete file", on a team instance of its own (an admin writes, a `read` member does
-// not). Not a parity item: the prototype has no attachments (like github.spec.ts). Headless
-// Chromium has no PDF viewer (`navigator.pdfViewerEnabled` false), so a PDF line shows the
-// attachment-card; the frame is checked by its request's headers with the property forced on.
-// The browsers' own viewers are the owner's manual check (card A3).
-import { mkdirSync, writeFileSync } from 'node:fs'
+// Attachments, cards A3 and A4 (PRD-046 § 6, 10, ADR-026 § 5): upload by paste, drop and the
+// button, a PDF line, links to vault files, the `[[` picker and "Delete file", on a team instance
+// of its own (an admin writes, a `read` member does not). Not a parity item: the prototype has no
+// attachments (like github.spec.ts). Headless Chromium has no PDF viewer
+// (`navigator.pdfViewerEnabled` false), so a PDF line shows the attachment-card; the frame is
+// checked by its request's headers with the property forced on. The browsers' own viewers are
+// the owner's manual check (card A3).
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import type { APIRequestContext, Page } from '@playwright/test'
+import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { expect, freePort, TEAM_PASSWORD, test } from './parity'
 
 const ADMIN = 'ada@example.org'
@@ -35,6 +36,27 @@ async function openNote (page: Page, url: string) {
   await expect(page.getByRole('main').getByText('Links:')).toBeVisible()
 }
 
+/** A `read` member of Handbook, through an invitation link (R5a), accepted outside the page's context. */
+async function addReader (request: APIRequestContext, url: string) {
+  const invite = await request.post(`${url}/api/admin/invitations`, { data: { vault: 'handbook', role: 'read' } })
+  const { path: link } = await invite.json()
+  const accepted = await fetch(`${url}${link}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Reader', email: READER, password: TEAM_PASSWORD }),
+  })
+  expect(accepted.ok).toBe(true)
+}
+
+/** Fires a paste carrying one file (a screenshot has no text) on a line, as the browser does. */
+function pasteFile (loc: Locator, file: { name: string, type: string, bytes?: number[], size?: number }) {
+  return loc.evaluate((el, f) => {
+    const dt = new DataTransfer()
+    dt.items.add(new File([f.bytes ? new Uint8Array(f.bytes) : new Uint8Array(f.size ?? 0)], f.name, { type: f.type }))
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+  }, file)
+}
+
 test('attachments: PDF line, links to files, the [[ picker, Delete file (card A3)', async ({ page, browser }) => {
   const bin = process.env.PARITY_APP_BIN
   test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
@@ -54,16 +76,7 @@ test('attachments: PDF line, links to files, the [[ picker, Delete file (card A3
     writeFileSync(path.join(vault, 'guides/files.md'), NOTE)
 
     await signIn(page.request, url, ADMIN)
-    // A `read` member, through an invitation link (R5a).
-    const invite = await page.request.post(`${url}/api/admin/invitations`, { data: { vault: 'handbook', role: 'read' } })
-    const { path: link } = await invite.json()
-    // Accepted outside the page's context: it signs the reader in.
-    const accepted = await fetch(`${url}${link}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'Reader', email: READER, password: TEAM_PASSWORD }),
-    })
-    expect(accepted.ok).toBe(true)
+    await addReader(page.request, url)
     // The watcher has indexed the files.
     await expect.poll(async () => (await (await page.request.get(`${url}/api/attachments?vault=handbook`)).json()).attachments.length).toBe(4)
     await expect.poll(async () => (await page.request.get(`${url}/api/notes/guides/files?vault=handbook`)).status()).toBe(200)
@@ -109,8 +122,8 @@ test('attachments: PDF line, links to files, the [[ picker, Delete file (card A3
     await svgTab.waitForLoadState('load')
     await expect(svgTab).toHaveURL(`${url}/api/attachments/docs/evil.svg?vault=handbook`)
     await svgTab.waitForTimeout(500)
-    expect((await page.request.get(svgTab.url())).headers()['content-security-policy']).toMatch(/; sandbox$/)
     expect(dialogs).toEqual([])
+    expect((await page.request.get(svgTab.url())).headers()['content-security-policy']).toMatch(/; sandbox$/)
     await svgTab.close()
 
     await line.getByTestId('wikilink').filter({ hasText: 'roadmap' }).click()
@@ -204,6 +217,125 @@ test('attachments: the PDF frame where the browser has a viewer, the card on a p
     await page.setViewportSize({ width: 375, height: 800 })
     await expect(page.getByTestId('attachment-card').getByRole('link', { name: 'Open' })).toBeVisible()
     await expect(page.getByTestId('pdf-frame')).toHaveCount(0)
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
+const UPLOAD_NOTE = '# Upload\n\nFirst\n\nSecond\n'
+const OBSIDIAN_NOTE = '# Obsidian\n\n![[diagram.png]]\n'
+// An HTML page named `.png`: never served, never uploaded (the type is checked by its bytes).
+const HTML_PNG = '<html><head><title>page</title></head><body><script>document.title = "pwned"</script></body></html>\n'
+
+test('attachments: paste, drop and Attach file upload into attachments/; a reader cannot; size and type refused (card A4)', async ({ page, browser }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const { startInstance } = await import('./instances.mjs')
+  const out = path.join(__dirname, '../../target/parity-attachments-upload')
+  const instance = await startInstance({ bin, out, port: await freePort(), team: true, only: 'handbook' })
+  try {
+    const { url } = instance
+    const vault = path.join(out, 'vaults/handbook')
+    mkdirSync(path.join(vault, 'assets'), { recursive: true })
+    mkdirSync(path.join(vault, 'docs'), { recursive: true })
+    writeFileSync(path.join(vault, 'assets/diagram.png'), PNG)
+    writeFileSync(path.join(vault, 'docs/page.png'), HTML_PNG)
+    writeFileSync(path.join(vault, 'guides/obsidian.md'), OBSIDIAN_NOTE)
+    writeFileSync(path.join(vault, 'guides/upload.md'), UPLOAD_NOTE)
+    await signIn(page.request, url, ADMIN)
+    await addReader(page.request, url)
+    const listed = async () => (await (await page.request.get(`${url}/api/attachments?vault=handbook`)).json()).attachments.length
+    await expect.poll(listed).toBe(2)
+    await expect.poll(async () => (await page.request.get(`${url}/api/notes/guides/upload?vault=handbook`)).status()).toBe(200)
+    const main = page.getByRole('main')
+    const img = (file: string) => main.locator(`img[src="/api/attachments/attachments/${file}?vault=handbook"]`)
+
+    // A `.png` that is HTML, opened top-level: 415, not a page, nothing runs.
+    const fake = await page.goto(`${url}/api/attachments/docs/page.png?vault=handbook`)
+    expect(fake!.status()).toBe(415)
+    expect(fake!.headers()['content-type'] ?? '').not.toMatch(/html/)
+    expect(await page.title()).not.toBe('pwned')
+
+    // An Obsidian embed of a file in another folder shows (PRD-046 § 10).
+    await page.goto(`${url}/v/handbook/n/guides/obsidian`)
+    await expect(main.locator('img[src="/api/attachments/assets/diagram.png?vault=handbook"]')).toHaveJSProperty('naturalWidth', 1)
+
+    // Paste a screenshot (a file, no text) on "First": visible in ≤ 2 s on loopback (§ 10).
+    await page.goto(`${url}/v/handbook/n/guides/upload`)
+    const first = page.getByTestId('block-text').filter({ hasText: 'First' })
+    await first.click()
+    const started = Date.now()
+    await pasteFile(first, { name: 'image.png', type: 'image/png', bytes: [...PNG] })
+    const pasted = main.locator('img[src^="/api/attachments/attachments/pasted-"]')
+    await expect(pasted).toHaveJSProperty('naturalWidth', 1)
+    const pasteMs = Date.now() - started
+    test.info().annotations.push({ type: 'paste to image', description: `${pasteMs} ms` })    expect(pasteMs).toBeLessThan(2000)
+
+    // Drop a PDF on "Second": its name is sanitized; headless Chromium shows the card.
+    await page.getByTestId('block-text').filter({ hasText: 'Second' }).evaluate((el, bytes) => {
+      const dt = new DataTransfer()
+      dt.items.add(new File([new Uint8Array(bytes)], 'Spec sheet.pdf', { type: 'application/pdf' }))
+      el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }))
+      el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
+    }, [...Buffer.from(PDF)])
+    await expect(page.getByTestId('attachment-card')).toContainText('Spec-sheet.pdf')
+
+    // The top bar's button opens the file picker.
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Attach file' }).click()
+    await (await chooser).setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: PNG })
+    await expect(img('photo.png')).toHaveJSProperty('naturalWidth', 1)
+
+    // The note on disk: one note-relative line per file; the files byte for byte (Q6).
+    const note = path.join(vault, 'guides/upload.md')
+    await expect.poll(() => readFileSync(note, 'utf8').match(/^!\[\]\(\.\.\/attachments\//gm)?.length ?? 0).toBe(3)
+    const saved = readFileSync(note, 'utf8')
+    const name = /^!\[\]\(\.\.\/attachments\/(pasted-\d{8}-\d{6}\.png)\)$/m.exec(saved)?.[1]
+    expect(name, saved).toBeTruthy()
+    expect(saved).toMatch(/^!\[\]\(\.\.\/attachments\/Spec-sheet\.pdf\)$/m)
+    expect(saved).toMatch(/^!\[\]\(\.\.\/attachments\/photo\.png\)$/m)
+    expect(readFileSync(path.join(vault, 'attachments', name!)).equals(PNG)).toBe(true)
+    expect(readFileSync(path.join(vault, 'attachments/photo.png')).equals(PNG)).toBe(true)
+    expect(readFileSync(path.join(vault, 'attachments/Spec-sheet.pdf'), 'utf8')).toBe(PDF)
+
+    // After a reload, from the saved lines.
+    await page.reload()
+    await expect(img(name!)).toHaveJSProperty('naturalWidth', 1)
+    await expect(img('photo.png')).toHaveJSProperty('naturalWidth', 1)
+    await expect(page.getByTestId('attachment-card')).toContainText('Spec-sheet.pdf')
+
+    // Over 25 MiB: refused before sending; HTML named `.png`: the binary's 415. Each says why.
+    await first.click()
+    await pasteFile(first, { name: 'big.png', type: 'image/png', size: 25 * 1024 * 1024 + 1 })
+    await expect(page.getByRole('alert').filter({ hasText: 'big.png is too large: files up to 25 MB.' })).toBeVisible()
+    await pasteFile(first, { name: 'fake.png', type: 'image/png', bytes: [...Buffer.from(HTML_PNG)] })
+    await expect(page.getByRole('alert').filter({ hasText: 'fake.png cannot be attached' })).toBeVisible()
+    await expect(page.getByTestId('upload-placeholder')).toHaveCount(0)
+    expect(existsSync(path.join(vault, 'attachments/big.png'))).toBe(false)
+    expect(existsSync(path.join(vault, 'attachments/fake.png'))).toBe(false)
+
+    // A read member sees the files, has no way to add one, and the binary refuses it (403).
+    const reader = await browser.newContext()
+    try {
+      const readerPage = await reader.newPage()
+      await signIn(readerPage.request, url, READER)
+      await readerPage.goto(`${url}/v/handbook/n/guides/upload`)
+      await expect(readerPage.getByRole('main').locator('img[src="/api/attachments/attachments/photo.png?vault=handbook"]')).toHaveJSProperty('naturalWidth', 1)
+      await expect(readerPage.getByRole('button', { name: 'Attach file' })).toHaveCount(0)
+      await expect(readerPage.getByTestId('file-picker')).toHaveCount(0)
+      await pasteFile(readerPage.getByTestId('block-text').filter({ hasText: 'First' }), { name: 'image.png', type: 'image/png', bytes: [...PNG] })
+      await expect(readerPage.getByTestId('upload-placeholder')).toHaveCount(0)
+      const refused = await readerPage.request.post(`${url}/api/attachments?vault=handbook&name=x.png`, { data: PNG, headers: { 'content-type': 'application/octet-stream' } })
+      expect(refused.status()).toBe(403)
+    }
+    finally {
+      await reader.close()
+    }
+    expect(await listed()).toBe(5)
+    // Opening the Obsidian note changed none of its bytes.
+    expect(readFileSync(path.join(vault, 'guides/obsidian.md'), 'utf8')).toBe(OBSIDIAN_NOTE)
   }
   finally {
     await instance.stop()
