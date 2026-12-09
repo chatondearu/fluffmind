@@ -7,7 +7,8 @@ blocked_by: [tree-move-1a-guards]
 ---
 
 Epic: [[epic-tree-move]] · PRD [[../../prd/PRD-047-tree-move|PRD-047]] § 6 (server) ·
-ADR [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]] § 1–5, § 8–9.
+ADR [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]] § 1–5, § 8–9. ·
+PR [#232](https://github.com/chatondearu/fluffmind/pull/232)
 
 ## Goal
 
