@@ -1,6 +1,6 @@
 # ADR-028 — A move or rename rewrites the links that pointed to it, vault-wide, losslessly, under one lock
 
-- **Status**: proposed (owner decisions D1a–D5a, 2026-12-09, in [[../../prd/PRD-047-tree-move|PRD-047]] § 2; the points marked *technical choice* are the planner's, open to review)
+- **Status**: proposed (owner decisions D1a–D5a, 2026-12-09, in [[../../prd/PRD-047-tree-move|PRD-047]] § 2; PRD-047 Q1–Q5 pending with the owner; the points marked *technical choice* are the planner's, open to review; revised 2026-12-09 after the orchestrator's review of #230: path-vs-bare oracle, block references, resolver drift, journal, case-folding tests, M1 split, remote capability)
 - **Date**: 2026-12-09
 - **Tags**: #architecture #storage #editor #git
 - **PRD**: [[../../prd/PRD-047-tree-move|PRD-047]] · Board: [[../board/epic-tree-move|epic-tree-move]]
@@ -45,34 +45,59 @@ What exists and constrains the design:
    `links: { notes, links, skipped }` (notes rewritten, links rewritten, ids not rewritten) and the
    refusals a `reason` (`{ error, reason }`, as the upload's 507).
 
-2. **What is rewritten: one invariant.** *Every link that resolved before the move resolves to the
-   same item after it.* An item is a note, or an attachment file moved with its folder. A link that
-   did not resolve is left alone (it may start resolving; Obsidian does the same). A link is never
-   rewritten when it still resolves to its item: a bare `[[name]]` that still finds the one note
-   with that basename stays as written (D2a). The links in scope, read where the parser reads them:
-   - **Wikilinks** in body text runs: `[[t]]`, `[[t|alias]]`, `[[t#heading]]`, `[[t^block]]`,
-     `![[t]]`. A note target resolves by the index's rule (exact id, a written `.md` stripped,
-     else the one note with that basename; case-sensitive); the part after the first `#` or `^` is
-     not part of the target. An attachment target resolves by ADR-026 § 2, ported to Rust (one
-     JSON fixture table run by both test suites, like `utils/fixtures/note-titles.json`).
+2. **What is rewritten: the oracle.** *A link keeps its target, and keeps the way it found it.* An
+   item is a note, or an attachment file moved with its folder. A link that did not resolve before
+   is left alone (it may start resolving; Obsidian does the same). Per link, before and after the
+   move:
+   - **Written with a path** (the target holds a `/`, or is a Markdown destination): it resolved by
+     exact path, so after the move it must still resolve **by exact path** to the same item;
+     otherwise it is rewritten. A fallback match does not count: the index's `Resolver`
+     (`index.rs` 620–628) would still find `[[old/n]]` by its basename `n` after `old/n` → `new/n`,
+     but that link must become `[[new/n]]` (the SPA's resolver and other tools follow paths).
+   - **A bare name** (no `/`): the only links the "still resolves" exemption covers (D2a). It stays
+     as written while it resolves to the same item by the same rule after the move. It is rewritten
+     when the moved item's basename changed, or when the name becomes **ambiguous** (the moved note
+     now shares its basename with another note; the collateral case: bare links to that other note
+     become ambiguous too and are rewritten to its full path).
+
+   **The oracle's target** is the link text up to the first `|`, then cut at the first `#` (a
+   heading `[[t#H]]` or an Obsidian block reference `[[t#^id]]`; a bare `^` is never a separator),
+   then a trailing `.md` removed; the cut part is kept as written. *Known gap:* the parser keeps
+   `#H` in the target today (`parser.rs` 670–700), so the index never resolves `[[b#H]]` (no
+   backlink, no graph edge). The oracle accounts for it (it cuts `#…`) without changing the parser,
+   whose answers the parity suite pins; the parser fix is card [[../board/wikilink-heading-targets|wikilink-heading-targets]].
+   Rules per target, both ported once and pinned by JSON fixture tables run by `cargo test` and
+   `vitest` (like `utils/fixtures/note-titles.json`):
+   - **A note** (wikilink): the index's rule (exact id, else the one note with that basename,
+     case-sensitive) **and** the SPA's (`utils/shell.ts` `resolveWikilink` 54–58: exact id, else a
+     basename or title match, any case). They drift: the SPA also finds `[[my note]]` for `My note`,
+     `[[Title Of Note]]` by title, and takes the first of several matches. *Decision:* the oracle
+     protects both; a link either resolver found before must be found by that resolver after, else
+     it is rewritten to a form both resolve (§ 3). The SPA's first-of-several is treated as
+     unresolved by the oracle (no rewrite: it was already a coin toss). The SPA is not changed by
+     this epic (aligning it to the server would unresolve links users see working today); the
+     fixture table lists every drift case with both answers.
+   - **An attachment** (wikilink or Markdown): ADR-026 § 2 (`utils/attachments.ts`
+     `resolveAttachment`), ported to Rust.
+   - **A Markdown note link** `[x](dest.md)`: note-relative, else from the vault root.
+
+   The links in scope, read where the parser reads them:
+   - **Wikilinks** in body text runs: `[[t]]`, `[[t|alias]]`, `[[t#H]]`, `[[t#^id]]`, `![[t]]`.
    - **Markdown links and images** `[x](dest)`, `![x](dest)` and reference definitions
      `[r]: dest`, when `dest` is relative (no scheme, not `/…`, not `#…`) and ends in `.md` or an
-     attachment extension (ADR-026's seven): resolved by ADR-026 § 2 (note-relative, else from the
-     vault root, else, for an attachment, the one file with that name).
-   - **Inside the moved notes** too: their folder changed, so their relative links are checked by
-     the same invariant.
-   - **Collateral**: a rename that gives a note the basename of another makes bare links to the
-     other one ambiguous; the invariant rewrites those to the other note's full path.
+     attachment extension (ADR-026's seven).
+   - **Inside the moved notes** too: their folder changed, so their relative links go through the
+     same oracle.
 
    Out of scope, left as written: frontmatter values (`up: "[[x]]"`; the index does not read them
-   either), code, inline code, HTML (`<a href>`, `<img src>`), external URLs, notes outside the
-   vault's content roots (the app does not see them), other vaults.
+   either; PRD-047 Q2), code, inline code, HTML (`<a href>`, `<img src>`), external URLs, notes
+   outside the vault's content roots (the app does not see them), other vaults.
 
 3. **The new link text.** *Technical choice:* keep the author's form.
-   - A wikilink written as a bare name keeps a bare name (the new basename) when that resolves to
-     the item after the move, else gets the full new vault path; one written with a path gets the
-     full new path. A written `.md`, the `!`, `#heading`, `^block`, `|alias` and the spacing inside
-     `[[ ]]` stay.
+   - A wikilink with a path gets the full new path. A bare name gets the new basename when both
+     resolvers find the item by it uniquely after the move, else the full new path. A link found
+     only by the SPA (title, case) and rewritten gets the full new path. A written `.md`, the `!`,
+     the `#H` / `#^id` part, `|alias` and the spacing inside `[[ ]]` stay.
    - A Markdown destination becomes the path from the (new) folder of the note holding the link to
      the item's new path (`../` allowed, never above the vault root). A leading `./` stays when the
      result does not start with `../`; an `<angle bracket>` destination stays one (raw path inside);
@@ -106,21 +131,44 @@ What exists and constrains the design:
    Failure before the move: temps removed, nothing changed, the error answered. Failure during the
    swap: the files already swapped get their original bytes back (kept in memory from the plan),
    the item is renamed back, temps removed, `500 { reason: "move-failed" }`; a rollback that fails
-   too is logged with what is left, and the answer says so. A crash mid-swap leaves the move done
-   and each file either old or new, never half written; leftover temps are `.fluffmind-*.tmp`,
-   never indexed nor committed (`snapshot::EXCLUDE_TEMP`), as for any atomic write today.
+   too is logged with what is left, and the answer says so.
+
+   **Crash recovery: a journal.** *Technical choice.* After staging and before the move, the
+   operation writes (and fsyncs) `.fluffmind-move.journal.tmp` at the vault root: the move
+   (`from`, `to`, `folder`), and per file its final path, its staged temp, the planned old hash and
+   the new hash. It records `moved` right after the rename and is removed after the swap. The name
+   matches `snapshot::EXCLUDE_TEMP`, so it is never committed, and its dot prefix keeps it out of the
+   index. When a vault opens (`serve`, `mcp`) with a journal present:
+   - not `moved`: the move never happened → remove the journal's temps and the journal;
+   - `moved`: **roll forward** (the user asked for the move; finishing it restores the invariant):
+     each file still at its old hash with its temp present is swapped; one already at the new hash
+     is done; any other hash (edited since) is left and logged; then temps and journal are removed
+     and the result logged. A journal that cannot be read is renamed `.broken` and logged, nothing
+     else touched.
+
+   Then a **temp sweep**: `.fluffmind-*.tmp` files under the vault older than 1 hour are removed
+   (an upload idles out after 30 s and a move's budget is seconds, so no live write is that old; a
+   second process on the same vault, `fluffmind mcp`, is never cut short). Each file is either old
+   or new after a crash, never half written.
 
 6. **Guards** (validate phase), for notes and folders, source and target:
    - `join_relative`'s rules; **no segment starting with `.`** (`.git`, `.foam`, `.obsidian`;
-     today's `rename_folder` accepts them → 400 `hidden`); both sides inside the content roots.
+     today's `rename_folder` accepts `newPath: ".git/x"` (`vault.rs` 568–575), a live bug fixed
+     first, in M1a → 400 `hidden`); both sides inside the content roots.
+   - **Case-insensitive file systems.** *Technical choice:* each vault knows whether its file
+     system folds case (probed once when it opens; a `Config` override for tests). When it does,
+     the checks below compare case-folded paths in code (collision against the target folder's
+     listing, into-itself on segments), so Linux CI exercises them with the override; the real
+     APFS / NTFS behaviour (a case-only `rename(2)`, canonical paths) is a manual check on macOS,
+     written in the PR.
    - The source is no symlink and resolves to itself (no symlinked folder above it); the target's
      deepest existing folder resolves to itself (the attachment rule, `Vault::open_attachment`).
      A symlink inside a moved folder moves as an entry, never followed; the scan skips it.
-   - A folder never moves into itself or a descendant, compared on canonical paths (`A` → `a/b` on
-     a case-insensitive file system is refused) → 400 `into-itself`.
-   - **Collision (D4a)**: a target that exists, a case variant included on a case-insensitive file
-     system, is `409 { reason: "exists" }`; no auto-rename, no overwrite. A case-only rename of the
-     same item (same device and inode / file index) is allowed.
+   - A folder never moves into itself or a descendant, compared on segments (case-folded where the
+     file system folds case: `A` → `a/b` is refused) → 400 `into-itself`.
+   - **Collision (D4a)**: a target that exists, a case variant included where the file system folds
+     case, is `409 { reason: "exists" }`; no auto-rename, no overwrite. A case-only rename of the
+     same item is allowed (two renames through a temp name).
    - **Bounded**: a folder holding more than 5 000 entries is `413 { reason: "too-large" }` (move
      it with a file manager or `git mv`; the index follows, links are not rewritten). With the plan
      budget (§ 5), the lock is never held for long.
@@ -158,7 +206,13 @@ What exists and constrains the design:
    - Remote vaults (D5a): `PATCH /api/notes/*`, `PATCH /api/folders/*`, `POST /api/folders` and
      the deletes are already relayed (RS3 `proxied_route`, `Need::Ui`); no proxy change. The remote
      binary does its own rewrite; RS4 relays `moved` with its `to` (a test). A remote running a
-     binary without this ADR moves without rewriting and answers no `links`: PRD-047 Q1.
+     binary without this ADR would move without rewriting. *Recommended, pending owner (PRD-047
+     Q1):* `/health` gains `relink: true` (M1b); the local registry keeps it from its probe (RS2)
+     and `/api/vaults` gives it as `server.relink` on each remote vault; the SPA **hides** Move to…,
+     Rename and drag and drop on a remote vault without it (create and delete stay: they rewrite
+     nothing).
+   - A vault with `content_roots`: *recommended, pending owner (PRD-047 Q4):* the SPA's "Vault
+     root" target is the first content root (the vault root itself is outside the writable area).
    - Agents: no move tool (MCP, `/api/agent/*`); `/core/v1` PATCH gets the rewrite with the rest.
 
 ## Alternatives considered
@@ -181,16 +235,18 @@ What exists and constrains the design:
   (`/core/v1`) and remote vaults.
 - **Negative:** a move reads every note of the vault under the write lock (bounded by § 5's
   budget and § 6's cap); saves wait meanwhile. A very small note whose bytes are mostly rewritten
-  link text can fall under git's 50 % similarity and show as delete + add. A link the client
-  resolves but the server does not (a wikilink whose case differs from the note's: the SPA's
-  `resolveWikilink` folds case, the index does not) is not rewritten.
+  link text can fall under git's 50 % similarity and show as delete + add. The SPA and the index
+  keep resolving wikilinks differently (§ 2); the oracle protects both, the fixture table pins the
+  drift, and a link the SPA matched among several notes (first of several) is not protected.
+  `[[b#H]]` stays invisible to backlinks and the graph until
+  [[../board/wikilink-heading-targets|wikilink-heading-targets]].
 - **Breaking (small):** `PUT /api/notes/{id}` with `expectedContentHash` on a missing note is a
   409 (was: created); `PATCH /api/folders/*` refuses dot segments; `DELETE /api/folders/*?recursive=1`
   refuses a folder holding files the app does not show; `/core/v1` PATCH now rewrites links.
 
 ## References
 
-- [[../../prd/PRD-047-tree-move|PRD-047]] · [[../board/epic-tree-move|epic-tree-move]] (M1–M3)
+- [[../../prd/PRD-047-tree-move|PRD-047]] · [[../board/epic-tree-move|epic-tree-move]] (M1a, M1b, M2, M3)
 - `crates/fluffmind-server/src/vault.rs` (`rename_note`, `rename_folder`, `delete_folder`,
   `save_note`), `index.rs` (`Resolver`), `parser.rs` (`scan_markdown`, `extract_wikilinks`),
   `prefs.rs` (`move_pins`), `snapshot.rs` (`snapshot`, `EXCLUDE_TEMP`), `server.rs`

@@ -3,7 +3,7 @@ title: "feat(web): tree row menu (right-click, ⋯, long press) with Move to…,
 status: backlog
 priority: P1
 updated: 2026-12-09
-blocked_by: [tree-move-1-server-links]
+blocked_by: [tree-move-1b-relink]
 ---
 
 Epic: [[epic-tree-move]] · PRD [[../../prd/PRD-047-tree-move|PRD-047]] § 6 (SPA) ·
@@ -33,23 +33,28 @@ long press, and a move or rename keeps the app (tabs, panes, URL, editors) on th
   clean editor reloads on its note's `changed` event (ADR-028 § 7); before a move, flush the
   pending saves of open editors under the item (`useLeaveGuard` / autosave flush) and stop on a
   failed flush.
-- Toasts and live region: "Moved to <folder>", "Links updated in N notes", skipped notes named,
-  refusals by `reason` (EN, FR); a remote vault's `refusedMessage`; Q1's "older FluffMind" line
-  when `links` is missing.
-- Remote vaults: actions shown for `write`/`owner` and status `online`.
+- Toasts and live region: "Moved to <folder>", "N links updated in M notes" counting collateral
+  rewrites (Q5), skipped notes named, refusals by `reason` (EN, FR); a remote vault's
+  `refusedMessage`.
+- Remote vaults: Move to…, Rename and (M3) drag shown for `write`/`owner`, status `online` and
+  `server.relink` (Q1 as recommended: hidden without it; New here and Delete stay).
+- A vault with `content_roots`: "Vault root" in Move to… means the first content root (Q4 as
+  recommended).
+- `utils/shell.ts` `resolveWikilink` is **not** changed (ADR-028 § 2): its cases are pinned by
+  `utils/fixtures/wikilink-resolution.json` (M1b), run by vitest here too.
 
 ## Acceptance
 
 - [ ] Right-click, `⋯` and long press open the same menu on note and folder rows; Esc returns the
       focus to the row; keyboard only: every action reachable.
 - [ ] Move to… moves a note and a folder (local vault and the `e2e` remote instance), links
-      rewritten (M1), tabs/split/URL follow, toast and live region say it.
+      rewritten (M1b), tabs/split/URL follow, toast and live region say it.
 - [ ] Rename… (name only), New note here (opens it, folder expanded), New folder here, Delete…
       (counts; `unknown-files` message) work; collision shows the `exists` sentence.
 - [ ] Window B: a clean editor on a moved/rewritten note reloads; a dirty one keeps its text and
       shows the conflict on save (no overwrite, no note recreated at the old path).
-- [ ] A `read` member (team instance) sees no writing item; a remote vault offline or older shows
-      the RS6 / Q1 messages.
+- [ ] A `read` member (team instance) sees no writing item; a remote vault offline shows the RS6
+      message; a remote without `server.relink` shows no Move to… or Rename.
 - [ ] `cda-design-loop` at 375 / 768 / 1440, both themes; axe clean; EN + FR strings; `pnpm lint`,
       `typecheck`, `test` green.
 

@@ -19,7 +19,7 @@ M2's move path; the whole feature is covered end to end and documented.
   (`(pointer: fine)`, not below 768 px); drag source = row; drop targets = folder rows and the root
   zone (the "Notes" header and the empty space under the tree); highlight token from `DESIGN.md`;
   600 ms hover expands a folder; edge autoscroll; invalid targets (itself, its current folder, a
-  descendant, read-only, remote not `online`) show no highlight and `dropEffect = "none"`; Esc
+  descendant, read-only, a remote vault not `online` or without `server.relink`) show no highlight and `dropEffect = "none"`; Esc
   cancels. The drop calls M2's move (same flush, toasts, refusals). Order stays alphabetical.
 - Keyboard and touch: no new path (M2's menu); the docs say so.
 - E2E (`e2e/parity/tree-move.spec.ts`, app target, against the binary): drag a note onto a folder
@@ -35,7 +35,7 @@ M2's move path; the whole feature is covered end to end and documented.
 ## Acceptance
 
 - [ ] Drag and drop moves notes and folders on desktop (Chromium, and checked by hand in Safari and
-      Firefox, written in the PR); links follow (M1).
+      Firefox, written in the PR); links follow (M1b).
 - [ ] No drop on itself, its folder or a descendant; no drag for readers or below 768 px.
 - [ ] E2E green on CI (three local runs green); guide and CHANGELOG written; metrics in PRD-047.
 - [ ] `cda-design-loop` at 1440 (drag states) and 375 (no drag), both themes.
