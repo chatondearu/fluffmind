@@ -6,8 +6,10 @@
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, OwnedMutexGuard};
@@ -81,6 +83,8 @@ pub struct Vault {
     folds_case: bool,
     /// `MOVE_CAP`, lowered in tests.
     move_cap: usize,
+    /// Set once this vault's file system refused a no-replace rename (warned once).
+    racy: Arc<AtomicBool>,
 }
 
 /// sha256 hex of a file's bytes: the `contentHash` of the save API.
@@ -275,9 +279,21 @@ fn count_entries(dir: &Path, cap: usize) -> std::io::Result<usize> {
 }
 
 /// Files a file manager leaves in the folders it opens (Finder, Explorer): a recursive delete
-/// takes them with the folder, as an AppleDouble `._<name>` next to a `<name>` the app shows.
+/// takes them with the folder, as an AppleDouble `._<name>` (`apple_double`) next to a `<name>`
+/// the app shows.
 /// Owner decision pending (card M1a review): the recommendation, in one place.
 const OS_JUNK: [&str; 3] = [".DS_Store", "Thumbs.db", "desktop.ini"];
+
+/// An AppleDouble file (macOS metadata on a foreign file system): its magic number, so a user's
+/// own `._notes.md` is never taken for one.
+fn apple_double(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 4];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut head))
+        .is_ok()
+        && head == [0x00, 0x05, 0x16, 0x07]
+}
 
 /// Whether `dir` holds an entry the app does not show (ADR-028 § 6): a symlink, a dot entry
 /// but the folder marker and `OS_JUNK`, a file neither note nor attachment.
@@ -311,13 +327,119 @@ fn holds_unknown(dir: &Path) -> std::io::Result<bool> {
             let junk = kind.is_file()
                 && (name == FOLDER_MARKER
                     || OS_JUNK.contains(&name.as_str())
-                    || name.strip_prefix("._").is_some_and(|of| known.contains(of)));
+                    || name.strip_prefix("._").is_some_and(|of| known.contains(of))
+                        && apple_double(&dir.join(name)));
             if !junk {
                 return Ok(true);
             }
         }
     }
     Ok(false)
+}
+
+/// A rename through a temp name in progress: `<root>/.fluffmind-rename-<pid>.tmp` (never indexed,
+/// never committed) names where the item waits and where it goes, until both steps are done.
+const RENAME_JOURNAL: &str = ".fluffmind-rename-";
+
+#[derive(Serialize, Deserialize)]
+struct RenameJournal {
+    /// Vault-relative, `/`-separated.
+    temp: String,
+    to: String,
+}
+
+/// `path` relative to `root`, `/`-separated (ids are UTF-8: they come from JSON requests).
+fn relative(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// `from` → `temp` → `to`, `journal` (holding `entry`) written and synced first and removed once
+/// done or rolled back, so a crash in between is finished at the next open (`recover_renames`).
+fn rename_via_temp(
+    rename: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
+    (from, temp, to): (&Path, &Path, &Path),
+    journal: &Path,
+    entry: &str,
+) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::File::create(journal)?;
+    file.write_all(entry.as_bytes())?;
+    file.sync_all()?;
+    if let Err(e) = rename(from, temp) {
+        let _ = std::fs::remove_file(journal);
+        return Err(e);
+    }
+    let Err(e) = rename(temp, to) else {
+        let _ = std::fs::remove_file(journal);
+        return Ok(());
+    };
+    match rename(temp, from) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(journal);
+        }
+        Err(back) => eprintln!(
+            "fluffmind: WARNING: {} is left at {} ({back}); the next start moves it to {}",
+            from.display(),
+            temp.display(),
+            to.display()
+        ),
+    }
+    Err(e)
+}
+
+/// Finishes the renames a crash cut between their two steps (`rename_via_temp`): an item still
+/// under its temp name goes where its journal says when that name is free; otherwise it stays,
+/// logged, and its journal is kept for the next start.
+// shortcut: a second process on the same vault (`fluffmind mcp`) mid-rename at that instant would
+// race this; neither replaces anything (`rename_noreplace`), the loser fails and logs.
+fn recover_renames(root: &Path) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !(name.starts_with(RENAME_JOURNAL) && name.ends_with(".tmp")) {
+            continue;
+        }
+        let journal = entry.path();
+        let paths = std::fs::read_to_string(&journal)
+            .ok()
+            .and_then(|text| serde_json::from_str::<RenameJournal>(&text).ok())
+            .and_then(|j| {
+                let temp = join_relative(root, &j.temp, "Rename journal").ok()?;
+                Some((temp, join_relative(root, &j.to, "Rename journal").ok()?))
+            });
+        let Some((temp, to)) = paths else {
+            eprintln!(
+                "fluffmind: WARNING: unreadable rename journal {}, left as is",
+                journal.display()
+            );
+            continue;
+        };
+        // Gone: the rename finished, or never started.
+        if std::fs::symlink_metadata(&temp).is_ok() {
+            let warned = AtomicBool::new(false);
+            if let Err(e) = crate::fsio::rename_noreplace(&temp, &to, &warned) {
+                eprintln!(
+                    "fluffmind: WARNING: {} waits hidden at {} ({e}): rename it by hand",
+                    to.display(),
+                    temp.display()
+                );
+                continue;
+            }
+            eprintln!(
+                "fluffmind: {} put back from {} (a rename cut short)",
+                to.display(),
+                temp.display()
+            );
+        }
+        let _ = std::fs::remove_file(&journal);
+    }
 }
 
 impl Vault {
@@ -334,8 +456,9 @@ impl Vault {
         if !root.is_dir() {
             return Err(format!("Vault {} is not a directory", path.display()));
         }
-        // Probed before the watcher starts, so it never sees the probe file.
+        // Both before the watcher starts, so it never sees their files.
         let folds_case = folds_case.unwrap_or_else(|| probe_folds_case(&root));
+        recover_renames(&root);
         Ok(Self {
             index: Arc::new(Index::open(root.clone(), content_roots.clone())),
             folds_case,
@@ -343,6 +466,7 @@ impl Vault {
             lock: Arc::default(),
             content_roots,
             move_cap,
+            racy: Arc::default(),
         })
     }
 
@@ -463,26 +587,34 @@ impl Vault {
     /// by another program is a 409 too), creating the target's folders. A target naming the
     /// source itself (`same`) goes through a temp name.
     async fn move_path(&self, from: &Path, to: &Path, same: bool) -> Result<(), VaultError> {
-        use crate::fsio::rename_noreplace as rename;
         if let Some(dir) = to.parent() {
             tokio::fs::create_dir_all(dir).await?;
         }
         let temp = crate::fsio::temp_path(from.parent().unwrap_or(&self.root));
-        let (from, to) = (from.to_path_buf(), to.to_path_buf());
+        let journal = self
+            .root
+            .join(format!("{RENAME_JOURNAL}{}.tmp", std::process::id()));
+        let entry = {
+            let rel = |path: &Path| relative(&self.root, path);
+            serde_json::to_string(&RenameJournal {
+                temp: rel(&temp),
+                to: rel(to),
+            })
+            .map_err(std::io::Error::other)?
+        };
+        let (from, to, warned) = (from.to_path_buf(), to.to_path_buf(), self.racy.clone());
         tokio::task::spawn_blocking(move || {
+            let rename = |a: &Path, b: &Path| crate::fsio::rename_noreplace(a, b, &warned);
             if !same {
                 return rename(&from, &to);
             }
-            rename(&from, &temp)?;
-            rename(&temp, &to).inspect_err(|_| {
-                if let Err(e) = rename(&temp, &from) {
-                    eprintln!(
-                        "fluffmind: {} left at {} ({e}): rename it back by hand",
-                        from.display(),
-                        temp.display()
-                    );
-                }
-            })
+            // A case or Unicode variant of the same name: one step where the file system takes
+            // it (APFS does), else through the temp name.
+            match rename(&from, &to) {
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+                done => return done,
+            }
+            rename_via_temp(&rename, (&from, &temp, &to), &journal, &entry)
         })
         .await
         .map_err(std::io::Error::other)?
@@ -820,7 +952,8 @@ impl Vault {
         Ok(removed)
     }
 
-    pub async fn rename_note(&self, id: &str, new_id: &str) -> Result<(), VaultError> {
+    /// Returns the new id as the index names it (`indexed`).
+    pub async fn rename_note(&self, id: &str, new_id: &str) -> Result<String, VaultError> {
         let (old, new) = (id.trim(), new_id.trim());
         if new.is_empty() || new == old {
             return Err(invalid("New note id is required"));
@@ -837,9 +970,19 @@ impl Vault {
         let (real, same) = self.check_move(&from, &to, false).await?;
         self.move_path(&from, &to, same).await?;
         // The index knows the path in its case on disk.
+        let (id, landed) = self.indexed(&to).await;
         self.index.note_changed(&real);
-        self.index.note_changed(&to);
-        Ok(())
+        self.index.note_changed(&landed);
+        Ok(id.strip_suffix(".md").unwrap_or(&id).to_string())
+    }
+
+    /// Where `path` landed as the index names it: vault-relative, with each folder in its case
+    /// on disk (a target typed `DOCS/b` lands in `Docs/b` where case folds), and its absolute path.
+    async fn indexed(&self, path: &Path) -> (String, PathBuf) {
+        let real = tokio::fs::canonicalize(path)
+            .await
+            .unwrap_or_else(|_| path.to_path_buf());
+        (relative(&self.root, &real), real)
     }
 
     pub async fn create_folder(&self, folder: &str) -> Result<(), VaultError> {
@@ -852,7 +995,12 @@ impl Vault {
         Ok(())
     }
 
-    pub async fn rename_folder(&self, folder: &str, new_folder: &str) -> Result<(), VaultError> {
+    /// Returns the new path as the index names it (`indexed`).
+    pub async fn rename_folder(
+        &self,
+        folder: &str,
+        new_folder: &str,
+    ) -> Result<String, VaultError> {
         let (old, new) = (folder.trim(), new_folder.trim());
         if old == new {
             return Err(invalid("Folder path unchanged"));
@@ -888,7 +1036,7 @@ impl Vault {
         }
         self.move_path(&from, &to, same).await?;
         self.index.tree_changed();
-        Ok(())
+        Ok(self.indexed(&to).await.0)
     }
 
     /// Without `recursive`, only a folder holding nothing but its marker is removed.

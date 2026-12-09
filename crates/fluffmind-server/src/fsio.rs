@@ -35,7 +35,12 @@ pub async fn write_atomic(path: &Path, content: &[u8]) -> std::io::Result<()> {
 /// `renameat2(RENAME_NOREPLACE)` on Linux (as a raw syscall: older musl lacks the wrapper).
 // shortcut: elsewhere (Windows, a file system refusing the flag) a check then a plain rename,
 // racing a program that creates `to` in between; a `MoveFileExW` call would close it on Windows.
-pub fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
+// A file system refusing the flag is logged once per `warned` (one per vault).
+pub fn rename_noreplace(
+    from: &Path,
+    to: &Path,
+    warned: &std::sync::atomic::AtomicBool,
+) -> std::io::Result<()> {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
         use std::os::unix::ffi::OsStrExt;
@@ -68,7 +73,17 @@ pub fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
         ) {
             return Err(error);
         }
+        if !warned.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            eprintln!(
+                "fluffmind: WARNING: the file system of {} refuses no-replace renames ({error}): \
+                 moves check the target first, so a file another program creates at that very \
+                 moment could be replaced",
+                to.parent().unwrap_or(to).display()
+            );
+        }
     }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let _ = warned;
     if std::fs::symlink_metadata(to).is_ok() {
         return Err(std::io::ErrorKind::AlreadyExists.into());
     }
@@ -140,7 +155,11 @@ pub fn write_private(path: &Path, content: &[u8]) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::rename_noreplace;
+    use std::sync::atomic::AtomicBool;
+
+    fn rename_noreplace(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+        super::rename_noreplace(from, to, &AtomicBool::new(false))
+    }
 
     #[test]
     fn rename_noreplace_never_replaces_a_file_or_a_folder() {

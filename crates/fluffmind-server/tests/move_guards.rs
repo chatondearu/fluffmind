@@ -265,7 +265,9 @@ async fn a_path_in_another_case_names_the_item_where_case_folds() {
         move_folder(&app, "docs/sub", "moved").await.0,
         StatusCode::OK
     );
-    assert_eq!(move_note(&app, "old/X", "y").await.0, StatusCode::OK);
+    // The answer names the note as the index does: `Docs`, its case on disk.
+    let (status, body) = move_note(&app, "old/X", "DOCS/y").await;
+    assert_eq!((status, &body["id"]), (StatusCode::OK, &json!("Docs/y")));
     let deleted = send(
         &app,
         Method::DELETE,
@@ -273,7 +275,64 @@ async fn a_path_in_another_case_names_the_item_where_case_folds() {
         Some(json!({})),
     );
     assert_eq!(deleted.await.0, StatusCode::OK);
-    assert_eq!(names(root), ["Docs", "Old", "moved", "y.md"]);
+    assert_eq!(names(root), ["Docs", "Old", "moved"]);
+    assert_eq!(names(&root.join("Docs")), ["y.md"]);
+}
+
+/// A rename through a temp name cut short (a crash between its two steps) is finished when the
+/// vault opens again; an item whose name was taken meanwhile stays put, with its journal.
+#[tokio::test]
+async fn a_rename_cut_short_is_finished_at_the_next_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let journal = |name: &str, temp: &str, to: &str| {
+        let entry = json!({ "temp": temp, "to": to }).to_string();
+        write(root, &format!(".fluffmind-rename-{name}.tmp"), &entry);
+    };
+    // Cut between the steps: the note waits under its temp name.
+    write(root, "a/.fluffmind-9-0.tmp", "# Note\n");
+    journal("9", "a/.fluffmind-9-0.tmp", "a/Note.md");
+    // Cut between the steps, a folder this time.
+    write(root, ".fluffmind-9-1.tmp/d.md", "# D\n");
+    journal("8", ".fluffmind-9-1.tmp", "Docs");
+    // The target was taken meanwhile: nothing replaced.
+    write(root, "b/.fluffmind-9-2.tmp", "# Waiting\n");
+    write(root, "b/x.md", "# Taken\n");
+    journal("7", "b/.fluffmind-9-2.tmp", "b/x.md");
+    // Done (or never started): only the journal is left.
+    journal("6", "c/.fluffmind-9-3.tmp", "c/y.md");
+    write(root, ".fluffmind-rename-5.tmp", "not json");
+
+    let app = app(root, false, None, None);
+    assert_eq!(names(&root.join("a")), ["Note.md"]);
+    assert_eq!(
+        std::fs::read_to_string(root.join("a/Note.md")).unwrap(),
+        "# Note\n"
+    );
+    assert_eq!(names(&root.join("Docs")), ["d.md"]);
+    assert_eq!(names(&root.join("b")), [".fluffmind-9-2.tmp", "x.md"]);
+    assert_eq!(
+        std::fs::read_to_string(root.join("b/x.md")).unwrap(),
+        "# Taken\n"
+    );
+    assert_eq!(
+        names(root),
+        [
+            ".fluffmind-rename-5.tmp",
+            ".fluffmind-rename-7.tmp",
+            "Docs",
+            "a",
+            "b"
+        ]
+    );
+    let (_, list) = send(&app, Method::GET, "/api/notes", None).await;
+    let ids: Vec<&str> = list["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["Docs/d", "a/Note", "b/x"]);
 }
 
 #[tokio::test]
@@ -334,20 +393,21 @@ async fn a_recursive_delete_refuses_files_the_app_does_not_show() {
     write(root, "shown/attachments/pic.png", "png\n");
     write(root, "shown/sub/doc.pdf", "pdf\n");
     // What Finder and Explorer leave behind goes with the folder (`OS_JUNK`), an AppleDouble
-    // file only next to the file it describes.
-    for junk in [
-        ".DS_Store",
-        "Thumbs.db",
-        "desktop.ini",
-        "._n.md",
-        "sub/._doc.pdf",
-    ] {
+    // file (its magic number) only next to the file it describes.
+    let apple_double = "\u{0}\u{5}\u{16}\u{7}\u{0}\u{2}\u{0}\u{0}Mac OS X";
+    for junk in [".DS_Store", "Thumbs.db", "desktop.ini"] {
         write(root, &format!("shown/{junk}"), "junk\n");
     }
+    for junk in ["._n.md", "sub/._doc.pdf"] {
+        write(root, &format!("shown/{junk}"), apple_double);
+    }
     write(root, "orphan/n.md", "# N\n");
-    write(root, "orphan/._gone.md", "junk\n");
+    write(root, "orphan/._gone.md", apple_double);
+    // A user's own `._n.md` (not AppleDouble) is a note the app does not show.
+    write(root, "mine/n.md", "# N\n");
+    write(root, "mine/._n.md", "# My scratch notes\n");
     write(root, "real/x.md", "# X\n");
-    let mut refused_folders = vec!["txt", "git", "dot", "orphan"];
+    let mut refused_folders = vec!["txt", "git", "dot", "orphan", "mine"];
     #[cfg(unix)]
     {
         write(root, "linked/n.md", "# N\n");

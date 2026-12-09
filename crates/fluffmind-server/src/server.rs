@@ -1211,7 +1211,7 @@ async fn rename_note(
     let vault = vault(&state, &vault_id)?;
     let body = json_body(body)?;
     let new_id = required_str(&body, "newId")?.trim();
-    vault.rename_note(&id, new_id).await?;
+    let new_id = &vault.rename_note(&id, new_id).await?;
     state.pins_moved(&vault_id, &id, Some(new_id), false);
     state.emit_moved(&vault_id, &id, new_id, false);
     Ok(Json(json!({ "id": new_id })))
@@ -1250,7 +1250,7 @@ async fn rename_folder(
     let vault = vault(&state, &vault_id)?;
     let body = json_body(body)?;
     let new_path = required_str(&body, "newPath")?.trim();
-    vault.rename_folder(&path, new_path).await?;
+    let new_path = &vault.rename_folder(&path, new_path).await?;
     state.pins_moved(&vault_id, &path, Some(new_path), true);
     state.emit_moved(&vault_id, &path, new_path, true);
     Ok(Json(json!({ "path": new_path })))
