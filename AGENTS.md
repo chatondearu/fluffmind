@@ -209,11 +209,15 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   a device credential). Since RS4 (`remote::stream`) `GET /api/events` on such a vault (GET
   only) opens one upstream `/api/events?vault=<vault>` per local subscriber, outside the 8
   call slots, ≤ 16 per remote (`503` past that), relayed by `remote::pump` with each event's
-  `workspaceId` set to the local id; it closes on the upstream's end (a device revoked there),
-  90 s without a byte (keep-alives count), an event over 64 KiB, or the local session's end.
-  A non-stream answer maps as a plain call's (401 `signed-out`, …). The SPA's
-  `useVaultInvalidate` (`vaultEvents`) reopens a closed `EventSource` with backoff (1 s → 30 s)
-  and asks for an `index` refresh once a stream opens again after an error. Tests:
+  `workspaceId` set to the local id (`remote::Blocks` cuts events in linear time); it closes on
+  the upstream's end (a device revoked there), 90 s without a byte (keep-alives count), an
+  event over 64 KiB, an app that stops reading for 90 s, the remote's removal
+  (`Clients::forget`), or the local session's end. A stream the remote ends within 10 s makes
+  the next one to it wait (`remote::Backoff`: 503 + `Retry-After`, 2 s doubling to 30 s). A
+  non-stream answer maps as a plain call's (401 `signed-out`, …). The SPA's
+  `useVaultInvalidate` (`vaultEvents`) reopens a closed `EventSource` with backoff (1 s → 30 s,
+  back to 1 s on open) and asks for an `index` refresh once a stream opens again after an
+  error, at most one per 10 s (a later one is deferred, never dropped). Tests:
   `tests/remote_proxy.rs`.
   GitHub vaults (`github.rs`, ADR-024): an entry with `remote` + `branch` (+ `update = "auto" |
   "notify"`, `update_interval` minutes; a `remote` alone is migrate-from-v1's note, ignored) is

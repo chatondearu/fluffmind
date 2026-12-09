@@ -11,13 +11,16 @@ export interface VaultInvalidateClientEvent {
 /** The first wait before reconnecting a closed stream, doubled each time up to `MAX_RETRY_MS`. */
 const FIRST_RETRY_MS = 1000
 const MAX_RETRY_MS = 30_000
+/** At most one full refresh this often: a stream that keeps reopening does not refetch each time. */
+const REFRESH_GAP_MS = 10_000
 
 /**
  * One vault's event stream that comes back by itself (`useVaultInvalidate`). An `EventSource`
  * retries a dropped stream on its own, but stops for good after an HTTP error (a 502 from an
  * offline remote, a 503) or an answer that is not an event stream (ADR-025 § 7): then this
- * opens a new one after 1 s, doubling to 30 s, back to 1 s after a message. Once a stream opens
- * again after an error, `onInvalidate` gets reason `index` so the page refetches what it missed.
+ * opens a new one after 1 s, doubling to 30 s, back to 1 s once a stream opens. Once a stream
+ * opens again after an error, `onInvalidate` gets reason `index` so the page refetches what it
+ * missed: at once, or `REFRESH_GAP_MS` after the last one (never dropped).
  */
 export function vaultEvents(
   vault: () => string,
@@ -27,6 +30,23 @@ export function vaultEvents(
   let retry: ReturnType<typeof setTimeout> | undefined
   let delay = FIRST_RETRY_MS
   let dropped = false
+  let refreshed = Number.NEGATIVE_INFINITY
+  let refresh: ReturnType<typeof setTimeout> | undefined
+
+  function refreshIndex(workspaceId: string) {
+    if (refresh)
+      return
+    const run = () => {
+      refresh = undefined
+      refreshed = Date.now()
+      onInvalidate({ type: 'vault-invalidate', workspaceId, reason: 'index' })
+    }
+    const wait = refreshed + REFRESH_GAP_MS - Date.now()
+    if (wait <= 0)
+      run()
+    else
+      refresh = setTimeout(run, wait)
+  }
 
   function connect() {
     const workspaceId = vault()
@@ -36,10 +56,11 @@ export function vaultEvents(
     const current = new EventSource(vaultApi(workspaceId, 'events'))
     source = current
     current.addEventListener('open', () => {
+      delay = FIRST_RETRY_MS
       if (!dropped)
         return
       dropped = false
-      onInvalidate({ type: 'vault-invalidate', workspaceId, reason: 'index' })
+      refreshIndex(workspaceId)
     })
     current.addEventListener('message', (event) => {
       delay = FIRST_RETRY_MS
@@ -67,11 +88,14 @@ export function vaultEvents(
 
   function disconnect() {
     clearTimeout(retry)
+    clearTimeout(refresh)
     retry = undefined
+    refresh = undefined
     source?.close()
     source = undefined
     delay = FIRST_RETRY_MS
     dropped = false
+    refreshed = Number.NEGATIVE_INFINITY
   }
 
   return { connect, disconnect }

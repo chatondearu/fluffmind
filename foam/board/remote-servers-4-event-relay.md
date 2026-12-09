@@ -44,6 +44,11 @@ Notes: `remote::stream` / `remote::pump` (tests in `tests/remote_proxy.rs` and `
 (`useVaultInvalidate.test.ts`). The relayed stream also ends with the local session (like a
 local stream), and the `index` refresh also follows the browser's own retry of a dropped 200
 stream (events may have been missed there too). Only `GET` opens a stream (405 otherwise).
+Review of #221: events are cut in linear time (`Blocks`, byte-by-byte test); a stream the
+remote ends within 10 s makes the next one wait (`Backoff`, 503 + `Retry-After`, 2 s → 30 s);
+the SPA's delay goes back to 1 s on `open` and its `index` refresh runs at most once per 10 s
+(deferred, never dropped); an app that stops reading is let go after 90 s, the other ends still
+checked meanwhile; removing a remote ends its streams.
 
 ## Guard tests
 

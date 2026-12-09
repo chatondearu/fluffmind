@@ -38,7 +38,8 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
 use tokio_stream::wrappers::ReceiverStream;
-use tokio_stream::StreamExt;
+use tokio_stream::{Stream, StreamExt};
+use tokio_util::sync::CancellationToken;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::attachments::{sniff, type_of_name};
@@ -147,11 +148,50 @@ impl Clients {
         Ok(client)
     }
 
+    /// A removed remote: its open event streams end with it.
     fn forget(&self, origin: &str) {
-        self.0
+        let removed = self
+            .0
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(origin);
+        if let Some(client) = removed {
+            client.gone.cancel();
+        }
+    }
+}
+
+/// When this instance may open the next event stream to a remote whose last ones it ended
+/// early (`SHORT_STREAM`): a remote that answers then closes at once, or sends an event too
+/// large, is not called again in a loop.
+#[derive(Debug, Default)]
+struct Backoff {
+    until: Option<Instant>,
+    wait: Duration,
+}
+
+/// The first wait after a stream the remote ended early, doubled up to `STREAM_RETRY_MAX`.
+const STREAM_RETRY: Duration = Duration::from_secs(2);
+const STREAM_RETRY_MAX: Duration = Duration::from_secs(30);
+/// A stream the remote ends sooner than this counts as ended early.
+const SHORT_STREAM: Duration = Duration::from_secs(10);
+
+impl Backoff {
+    /// How long a new stream must still wait, if at all.
+    fn wait(&self, now: Instant) -> Option<Duration> {
+        self.until
+            .filter(|until| *until > now)
+            .map(|until| until - now)
+    }
+
+    /// A stream the remote ended after `lasted`.
+    fn ended(&mut self, lasted: Duration, now: Instant) {
+        if lasted >= SHORT_STREAM {
+            *self = Self::default();
+            return;
+        }
+        self.wait = (self.wait * 2).clamp(STREAM_RETRY, STREAM_RETRY_MAX);
+        self.until = Some(now + self.wait);
     }
 }
 
@@ -164,6 +204,9 @@ pub(crate) struct Client {
     slots: Semaphore,
     /// One per open event stream (RS4), held while it lasts.
     streams: Arc<Semaphore>,
+    backoff: Mutex<Backoff>,
+    /// Cancelled once the remote is removed (`Clients::forget`).
+    gone: CancellationToken,
     limits: Limits,
 }
 
@@ -245,6 +288,8 @@ impl Client {
             http,
             slots: Semaphore::new(limits.in_flight),
             streams: Arc::new(Semaphore::new(limits.streams)),
+            backoff: Mutex::default(),
+            gone: CancellationToken::new(),
             limits,
         })
     }
@@ -328,6 +373,10 @@ impl Client {
             Ok(response) => Ok(response?),
             Err(_) => Err(Failure::Timeout),
         }
+    }
+
+    fn backoff(&self) -> std::sync::MutexGuard<'_, Backoff> {
+        self.backoff.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The whole answer, within `Limits::response`; a redirect (but a 304) is a failure.
@@ -1267,9 +1316,10 @@ fn settle(
 }
 
 /// `GET /api/events` on remote vault `local` (RS4, ADR-025 § 6): the remote's event stream
-/// at `url`, relayed by `pump` while it lasts, at most `Limits::streams` at once per remote
-/// (503 past that: the app retries later). An answer that is not an event stream comes back
-/// as a plain call's would (a 401 `signed-out`, no connection `offline`).
+/// at `url`, relayed by `pump` while it lasts, at most `Limits::streams` at once per remote,
+/// and not while `Backoff` waits (503 then: the app retries later). An answer that is not an
+/// event stream comes back as a plain call's would (a 401 `signed-out`, no connection
+/// `offline`).
 async fn stream(
     state: &Shared,
     row: &Row,
@@ -1282,6 +1332,16 @@ async fn stream(
         Ok(client) => client,
         Err(error) => return error.into_response(),
     };
+    let wait = client.backoff().wait(Instant::now());
+    if let Some(wait) = wait {
+        let message = format!("{} keeps ending its live stream: try again later", row.name);
+        let mut response = ApiError::new(StatusCode::SERVICE_UNAVAILABLE, &message).into_response();
+        let seconds = wait.as_secs() + 1;
+        response
+            .headers_mut()
+            .insert(header::RETRY_AFTER, seconds.into());
+        return response;
+    }
     let Ok(permit) = client.streams.clone().try_acquire_owned() else {
         let message = format!("Too many live streams to {}: try again later", row.name);
         return ApiError::new(StatusCode::SERVICE_UNAVAILABLE, &message).into_response();
@@ -1292,10 +1352,9 @@ async fn stream(
                 set_status(store, &row.id, &token, "online");
             }
             let (events, received) = mpsc::channel(16);
-            let limits = client.limits;
             let (local, state) = (local.to_string(), state.clone());
             tokio::spawn(pump(
-                upstream, events, local, limits, state, session, permit,
+                upstream, events, local, client, state, session, permit,
             ));
             return Sse::new(ReceiverStream::new(received).map(Ok::<_, Infallible>))
                 .keep_alive(KeepAlive::default())
@@ -1326,54 +1385,111 @@ fn event_stream(response: &reqwest::Response) -> bool {
 
 /// Sends `upstream`'s events to `events` as `local_event`s until the remote ends the stream
 /// (a device revoked there ends it), sends nothing for `Limits::event_idle`, or sends an event
-/// over `Limits::event_size`; until the app goes away or this instance's session ends too.
-/// Ending drops `events`, which closes the app's stream, and the stream slot (`_permit`).
+/// over `Limits::event_size`; until the app goes away (or stops reading for
+/// `Limits::event_idle`), the remote is removed, or this instance's session ends. Ending drops
+/// `events`, which closes the app's stream, and the stream slot (`_permit`); an end the remote
+/// caused feeds its `Backoff`.
 async fn pump(
     mut upstream: reqwest::Response,
     events: mpsc::Sender<Event>,
     local: String,
-    limits: Limits,
+    client: Arc<Client>,
     state: Shared,
     session: Option<SoloSession>,
     _permit: OwnedSemaphorePermit,
 ) {
+    let limits = client.limits;
+    let started = Instant::now();
     let mut ticks = std::pin::pin!(ticks(&state));
-    let mut pending: Vec<u8> = Vec::new();
-    let mut deadline = Instant::now() + limits.event_idle;
-    loop {
-        tokio::select! {
-            _ = events.closed() => return,
-            Some(tick) = ticks.next() => {
-                // `None`: a session ended somewhere. Is it this one?
-                if tick.is_none()
-                    && matches!(delivery(&state, None, session.as_ref(), None), Delivery::End)
-                {
-                    return;
-                }
-            }
-            read = tokio::time::timeout_at(deadline, upstream.chunk()) => {
-                let Ok(Ok(Some(chunk))) = read else { return };
-                deadline = Instant::now() + limits.event_idle;
-                // FluffMind ends lines with `\n`; a stray `\r` is dropped (JSON escapes its own).
-                pending.extend(chunk.iter().filter(|b| **b != b'\r'));
-                while let Some(end) = pending.windows(2).position(|w| w == b"\n\n") {
-                    let block: Vec<u8> = pending.drain(..end + 2).collect();
-                    if end > limits.event_size {
-                        return;
-                    }
-                    let event = local_event(&block[..end], &local)
-                        .and_then(|value| Event::default().json_data(value).ok());
-                    if let Some(event) = event {
-                        if events.send(event).await.is_err() {
-                            return;
-                        }
-                    }
-                }
-                if pending.len() > limits.event_size {
-                    return;
-                }
+    let mut blocks = Blocks::new(limits.event_size);
+    let mut deadline = started + limits.event_idle;
+    let by_remote = 'pump: loop {
+        let chunk = tokio::select! {
+            _ = events.closed() => break false,
+            _ = client.gone.cancelled() => break false,
+            _ = session_ended(&mut ticks, &state, session.as_ref()) => break false,
+            read = tokio::time::timeout_at(deadline, upstream.chunk()) => match read {
+                Ok(Ok(Some(chunk))) => chunk,
+                _ => break true,
+            },
+        };
+        deadline = Instant::now() + limits.event_idle;
+        let Some(done) = blocks.push(&chunk) else {
+            break true;
+        };
+        for block in done {
+            let event = local_event(&block, &local)
+                .and_then(|value| Event::default().json_data(value).ok());
+            let Some(event) = event else { continue };
+            // An app that stops reading is let go like a silent remote; the other ends still
+            // count meanwhile.
+            tokio::select! {
+                sent = events.send(event) => if sent.is_err() { break 'pump false },
+                _ = tokio::time::sleep_until(deadline) => break 'pump false,
+                _ = client.gone.cancelled() => break 'pump false,
+                _ = session_ended(&mut ticks, &state, session.as_ref()) => break 'pump false,
             }
         }
+    };
+    if by_remote {
+        client.backoff().ended(started.elapsed(), Instant::now());
+    }
+}
+
+/// Resolves once the local session that opened a stream has ended (`delivery`), on one of the
+/// `ticks`.
+async fn session_ended<T>(
+    ticks: &mut (impl Stream<Item = Option<T>> + Unpin),
+    state: &Shared,
+    session: Option<&SoloSession>,
+) {
+    while let Some(tick) = ticks.next().await {
+        // `None`: a session ended somewhere. Is it this one?
+        if tick.is_none() && matches!(delivery(state, None, session, None), Delivery::End) {
+            return;
+        }
+    }
+    std::future::pending().await
+}
+
+/// Cuts a remote's event stream into its events (blocks ending with a blank line). Each byte
+/// is searched for a blank line once, however small the remote's chunks.
+struct Blocks {
+    pending: Vec<u8>,
+    /// `pending[..searched]` holds no blank line.
+    searched: usize,
+    limit: usize,
+}
+
+impl Blocks {
+    fn new(limit: usize) -> Self {
+        Self {
+            pending: Vec::new(),
+            searched: 0,
+            limit,
+        }
+    }
+
+    /// The events `chunk` completes, or `None` once one is over `limit` bytes.
+    fn push(&mut self, chunk: &[u8]) -> Option<Vec<Vec<u8>>> {
+        // FluffMind ends lines with `\n`; a stray `\r` is dropped (JSON escapes its own).
+        self.pending.extend(chunk.iter().filter(|b| **b != b'\r'));
+        let mut done = Vec::new();
+        let mut start = 0;
+        // A blank line may straddle the last search's end.
+        let mut from = self.searched.saturating_sub(1);
+        while let Some(at) = self.pending[from..].windows(2).position(|w| w == b"\n\n") {
+            let end = from + at;
+            if end - start > self.limit {
+                return None;
+            }
+            done.push(self.pending[start..end].to_vec());
+            start = end + 2;
+            from = start;
+        }
+        self.pending.drain(..start);
+        self.searched = self.pending.len();
+        (self.pending.len() <= self.limit).then_some(done)
     }
 }
 
@@ -1622,21 +1738,130 @@ mod tests {
             ([(header::CONTENT_TYPE, "text/event-stream")], body)
         }))
         .await;
+        let (client, mut received) = pumped(&silent, 16).await;
+        let ended = tokio::time::timeout(Duration::from_secs(2), received.recv()).await;
+        assert!(matches!(ended, Ok(None)), "still open");
+        assert_eq!(client.streams.available_permits(), client.limits.streams);
+        // The remote's silence ended it: the next stream waits.
+        assert!(client.backoff().wait(Instant::now()).is_some());
+    }
+
+    /// A pump of `origin`'s `/api/events` to a channel of `capacity` (idle after 300 ms).
+    async fn pumped(origin: &str, capacity: usize) -> (Arc<Client>, mpsc::Receiver<Event>) {
         let limits = Limits {
-            event_idle: Duration::from_millis(200),
+            event_idle: Duration::from_millis(300),
             ..quick()
         };
-        let client = Client::new(&silent, limits).unwrap();
-        let url = Url::parse(&format!("{silent}/api/events")).unwrap();
+        let client = Arc::new(Client::new(origin, limits).unwrap());
+        let url = Url::parse(&format!("{origin}/api/events")).unwrap();
         let upstream = client.events(url, "fm_device_x").await.unwrap();
         let state = crate::server::state(Default::default()).unwrap();
         let permit = client.streams.clone().try_acquire_owned().unwrap();
-        let (events, mut received) = mpsc::channel(1);
+        let (events, received) = mpsc::channel(capacity);
         let local = "fake~notes".to_string();
-        tokio::spawn(pump(upstream, events, local, limits, state, None, permit));
-        let ended = tokio::time::timeout(Duration::from_secs(2), received.recv()).await;
-        assert!(matches!(ended, Ok(None)), "still open");
-        assert_eq!(client.streams.available_permits(), limits.streams);
+        let pump = pump(upstream, events, local, client.clone(), state, None, permit);
+        tokio::spawn(pump);
+        (client, received)
+    }
+
+    /// An app that stops reading frees its slot once idle, though the remote keeps talking; a
+    /// removed remote's streams end at once.
+    #[tokio::test]
+    async fn a_stream_nobody_reads_or_of_a_removed_remote_ends() {
+        let chatty = serve(Router::new().fallback(|| async {
+            let event = "data: {\"type\":\"vault-invalidate\",\"reason\":\"index\"}\n\n";
+            let first = tokio_stream::iter([Ok::<_, Infallible>(Bytes::from(event.repeat(3)))]);
+            let ticks = tokio::time::interval(Duration::from_millis(50));
+            let alive = tokio_stream::wrappers::IntervalStream::new(ticks)
+                .map(|_| Ok::<_, Infallible>(Bytes::from_static(b": alive\n\n")));
+            let body = Body::from_stream(first.chain(alive));
+            ([(header::CONTENT_TYPE, "text/event-stream")], body)
+        }))
+        .await;
+        let (client, received) = pumped(&chatty, 1).await;
+        let started = std::time::Instant::now();
+        while client.streams.available_permits() < client.limits.streams {
+            assert!(started.elapsed() < Duration::from_secs(2), "still open");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        drop(received);
+        // This side let it go: no backoff.
+        assert_eq!(client.backoff().wait(Instant::now()), None);
+
+        let (client, mut received) = pumped(&chatty, 16).await;
+        assert!(received.recv().await.is_some());
+        client.gone.cancel();
+        let mut ended = false;
+        for _ in 0..4 {
+            match tokio::time::timeout(Duration::from_millis(200), received.recv()).await {
+                Ok(None) => {
+                    ended = true;
+                    break;
+                }
+                Ok(Some(_)) => continue,
+                Err(_) => break,
+            }
+        }
+        assert!(ended, "still open");
+    }
+
+    /// However the remote cuts its chunks (one byte at a time included), each byte is searched
+    /// once and the events come out whole.
+    #[test]
+    fn events_are_cut_out_of_any_chunks_in_linear_time() {
+        let stream = b"data: {\"a\":1}\r\n\r\n: keep\n\ndata: {\"b\":2}\n\n";
+        let mut blocks = Blocks::new(64);
+        let mut events = Vec::new();
+        for byte in stream {
+            events.extend(blocks.push(&[*byte]).unwrap());
+        }
+        let expected: Vec<&[u8]> = vec![b"data: {\"a\":1}", b": keep", b"data: {\"b\":2}"];
+        assert_eq!(events, expected);
+        let mut whole = Blocks::new(64);
+        assert_eq!(whole.push(stream).unwrap(), expected);
+
+        // Over the limit, whole or still pending.
+        assert!(Blocks::new(8).push(b"data: 123456789\n\n").is_none());
+        let mut long = Blocks::new(8);
+        assert!(long.push(b"data: 12").is_some());
+        assert!(long.push(b"3").is_none());
+
+        // 64 KiB one byte at a time, then 32 768 empty events in one chunk: linear, not
+        // quadratic (that would take seconds here).
+        let started = std::time::Instant::now();
+        let mut slow = Blocks::new(64 * 1024);
+        for _ in 0..64 * 1024 {
+            assert!(slow.push(b"x").unwrap().is_empty());
+        }
+        let mut many = Blocks::new(64 * 1024);
+        assert_eq!(
+            many.push(&b"\n\n".repeat(32 * 1024)).unwrap().len(),
+            32 * 1024
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn streams_the_remote_ends_early_wait_longer_each_time() {
+        let now = Instant::now();
+        let mut backoff = Backoff::default();
+        assert_eq!(backoff.wait(now), None);
+        let mut waits = Vec::new();
+        for _ in 0..6 {
+            backoff.ended(Duration::from_secs(1), now);
+            waits.push(backoff.wait(now).unwrap().as_secs());
+        }
+        assert_eq!(waits, [2, 4, 8, 16, 30, 30]);
+        assert_eq!(backoff.wait(now + Duration::from_secs(30)), None);
+        // A stream that lasted starts it over.
+        backoff.ended(SHORT_STREAM, now);
+        assert_eq!(backoff.wait(now), None);
+        backoff.ended(Duration::ZERO, now);
+        assert_eq!(backoff.wait(now), Some(STREAM_RETRY));
     }
 
     #[test]

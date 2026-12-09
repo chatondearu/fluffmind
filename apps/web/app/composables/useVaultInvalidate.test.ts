@@ -93,10 +93,11 @@ describe('vaultEvents', () => {
     expect(FakeSource.opened).toHaveLength(1)
   })
 
-  it('starts again from 1 s after a message', () => {
+  it('starts again from 1 s once a stream opens, or after a message', () => {
     vaultEvents(() => 'notes', vi.fn()).connect()
     expect(delaysOfFailures(3)).toEqual([1000, 2000, 4000])
     last().open()
+    expect(delaysOfFailures(2)).toEqual([1000, 2000])
     last().send({ type: 'vault-invalidate', workspaceId: 'notes', reason: 'index' })
     expect(delaysOfFailures(2)).toEqual([1000, 2000])
   })
@@ -114,11 +115,30 @@ describe('vaultEvents', () => {
     // The next remote save refreshes as before.
     last().send({ type: 'vault-invalidate', workspaceId: 'fake~notes', reason: 'note-write', noteId: 'b' })
     expect(seen).toHaveBeenCalledTimes(2)
-    // The browser's own retry of a dropped stream asks for it too.
+    // The browser's own retry of a dropped stream asks for it too, 10 s after the last one at
+    // the soonest.
     last().drop()
     last().open()
+    expect(seen).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(10_000)
     expect(seen).toHaveBeenCalledTimes(3)
     expect(seen).toHaveBeenLastCalledWith({ type: 'vault-invalidate', workspaceId: 'fake~notes', reason: 'index' })
+  })
+
+  it('refreshes once per 10 s however often a stream reopens, the last one never dropped', () => {
+    const seen = vi.fn()
+    vaultEvents(() => 'fake~notes', seen).connect()
+    last().open()
+    // A remote that opens then ends its stream every second for 25 s.
+    for (let i = 0; i < 25; i++) {
+      last().drop()
+      last().open()
+      vi.advanceTimersByTime(1000)
+    }
+    expect(seen.mock.calls.length).toBeLessThanOrEqual(3)
+    vi.advanceTimersByTime(10_000)
+    expect(seen.mock.calls.length).toBeGreaterThanOrEqual(3)
+    expect(seen.mock.calls.every(([event]) => event.reason === 'index')).toBe(true)
   })
 
   it('stops retrying once disconnected (unmount, another vault)', () => {
