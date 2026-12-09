@@ -220,6 +220,62 @@ async fn case_variants_collide_and_case_only_renames_pass_where_case_folds() {
     assert_eq!(names(&root.join("docs")), ["d.md"]);
 }
 
+/// APFS takes `café` in NFC and in NFD for one name: a move onto the other form of another
+/// note's name is a collision, never a silent replacement.
+#[tokio::test]
+async fn a_unicode_variant_of_another_name_is_taken() {
+    let (nfd, nfc) = ("cafe\u{301}", "caf\u{e9}");
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, &format!("{nfd}.md"), "# Mine\n");
+    write(root, "other.md", "# Other\n");
+    let app = app(root, true, None, None);
+    let exists = refused(StatusCode::CONFLICT, "exists");
+    assert_eq!(refusal(move_note(&app, "other", nfc).await), exists);
+    assert_eq!(
+        refusal(move_note(&app, "other", "CAFE\u{301}").await),
+        exists
+    );
+    let mine = std::fs::read_to_string(root.join(format!("{nfd}.md"))).unwrap();
+    assert_eq!(mine, "# Mine\n");
+    assert_eq!(
+        std::fs::read_to_string(root.join("other.md")).unwrap(),
+        "# Other\n"
+    );
+}
+
+/// Where the real file system folds case (macOS, Windows), a path given in another case than
+/// on disk names the same item: it moves or is deleted, never refused as a symlink.
+#[tokio::test]
+async fn a_path_in_another_case_names_the_item_where_case_folds() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "Probe", "");
+    let folds = root.join("PROBE").exists();
+    std::fs::remove_file(root.join("Probe")).unwrap();
+    if !folds {
+        // A case-sensitive file system (Linux CI): there is no such path.
+        return;
+    }
+    write(root, "Docs/Sub/n.md", "# N\n");
+    write(root, "Old/x.md", "# X\n");
+    write(root, "Trash/t.md", "# T\n");
+    let app = app(root, true, None, None);
+    assert_eq!(
+        move_folder(&app, "docs/sub", "moved").await.0,
+        StatusCode::OK
+    );
+    assert_eq!(move_note(&app, "old/X", "y").await.0, StatusCode::OK);
+    let deleted = send(
+        &app,
+        Method::DELETE,
+        "/api/folders/trash?recursive=1",
+        Some(json!({})),
+    );
+    assert_eq!(deleted.await.0, StatusCode::OK);
+    assert_eq!(names(root), ["Docs", "Old", "moved", "y.md"]);
+}
+
 #[tokio::test]
 async fn a_folder_over_the_cap_is_not_moved() {
     let dir = tempfile::tempdir().unwrap();
@@ -277,8 +333,21 @@ async fn a_recursive_delete_refuses_files_the_app_does_not_show() {
     write(root, "shown/.fluffmind-folder", "{}\n");
     write(root, "shown/attachments/pic.png", "png\n");
     write(root, "shown/sub/doc.pdf", "pdf\n");
+    // What Finder and Explorer leave behind goes with the folder (`OS_JUNK`), an AppleDouble
+    // file only next to the file it describes.
+    for junk in [
+        ".DS_Store",
+        "Thumbs.db",
+        "desktop.ini",
+        "._n.md",
+        "sub/._doc.pdf",
+    ] {
+        write(root, &format!("shown/{junk}"), "junk\n");
+    }
+    write(root, "orphan/n.md", "# N\n");
+    write(root, "orphan/._gone.md", "junk\n");
     write(root, "real/x.md", "# X\n");
-    let mut refused_folders = vec!["txt", "git", "dot"];
+    let mut refused_folders = vec!["txt", "git", "dot", "orphan"];
     #[cfg(unix)]
     {
         write(root, "linked/n.md", "# N\n");

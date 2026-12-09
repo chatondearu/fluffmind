@@ -30,6 +30,51 @@ pub async fn write_atomic(path: &Path, content: &[u8]) -> std::io::Result<()> {
     written
 }
 
+/// `rename(2)` that never replaces an existing `to` (`AlreadyExists` instead), also against
+/// another program creating it meanwhile: `renamex_np(RENAME_EXCL)` on macOS,
+/// `renameat2(RENAME_NOREPLACE)` on Linux (as a raw syscall: older musl lacks the wrapper).
+// shortcut: elsewhere (Windows, a file system refusing the flag) a check then a plain rename,
+// racing a program that creates `to` in between; a `MoveFileExW` call would close it on Windows.
+pub fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let c_path = |path: &Path| {
+            std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(std::io::Error::other)
+        };
+        let (from_c, to_c) = (c_path(from)?, c_path(to)?);
+        // SAFETY: both are valid NUL-terminated paths that outlive the call.
+        #[cfg(target_os = "macos")]
+        let done = unsafe { libc::renamex_np(from_c.as_ptr(), to_c.as_ptr(), libc::RENAME_EXCL) };
+        // SAFETY: as above; `renameat2` takes two directory fds, two paths and the flags.
+        #[cfg(target_os = "linux")]
+        let done = unsafe {
+            libc::syscall(
+                libc::SYS_renameat2,
+                libc::AT_FDCWD,
+                from_c.as_ptr(),
+                libc::AT_FDCWD,
+                to_c.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        };
+        if done == 0 {
+            return Ok(());
+        }
+        let error = std::io::Error::last_os_error();
+        if !matches!(
+            error.raw_os_error(),
+            Some(libc::EINVAL | libc::ENOSYS | libc::ENOTSUP)
+        ) {
+            return Err(error);
+        }
+    }
+    if std::fs::symlink_metadata(to).is_ok() {
+        return Err(std::io::ErrorKind::AlreadyExists.into());
+    }
+    std::fs::rename(from, to)
+}
+
 /// Owner-only bits for the data dir and for the files holding secrets (unix; elsewhere the
 /// profile folder's ACLs apply).
 pub const PRIVATE_DIR: u32 = 0o700;
@@ -91,4 +136,30 @@ pub fn write_private(path: &Path, content: &[u8]) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&tmp);
     }
     written
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rename_noreplace;
+
+    #[test]
+    fn rename_noreplace_never_replaces_a_file_or_a_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b, c) = (
+            dir.path().join("a"),
+            dir.path().join("b"),
+            dir.path().join("c"),
+        );
+        std::fs::write(&a, "a").unwrap();
+        std::fs::write(&b, "b").unwrap();
+        std::fs::create_dir(&c).unwrap();
+        for to in [&b, &c] {
+            let error = rename_noreplace(&a, to).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists, "{to:?}");
+        }
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), "b");
+        rename_noreplace(&a, &dir.path().join("d")).unwrap();
+        assert!(!a.exists());
+        assert_eq!(std::fs::read_to_string(dir.path().join("d")).unwrap(), "a");
+    }
 }

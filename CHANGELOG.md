@@ -11,10 +11,12 @@ All notable changes to Fluffmind are listed here. The format follows
 - **Moves and renames are guarded** (ADR-028, card M1a). Moving or renaming a note or folder
   refuses hidden names (`.git/…`, `.foam`), symlinks, a folder into itself, a taken name
   (also a case variant on macOS and Windows, where a case-only rename now works) and a folder
-  of more than 5 000 entries, each with a `reason` in the answer. A save from an editor still
-  open on a moved or deleted note is refused (`409 gone`) instead of creating the note again.
-  Deleting a folder with its content refuses one holding files FluffMind does not show
-  (`409 unknown-files`). Event streams get a `moved` event.
+  of more than 5 000 entries, each with a `reason` in the answer. A move never replaces a file,
+  not even one another program creates at that moment, nor one whose name differs only in its
+  Unicode form (`café` typed two ways on macOS). A save from an editor still open on a moved or
+  deleted note is refused (`409 gone`) instead of creating the note again. Deleting a folder
+  with its content refuses one holding files FluffMind does not show (`409 unknown-files`);
+  `.DS_Store`, `Thumbs.db` and `desktop.ini` go with it. Event streams get a `moved` event.
 
 ## [2.0.0-beta.4] - 2026-12-09
 
