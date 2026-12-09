@@ -2,7 +2,7 @@
 title: "test(e2e): attachments end to end; docs and AGENTS.md"
 status: backlog
 priority: P2
-updated: 2026-12-08
+updated: 2026-12-09
 blocked_by: [attachments-3-pdf-links-picker]
 ---
 
@@ -22,9 +22,12 @@ go, what is allowed and how it is served.
   control (team instance); an oversized file shows the error toast.
 - Security smoke in the same suite: a vault SVG with `<script>` opened top-level runs nothing; a
   `.png` that is HTML is never rendered as a page (415).
-- Docs: `apps/docs` user page (adding images and PDFs, `attachments/`, allowed types, 25 MiB,
-  Obsidian embeds, GitHub vaults commit files as they are, no LFS); `AGENTS.md` (routes, the
-  octet-stream exception in the CSRF rule, served-file headers, route-table rows); `CHANGELOG.md`.
+- Docs: `apps/docs` user page (adding images and PDFs, `attachments/` (inside the first content
+  root when the vault has content roots), allowed types, 25 MiB, Obsidian embeds, GitHub vaults
+  commit files as they are, no LFS, deleting a file (writers; on a GitHub vault it stays in the
+  repository's history), and that **photos keep their metadata, e.g. the GPS location**: files are
+  stored byte for byte (owner, PRD-046 Q5 and Q6, 2026-12-09)); `AGENTS.md` (check A1b's
+  paragraph against the shipped UI); `CHANGELOG.md`.
 - PRD-046 § 10 metrics checked and written in the PRD; PRD status `shipped`; epic `done`.
 
 ## Acceptance

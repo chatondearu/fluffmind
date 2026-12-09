@@ -70,5 +70,7 @@ http-body-util = "0.1"
 # A remote whose certificate the OS does not trust (RS2 guard test).
 rcgen = "0.14"
 tempfile = "3"
+# A paused clock: the 30 s upload idle timeout without waiting for it.
+tokio = { version = "1", features = ["test-util"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 tower = { version = "0.5", features = ["util"] }

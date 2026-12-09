@@ -227,6 +227,20 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `nosniff`, `Content-Disposition: inline`, CORP `same-origin`, `Cache-Control: private,
   no-cache`, an `ETag` (304) and a CSP (`… sandbox` for every type but PDF). A new route that
   answers vault files must go through `Vault::open_attachment` and `attachments::sniff`.
+  Card A1b: `POST /api/attachments?name=` (`Need::Ui(Write)`) takes the raw file as
+  `application/octet-stream`, the **only** non-JSON write the gate accepts (`server.rs::csrf_safe`,
+  this route only; `Sec-Fetch-Site: cross-site` → 403). It opts out of `DefaultBodyLimit`, streams
+  to a `fsio::temp_path` file in `attachments/` (inside the first content root when set; a
+  symlinked folder → 409), capped at 25 MiB (`Content-Length` first, then counted: 413), 30 s idle
+  → 408, sniffed (415); the temp file goes on any failure or dropped connection. Under the write lock
+  the sanitized name (`attachments::sanitize_name`) or `name-1` … `name-999` is reserved with
+  `create_new` (never overwrites; then 409) → `201 { path, name, size, type }`, event `attachment`.
+  On a GitHub vault (`Snapshotter::tree_room`) `HEAD` plus the uploads since the last commit plus the
+  new file must stay within `MAX_TREE_BYTES` / `MAX_TREE_FILES`, else `507 { reason: "tree-limit" }`
+  (`Config::tree_caps` lowers them in tests). `DELETE /api/attachments/{*path}` (JSON `{}`, `write`)
+  removes an indexed regular file, never a symlink. Snapshots' `status` and `add` exclude
+  `**/.fluffmind-*.tmp` (`snapshot::EXCLUDE_TEMP`). Files are stored byte for byte (photo metadata
+  kept); no quota. Tests: `tests/attachment_upload.rs`.
   Since R8 the binary is the only server: one image (`Dockerfile`: SPA → static musl
   build → Alpine `runner` with `git`, volumes `/data` and `/vaults`) and one binary per OS
   (`release-portable.yml`, SPA embedded, smoked by `scripts/portable-smoke.mjs`).

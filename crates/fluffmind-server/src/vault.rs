@@ -137,6 +137,19 @@ fn open_no_follow(path: &Path) -> Option<(std::fs::File, std::fs::Metadata)> {
     meta.is_file().then_some((file, meta))
 }
 
+fn not_a_folder() -> VaultError {
+    VaultError::Conflict("The attachments folder is a symlink or not a folder".into())
+}
+
+/// `path` (under the canonical root) is its own canonical path: no symlink anywhere on it.
+// shortcut: check-then-act like `contained`, a folder swapped for a symlink right after the
+// check is not caught; an `openat` walk would close it if the vault had untrusted writers.
+async fn resolves_to_itself(path: &Path) -> bool {
+    tokio::fs::canonicalize(path)
+        .await
+        .is_ok_and(|real| real == path)
+}
+
 async fn exists(path: &Path) -> Result<bool, VaultError> {
     // symlink_metadata: a dangling symlink still occupies the name.
     match tokio::fs::symlink_metadata(path).await {
@@ -240,6 +253,117 @@ impl Vault {
             .await
             .map_err(std::io::Error::other)?
             .ok_or_else(not_found)
+    }
+
+    /// The folder uploads go to (ADR-026 § 1): `attachments/` at the root, or inside the first
+    /// content root (PRD-046 Q1), created on first use. `(absolute, vault-relative)`. Refused
+    /// (409) when it, or a folder above it, is a symlink or not a folder.
+    pub async fn attachment_folder(&self) -> Result<(PathBuf, String), VaultError> {
+        let rel = match self.content_roots.first() {
+            Some(root) => format!("{root}/attachments"),
+            None => "attachments".to_string(),
+        };
+        if rel.split('/').any(|segment| segment.starts_with('.')) {
+            return Err(invalid("The attachments folder must not be hidden"));
+        }
+        self.writable(&rel)?;
+        let path = join_relative(&self.root, &rel, "Attachments folder")?;
+        match tokio::fs::symlink_metadata(&path).await {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => return Err(not_a_folder()),
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                // Never created through a symlinked content root.
+                self.contained(path.clone()).await?;
+                if let Some(parent) = path.parent() {
+                    tokio::fs::create_dir_all(parent).await?;
+                }
+                match tokio::fs::create_dir(&path).await {
+                    Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e.into()),
+                    _ => {}
+                }
+            }
+            Err(e) => return Err(e.into()),
+        }
+        if !resolves_to_itself(&path).await {
+            return Err(not_a_folder());
+        }
+        Ok((path, rel))
+    }
+
+    /// Moves an uploaded temp file into `folder` (`attachment_folder`) under `name`, or
+    /// `name-1` … `name-999` when taken: never over an existing file, also on a
+    /// case-insensitive file system (`create_new` reserves the name). Returns the final
+    /// vault-relative path. The caller holds the write lock (`write_lock`).
+    pub async fn place_attachment(
+        &self,
+        temp: &Path,
+        (folder, folder_rel): (&Path, &str),
+        name: &str,
+    ) -> Result<String, VaultError> {
+        if !resolves_to_itself(folder).await {
+            return Err(not_a_folder());
+        }
+        let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+        for n in 0..1000 {
+            let candidate = match n {
+                0 => name.to_string(),
+                n => format!("{stem}-{n}.{ext}"),
+            };
+            let target = folder.join(&candidate);
+            let reserved = tokio::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&target)
+                .await;
+            match reserved {
+                Ok(_) => {}
+                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e.into()),
+            }
+            if let Err(e) = tokio::fs::rename(temp, &target).await {
+                let _ = tokio::fs::remove_file(&target).await;
+                return Err(e.into());
+            }
+            self.index.note_changed(&target);
+            return Ok(format!("{folder_rel}/{candidate}"));
+        }
+        Err(VaultError::Conflict(format!(
+            "\"{name}\" and its 999 numbered variants are taken"
+        )))
+    }
+
+    /// Removes an indexed attachment (PRD-046 Q5, the `write` role): inside the content
+    /// roots, its folder resolving to itself, a regular file (a symlink is never removed).
+    pub async fn delete_attachment(&self, rel: &str) -> Result<(), VaultError> {
+        let path = join_relative(&self.root, rel, "Attachment path")?;
+        let rel = rel.trim().to_string();
+        let not_found = || VaultError::NotFound("Attachment not found".into());
+        if !is_attachment(&rel) {
+            return Err(not_found());
+        }
+        self.writable(&rel)?;
+        let _guard = self.lock.lock().await;
+        if !self
+            .with_index(move |index| index.has_attachment(&rel))
+            .await?
+        {
+            return Err(not_found());
+        }
+        let regular = tokio::fs::symlink_metadata(&path)
+            .await
+            .is_ok_and(|meta| meta.is_file());
+        let real = {
+            let path = path.clone();
+            tokio::task::spawn_blocking(move || real_parent(&path))
+                .await
+                .map_err(std::io::Error::other)?
+        };
+        if !regular || !real {
+            return Err(not_found());
+        }
+        tokio::fs::remove_file(&path).await?;
+        self.index.note_changed(&path);
+        Ok(())
     }
 
     /// Foam's daily-note template, when the vault has one (PRD-044 decision 7): "Today's

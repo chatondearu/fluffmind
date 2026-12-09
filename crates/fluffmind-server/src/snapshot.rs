@@ -80,6 +80,9 @@ pub struct Remote {
     pub env: RemoteEnv,
     /// Least time between two "Check now" (or two "Apply"): `DEFAULT_MANUAL_GAP`.
     pub manual_gap: Duration,
+    /// The most bytes and files its tracked tree may reach through uploads (ADR-026 § 7):
+    /// `MAX_TREE_BYTES`, `MAX_TREE_FILES`.
+    pub tree_caps: (u64, u64),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -104,6 +107,9 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(60);
 /// A GitHub vault's fetch may download up to `MAX_DOWNLOAD_BYTES`: more time than a local call.
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const COMMIT_MESSAGE: &str = "fluffmind snapshot";
+/// The core's temp files (`fsio::temp_path`, an upload being streamed outside the write lock)
+/// never make the vault look dirty nor get committed (ADR-026 § 7).
+const EXCLUDE_TEMP: &str = ":(exclude,glob)**/.fluffmind-*.tmp";
 
 /// Removed from every `git` child's environment, with every `GIT_CONFIG*` variable.
 const INHERITED_GIT_ENV: &[&str] = &[
@@ -232,6 +238,15 @@ pub struct Snapshotter {
     on_change: Option<Box<dyn Fn() + Send + Sync>>,
     /// The last "Check now" and "Apply" (`manual_slot`).
     manual: StdMutex<[Option<std::time::Instant>; 2]>,
+    /// A GitHub vault's tracked tree, for the upload cap (`tree_room`).
+    tree: Mutex<Tree>,
+}
+
+/// `(bytes, files)` of `HEAD`, counted once per commit, and of the uploads since.
+#[derive(Default)]
+struct Tree {
+    head: Option<(u64, u64)>,
+    uploaded: (u64, u64),
 }
 
 /// The manual actions of a GitHub vault, each rate-limited on its own.
@@ -299,7 +314,54 @@ impl Snapshotter {
             remote: None,
             on_change: None,
             manual: StdMutex::default(),
+            tree: Mutex::default(),
         }
+    }
+
+    /// Whether a new file of `size` bytes keeps a GitHub vault's tracked tree within its caps
+    /// (ADR-026 § 7: `HEAD`, plus the files uploaded since the last commit, plus this one);
+    /// with `reserve` it is counted until the next commit. Always true for another vault, or
+    /// when snapshots are off (nothing grows the tree). Run under the vault's write lock when
+    /// reserving, so the commit that drops the count never splits an upload.
+    pub async fn tree_room(&self, size: u64, reserve: bool) -> Result<bool, String> {
+        let (Some(remote), Some(git)) = (&self.remote, self.active_git()) else {
+            return Ok(true);
+        };
+        let mut tree = self.tree.lock().await;
+        let head = match tree.head {
+            Some(head) => head,
+            None => {
+                // No commit yet: nothing tracked.
+                let head = match self
+                    .git(git, &["rev-parse", "--verify", "-q", "HEAD"])
+                    .await
+                {
+                    Ok(_) => {
+                        tree_totals(
+                            git,
+                            &self.dir,
+                            "HEAD",
+                            Some(&remote.env),
+                            u64::MAX,
+                            u64::MAX,
+                        )
+                        .await?
+                    }
+                    Err(_) => (0, 0),
+                };
+                *tree.head.insert(head)
+            }
+        };
+        let bytes = head.0 + tree.uploaded.0 + size;
+        let files = head.1 + tree.uploaded.1 + 1;
+        let (max_bytes, max_files) = remote.tree_caps;
+        if bytes > max_bytes || files > max_files {
+            return Ok(false);
+        }
+        if reserve {
+            tree.uploaded = (tree.uploaded.0 + size, tree.uploaded.1 + 1);
+        }
+        Ok(true)
     }
 
     /// A GitHub vault: every snapshot also fetches its branch (`sync` also pushes), and
@@ -455,11 +517,11 @@ impl Snapshotter {
             self.check_config(git).await?;
             let identity = self.identity(git).await;
             let dirty = self
-                .git(git, &["status", "--porcelain", "--", "."])
+                .git(git, &["status", "--porcelain", "--", ".", EXCLUDE_TEMP])
                 .await
                 .map_err(error)?;
             if !dirty.trim().is_empty() {
-                self.git(git, &["add", "-A", "--", "."])
+                self.git(git, &["add", "-A", "--", ".", EXCLUDE_TEMP])
                     .await
                     .map_err(error)?;
                 // A pathspec commits only this subtree, never what else is staged in an
@@ -476,6 +538,8 @@ impl Snapshotter {
                 self.git(git, &[&identity[..], &commit[..]].concat())
                     .await
                     .map_err(error)?;
+                // The uploads are in `HEAD` now: counted from it at the next upload.
+                *self.tree.lock().await = Tree::default();
             }
             identity
         };
@@ -645,6 +709,8 @@ impl Snapshotter {
                     .map_err(error)?;
                 }
                 let _writes = self.writes.lock().await;
+                // A new `HEAD`: counted again at the next upload.
+                self.tree.lock().await.head = None;
                 let rebase = ["rebase", "-q", "--no-autostash", upstream.as_str()];
                 if let Err(e) = self.git(git, &[identity, &rebase[..]].concat()).await {
                     // A conflict leaves a rebase to abort; a refused start (dirty tree) does not.
@@ -861,6 +927,20 @@ pub(crate) async fn check_tree(
     max_bytes: u64,
     max_files: u64,
 ) -> Result<(), String> {
+    tree_totals(git, dir, rev, remote, max_bytes, max_files)
+        .await
+        .map(drop)
+}
+
+/// The `(bytes, files)` of `rev` once checked out, refused like `check_tree` past a cap.
+async fn tree_totals(
+    git: &Path,
+    dir: &Path,
+    rev: &str,
+    remote: Option<&RemoteEnv>,
+    max_bytes: u64,
+    max_files: u64,
+) -> Result<(u64, u64), String> {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt};
     let args = ["ls-tree", "-r", "-l", "-z", rev];
     run_git_with(git, dir, &args, remote, GIT_TIMEOUT, |out| async move {
@@ -875,7 +955,7 @@ pub(crate) async fn check_tree(
                 .await
                 .map_err(|e| format!("git ls-tree: {e}"))?;
             if entry.is_empty() {
-                return Ok(());
+                return Ok((bytes, files));
             }
             if entry.len() as u64 > MAX_TREE_ENTRY {
                 return Err(format!(

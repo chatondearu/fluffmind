@@ -2,7 +2,7 @@
 title: "feat(editor): inline PDF preview, links to attachments, attachments in the [[ picker"
 status: backlog
 priority: P1
-updated: 2026-12-08
+updated: 2026-12-09
 blocked_by: [attachments-2-editor-upload-images]
 ---
 
@@ -35,6 +35,9 @@ Markdown links to attachments open the file; the `[[` picker suggests attachment
 - Picker: the palette's `link` mode (`InlinePrompt.vue`) adds an "Attachments" group after notes
   (from the cached list), filtered by the same query; picking inserts `[[name]]`, or `[[path]]` when
   the name is not unique.
+- Delete (owner, PRD-046 Q5): the `pdf-frame` title bar and the `attachment-card` get "Delete file"
+  for a `write` role, the same confirm dialog and `DELETE attachmentApi(vault, path)` call as A2's
+  image block.
 - i18n EN/FR.
 
 ## Acceptance
@@ -44,6 +47,8 @@ Markdown links to attachments open the file; the `[[` picker suggests attachment
 - [ ] `[[spec.pdf]]`, `[[photo.png]]` and `[spec](../attachments/spec.pdf)` open the file; a note
       link `[[Plan]]` still opens the note.
 - [ ] `[[` + "spe" lists `spec.pdf` under Attachments; picking it inserts `[[spec.pdf]]`.
+- [ ] A writer deletes a PDF from its frame or card after confirming; a `read` member has no
+      "Delete file".
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` green; `cda-design-loop` run.
 - [ ] Owner manual check (results written in the PR), on real desktop Chrome, Firefox and Safari:
   1. `![[spec.pdf]]` shows the PDF inside the page and scrolls inside its frame.

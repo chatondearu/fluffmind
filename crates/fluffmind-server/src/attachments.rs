@@ -1,23 +1,31 @@
-//! Vault attachments, read side (ADR-026 § 3, 5; PRD-046 A1a): images and PDFs the index
-//! records during its walk, listed at `GET /api/attachments` and served at
-//! `GET|HEAD /api/attachments/{*path}`, both on the UI vault (`?vault=`) with the `read` role.
+//! Vault attachments (ADR-026 § 3–7; PRD-046 A1a, A1b): images and PDFs the index records
+//! during its walk, listed at `GET /api/attachments` and served at
+//! `GET|HEAD /api/attachments/{*path}` with the `read` role; uploaded at
+//! `POST /api/attachments?name=` and removed at `DELETE /api/attachments/{*path}` with the
+//! `write` role. All on the UI vault (`?vault=`).
 //!
-//! A served file must have an allowed extension **and** first bytes of that type (`sniff`);
-//! `Content-Type` is the sniffed type and the headers never let a browser run it as a page.
+//! A served or uploaded file must have an allowed extension **and** first bytes of that type
+//! (`sniff`); `Content-Type` is the sniffed type and the headers never let a browser run it as
+//! a page.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::time::Duration;
 
 use axum::body::{Body, Bytes};
-use axum::extract::Path as UrlPath;
+use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_stream::StreamExt;
 use tokio_util::io::ReaderStream;
+use unicode_normalization::UnicodeNormalization;
 
 use crate::api::Ui;
-use crate::server::{ApiError, Shared};
+use crate::server::{content_type_is, ApiError, Shared};
 
 /// The allowed types (owner M5) by extension, matched without case.
 const TYPES: [(&str, &str); 8] = [
@@ -42,10 +50,23 @@ const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestor
 /// No `sandbox`: the browsers' PDF viewers refuse a sandboxed document (ADR-026 § 5).
 const CSP_PDF: &str = "default-src 'none'; frame-ancestors 'self'";
 
+/// The most an upload may hold (owner M5: 25 MB, as 25 MiB like `BODY_LIMIT`).
+pub(crate) const MAX_UPLOAD: u64 = 25 * 1024 * 1024;
+
+/// An upload that sends nothing for this long is dropped (408).
+const UPLOAD_IDLE: Duration = Duration::from_secs(30);
+
+/// A stem longer than this is cut (PRD-046 § 6, "File names").
+const MAX_STEM_CHARS: usize = 80;
+
 pub(crate) fn routes() -> Router<Shared> {
     Router::new()
-        .route("/api/attachments", get(list))
-        .route("/api/attachments/{*path}", get(serve))
+        // The upload streams to disk under its own cap, not the router's `BODY_LIMIT`.
+        .route(
+            "/api/attachments",
+            post(upload).layer(DefaultBodyLimit::disable()).get(list),
+        )
+        .route("/api/attachments/{*path}", get(serve).delete(remove))
 }
 
 /// The headers this binary sets on every attachment it answers, its own or a remote vault's
@@ -184,6 +205,258 @@ fn svg_root(text: &str) -> Option<()> {
             return (!xhtml && !attributes.contains('&')).then_some(());
         }
     }
+}
+
+/// Unicode format characters (general category Cf: bidi controls, zero-width marks, the BOM,
+/// tags): invisible in a file name, they can make it read as another one.
+fn is_format(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x00AD
+            | 0x0600..=0x0605
+            | 0x061C
+            | 0x06DD
+            | 0x070F
+            | 0x0890..=0x0891
+            | 0x08E2
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2064
+            | 0x2066..=0x206F
+            | 0xFEFF
+            | 0xFFF9..=0xFFFB
+            | 0x110BD
+            | 0x110CD
+            | 0x13430..=0x1343F
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0001
+            | 0xE0020..=0xE007F
+    )
+}
+
+/// The name an upload is saved under (PRD-046 § 6, "File names"): NFC; control and format
+/// characters, path separators and `<>:"/\|?*#%[]()^` removed; whitespace → `-` (one dash
+/// for a run); no leading or trailing dot or dash; a Windows reserved stem suffixed; the
+/// stem at most 80 characters, `file` when nothing is left; the extension lower-cased.
+pub(crate) fn sanitize_name(original: &str) -> String {
+    let clean: String = original
+        .nfc()
+        .filter(|c| !c.is_control() && !is_format(*c) && !"<>:\"/\\|?*#%[]()^".contains(*c))
+        .collect();
+    let (stem, ext) = match clean.rsplit_once('.') {
+        Some((stem, ext)) => (stem, ext.to_lowercase()),
+        None => (clean.as_str(), String::new()),
+    };
+    let mut out = String::new();
+    for c in stem.chars() {
+        let c = if c.is_whitespace() { '-' } else { c };
+        if !(c == '-' && out.ends_with('-')) {
+            out.push(c);
+        }
+    }
+    let stem: String = out
+        .trim_start_matches(['.', '-'])
+        .chars()
+        .take(MAX_STEM_CHARS)
+        .collect();
+    let mut stem = stem.trim_end_matches(['.', '-']).to_string();
+    if stem.is_empty() {
+        stem = "file".into();
+    }
+    let upper = stem.to_ascii_uppercase();
+    let numbered = |prefix: &str| {
+        upper.len() == 4 && upper.starts_with(prefix) && upper.as_bytes()[3].is_ascii_digit()
+    };
+    if ["CON", "PRN", "AUX", "NUL"].contains(&upper.as_str()) || numbered("COM") || numbered("LPT")
+    {
+        stem.push_str("-file");
+    }
+    match ext.is_empty() {
+        true => stem,
+        false => format!("{stem}.{ext}"),
+    }
+}
+
+/// The temp file an upload streams to, removed when the upload fails or its connection drops
+/// (the handler's future is dropped with it).
+struct TempFile(PathBuf);
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        // Gone already once renamed onto its final name.
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn io_error(e: std::io::Error) -> ApiError {
+    ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+}
+
+/// `507 { error, reason: "tree-limit" }`: the upload would take a GitHub vault's tree over
+/// its caps (ADR-026 § 7).
+fn tree_limit() -> Response {
+    (
+        StatusCode::INSUFFICIENT_STORAGE,
+        Json(json!({
+            "error": "This vault's repository is full: the upload would take it over its size or file limit",
+            "reason": "tree-limit",
+        })),
+    )
+        .into_response()
+}
+
+/// Streams `body` into `temp` (created new): at most `MAX_UPLOAD` bytes (413), none of them
+/// late by more than `UPLOAD_IDLE` (408), not empty (400), its first bytes of type `promised`
+/// (415). Returns the size.
+async fn receive(body: Body, temp: &std::path::Path, promised: &str) -> Result<u64, ApiError> {
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(temp)
+        .await
+        .map_err(io_error)?;
+    let check = |head: &[u8]| match sniff(head) == Some(promised) {
+        true => Ok(()),
+        false => Err(ApiError::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "The file's content does not match its extension",
+        )),
+    };
+    let mut stream = body.into_data_stream();
+    let (mut size, mut head, mut sniffed) = (0u64, Vec::with_capacity(SNIFF_BYTES), false);
+    loop {
+        let chunk = match tokio::time::timeout(UPLOAD_IDLE, stream.next()).await {
+            Err(_) => {
+                return Err(ApiError::new(
+                    StatusCode::REQUEST_TIMEOUT,
+                    "The upload stalled: nothing received for 30 s",
+                ))
+            }
+            Ok(None) => break,
+            Ok(Some(Err(_))) => return Err(ApiError::bad_request("The upload was interrupted")),
+            Ok(Some(Ok(chunk))) => chunk,
+        };
+        size += chunk.len() as u64;
+        if size > MAX_UPLOAD {
+            return Err(ApiError::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "The file is larger than 25 MB",
+            ));
+        }
+        if !sniffed {
+            let take = (SNIFF_BYTES - head.len()).min(chunk.len());
+            head.extend_from_slice(&chunk[..take]);
+            if head.len() == SNIFF_BYTES {
+                check(&head)?;
+                sniffed = true;
+            }
+        }
+        file.write_all(&chunk).await.map_err(io_error)?;
+    }
+    if size == 0 {
+        return Err(ApiError::bad_request("The file is empty"));
+    }
+    if !sniffed {
+        check(&head)?;
+    }
+    // tokio writes in the background: done before the rename.
+    file.flush().await.map_err(io_error)?;
+    Ok(size)
+}
+
+/// `POST /api/attachments?vault=&name=<original file name>`, the file's raw bytes as the body
+/// (ADR-026 § 4, 6): `201 { path, name, size, type }` once saved in the attachments folder
+/// under a sanitized name that takes no existing one.
+async fn upload(
+    State(state): State<Shared>,
+    Ui(vault_id, vault): Ui,
+    Query(params): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<Response, ApiError> {
+    // The gate also lets JSON through: this route takes raw bytes only.
+    if !content_type_is(&headers, "application/octet-stream") {
+        return Err(ApiError::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "Content-Type must be application/octet-stream",
+        ));
+    }
+    let cross_site = headers
+        .get("sec-fetch-site")
+        .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"cross-site"));
+    if cross_site {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "Cross-site upload refused",
+        ));
+    }
+    let original = params.get("name").map(String::as_str).unwrap_or("");
+    if original.trim().is_empty() {
+        return Err(ApiError::bad_request("Query must include \"name\""));
+    }
+    let name = sanitize_name(original);
+    let promised = type_of_name(&name).ok_or_else(|| {
+        ApiError::new(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "Allowed files: png, jpg, jpeg, gif, webp, avif, svg, pdf",
+        )
+    })?;
+    let length = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    if length.is_some_and(|length| length > MAX_UPLOAD) {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "The file is larger than 25 MB",
+        ));
+    }
+    let snapshot = crate::server::snapshotter(&state, &vault_id)?;
+    let tree_error = |e: String| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e);
+    if let Some(length) = length {
+        if !snapshot
+            .tree_room(length, false)
+            .await
+            .map_err(tree_error)?
+        {
+            return Ok(tree_limit());
+        }
+    }
+    let (folder, folder_rel) = vault.attachment_folder().await?;
+    let temp = TempFile(crate::fsio::temp_path(&folder));
+    let size = receive(body, &temp.0, promised).await?;
+    let path = {
+        let lock = vault.write_lock();
+        let _held = lock.lock().await;
+        if !snapshot.tree_room(size, true).await.map_err(tree_error)? {
+            return Ok(tree_limit());
+        }
+        vault
+            .place_attachment(&temp.0, (&folder, &folder_rel), &name)
+            .await?
+    };
+    drop(temp);
+    state.emit(&vault_id, "attachment", Some(&path));
+    let saved = path.rsplit('/').next().unwrap_or(&path).to_string();
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "path": path, "name": saved, "size": size, "type": promised })),
+    )
+        .into_response())
+}
+
+/// `DELETE /api/attachments/{*path}?vault=` (PRD-046 Q5, the `write` role): `{ path, deleted }`.
+/// On a GitHub vault the file stays in the repository's history.
+async fn remove(
+    State(state): State<Shared>,
+    Ui(vault_id, vault): Ui,
+    UrlPath(path): UrlPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    vault.delete_attachment(&path).await?;
+    state.emit(&vault_id, "attachment", Some(&path));
+    Ok(Json(json!({ "path": path.trim(), "deleted": true })))
 }
 
 /// `inline` with the file name twice: an ASCII fallback and the UTF-8 original (RFC 6266).
@@ -411,6 +684,36 @@ mod tests {
         let cut = listing(all(3), 2);
         assert_eq!(cut["truncated"], true);
         assert_eq!(cut["attachments"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn upload_names_are_sanitized() {
+        for (original, saved) in [
+            ("CON.png", "CON-file.png"),
+            ("lpt9.pdf", "lpt9-file.pdf"),
+            ("console.png", "console.png"),
+            (".env.png", "env.png"),
+            ("a\u{202e}b.png", "ab.png"),
+            ("zero\u{200b}width.png", "zerowidth.png"),
+            ("tab\there.png", "tabhere.png"),
+            ("e\u{301}te\u{301}.png", "été.png"),
+            ("   .png", "file.png"),
+            ("photo.PNG", "photo.png"),
+            ("Contract (final).pdf", "Contract-final.pdf"),
+            ("a  -  b.png", "a-b.png"),
+            ("photo..png", "photo.png"),
+            ("-x-.png", "x.png"),
+            ("../x.png", "x.png"),
+            ("a/b.png", "ab.png"),
+            ("..\\x.png", "x.png"),
+            ("%2e%2e%2fx.png", "2e2e2fx.png"),
+            ("<>:\"|?*#[]^.svg", "file.svg"),
+            ("noext", "noext"),
+        ] {
+            assert_eq!(sanitize_name(original), saved, "{original:?}");
+        }
+        let long = sanitize_name(&format!("{}.png", "é".repeat(300)));
+        assert_eq!(long, format!("{}.png", "é".repeat(80)));
     }
 
     #[test]

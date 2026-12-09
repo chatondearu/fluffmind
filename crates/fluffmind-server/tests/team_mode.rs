@@ -121,15 +121,22 @@ async fn call(app: &Router, request: Request<Body>) -> Answer {
     }
 }
 
+/// Writes say JSON; an attachment upload sends a PNG's raw bytes.
 fn request(method: &Method, uri: &str, body: Option<Value>, cookie: Option<&str>) -> Request<Body> {
     let mut builder = Request::builder().method(method.clone()).uri(uri);
-    if method != Method::GET && method != Method::HEAD {
+    let upload = method == Method::POST && uri.starts_with("/api/attachments?");
+    if upload {
+        builder = builder.header(header::CONTENT_TYPE, "application/octet-stream");
+    } else if method != Method::GET && method != Method::HEAD {
         builder = builder.header(header::CONTENT_TYPE, "application/json");
     }
     if let Some(cookie) = cookie {
         builder = builder.header(header::COOKIE, cookie);
     }
-    let body = body.map_or_else(Body::empty, |b| Body::from(b.to_string()));
+    let body = match (upload, body) {
+        (true, _) => Body::from(&b"\x89PNG\r\n\x1a\nuploaded"[..]),
+        (false, body) => body.map_or_else(Body::empty, |b| Body::from(b.to_string())),
+    };
     builder.body(body).unwrap()
 }
 
@@ -273,6 +280,17 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
                 "/api/folders".into(),
                 Some(json!({ "path": format!("ui-dir-{who}") })),
             ),
+            // ADR-026 / PRD-046 Q5: uploads and deletes follow the vault's write role.
+            (
+                Method::POST,
+                format!("/api/attachments?vault=handbook&name=up-{who}.png"),
+                None,
+            ),
+            (
+                Method::DELETE,
+                format!("/api/attachments/attachments/up-{who}.png?vault=handbook"),
+                Some(json!({})),
+            ),
         ],
         Class::Signed => vec![
             (Method::GET, "/api/session".into(), None),
@@ -345,6 +363,8 @@ async fn each_role_gets_its_route_classes_and_no_more() {
     for who in ["outsider", "reader"] {
         assert!(!handbook.join(format!("by-{who}.md")).exists(), "{who}");
         assert!(!handbook.join(format!("ui-{who}.md")).exists(), "{who}");
+        let upload = handbook.join(format!("attachments/up-{who}.png"));
+        assert!(!upload.exists(), "{who}");
     }
     assert!(handbook.join("by-writer.md").exists());
 }
@@ -1872,6 +1892,15 @@ async fn a_device_credential_gets_the_ui_vault_routes_only() {
         &reader,
     );
     assert_eq!(call(app, write).await.status, StatusCode::FORBIDDEN);
+    for (method, uri) in [
+        (Method::POST, "/api/attachments?vault=handbook&name=r.png"),
+        (Method::DELETE, "/api/attachments/pic.png?vault=handbook"),
+    ] {
+        let answer = call(app, bearer(&method, uri, Some(json!({})), &reader)).await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN, "{method} {uri}");
+    }
+    let handbook = fixture.root.path().join("vaults/handbook");
+    assert!(handbook.join("pic.png").exists() && !handbook.join("attachments/r.png").exists());
     // …but reads the vault's attachments (ADR-026 § 8).
     let image = bearer(
         &Method::GET,

@@ -39,7 +39,9 @@
 //! loopback instance without `FLUFFMIND_ALLOW_OPEN=1` (`AppState::remotes_on`).
 //!
 //! Attachments (ADR-026, `attachments.rs`): `GET /api/attachments` (list) and
-//! `GET|HEAD /api/attachments/{*path}` (serve), UI vault routes with the `read` role.
+//! `GET|HEAD /api/attachments/{*path}` (serve), UI vault routes with the `read` role;
+//! `POST /api/attachments` (upload, the one `application/octet-stream` write) and
+//! `DELETE /api/attachments/{*path}` with the `write` role.
 //!
 //! RS3, the proxy (ADR-025 § 1–2, 6–7): there, a UI call on vault `<server>~<vault>`
 //! (`proxied_route`) is relayed to that server (`remote::proxy`), and `GET /api/vaults` lists
@@ -134,6 +136,9 @@ pub struct Config {
     /// Least time between two "Check now" (or "Apply") of a GitHub vault
     /// (`snapshot::DEFAULT_MANUAL_GAP` when unset; tests shorten it).
     pub github_manual_gap: Option<Duration>,
+    /// The tree caps (bytes, files) uploads to a GitHub vault must keep
+    /// (`snapshot::MAX_TREE_BYTES`, `MAX_TREE_FILES` when unset; tests lower them).
+    pub tree_caps: Option<(u64, u64)>,
     /// Solo lock (R4b): every route except `/health` and `/login` needs a session (or the
     /// bearer token, when set). It must be the lock of `data_dir`'s `fluffmind.toml`, which
     /// each login reads again.
@@ -184,6 +189,7 @@ pub(crate) struct AppState {
     snapshot_idle: Duration,
     ssh: PathBuf,
     github_manual_gap: Duration,
+    tree_caps: (u64, u64),
     /// No vault may be this folder, a parent of it or inside it (`check_roots`).
     data_dir: Option<PathBuf>,
     token: Option<String>,
@@ -341,6 +347,7 @@ impl AppState {
                         interval: Duration::from_secs(remote.interval_minutes * 60),
                         env,
                         manual_gap: self.github_manual_gap,
+                        tree_caps: self.tree_caps,
                     },
                     on_change,
                 );
@@ -519,6 +526,10 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
         github_manual_gap: config
             .github_manual_gap
             .unwrap_or(crate::snapshot::DEFAULT_MANUAL_GAP),
+        tree_caps: config.tree_caps.unwrap_or((
+            crate::snapshot::MAX_TREE_BYTES,
+            crate::snapshot::MAX_TREE_FILES,
+        )),
         data_dir: config.data_dir,
         token: config.token,
         allow_open: config.allow_open,
@@ -565,15 +576,24 @@ pub(crate) fn is_loopback_host(host: &str) -> bool {
     is_loopback(name)
 }
 
-/// Writes must be `application/json`: a cross-origin page can only send it after a CORS
-/// preflight, which the server never grants (no-cors `text/plain` would otherwise pass).
-fn is_json(request: &Request) -> bool {
-    request
-        .headers()
+/// The request's media type is `mime` (parameters ignored).
+pub(crate) fn content_type_is(headers: &axum::http::HeaderMap, mime: &str) -> bool {
+    headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.split(';').next())
-        .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"))
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case(mime))
+}
+
+/// Writes must be `application/json`: a cross-origin page can only send it after a CORS
+/// preflight, which the server never grants (no-cors `text/plain` would otherwise pass).
+/// The one exception is an upload's raw bytes (ADR-026 § 4): `application/octet-stream`, not
+/// CORS-safelisted either, on `POST /api/attachments` only.
+fn csrf_safe(request: &Request) -> bool {
+    content_type_is(request.headers(), "application/json")
+        || (request.method() == Method::POST
+            && request.uri().path() == "/api/attachments"
+            && content_type_is(request.headers(), "application/octet-stream"))
 }
 
 fn has_bearer(token: &str, request: &Request) -> bool {
@@ -840,7 +860,7 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
             };
         }
     }
-    if !matches!(*request.method(), Method::GET | Method::HEAD) && !is_json(&request) {
+    if !matches!(*request.method(), Method::GET | Method::HEAD) && !csrf_safe(&request) {
         return ApiError(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "Content-Type must be application/json".into(),

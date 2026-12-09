@@ -487,3 +487,39 @@ async fn a_failing_probe_counts_as_inside_and_never_inits() {
     assert!(!calls.contains("init"), "{calls}");
     assert!(!vault.path().join(".git").exists());
 }
+
+/// ADR-026 § 7: an upload is committed by the next snapshot; a temp file being streamed never
+/// makes the vault look dirty (an empty commit would fail) nor gets committed.
+#[tokio::test]
+async fn an_upload_is_committed_and_a_streaming_temp_file_never_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let vault = dir.path();
+    git(vault, &["init", "-q", "-b", "main"]);
+    write(&vault.join("index.md"), "# Index\n");
+    git(vault, &["add", "-A"]);
+    git(vault, &["commit", "-q", "-m", "first"]);
+    let app = app(vault, GitMode::Commit, false, host_git());
+
+    // Uploads in flight, as `fsio::temp_path` names them.
+    write(&vault.join(".fluffmind-1-1.tmp"), "half");
+    write(&vault.join("attachments/.fluffmind-1-2.tmp"), "half");
+    let body = snapshot_now(&app).await;
+    assert_eq!(body["status"], "clean", "{body}");
+    assert_eq!(git(vault, &["rev-list", "--count", "HEAD"]), "1");
+
+    let request = Request::post("/api/attachments?name=photo.png")
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .body(Body::from(&b"\x89PNG\r\n\x1a\n-bytes"[..]))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let body = snapshot_now(&app).await;
+    assert_eq!(body["status"], "clean", "{body}");
+    assert_eq!(git(vault, &["rev-list", "--count", "HEAD"]), "2");
+    let tracked = git(vault, &["ls-files"]);
+    assert!(
+        tracked.lines().any(|f| f == "attachments/photo.png"),
+        "{tracked}"
+    );
+    assert!(!tracked.contains(".tmp"), "{tracked}");
+}
