@@ -203,8 +203,7 @@ async fn rename_note(
     }
     vault.rename_note(&id, &target).await?;
     state.pins_moved(&vault_id, &id, Some(&target), false);
-    state.emit(&vault_id, "deleted", Some(&id));
-    state.emit(&vault_id, "created", Some(&target));
+    state.emit_moved(&vault_id, &id, &target, false);
     Ok(written(json!({ "id": target })))
 }
 
@@ -248,7 +247,7 @@ async fn rename_folder(
     }
     vault.rename_folder(folder_path(&path), new_path).await?;
     state.pins_moved(&vault_id, folder_path(&path), Some(new_path), true);
-    state.emit(&vault_id, "tree", None);
+    state.emit_moved(&vault_id, folder_path(&path), new_path, true);
     Ok(written(json!({ "path": new_path })))
 }
 
@@ -343,6 +342,13 @@ async fn events(
                         Delivery::End => return None,
                     }
                     match change.id {
+                        // A note or folder moved (ADR-028 § 7): tabs and panes follow it.
+                        Some(path) if change.change == "moved" => {
+                            event["reason"] = "moved".into();
+                            event["path"] = path.into();
+                            event["to"] = change.to.into();
+                            event["folder"] = change.folder.into();
+                        }
                         // An upload or delete (ADR-026): the SPA refreshes its file list.
                         Some(path) if change.change == "attachment" => {
                             event["reason"] = "attachment".into();

@@ -24,12 +24,16 @@ use crate::parser::{parse_note, patch_note_file, serialize_note_file};
 pub const FOLDER_MARKER: &str = ".fluffmind-folder";
 /// Where a Foam vault keeps its daily-note template.
 const DAILY_TEMPLATE: &str = ".foam/templates/daily-note.md";
+/// A folder holding more entries than this is not moved by the app (ADR-028 § 6).
+pub const MOVE_CAP: usize = 5_000;
 
 #[derive(Debug)]
 pub enum VaultError {
     Invalid(String),
     NotFound(String),
     Conflict(String),
+    /// HTTP status, a `reason` the SPA names (ADR-028 § 6), the message.
+    Refused(u16, &'static str, String),
     Io(std::io::Error),
 }
 
@@ -43,6 +47,18 @@ fn invalid(message: &str) -> VaultError {
     VaultError::Invalid(message.to_string())
 }
 
+fn refused(status: u16, reason: &'static str, message: &str) -> VaultError {
+    VaultError::Refused(status, reason, message.to_string())
+}
+
+fn symlinked() -> VaultError {
+    refused(
+        409,
+        "symlink",
+        "A symlink or a symlinked folder is never moved",
+    )
+}
+
 pub struct Vault {
     /// Canonical root: symlink checks compare canonical paths against it.
     root: PathBuf,
@@ -51,6 +67,11 @@ pub struct Vault {
     index: Arc<Index>,
     /// ADR-012: no note or folder is written outside them; empty = the whole vault.
     content_roots: Vec<String>,
+    /// The file system takes `Note` and `note` for one name (APFS, NTFS): move checks compare
+    /// case-folded paths (ADR-028 § 6).
+    folds_case: bool,
+    /// `MOVE_CAP`, lowered in tests.
+    move_cap: usize,
 }
 
 /// sha256 hex of a file's bytes: the `contentHash` of the save API.
@@ -191,20 +212,206 @@ async fn exists(path: &Path) -> Result<bool, VaultError> {
     }
 }
 
+/// Whether `root`'s file system folds case: a probe file created under a lower-case name is
+/// found under the upper-case one. `false` when the probe cannot be written.
+fn probe_folds_case(root: &Path) -> bool {
+    let lower = crate::fsio::temp_path(root);
+    let name = lower.file_name().unwrap_or_default().to_string_lossy();
+    let upper = root.join(name.to_uppercase());
+    if std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&lower)
+        .is_err()
+    {
+        return false;
+    }
+    let folds = std::fs::symlink_metadata(&upper).is_ok();
+    let _ = std::fs::remove_file(&lower);
+    folds
+}
+
+/// A hidden segment (`.git`, `.foam`, `.obsidian`): never moved from or into (ADR-028 § 6).
+fn hidden(rel: &str) -> Result<(), VaultError> {
+    if rel
+        .trim()
+        .split('/')
+        .any(|segment| segment.starts_with('.'))
+    {
+        return Err(refused(
+            400,
+            "hidden",
+            "A hidden file or folder (a name starting with \".\") is never moved",
+        ));
+    }
+    Ok(())
+}
+
+/// The deepest existing folder above `path` resolves to itself: no symlinked folder on the way.
+async fn real_ancestor(path: &Path) -> Result<bool, VaultError> {
+    let mut probe = path.parent();
+    while let Some(dir) = probe {
+        match tokio::fs::symlink_metadata(dir).await {
+            Ok(_) => return Ok(resolves_to_itself(dir).await),
+            Err(e) if e.kind() == ErrorKind::NotFound => probe = dir.parent(),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(false)
+}
+
+/// Entries under `dir`, symlinks not followed, counted up to `cap + 1`.
+fn count_entries(dir: &Path, cap: usize) -> std::io::Result<usize> {
+    let (mut count, mut stack) = (0, vec![dir.to_path_buf()]);
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir)? {
+            let entry = entry?;
+            count += 1;
+            if count > cap {
+                return Ok(count);
+            }
+            if entry.file_type()?.is_dir() {
+                stack.push(entry.path());
+            }
+        }
+    }
+    Ok(count)
+}
+
+/// Whether `dir` holds an entry the app does not show (ADR-028 § 6): a symlink, a dot entry
+/// but the folder marker, a file neither note nor attachment.
+fn holds_unknown(dir: &Path) -> std::io::Result<bool> {
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                return Ok(true);
+            };
+            if name == FOLDER_MARKER && kind.is_file() {
+                continue;
+            }
+            if name.starts_with('.') || kind.is_symlink() {
+                return Ok(true);
+            }
+            if kind.is_dir() {
+                stack.push(entry.path());
+            } else if !kind.is_file() || !(name.ends_with(".md") || is_attachment(name)) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 impl Vault {
-    /// Starts the vault's file watcher; the index itself is built on first use.
-    pub fn open(path: &Path, content_roots: Vec<String>) -> Result<Self, String> {
+    /// Starts the vault's file watcher; the index itself is built on first use. `folds_case`
+    /// overrides the file system probe (tests); `move_cap` is `MOVE_CAP` but in tests.
+    pub fn open(
+        path: &Path,
+        content_roots: Vec<String>,
+        folds_case: Option<bool>,
+        move_cap: usize,
+    ) -> Result<Self, String> {
         let root =
             std::fs::canonicalize(path).map_err(|e| format!("Vault {}: {e}", path.display()))?;
         if !root.is_dir() {
             return Err(format!("Vault {} is not a directory", path.display()));
         }
+        // Probed before the watcher starts, so it never sees the probe file.
+        let folds_case = folds_case.unwrap_or_else(|| probe_folds_case(&root));
         Ok(Self {
             index: Arc::new(Index::open(root.clone(), content_roots.clone())),
+            folds_case,
             root,
             lock: Arc::default(),
             content_roots,
+            move_cap,
         })
+    }
+
+    /// `rel` as the move checks compare it: case-folded where the file system folds case.
+    fn fold(&self, rel: &str) -> String {
+        match self.folds_case {
+            true => rel.to_lowercase(),
+            false => rel.to_string(),
+        }
+    }
+
+    /// A name taken at `to` (D4a): the path itself, or where the file system folds case, an
+    /// entry of its folder with the same name in any case, but `from` (a case-only rename).
+    async fn taken(&self, from: &Path, to: &Path) -> Result<bool, VaultError> {
+        if !self.folds_case {
+            return exists(to).await;
+        }
+        let (Some(dir), Some(name)) = (to.parent(), to.file_name()) else {
+            return Ok(false);
+        };
+        let name = name.to_string_lossy().to_lowercase();
+        let source = from.to_string_lossy().to_lowercase();
+        let mut entries = match tokio::fs::read_dir(dir).await {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+            Err(e) => return Err(e.into()),
+        };
+        while let Some(entry) = entries.next_entry().await? {
+            if entry.file_name().to_string_lossy().to_lowercase() == name
+                && entry.path().to_string_lossy().to_lowercase() != source
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The checks every move runs under the lock (ADR-028 § 6): the source exists (`is_dir`
+    /// says which kind) and is no symlink nor under one, the target's deepest existing folder
+    /// is no symlink, and the target is free.
+    async fn check_move(&self, from: &Path, to: &Path, is_dir: bool) -> Result<(), VaultError> {
+        let what = if is_dir { "Folder" } else { "Note" };
+        match tokio::fs::symlink_metadata(from).await {
+            Ok(meta) if meta.is_symlink() => return Err(symlinked()),
+            Ok(meta) if meta.is_dir() == is_dir => {}
+            Ok(_) => return Err(VaultError::NotFound(format!("{what} not found"))),
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                return Err(VaultError::NotFound(format!("{what} not found")))
+            }
+            Err(e) => return Err(e.into()),
+        }
+        if !resolves_to_itself(from).await || !real_ancestor(to).await? {
+            return Err(symlinked());
+        }
+        if self.taken(from, to).await? {
+            return Err(refused(
+                409,
+                "exists",
+                &format!(
+                    "A {} with that name already exists there",
+                    what.to_lowercase()
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    /// `rename(2)`, through a temp name when only the case changes (a case-insensitive file
+    /// system would otherwise see the same name), creating the target's folders.
+    async fn move_path(&self, from: &Path, to: &Path, case_only: bool) -> Result<(), VaultError> {
+        if let Some(dir) = to.parent() {
+            tokio::fs::create_dir_all(dir).await?;
+        }
+        if !case_only {
+            return Ok(tokio::fs::rename(from, to).await?);
+        }
+        let temp = crate::fsio::temp_path(from.parent().unwrap_or(&self.root));
+        tokio::fs::rename(from, &temp).await?;
+        if let Err(e) = tokio::fs::rename(&temp, to).await {
+            let _ = tokio::fs::rename(&temp, from).await;
+            return Err(e.into());
+        }
+        Ok(())
     }
 
     pub fn write_lock(&self) -> Arc<Mutex<()>> {
@@ -470,6 +677,10 @@ impl Vault {
             Err(e) if e.kind() == ErrorKind::NotFound => None,
             Err(e) => return Err(e.into()),
         };
+        // An editor still open on a moved or deleted note never recreates it (ADR-028 § 7).
+        if existing.is_none() && save.expected_hash.is_some() && !save.create_only {
+            return Err(refused(409, "gone", "The note was moved or deleted"));
+        }
         if let Some(raw) = &existing {
             if save.create_only {
                 return Err(VaultError::Conflict("Note already exists".into()));
@@ -532,24 +743,22 @@ impl Vault {
     }
 
     pub async fn rename_note(&self, id: &str, new_id: &str) -> Result<(), VaultError> {
-        if new_id.trim().is_empty() || new_id.trim() == id.trim() {
+        let (old, new) = (id.trim(), new_id.trim());
+        if new.is_empty() || new == old {
             return Err(invalid("New note id is required"));
         }
-        self.writable(id)?;
-        self.writable(new_id)?;
+        join_relative(&self.root, old, "Note id")?;
+        join_relative(&self.root, new, "Note id")?;
+        hidden(old)?;
+        hidden(new)?;
+        self.writable(old)?;
+        self.writable(new)?;
         let _guard = self.lock.lock().await;
-        let from = self.note_path(id).await?;
-        let to = self.note_path(new_id).await?;
-        if !exists(&from).await? {
-            return Err(VaultError::NotFound("Note not found".into()));
-        }
-        if exists(&to).await? {
-            return Err(VaultError::Conflict("Target note already exists".into()));
-        }
-        if let Some(dir) = to.parent() {
-            tokio::fs::create_dir_all(dir).await?;
-        }
-        tokio::fs::rename(&from, &to).await?;
+        let from = self.note_path(old).await?;
+        let to = self.note_path(new).await?;
+        self.check_move(&from, &to, false).await?;
+        let case_only = self.fold(old) == self.fold(new);
+        self.move_path(&from, &to, case_only).await?;
         self.index.note_changed(&from);
         self.index.note_changed(&to);
         Ok(())
@@ -570,24 +779,37 @@ impl Vault {
         if old == new {
             return Err(invalid("Folder path unchanged"));
         }
-        if new.starts_with(&format!("{old}/")) {
-            return Err(invalid("A folder cannot move into itself"));
+        join_relative(&self.root, old, "Folder path")?;
+        join_relative(&self.root, new, "Folder path")?;
+        hidden(old)?;
+        hidden(new)?;
+        if self.fold(new).starts_with(&format!("{}/", self.fold(old))) {
+            return Err(refused(
+                400,
+                "into-itself",
+                "A folder cannot move into itself",
+            ));
         }
         self.writable(old)?;
         self.writable(new)?;
         let _guard = self.lock.lock().await;
         let from = self.folder_path(old).await?;
         let to = self.folder_path(new).await?;
-        if !tokio::fs::metadata(&from).await.is_ok_and(|m| m.is_dir()) {
-            return Err(VaultError::NotFound("Folder not found".into()));
+        self.check_move(&from, &to, true).await?;
+        let (source, cap) = (from.clone(), self.move_cap);
+        if tokio::task::spawn_blocking(move || count_entries(&source, cap))
+            .await
+            .map_err(std::io::Error::other)??
+            > cap
+        {
+            return Err(refused(
+                413,
+                "too-large",
+                &format!("A folder holding more than {cap} entries is moved with a file manager or git mv"),
+            ));
         }
-        if exists(&to).await? {
-            return Err(VaultError::Conflict("Target folder already exists".into()));
-        }
-        if let Some(dir) = to.parent() {
-            tokio::fs::create_dir_all(dir).await?;
-        }
-        tokio::fs::rename(&from, &to).await?;
+        let case_only = self.fold(old) == self.fold(new);
+        self.move_path(&from, &to, case_only).await?;
         self.index.tree_changed();
         Ok(())
     }
@@ -601,7 +823,20 @@ impl Vault {
             return Err(VaultError::NotFound("Folder not found".into()));
         }
         if recursive {
-            // Does not follow symlinks: a link to outside is unlinked, not emptied.
+            // The confirm's "N notes and M files" is the whole truth (ADR-028 § 6): nothing the
+            // app does not show goes with it, the folder itself a symlink included.
+            let scan = dir.clone();
+            let unknown = !resolves_to_itself(&dir).await
+                || tokio::task::spawn_blocking(move || holds_unknown(&scan))
+                    .await
+                    .map_err(std::io::Error::other)??;
+            if unknown {
+                return Err(refused(
+                    409,
+                    "unknown-files",
+                    "This folder holds files FluffMind does not show: remove them outside the app first",
+                ));
+            }
             tokio::fs::remove_dir_all(&dir).await?;
             self.index.tree_changed();
             return Ok(());
