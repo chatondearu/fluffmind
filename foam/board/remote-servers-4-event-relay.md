@@ -1,6 +1,6 @@
 ---
 title: "feat(server, web): relay remote live events and reconnect SSE after an outage"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-09
 blocked_by: [remote-servers-3-proxy]
@@ -36,6 +36,8 @@ remote, the network or the local binary drops.
 - [x] Remote stopped then restarted: the SPA's stream reconnects and the next remote save
       refreshes the page (unit test with a fake `EventSource`; e2e in RS6).
 - [x] Clippy, fmt, `cargo test`, `pnpm lint`, `pnpm test` green.
+
+PR: https://github.com/chatondearu/fluffmind/pull/221
 
 Notes: `remote::stream` / `remote::pump` (tests in `tests/remote_proxy.rs` and `remote.rs`);
 `useVaultInvalidate` keeps its API, its reconnecting core is `vaultEvents`
