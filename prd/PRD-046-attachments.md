@@ -1,6 +1,6 @@
 # PRD-046 — Images and PDFs in notes (attachments)
 
-- **Status**: approved (owner decisions M1a, M2a, M3, M4a, M5, 2026-12-08: § 2; open questions Q1–Q7 answered 2026-12-09: § 9)
+- **Status**: shipped (A1a–A4, 2026-12-09; approved by the owner decisions M1a, M2a, M3, M4a, M5, 2026-12-08: § 2; open questions Q1–Q7 answered 2026-12-09: § 9)
 - **GitHub**: none (board: [[../foam/board/epic-attachments|epic-attachments]])
 - **Date**: 2026-12-08
 - **Tags**: #product #editor #security #storage
@@ -37,17 +37,19 @@ wrong folder, is covered by the reader's fallback (§ 6, "Resolution") and by Q2
 
 ## 3. Goals
 
-- [ ] Paste a screenshot, drop a file or pick one with a button: the file lands in the vault's
+- [x] Paste a screenshot, drop a file or pick one with a button: the file lands in the vault's
       `attachments/` folder and the note gets one Markdown line that shows it.
-- [ ] Images render inside the page for `![alt](path)` (the app's own lines and hand-written ones)
+- [x] Images render inside the page for `![alt](path)` (the app's own lines and hand-written ones)
       and for Obsidian `![[photo.png]]`.
-- [ ] PDFs show an inline preview (`![[doc.pdf]]` or `![](../attachments/doc.pdf)`) with an "Open"
+- [x] PDFs show an inline preview (`![[doc.pdf]]` or `![](../attachments/doc.pdf)`) with an "Open"
       action (new tab, the browser's full viewer).
-- [ ] Links `[[doc.pdf]]`, `[[photo.png]]` and `[text](../attachments/doc.pdf)` open the file.
-- [ ] The `[[` link picker also suggests attachments.
-- [ ] A served file can never run script in the app's origin, whatever its name or content.
-- [ ] Attachments follow the vault's access rules exactly like its notes (solo lock, team grants,
-      device credentials of PRD-045, read-only grants).
+- [x] Links `[[doc.pdf]]`, `[[photo.png]]` and `[text](../attachments/doc.pdf)` open the file.
+- [x] The `[[` link picker also suggests attachments.
+- [x] A served file can never run script in the app's origin, whatever its name or content.
+- [x] Attachments follow the vault's access rules exactly like its notes (solo lock, team grants,
+      device credentials of PRD-045, read-only grants). A remote server's vault (PRD-045) is
+      read-only for attachments: upload and delete are not relayed yet
+      (`foam/board/remote-servers-attachment-writes.md`; the SPA hides those controls there).
 
 ## 4. Non-goals (v1)
 
@@ -244,6 +246,19 @@ None is open any more: the cards follow these answers unconditionally.
 - An Obsidian vault with `![[...]]` images shows them with no change to its files.
 - Every guard test of A1a and A1b passes (traversal, symlink, type, size, CSRF, role, device bearer,
   tree cap).
+
+**Measured (A4, 2026-12-09)** by `e2e/parity/attachments.spec.ts` (CI job `parity-ui`, app target,
+headless Chromium, a debug binary on loopback) and the server's `cargo test`:
+
+| Metric | Result |
+| ------ | ------ |
+| Paste a screenshot → visible | 132–137 ms (three runs) from the paste event to the image loaded in the page; the test fails past 2 s. |
+| Renders on github.com | The note line is `![](../attachments/pasted-YYYYMMDD-HHMMSS.png)`, relative to the note (asserted on disk), the form GitHub renders; the file is committed by the vault's next snapshot like any file (R3). Not checked on github.com itself: no GitHub vault in CI. |
+| Obsidian embeds | `![[diagram.png]]` with the file in `assets/` loads in the page, and the note's bytes are unchanged after it is opened and shown (A4 test); `![[a.png\|alt]]` round-trips byte for byte (A2 unit tests). |
+| Guard tests | `tests/attachments.rs` (A1a: traversal, hidden folders, content roots, symlinks, type by content, headers), `tests/attachment_upload.rs` (A1b: size with and without `Content-Length`, idle 408, CSRF content type and `Sec-Fetch-Site`, name sanitizer, collisions, symlinked folder, interrupted upload, delete), the route rows of `tests/solo_lock.rs` and `tests/team_mode.rs` (lock, role, device bearer) and `tests/github_vault.rs` (tree cap) pass. In the browser, the SVG smoke (a script and an `onload` opened top-level: no dialog) and the HTML-named-`.png` smoke (415, never a page) were checked once to fail with the CSP and the type check removed from `attachments.rs` (card A4). |
+
+Not measured here: the browsers' native PDF viewers (headless Chromium has none: the card's
+fallback is asserted; the viewers are the owner's manual check of A3).
 
 ## 11. Implementation pointer
 

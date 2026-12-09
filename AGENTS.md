@@ -272,10 +272,14 @@ remote vault).
   new file must stay within `MAX_TREE_BYTES` / `MAX_TREE_FILES`, else `507 { reason: "tree-limit" }`
   (`Config::tree_caps` lowers them in tests). `DELETE /api/attachments/{*path}` (JSON `{}`, `write`)
   removes an indexed regular file, never a symlink. The SPA's `/api/events` names an upload or a
-  delete `reason: "attachment"` with its `path` (card A2: the editor refreshes its file list); the
-  SPA shell sends `Referrer-Policy: same-origin` and images `referrerpolicy="no-referrer"`. Snapshots' `status` and `add` exclude
+  delete `reason: "attachment"` with its `path`; the SPA fetches its file list again on it (not the
+  note tree) and on any event but `note-write` (`useVaultTree`). The SPA's upload entry points (paste,
+  drop, "Attach file", slash "Image or file") are in `apps/web/AGENTS.md` § Note page; the SPA
+  shell sends `Referrer-Policy: same-origin` and images `referrerpolicy="no-referrer"`. Snapshots' `status` and `add` exclude
   `**/.fluffmind-*.tmp` (`snapshot::EXCLUDE_TEMP`). Files are stored byte for byte (photo metadata
-  kept); no quota. Tests: `tests/attachment_upload.rs`.
+  kept); no quota. Tests: `tests/attachment_upload.rs`; in a browser against the binary
+  (upload, reload, a `read` member, size and type refusals, the SVG and fake-PNG smokes, A3–A4):
+  `e2e/parity/attachments.spec.ts`. User guide: `apps/docs/guide/attachments.md`.
   Since R8 the binary is the only server: one image (`Dockerfile`: SPA → static musl
   build → Alpine `runner` with `git`, volumes `/data` and `/vaults`) and one binary per OS
   (`release-portable.yml`, SPA embedded, smoked by `scripts/portable-smoke.mjs`).
