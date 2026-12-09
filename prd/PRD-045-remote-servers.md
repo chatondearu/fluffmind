@@ -1,6 +1,6 @@
 # PRD-045 — Remote servers in the local app
 
-- **Status**: approved (owner decisions R1–R4 and Q1–Q8, 2026-12-08: § 2 and § 9)
+- **Status**: shipped (RS1–RS6, 2026-12-09; approved by the owner's decisions R1–R4 and Q1–Q8, 2026-12-08: § 2 and § 9)
 - **GitHub**: none (board: [[../foam/board/epic-remote-servers|epic-remote-servers]])
 - **Date**: 2026-12-08
 - **Tags**: #product #auth #desktop #remote
@@ -28,17 +28,19 @@ This PRD does not depend on its code: everything here works with `fluffmind serv
 
 ## 3. Goals
 
-- [ ] A local solo instance on loopback can **add a remote server** by URL + password (+ email for a
+- [x] A local solo instance on loopback can **add a remote server** by URL + password (+ email for a
       team server), and remove it; several servers at once.
-- [ ] The vault switcher shows **every vault the account can read on each server**, grouped and
+- [x] The vault switcher shows **every vault the account can read on each server**, grouped and
       labelled per server, next to the local vaults.
-- [ ] A remote vault **works like a local one** for notes, folders, tree, search, graph, tags,
+- [x] A remote vault **works like a local one** for notes, folders, tree, search, graph, tags,
       boards, daily notes, pins and live updates (SSE), within the role the remote grants.
-- [ ] An unreachable server shows its vaults as **offline**; nothing is lost while editing when the
+      Attachments (PRD-046, later) are read-only there: upload and delete are not relayed yet
+      (`foam/board/remote-servers-attachment-writes.md`).
+- [x] An unreachable server shows its vaults as **offline**; nothing is lost while editing when the
       connection drops (an unsaved edit stays in the editor and is never silently discarded).
-- [ ] The **password is never stored**; the local app keeps one revocable per-device credential per
+- [x] The **password is never stored**; the local app keeps one revocable per-device credential per
       server.
-- [ ] The remote keeps **all its own rules**: roles, grants, login rate limits and lockouts, guards,
+- [x] The remote keeps **all its own rules**: roles, grants, login rate limits and lockouts, guards,
       the 409 on a stale save.
 
 ## 4. Non-goals (v1)
@@ -196,6 +198,20 @@ local app accepts the same `api` only; otherwise the server shows `incompatible`
 - A note saved on the laptop shows in an open browser on the server in ≤ 2 s (SSE).
 - Revoking the device on the server stops the laptop's next call (`signed-out`), no retry loop.
 - An offline server never blocks the local vaults (switcher answers in ≤ 2 s).
+
+**Measured (RS6, 2026-12-09)** by `e2e/parity/remote.spec.ts` (CI job `parity-ui`, app target),
+two debug binaries on loopback (the remote origin is `http://127.0.0.1:<port>`, the SSH-tunnel case),
+three runs each:
+
+| Metric | Result |
+| ------ | ------ |
+| Add a server | 3 steps: address, password (plus the email a team server asks for), Add; its vaults then list under its name (RS5 test). |
+| Laptop save → server's open page | 5–10 ms from the laptop's "Saved" to the server tab's sidebar showing the new title; the test fails past 2 s. The way back (server save → laptop) is held to 2 s too. |
+| Device revoked on the server | the laptop's next save is `signed-out`: the edit stays, "Signed out of Dedibox — not saved", no request retries it (a focus only asks `GET /api/remotes`); Sign in again, then it saves. |
+| Offline server | `GET /api/vaults` answers in < 2 s with the remote stopped (asserted), local vaults keep working; an edit made meanwhile saves once the server is back, or is the usual 409 if the note changed there. |
+
+Not measured here: a WAN link and a real certificate (the owner's laptop against the Dedibox,
+epic acceptance).
 
 ## 11. Implementation pointer
 

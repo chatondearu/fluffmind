@@ -53,6 +53,11 @@ Obsidian `![[photo.png]]` lines render from the vault.
   GitHub vault); it calls `DELETE attachmentApi(vault, path)` with `body: {}` (A1b), refreshes the
   attachment list, and leaves the note's line in place (it then shows `broken-embed`). Hidden for
   a `read` role.
+- A remote server's vault (`server` set in `VaultInfo`, id `<server>~<vault>`): upload and "Delete
+  file" are hidden, like for a `read` role. The local binary relays attachments read-only (RS3: list
+  and serve; `POST` and `DELETE` answer 405) and RS6 (2026-12-09) chose to record that gap
+  (`apps/docs/guide/remote-servers.md`) rather than relay the streamed 25 MiB upload; relaying them
+  is a card of its own when a need shows.
 - URLs: `attachmentApi(vault, path)` (`composables/useVaultRoute.ts`, A1b) for `src`, upload
   (`vaultApi(vault, 'attachments?name=…')`) and delete.
 - i18n EN/FR for every new string (`editor-i18n.ts`, `apps/web` locales).
@@ -69,6 +74,8 @@ PR: [#224](https://github.com/chatondearu/fluffmind/pull/224).
       changes no byte.
 - [x] `read` member: no button, no slash command, paste/drop of files does nothing (text paste works).
       (By the read-only editor and the host's missing `upload`; the browser test is A4's.)
+- [x] A remote server's vault: no upload entry point and no "Delete file" (images still render).
+      (Done by RS6, PR #225, after this card merged.)
 - [x] A writer deletes an image's file from its block menu after confirming; the line stays and shows
       `broken-embed`; a `read` member has no "Delete file".
 - [x] `pnpm lint`, `pnpm typecheck`, `pnpm test` green; `cda-design-loop` run (375/768/1440).

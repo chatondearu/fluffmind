@@ -191,6 +191,16 @@ Plain Docker Compose works the same way: `cp .env.example .env`, set
 `FLUFFMIND_ADMIN_PASSWORD` (alone: a solo password lock; with `FLUFFMIND_ADMIN_EMAIL`: team
 mode), then `docker compose up --build` and open http://127.0.0.1:8788.
 
+### Laptop + server (one window)
+
+The app on your laptop can show a server's vaults next to its own: **Settings → Servers →
+Add server**, then the server's address and your password there (plus your email on a team
+server). The laptop's binary signs in as a device and keeps that credential, never the
+password; the browser only talks to the laptop. Server vaults are read and written live; when
+the server is unreachable they show "offline" and an edit in progress stays in the editor
+until it saves. HTTPS only (or an SSH tunnel to `http://127.0.0.1:<port>`); sign the laptop
+out from the server's Settings → Security. Guide: `apps/docs/guide/remote-servers.md`.
+
 ### From v1 (Node + Postgres)
 
 `pg_dump --data-only` the v1 database to a file, then, with `VAULT_PATH` / `WORKSPACES_ROOT`
