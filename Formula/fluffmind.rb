@@ -40,7 +40,8 @@ class Fluffmind < Formula
       After an upgrade, serve the new version:
         brew services restart fluffmind
       Logs: #{var}/log/fluffmind.log
-      With the service running, `fluffmind` opens the running instance in your browser.
+      With the service running, `fluffmind` opens the running instance: in its own
+      window on macOS (closing it leaves the service running), in your browser on Linux.
     EOS
   end
 
