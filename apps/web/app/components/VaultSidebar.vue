@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { FluffmindIconButton } from '@fluffmind/design-system/src/components'
+import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
+import { provideTreeDrag, ROOT_ZONE } from '../composables/useTreeDrag'
 import { endSession } from '../composables/useVaults'
 import { tagColor, vaultTags } from '../utils/shell'
 import { vaultRights } from '../utils/tree-menu'
@@ -19,6 +21,9 @@ const { effective: theme, toggle: toggleTheme } = useTheme()
 // A move made anywhere (this window, another, an agent) is followed: tabs, panes, URL (ADR-028 § 7).
 const { notes, tree, isExpanded, setExpanded, expandTo } = useVaultTree(vault, event => vaultEvent(vault.value, event))
 const rights = computed(() => vaultRights(current.value))
+// Drag and drop (PRD-047 § 6, M3): writers who may move, with a mouse, at desktop width.
+const finePointer = useMediaQuery('(pointer: fine)')
+const { item: dragged, over, hover, leave, drop, autoscroll } = provideTreeDrag(vault, computed(() => rights.value.move && finePointer.value && !props.mobile), path => setExpanded(path, true))
 const { pins } = usePins(vault)
 const palette = usePalette()
 
@@ -51,7 +56,7 @@ const snapshotDot = computed(() => ({
     <div v-if="!props.mobile" class="sidebar-head">
       <ShellVaultSwitcher />
     </div>
-    <div class="sidebar-scroll">
+    <div class="sidebar-scroll" @dragover="autoscroll">
       <div v-if="!props.mobile" class="sb-actions" data-testid="sb-actions">
         <ShellSidebarActions :read-only="readOnly" @search="palette.open('all')" @new-note="newNote" @today="todaysNote" />
       </div>
@@ -66,7 +71,14 @@ const snapshotDot = computed(() => ({
           </NuxtLink>
         </div>
         <div class="sb-section" data-testid="sb-notes">
-          <div class="sb-label">
+          <!-- The header and the zone under the tree take a drop into the vault root (M3, Q4). -->
+          <div
+            class="sb-label"
+            :class="{ 'drop-target': over === ROOT_ZONE }"
+            @dragover="hover($event, ROOT_ZONE)"
+            @dragleave="leave($event, ROOT_ZONE)"
+            @drop="drop($event, ROOT_ZONE)"
+          >
             <span>{{ t('sidebar.notes') }}</span>
             <FluffmindIconButton v-if="!readOnly" :label="t('tree.newNote')" @click="newNote">
               <span class="i-lucide-plus" aria-hidden="true" />
@@ -84,6 +96,18 @@ const snapshotDot = computed(() => ({
               @toggle="path => setExpanded(path, !isExpanded(path))"
             />
           </ul>
+          <div
+            v-if="dragged"
+            class="tree-drop-root caption"
+            :class="{ 'drop-target': over === ROOT_ZONE }"
+            data-testid="tree-drop-root"
+            @dragover="hover($event, ROOT_ZONE)"
+            @dragleave="leave($event, ROOT_ZONE)"
+            @drop="drop($event, ROOT_ZONE)"
+          >
+            <span class="i-lucide-folder-input icon" aria-hidden="true" />
+            {{ t('tree.vaultRoot') }}
+          </div>
         </div>
         <div v-if="tags.length" class="sb-section" data-testid="sb-tags">
           <div class="sb-label">

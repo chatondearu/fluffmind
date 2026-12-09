@@ -1,9 +1,11 @@
 // Tree reorganisation, card M2 (PRD-047 § 6, ADR-028 § 7): the row menu by right-click and by
 // keyboard, Move to…, Rename… (name only), folder Delete… with its counts and the
 // `unknown-files` refusal, and a second window that follows a move (a clean editor reloads, a
-// dirty one keeps its text and gets the 409). On a solo instance of its own, Handbook alone.
+// dirty one keeps its text and gets the 409). Card M3: drag and drop on desktop, none at 375 px.
+// On a solo instance of its own, Handbook alone.
 // Not a parity item: the prototype has no row menu (like attachments.spec.ts).
-import { writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { expect, freePort, test } from './parity'
@@ -24,22 +26,24 @@ const NOTES: Record<string, string> = {
 }
 
 /** Its own instance; the notes go through the API (indexed at once, not left to the watcher). */
-async function start (request: APIRequestContext, out: string) {
+// A file the app does not show (`data.bin`): deleting its folder is refused.
+const FILES: Record<string, Buffer | string> = { 'moves/sub/photo.png': PNG, 'moves/other/data.bin': 'x' }
+
+async function start (request: APIRequestContext, out: string, notes = NOTES, files = FILES) {
   const bin = process.env.PARITY_APP_BIN!
   const { startInstance } = await import('./instances.mjs')
   const instance = await startInstance({ bin, out, port: await freePort(), only: 'handbook' })
   try {
-    for (const [id, content] of Object.entries(NOTES)) {
+    for (const [id, content] of Object.entries(notes)) {
       const res = await request.put(`${instance.url}/api/notes/${id}?vault=handbook`, { data: { content } })
       expect(res.ok(), id).toBe(true)
     }
     const vault = path.join(out, 'vaults/handbook')
-    writeFileSync(path.join(vault, 'moves/sub/photo.png'), PNG)
-    // A file the app does not show: deleting its folder is refused.
-    writeFileSync(path.join(vault, 'moves/other/data.bin'), 'x')
+    for (const [file, data] of Object.entries(files)) writeFileSync(path.join(vault, file), data)
+    const photo = Object.keys(files).find(f => f.endsWith('.png'))
     // The watcher indexes the photo; a loaded macOS run may miss it (the delete counts what it has).
     await expect.poll(async () => (await (await request.get(`${instance.url}/api/attachments?vault=handbook`)).json()).attachments
-      .some((a: { path: string }) => a.path === 'moves/sub/photo.png'), { timeout: 10_000 }).toBe(true).catch(() => {})
+      .some((a: { path: string }) => a.path === photo), { timeout: 10_000 }).toBe(true).catch(() => {})
   }
   catch (error) {
     await instance.stop()
@@ -224,6 +228,94 @@ test('window B follows a move: a clean editor reloads, a dirty one keeps its tex
   }
   finally {
     await context.close()
+    await instance.stop()
+  }
+})
+
+const DRAG_NOTES: Record<string, string> = {
+  'dd/b': '# Bee\n',
+  'dd/pic': '# Pic\n\n![](photo.png)\n',
+  'dd/inner/y': '# Why\n',
+  'linker': '# Linker\n\nSee [[dd/b]] here, *kept* as is.\n',
+  'drop/x': '# Ex\n',
+}
+
+test('drag and drop: a note onto a folder, a folder onto the root, never into itself; none at 375 px (card M3)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const out = path.join(__dirname, '../../target/parity-tree-drag')
+  const { instance } = await start(page.request, out, DRAG_NOTES, { 'dd/photo.png': PNG })
+  const vault = path.join(out, 'vaults/handbook')
+  const git = (...args: string[]) => spawnSync('git', ['-C', vault, ...args], { encoding: 'utf8' }).stdout.trim()
+  const snapshot = async () => expect((await page.request.post(`${instance.url}/api/sync/snapshot?vault=handbook`, { data: {} })).ok()).toBe(true)
+  const row = (p: string) => tree(page).locator(`[data-path="${p}"]`)
+  try {
+    const { url } = instance
+    await snapshot()
+    const commits = Number(git('rev-list', '--count', 'HEAD'))
+    await page.goto(`${url}/v/handbook/n/linker`)
+    await expand(page, 'dd')
+    await expect(row('dd/b')).toHaveAttribute('draggable', 'true')
+
+    // A note onto a folder: moved on disk, the linking note changed in its link only.
+    await row('dd/b').dragTo(row('drop'))
+    await expect(page.getByRole('status').filter({ hasText: 'Moved to drop.' })).toContainText('1 link updated in 1 note.')
+    await expect.poll(() => existsSync(path.join(vault, 'drop/b.md'))).toBe(true)
+    expect(existsSync(path.join(vault, 'dd/b.md'))).toBe(false)
+    expect(readFileSync(path.join(vault, 'linker.md'), 'utf8')).toBe('# Linker\n\nSee [[drop/b]] here, *kept* as is.\n')
+    // One commit holds the move and the rewritten link (PRD-047 § 10).
+    await snapshot()
+    expect(Number(git('rev-list', '--count', 'HEAD'))).toBe(commits + 1)
+    expect(git('show', '--no-renames', '--name-only', '--format=', 'HEAD').split('\n').sort()).toEqual(['dd/b.md', 'drop/b.md', 'linker.md'])
+
+    // A note with an embedded image: its relative path follows, the image still shows.
+    await row('dd/pic').dragTo(row('drop'))
+    await expect.poll(() => existsSync(path.join(vault, 'drop/pic.md'))).toBe(true)
+    expect(readFileSync(path.join(vault, 'drop/pic.md'), 'utf8')).toBe('# Pic\n\n![](../dd/photo.png)\n')
+    await page.goto(`${url}/v/handbook/n/drop/pic`)
+    await expect(page.getByRole('main').locator('img[src="/api/attachments/dd/photo.png?vault=handbook"]')).toHaveJSProperty('naturalWidth', 1)
+
+    // A folder over its own child folder: no highlight, no drop; another folder lights up.
+    await expand(page, 'dd')
+    await expand(page, 'inner')
+    // Blink sends `dragover` from the second move over the same element on (then on a timer).
+    const dragOver = async (p: string) => {
+      await row(p).hover({ position: { x: 60, y: 8 } })
+      await row(p).hover({ position: { x: 62, y: 8 } })
+    }
+    await row('dd').hover()
+    await page.mouse.down()
+    await dragOver('dd/inner')
+    await expect(tree(page).getByTestId('tree-drop-root')).toBeVisible()
+    await expect(row('dd/inner')).not.toHaveClass(/drop-target/)
+    await dragOver('drop')
+    await expect(row('drop')).toHaveClass(/drop-target/)
+    await dragOver('dd/inner')
+    await expect(row('dd/inner')).not.toHaveClass(/drop-target/)
+    await expect(row('drop')).not.toHaveClass(/drop-target/)
+    await page.mouse.up()
+    await expect(tree(page).getByTestId('tree-drop-root')).toHaveCount(0)
+    // No call made: no refusal (`into-itself`) toast.
+    await expect(page.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0)
+    expect(existsSync(path.join(vault, 'dd/inner/y.md'))).toBe(true)
+
+    // A folder onto the "Notes" header: the vault root.
+    await row('dd/inner').dragTo(tree(page).getByTestId('sb-notes').locator('.sb-label'))
+    await expect(page.getByRole('status').filter({ hasText: 'Moved to Vault root.' })).toBeVisible()
+    await expect.poll(() => existsSync(path.join(vault, 'inner/y.md'))).toBe(true)
+    expect(existsSync(path.join(vault, 'dd/inner'))).toBe(false)
+
+    // 375 px: no drag; a long press opens the row menu (M2).
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.getByRole('button', { name: 'Open sidebar' }).click()
+    await expect(row('linker')).toBeVisible()
+    await expect(tree(page).locator('[draggable="true"]')).toHaveCount(0)
+    const box = (await row('linker').boundingBox())!
+    await row('linker').locator('a').dispatchEvent('pointerdown', { pointerType: 'touch', isPrimary: true, clientX: box.x + 40, clientY: box.y + 10 })
+    await expect(page.getByRole('menu').getByRole('menuitem', { name: 'Move to…' })).toBeVisible()
+  }
+  finally {
     await instance.stop()
   }
 })
