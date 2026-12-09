@@ -6,6 +6,48 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0-beta.5] - 2026-12-09
+
+Reorganise a vault from the tree: move and rename notes and folders, and every link to them
+follows.
+
+### Upgrade notes
+
+- **Rolling back to 2.0.0-beta.3 or earlier still needs every app signed out first**
+  (Settings → Security, or `DELETE /api/devices/{id}` / `DELETE /api/sessions/{id}`): those
+  binaries do not know session kinds and would accept a device credential as a session cookie,
+  on every route. Or restore the `/data` backup taken before the upgrade
+  ([RELEASING.md](./RELEASING.md#roll-back)). See the 2.0.0-beta.4 notes.
+- **A move or rename now edits the notes that link to what moved** (their body and their
+  properties). On a Git or GitHub vault the next snapshot commits those edits with the move.
+- A move a crash interrupted is finished at the next start of this version. Roll back after a
+  clean stop: an earlier binary leaves such a move half done (the item moved, links not yet
+  rewritten).
+
+### Added
+
+- **Move and rename from the tree** (PRD-047). Right-click a note or folder row, use its `⋯`
+  button or a long press (touch) for **Move to…** (the command palette lists "Vault root", then
+  the folders), **Rename…** (the name only), **New note here**, **New folder here** and
+  **Delete…** (a folder says how many notes and files go with it). Every action works from the
+  keyboard. Open tabs, the split view and the address follow the moved items in every window; a
+  clean editor on a rewritten note reloads, one with unsaved edits keeps them and shows the
+  conflict on save. A toast says where the item went and how many links were updated, and names
+  the notes left as they were. Readers see no writing action. On a vault of a remote server,
+  Move to… and Rename… show only while the server is online and runs this version or later.
+- **Links follow a move or rename** (ADR-028). Every link to what moved is rewritten,
+  vault-wide: wikilinks (with `|alias`, `#heading`, `#^block`, `![[embeds]]`), Markdown links
+  and images, reference definitions, and links or relative paths held in note properties
+  (patched in place, in the value's own quoting style); the relative links inside a moved note
+  follow too. A bare `[[name]]` stays while it still finds a single note, else it becomes a
+  path. Only the link targets change, every other byte stays (the link's form, `.md`, `<angle>`
+  or percent-encoding, `#fragment`, titles); it is all or nothing and survives a crash. A note it
+  cannot rewrite safely (not UTF-8, unreadable properties, a style it cannot patch, changed on
+  disk meanwhile, …) is left as it was and named with its reason. API: a move's answer adds
+  `links: { notes, links, skipped: [{ id, reason }] }`, `/health` adds `relink: true`,
+  `/api/vaults` adds each vault's `roots` (content roots; the first one is Move to…'s "Vault
+  root") and a remote vault's `server.relink`.
+
 ### Changed
 
 - **Moves and renames are guarded** (ADR-028, card M1a). Moving or renaming a note or folder
@@ -313,7 +355,8 @@ on a copy of your notes first, and report issues on GitHub.
 - **macOS binaries are not signed** yet: the first run needs
   `xattr -d com.apple.quarantine fluffmind` (README § Laptop).
 
-[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.4...HEAD
+[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.5...HEAD
+[2.0.0-beta.5]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.4...v2.0.0-beta.5
 [2.0.0-beta.4]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.3...v2.0.0-beta.4
 [2.0.0-beta.3]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.2...v2.0.0-beta.3
 [2.0.0-beta.2]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.1...v2.0.0-beta.2
