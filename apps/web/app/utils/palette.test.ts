@@ -78,6 +78,29 @@ describe('paletteItems', () => {
     expect(items({ mode: 'link', recent: [] })).toHaveLength(4)
   })
 
+  it('lists matching vault files under Attachments, after the notes, in the link picker only (card A3)', () => {
+    const attachments = [
+      { path: 'attachments/spec.pdf', size: 1 },
+      { path: 'attachments/roadmap.png', size: 1 },
+      { path: 'trips/photo.png', size: 1 },
+      { path: 'archive/photo.png', size: 1 },
+    ]
+    expect(items({ mode: 'link', query: 'spe', attachments })).toEqual([
+      { kind: 'attachment', group: 'attachments', path: 'attachments/spec.pdf', label: 'spec.pdf', insert: 'spec.pdf' },
+    ])
+    // A file named like a note: the note under Notes first, the file under Attachments only,
+    // inserted with its extension.
+    expect(items({ mode: 'link', query: 'roadmap', attachments }).map(i => [i.group, i.kind === 'attachment' ? i.insert : i.kind === 'note' && i.id])).toEqual([
+      ['notes', 'roadmap'],
+      ['attachments', 'roadmap.png'],
+    ])
+    // Two files share a name: the vault path, which resolves to one.
+    expect(items({ mode: 'link', query: 'photo', attachments }).map(i => i.kind === 'attachment' && i.insert)).toEqual(['trips/photo.png', 'archive/photo.png'])
+    expect(items({ mode: 'notes', query: 'spe', attachments })).toEqual([{ kind: 'create', group: 'create', title: 'spe' }])
+    expect(items({ query: 'spe', attachments }).some(i => i.kind === 'attachment')).toBe(false)
+    expect(items({ mode: 'link', attachments }).some(i => i.kind === 'attachment')).toBe(false)
+  })
+
   it('filters vaults by name', () => {
     expect(items({ mode: 'vaults', query: 'NEO' })).toEqual([{ kind: 'vault', group: 'vaults', vault: 'neomind', label: 'neomind' }])
   })

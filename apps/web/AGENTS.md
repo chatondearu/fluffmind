@@ -85,7 +85,14 @@ a class in `server.rs::need` and a row in its route-table tests.
   PRD-046 § 6) against `useAttachments(vault)` (`GET /api/attachments`, refreshed on an
   `attachment` event); a writer uploads by paste, drop, the slash menu's "Image or file" and
   "Attach file" (`useAttachTarget`: the top bar, the mobile `⋯` menu), which write
-  `![](<note-relative path>)`, and deletes from the image block's menu after a confirm.
+  `![](<note-relative path>)`, and deletes from the image block's menu after a confirm. Card A3:
+  a vault PDF line is `PdfEmbed` (the browser's viewer in an un-sandboxed `iframe`, or the
+  `attachment-card` below 768px and where `navigator.pdfViewerEnabled` is false, as in headless
+  Chromium), with "Open" and a writer's "Delete file"; a wikilink or relative Markdown link with an
+  attachment extension resolves by the attachment rules (`PreviewLinks.attachment`) and opens the
+  file in a new tab (`NotePane` never creates a note for it); the `[[` picker lists matching files
+  under "Attachments" from the cached list (`cachedAttachments`, `attachmentLinkText`). Browser
+  checks: the app-only `e2e/parity/attachments.spec.ts`.
 - The editor's strings are the app's `editor.*` messages: a page mounting `BlockEditor` calls
   `provideEditorTranslate` (the package shows the key when nobody does).
 - "Today's note": `utils/daily-note.ts` (Foam template variables, `foam_template.filepath`,

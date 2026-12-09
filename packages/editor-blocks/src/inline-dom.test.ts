@@ -166,6 +166,36 @@ describe('inline-dom', () => {
       expect(root.textContent).toBe('See roadmap and glossary #process, not a#b. #code')
     })
 
+    it('opens links to vault files in a new tab, by the attachment rules (card A3)', () => {
+      const asked: Array<[string, boolean]> = []
+      const files = {
+        ...preview,
+        resolve: (target: string) => target === 'Plan' || target === 'spec' ? target : null,
+        attachment: (target: string, markdown: boolean) => {
+          asked.push([target, markdown])
+          return target.endsWith('spec.pdf') || target === 'photo.png' ? `/api/attachments/attachments/${target.split('/').pop()}?vault=handbook` : null
+        },
+      }
+      const root = document.createElement('div')
+      writeInlinesToDom(root, parseInlineMarkdown('[[spec.pdf]] [[photo.png|Photo]] [spec](../attachments/spec.pdf) [[Plan]] [[x.html]] [[../../etc/passwd.pdf]] [web](https://example.com/a.pdf)'), files)
+      const links = Array.from(root.querySelectorAll('a')).map(a => [a.textContent, a.getAttribute('href'), a.getAttribute('target'), a.getAttribute('rel'), a.dataset.testid])
+      expect(links).toEqual([
+        ['spec.pdf', '/api/attachments/attachments/spec.pdf?vault=handbook', '_blank', 'noopener noreferrer', 'attachment-link'],
+        ['Photo', '/api/attachments/attachments/photo.png?vault=handbook', '_blank', 'noopener noreferrer', 'attachment-link'],
+        ['spec', '/api/attachments/attachments/spec.pdf?vault=handbook', '_blank', 'noopener noreferrer', 'attachment-link'],
+        ['Plan', '/v/handbook/n/Plan', null, null, 'wikilink'],
+        // Not an allowed type: the note rules (unresolved here: a click creates the note).
+        ['x.html', '#', null, null, 'wikilink-unresolved'],
+        // Unresolved file: no href, so no route and no "Create note".
+        ['../../etc/passwd.pdf', null, null, null, 'attachment-unresolved'],
+        ['web', 'https://example.com/a.pdf', '_blank', 'noopener noreferrer', undefined],
+      ])
+      expect(asked).toEqual([['spec.pdf', false], ['photo.png', false], ['../attachments/spec.pdf', true], ['../../etc/passwd.pdf', false]])
+      // Without a resolver (a board card), a file link is unresolved, never a note to create.
+      writeInlinesToDom(root, parseInlineMarkdown('[[spec.pdf]]'), preview)
+      expect(root.querySelector('a')?.dataset.testid).toBe('attachment-unresolved')
+    })
+
     it('never turns note text into markup', () => {
       const root = document.createElement('div')
       writeInlinesToDom(root, parseInlineMarkdown('<img src=x onerror="alert(1)"> [x](javascript:alert(1)) #<b>t</b>'), preview)

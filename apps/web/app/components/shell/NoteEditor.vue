@@ -16,6 +16,7 @@ import { useLeaveGuard } from '../../composables/useLeaveGuard'
 import {
   ATTACHMENT_ACCEPT,
   isImageAttachment,
+  isPdfAttachment,
   isRemoteVault,
   relativeLink,
   resolveAttachment,
@@ -87,22 +88,29 @@ const { data: vaultData } = useVaultNotes(props.vault)
 const vaultNotes = computed(() =>
   (vaultData.value?.notes ?? []).map(note => ({ id: note.id, title: note.title })),
 )
-// Read the notes here, not in `resolve`: a list that arrives after the note re-renders it.
+// Vault files in the note (PRD-046 § 6, ADR-026): image and PDF lines and links to files resolve
+// against the vault's attachment list; a writer uploads (paste, drop, "Attach file", "Image or
+// file") and deletes.
+const toast = useToast()
+const { attachments, refresh: refreshFiles } = useAttachments(props.vault)
+
+// Read the notes and files here, not in `resolve`: a list that arrives after the note re-renders it.
 const preview = computed<PreviewLinks>(() => {
   const notes = vaultData.value?.notes ?? []
+  const list = attachments.value ?? []
   return {
     resolve: target => resolveWikilink(target, notes),
     noteHref: id => notePath(props.vault, id),
     tagHref: tag => tagPath(props.vault, tag),
     tagColor,
+    attachment: (target, markdown) => {
+      const found = resolveAttachment(noteId.value, target, !markdown, list)
+      return 'path' in found ? attachmentApi(props.vault, found.path) : null
+    },
   }
 })
 const icon = computed(() => typeof frontmatter.value.icon === 'string' ? frontmatter.value.icon : '')
 
-// Vault files in the note (PRD-046 § 6, ADR-026): image lines resolve against the vault's
-// attachment list; a writer uploads (paste, drop, "Attach file", "Image or file") and deletes.
-const toast = useToast()
-const { attachments, refresh: refreshFiles } = useAttachments(props.vault)
 const deleting = ref<string | null>(null)
 /** A writer on a local vault (a remote one's relay refuses uploads and deletes: card remote-servers-attachment-writes). */
 const canChangeFiles = computed(() => !props.readOnly && !isRemoteVault(props.vault))
@@ -154,7 +162,9 @@ const files = computed<EditorFiles>(() => {
       if ('ambiguous' in found) return { broken: 'ambiguous', count: found.ambiguous }
       if (!('path' in found)) return { broken: 'missing' }
       const src = attachmentApi(props.vault, found.path)
-      return isImageAttachment(found.path) ? { src, path: found.path } : { broken: 'file', open: src, path: found.path }
+      if (isImageAttachment(found.path)) return { src, path: found.path }
+      if (isPdfAttachment(found.path)) return { pdf: src, path: found.path, size: list.find(a => a.path === found.path)!.size }
+      return { broken: 'file', open: src, path: found.path }
     },
     upload: canChangeFiles.value ? upload : undefined,
     remove: canChangeFiles.value ? (path) => { deleting.value = path } : undefined,

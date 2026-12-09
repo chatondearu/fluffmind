@@ -1,6 +1,7 @@
 // Pure helpers of the command palette and quick switcher (PRD-044 UI-4, prototype
 // paletteItems / commands): which commands a session gets, and the result list of a query.
 
+import { attachmentLinkText, type AttachmentEntry } from './attachments'
 import { groupVaults, type RemoteServer, type RemoteStatus } from './remotes'
 
 /** `GET /api/search` hit: `snippet` when only the body matched. */
@@ -42,10 +43,12 @@ export function availableCommands(session: { readOnly: boolean, lockable: boolea
   })
 }
 
-export type PaletteGroup = 'recent' | 'notes' | 'tags' | 'commands' | 'create' | 'vaults'
+export type PaletteGroup = 'recent' | 'notes' | 'attachments' | 'tags' | 'commands' | 'create' | 'vaults'
 
 export type PaletteItem
   = | { kind: 'note', group: 'recent' | 'notes', id: string, label: string, board: boolean, snippet?: string }
+    /** `insert`: what the `[[` picker writes between the brackets (`attachmentLinkText`). */
+    | { kind: 'attachment', group: 'attachments', path: string, label: string, insert: string }
     | { kind: 'tag', group: 'tags', tag: string, count: number }
     | { kind: 'command', group: 'commands', command: CommandId, label: string, icon: string, hint?: string }
     | { kind: 'create', group: 'create', title: string }
@@ -63,6 +66,8 @@ export interface PaletteInput {
   commands: { id: CommandId, label: string, icon: string, hint?: string }[]
   /** This computer's vaults, then each remote server's (RS5), as `GET /api/vaults` lists them. */
   vaults: { id: string, name: string, server?: RemoteServer, status?: RemoteStatus }[]
+  /** The vault's files (the cached `GET /api/attachments`): the link picker's "Attachments". */
+  attachments?: AttachmentEntry[]
 }
 
 /** Rows under one heading: the group, and a vault's server (RS5: one heading per server). */
@@ -104,6 +109,12 @@ export function paletteItems(input: PaletteInput): PaletteItem[] {
     const items = matches(10)
     if (input.mode === 'notes' && !input.notes.some(n => n.title.toLowerCase() === q))
       items.push({ kind: 'create', group: 'create', title: raw })
+    // The link picker: vault files after the notes (PRD-046 § 6), matched on their path.
+    if (input.mode === 'link') {
+      const files = input.attachments ?? []
+      items.push(...files.filter(a => a.path.toLowerCase().includes(q)).slice(0, 5)
+        .map((a): PaletteItem => ({ kind: 'attachment', group: 'attachments', path: a.path, label: a.path.slice(a.path.lastIndexOf('/') + 1), insert: attachmentLinkText(a.path, files) })))
+    }
     return items
   }
 

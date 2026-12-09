@@ -23,11 +23,41 @@ export function embedSize(size: string | undefined): { width?: number, height?: 
  */
 export type FileView =
   | { src: string, path?: string }
+  /** A vault PDF: the `pdf-frame`, or the `attachment-card` where it cannot show inline. */
+  | { pdf: string, path: string, size: number }
   /**
    * Not shown: `missing`, `ambiguous` (`count` files share its name), `unsafe` (a refused URL)
    * or `file` (a vault file that is not an image: `open` opens it).
    */
   | { broken: 'missing' | 'ambiguous' | 'unsafe' | 'file', count?: number, open?: string, path?: string }
+
+/**
+ * How a vault PDF shows (ADR-026 § 5): the browser's viewer in a frame, or the card below 768px
+ * and where the browser has no inline viewer (`navigator.pdfViewerEnabled`, false in headless
+ * Chromium; absent in older browsers, which get the frame).
+ */
+export function pdfLayout(narrow: boolean, pdfViewerEnabled: boolean | undefined): 'frame' | 'card' {
+  return narrow || pdfViewerEnabled === false ? 'card' : 'frame'
+}
+
+/** `1536` → `1.5 KB` (decimal units, like the OS file browsers), in the browser's locale. */
+export function fileSize(bytes: number, locale?: string): string {
+  const [value, unit] = bytes < 1000 ? [bytes, 'byte'] : bytes < 1e6 ? [bytes / 1e3, 'kilobyte'] : [bytes / 1e6, 'megabyte']
+  // `narrow` for bytes: "45B", not "45 byte".
+  return new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: unit === 'byte' ? 'narrow' : 'short', maximumFractionDigits: 1 }).format(value)
+}
+
+/**
+ * A rendered line's link to a vault file (ADR-026 § 2): a Markdown link whose relative path, or
+ * a wikilink whose target, has an attachment extension. http(s) and other schemes, and a
+ * protocol-relative `//host/…`, stay web links.
+ */
+export function attachmentLinkTarget(url: string, markdown: boolean): string | null {
+  if (!markdown) return isAttachmentTarget(url) ? url : null
+  const safe = sanitizeLinkUrl(url, 'image')
+  if (!safe || /^[a-z][a-z0-9+.-]*:/i.test(safe.replace(/[\u0000- \u007F-\u009F]/g, ''))) return null
+  return isAttachmentTarget(safe.split('?')[0]!) ? safe : null
+}
 
 /** The host app's vault files, for image blocks and uploads (PRD-046 § 6). */
 export interface EditorFiles {

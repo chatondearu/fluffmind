@@ -64,7 +64,8 @@ function onClick(event: MouseEvent) {
     return
   }
   const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-wikilink]')
-  if (!link) return
+  // A link to a vault file opens it in a new tab (its own href), never a note (ADR-026 § 2).
+  if (!link || link.dataset.attachment) return
   event.preventDefault()
   const target = link.dataset.target ?? ''
   const id = resolveWikilink(target, vaultData.value?.notes ?? [])

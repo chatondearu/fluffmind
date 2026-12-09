@@ -692,6 +692,17 @@ let menuCount = 0
 .broken-embed .broken-icon { width: 1rem; height: 1rem; }
 .broken-embed .broken-target { font-family: var(--fm-font-mono); overflow-wrap: anywhere; }
 .broken-embed a { color: var(--fm-link); }
+/* DESIGN.md `pdf-frame`, `attachment-card` (card A3). */
+.pdf-frame { overflow: hidden; border: 0.0625rem solid var(--fm-hairline); border-radius: var(--fm-radius-md); }
+.pdf-frame .file-bar { display: flex; align-items: center; gap: var(--fm-space-xs); padding: var(--fm-space-xxs) var(--fm-space-xs); border-bottom: 0.0625rem solid var(--fm-hairline); font-size: var(--fm-text-ui); }
+.pdf-frame .file-icon { width: 1rem; height: 1rem; flex: none; color: var(--fm-slate); }
+.pdf-frame .pdf-view { display: block; width: 100%; aspect-ratio: 4 / 3; max-height: 70vh; border: 0; }
+.attachment-card { display: flex; align-items: center; gap: var(--fm-space-xs); padding: var(--fm-space-sm); border: 0.0625rem solid var(--fm-hairline); border-radius: var(--fm-radius-md); }
+.attachment-card .card-icon { width: 1.25rem; height: 1.25rem; flex: none; color: var(--fm-slate); }
+.attachment-card .file-name { display: flex; flex-direction: column; }
+.attachment-card .card-name { font-size: var(--fm-text-ui); font-weight: 500; color: var(--fm-ink); }
+.attachment-card .card-size { font-size: var(--fm-text-caption); color: var(--fm-slate); }
+.pdf-frame .file-name, .attachment-card .file-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .blocks > .add-block { margin-top: var(--fm-space-xs); padding: 0 var(--fm-space-xs); color: var(--fm-slate); }
 .blocks > .add-block .add-block-icon { width: 1rem; height: 1rem; }
 .block-menu {

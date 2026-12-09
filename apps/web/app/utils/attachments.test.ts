@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
 
-import { isRemoteVault, relativeLink,resolveAttachment, uploadError, uploadName, uploadPrecheck, type AttachmentEntry } from './attachments'
+import {
+  attachmentLinkText,
+  isImageAttachment,
+  isPdfAttachment,
+  isRemoteVault,
+  relativeLink,
+  resolveAttachment,
+  uploadError,
+  uploadName,
+  uploadPrecheck,
+  type AttachmentEntry,
+} from './attachments'
 
 const files = (...paths: string[]): AttachmentEntry[] => paths.map(path => ({ path, size: 1 }))
 
@@ -39,10 +50,36 @@ describe('resolveAttachment (PRD-046 § 6)', () => {
     expect(resolveAttachment('index', 'trips/photo.png', true, vault)).toEqual({ path: 'trips/photo.png' })
   })
 
+  it('never resolves an Obsidian target that climbs above the vault root (card A3)', () => {
+    const withPasswd = files(...vault.map(a => a.path), 'etc/passwd.pdf')
+    expect(resolveAttachment('index', '../../etc/passwd.pdf', true, withPasswd)).toEqual({ missing: true })
+    expect(resolveAttachment('projects/plan', '../etc/passwd.pdf', true, withPasswd)).toEqual({ missing: true })
+    expect(resolveAttachment('index', 'etc/passwd.pdf', true, withPasswd)).toEqual({ path: 'etc/passwd.pdf' })
+  })
+
   it('ignores an `|alt` and a `#heading` suffix', () => {
     expect(resolveAttachment('index', 'y.png|A view', true, vault)).toEqual({ path: 'projects/assets/y.png' })
     expect(resolveAttachment('index', 'a.png#section', true, vault)).toEqual({ path: 'attachments/a.png' })
     expect(resolveAttachment('index', '|alt', true, vault)).toEqual({ missing: true })
+  })
+})
+
+describe('attachmentLinkText (the `[[` picker, card A3)', () => {
+  const vault = files('attachments/spec.pdf', 'trips/photo.png', 'archive/Photo.PNG')
+
+  it('inserts the file name when unique, else the vault path', () => {
+    expect(attachmentLinkText('attachments/spec.pdf', vault)).toBe('spec.pdf')
+    expect(attachmentLinkText('trips/photo.png', vault)).toBe('trips/photo.png')
+    expect(attachmentLinkText('archive/Photo.PNG', vault)).toBe('archive/Photo.PNG')
+  })
+
+  it('inserts what resolves back to the same file', () => {
+    for (const { path } of vault)
+      expect(resolveAttachment('index', attachmentLinkText(path, vault), true, vault)).toEqual({ path })
+  })
+
+  it('tells a PDF from an image', () => {
+    expect([isPdfAttachment('a/Doc.PDF'), isPdfAttachment('a.png'), isImageAttachment('a.pdf')]).toEqual([true, false, false])
   })
 })
 

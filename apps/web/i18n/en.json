@@ -356,6 +356,7 @@
     "create": "Create note “{title}”",
     "current": "current",
     "group": {
+      "attachments": "Attachments",
       "commands": "Commands",
       "create": "Create",
       "notes": "Notes",

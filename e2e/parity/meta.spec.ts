@@ -68,10 +68,10 @@ test('meta: with a team instance in the run, team tests run there (signed in) an
 test('meta: item tests never skip on their own (the shape gate is the only way out)', () => {
   test.skip(test.info().project.name !== 'prototype', 'repository check, once per run')
   const offenders = readdirSync(__dirname)
-    // first-load.spec.ts, one-vault.spec.ts, github.spec.ts and remote.spec.ts hold no item: they
-    // skip the prototype, which has no API (the last three also need PARITY_APP_BIN for their
-    // instances).
-    .filter(f => f.endsWith('.spec.ts') && !['meta.spec.ts', 'screens.spec.ts', 'first-load.spec.ts', 'one-vault.spec.ts', 'github.spec.ts', 'remote.spec.ts'].includes(f))
+    // first-load.spec.ts, one-vault.spec.ts, github.spec.ts, remote.spec.ts and attachments.spec.ts
+    // hold no item: they skip the prototype, which has no API (the last four also need
+    // PARITY_APP_BIN for their instances).
+    .filter(f => f.endsWith('.spec.ts') && !['meta.spec.ts', 'screens.spec.ts', 'first-load.spec.ts', 'one-vault.spec.ts', 'github.spec.ts', 'remote.spec.ts', 'attachments.spec.ts'].includes(f))
     .filter(f => /test\.(?:skip|fixme|fail)\s*\(/.test(readFileSync(path.join(__dirname, f), 'utf8')))
   expect(offenders).toEqual([])
 })
