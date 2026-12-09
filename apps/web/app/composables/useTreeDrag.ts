@@ -22,6 +22,8 @@ function treeDrag(vault: Ref<string>, enabled: Ref<boolean>, expand: (path: stri
   const item = ref<{ path: string, folder: boolean } | null>(null)
   /** The zone under the pointer that takes the item: a folder path or `ROOT_ZONE`. */
   const over = ref<string | null>(null)
+  /** The zone under the pointer that cannot take it (`data-drop="none"` on its row). */
+  const refused = ref<string | null>(null)
   let timer: ReturnType<typeof setTimeout> | undefined
   let timerFor: string | null = null
 
@@ -38,6 +40,8 @@ function treeDrag(vault: Ref<string>, enabled: Ref<boolean>, expand: (path: stri
   function start(event: DragEvent, path: string, folder: boolean) {
     if (!enabled.value || !event.dataTransfer) return
     event.dataTransfer.effectAllowed = 'move'
+    // Only our type: a link's URL or text dropped on an editor would write into its note.
+    event.dataTransfer.clearData()
     event.dataTransfer.setData(TYPE, path)
     item.value = { path, folder }
   }
@@ -49,11 +53,13 @@ function treeDrag(vault: Ref<string>, enabled: Ref<boolean>, expand: (path: stri
     if (!allowed(zone)) {
       event.dataTransfer.dropEffect = 'none'
       if (over.value === zone) over.value = null
+      refused.value = zone
       return
     }
     event.preventDefault()
     event.dataTransfer.dropEffect = 'move'
     over.value = zone
+    refused.value = null
     if (zone !== ROOT_ZONE && timerFor !== zone) {
       stopTimer()
       timerFor = zone
@@ -67,6 +73,7 @@ function treeDrag(vault: Ref<string>, enabled: Ref<boolean>, expand: (path: stri
     const { left, right, top, bottom } = (event.currentTarget as HTMLElement).getBoundingClientRect()
     if (event.clientX >= left && event.clientX < right && event.clientY >= top && event.clientY < bottom) return
     if (over.value === zone) over.value = null
+    if (refused.value === zone) refused.value = null
     if (timerFor === zone) stopTimer()
   }
 
@@ -74,6 +81,7 @@ function treeDrag(vault: Ref<string>, enabled: Ref<boolean>, expand: (path: stri
   function end() {
     item.value = null
     over.value = null
+    refused.value = null
     stopTimer()
   }
 
@@ -95,7 +103,7 @@ function treeDrag(vault: Ref<string>, enabled: Ref<boolean>, expand: (path: stri
     else if (event.clientY > bottom - EDGE) list.scrollTop += STEP
   }
 
-  return { enabled, item, over, start, hover, leave, drop, end, autoscroll }
+  return { enabled, item, over, refused, start, hover, leave, drop, end, autoscroll }
 }
 
 type TreeDrag = ReturnType<typeof treeDrag>
