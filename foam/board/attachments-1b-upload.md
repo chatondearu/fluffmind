@@ -1,6 +1,6 @@
 ---
 title: "feat(server): attachment upload and delete (streamed 25 MiB cap, name sanitizer, octet-stream CSRF rule, tree cap)"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-09
 blocked_by: [attachments-1a-serve-list]
@@ -59,6 +59,8 @@ overwrite a file, exhaust memory, bypass the CSRF rule, or push a GitHub vault o
 - [x] A snapshot after an upload commits the file (test with `git = "commit"`).
 - [x] `tests/solo_lock.rs` and `tests/team_mode.rs` list the routes (route-table rows).
 - [x] Clippy, fmt, `cargo test`, `pnpm run parity` clean.
+
+PR: https://github.com/chatondearu/fluffmind/pull/220
 
 Tests: `crates/fluffmind-server/tests/attachment_upload.rs` (names, symlinks, types, sizes, CSRF,
 collisions, content roots, interrupted and stalled uploads, delete, note ops), the snapshot case in
