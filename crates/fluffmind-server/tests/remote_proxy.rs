@@ -468,7 +468,6 @@ async fn only_allowlisted_routes_on_a_valid_registered_vault_leave() {
     for (method, uri) in [
         (Method::GET, "/api/session?vault=fake~notes"),
         (Method::GET, "/api/vaults?vault=fake~notes"),
-        (Method::GET, "/api/events?vault=fake~notes"),
         (Method::GET, "/api/remotes?vault=fake~notes"),
         (Method::GET, "/api/admin/vaults?vault=fake~notes"),
         (Method::GET, "/api/devices?vault=fake~notes"),
@@ -909,6 +908,243 @@ async fn concurrent_lists_probe_a_remote_once() {
         .filter(|s| s.1 == "/health")
         .count();
     assert_eq!(health, 1);
+}
+
+/// An open local event stream (`/api/events`): its events' JSON, one at a time.
+struct Events {
+    body: Body,
+    pending: String,
+}
+
+impl Events {
+    async fn open(app: &Router, uri: &str) -> Self {
+        let response = app
+            .clone()
+            .oneshot(request(Method::GET, uri, None))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{uri}");
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "text/event-stream"
+        );
+        Self {
+            body: response.into_body(),
+            pending: String::new(),
+        }
+    }
+
+    /// The next event's data, `None` once the stream ended; fails after 5 s without either.
+    async fn next(&mut self) -> Option<Value> {
+        loop {
+            if let Some(end) = self.pending.find("\n\n") {
+                let block: String = self.pending.drain(..end + 2).collect();
+                if let Some(data) = block.lines().find_map(|l| l.strip_prefix("data: ")) {
+                    return Some(serde_json::from_str(data).unwrap());
+                }
+                continue;
+            }
+            let frame = tokio::time::timeout(std::time::Duration::from_secs(5), self.body.frame())
+                .await
+                .expect("neither an event nor the end in 5 s");
+            match frame {
+                Some(Ok(frame)) => {
+                    if let Ok(data) = frame.into_data() {
+                        self.pending.push_str(&String::from_utf8_lossy(&data));
+                    }
+                }
+                _ => return None,
+            }
+        }
+    }
+}
+
+/// A remote whose `/api/events` sends `chunks`, then stays open; other paths answer `{ ok }`.
+/// It records every request.
+async fn streaming(chunks: Vec<String>) -> (String, Seen) {
+    let seen: Seen = Arc::default();
+    let log = seen.clone();
+    let app = Router::new().fallback(move |request: Request<Body>| {
+        let (log, chunks) = (log.clone(), chunks.clone());
+        async move {
+            let uri = request.uri().to_string();
+            log.lock()
+                .unwrap()
+                .push((request.method().clone(), uri, request.headers().clone()));
+            if request.uri().path() != "/api/events" {
+                return Json(json!({ "ok": true })).into_response();
+            }
+            let body = tokio_stream::StreamExt::chain(
+                tokio_stream::iter(chunks.into_iter().map(Ok::<_, std::io::Error>)),
+                tokio_stream::pending(),
+            );
+            let event_stream = [(header::CONTENT_TYPE, "text/event-stream")];
+            (event_stream, Body::from_stream(body)).into_response()
+        }
+    });
+    (serve(app).await, seen)
+}
+
+/// RS4 acceptance: a save on the remote reaches the local stream as an event of the local id;
+/// the device revoked on the remote (RS1) ends it.
+#[tokio::test]
+async fn a_remote_save_reaches_the_local_stream_under_the_local_id() {
+    let remote = team();
+    let origin = serve(remote.app.clone()).await;
+    let local = local(None, None);
+    add(&local, &origin, "writer@example.org").await;
+    let mut events = Events::open(&local.app, "/api/events?vault=dedibox~notes").await;
+    let mut mine = Events::open(&local.app, "/api/events?vault=notes").await;
+
+    let body = json!({ "id": "ideas", "content": "# Ideas\n" });
+    let saved = call(
+        &local.app,
+        request(Method::POST, "/api/notes?vault=dedibox~notes", Some(body)),
+    )
+    .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.text);
+    assert_eq!(
+        events.next().await,
+        Some(
+            json!({ "type": "vault-invalidate", "workspaceId": "dedibox~notes",
+                     "reason": "note-write", "noteId": "ideas" })
+        )
+    );
+    // A local save is the local stream's, never the remote's.
+    let body = json!({ "id": "here", "content": "# Here\n" });
+    let here = call(
+        &local.app,
+        request(Method::POST, "/api/notes?vault=notes", Some(body)),
+    )
+    .await;
+    assert_eq!(here.status, StatusCode::OK, "{}", here.text);
+    assert_eq!(mine.next().await.unwrap()["workspaceId"], "notes");
+
+    let token = stored(&local.data, "dedibox").0.unwrap();
+    let auth = format!("Bearer {token}");
+    let logout = with(
+        request(Method::POST, "/logout", Some(json!({}))),
+        &[("authorization", &auth)],
+    );
+    assert_eq!(call(&remote.app, logout).await.status, StatusCode::OK);
+    assert_eq!(events.next().await, None);
+}
+
+#[tokio::test]
+async fn a_remote_event_is_relayed_under_the_local_id_up_to_64_kib() {
+    let big = format!("data: {}\n\n", "x".repeat(65 * 1024));
+    let (origin, seen) = streaming(vec![
+        ": keep-alive\n\n".into(),
+        "data: {\"type\":\"vault-invalidate\",\"workspaceId\":\"notes\",\"reason\":\"index\"}\r\n\r\n"
+            .into(),
+        big,
+        "data: {\"type\":\"vault-invalidate\",\"workspaceId\":\"notes\",\"reason\":\"tree\"}\n\n"
+            .into(),
+    ])
+    .await;
+    let local = local(None, None);
+    register(&local, "fake", &origin);
+    for headers in [
+        vec![("host", "evil.example")],
+        vec![("sec-fetch-site", "cross-site")],
+    ] {
+        let uri = "/api/events?vault=fake~notes";
+        let refused = call(&local.app, with(request(Method::GET, uri, None), &headers)).await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{headers:?}");
+    }
+    let post = request(
+        Method::POST,
+        "/api/events?vault=fake~notes",
+        Some(json!({})),
+    );
+    let post = call(&local.app, post).await;
+    assert_eq!(post.status, StatusCode::METHOD_NOT_ALLOWED);
+    assert!(seen.lock().unwrap().is_empty());
+
+    let mut events = Events::open(&local.app, "/api/events?vault=fake~notes").await;
+    assert_eq!(
+        events.next().await,
+        Some(json!({ "type": "vault-invalidate", "workspaceId": "fake~notes", "reason": "index" }))
+    );
+    // The 65 KiB event closes the stream: the next one never comes.
+    assert_eq!(events.next().await, None);
+
+    let seen = seen.lock().unwrap();
+    let (method, uri, headers) = &seen[0];
+    assert_eq!(
+        (method, uri.as_str()),
+        (&Method::GET, "/api/events?vault=notes")
+    );
+    assert_eq!(
+        headers[header::AUTHORIZATION],
+        format!("Bearer {DEVICE}").as_str()
+    );
+    assert_eq!(headers[header::ACCEPT], "text/event-stream");
+}
+
+/// ≤ 16 event streams per remote, outside the 8 call slots: the 17th is a 503 while plain
+/// calls still pass, and a closed stream frees its place.
+#[tokio::test]
+async fn the_seventeenth_stream_waits_while_calls_still_pass() {
+    let (origin, _) = streaming(vec![": open\n\n".into()]).await;
+    let local = local(None, None);
+    register(&local, "fake", &origin);
+    let uri = "/api/events?vault=fake~notes";
+    let mut open = Vec::new();
+    for _ in 0..16 {
+        open.push(Events::open(&local.app, uri).await);
+    }
+    let refused = call(&local.app, request(Method::GET, uri, None)).await;
+    assert_eq!(
+        refused.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{}",
+        refused.text
+    );
+    let get = || {
+        call(
+            &local.app,
+            request(Method::GET, "/api/notes?vault=fake~notes", None),
+        )
+    };
+    let calls = tokio::join!(get(), get(), get(), get(), get(), get(), get(), get());
+    for answer in [
+        calls.0, calls.1, calls.2, calls.3, calls.4, calls.5, calls.6, calls.7,
+    ] {
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    }
+
+    drop(open.pop());
+    let started = std::time::Instant::now();
+    loop {
+        let response = local
+            .app
+            .clone()
+            .oneshot(request(Method::GET, uri, None))
+            .await
+            .unwrap();
+        if response.status() == StatusCode::OK {
+            break;
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_remote_401_on_the_stream_signs_the_server_out() {
+    let status = Arc::new(Mutex::new(StatusCode::UNAUTHORIZED));
+    let (origin, _) = fake(status).await;
+    let local = local(None, None);
+    register(&local, "fake", &origin);
+    let answer = call(
+        &local.app,
+        request(Method::GET, "/api/events?vault=fake~notes", None),
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::BAD_GATEWAY, "{}", answer.text);
+    assert_eq!(answer.json()["reason"], "signed-out");
+    assert_eq!(stored(&local.data, "fake"), (None, "signed-out".into()));
 }
 
 #[tokio::test]

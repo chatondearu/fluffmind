@@ -6,7 +6,10 @@
 //!
 //! RS3 (ADR-025 § 1–2, 6–7): a UI call on vault `<server>~<vault>` is relayed to that server
 //! with its device credential (`proxy`), and the local `GET /api/vaults` lists every server's
-//! vaults (`vaults`). Live events are RS4.
+//! vaults (`vaults`).
+//!
+//! RS4 (ADR-025 § 2, 6–7): `GET /api/events` on such a vault opens one stream of the remote's
+//! events per local subscriber (`stream`), their `workspaceId` set to the local id.
 //!
 //! `GET|POST /api/remotes` · `PATCH|DELETE /api/remotes/{id}` · `POST /api/remotes/{id}/sign-in`:
 //! the owner's, routed only where `AppState::remotes_on` holds, and answered only to a loopback
@@ -15,6 +18,7 @@
 //! is the credential, which no answer carries.
 
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -23,6 +27,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::{Path as UrlPath, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
@@ -30,19 +35,22 @@ use reqwest::{Method, Url};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 use serde_json::{json, Value};
-use tokio::sync::Semaphore;
+use tokio::sync::{mpsc, OwnedSemaphorePermit, Semaphore};
+use tokio::time::Instant;
+use tokio_stream::wrappers::ReceiverStream;
+use tokio_stream::StreamExt;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::attachments::{sniff, type_of_name};
 use crate::auth::{device_token, unix_now, Store, DEVICE_PREFIX, LOGIN_BODY_LIMIT};
 use crate::config::is_valid_id;
 use crate::server::{
-    is_loopback_host, json_body, pins_vault, proxied_route, requested_vault, ApiError, Shared,
-    BODY_LIMIT, REMOTE_API,
+    delivery, is_loopback_host, json_body, pins_vault, proxied_route, requested_vault, ticks,
+    ApiError, Delivery, Shared, SoloSession, BODY_LIMIT, REMOTE_API,
 };
 
 /// What one call to a remote may take (ADR-025 § 6). A relayed request body is the server's
-/// own `BODY_LIMIT`; the event stream limits come with RS4.
+/// own `BODY_LIMIT`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Limits {
     pub(crate) connect: Duration,
@@ -54,6 +62,12 @@ pub(crate) struct Limits {
     /// The largest answer read.
     pub(crate) response: usize,
     pub(crate) in_flight: usize,
+    /// Event streams open at once (RS4), not counted in `in_flight`.
+    pub(crate) streams: usize,
+    /// An event stream the remote sends nothing on (not even a keep-alive) this long closes.
+    pub(crate) event_idle: Duration,
+    /// The largest event relayed: a larger one closes the stream.
+    pub(crate) event_size: usize,
 }
 
 pub(crate) const LIMITS: Limits = Limits {
@@ -63,6 +77,9 @@ pub(crate) const LIMITS: Limits = Limits {
     probe: Duration::from_secs(5),
     response: 32 * 1024 * 1024,
     in_flight: 8,
+    streams: 16,
+    event_idle: Duration::from_secs(90),
+    event_size: 64 * 1024,
 };
 
 /// Every call to a remote says what it comes from.
@@ -145,6 +162,8 @@ pub(crate) struct Client {
     origin: String,
     http: reqwest::Client,
     slots: Semaphore,
+    /// One per open event stream (RS4), held while it lasts.
+    streams: Arc<Semaphore>,
     limits: Limits,
 }
 
@@ -225,6 +244,7 @@ impl Client {
             origin: origin.to_string(),
             http,
             slots: Semaphore::new(limits.in_flight),
+            streams: Arc::new(Semaphore::new(limits.streams)),
             limits,
         })
     }
@@ -291,7 +311,27 @@ impl Client {
 
     async fn send_now(&self, request: reqwest::RequestBuilder) -> Result<Answer, Failure> {
         let _slot = self.slots.acquire().await.map_err(|_| Failure::Offline)?;
-        let mut response = request.send().await?;
+        self.read(request.send().await?).await
+    }
+
+    /// The remote's event stream at `url` (RS4) with the device credential, outside the call
+    /// slots: its head within `Limits::call`; its body has no deadline (`pump` closes it once
+    /// idle).
+    async fn events(&self, url: Url, token: &str) -> Result<reqwest::Response, Failure> {
+        let request = self
+            .http
+            .get(url)
+            .bearer_auth(token)
+            .header(header::ACCEPT, "text/event-stream")
+            .timeout(Duration::MAX);
+        match tokio::time::timeout(self.limits.call, request.send()).await {
+            Ok(response) => Ok(response?),
+            Err(_) => Err(Failure::Timeout),
+        }
+    }
+
+    /// The whole answer, within `Limits::response`; a redirect (but a 304) is a failure.
+    async fn read(&self, mut response: reqwest::Response) -> Result<Answer, Failure> {
         let status = response.status();
         // A 304 is an answer (an attachment's `ETag` still matches), not a redirect.
         if status.is_redirection() && status != StatusCode::NOT_MODIFIED {
@@ -1122,8 +1162,10 @@ async fn relay(state: &Shared, request: Request, local: &str, pins: bool) -> Res
     // Attachments are read-only here: relaying A1b's upload and delete (ADR-026 § 8) is
     // card RS6's.
     let attachment = path == "/api/attachments" || path.starts_with("/api/attachments/");
+    let events = path == "/api/events";
     let read = matches!(*request.method(), Method::GET | Method::HEAD);
-    if !RELAYED_METHODS.contains(request.method()) || (attachment && !read) {
+    let refused_method = (attachment && !read) || (events && request.method() != Method::GET);
+    if !RELAYED_METHODS.contains(request.method()) || refused_method {
         return refuse(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed");
     }
     let file = attachment && path != "/api/attachments";
@@ -1170,6 +1212,10 @@ async fn relay(state: &Shared, request: Request, local: &str, pins: bool) -> Res
     else {
         return refuse(StatusCode::BAD_REQUEST, "Invalid path");
     };
+    if events {
+        let session = request.extensions().get::<SoloSession>().cloned();
+        return stream(state, &row, token, url, local, session).await;
+    }
     // The type an attachment file's name promises (`None`: no allowed extension).
     let promised = path.rsplit('/').next().and_then(type_of_name);
     let (parts, body) = request.into_parts();
@@ -1184,12 +1230,7 @@ async fn relay(state: &Shared, request: Request, local: &str, pins: bool) -> Res
     let outcome = client
         .relay(parts.method, url, &token, &parts.headers, body)
         .await;
-    let (status, refused) = judge(&outcome);
-    if let (Some(status), Some(store)) = (status, state.store()) {
-        if status != row.status {
-            set_status(store, &row.id, &token, status);
-        }
-    }
+    let refused = settle(state, &row, &token, &outcome);
     match (outcome, refused) {
         // A file is what its name promises and its first bytes show, as the local serve checks
         // (ADR-026 § 3), never what the remote says it is.
@@ -1207,6 +1248,149 @@ async fn relay(state: &Shared, request: Request, local: &str, pins: bool) -> Res
         (Ok(answer), None) => relayed(answer, file),
         (_, reason) => unavailable(&row, reason.unwrap_or("offline")),
     }
+}
+
+/// Stores what `outcome` says of the remote (`judge`) and answers the 502's reason, if any.
+fn settle(
+    state: &Shared,
+    row: &Row,
+    token: &str,
+    outcome: &Result<Answer, Failure>,
+) -> Option<&'static str> {
+    let (status, refused) = judge(outcome);
+    if let (Some(status), Some(store)) = (status, state.store()) {
+        if status != row.status {
+            set_status(store, &row.id, token, status);
+        }
+    }
+    refused
+}
+
+/// `GET /api/events` on remote vault `local` (RS4, ADR-025 § 6): the remote's event stream
+/// at `url`, relayed by `pump` while it lasts, at most `Limits::streams` at once per remote
+/// (503 past that: the app retries later). An answer that is not an event stream comes back
+/// as a plain call's would (a 401 `signed-out`, no connection `offline`).
+async fn stream(
+    state: &Shared,
+    row: &Row,
+    token: String,
+    url: Url,
+    local: &str,
+    session: Option<SoloSession>,
+) -> Response {
+    let client = match state.remotes.client(&row.origin) {
+        Ok(client) => client,
+        Err(error) => return error.into_response(),
+    };
+    let Ok(permit) = client.streams.clone().try_acquire_owned() else {
+        let message = format!("Too many live streams to {}: try again later", row.name);
+        return ApiError::new(StatusCode::SERVICE_UNAVAILABLE, &message).into_response();
+    };
+    let outcome = match client.events(url, &token).await {
+        Ok(upstream) if upstream.status() == StatusCode::OK && event_stream(&upstream) => {
+            if let (true, Some(store)) = (row.status != "online", state.store()) {
+                set_status(store, &row.id, &token, "online");
+            }
+            let (events, received) = mpsc::channel(16);
+            let limits = client.limits;
+            let (local, state) = (local.to_string(), state.clone());
+            tokio::spawn(pump(
+                upstream, events, local, limits, state, session, permit,
+            ));
+            return Sse::new(ReceiverStream::new(received).map(Ok::<_, Infallible>))
+                .keep_alive(KeepAlive::default())
+                .into_response();
+        }
+        Ok(other) => tokio::time::timeout(client.limits.call, client.read(other))
+            .await
+            .unwrap_or(Err(Failure::Timeout)),
+        Err(failure) => Err(failure),
+    };
+    match (settle(state, row, &token, &outcome), outcome) {
+        (None, Ok(answer)) => relayed(answer, false),
+        (reason, _) => unavailable(row, reason.unwrap_or("offline")),
+    }
+}
+
+fn event_stream(response: &reqwest::Response) -> bool {
+    response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.trim_start()
+                .to_ascii_lowercase()
+                .starts_with("text/event-stream")
+        })
+}
+
+/// Sends `upstream`'s events to `events` as `local_event`s until the remote ends the stream
+/// (a device revoked there ends it), sends nothing for `Limits::event_idle`, or sends an event
+/// over `Limits::event_size`; until the app goes away or this instance's session ends too.
+/// Ending drops `events`, which closes the app's stream, and the stream slot (`_permit`).
+async fn pump(
+    mut upstream: reqwest::Response,
+    events: mpsc::Sender<Event>,
+    local: String,
+    limits: Limits,
+    state: Shared,
+    session: Option<SoloSession>,
+    _permit: OwnedSemaphorePermit,
+) {
+    let mut ticks = std::pin::pin!(ticks(&state));
+    let mut pending: Vec<u8> = Vec::new();
+    let mut deadline = Instant::now() + limits.event_idle;
+    loop {
+        tokio::select! {
+            _ = events.closed() => return,
+            Some(tick) = ticks.next() => {
+                // `None`: a session ended somewhere. Is it this one?
+                if tick.is_none()
+                    && matches!(delivery(&state, None, session.as_ref(), None), Delivery::End)
+                {
+                    return;
+                }
+            }
+            read = tokio::time::timeout_at(deadline, upstream.chunk()) => {
+                let Ok(Ok(Some(chunk))) = read else { return };
+                deadline = Instant::now() + limits.event_idle;
+                // FluffMind ends lines with `\n`; a stray `\r` is dropped (JSON escapes its own).
+                pending.extend(chunk.iter().filter(|b| **b != b'\r'));
+                while let Some(end) = pending.windows(2).position(|w| w == b"\n\n") {
+                    let block: Vec<u8> = pending.drain(..end + 2).collect();
+                    if end > limits.event_size {
+                        return;
+                    }
+                    let event = local_event(&block[..end], &local)
+                        .and_then(|value| Event::default().json_data(value).ok());
+                    if let Some(event) = event {
+                        if events.send(event).await.is_err() {
+                            return;
+                        }
+                    }
+                }
+                if pending.len() > limits.event_size {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// One event of the remote's stream (its `data:` lines, a JSON object) with `workspaceId` set
+/// to the local vault id; a comment (keep-alive) or anything else is dropped.
+fn local_event(block: &[u8], local: &str) -> Option<Value> {
+    let text = std::str::from_utf8(block).ok()?;
+    let data: Vec<&str> = text
+        .split('\n')
+        .filter_map(|line| line.strip_prefix("data:"))
+        .map(|data| data.strip_prefix(' ').unwrap_or(data))
+        .collect();
+    let mut value: Value = serde_json::from_str(&data.join("\n")).ok()?;
+    value
+        .as_object_mut()?
+        .insert("workspaceId".into(), local.into());
+    Some(value)
 }
 
 /// The methods the UI calls use; any other is a 405, never relayed.
@@ -1372,6 +1556,7 @@ mod tests {
             "/api/attachments",
             "/api/attachments/img/a.png",
             "/api/vaults/notes/prefs/pins",
+            "/api/events",
         ] {
             assert!(proxied_route(path), "{path}");
             for method in [Method::GET, Method::PUT] {
@@ -1379,7 +1564,6 @@ mod tests {
             }
         }
         for path in [
-            "/api/events",
             "/api/vaults",
             "/api/session",
             "/api/remotes",
@@ -1426,6 +1610,57 @@ mod tests {
             probe: Duration::from_millis(300),
             response: 1024,
             in_flight: 8,
+            ..LIMITS
+        }
+    }
+
+    /// A remote that keeps its stream open but sends nothing, not even a keep-alive, is let go.
+    #[tokio::test]
+    async fn an_idle_stream_closes() {
+        let silent = serve(Router::new().fallback(|| async {
+            let body = Body::from_stream(tokio_stream::pending::<Result<Bytes, Infallible>>());
+            ([(header::CONTENT_TYPE, "text/event-stream")], body)
+        }))
+        .await;
+        let limits = Limits {
+            event_idle: Duration::from_millis(200),
+            ..quick()
+        };
+        let client = Client::new(&silent, limits).unwrap();
+        let url = Url::parse(&format!("{silent}/api/events")).unwrap();
+        let upstream = client.events(url, "fm_device_x").await.unwrap();
+        let state = crate::server::state(Default::default()).unwrap();
+        let permit = client.streams.clone().try_acquire_owned().unwrap();
+        let (events, mut received) = mpsc::channel(1);
+        let local = "fake~notes".to_string();
+        tokio::spawn(pump(upstream, events, local, limits, state, None, permit));
+        let ended = tokio::time::timeout(Duration::from_secs(2), received.recv()).await;
+        assert!(matches!(ended, Ok(None)), "still open");
+        assert_eq!(client.streams.available_permits(), limits.streams);
+    }
+
+    #[test]
+    fn a_relayed_event_names_the_local_vault() {
+        let event = local_event(
+            b"data: {\"type\":\"vault-invalidate\",\"workspaceId\":\"notes\",\n\
+              data: \"reason\":\"note-write\",\"noteId\":\"a\"}",
+            "dedibox~notes",
+        );
+        assert_eq!(
+            event,
+            Some(
+                json!({ "type": "vault-invalidate", "workspaceId": "dedibox~notes",
+                         "reason": "note-write", "noteId": "a" })
+            )
+        );
+        for dropped in [
+            &b":"[..],
+            b"data: not json",
+            b"data: [1]",
+            b"event: x",
+            b"data: \xff",
+        ] {
+            assert!(local_event(dropped, "dedibox~notes").is_none());
         }
     }
 
