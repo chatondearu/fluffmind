@@ -1247,7 +1247,7 @@ dependencies = [
 
 [[package]]
 name = "fluffmind-server"
-version = "2.0.0-beta.3"
+version = "2.0.0-beta.4"
 dependencies = [
  "argon2",
  "axum",

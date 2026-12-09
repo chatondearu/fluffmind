@@ -6,47 +6,48 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0-beta.4] - 2026-12-09
+
+The app opens in its own window on macOS and Windows, reaches the vaults of other FluffMind
+servers, and puts images and PDFs in notes. Several editor data-loss bugs are fixed: read the
+upgrade notes before you roll back.
+
+### Upgrade notes
+
+- **Before rolling back to an earlier binary, sign out every app** (Settings → Security, or
+  `DELETE /api/devices/{id}` / `DELETE /api/sessions/{id}`): an older binary does not know
+  session kinds, so it would accept a device credential as a session cookie, on every route.
+  Or restore the `/data` backup taken before the upgrade ([RELEASING.md](./RELEASING.md#roll-back)).
+- Once you add a remote server, a copy or backup of your data dir (`fluffmind.db`) opens it
+  until you sign that device out on the server (Settings → Security). Keep such backups as
+  private as the server's password.
+
 ### Added
 
 - **The app opens in its own window on macOS and Windows** (ADR-027). `fluffmind` with no
   command (a double-click, or the new `Fluffmind.app` in the macOS archives) shows the app in a
   native window on the system WebView (WebKit, WebView2) instead of the browser; closing it
   saves the open notes, then stops Fluffmind; an edit that cannot be saved (a failed save, a
-  file changed elsewhere, a board with broken YAML) asks "Close anyway" or "Stay" first. With a `fluffmind` already running (a Homebrew service, say) it opens a
-  window on that one and closing it leaves the server running. Links to other sites, mail links,
+  file changed elsewhere, a board with broken YAML) asks "Close anyway" or "Stay" first. With a
+  `fluffmind` already running (a Homebrew service, say) it opens a window on that one and
+  closing it leaves the server running. Links to other sites, mail links,
   new windows and downloads open in the default browser; nothing else leaves the app.
   `--browser` keeps the browser. Linux keeps the browser: its binary is static and the image
   builds without the window.
-- **Editable callouts.** Obsidian callouts (`> [!note] Title`, foldable `+` / `-`) show with
-  the icon and colour of their type in blocks mode, and are edited there: title, type, fold
-  marker, and everything inside (text, lists, to-dos, code, nested quotes and callouts) like the
-  rest of the note. Insert one with `/callout` or by typing `> [!note]` then Enter. A quote with
-  a list, code or a nested quote is editable too (it was read-only since the lossless save).
-  Saving still rewrites only the lines you changed. A callout holding a list, code or a table
-  cannot be turned into another block (that dropped them); a list with a quote or callout in
-  one of its items shows as written, read-only (an edit of the list moved the quote out of it).
-  User guide: Getting started → Callouts.
-- **Device sign-in** (remote servers, RS1): `POST /login` with a `device` name answers a
-  bearer credential (`fm_device_…`) instead of a cookie, through the same limiters and
-  lockouts. It opens only the UI vault routes, your pins, `/api/vaults`, `/api/session` and
-  `/logout` (403 everywhere else, admins included); it ends after 90 days without use, and 1
-  year after sign-in at most. Every sign-out path ends it and its open live updates. This is
-  what the FluffMind app on another computer will use to reach this server.
-- **Signed-in apps.** Team members see them in Settings → Security → Your sessions ("App on
-  …") and sign them out there; a locked solo server lists them in Settings → Security and signs
-  one out without changing the lock (`GET|DELETE /api/devices`).
-- **Remote server list** (RS2, no screen yet): on your computer (`fluffmind` on loopback, not
-  with `FLUFFMIND_ALLOW_OPEN=1`), `/api/remotes` adds another FluffMind server by its address
-  and its own password or PIN (email too for a team server), then lists, renames, signs in
-  again to and removes it. HTTPS only, except `http://` to a loopback IP (an SSH tunnel); a
-  certificate your OS does not trust, a redirect or a sign-in proxy (SSO) in front, a server
-  without a lock or with another API version are refused with a reason. The password is never
-  stored: the server's device credential is, in `fluffmind.db`, in plain (see Upgrade notes).
-- **Start at login with Homebrew:** `brew services start fluffmind` serves Fluffmind on
-  http://127.0.0.1:8788 now and at every login (`fluffmind serve`: no browser opens), with your
-  usual data dir and vaults; it restarts after a crash, and `brew services stop fluffmind`
-  ends it. Logs: `$(brew --prefix)/var/log/fluffmind.log`. `fluffmind` then just opens the
-  running one.
+- **Remote servers** (ADR-025). On your computer (a solo `fluffmind` on loopback, not with
+  `FLUFFMIND_ALLOW_OPEN=1` or behind an SSO proxy), **Settings → Servers** adds another
+  FluffMind server by its address and its own password or PIN (email too for a team server),
+  then renames, signs in again to and removes it. Its vaults show in the vault switcher and the
+  command palette under the server's name, after "This computer", and you read and write them
+  live (notes, boards, pins, search, live updates; images and PDFs open read-only) through your
+  computer's `fluffmind`, which signs in once as a device and relays the calls. A server that
+  drops shows its vaults "offline"; an edit in progress stays in the editor ("Offline — not
+  saved") and saves by itself once the server is back, or meets the usual "changed on disk"
+  conflict. HTTPS only, except `http://` to a loopback IP (an SSH tunnel); a certificate your
+  OS does not trust, a redirect or a sign-in proxy in front, a server without a lock or with
+  another API version are refused with a reason. The password is never stored: the server's
+  device credential is, in `fluffmind.db`, in plain (see Upgrade notes). API: `/api/remotes`,
+  vault ids `<server>~<vault>`. User guide: Connect to a remote server.
 - **Images and PDFs in notes** (attachments, ADR-026). Paste a screenshot, drop files on a
   note, use **Attach file** (top bar; the `⋯` menu on a phone) or `/file`: the file goes to the
   vault's `attachments/` folder (inside the first content root when the vault has some) under a
@@ -64,6 +65,29 @@ All notable changes to Fluffmind are listed here. The format follows
   read the vault, never through a symlink or from a hidden folder, with headers that keep the
   browser from running one as a page (an SVG opened directly runs no script). User guide:
   Images and PDFs.
+- **Editable callouts.** Obsidian callouts (`> [!note] Title`, foldable `+` / `-`) show with
+  the icon and colour of their type in blocks mode, and are edited there: title, type, fold
+  marker, and everything inside (text, lists, to-dos, code, nested quotes and callouts) like the
+  rest of the note. Insert one with `/callout` or by typing `> [!note]` then Enter. A quote with
+  a list, code or a nested quote is editable too (it was read-only since the lossless save).
+  Saving still rewrites only the lines you changed. A callout holding a list, code or a table
+  cannot be turned into another block (that dropped them); a list with a quote or callout in
+  one of its items shows as written, read-only (an edit of the list moved the quote out of it).
+  User guide: Getting started → Callouts.
+- **Start at login with Homebrew:** `brew services start fluffmind` serves Fluffmind on
+  http://127.0.0.1:8788 now and at every login (`fluffmind serve`: no browser opens), with your
+  usual data dir and vaults; it restarts after a crash, and `brew services stop fluffmind`
+  ends it. Logs: `$(brew --prefix)/var/log/fluffmind.log`. `fluffmind` then just opens the
+  running one.
+- **Device sign-in** (RS1): `POST /login` with a `device` name answers a bearer credential
+  (`fm_device_…`) instead of a cookie, through the same limiters and lockouts. It opens only
+  the UI vault routes, your pins, `/api/vaults`, `/api/session` and `/logout` (403 everywhere
+  else, admins included); it ends after 90 days without use, and 1 year after sign-in at most.
+  Every sign-out path ends it and its open live updates. The FluffMind app on another computer
+  uses it to reach this server (remote servers, above).
+- **Signed-in apps.** Team members see them in Settings → Security → Your sessions ("App on
+  …") and sign them out there; a locked solo server lists them in Settings → Security and signs
+  one out without changing the lock (`GET|DELETE /api/devices`).
 
 ### Changed
 
@@ -107,16 +131,6 @@ All notable changes to Fluffmind are listed here. The format follows
   another note saves what it can (waiting 5 seconds at most) and then asks before dropping the
   rest, and reloading or closing the tab asks the browser. Before, the edit was dropped
   silently.
-
-### Upgrade notes
-
-- **Before rolling back to an earlier binary, sign out every app** (Settings → Security, or
-  `DELETE /api/devices/{id}` / `DELETE /api/sessions/{id}`): an older binary does not know
-  session kinds, so it would accept a device credential as a session cookie, on every route.
-  Or restore the `/data` backup taken before the upgrade ([RELEASING.md](./RELEASING.md#roll-back)).
-- Once you add a remote server, a copy or backup of your data dir (`fluffmind.db`) opens it
-  until you sign that device out on the server (Settings → Security). Keep such backups as
-  private as the server's password.
 
 ## [2.0.0-beta.3] - 2026-12-08
 
@@ -287,7 +301,8 @@ on a copy of your notes first, and report issues on GitHub.
 - **macOS binaries are not signed** yet: the first run needs
   `xattr -d com.apple.quarantine fluffmind` (README § Laptop).
 
-[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.3...HEAD
+[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.4...HEAD
+[2.0.0-beta.4]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.3...v2.0.0-beta.4
 [2.0.0-beta.3]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.2...v2.0.0-beta.3
 [2.0.0-beta.2]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.1...v2.0.0-beta.2
 [2.0.0-beta.1]: https://github.com/chatondearu/fluffmind/releases/tag/v2.0.0-beta.1
