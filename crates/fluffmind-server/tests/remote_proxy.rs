@@ -280,14 +280,16 @@ async fn every_ui_call_on_a_remote_vault_answers_as_the_remote_does() {
     add(&local, &origin, "writer@example.org").await;
     let app = &local.app;
 
-    // The switcher lists the local vault, then the remote's readable ones.
+    // The switcher lists the local vault, then the remote's readable ones; that remote's moves
+    // rewrite links (`relink` of its `/health`, PRD-047 Q1).
     let vaults = call(app, request(Method::GET, "/api/vaults", None)).await;
     assert_eq!(
         vaults.json(),
         json!([
             { "id": "notes", "name": "notes", "role": "owner" },
             { "id": "dedibox~notes", "name": "notes", "role": "write",
-              "server": { "id": "dedibox", "name": "Dedibox", "origin": origin }, "status": "online" },
+              "server": { "id": "dedibox", "name": "Dedibox", "origin": origin, "relink": true },
+              "status": "online" },
         ])
     );
 
@@ -670,6 +672,8 @@ async fn a_stopped_remote_is_offline_and_local_vaults_keep_answering() {
     let vaults = call(app, request(Method::GET, "/api/vaults", None)).await;
     assert_eq!(vaults.json()[1]["id"], "gone~notes", "{}", vaults.text);
     assert_eq!(vaults.json()[1]["status"], "offline");
+    // Never probed online: not known to rewrite links (the SPA hides Move to… there).
+    assert_eq!(vaults.json()[1]["server"]["relink"], false);
 }
 
 /// ADR-026 § 8: a remote vault's attachments are listed and served as the remote does, with

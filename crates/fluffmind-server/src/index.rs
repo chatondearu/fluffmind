@@ -20,10 +20,12 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::attachments::{is_attachment, type_of_name};
 use crate::parser::{parse_note, title_or_file_name, WikiLink};
+use crate::relink::Files;
 use crate::vault::{content_hash, FOLDER_MARKER};
 
 /// Same list as the Node walker and watcher.
-const IGNORED_DIRS: [&str; 5] = [".git", "node_modules", ".obsidian", ".vscode", ".foam"];
+pub(crate) const IGNORED_DIRS: [&str; 5] =
+    [".git", "node_modules", ".obsidian", ".vscode", ".foam"];
 
 /// `GET …/notes` item; the Node summary also has `filePath`, which the core keeps private.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -105,6 +107,9 @@ struct State {
     /// `false` = rescan everything on the next access.
     built: bool,
     notes: BTreeMap<String, Entry>,
+    /// Note files that did not load (a refused frontmatter, unreadable): a move lists those
+    /// holding a link it would rewrite as skipped (ADR-028 § 4).
+    failed: BTreeSet<String>,
     folders: BTreeSet<String>,
     /// Allowed-type files (ADR-026 § 3) by vault path, with their size.
     attachments: BTreeMap<String, u64>,
@@ -184,7 +189,7 @@ pub fn collate(a: &str, b: &str) -> Ordering {
 }
 
 /// Larger note files are skipped (the API refuses bodies over the same size).
-const MAX_NOTE_BYTES: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_NOTE_BYTES: u64 = 16 * 1024 * 1024;
 
 pub(crate) fn read_lossy(path: &Path) -> io::Result<String> {
     use std::io::Read;
@@ -301,8 +306,13 @@ impl Index {
                 self.walk(&path, state)?;
             } else if kind.is_file() && rel.ends_with(".md") {
                 let id = &rel[..rel.len() - 3];
-                if let Some(entry) = self.load(&path, id) {
-                    state.notes.insert(id.to_string(), entry);
+                match self.load(&path, id) {
+                    Some(entry) => {
+                        state.notes.insert(id.to_string(), entry);
+                    }
+                    None => {
+                        state.failed.insert(id.to_string());
+                    }
                 }
             } else if kind.is_file() && is_attachment(&rel) {
                 // Gone since `read_dir` listed it: skip it, as a note that fails to load.
@@ -316,6 +326,7 @@ impl Index {
 
     fn rebuild(&self, state: &mut State) -> io::Result<()> {
         state.notes.clear();
+        state.failed.clear();
         state.folders.clear();
         state.attachments.clear();
         state.changed.clear();
@@ -363,6 +374,7 @@ impl Index {
                 }
                 continue;
             };
+            state.failed.remove(&id);
             match std::fs::symlink_metadata(&path) {
                 Ok(meta) if meta.is_dir() => return self.rebuild(state),
                 Ok(meta) if meta.is_file() => match self.load(&path, &id) {
@@ -371,6 +383,7 @@ impl Index {
                     }
                     None => {
                         state.notes.remove(&id);
+                        state.failed.insert(id);
                     }
                 },
                 _ => {
@@ -403,6 +416,18 @@ impl Index {
             .collect())
     }
 
+    /// What a move's link rewrite reads (ADR-028 § 5): the notes `(id, title)` in list order and
+    /// the attachment paths, and the note files that did not load.
+    pub fn relink_inputs(&self) -> io::Result<(Files, Vec<String>)> {
+        let (notes, _) = self.list()?;
+        let state = lock(&self.state);
+        let files = Files {
+            notes: notes.into_iter().map(|n| (n.id, n.title)).collect(),
+            attachments: state.attachments.keys().cloned().collect(),
+        };
+        Ok((files, state.failed.iter().cloned().collect()))
+    }
+
     /// Whether `rel` is an indexed attachment. Not re-read from disk like a note: a request
     /// path in another case (macOS) would add a second entry; the watcher keeps the set.
     pub fn has_attachment(&self, rel: &str) -> io::Result<bool> {
@@ -421,7 +446,7 @@ impl Index {
         }
         let raw = read_lossy(path)?;
         let parsed = parse_note(&raw).map_err(io::Error::other)?;
-        let resolver = Resolver::new(&state.notes);
+        let resolver = Resolver::new(state.notes.keys().map(String::as_str));
         let links = parsed
             .links
             .iter()
@@ -466,7 +491,7 @@ impl Index {
     pub fn graph(&self) -> io::Result<Graph> {
         let mut state = lock(&self.state);
         self.refresh(&mut state)?;
-        let resolver = Resolver::new(&state.notes);
+        let resolver = Resolver::new(state.notes.keys().map(String::as_str));
         let nodes = state
             .notes
             .values()
@@ -601,24 +626,33 @@ fn snippet(body: &str, needle: &str) -> Option<String> {
     Some(format!("{before}{text}{after}"))
 }
 
-/// Exact id first, else the one note with that basename (Foam/Obsidian short links).
-struct Resolver<'a> {
-    notes: &'a BTreeMap<String, Entry>,
+/// Exact id first, else the one note with that basename (Foam/Obsidian short links). The
+/// link rewrite of a move (`relink.rs`) asks the same rule.
+pub(crate) struct Resolver<'a> {
+    ids: HashSet<&'a str>,
     by_basename: HashMap<&'a str, Vec<&'a str>>,
 }
 
 impl<'a> Resolver<'a> {
-    fn new(notes: &'a BTreeMap<String, Entry>) -> Self {
-        let mut by_basename: HashMap<&str, Vec<&str>> = HashMap::new();
-        for id in notes.keys() {
+    pub(crate) fn new(ids: impl IntoIterator<Item = &'a str>) -> Self {
+        let (mut set, mut by_basename) = (HashSet::new(), HashMap::<&str, Vec<&str>>::new());
+        for id in ids {
             let basename = id.rsplit('/').next().unwrap_or(id);
             by_basename.entry(basename).or_default().push(id);
+            set.insert(id);
         }
-        Self { notes, by_basename }
+        Self {
+            ids: set,
+            by_basename,
+        }
     }
 
-    fn resolve(&self, target: &str) -> Option<&'a str> {
-        if let Some((id, _)) = self.notes.get_key_value(target) {
+    pub(crate) fn has(&self, id: &str) -> bool {
+        self.ids.contains(id)
+    }
+
+    pub(crate) fn resolve(&self, target: &str) -> Option<&'a str> {
+        if let Some(id) = self.ids.get(target) {
             return Some(id);
         }
         let basename = target.rsplit('/').next().unwrap_or(target);

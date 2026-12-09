@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import wikilinkTable from './fixtures/wikilink-resolution.json'
 import { closeTab, defaultNoteId, noteTags, openTab, otherPaneInVault, renameTab, resolveWikilink, tagColor, vaultTags } from './shell'
 
 describe('otherPaneInVault', () => {
@@ -44,6 +45,12 @@ describe('resolveWikilink', () => {
     expect(resolveWikilink('Onboarding', notes)).toBe('guides/onboarding')
     expect(resolveWikilink('roadmap.md', notes)).toBe('roadmap')
     expect(resolveWikilink('glossary', notes)).toBeNull()
+  })
+
+  // The binary's link rewrite (`relink.rs`) runs the same table with its port of this rule and
+  // the index's (ADR-028 § 2): the drift between them is pinned there.
+  it.each(wikilinkTable.cases)('$case', ({ target, spa }) => {
+    expect(resolveWikilink(target, wikilinkTable.notes)).toBe(spa)
   })
 })
 

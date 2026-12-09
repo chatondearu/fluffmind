@@ -4,13 +4,14 @@
 //! Every mutation holds the vault's mutex, so two writes to one vault never interleave
 //! (the Node server keeps its own workspace lock in front of this one).
 
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, OwnedMutexGuard};
 use unicode_normalization::UnicodeNormalization;
@@ -19,9 +20,10 @@ use crate::attachments::is_attachment;
 use crate::fsio::write_atomic;
 use crate::index::{
     in_content_roots, read_lossy, real_parent, Graph, GraphNode, Index, NoteRead, NoteSummary,
-    SearchHit,
+    SearchHit, IGNORED_DIRS, MAX_NOTE_BYTES,
 };
-use crate::parser::{parse_note, patch_note_file, serialize_note_file};
+use crate::parser::{parse_note, patch_note_file, serialize_note_file, title_or_file_name};
+use crate::relink::{Move, Plan, Relink};
 
 /// Marks an explicit (possibly empty) folder; same name as the Node server's.
 pub const FOLDER_MARKER: &str = ".fluffmind-folder";
@@ -29,6 +31,59 @@ pub const FOLDER_MARKER: &str = ".fluffmind-folder";
 const DAILY_TEMPLATE: &str = ".foam/templates/daily-note.md";
 /// A folder holding more entries than this is not moved by the app (ADR-028 § 6).
 pub const MOVE_CAP: usize = 5_000;
+/// A move's link rewrite plans within this, under the relay's 30 s (ADR-028 § 5).
+pub const MOVE_BUDGET: Duration = Duration::from_secs(15);
+/// An interrupted move's rewrite (ADR-028 § 5), at the vault root: a `.fluffmind-*.tmp` name,
+/// never indexed nor committed. An unreadable one is kept as `MOVE_JOURNAL_BROKEN`.
+const MOVE_JOURNAL: &str = ".fluffmind-move.journal.tmp";
+const MOVE_JOURNAL_BROKEN: &str = ".fluffmind-move.journal.broken.tmp";
+/// Temp files older than this are removed when a vault opens: no live write is that old.
+const TEMP_AGE: Duration = Duration::from_secs(3600);
+
+/// How moves run (ADR-028 § 5–6); tests lower the limits.
+#[derive(Clone, Debug)]
+pub struct MoveOptions {
+    /// Whether the file system folds case; probed per vault when `None`.
+    pub folds_case: Option<bool>,
+    /// `MOVE_CAP`.
+    pub cap: usize,
+    /// `MOVE_BUDGET`.
+    pub budget: Duration,
+    /// Tests: the swap fails before its file of that index (rollback).
+    pub fail_swap_at: Option<usize>,
+}
+
+impl Default for MoveOptions {
+    fn default() -> Self {
+        Self {
+            folds_case: None,
+            cap: MOVE_CAP,
+            budget: MOVE_BUDGET,
+            fail_swap_at: None,
+        }
+    }
+}
+
+/// Tests: files another program writes between a move's rename and its swap.
+#[cfg(test)]
+static EDITS_BEFORE_SWAP: std::sync::Mutex<Vec<(PathBuf, &str)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// What a move rewrote (ADR-028 § 1): the notes written (ids after the move), the links
+/// changed in them, and the notes holding a link it left as it was.
+#[derive(Debug, Default)]
+pub struct Relinked {
+    pub notes: Vec<String>,
+    pub links: usize,
+    pub skipped: Vec<String>,
+}
+
+impl Relinked {
+    /// The answer's `links`.
+    pub fn answer(&self) -> Value {
+        json!({ "notes": self.notes.len(), "links": self.links, "skipped": self.skipped })
+    }
+}
 
 #[derive(Debug)]
 pub enum VaultError {
@@ -81,8 +136,8 @@ pub struct Vault {
     /// The file system takes `Note` and `note` for one name (APFS, NTFS): move checks compare
     /// case-folded paths (ADR-028 § 6).
     folds_case: bool,
-    /// `MOVE_CAP`, lowered in tests.
-    move_cap: usize,
+    /// The cap, the plan budget and the test hook of moves.
+    moves: MoveOptions,
     /// Set once this vault's file system refused a no-replace rename (warned once).
     racy: Arc<AtomicBool>,
 }
@@ -442,30 +497,483 @@ fn recover_renames(root: &Path) {
     }
 }
 
+/// Renames without ever replacing an entry (`fsio::rename_noreplace`: one created meanwhile by
+/// another program is a 409 too), creating the target's folders. A target naming the source
+/// itself (`same`) goes through a temp name (`rename_via_temp`).
+fn move_blocking(
+    root: &Path,
+    warned: &AtomicBool,
+    (from, to, same): (&Path, &Path, bool),
+) -> Result<(), VaultError> {
+    let moved = (|| {
+        if let Some(dir) = to.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let rename = |a: &Path, b: &Path| crate::fsio::rename_noreplace(a, b, warned);
+        if !same {
+            return rename(from, to);
+        }
+        // A case or Unicode variant of the same name: one step where the file system takes it
+        // (APFS does), else through the temp name.
+        match rename(from, to) {
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            done => return done,
+        }
+        let temp = crate::fsio::temp_path(from.parent().unwrap_or(root));
+        let journal = root.join(format!("{RENAME_JOURNAL}{}.tmp", std::process::id()));
+        let entry = serde_json::to_string(&RenameJournal {
+            temp: relative(root, &temp),
+            to: relative(root, to),
+        })
+        .map_err(std::io::Error::other)?;
+        rename_via_temp(&rename, (from, &temp, to), &journal, &entry)
+    })();
+    moved.map_err(|e| match e.kind() {
+        ErrorKind::AlreadyExists => taken(),
+        _ => e.into(),
+    })
+}
+
+fn bytes_hash(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+/// `path` with its deepest existing folder in its case on disk (where the file system folds
+/// case, a target typed `DOCS/b` lands in `Docs/b`), the rest as written. The last segment is
+/// never looked up: a case-only rename names the source itself.
+fn landing(path: &Path) -> PathBuf {
+    let mut rest = Vec::new();
+    let mut probe = path;
+    loop {
+        if let Some(name) = probe.file_name() {
+            rest.push(name.to_os_string());
+        }
+        match probe.parent() {
+            Some(parent) => probe = parent,
+            None => return path.to_path_buf(),
+        }
+        if let Ok(real) = std::fs::canonicalize(probe) {
+            return rest.iter().rev().fold(real, |p, name| p.join(name));
+        }
+    }
+}
+
+/// A move cut short (ADR-028 § 5): the move, and each file to swap in once it is done.
+#[derive(Serialize, Deserialize)]
+struct MoveJournal {
+    from: String,
+    to: String,
+    folder: bool,
+    /// Set (and synced) right after the rename.
+    moved: bool,
+    files: Vec<JournalFile>,
+}
+
+/// Vault-relative, `/`-separated; hashes are sha256 hex.
+#[derive(Serialize, Deserialize)]
+struct JournalFile {
+    /// The note after the move.
+    path: String,
+    /// Its new text, staged before the move, and where that temp is after the move.
+    staged: String,
+    temp: String,
+    old: String,
+    new: String,
+}
+
+/// One note the move rewrites.
+struct Rewrite {
+    /// Its id and file after the move; its file before.
+    id: String,
+    path: PathBuf,
+    before: PathBuf,
+    old: Vec<u8>,
+    new: String,
+    links: usize,
+    /// Its staged temp, before and after the move.
+    staged: PathBuf,
+    temp: PathBuf,
+}
+
+/// A move and its link rewrite (ADR-028 § 5), run off the async runtime under the vault lock.
+struct Job {
+    root: PathBuf,
+    index: Arc<Index>,
+    racy: Arc<AtomicBool>,
+    options: MoveOptions,
+    /// As requested (the rename's arguments).
+    from: PathBuf,
+    to: PathBuf,
+    same: bool,
+    /// The source's canonical path.
+    real: PathBuf,
+    folder: bool,
+}
+
+fn too_slow() -> VaultError {
+    refused(
+        503,
+        "too-slow",
+        "Nothing was moved: rewriting the links would take too long",
+    )
+}
+
+impl Job {
+    /// Plan, stage, journal, move, swap.
+    fn run(self) -> Result<Relinked, VaultError> {
+        let target = landing(&self.to);
+        let id = |path: &Path| {
+            let rel = relative(&self.root, path);
+            match self.folder {
+                true => rel,
+                false => rel.strip_suffix(".md").unwrap_or(&rel).to_string(),
+            }
+        };
+        let mv = Move {
+            from: id(&self.real),
+            to: id(&target),
+            folder: self.folder,
+        };
+        let (mut files, mut skipped) = self.plan(&mv)?;
+        let journal = self.root.join(MOVE_JOURNAL);
+        let mut record = MoveJournal {
+            from: mv.from.clone(),
+            to: mv.to.clone(),
+            folder: self.folder,
+            moved: false,
+            files: Vec::new(),
+        };
+        let staged = self.stage(&mut files, &target).and_then(|()| {
+            record.files = files.iter().map(|f| self.entry(f)).collect();
+            match files.is_empty() {
+                true => Ok(()),
+                false => write_synced(&journal, &record),
+            }
+        });
+        let moved = staged.map_err(VaultError::from).and_then(|()| {
+            move_blocking(&self.root, &self.racy, (&self.from, &self.to, self.same))
+        });
+        if let Err(e) = moved {
+            for f in &files {
+                let _ = std::fs::remove_file(&f.staged);
+            }
+            let _ = std::fs::remove_file(&journal);
+            return Err(e);
+        }
+        if !files.is_empty() {
+            record.moved = true;
+            if let Err(e) = write_synced(&journal, &record) {
+                eprintln!("fluffmind: WARNING: move journal not updated ({e})");
+            }
+        }
+        #[cfg(test)]
+        for (path, text) in EDITS_BEFORE_SWAP.lock().unwrap().iter() {
+            if path.starts_with(&self.root) {
+                std::fs::write(path, text)?;
+            }
+        }
+        let mut written = Vec::new();
+        for (i, f) in files.iter().enumerate() {
+            let swapped = match self.options.fail_swap_at == Some(i) {
+                true => Err(std::io::Error::other("a swap failure the test asked for")),
+                false => swap(f),
+            };
+            match swapped {
+                Ok(true) => {
+                    self.index.note_changed(&f.path);
+                    written.push(f);
+                }
+                Ok(false) => {
+                    eprintln!(
+                        "fluffmind: move: \"{}\" changed on disk meanwhile: its links are not rewritten",
+                        f.id
+                    );
+                    let _ = std::fs::remove_file(&f.temp);
+                    skipped.push(f.id.clone());
+                }
+                Err(e) => return Err(self.roll_back(&files, &written, &journal, e)),
+            }
+        }
+        let _ = std::fs::remove_file(&journal);
+        Ok(Relinked {
+            links: written.iter().map(|f| f.links).sum(),
+            notes: written.into_iter().map(|f| f.id.clone()).collect(),
+            skipped,
+        })
+    }
+
+    /// Read-only: every note's new text, within the budget (ADR-028 § 5).
+    fn plan(&self, mv: &Move) -> Result<(Vec<Rewrite>, Vec<String>), VaultError> {
+        let started = Instant::now();
+        let (before, failed) = self.index.relink_inputs()?;
+        // A note titled by its file name gets the new one.
+        let title = (!self.folder)
+            .then(|| read_lossy(&self.real).ok())
+            .flatten()
+            .and_then(|raw| parse_note(&raw).ok())
+            .map(|note| title_or_file_name(note.title, &mv.to));
+        let after = before.after(mv, title);
+        let relink = Relink::new(mv, &before, &after);
+        let (mut files, mut skipped) = (Vec::new(), Vec::new());
+        for id in before.notes.iter().map(|(id, _)| id).chain(&failed) {
+            if started.elapsed() >= self.options.budget {
+                return Err(too_slow());
+            }
+            let before_path = self.root.join(format!("{id}.md"));
+            let small = std::fs::symlink_metadata(&before_path)
+                .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_NOTE_BYTES);
+            let Some(raw) = small.then(|| std::fs::read(&before_path).ok()).flatten() else {
+                continue;
+            };
+            let after_id = mv.note(id).unwrap_or_else(|| id.clone());
+            match relink.plan(id, &raw) {
+                Plan::Same => {}
+                Plan::Skipped(why) => {
+                    eprintln!("fluffmind: move: \"{after_id}\" is not rewritten: {why}");
+                    skipped.push(after_id);
+                }
+                Plan::Edited { text, links } => files.push(Rewrite {
+                    path: self.root.join(format!("{after_id}.md")),
+                    id: after_id,
+                    before: before_path,
+                    old: raw,
+                    new: text,
+                    links,
+                    staged: PathBuf::new(),
+                    temp: PathBuf::new(),
+                }),
+            }
+        }
+        Ok((files, skipped))
+    }
+
+    /// Each new text in a temp file next to the file it replaces: inside a moved folder, it
+    /// travels with the folder's rename.
+    fn stage(&self, files: &mut [Rewrite], target: &Path) -> std::io::Result<()> {
+        for f in files.iter_mut() {
+            f.staged = crate::fsio::temp_path(f.before.parent().unwrap_or(&self.root));
+            f.temp = match (self.folder, f.staged.strip_prefix(&self.real)) {
+                (true, Ok(rest)) => target.join(rest),
+                _ => f.staged.clone(),
+            };
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&f.staged)?;
+            file.write_all(f.new.as_bytes())?;
+            file.sync_all()?;
+        }
+        Ok(())
+    }
+
+    fn entry(&self, f: &Rewrite) -> JournalFile {
+        let rel = |path: &Path| relative(&self.root, path);
+        JournalFile {
+            path: rel(&f.path),
+            staged: rel(&f.staged),
+            temp: rel(&f.temp),
+            old: bytes_hash(&f.old),
+            new: bytes_hash(f.new.as_bytes()),
+        }
+    }
+
+    /// A swap failed (ADR-028 § 5): the files already swapped get their bytes back, the temps
+    /// go, the item goes back; `500 move-failed`, saying what could not be undone.
+    fn roll_back(
+        &self,
+        files: &[Rewrite],
+        written: &[&Rewrite],
+        journal: &Path,
+        error: std::io::Error,
+    ) -> VaultError {
+        let mut left = Vec::new();
+        for f in written {
+            if let Err(e) = restore(f) {
+                left.push(format!("{} ({e})", f.id));
+            }
+        }
+        for f in files {
+            let _ = std::fs::remove_file(&f.temp);
+        }
+        if let Err(e) = move_blocking(&self.root, &self.racy, (&self.to, &self.from, self.same)) {
+            left.push(format!("the move itself ({e:?})"));
+        }
+        let _ = std::fs::remove_file(journal);
+        let message = match left.is_empty() {
+            true => format!("The move failed ({error}) and was undone"),
+            false => {
+                let left = left.join(", ");
+                eprintln!("fluffmind: WARNING: a failed move could not undo: {left}");
+                format!("The move failed ({error}); not undone: {left}")
+            }
+        };
+        refused(500, "move-failed", &message)
+    }
+}
+
+/// `record` in `path`, synced, through a temp file next to it.
+fn write_synced(path: &Path, record: &MoveJournal) -> std::io::Result<()> {
+    let bytes = serde_json::to_vec(record).map_err(std::io::Error::other)?;
+    let temp = crate::fsio::temp_path(path.parent().unwrap_or(Path::new(".")));
+    let written = std::fs::File::create(&temp)
+        .and_then(|mut file| file.write_all(&bytes).and_then(|()| file.sync_all()))
+        .and_then(|()| std::fs::rename(&temp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written
+}
+
+/// Swaps one staged file in, unless the note changed on disk since the plan (`false`).
+fn swap(f: &Rewrite) -> std::io::Result<bool> {
+    match std::fs::read(&f.path) {
+        Ok(current) if current == f.old => {}
+        Ok(_) => return Ok(false),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    }
+    std::fs::rename(&f.temp, &f.path)?;
+    Ok(true)
+}
+
+/// A swapped note's bytes back (a rollback).
+fn restore(f: &Rewrite) -> std::io::Result<()> {
+    let temp = crate::fsio::temp_path(f.path.parent().unwrap_or(Path::new(".")));
+    let written = std::fs::write(&temp, &f.old).and_then(|()| std::fs::rename(&temp, &f.path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written
+}
+
+/// Finishes a move a crash cut short (ADR-028 § 5): before its rename, its temps go; after it,
+/// each file still at its old text is swapped (rolled forward), one at its new text is done, one
+/// edited since is left; then the journal goes. An unreadable journal is kept aside, logged.
+fn recover_move(root: &Path) {
+    let path = root.join(MOVE_JOURNAL);
+    let text = match std::fs::read(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == ErrorKind::NotFound => return,
+        Err(e) => {
+            eprintln!("fluffmind: WARNING: move journal {}: {e}", path.display());
+            return;
+        }
+    };
+    let join = |rel: &str| join_relative(root, rel, "Move journal").ok();
+    let journal = serde_json::from_slice::<MoveJournal>(&text)
+        .ok()
+        .and_then(|journal| {
+            let files = journal
+                .files
+                .into_iter()
+                .map(|f| Some((join(&f.path)?, join(&f.staged)?, join(&f.temp)?, f)))
+                .collect::<Option<Vec<_>>>()?;
+            Some((journal.moved, files))
+        });
+    let Some((moved, files)) = journal else {
+        let broken = root.join(MOVE_JOURNAL_BROKEN);
+        let _ = std::fs::rename(&path, &broken);
+        eprintln!(
+            "fluffmind: WARNING: unreadable move journal kept as {}: nothing was changed",
+            broken.display()
+        );
+        return;
+    };
+    if !moved {
+        for (_, staged, _, _) in &files {
+            let _ = std::fs::remove_file(staged);
+        }
+        let _ = std::fs::remove_file(&path);
+        eprintln!("fluffmind: a move cut short before its rename was discarded");
+        return;
+    }
+    for (note, _, temp, f) in &files {
+        let current = std::fs::read(note).ok().map(|bytes| bytes_hash(&bytes));
+        if current.as_deref() == Some(f.old.as_str()) && temp.is_file() {
+            match std::fs::rename(temp, note) {
+                Ok(()) => eprintln!("fluffmind: {}: links rewritten (a move cut short)", f.path),
+                Err(e) => eprintln!("fluffmind: WARNING: {}: not rewritten ({e})", f.path),
+            }
+        } else if current.as_deref() != Some(f.new.as_str()) {
+            eprintln!(
+                "fluffmind: WARNING: {}: changed since a move cut short, its links are left",
+                f.path
+            );
+        }
+        let _ = std::fs::remove_file(temp);
+    }
+    let _ = std::fs::remove_file(&path);
+    eprintln!("fluffmind: a move cut short was finished");
+}
+
+/// Removes the `.fluffmind-*.tmp` files under `root` older than `TEMP_AGE` at `now` (a write
+/// cut short); the journals are left to their recovery.
+fn sweep_temps(root: &Path, now: SystemTime) {
+    let journal = |name: &str| {
+        name.starts_with(RENAME_JOURNAL) || name.starts_with(".fluffmind-move.journal")
+    };
+    let (mut swept, mut stack) = (0, vec![root.to_path_buf()]);
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() && !IGNORED_DIRS.contains(&name.as_str()) {
+                stack.push(entry.path());
+            }
+            let old = entry
+                .metadata()
+                .and_then(|meta| meta.modified())
+                .is_ok_and(|modified| now.duration_since(modified).is_ok_and(|age| age > TEMP_AGE));
+            if kind.is_file()
+                && name.starts_with(".fluffmind-")
+                && name.ends_with(".tmp")
+                && !journal(&name)
+                && old
+                && std::fs::remove_file(entry.path()).is_ok()
+            {
+                swept += 1;
+            }
+        }
+    }
+    if swept > 0 {
+        eprintln!(
+            "fluffmind: {swept} old temp file(s) removed from {}",
+            root.display()
+        );
+    }
+}
+
 impl Vault {
-    /// Starts the vault's file watcher; the index itself is built on first use. `folds_case`
-    /// overrides the file system probe (tests); `move_cap` is `MOVE_CAP` but in tests.
+    /// Starts the vault's file watcher; the index itself is built on first use. `moves`:
+    /// `MoveOptions::default()` but in tests (`folds_case` overrides the file system probe).
+    /// A move cut short is finished first (ADR-028 § 5), then old temp files are removed.
     pub fn open(
         path: &Path,
         content_roots: Vec<String>,
-        folds_case: Option<bool>,
-        move_cap: usize,
+        moves: MoveOptions,
     ) -> Result<Self, String> {
         let root =
             std::fs::canonicalize(path).map_err(|e| format!("Vault {}: {e}", path.display()))?;
         if !root.is_dir() {
             return Err(format!("Vault {} is not a directory", path.display()));
         }
-        // Both before the watcher starts, so it never sees their files.
-        let folds_case = folds_case.unwrap_or_else(|| probe_folds_case(&root));
+        // All before the watcher starts, so it never sees their files.
+        let folds_case = moves.folds_case.unwrap_or_else(|| probe_folds_case(&root));
         recover_renames(&root);
+        recover_move(&root);
+        sweep_temps(&root, SystemTime::now());
         Ok(Self {
             index: Arc::new(Index::open(root.clone(), content_roots.clone())),
             folds_case,
             root,
             lock: Arc::default(),
             content_roots,
-            move_cap,
+            moves,
             racy: Arc::default(),
         })
     }
@@ -583,45 +1091,29 @@ impl Vault {
         Ok((real, same))
     }
 
-    /// Renames without ever replacing an entry (`fsio::rename_noreplace`: one created meanwhile
-    /// by another program is a 409 too), creating the target's folders. A target naming the
-    /// source itself (`same`) goes through a temp name.
-    async fn move_path(&self, from: &Path, to: &Path, same: bool) -> Result<(), VaultError> {
-        if let Some(dir) = to.parent() {
-            tokio::fs::create_dir_all(dir).await?;
-        }
-        let temp = crate::fsio::temp_path(from.parent().unwrap_or(&self.root));
-        let journal = self
-            .root
-            .join(format!("{RENAME_JOURNAL}{}.tmp", std::process::id()));
-        let entry = {
-            let rel = |path: &Path| relative(&self.root, path);
-            serde_json::to_string(&RenameJournal {
-                temp: rel(&temp),
-                to: rel(to),
-            })
-            .map_err(std::io::Error::other)?
+    /// Moves `from` to `to` and rewrites the links of the vault (ADR-028 § 5), under the vault
+    /// lock the caller holds: `real` is the source's canonical path, `same` whether `to` names it
+    /// (`check_move`).
+    async fn relocate(
+        &self,
+        (from, to, same): (&Path, &Path, bool),
+        real: PathBuf,
+        folder: bool,
+    ) -> Result<Relinked, VaultError> {
+        let job = Job {
+            root: self.root.clone(),
+            index: self.index.clone(),
+            racy: self.racy.clone(),
+            options: self.moves.clone(),
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
+            same,
+            real,
+            folder,
         };
-        let (from, to, warned) = (from.to_path_buf(), to.to_path_buf(), self.racy.clone());
-        tokio::task::spawn_blocking(move || {
-            let rename = |a: &Path, b: &Path| crate::fsio::rename_noreplace(a, b, &warned);
-            if !same {
-                return rename(&from, &to);
-            }
-            // A case or Unicode variant of the same name: one step where the file system takes
-            // it (APFS does), else through the temp name.
-            match rename(&from, &to) {
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
-                done => return done,
-            }
-            rename_via_temp(&rename, (&from, &temp, &to), &journal, &entry)
-        })
-        .await
-        .map_err(std::io::Error::other)?
-        .map_err(|e| match e.kind() {
-            ErrorKind::AlreadyExists => taken(),
-            _ => e.into(),
-        })
+        tokio::task::spawn_blocking(move || job.run())
+            .await
+            .map_err(std::io::Error::other)?
     }
 
     pub fn write_lock(&self) -> Arc<Mutex<()>> {
@@ -952,8 +1444,12 @@ impl Vault {
         Ok(removed)
     }
 
-    /// Returns the new id as the index names it (`indexed`).
-    pub async fn rename_note(&self, id: &str, new_id: &str) -> Result<String, VaultError> {
+    /// Returns the new id as the index names it (`indexed`), and the links it rewrote.
+    pub async fn rename_note(
+        &self,
+        id: &str,
+        new_id: &str,
+    ) -> Result<(String, Relinked), VaultError> {
         let (old, new) = (id.trim(), new_id.trim());
         if new.is_empty() || new == old {
             return Err(invalid("New note id is required"));
@@ -968,12 +1464,14 @@ impl Vault {
         let from = self.note_path(old).await?;
         let to = self.note_path(new).await?;
         let (real, same) = self.check_move(&from, &to, false).await?;
-        self.move_path(&from, &to, same).await?;
+        let relinked = self
+            .relocate((&from, &to, same), real.clone(), false)
+            .await?;
         // The index knows the path in its case on disk.
         let (id, landed) = self.indexed(&to).await;
         self.index.note_changed(&real);
         self.index.note_changed(&landed);
-        Ok(id.strip_suffix(".md").unwrap_or(&id).to_string())
+        Ok((id.strip_suffix(".md").unwrap_or(&id).to_string(), relinked))
     }
 
     /// Where `path` landed as the index names it: vault-relative, with each folder in its case
@@ -995,12 +1493,12 @@ impl Vault {
         Ok(())
     }
 
-    /// Returns the new path as the index names it (`indexed`).
+    /// Returns the new path as the index names it (`indexed`), and the links it rewrote.
     pub async fn rename_folder(
         &self,
         folder: &str,
         new_folder: &str,
-    ) -> Result<String, VaultError> {
+    ) -> Result<(String, Relinked), VaultError> {
         let (old, new) = (folder.trim(), new_folder.trim());
         if old == new {
             return Err(invalid("Folder path unchanged"));
@@ -1021,8 +1519,8 @@ impl Vault {
         let _guard = self.lock.lock().await;
         let from = self.folder_path(old).await?;
         let to = self.folder_path(new).await?;
-        let (_, same) = self.check_move(&from, &to, true).await?;
-        let (source, cap) = (from.clone(), self.move_cap);
+        let (real, same) = self.check_move(&from, &to, true).await?;
+        let (source, cap) = (from.clone(), self.moves.cap);
         if tokio::task::spawn_blocking(move || count_entries(&source, cap))
             .await
             .map_err(std::io::Error::other)??
@@ -1034,9 +1532,9 @@ impl Vault {
                 &format!("A folder holding more than {cap} entries is moved with a file manager or git mv"),
             ));
         }
-        self.move_path(&from, &to, same).await?;
+        let relinked = self.relocate((&from, &to, same), real, true).await?;
         self.index.tree_changed();
-        Ok(self.indexed(&to).await.0)
+        Ok((self.indexed(&to).await.0, relinked))
     }
 
     /// Without `recursive`, only a folder holding nothing but its marker is removed.
@@ -1080,5 +1578,51 @@ impl Vault {
         tokio::fs::remove_dir(&dir).await?;
         self.index.tree_changed();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_note_changed_between_plan_and_swap_is_left_and_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        for (rel, text) in [
+            ("old/n.md", "# N\n"),
+            ("a.md", "[[old/n]]\n"),
+            ("b.md", "[[old/n]] b\n"),
+        ] {
+            std::fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
+            std::fs::write(root.join(rel), text).unwrap();
+        }
+        let options = MoveOptions {
+            folds_case: Some(false),
+            ..MoveOptions::default()
+        };
+        let vault = Vault::open(&root, Vec::new(), options).unwrap();
+        EDITS_BEFORE_SWAP
+            .lock()
+            .unwrap()
+            .push((root.join("a.md"), "edited meanwhile\n"));
+        let (id, links) = vault.rename_note("old/n", "new/n").await.unwrap();
+        assert_eq!(id, "new/n");
+        assert_eq!((links.notes, links.links), (vec!["b".to_string()], 1));
+        assert_eq!(links.skipped, ["a"]);
+        assert_eq!(
+            std::fs::read_to_string(root.join("a.md")).unwrap(),
+            "edited meanwhile\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("b.md")).unwrap(),
+            "[[new/n]] b\n"
+        );
+        let left: Vec<_> = std::fs::read_dir(&root)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with(".fluffmind-"))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
     }
 }

@@ -383,6 +383,8 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         tree_caps: None,
         folds_case: None,
         move_cap: None,
+        move_budget: None,
+        move_fail_swap_at: None,
         lock,
         users,
         data_dir: Some(dir.clone()),

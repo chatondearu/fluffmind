@@ -1,0 +1,9 @@
+[
+  { "path": "attachments/a.png", "encoded": "attachments/a.png" },
+  { "path": "../notes/My note.md", "encoded": "../notes/My%20note.md" },
+  { "path": "docs/Invoice #12 (final).pdf", "encoded": "docs/Invoice%20%2312%20%28final%29.pdf" },
+  { "path": "café/ü.png", "encoded": "caf%C3%A9/%C3%BC.png" },
+  { "path": "a&b=c?.md", "encoded": "a%26b%3Dc%3F.md" },
+  { "path": "it's~ok!*_-.md", "encoded": "it's~ok!*_-.md" },
+  { "path": "100%.md", "encoded": "100%25.md" }
+]

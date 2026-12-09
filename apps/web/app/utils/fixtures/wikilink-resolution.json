@@ -1,0 +1,29 @@
+{
+  "notes": [
+    { "id": "guides/onboarding", "title": "Onboarding" },
+    { "id": "roadmap", "title": "Roadmap" },
+    { "id": "My note", "title": "My note" },
+    { "id": "a/dup", "title": "dup" },
+    { "id": "b/dup", "title": "dup" },
+    { "id": "t", "title": "Title Of Note" },
+    { "id": "x/Same", "title": "Shared" },
+    { "id": "y/other", "title": "Shared" },
+    { "id": "b", "title": "B" }
+  ],
+  "cases": [
+    { "case": "exact id", "target": "guides/onboarding", "index": "guides/onboarding", "spa": "guides/onboarding" },
+    { "case": "unique basename", "target": "onboarding", "index": "guides/onboarding", "spa": "guides/onboarding" },
+    { "case": "basename in another case: the SPA only", "target": "Onboarding", "index": null, "spa": "guides/onboarding" },
+    { "case": "title: the SPA only", "target": "Title Of Note", "index": null, "spa": "t" },
+    { "case": "file name in another case: the SPA only", "target": "my note", "index": null, "spa": "My note" },
+    { "case": "first of several basenames: the SPA only", "target": "dup", "index": null, "spa": "a/dup" },
+    { "case": "first of several titles: the SPA only", "target": "shared", "index": null, "spa": "x/Same" },
+    { "case": "heading: neither (the oracle cuts #H)", "target": "b#H", "index": null, "spa": null },
+    { "case": "block reference: neither (the oracle cuts #^id)", "target": "b#^id", "index": null, "spa": null },
+    { "case": ".md written: the SPA only", "target": "roadmap.md", "index": null, "spa": "roadmap" },
+    { "case": "path with .md: the SPA only", "target": "guides/onboarding.md", "index": null, "spa": "guides/onboarding" },
+    { "case": "a wrong folder: the index falls back to the basename", "target": "wrong/onboarding", "index": "guides/onboarding", "spa": null },
+    { "case": "spaces around: trimmed", "target": "  roadmap ", "index": "roadmap", "spa": "roadmap" },
+    { "case": "unknown", "target": "glossary", "index": null, "spa": null }
+  ]
+}

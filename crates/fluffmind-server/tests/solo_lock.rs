@@ -1108,7 +1108,7 @@ async fn a_device_login_answers_a_bearer_and_no_cookie() {
         let health = json_of(&call(app, request(&Method::GET, "/health", None, None)).await);
         assert_eq!(
             health,
-            json!({ "ok": true, "app": "fluffmind", "api": 1, "signIn": secret.name() })
+            json!({ "ok": true, "app": "fluffmind", "api": 1, "signIn": secret.name(), "relink": true })
         );
         let answer = call(app, device_login(value, json!("Laptop"))).await;
         assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);

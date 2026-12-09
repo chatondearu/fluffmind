@@ -423,8 +423,9 @@ impl Client {
 /// A remote's state (ADR-025 § 7), stored with it.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Probe {
-    /// Its vault list: `[{ id, name, role }]`.
-    Online(Vec<Value>),
+    /// Its vault list: `[{ id, name, role }]`, and whether its moves rewrite links (`relink` of
+    /// its `/health`, ADR-028 § 9).
+    Online(Vec<Value>, bool),
     Offline,
     /// The remote answered 401: the credential is dropped, never retried.
     SignedOut,
@@ -435,7 +436,7 @@ pub(crate) enum Probe {
 impl Probe {
     fn status(&self) -> &'static str {
         match self {
-            Self::Online(_) => "online",
+            Self::Online(..) => "online",
             Self::Offline => "offline",
             Self::SignedOut => "signed-out",
             Self::Incompatible => "incompatible",
@@ -461,6 +462,7 @@ pub(crate) async fn probe(client: &Client, token: &str) -> Probe {
         if health["api"] != json!(REMOTE_API) {
             return Probe::Incompatible;
         }
+        let relink = health["relink"] == json!(true);
         let vaults = client
             .call(Method::GET, "/api/vaults", Some(token), None, timeout)
             .await;
@@ -472,6 +474,7 @@ pub(crate) async fn probe(client: &Client, token: &str) -> Probe {
                         .filter(|v| ["id", "name", "role"].iter().all(|k| v[k].is_string()))
                         .map(|v| json!({ "id": v["id"], "name": v["name"], "role": v["role"] }))
                         .collect(),
+                    relink,
                 ),
                 _ => Probe::Offline,
             },
@@ -744,6 +747,8 @@ struct Row {
     status: String,
     /// The last vault list, JSON `[{ id, name, role }]`.
     vaults: String,
+    /// Its last probe said its moves rewrite links (`relink`).
+    relink: bool,
 }
 
 impl Row {
@@ -760,7 +765,7 @@ impl Row {
     }
 }
 
-const COLUMNS: &str = "id, name, origin, account, token, api, status, vaults";
+const COLUMNS: &str = "id, name, origin, account, token, api, status, vaults, relink";
 
 fn read_row(row: &rusqlite::Row) -> rusqlite::Result<Row> {
     Ok(Row {
@@ -772,6 +777,7 @@ fn read_row(row: &rusqlite::Row) -> rusqlite::Result<Row> {
         api: row.get(5)?,
         status: row.get(6)?,
         vaults: row.get(7)?,
+        relink: row.get(8)?,
     })
 }
 
@@ -839,15 +845,16 @@ fn new_id(conn: &rusqlite::Connection, name: &str) -> rusqlite::Result<String> {
 
 /// Stores a probe's outcome, unless the credential changed meanwhile (a new sign-in).
 fn save_probe(store: &Store, id: &str, token: &str, probe: &Probe) {
-    let vaults = match probe {
-        Probe::Online(list) => Some(Value::Array(list.clone()).to_string()),
-        _ => None,
+    let (vaults, relink) = match probe {
+        Probe::Online(list, relink) => (Some(Value::Array(list.clone()).to_string()), Some(relink)),
+        _ => (None, None),
     };
     let _ = store.conn().execute(
         "UPDATE remote SET status = ?3, checked_at = ?4, vaults = COALESCE(?5, vaults), \
+         relink = COALESCE(?6, relink), \
          token = CASE WHEN ?3 = 'signed-out' THEN NULL ELSE token END \
          WHERE id = ?1 AND token = ?2",
-        params![id, token, probe.status(), unix_now(), vaults],
+        params![id, token, probe.status(), unix_now(), vaults, relink],
     );
 }
 
@@ -1121,7 +1128,8 @@ async fn remove(
 // --- Remote vaults (RS3) ---------------------------------------------------------------------
 
 /// Each remote's last vault list for the local `GET /api/vaults` (PRD-045 § 6, Q1): `{ id:
-/// "<server>~<vault>", name, role, server: { id, name, origin }, status }` (`origin`: the SPA's
+/// "<server>~<vault>", name, role, server: { id, name, origin, relink }, status }` (`relink`: its
+/// moves rewrite links, PRD-047 Q1; `origin`: the SPA's
 /// "Manage on <server>" link, RS5), a remote's vaults kept whatever its status. Remotes probed `STATUS_TTL` ago or more are probed again (once at a
 /// time each), in parallel; the list waits `LIST_WAIT` for them at most, then answers what is
 /// stored.
@@ -1172,7 +1180,7 @@ pub(crate) async fn vaults(state: &Shared) -> Vec<Value> {
                 "id": format!("{}~{id}", row.id),
                 "name": vault["name"],
                 "role": vault["role"],
-                "server": { "id": row.id, "name": row.name, "origin": row.origin },
+                "server": { "id": row.id, "name": row.name, "origin": row.origin, "relink": row.relink },
                 "status": row.status,
             }));
         }
@@ -2065,9 +2073,11 @@ mod tests {
         };
         assert_eq!(
             probe_of(remote(REMOTE_API, StatusCode::OK)).await,
-            Probe::Online(vec![
-                json!({ "id": "notes", "name": "Notes", "role": "owner" })
-            ])
+            // A remote whose `/health` has no `relink`: its moves rewrite no link.
+            Probe::Online(
+                vec![json!({ "id": "notes", "name": "Notes", "role": "owner" })],
+                false
+            )
         );
         assert_eq!(
             probe_of(remote(REMOTE_API, StatusCode::UNAUTHORIZED)).await,

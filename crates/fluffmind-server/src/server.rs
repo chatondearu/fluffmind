@@ -81,7 +81,7 @@ use crate::mcp;
 use crate::prefs;
 use crate::snapshot::{Remote, Snapshotter, Status};
 use crate::team::{self, Member, Role, Team};
-use crate::vault::{Vault, VaultError};
+use crate::vault::{MoveOptions, Vault, VaultError};
 
 /// Notes are text; this only bounds a runaway client.
 pub(crate) const BODY_LIMIT: usize = 16 * 1024 * 1024;
@@ -144,6 +144,10 @@ pub struct Config {
     pub folds_case: Option<bool>,
     /// The most entries a moved folder may hold (`vault::MOVE_CAP` when unset; tests lower it).
     pub move_cap: Option<usize>,
+    /// A move's link rewrite plans within this (`vault::MOVE_BUDGET` when unset; tests lower it).
+    pub move_budget: Option<Duration>,
+    /// Tests: a move's swap fails before its file of that index, and is rolled back.
+    pub move_fail_swap_at: Option<usize>,
     /// Solo lock (R4b): every route except `/health` and `/login` needs a session (or the
     /// bearer token, when set). It must be the lock of `data_dir`'s `fluffmind.toml`, which
     /// each login reads again.
@@ -200,8 +204,7 @@ pub(crate) struct AppState {
     ssh: PathBuf,
     github_manual_gap: Duration,
     tree_caps: (u64, u64),
-    folds_case: Option<bool>,
-    move_cap: usize,
+    moves: MoveOptions,
     /// No vault may be this folder, a parent of it or inside it (`check_roots`).
     data_dir: Option<PathBuf>,
     token: Option<String>,
@@ -330,8 +333,7 @@ impl AppState {
             let vault = Arc::new(Vault::open(
                 &entry.path,
                 entry.content_roots.clone(),
-                self.folds_case,
-                self.move_cap,
+                self.moves.clone(),
             )?);
             let mut snapshot = Snapshotter::new(
                 entry.git,
@@ -403,8 +405,16 @@ impl AppState {
     }
 
     /// A note or folder moved from `from` to `to` (ADR-028 § 7): one `moved`, then the events
-    /// today's listeners know (`deleted` + `created` for a note, `tree` for a folder).
-    pub(crate) fn emit_moved(&self, vault: &str, from: &str, to: &str, folder: bool) {
+    /// today's listeners know (`deleted` + `created` for a note, `tree` for a folder), then
+    /// `changed` for each note whose links it rewrote (`rewritten`, ids after the move).
+    pub(crate) fn emit_moved(
+        &self,
+        vault: &str,
+        from: &str,
+        to: &str,
+        folder: bool,
+        rewritten: &[String],
+    ) {
         self.send(VaultEvent {
             vault: vault.to_string(),
             change: "moved",
@@ -417,6 +427,9 @@ impl AppState {
         } else {
             self.emit(vault, "deleted", Some(from));
             self.emit(vault, "created", Some(to));
+        }
+        for id in rewritten {
+            self.emit(vault, "changed", Some(id));
         }
     }
 
@@ -590,8 +603,12 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
             crate::snapshot::MAX_TREE_BYTES,
             crate::snapshot::MAX_TREE_FILES,
         )),
-        folds_case: config.folds_case,
-        move_cap: config.move_cap.unwrap_or(crate::vault::MOVE_CAP),
+        moves: MoveOptions {
+            folds_case: config.folds_case,
+            cap: config.move_cap.unwrap_or(crate::vault::MOVE_CAP),
+            budget: config.move_budget.unwrap_or(crate::vault::MOVE_BUDGET),
+            fail_swap_at: config.move_fail_swap_at,
+        },
         data_dir: config.data_dir,
         token: config.token,
         allow_open: config.allow_open,
@@ -950,14 +967,16 @@ const PWA_FILES: [&str; 4] = [
 
 /// `app` tells a second `fluffmind` run that this port is already its app (`desktop.rs`);
 /// `api` and `signIn` tell another machine's app whether and how it can sign in here
-/// (ADR-025 § 8).
+/// (ADR-025 § 8); `relink` that a move here rewrites links (ADR-028 § 9, PRD-047 Q1).
 async fn health(State(state): State<Shared>) -> Json<Value> {
     let sign_in = match (state.solo_secret(), &state.team) {
         (Some(secret), _) => secret.name(),
         (None, Some(_)) => "email-password",
         (None, None) => "none",
     };
-    Json(json!({ "ok": true, "app": "fluffmind", "api": REMOTE_API, "signIn": sign_in }))
+    Json(json!({
+        "ok": true, "app": "fluffmind", "api": REMOTE_API, "signIn": sign_in, "relink": true,
+    }))
 }
 
 pub(crate) fn vault(state: &AppState, id: &str) -> Result<Arc<Vault>, ApiError> {
@@ -1211,10 +1230,10 @@ async fn rename_note(
     let vault = vault(&state, &vault_id)?;
     let body = json_body(body)?;
     let new_id = required_str(&body, "newId")?.trim();
-    let new_id = &vault.rename_note(&id, new_id).await?;
+    let (new_id, links) = &vault.rename_note(&id, new_id).await?;
     state.pins_moved(&vault_id, &id, Some(new_id), false);
-    state.emit_moved(&vault_id, &id, new_id, false);
-    Ok(Json(json!({ "id": new_id })))
+    state.emit_moved(&vault_id, &id, new_id, false, &links.notes);
+    Ok(Json(json!({ "id": new_id, "links": links.answer() })))
 }
 
 async fn delete_note(
@@ -1250,10 +1269,10 @@ async fn rename_folder(
     let vault = vault(&state, &vault_id)?;
     let body = json_body(body)?;
     let new_path = required_str(&body, "newPath")?.trim();
-    let new_path = &vault.rename_folder(&path, new_path).await?;
+    let (new_path, links) = &vault.rename_folder(&path, new_path).await?;
     state.pins_moved(&vault_id, &path, Some(new_path), true);
-    state.emit_moved(&vault_id, &path, new_path, true);
-    Ok(Json(json!({ "path": new_path })))
+    state.emit_moved(&vault_id, &path, new_path, true, &links.notes);
+    Ok(Json(json!({ "path": new_path, "links": links.answer() })))
 }
 
 pub(crate) fn snapshotter(state: &AppState, id: &str) -> Result<Arc<Snapshotter>, ApiError> {

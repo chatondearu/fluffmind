@@ -53,10 +53,17 @@ export function attachmentLinkText(path: string, attachments: AttachmentEntry[])
 export function attachmentLink(noteId: string, path: string, attachments: AttachmentEntry[]): string {
   const target = attachmentLinkText(path, attachments)
   if (!/[#|[\]^]/.test(target)) return `[[${target}]]`
-  const href = relativeLink(noteId, path).split('/')
+  return `[${fileName(path).replace(/[[\]\\]/g, '\\$&')}](${encodeLinkPath(relativeLink(noteId, path))})`
+}
+
+/**
+ * A path as the app writes it in a Markdown link: each segment `encodeURIComponent`, parentheses
+ * too. The binary's link rewrite (`relink.rs`) writes the same (`fixtures/link-encoding.json`).
+ */
+export function encodeLinkPath(path: string): string {
+  return path.split('/')
     .map(segment => encodeURIComponent(segment).replace(/[()]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`))
     .join('/')
-  return `[${fileName(path).replace(/[[\]\\]/g, '\\$&')}](${href})`
 }
 
 /** `a/./b/../c` → `a/c`; null when `..` climbs above the vault root. */

@@ -201,10 +201,10 @@ async fn rename_note(
             "Missing \"newId\" or \"folder\" in request body",
         ));
     }
-    let target = vault.rename_note(&id, &target).await?;
+    let (target, links) = vault.rename_note(&id, &target).await?;
     state.pins_moved(&vault_id, &id, Some(&target), false);
-    state.emit_moved(&vault_id, &id, &target, false);
-    Ok(written(json!({ "id": target })))
+    state.emit_moved(&vault_id, &id, &target, false, &links.notes);
+    Ok(written(json!({ "id": target, "links": links.answer() })))
 }
 
 async fn delete_note(
@@ -245,10 +245,12 @@ async fn rename_folder(
     if new_path.is_empty() {
         return Err(ApiError::bad_request("Missing \"newPath\" in request body"));
     }
-    let new_path = &vault.rename_folder(folder_path(&path), new_path).await?;
+    let (new_path, links) = &vault.rename_folder(folder_path(&path), new_path).await?;
     state.pins_moved(&vault_id, folder_path(&path), Some(new_path), true);
-    state.emit_moved(&vault_id, folder_path(&path), new_path, true);
-    Ok(written(json!({ "path": new_path })))
+    state.emit_moved(&vault_id, folder_path(&path), new_path, true, &links.notes);
+    Ok(written(
+        json!({ "path": new_path, "links": links.answer() }),
+    ))
 }
 
 async fn delete_folder(
