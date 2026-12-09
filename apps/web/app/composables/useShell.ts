@@ -324,15 +324,18 @@ export function useShell() {
     return null
   }
 
+  /** Moves a note or folder into folder `target` ('' = the vault root): Move to… and a tree drop (M3). */
+  async function moveInto(vault: string, from: string, target: string, folder: boolean) {
+    const name = from.slice(from.lastIndexOf('/') + 1)
+    const refused = await relocate(vault, from, target ? `${target}/${name}` : name, folder)
+    if (refused) toast.show(refused, 'error')
+  }
+
   /** "Move to…": the palette's folder mode, then the move; a refusal is an error toast. */
   function moveTo(vault: string, from: string, folder: boolean) {
     palette.open('folder', {
       moving: { path: from, folder },
-      onPick: async (target) => {
-        const name = from.slice(from.lastIndexOf('/') + 1)
-        const refused = await relocate(vault, from, target ? `${target}/${name}` : name, folder)
-        if (refused) toast.show(refused, 'error')
-      },
+      onPick: target => moveInto(vault, from, target, folder),
     })
   }
 
@@ -365,6 +368,7 @@ export function useShell() {
     itemMoved,
     relocate,
     answerMove,
+    moveInto,
     moveTo,
     vaultEvent,
     toggleSidebar: () => { state.value.sidebarHidden = !state.value.sidebarHidden },

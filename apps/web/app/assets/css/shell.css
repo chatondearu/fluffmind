@@ -89,6 +89,27 @@
   .row-actions { opacity: 1; }
   .tree-row { user-select: none; -webkit-user-select: none; }
 }
+/* Drag and drop (PRD-047 § 6, card M3; DESIGN.md `tree-drop`): the zone that takes the row
+   wears the selected-row tint and a focus-like ring. The root zone shows while a row drags. */
+.tree-row.drop-target,
+.sb-label.drop-target,
+.tree-drop-root.drop-target {
+  background: var(--fm-primary-container);
+  color: var(--fm-on-primary-container);
+  box-shadow: inset 0 0 0 var(--fm-focus-width) var(--fm-primary);
+  border-radius: var(--fm-radius-sm);
+}
+.tree-row.drop-target .sb-row { background: transparent; color: inherit; }
+.tree-drop-root {
+  display: flex;
+  align-items: center;
+  gap: var(--fm-space-xs);
+  min-height: 1.75rem;
+  margin-top: 0.125rem;
+  padding: 0 var(--fm-space-xs);
+  border: 0.0625rem dashed var(--fm-border-input);
+  border-radius: var(--fm-radius-sm);
+}
 .sidebar-foot { display: grid; gap: 0.125rem; padding: var(--fm-space-xs); border-top: 0.0625rem solid var(--fm-hairline); }
 .vault-btn {
   display: flex;

@@ -29,6 +29,9 @@ const path = computed(() => folder.value ? props.node.path : props.node.noteId!)
 const hasMenu = computed(() => !folder.value || rowMenu('folder', props.rights).length > 0)
 const label = computed(() => t('tree.actionsFor', { name: props.node.title }))
 
+// Drag and drop (card M3): the row drags; a folder row takes a drop (`useTreeDrag`).
+const { enabled: dragOn, over, start, hover, leave, drop, end } = useTreeDrag()
+
 const row = ref<HTMLElement | null>(null)
 // Esc (or an item) closes the context menu: the focus goes back to the row's link or button.
 function focusRow(event: Event) {
@@ -42,7 +45,18 @@ function focusRow(event: Event) {
   <li>
     <FluffmindContextMenu :label="label" :disabled="!hasMenu" @close-auto-focus="focusRow">
       <template #trigger>
-        <div ref="row" class="tree-row" :data-path="path">
+        <div
+          ref="row"
+          class="tree-row"
+          :class="{ 'drop-target': folder && over === node.path }"
+          :data-path="path"
+          :draggable="dragOn ? 'true' : undefined"
+          @dragstart="start($event, path, folder)"
+          @dragend="end"
+          @dragover="folder && hover($event, node.path)"
+          @dragleave="folder && leave($event, node.path)"
+          @drop="folder && drop($event, node.path)"
+        >
           <button
             v-if="folder"
             type="button"

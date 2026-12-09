@@ -80,7 +80,14 @@ a class in `server.rs::need` and a row in its route-table tests.
   (`gone`: `note.gone`). The answer's `links` and refusals read through `moveSummary` /
   `refusal` (`tree.skipped.*`, `tree.refused.*`: a new reason the binary gives needs its
   sentence there, EN and FR; a literal `|` in a message is `{'|'}`, else vue-i18n cuts it as a
-  plural). Browser checks: the app-only `e2e/parity/tree-move.spec.ts`.
+  plural). Drag and drop (card M3, `composables/useTreeDrag.ts`, provided by `VaultSidebar`):
+  `(pointer: fine)`, not on mobile, and `vaultRights().move` only; a row drags (type
+  `application/x-fluffmind-tree`, never text), a folder row or the root zone (the "Notes" header,
+  and the "Vault root" zone shown under the tree while dragging: the first content root) takes it
+  when `utils/palette.ts` `moveTarget` allows (the same rule as Move to…'s list), then
+  `useShell().moveInto` (Move to…'s path). Blink sends `dragover` from the second move over an
+  element on: a Playwright check of a highlight moves twice. Browser checks: the app-only
+  `e2e/parity/tree-move.spec.ts`; user guide `apps/docs/guide/organise-notes.md`.
 
 ## Command palette (PRD-044 UI-4)
 

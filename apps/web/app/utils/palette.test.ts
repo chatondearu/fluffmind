@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { availableCommands, folderPaths, groupKey, paletteItems, parentFolder, pushRecent, type PaletteInput } from './palette'
+import { availableCommands, folderPaths, groupKey, moveTarget, paletteItems, parentFolder, pushRecent, type PaletteInput } from './palette'
 
 const notes = [
   { id: 'guides/onboarding', title: 'Onboarding', board: false },
@@ -168,6 +168,29 @@ describe('folder mode (Move to…, PRD-047)', () => {
     // A note at the top of the second root: that root is where it is, the first one is not.
     expect(items({ mode: 'folder', folders, roots: ['docs', 'notes'], rootLabel: 'Vault root', moving: { path: 'notes/c', folder: false } })
       .map(i => i.kind === 'folder' && i.path)).toEqual(['docs', 'docs/sub', 'notes/deep'])
+  })
+})
+
+describe('moveTarget (Move to… and the tree drop, PRD-047 M3)', () => {
+  const folder = { path: 'guides', folder: true }
+  it('refuses the item itself, its folder and a folder inside it, on segments', () => {
+    expect(moveTarget('guides', folder)).toBe(false)
+    expect(moveTarget('guides/deep', folder)).toBe(false)
+    expect(moveTarget('', folder)).toBe(false)
+    expect(moveTarget('guides-old', folder)).toBe(true)
+    expect(moveTarget('archive', folder)).toBe(true)
+  })
+
+  it('refuses a note\'s own folder only', () => {
+    expect(moveTarget('guides', { path: 'guides/a', folder: false })).toBe(false)
+    expect(moveTarget('', { path: 'guides/a', folder: false })).toBe(true)
+    expect(moveTarget('guides/deep', { path: 'guides/a', folder: false })).toBe(true)
+  })
+
+  it('keeps to the content roots when the vault has some', () => {
+    expect(moveTarget('docs/sub', { path: 'docs/a', folder: false }, ['docs'])).toBe(true)
+    expect(moveTarget('src', { path: 'docs/a', folder: false }, ['docs'])).toBe(false)
+    expect(moveTarget('', { path: 'docs/sub/a', folder: false }, ['docs'])).toBe(false)
   })
 })
 

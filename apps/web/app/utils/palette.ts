@@ -96,24 +96,30 @@ export function parentFolder(path: string): string {
 }
 
 /**
+ * Whether folder `target` ('' = the vault root) can take `moving`: inside a content root when the
+ * vault has some (`roots`), never where the item already is, the item itself, or a folder inside
+ * it (ADR-028 § 6: into-itself). Move to… offers these folders; the tree's drop accepts only them.
+ */
+export function moveTarget(target: string, moving?: { path: string, folder: boolean }, roots: string[] = []): boolean {
+  if (roots.length && !roots.some(r => target === r || target.startsWith(`${r}/`))) return false
+  return !moving || (target !== parentFolder(moving.path)
+    && !(moving.folder && (target === moving.path || target.startsWith(`${moving.path}/`))))
+}
+
+/**
  * "Move to…" targets: "Vault root" (the first content root when the vault has some), then each
- * folder by path, matched on its path: with content roots, only those in one of them (the other
- * roots by their own path); never where the item already is, the item itself, or a folder inside
- * it (ADR-028 § 6: into-itself).
+ * folder by path (`moveTarget`), matched on its path; with content roots, the other roots by
+ * their own path.
  */
 function folderItems(input: PaletteInput, q: string): PaletteItem[] {
   const roots = input.roots ?? []
   const root = roots[0] ?? ''
-  const writable = (path: string) => !roots.length || roots.some(r => path === r || path.startsWith(`${r}/`))
-  const moving = input.moving
-  const from = moving ? parentFolder(moving.path) : null
-  const allowed = (path: string) => path !== from
-    && !(moving?.folder && (path === moving.path || path.startsWith(`${moving.path}/`)))
+  const allowed = (path: string) => moveTarget(path, input.moving, roots)
   const items: PaletteItem[] = []
   if (allowed(root) && (input.rootLabel ?? '').toLowerCase().includes(q))
     items.push({ kind: 'folder', group: 'folders', path: root, label: input.rootLabel ?? '', root: true })
   for (const path of input.folders ?? []) {
-    if (path === root || !writable(path)) continue
+    if (path === root) continue
     if (allowed(path) && path.toLowerCase().includes(q))
       items.push({ kind: 'folder', group: 'folders', path, label: path, root: false })
   }
