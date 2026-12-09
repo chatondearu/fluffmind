@@ -1,6 +1,6 @@
 ---
 title: "feat(web): no lost edit when a remote drops; remote e2e and docs"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-09
 blocked_by: [remote-servers-5-switcher-ui]
@@ -45,6 +45,8 @@ the whole feature is covered end to end and documented.
 - [x] The five e2e scenarios above pass on CI (job `parity-ui`, app target).
 - [x] PRD-045 success metrics written in the PRD (status → `shipped`); epic acceptance ticked.
 - [x] `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, cargo checks green.
+
+PR: https://github.com/chatondearu/fluffmind/pull/225
 
 Notes: attachments on a remote vault took the card's second option: the gap is recorded (docs
 § Not available, A2 hides upload and delete there) and deferred to
