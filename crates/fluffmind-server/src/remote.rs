@@ -1119,7 +1119,8 @@ async fn relay(state: &Shared, request: Request, local: &str, pins: bool) -> Res
     if !proxied_route(path) {
         return refuse(StatusCode::NOT_FOUND, "Not found");
     }
-    // Attachments are read-only here until their upload (A1b, ADR-026 § 8) joins the relay.
+    // Attachments are read-only here: relaying A1b's upload and delete (ADR-026 § 8) is
+    // card RS6's.
     let attachment = path == "/api/attachments" || path.starts_with("/api/attachments/");
     let read = matches!(*request.method(), Method::GET | Method::HEAD);
     if !RELAYED_METHODS.contains(request.method()) || (attachment && !read) {

@@ -49,9 +49,9 @@ overwrite a file, exhaust memory, bypass the CSRF rule, or push a GitHub vault o
   `':(exclude,glob)**/.fluffmind-*.tmp'`, so a streaming temp file never makes a vault look dirty
   (an empty `commit` would exit 1) nor gets committed.
 - If RS3 is done when this card starts: add the upload to its allowlist per ADR-026 § 8 (streamed,
-  25 MiB cap). *RS3 was still backlog when this card started: [[remote-servers-3-proxy]] relays
-  `/api/attachments[/…]` read-only; relaying upload and delete to a remote vault is on
-  [[remote-servers-6-offline-edits-e2e]].*
+  25 MiB cap). *RS3 ([[remote-servers-3-proxy]], merged during this card's review) relays
+  `/api/attachments[/…]` read-only: an upload or delete on a remote vault answers 405 (test in
+  `tests/remote_proxy.rs`); relaying them is on [[remote-servers-6-offline-edits-e2e]].*
 
 ## Acceptance
 
