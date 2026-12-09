@@ -1131,6 +1131,54 @@ async fn the_seventeenth_stream_waits_while_calls_still_pass() {
     }
 }
 
+/// A remote that answers its stream then closes it at once is not called again in a loop: the
+/// next stream waits (503, `Retry-After`), with no request to it.
+#[tokio::test]
+async fn a_remote_that_ends_its_stream_at_once_is_called_less_often() {
+    let calls = Arc::new(Mutex::new(0));
+    let counted = calls.clone();
+    let closing = Router::new().fallback(move || {
+        *counted.lock().unwrap() += 1;
+        async { ([(header::CONTENT_TYPE, "text/event-stream")], "") }
+    });
+    let origin = serve(closing).await;
+    let local = local(None, None);
+    register(&local, "fake", &origin);
+    let uri = "/api/events?vault=fake~notes";
+    let mut events = Events::open(&local.app, uri).await;
+    assert_eq!(events.next().await, None);
+    let again = call(&local.app, request(Method::GET, uri, None)).await;
+    assert_eq!(
+        again.status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{}",
+        again.text
+    );
+    let retry: u64 = again.headers[header::RETRY_AFTER]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((1..=3).contains(&retry), "{retry}");
+    assert_eq!(*calls.lock().unwrap(), 1);
+}
+
+/// Removing a remote ends its open streams.
+#[tokio::test]
+async fn removing_a_remote_ends_its_streams() {
+    let (origin, _) = streaming(vec![": open\n\n".into()]).await;
+    let local = local(None, None);
+    register(&local, "fake", &origin);
+    let mut events = Events::open(&local.app, "/api/events?vault=fake~notes").await;
+    let removed = call(
+        &local.app,
+        request(Method::DELETE, "/api/remotes/fake", Some(json!({}))),
+    )
+    .await;
+    assert_eq!(removed.status, StatusCode::OK, "{}", removed.text);
+    assert_eq!(events.next().await, None);
+}
+
 #[tokio::test]
 async fn a_remote_401_on_the_stream_signs_the_server_out() {
     let status = Arc::new(Mutex::new(StatusCode::UNAUTHORIZED));
