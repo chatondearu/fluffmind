@@ -1,6 +1,6 @@
 ---
 title: "feat(editor): upload by paste, drop and button; render vault images and ![[…]] embeds"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-09
 blocked_by: [attachments-1b-upload]
@@ -57,18 +57,21 @@ Obsidian `![[photo.png]]` lines render from the vault.
   (`vaultApi(vault, 'attachments?name=…')`) and delete.
 - i18n EN/FR for every new string (`editor-i18n.ts`, `apps/web` locales).
 
+PR: [#224](https://github.com/chatondearu/fluffmind/pull/224).
+
 ## Acceptance
 
-- [ ] Paste a screenshot, drop two files, and use the button: three images in order, files in
+- [x] Paste a screenshot, drop two files, and use the button: three images in order, files in
       `attachments/`, note lines relative (`../attachments/…` from a note in a folder).
-- [ ] A hand-written `![[photo.png]]` (file in any folder, unique name) and `![x](assets/y.png)`
+- [x] A hand-written `![[photo.png]]` (file in any folder, unique name) and `![x](assets/y.png)`
       render; an ambiguous name and a missing file show `broken-embed`.
-- [ ] Round-trip: opening and saving a note with `![[a.png|alt]]` and `![](../attachments/b.png)`
+- [x] Round-trip: opening and saving a note with `![[a.png|alt]]` and `![](../attachments/b.png)`
       changes no byte.
-- [ ] `read` member: no button, no slash command, paste/drop of files does nothing (text paste works).
-- [ ] A writer deletes an image's file from its block menu after confirming; the line stays and shows
+- [x] `read` member: no button, no slash command, paste/drop of files does nothing (text paste works).
+      (By the read-only editor and the host's missing `upload`; the browser test is A4's.)
+- [x] A writer deletes an image's file from its block menu after confirming; the line stays and shows
       `broken-embed`; a `read` member has no "Delete file".
-- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` green; `cda-design-loop` run (375/768/1440).
+- [x] `pnpm lint`, `pnpm typecheck`, `pnpm test` green; `cda-design-loop` run (375/768/1440).
 
 ## Guard tests
 
