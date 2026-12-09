@@ -94,6 +94,11 @@ export function useSnapshotStatus(vault: string) {
   return { status, label }
 }
 
+/** A vault of the session as `/api/vaults` gave it, without fetching (none before it answers). */
+export function vaultInfo(id: string): VaultInfo | undefined {
+  return store.vaults?.find(v => v.id === id)
+}
+
 /** The session's first vault, '' until `/api/vaults` answers (or with no vault). */
 export function firstVaultId(): string {
   return store.vaults?.[0]?.id ?? ''

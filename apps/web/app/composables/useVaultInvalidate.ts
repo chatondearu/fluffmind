@@ -4,10 +4,15 @@ import { onBeforeUnmount, onMounted, reactive, toValue, watch } from 'vue'
 export interface VaultInvalidateClientEvent {
   type: 'vault-invalidate'
   workspaceId: string
-  /** `note-write` (`noteId`), `attachment` (`path`, ADR-026) or `index` (anything else). */
+  /**
+   * `note-write` (`noteId`), `attachment` (`path`, ADR-026), `moved` (`path` to `to`, a folder
+   * when `folder`: ADR-028 § 7) or `index` (anything else).
+   */
   reason: string
   noteId?: string
   path?: string
+  to?: string
+  folder?: boolean
 }
 
 /** The first wait before reconnecting a closed stream, doubled each time up to `MAX_RETRY_MS`. */

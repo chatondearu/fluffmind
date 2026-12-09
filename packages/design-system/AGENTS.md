@@ -69,6 +69,8 @@ The one set every screen and `packages/editor-blocks` use; `/dev/components` (ap
   as the tooltip).
 - `TextField`, `TextArea`, `Select` take `label` / `help` / `error` (via `Field`:
   `aria-describedby`, `aria-invalid`); `Checkbox` and `RadioGroup` (native radios) too.
+- `ContextMenu` (Reka ContextMenu: right-click, long press `press-delay` 500 ms on touch, the
+  same `MenuItem` / `MenuSeparator` rows; `close-auto-focus` for the caller's focus).
 - `Menu` + `MenuItem` / `MenuLabel` / `MenuSeparator` (Reka DropdownMenu, not modal,
   first item focused on open, flips above when there is no room). `SegmentedControl`
   (`aria-pressed`), `Tabs` (ARIA tabs, one slot per tab value).

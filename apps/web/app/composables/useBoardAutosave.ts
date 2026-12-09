@@ -5,6 +5,7 @@ import { computed, getCurrentInstance, onBeforeUnmount, ref, watch } from 'vue'
 import { remoteFailure, type RemoteFailure } from '../utils/remotes'
 import { onWindowClose } from '../utils/window-close'
 import { i18n } from './useLocale'
+import { onNoteOpen } from './useOpenNotes'
 import { useRemoteRetry } from './useRemoteRetry'
 import { noteApi } from './useVaultRoute'
 import { refreshVaultNotes } from './useVaultTree'
@@ -74,11 +75,11 @@ export function useBoardAutosave(options: {
       await refreshVaultNotes(options.vault)
     }
     catch (err) {
-      const e = err as { statusCode?: number, data?: { error?: string, message?: string } }
+      const e = err as { statusCode?: number, data?: { error?: string, message?: string, reason?: string } }
       status.value = 'error'
       remote.value = remoteFailure(err)
       errorMessage.value = e.statusCode === 409
-        ? i18n.global.t('board.conflict')
+        ? i18n.global.t(e.data?.reason === 'gone' ? 'note.gone' : 'board.conflict')
         : e.data?.error ?? e.data?.message ?? i18n.global.t('board.saveFailed')
     }
     finally {
@@ -105,6 +106,7 @@ export function useBoardAutosave(options: {
   if (getCurrentInstance()) onBeforeUnmount(() => void persist())
   // A failed write (a 409 included) keeps its edits: the window's close asks first.
   onWindowClose({ flush, unsaved: () => status.value === 'error' || dirty.value })
+  onNoteOpen({ vault: options.vault, id: () => options.id, flush, unsaved: () => inFlight || status.value === 'error' || dirty.value, hash: () => hash })
   useRemoteRetry(options.vault, remote, () => void persist())
 
   return {

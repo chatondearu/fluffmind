@@ -72,7 +72,6 @@ function openDrawer() {
         :vault="vault"
         :title="note.title"
         :label="t('shell.noteActions')"
-        :read-only="readOnly"
         :attach="readOnly ? null : attach"
       />
     </div>
@@ -145,7 +144,6 @@ function openDrawer() {
         :vault="vault"
         :title="note.title"
         :label="t('shell.noteActions')"
-        :read-only="readOnly"
       />
     </div>
   </header>
