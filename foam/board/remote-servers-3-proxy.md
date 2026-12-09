@@ -55,7 +55,8 @@ PR: https://github.com/chatondearu/fluffmind/pull/216
 Notes: tags have no route of their own (they come in the note list's frontmatter, compared with
 it). Attachments (A1a merged first): list and file relayed read-only, `Content-Disposition` and
 `ETag` kept, the local `attachments::safe_headers` set, `If-None-Match` passed (a 304 comes
-back); the upload joins with [[attachments-1b-upload]] (ADR-026 § 8: streamed, 25 MiB). Review
+back); A1b's upload and delete answer 405 on a remote vault, relaying them is
+[[remote-servers-6-offline-edits-e2e]]'s (ADR-026 § 8: streamed, 25 MiB). Review
 of #216: 502 reasons `timeout`, `too-large`, `redirect` leave the stored status alone. The
 error's `server` is `{ id, name }`, as in `GET /api/vaults`.
 

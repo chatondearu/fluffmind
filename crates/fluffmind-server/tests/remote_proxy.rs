@@ -751,7 +751,7 @@ async fn attachments_of_a_remote_vault_carry_this_binarys_headers() {
         );
     }
 
-    // Read-only until the upload joins the relay (A1b).
+    // Read-only: relaying upload and delete is RS6's.
     let status = Arc::new(Mutex::new(StatusCode::OK));
     let (fake_origin, seen) = fake(status).await;
     register(&local, "fake", &fake_origin);
@@ -767,6 +767,15 @@ async fn attachments_of_a_remote_vault_carry_this_binarys_headers() {
             "{method} {uri}"
         );
     }
+    // A1b's real upload (raw bytes) is refused the same way, never streamed to the remote.
+    let upload = Request::post("/api/attachments?vault=fake~notes&name=a.png")
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .body(Body::from(PNG))
+        .unwrap();
+    assert_eq!(
+        call(app, upload).await.status,
+        StatusCode::METHOD_NOT_ALLOWED
+    );
     assert!(seen.lock().unwrap().is_empty());
 }
 
