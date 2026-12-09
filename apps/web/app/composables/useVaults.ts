@@ -4,8 +4,11 @@ import { useI18n } from 'vue-i18n'
 import type { RemoteServer, RemoteStatus } from '../utils/remotes'
 
 export type VaultRole = 'read' | 'write' | 'owner'
-/** A remote server's vault (RS3/RS5) has the id `<server>~<vault>`, its `server` and `status`. */
-export interface VaultInfo { id: string, name: string, role: VaultRole, server?: RemoteServer, status?: RemoteStatus }
+/**
+ * A remote server's vault (RS3/RS5) has the id `<server>~<vault>`, its `server` and `status`;
+ * `root`: its first content root, the "Vault root" of Move to… (PRD-047 Q4).
+ */
+export interface VaultInfo { id: string, name: string, role: VaultRole, server?: RemoteServer, status?: RemoteStatus, root?: string }
 export interface SessionInfo {
   mode: 'none' | 'pin' | 'password' | 'users'
   /** A host `git` runs snapshots (UI-8 onboarding). */

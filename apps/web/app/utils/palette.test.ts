@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { availableCommands, groupKey, paletteItems, pushRecent, type PaletteInput } from './palette'
+import { availableCommands, folderPaths, groupKey, paletteItems, parentFolder, pushRecent, type PaletteInput } from './palette'
 
 const notes = [
   { id: 'guides/onboarding', title: 'Onboarding', board: false },
@@ -119,6 +119,46 @@ describe('paletteItems', () => {
     expect(list[2]).toMatchObject({ server: dedibox, status: 'offline' })
     // The server's name finds its vaults.
     expect(items({ mode: 'vaults', vaults, query: 'dedi' }).map(i => i.kind === 'vault' && i.vault)).toEqual(['dedibox~notes'])
+  })
+})
+
+describe('folder mode (Move to…, PRD-047)', () => {
+  const folders = folderPaths(['guides/onboarding', 'guides/deep/x', 'roadmap', 'archive/2026/a'], ['empty', 'guides'])
+  const paths = (over: Partial<PaletteInput>) => items({ mode: 'folder', folders, rootLabel: 'Vault root', ...over })
+    .map(i => i.kind === 'folder' && (i.root ? '/' : i.path))
+
+  it('lists every folder once, by path', () => {
+    expect(folders).toEqual(['archive', 'archive/2026', 'empty', 'guides', 'guides/deep'])
+    expect(parentFolder('guides/deep/x')).toBe('guides/deep')
+    expect(parentFolder('roadmap')).toBe('')
+  })
+
+  it('offers the vault root first, never where the item already is', () => {
+    expect(paths({ moving: { path: 'guides/onboarding', folder: false } })).toEqual(['/', 'archive', 'archive/2026', 'empty', 'guides/deep'])
+    expect(paths({ moving: { path: 'roadmap', folder: false } })).toEqual(['archive', 'archive/2026', 'empty', 'guides', 'guides/deep'])
+  })
+
+  it('leaves out a folder itself and everything inside it', () => {
+    expect(paths({ moving: { path: 'guides', folder: true } })).toEqual(['archive', 'archive/2026', 'empty'])
+    expect(paths({ moving: { path: 'archive/2026', folder: true } })).toEqual(['/', 'empty', 'guides', 'guides/deep'])
+    // `guides` is not inside `guide` (segments, not a prefix).
+    expect(items({ mode: 'folder', folders: ['guide', 'guides'], rootLabel: 'Vault root', moving: { path: 'guide', folder: true } })
+      .map(i => i.kind === 'folder' && i.path)).toEqual(['guides'])
+  })
+
+  it('filters on the path as typed, the root on its label', () => {
+    expect(paths({ query: 'DEEP', moving: { path: 'roadmap', folder: false } })).toEqual(['guides/deep'])
+    expect(paths({ query: 'root', moving: { path: 'guides/onboarding', folder: false } })).toEqual(['/'])
+  })
+
+  it('makes the first content root the vault root, and offers nothing outside it (Q4)', () => {
+    const roots = folderPaths(['docs/a', 'docs/sub/b', 'src/c'])
+    const list = items({ mode: 'folder', folders: roots, root: 'docs', rootLabel: 'Vault root', moving: { path: 'docs/sub/b', folder: false } })
+    expect(list).toEqual([
+      { kind: 'folder', group: 'folders', path: 'docs', label: 'Vault root', root: true },
+    ])
+    expect(items({ mode: 'folder', folders: roots, root: 'docs', rootLabel: 'Vault root', moving: { path: 'docs/a', folder: false } })
+      .map(i => i.kind === 'folder' && i.path)).toEqual(['docs/sub'])
   })
 })
 

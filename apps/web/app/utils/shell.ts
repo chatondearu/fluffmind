@@ -96,3 +96,19 @@ export function renameTab(tabs: Tabs, from: string, to: string | null): Tabs {
   list[i] = to
   return { list, active: tabs.active }
 }
+
+/** Whether note `id` moved with item `from`: the note itself, or a note under the folder. */
+export function movesWith(id: string, from: string, folder: boolean): boolean {
+  return folder ? id.startsWith(`${from}/`) : id === from
+}
+
+/** Where note `id` (`movesWith` the item) is once `from` is `to`. */
+export function movedTo(id: string, from: string, to: string): string {
+  return to + id.slice(from.length)
+}
+
+/** A note or folder moved (`to`) or deleted (`null`): the tabs of every note in it follow. */
+export function moveTabs(tabs: Tabs, from: string, to: string | null, folder: boolean): Tabs {
+  return tabs.list.filter(id => movesWith(id, from, folder))
+    .reduce((next, id) => renameTab(next, id, to === null ? null : movedTo(id, from, to)), tabs)
+}

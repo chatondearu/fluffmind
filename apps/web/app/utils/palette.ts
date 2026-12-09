@@ -9,9 +9,9 @@ export interface SearchHit { id: string, title: string, snippet?: string }
 
 /**
  * all: `⌘K` (notes, tags, commands; `>` = commands only) · notes: `⌘O` and "Open a note to
- * the right…" · link: the `[[` picker · vaults: "Switch vault…".
+ * the right…" · link: the `[[` picker · vaults: "Switch vault…" · folder: "Move to…" (PRD-047).
  */
-export type PaletteMode = 'all' | 'notes' | 'link' | 'vaults'
+export type PaletteMode = 'all' | 'notes' | 'link' | 'vaults' | 'folder'
 
 export const COMMAND_IDS = [
   'newNote',
@@ -43,10 +43,11 @@ export function availableCommands(session: { readOnly: boolean, lockable: boolea
   })
 }
 
-export type PaletteGroup = 'recent' | 'notes' | 'attachments' | 'tags' | 'commands' | 'create' | 'vaults'
+export type PaletteGroup = 'recent' | 'notes' | 'attachments' | 'tags' | 'commands' | 'create' | 'vaults' | 'folders'
 
 export type PaletteItem
   = | { kind: 'note', group: 'recent' | 'notes', id: string, label: string, board: boolean, snippet?: string }
+    | { kind: 'folder', group: 'folders', path: string, label: string, root: boolean }
     | { kind: 'attachment', group: 'attachments', path: string, label: string }
     | { kind: 'tag', group: 'tags', tag: string, count: number }
     | { kind: 'command', group: 'commands', command: CommandId, label: string, icon: string, hint?: string }
@@ -70,6 +71,50 @@ export interface PaletteInput {
    * only when its requester can link a file (`[[` in a line, not a note link block).
    */
   attachments?: AttachmentEntry[]
+  /** `folder` mode: the vault's folders (`folderPaths`), the item that moves, and the vault's
+   * first content root (`root`: "Vault root" there, PRD-047 Q4) with its label. */
+  folders?: string[]
+  moving?: { path: string, folder: boolean }
+  root?: string
+  rootLabel?: string
+}
+
+/** Every folder of a vault, by path: the explicit ones and those holding a note. */
+export function folderPaths(noteIds: string[], folders: string[] = []): string[] {
+  const all = new Set(folders.filter(Boolean))
+  for (const id of noteIds) {
+    const parts = id.split('/')
+    for (let i = 1; i < parts.length; i++) all.add(parts.slice(0, i).join('/'))
+  }
+  return [...all].sort((a, b) => a.localeCompare(b))
+}
+
+/** The folder a note or folder sits in ('' = the vault root). */
+export function parentFolder(path: string): string {
+  const i = path.lastIndexOf('/')
+  return i < 0 ? '' : path.slice(0, i)
+}
+
+/**
+ * "Move to…" targets: "Vault root" (the first content root when the vault has some), then each
+ * folder by path, matched on its path; never where the item already is, the item itself, or a
+ * folder inside it (ADR-028 § 6: into-itself).
+ */
+function folderItems(input: PaletteInput, q: string): PaletteItem[] {
+  const root = input.root ?? ''
+  const moving = input.moving
+  const from = moving ? parentFolder(moving.path) : null
+  const allowed = (path: string) => path !== from
+    && !(moving?.folder && (path === moving.path || path.startsWith(`${moving.path}/`)))
+  const items: PaletteItem[] = []
+  if (allowed(root) && (input.rootLabel ?? '').toLowerCase().includes(q))
+    items.push({ kind: 'folder', group: 'folders', path: root, label: input.rootLabel ?? '', root: true })
+  for (const path of input.folders ?? []) {
+    if (root && !path.startsWith(`${root}/`)) continue
+    if (allowed(path) && path.toLowerCase().includes(q))
+      items.push({ kind: 'folder', group: 'folders', path, label: path, root: false })
+  }
+  return items.slice(0, 50)
 }
 
 /** Rows under one heading: the group, and a vault's server (RS5: one heading per server). */
@@ -85,6 +130,7 @@ export function paletteItems(input: PaletteInput): PaletteItem[] {
       .filter(v => v.name.toLowerCase().includes(q) || !!v.server?.name.toLowerCase().includes(q))
       .map(v => ({ kind: 'vault', group: 'vaults', vault: v.id, label: v.name, ...(v.server ? { server: v.server, status: v.status } : {}) }))
   }
+  if (input.mode === 'folder') return folderItems(input, q)
   const byId = new Map(input.notes.map(n => [n.id, n]))
   const note = (group: 'recent' | 'notes', id: string, snippet?: string): PaletteItem | null => {
     const n = byId.get(id)
