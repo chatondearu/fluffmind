@@ -212,6 +212,7 @@
     "folderPrefix": "Dossier : {folder}",
     "frontmatterInvalid": "Frontmatter YAML invalide",
     "frontmatterNotMapping": "Le frontmatter doit être un dictionnaire YAML",
+    "gone": "Cette note a été déplacée ou supprimée ailleurs : votre modification n’est pas enregistrée. Copiez-la, puis ouvrez la note là où elle est maintenant.",
     "leave": "Quitter",
     "leaveBody": "Vos dernières modifications de cette note ne sont pas enregistrées. Quitter et les perdre ? Restez pour les copier d’abord.",
     "leaveTitle": "Quitter sans enregistrer ?",
@@ -359,6 +360,7 @@
       "attachments": "Pièces jointes",
       "commands": "Commandes",
       "create": "Créer",
+      "folders": "Dossiers",
       "notes": "Notes",
       "recent": "Récentes",
       "tags": "Tags",
@@ -376,6 +378,7 @@
     "tagCount": "{n} note | {n} notes",
     "title": {
       "all": "Palette de commandes",
+      "folder": "Déplacer « {name} » vers…",
       "link": "Lier à quelle note ?",
       "notes": "Aller à une note",
       "vaults": "Changer de vault"
@@ -807,9 +810,6 @@
     "rail": "Notes liées",
     "readOnly": "Lecture seule",
     "rename": {
-      "exists": "{path}.md existe déjà. Choisissez un autre chemin.",
-      "help": "Déplace {path}.",
-      "path": "Chemin du fichier",
       "title": "Renommer la note"
     },
     "settings": "Paramètres",
@@ -879,12 +879,61 @@
   },
   "tree": {
     "actionsFor": "Plus d’actions pour {name}",
-    "deleteFolder": "Supprimer dossier…",
-    "deleteNote": "Supprimer note…",
+    "deleteFolder": {
+      "description": "{notes} et {files} dans {path} seront supprimés. Avec les instantanés Git, le dernier instantané les garde."
+    },
+    "files": "aucun fichier | 1 fichier | {n} fichiers",
+    "links": "{n} lien | {n} lien | {n} liens",
+    "linksUpdated": "{links} mis à jour dans {notes}.",
+    "menu": {
+      "move": "Déplacer vers…",
+      "newFolder": "Nouveau dossier ici",
+      "newNote": "Nouvelle note ici"
+    },
+    "more": "{n} de plus",
+    "moved": "Déplacé dans {folder}.",
+    "newFolder": {
+      "create": "Créer",
+      "help": "Dans {folder}.",
+      "title": "Nouveau dossier"
+    },
     "newNote": "Nouvelle note",
-    "newSubfolder": "Nouveau sous-dossier",
-    "renameFolder": "Renommer dossier",
-    "renameNote": "Renommer note"
+    "notUpdated": "{notes} non mises à jour : {list}.",
+    "notes": "aucune note | 1 note | {n} notes",
+    "refused": {
+      "exists": "{name} existe déjà dans {folder}. Choisissez un autre nom.",
+      "gone": "{name} a été déplacé ou supprimé ailleurs. Rien n’a changé.",
+      "hidden": "Un nom qui commence par un point est caché : FluffMind ne déplace rien vers ou depuis lui.",
+      "into-itself": "Un dossier ne peut pas aller dans lui-même. Rien n’a été déplacé.",
+      "move-failed": "Le déplacement a échoué et a été annulé. Rien n’a été déplacé.",
+      "symlink": "{name} est un lien vers un autre endroit du disque : FluffMind ne le déplace pas.",
+      "too-large": "Ce dossier contient trop de fichiers pour être déplacé d’un coup. Rien n’a été déplacé.",
+      "too-slow": "La préparation du déplacement a pris trop de temps. Rien n’a été déplacé.",
+      "unknown-files": "Ce dossier contient des fichiers que FluffMind n’affiche pas. Supprimez-les d’abord hors de l’application."
+    },
+    "rename": {
+      "folderTitle": "Renommer le dossier",
+      "help": "Dans {folder}. Utilisez Déplacer vers… pour changer de dossier.",
+      "name": "Nom",
+      "noSlash": "Un nom ne contient pas de « / ». Utilisez Déplacer vers… pour changer de dossier."
+    },
+    "skipped": {
+      "bad-frontmatter": "son frontmatter n’a pas pu être lu",
+      "changed": "elle a changé entre-temps",
+      "frontmatter-style": "une propriété est écrite d’une façon qui ne peut pas être corrigée",
+      "lost-item": "un lien réécrit ne trouverait plus sa cible",
+      "not-utf8": "ce n’est pas du texte UTF-8",
+      "overlap": "deux liens se chevauchent",
+      "read-back": "elle ne se relirait pas à l’identique",
+      "symlink": "c’est un lien vers un autre fichier",
+      "too-large": "elle est trop volumineuse",
+      "unread-link": "un lien est écrit d’une façon que FluffMind ne lit pas",
+      "unreadable": "elle n’a pas pu être lue",
+      "wikilink-chars": "le nouveau chemin contient # | [ ] ou ^"
+    },
+    "skippedNote": "{name} ({reason})",
+    "unsaved": "Une note qu’il contient a des modifications non enregistrées. Enregistrez-les ou copiez-les d’abord, puis réessayez.",
+    "vaultRoot": "Racine du vault"
   },
   "window": {
     "closeAnyway": "Fermer quand même",

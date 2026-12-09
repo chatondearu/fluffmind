@@ -212,6 +212,7 @@
     "folderPrefix": "Folder: {folder}",
     "frontmatterInvalid": "Invalid YAML frontmatter",
     "frontmatterNotMapping": "Frontmatter must be a YAML mapping",
+    "gone": "This note was moved or deleted elsewhere, so your edit is not saved. Copy it, then open the note where it is now.",
     "leave": "Leave",
     "leaveBody": "Your last edits to this note are not saved. Leave and lose them? Stay to copy them first.",
     "leaveTitle": "Leave without saving?",
@@ -359,6 +360,7 @@
       "attachments": "Attachments",
       "commands": "Commands",
       "create": "Create",
+      "folders": "Folders",
       "notes": "Notes",
       "recent": "Recent",
       "tags": "Tags",
@@ -376,6 +378,7 @@
     "tagCount": "{n} note | {n} notes",
     "title": {
       "all": "Command palette",
+      "folder": "Move “{name}” to…",
       "link": "Link to which note?",
       "notes": "Jump to a note",
       "vaults": "Switch to vault"
@@ -807,9 +810,6 @@
     "rail": "Linked notes",
     "readOnly": "Read-only",
     "rename": {
-      "exists": "{path}.md already exists. Pick another path.",
-      "help": "Moves {path}.",
-      "path": "File path",
       "title": "Rename note"
     },
     "settings": "Settings",
@@ -879,12 +879,61 @@
   },
   "tree": {
     "actionsFor": "More actions for {name}",
-    "deleteFolder": "Delete folder…",
-    "deleteNote": "Delete note…",
+    "deleteFolder": {
+      "description": "{notes} and {files} in {path} will be deleted. With Git snapshots on, the last snapshot still has them."
+    },
+    "files": "no file | 1 file | {n} files",
+    "links": "{n} links | {n} link | {n} links",
+    "linksUpdated": "{links} updated in {notes}.",
+    "menu": {
+      "move": "Move to…",
+      "newFolder": "New folder here",
+      "newNote": "New note here"
+    },
+    "more": "{n} more",
+    "moved": "Moved to {folder}.",
+    "newFolder": {
+      "create": "Create",
+      "help": "In {folder}.",
+      "title": "New folder"
+    },
     "newNote": "New note",
-    "newSubfolder": "New subfolder",
-    "renameFolder": "Rename folder",
-    "renameNote": "Rename note"
+    "notUpdated": "{notes} not updated: {list}.",
+    "notes": "no note | 1 note | {n} notes",
+    "refused": {
+      "exists": "{name} is already in {folder}. Pick another name.",
+      "gone": "{name} was moved or deleted elsewhere. Nothing was changed.",
+      "hidden": "A name starting with a dot is hidden: FluffMind does not move to or from it.",
+      "into-itself": "A folder cannot go inside itself. Nothing was moved.",
+      "move-failed": "The move failed and was undone. Nothing was moved.",
+      "symlink": "{name} is a link to another place on disk: FluffMind does not move it.",
+      "too-large": "This folder holds too many files to move at once. Nothing was moved.",
+      "too-slow": "The move took too long to prepare. Nothing was moved.",
+      "unknown-files": "This folder holds files FluffMind does not show. Remove them outside the app first."
+    },
+    "rename": {
+      "folderTitle": "Rename folder",
+      "help": "In {folder}. Use Move to… to change the folder.",
+      "name": "Name",
+      "noSlash": "A name has no “/”. Use Move to… to change the folder."
+    },
+    "skipped": {
+      "bad-frontmatter": "its frontmatter could not be read",
+      "changed": "it changed meanwhile",
+      "frontmatter-style": "a property is written in a way that cannot be patched",
+      "lost-item": "a rewritten link would not find its item",
+      "not-utf8": "it is not UTF-8 text",
+      "overlap": "two links overlap",
+      "read-back": "it would not read back the same",
+      "symlink": "it is a link to another file",
+      "too-large": "it is too large",
+      "unread-link": "a link is written in a way FluffMind does not read",
+      "unreadable": "it could not be read",
+      "wikilink-chars": "the new path holds # | [ ] or ^"
+    },
+    "skippedNote": "{name} ({reason})",
+    "unsaved": "A note in it has edits that could not be saved. Save or copy them first, then try again.",
+    "vaultRoot": "Vault root"
   },
   "window": {
     "closeAnyway": "Close anyway",

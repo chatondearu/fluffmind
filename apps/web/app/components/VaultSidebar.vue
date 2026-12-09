@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 import { endSession } from '../composables/useVaults'
 import { tagColor, vaultTags } from '../utils/shell'
+import { vaultRights } from '../utils/tree-menu'
 
 // The sidebar landmark "Vault" (prototype sidebarHtml). On mobile it is the drawer, in the
 // order it shows: the tree scrolls on top, Search / New note / Today's note / Graph and the
@@ -12,10 +13,12 @@ const props = defineProps<{ mobile: boolean }>()
 
 const { t } = useI18n()
 const route = useRoute()
-const { vaultId: vault, readOnly, lockable, team } = useVaults()
-const { currentNote, newNote: createNewNote, todaysNote: createTodaysNote } = useShell()
+const { vaultId: vault, current, readOnly, lockable, team } = useVaults()
+const { currentNote, newNote: createNewNote, todaysNote: createTodaysNote, vaultEvent } = useShell()
 const { effective: theme, toggle: toggleTheme } = useTheme()
-const { notes, tree, isExpanded, setExpanded, expandTo } = useVaultTree(vault)
+// A move made anywhere (this window, another, an agent) is followed: tabs, panes, URL (ADR-028 § 7).
+const { notes, tree, isExpanded, setExpanded, expandTo } = useVaultTree(vault, event => vaultEvent(vault.value, event))
+const rights = computed(() => vaultRights(current.value))
 const { pins } = usePins(vault)
 const palette = usePalette()
 
@@ -77,7 +80,7 @@ const snapshotDot = computed(() => ({
               :vault="vault"
               :active-id="activeId"
               :is-expanded="isExpanded"
-              :read-only="readOnly"
+              :rights="rights"
               @toggle="path => setExpanded(path, !isExpanded(path))"
             />
           </ul>

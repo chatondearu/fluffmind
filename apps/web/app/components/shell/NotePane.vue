@@ -2,6 +2,7 @@
 import { FluffmindButton } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
+import { changedNotes, noteKey, openNote } from '../../composables/useOpenNotes'
 import { remoteFailure } from '../../utils/remotes'
 import { isBoard, resolveWikilink, type NoteDetail } from '../../utils/shell'
 
@@ -28,6 +29,21 @@ async function refresh() {
   }
 }
 void refresh()
+
+// Written elsewhere (another window, a move's link rewrite, an agent: ADR-028 § 7): a clean
+// editor shows the new text; one holding edits keeps them (its save then gets the 409).
+const editorKey = ref(0)
+watch(() => changedNotes[noteKey(props.vault, props.id)], async () => {
+  const editor = openNote(props.vault, props.id)
+  if (editor?.unsaved()) return
+  const fresh = await $fetch<NoteDetail>(noteApi(props.vault, props.id)).catch(() => null)
+  if (!fresh || openNote(props.vault, props.id)?.unsaved()) return
+  const known = editor ? editor.hash() : data.value?.note.contentHash
+  if (known && known === fresh.note.contentHash) return
+  data.value = fresh
+  error.value = null
+  editorKey.value++
+})
 // A remote vault's server that could not be reached is not a missing note (RS5).
 const unavailable = computed(() => data.value ? null : remoteFailure(error.value))
 const missing = computed(() => !!error.value && !data.value && !unavailable.value)
@@ -106,10 +122,10 @@ function onClick(event: MouseEvent) {
     </ShellPage>
     <!-- The board shows its own Markdown mode: the whole file, as it is on disk. -->
     <ShellPage v-else-if="data && board" :wide="mode === 'rendered'">
-      <ShellNoteBoard :vault="vault" :note="data.note" :pane="pane" :read-only="readOnly" />
+      <ShellNoteBoard :key="editorKey" :vault="vault" :note="data.note" :pane="pane" :read-only="readOnly" />
     </ShellPage>
     <ShellPage v-else-if="data">
-      <ShellNoteEditor :vault="vault" :note="data.note" :pane="pane" :read-only="readOnly" />
+      <ShellNoteEditor :key="editorKey" :vault="vault" :note="data.note" :pane="pane" :read-only="readOnly" />
     </ShellPage>
   </section>
 </template>

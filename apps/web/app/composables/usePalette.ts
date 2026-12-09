@@ -7,8 +7,13 @@ import type { PaletteMode } from '../utils/palette'
 
 export interface PaletteRequest {
   mode: PaletteMode
-  /** A picked note goes here instead of opening (the link picker, "Open a note to the right…"). */
+  /**
+   * A picked note goes here instead of opening (the link picker, "Open a note to the right…");
+   * in `folder` mode, the picked folder's path ('' = the vault root).
+   */
   onPick?: (id: string) => void
+  /** `folder` mode: the note or folder that moves (its folder, itself and inside are left out). */
+  moving?: { path: string, folder: boolean }
   /** The link picker of a line (`[[`): also lists vault files, a picked one's path goes here. */
   onPickFile?: (path: string) => void
   /** Closed without a pick (Esc, the scrim, another request). */

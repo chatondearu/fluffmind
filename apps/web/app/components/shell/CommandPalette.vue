@@ -7,7 +7,7 @@ import { cachedAttachments } from '../../composables/useAttachments'
 import { MOD, recentNotes } from '../../composables/useShell'
 import { endSession } from '../../composables/useVaults'
 import { slugifyNoteId } from '../../utils/note-document'
-import { availableCommands, groupKey, paletteItems, type CommandId, type PaletteItem, type SearchHit } from '../../utils/palette'
+import { availableCommands, folderPaths, groupKey, paletteItems, type CommandId, type PaletteItem, type SearchHit } from '../../utils/palette'
 import { statusKey } from '../../utils/remotes'
 import { isBoard, vaultTags } from '../../utils/shell'
 
@@ -19,7 +19,7 @@ const { t } = useI18n()
 const toast = useToast()
 const { request, open, close } = usePalette()
 const shell = useShell()
-const { vaultId: vault, vaults, readOnly, lockable, team, admin, canAddVault } = useVaults()
+const { vaultId: vault, vaults, current, readOnly, lockable, team, admin, canAddVault } = useVaults()
 const { toggle: toggleTheme } = useTheme()
 const { data } = useVaultNotes(vault)
 const { status: snapshot, label: snapshotLabel } = useSnapshotStatus(vault.value)
@@ -69,6 +69,15 @@ const items = computed(() => paletteItems({
   vaults: vaults.value,
   // Only a requester that can link a file (`[[` in a line) gets them, never a note link block.
   attachments: request.value?.onPickFile ? cachedAttachments(vault.value) : undefined,
+  // Move to… (PRD-047): "Vault root" is the first content root when the vault has some (Q4).
+  ...(mode.value === 'folder'
+    ? {
+        folders: folderPaths(notes.value.map(n => n.id), data.value?.folders),
+        moving: request.value?.moving,
+        root: current.value.root,
+        rootLabel: t('tree.vaultRoot'),
+      }
+    : {}),
 }))
 
 const GROUPS = computed(() => ({
@@ -79,12 +88,14 @@ const GROUPS = computed(() => ({
   commands: t('palette.group.commands'),
   create: t('palette.group.create'),
   vaults: t('palette.group.vaults'),
+  folders: t('palette.group.folders'),
 }))
 const title = computed(() => ({
   all: t('palette.title.all'),
   notes: t('palette.title.notes'),
   link: t('palette.title.link'),
   vaults: t('palette.title.vaults'),
+  folder: t('palette.title.folder', { name: request.value?.moving?.path.split('/').pop() ?? '' }),
 })[mode.value])
 const placeholder = computed(() => mode.value === 'all' ? t('palette.placeholder') : title.value)
 // With remote servers (RS5) the vaults sit under "This computer" and one heading per server.
@@ -119,6 +130,7 @@ function icon(item: PaletteItem) {
     case 'command': return item.icon
     case 'create': return 'i-lucide-plus'
     case 'vault': return 'i-lucide-folder'
+    case 'folder': return item.root ? 'i-lucide-house' : 'i-lucide-folder'
   }
   return ''
 }
@@ -140,7 +152,7 @@ watch([query, mode], ([q]) => {
   hits.value = []
   const term = q.trim()
   const n = ++seq
-  if (!request.value || mode.value === 'vaults' || !term || term.startsWith('>')) {
+  if (!request.value || mode.value === 'vaults' || mode.value === 'folder' || !term || term.startsWith('>')) {
     searching = null
     return
   }
@@ -210,6 +222,8 @@ async function pick(i: number, split = false) {
     handOff = !!onPickFile
     return onPickFile?.(item.path)
   }
+  // Move to…: the requester moves the item there.
+  if (item.kind === 'folder') return onPick?.(item.path)
   if (item.kind === 'create') return void shell.createNote(v, slugifyNoteId(item.title), `# ${item.title}\n\n`)
   if (item.kind === 'tag') return void navigateTo(`/v/${encodeURIComponent(v)}/tag/${encodeURIComponent(item.tag)}`)
   if (item.kind === 'vault') return void navigateTo(`/v/${encodeURIComponent(item.vault)}`)
