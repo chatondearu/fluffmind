@@ -75,7 +75,7 @@ PR: [#224](https://github.com/chatondearu/fluffmind/pull/224).
 - [x] `read` member: no button, no slash command, paste/drop of files does nothing (text paste works).
       (By the read-only editor and the host's missing `upload`; the browser test is A4's.)
 - [x] A remote server's vault: no upload entry point and no "Delete file" (images still render).
-      (Done by RS6, PR #225, after this card merged.)
+      (`isRemoteVault` in `NoteEditor.vue`; the relay is [[remote-servers-attachment-writes]].)
 - [x] A writer deletes an image's file from its block menu after confirming; the line stays and shows
       `broken-embed`; a `read` member has no "Delete file".
 - [x] `pnpm lint`, `pnpm typecheck`, `pnpm test` green; `cda-design-loop` run (375/768/1440).

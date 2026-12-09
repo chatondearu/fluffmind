@@ -104,7 +104,7 @@ const icon = computed(() => typeof frontmatter.value.icon === 'string' ? frontma
 const toast = useToast()
 const { attachments, refresh: refreshFiles } = useAttachments(props.vault)
 const deleting = ref<string | null>(null)
-/** A writer on a local vault (a remote one's relay refuses uploads and deletes until RS6). */
+/** A writer on a local vault (a remote one's relay refuses uploads and deletes: card remote-servers-attachment-writes). */
 const canChangeFiles = computed(() => !props.readOnly && !isRemoteVault(props.vault))
 
 async function upload(file: File, pasted: boolean): Promise<string | null> {

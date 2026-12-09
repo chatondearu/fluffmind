@@ -50,10 +50,14 @@ PR: https://github.com/chatondearu/fluffmind/pull/225
 
 Notes: attachments on a remote vault took the card's second option: the gap is recorded (docs
 § Not available, A2 hides upload and delete there) and deferred to
-[[remote-servers-attachment-writes]] (epic § Deferred work); the SPA has no upload control yet. The
+[[remote-servers-attachment-writes]] (epic § Deferred work); A2 (merged meanwhile) hides upload and
+"Delete file" on a remote vault (`isRemoteVault`). The
 editor's "refresh" on a remote save is the sidebar and lists (the open note's text never reloads
 under an edit: a stale save is the 409). "Sign in again" from a note opens Settings → Servers in
 another tab so the edit stays; the note saves when the window gets the focus back or on Try again.
+Review (orchestrator): the split asks before it replaces or closes a right pane holding an unsaved
+edit (`leaveRightPane`); an undo back to the saved text clears the refusal; a timed-out save may 409
+against its own text (documented).
 Metrics on loopback only (PRD-045 § 10); the Dedibox check stays the owner's.
 
 ## Guard tests

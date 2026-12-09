@@ -18,8 +18,8 @@ as on a local vault.
 
 RS3 relays attachments read-only (list and serve); `POST /api/attachments` and `DELETE
 /api/attachments/{*path}` on a remote vault answer 405. RS6 (2026-12-09) recorded the gap instead of
-relaying them: the SPA had no upload control yet, and A2 hides upload and "Delete file" on a remote
-vault. Documented in `apps/docs/guide/remote-servers.md` § Not available.
+relaying them: A2 hides upload and "Delete file" on a remote vault (`isRemoteVault`,
+`apps/web/app/utils/attachments.ts`). Documented in `apps/docs/guide/remote-servers.md` § Not available.
 
 ## Scope
 
