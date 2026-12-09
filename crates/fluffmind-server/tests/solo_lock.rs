@@ -78,16 +78,23 @@ async fn call(app: &Router, request: Request<Body>) -> Answer {
     }
 }
 
-/// A browser-like request: writes say JSON, `cookie` is sent when given.
+/// A browser-like request: writes say JSON (an attachment upload sends a PNG's raw bytes),
+/// `cookie` is sent when given.
 fn request(method: &Method, uri: &str, body: Option<Value>, cookie: Option<&str>) -> Request<Body> {
     let mut builder = Request::builder().method(method.clone()).uri(uri);
-    if method != Method::GET && method != Method::HEAD {
+    let upload = method == Method::POST && uri.starts_with("/api/attachments?");
+    if upload {
+        builder = builder.header(header::CONTENT_TYPE, "application/octet-stream");
+    } else if method != Method::GET && method != Method::HEAD {
         builder = builder.header(header::CONTENT_TYPE, "application/json");
     }
     if let Some(cookie) = cookie {
         builder = builder.header(header::COOKIE, cookie);
     }
-    let body = body.map_or_else(Body::empty, |b| Body::from(b.to_string()));
+    let body = match (upload, body) {
+        (true, _) => Body::from(&b"\x89PNG\r\n\x1a\nuploaded"[..]),
+        (false, body) => body.map_or_else(Body::empty, |b| Body::from(b.to_string())),
+    };
     builder.body(body).unwrap()
 }
 
@@ -151,6 +158,9 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
         (get.clone(), "/api/attachments", None),
         (get.clone(), "/api/attachments/secret.png", None),
         (Method::HEAD, "/api/attachments/secret.png", None),
+        (Method::POST, "/api/attachments?name=up.png", None),
+        // Last of them: it removes the file the rows above read.
+        (Method::DELETE, "/api/attachments/secret.png", None),
         (get.clone(), "/api/deployment-info", None),
         (
             Method::POST,
@@ -343,6 +353,7 @@ async fn every_route_but_health_and_login_needs_a_session() {
         "# Secret note\n"
     );
     assert!(!root.join("x.md").exists() && !root.join("f").exists());
+    assert!(!root.join("attachments").exists() && root.join("secret.png").exists());
 
     // The public ones.
     let health = call(app, request(&Method::GET, "/health", None, None)).await;
@@ -401,11 +412,18 @@ async fn attachments_need_a_session_and_never_take_an_agent_token() {
     )
     .await;
     assert_eq!(workspace.status, StatusCode::OK, "{}", workspace.text);
-    // …opens no attachment.
-    for uri in ["/api/attachments", "/api/attachments/secret.png"] {
-        let answer = call(app, bearer(&Method::GET, uri, None, &agent)).await;
-        assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{uri}");
+    // …opens no attachment, nor uploads or deletes one.
+    for (method, uri) in [
+        (Method::GET, "/api/attachments"),
+        (Method::GET, "/api/attachments/secret.png"),
+        (Method::POST, "/api/attachments?name=agent.png"),
+        (Method::DELETE, "/api/attachments/secret.png"),
+    ] {
+        let answer = call(app, bearer(&method, uri, None, &agent)).await;
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
     }
+    assert!(!fixture.vault.path().join("attachments").exists());
+    assert!(fixture.vault.path().join("secret.png").exists());
     let cookie = session_cookie(&login(app, PASSWORD).await);
     let list = call(
         app,
@@ -428,6 +446,19 @@ async fn attachments_need_a_session_and_never_take_an_agent_token() {
     .await;
     assert_eq!(image.status, StatusCode::OK);
     assert_eq!(image.headers[header::CONTENT_TYPE], "image/png");
+    // The owner uploads (card A1b).
+    let uploaded = call(
+        app,
+        request(
+            &Method::POST,
+            "/api/attachments?name=mine.png",
+            None,
+            Some(&cookie),
+        ),
+    )
+    .await;
+    assert_eq!(uploaded.status, StatusCode::CREATED, "{}", uploaded.text);
+    assert_eq!(json_of(&uploaded)["path"], "attachments/mine.png");
 }
 
 #[tokio::test]

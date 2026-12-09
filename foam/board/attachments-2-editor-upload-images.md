@@ -2,7 +2,7 @@
 title: "feat(editor): upload by paste, drop and button; render vault images and ![[…]] embeds"
 status: backlog
 priority: P1
-updated: 2026-12-08
+updated: 2026-12-09
 blocked_by: [attachments-1b-upload]
 ---
 
@@ -48,6 +48,13 @@ Obsidian `![[photo.png]]` lines render from the vault.
 - `img src` check: extend `sanitizeLinkUrl` (`inline-dom.ts`) with an image mode (`http:`,
   `https:` and relative paths only) instead of a second sanitizer, and use it in `ImageBlock.vue`
   (fixes today's unchecked binding); link mode keeps `mailto:` and `tel:`. SVG only through `<img>`.
+- Delete (owner, PRD-046 Q5, 2026-12-09): the image block's menu gets "Delete file" for a `write`
+  role, behind a confirm dialog that says the file leaves the vault (and stays in Git history on a
+  GitHub vault); it calls `DELETE attachmentApi(vault, path)` with `body: {}` (A1b), refreshes the
+  attachment list, and leaves the note's line in place (it then shows `broken-embed`). Hidden for
+  a `read` role.
+- URLs: `attachmentApi(vault, path)` (`composables/useVaultRoute.ts`, A1b) for `src`, upload
+  (`vaultApi(vault, 'attachments?name=…')`) and delete.
 - i18n EN/FR for every new string (`editor-i18n.ts`, `apps/web` locales).
 
 ## Acceptance
@@ -59,6 +66,8 @@ Obsidian `![[photo.png]]` lines render from the vault.
 - [ ] Round-trip: opening and saving a note with `![[a.png|alt]]` and `![](../attachments/b.png)`
       changes no byte.
 - [ ] `read` member: no button, no slash command, paste/drop of files does nothing (text paste works).
+- [ ] A writer deletes an image's file from its block menu after confirming; the line stays and shows
+      `broken-embed`; a `read` member has no "Delete file".
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` green; `cda-design-loop` run (375/768/1440).
 
 ## Guard tests

@@ -1,6 +1,6 @@
 # ADR-026 — Vault attachments: `attachments/` folder, relative Markdown links, served behind the note gate
 
-- **Status**: accepted (owner, 2026-12-08: decisions M1a, M2a, M3, M4a, M5 in [[../../prd/PRD-046-attachments|PRD-046]] § 2; the points marked *technical choice* below are the planner's, open to review)
+- **Status**: accepted (owner, 2026-12-08: decisions M1a, M2a, M3, M4a, M5 in [[../../prd/PRD-046-attachments|PRD-046]] § 2; owner answers to PRD-046 Q1–Q7 on 2026-12-09 in its § 9: § 1 and § 3 amended (content roots, delete); the points marked *technical choice* below are the planner's, open to review)
 - **Date**: 2026-12-08
 - **Tags**: #architecture #storage #security #editor
 - **PRD**: [[../../prd/PRD-046-attachments|PRD-046]] · Board: [[../board/epic-attachments|epic-attachments]]
@@ -20,12 +20,15 @@ non-note file and no response carries a Content-Security-Policy.
 ## Decision
 
 1. **Storage (owner M1a).** Uploads go to `attachments/` at the vault root, created on first upload.
-   *Technical choice, pending PRD-046 Q1:* a vault with `content_roots` uses `attachments/` inside
-   its first content root, so the app still writes only inside the roots (ADR-012). Names are
+   A vault with `content_roots` uses `attachments/` inside its first content root, so the app still
+   writes only inside the roots (ADR-012; owner, PRD-046 Q1, 2026-12-09). Names are
    sanitized (PRD-046 § 6: NFC, control/format characters and `<>:"/\|?*#%[]()^` removed, spaces →
    `-`, no leading dot or dash, Windows reserved stems suffixed, stem ≤ 80 characters, extension
-   lower-cased) and a taken name gets `-1`, `-2`, … (up to 999, then 409). Files are never
-   overwritten, renamed, moved or deleted by the app; a note's rename or delete leaves them alone.
+   lower-cased) and a taken name gets `-1`, `-2`, … (up to 999, then 409). Files are stored byte for
+   byte (no EXIF/GPS stripping, owner Q6) and never overwritten, renamed or moved by the app; a
+   note's rename or delete leaves them alone. A writer may **delete** one (owner Q5, 2026-12-09:
+   `DELETE /api/attachments/{*path}`, § 3); on a GitHub vault it stays in the repository's history.
+   No quota or upload rate limit beyond the per-file cap and § 7's tree cap (owner Q7).
 2. **Links (owner M2a).** The app writes standard Markdown with a **path relative to the note**:
    `![](../attachments/photo.png)` from `projects/plan.md`. *Technical choice (the owner left
    note-relative vs vault-root to the planner):* only a note-relative path renders the same on
@@ -43,7 +46,10 @@ non-note file and no response carries a Content-Security-Policy.
 3. **Routes**, all `Ui` class (`server.rs::need` `ui` list), on the `?vault=` the call names:
    - `POST /api/attachments?vault=&name=` — upload, role `write`, answers `201 { path, name, size, type }`;
    - `GET|HEAD /api/attachments/{*path}?vault=` — serve, role `read`;
-   - `GET /api/attachments?vault=` — list `{ attachments: [{ path, size }], truncated }` (≤ 20 000), role `read`.
+   - `GET /api/attachments?vault=` — list `{ attachments: [{ path, size }], truncated }` (≤ 20 000), role `read`;
+   - `DELETE /api/attachments/{*path}?vault=` — delete (owner Q5), role `write`, a JSON write like
+     the others (`body: {}`): an indexed attachment, its folder resolving to itself, a regular file
+     (never a symlink); answers `{ path, deleted: true }` and emits like an upload.
    *Technical choice:* the index records allowed-type files during its existing walk (same
    `IGNORED_DIRS`, content roots, no symlink followed, plus no dot segment), so list and serve use
    the watcher-maintained set instead of walking per request; `GET /api/notes` is unchanged. A

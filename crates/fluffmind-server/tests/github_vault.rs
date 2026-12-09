@@ -173,10 +173,10 @@ cd '{github}' && exec sh -c "$last"
 /// A solo instance (no vault yet) and a fake GitHub with `o/notes` (`main` with `index.md`,
 /// and `dev`); manual checks never wait.
 fn fixture() -> Fixture {
-    fixture_with(Duration::ZERO)
+    fixture_with(Duration::ZERO, None)
 }
 
-fn fixture_with(gap: Duration) -> Fixture {
+fn fixture_with(gap: Duration, tree_caps: Option<(u64, u64)>) -> Fixture {
     let root = tempfile::tempdir().unwrap();
     let data = root.path().join("data");
     std::fs::create_dir_all(&data).unwrap();
@@ -203,6 +203,7 @@ fn fixture_with(gap: Duration) -> Fixture {
         // The flows below check and apply back to back; `manual_checks_are_rate_limited`
         // keeps the default.
         github_manual_gap: Some(gap),
+        tree_caps,
         ..Default::default()
     })
     .unwrap();
@@ -359,7 +360,7 @@ async fn no_vault_id_reaches_another_vaults_key_or_the_known_hosts() {
 /// "Check now" and "Apply" each reach GitHub at most once per 10 s per vault.
 #[tokio::test]
 async fn manual_checks_are_rate_limited() {
-    let f = fixture_with(fluffmind_server::snapshot::DEFAULT_MANUAL_GAP);
+    let f = fixture_with(fluffmind_server::snapshot::DEFAULT_MANUAL_GAP, None);
     f.clone("notes", "notify").await;
     f.git_status("notes", "check").await;
     let (status, body) = f
@@ -432,6 +433,104 @@ async fn a_tree_that_would_check_out_too_big_is_refused() {
         "{body}"
     );
     assert!(!f.path("vaults/big").exists());
+}
+
+/// `POST /api/attachments` of a PNG of `len` bytes to `vault`, with or without its
+/// `Content-Length` (checked before reading, and again once streamed).
+async fn upload(f: &Fixture, vault: &str, name: &str, len: usize, announced: bool) -> StatusCode {
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    bytes.resize(len, 0);
+    let mut request = Request::post(format!("/api/attachments?vault={vault}&name={name}"))
+        .header(header::CONTENT_TYPE, "application/octet-stream");
+    if announced {
+        request = request.header(header::CONTENT_LENGTH, len.to_string());
+    }
+    let response = f
+        .app
+        .clone()
+        .oneshot(request.body(Body::from(bytes)).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    if status == StatusCode::INSUFFICIENT_STORAGE {
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["reason"], "tree-limit", "{body}");
+    }
+    status
+}
+
+/// ADR-026 § 7: an upload never takes a GitHub vault's tracked tree over its caps (lowered
+/// here): `HEAD` plus the uploads since the last commit; a commit refreshes the count.
+#[tokio::test]
+async fn uploads_keep_a_github_vault_within_its_tree_caps() {
+    // The seed's `index.md` is 22 bytes: 1 KiB and 2 files of room.
+    let f = fixture_with(Duration::ZERO, Some((22 + 1024, 3)));
+    f.clone("notes", "auto").await;
+    let folder = f.path("vaults/notes/attachments");
+    for announced in [true, false] {
+        assert_eq!(
+            upload(&f, "notes", "big.png", 2048, announced).await,
+            StatusCode::INSUFFICIENT_STORAGE
+        );
+    }
+    assert!(!folder.join("big.png").exists());
+    assert!(!folder.exists() || std::fs::read_dir(&folder).unwrap().next().is_none());
+
+    assert_eq!(
+        upload(&f, "notes", "a.png", 512, false).await,
+        StatusCode::CREATED
+    );
+    // 22 + 512 + 600 > 22 + 1024: the upload not committed yet counts.
+    assert_eq!(
+        upload(&f, "notes", "b.png", 600, false).await,
+        StatusCode::INSUFFICIENT_STORAGE
+    );
+    // Committed, then removed and committed again: `HEAD` is counted anew.
+    assert_eq!(
+        f.git_status("notes", "check").await["snapshot"]["status"],
+        "clean"
+    );
+    let (status, _) = f
+        .send(
+            Method::DELETE,
+            "/api/attachments/attachments/a.png?vault=notes",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        f.git_status("notes", "check").await["snapshot"]["status"],
+        "clean"
+    );
+    assert_eq!(
+        upload(&f, "notes", "b.png", 600, false).await,
+        StatusCode::CREATED
+    );
+    // The file cap: `index.md`, `b.png`, then one more.
+    assert_eq!(
+        upload(&f, "notes", "c.png", 8, false).await,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        upload(&f, "notes", "d.png", 8, true).await,
+        StatusCode::INSUFFICIENT_STORAGE
+    );
+    assert!(!folder.join("d.png").exists());
+
+    // Another vault is never counted.
+    let plain = f.path("vaults/plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    f.ok(
+        Method::PUT,
+        "/api/admin/vaults/plain",
+        Some(json!({ "path": plain })),
+    )
+    .await;
+    assert_eq!(
+        upload(&f, "plain", "big.png", 4096, true).await,
+        StatusCode::CREATED
+    );
 }
 
 fn no_private_key_answered(f: &Fixture, private: &str) {

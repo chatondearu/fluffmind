@@ -1,13 +1,15 @@
 ---
-title: "feat(server): attachment upload (streamed 25 MiB cap, name sanitizer, octet-stream CSRF rule, tree cap)"
-status: backlog
+title: "feat(server): attachment upload and delete (streamed 25 MiB cap, name sanitizer, octet-stream CSRF rule, tree cap)"
+status: in-progress
 priority: P1
-updated: 2026-12-08
+updated: 2026-12-09
 blocked_by: [attachments-1a-serve-list]
 ---
 
-Epic: [[epic-attachments]] · PRD [[../../prd/PRD-046-attachments|PRD-046]] § 6 ·
-ADR [[../decisions/ADR-026-vault-attachments|ADR-026]] § 1, 4, 6, 7, 8. Server only: no SPA change.
+Epic: [[epic-attachments]] · PRD [[../../prd/PRD-046-attachments|PRD-046]] § 6, § 9 ·
+ADR [[../decisions/ADR-026-vault-attachments|ADR-026]] § 1, 3, 4, 6, 7, 8. Server only; the SPA
+gets one URL helper (`attachmentApi` in `composables/useVaultRoute.ts`), the hook A2/A3's upload,
+image and delete button call.
 
 ## Goal
 
@@ -17,8 +19,14 @@ overwrite a file, exhaust memory, bypass the CSRF rule, or push a GitHub vault o
 ## Scope
 
 - Folder: `attachments/` at the vault root, or inside the first content root when `content_roots`
-  is set (PRD-046 Q1 recommendation, pending owner). Created on first upload (`create_dir`, never
+  is set (owner, PRD-046 Q1, 2026-12-09). Created on first upload (`create_dir`, never
   through a symlink; a symlinked `attachments/` → 409).
+- `DELETE /api/attachments/{*path}?vault=<v>` (`write`; owner, PRD-046 Q5, 2026-12-09): an
+  attachment of the index (any folder), inside the content roots, its folder resolving to itself, a
+  regular file (a symlink is never removed) → `{ path, deleted: true }` and the same event as an
+  upload; anything else 404 (400 for a malformed path). JSON body like every write (`{}`).
+- Owner answers that need no code: no EXIF stripping (Q6, files byte for byte), no quota or rate
+  limit (Q7), no MCP tool (Q3).
 - `POST /api/attachments?vault=<v>&name=<original name>` (`write`), in order:
   1. only `Content-Type: application/octet-stream`; `Sec-Fetch-Site: cross-site` → 403;
   2. extension not in the allowlist → 415; `Content-Length` > 26 214 400 → 413; both before reading;
@@ -41,15 +49,21 @@ overwrite a file, exhaust memory, bypass the CSRF rule, or push a GitHub vault o
   `':(exclude,glob)**/.fluffmind-*.tmp'`, so a streaming temp file never makes a vault look dirty
   (an empty `commit` would exit 1) nor gets committed.
 - If RS3 is done when this card starts: add the upload to its allowlist per ADR-026 § 8 (streamed,
-  25 MiB cap). RS3 relays attachments read-only: `remote::relay` answers 405 to any other method
-  on `/api/attachments[/…]` until this card lifts it.
+  25 MiB cap). *RS3 was still backlog when this card started: [[remote-servers-3-proxy]] carries
+  the `/api/attachments[/…]` line (upload and delete included).*
 
 ## Acceptance
 
-- [ ] Upload works in open, solo-locked and team mode; a `read` member gets 403.
-- [ ] A snapshot after an upload commits the file (test with `git = "commit"`).
-- [ ] `tests/solo_lock.rs` and `tests/team_mode.rs` list the route (route-table rows).
-- [ ] Clippy, fmt, `cargo test`, `pnpm run parity` clean.
+- [x] Upload works in open, solo-locked and team mode; a `read` member gets 403.
+- [x] Delete works for a writer; a `read` member gets 403 (PRD-046 Q5).
+- [x] A snapshot after an upload commits the file (test with `git = "commit"`).
+- [x] `tests/solo_lock.rs` and `tests/team_mode.rs` list the routes (route-table rows).
+- [x] Clippy, fmt, `cargo test`, `pnpm run parity` clean.
+
+Tests: `crates/fluffmind-server/tests/attachment_upload.rs` (names, symlinks, types, sizes, CSRF,
+collisions, content roots, interrupted and stalled uploads, delete, note ops), the snapshot case in
+`tests/snapshot.rs`, the tree cap in `tests/github_vault.rs`, access rows in `solo_lock.rs` and
+`team_mode.rs`, the sanitizer's unit tests in `src/attachments.rs`.
 
 ## Guard tests
 
@@ -75,3 +89,6 @@ overwrite a file, exhaust memory, bypass the CSRF rule, or push a GitHub vault o
 - **Access:** locked, no session → 401; team non-member → 403; agent token → 401; device bearer
   (RS1, if merged) → 201 with a `write` grant, 403 with `read`.
 - **Note ops:** renaming and deleting a note that embeds an attachment leaves the file in place.
+- **Delete:** a writer removes an upload and a hand-placed attachment in another folder; a second
+  delete, a note, a hidden file, a folder, `../x.png` → 404/400; a symlinked attachment or one under
+  a symlinked folder → 404, the link and its target untouched; `read` member and agent token refused.

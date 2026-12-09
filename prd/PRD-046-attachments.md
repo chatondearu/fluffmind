@@ -1,6 +1,6 @@
 # PRD-046 — Images and PDFs in notes (attachments)
 
-- **Status**: approved (owner decisions M1a, M2a, M3, M4a, M5, 2026-12-08: § 2)
+- **Status**: approved (owner decisions M1a, M2a, M3, M4a, M5, 2026-12-08: § 2; open questions Q1–Q7 answered 2026-12-09: § 9)
 - **GitHub**: none (board: [[../foam/board/epic-attachments|epic-attachments]])
 - **Date**: 2026-12-08
 - **Tags**: #product #editor #security #storage
@@ -54,9 +54,11 @@ wrong folder, is covered by the reader's fallback (§ 6, "Resolution") and by Q2
 - Other file types (audio, video, Office documents, archives, HTML, Markdown uploads). The
   allowlist is the 7 types of M5.
 - Git LFS, or any per-file size rule on GitHub vaults beyond the 25 MB upload cap (M5).
-- Deleting, renaming or moving an attachment from the app; a note's rename, move or delete never
-  touches its attachments; no orphan detection or cleanup. Files stay manageable through the
-  file system or Git.
+- Renaming or moving an attachment from the app (deleting one is in v1, Q5); a note's rename, move
+  or delete never touches its attachments; no "still used by N notes" check, orphan detection or
+  cleanup. Files stay manageable through the file system or Git.
+- Stripping photo metadata (EXIF, GPS location): files are stored byte for byte (Q6).
+- Storage quotas or upload rate limits (Q7).
 - Rewriting relative links when a note moves (Q2).
 - Images inside a sentence (an image is its own line, as today), resizing, captions, galleries,
   cover images (`DESIGN.md` still says "No cover images"), thumbnails, image editing or conversion.
@@ -87,7 +89,8 @@ wrong folder, is covered by the reader's fallback (§ 6, "Resolution") and by Q2
       body with `Content-Type: application/octet-stream` (the only non-JSON write the gate accepts:
       ADR-026 § 4). Answers `201 { path, name, size, type }` (`path` is vault-relative, e.g.
       `attachments/photo-1.png`). Needs the `write` role on the vault.
-- [ ] The file goes to `attachments/` at the vault root (created if missing), under a sanitized name
+- [ ] The file goes to `attachments/` at the vault root, or inside the first content root when the
+      vault sets `content_roots` (Q1) (created if missing), under a sanitized name
       (§ 6, "File names"), with `-1`, `-2`, … before the extension on a collision (never overwrites, also on a
       case-insensitive file system).
 - [ ] **Serve** `GET /api/attachments/{path}?vault=<v>` (and `HEAD`) for any file of an allowed
@@ -98,6 +101,10 @@ wrong folder, is covered by the reader's fallback (§ 6, "Resolution") and by Q2
       the link picker and embed resolution (at most 20 000 entries). Needs the `read` role.
 - [ ] An upload sends a vault event (`change: "attachment"`, `id: <path>`) through the same path as a
       note write, which also schedules the vault's snapshot.
+- [ ] **Delete** `DELETE /api/attachments/{path}?vault=<v>` (Q5, JSON body `{}` like every write):
+      any attachment of the index (not only `attachments/`), the `write` role, never a symlink;
+      answers `{ path, deleted: true }` and sends the same vault event as an upload. On a GitHub
+      vault the next snapshot commits the removal; the file stays in the history.
 - [ ] A note's rename, move or delete does not touch attachments.
 
 ### Functional — editor and SPA
@@ -215,20 +222,20 @@ From the note id and the written target:
 - The gate accepts JSON writes only (415 otherwise); one 16 MiB body limit for the router.
 - No `Content-Security-Policy` anywhere; `nosniff` on static build files and the lock page only.
 
-## 9. Open questions (all pending owner, 2026-12-08)
+## 9. Decisions on the open questions (owner, 2026-12-09)
 
-None of these is answered yet. Each carries the planner's recommendation; the cards follow it until
-the owner answers, and the answer is recorded here with its date.
+Asked on 2026-12-08 with the planner's recommendation; the owner answered all seven on 2026-12-09.
+None is open any more: the cards follow these answers unconditionally.
 
-| # | Question | Recommendation | Owner |
-| - | -------- | -------------- | ----- |
-| Q1 | A vault with `content_roots` (e.g. only `docs/` of a code repository): `attachments/` at the vault root sits outside the readable and writable area. | **Use `attachments/` inside the first content root** (`docs/attachments/`). Without content roots it is the vault root, as M1a says. Writing outside the roots would break ADR-012's promise that the app only touches those folders. | pending |
-| Q2 | Moving a note to another folder depth breaks its relative image links on GitHub (the app still shows them through the vault-root and file-name fallbacks). Rewrite them on move? | **No in v1.** Note moves do not rewrite wikilinks either; add a card if it bites. | pending |
-| Q3 | Agents: an MCP / agent tool to upload or read attachments? | **No in v1.** `read_note` returns the links; binary content over MCP needs its own size and type rules. | pending |
-| Q4 | Remote `https://` images load straight from third-party hosts (they see the reader's IP; no CSP limits it). Keep? | **Keep** (Notion and Obsidian do the same); a later SPA CSP card can add an opt-in "block remote images". | pending |
-| Q5 | Delete an attachment from the app? | **No in v1** (§ 4): files are removed through the file system or Git; an app delete needs a "still used by N notes" check. | pending |
-| Q6 | Strip EXIF metadata (GPS location of phone photos) on upload? | **No in v1**, files kept byte for byte (as Obsidian does); the docs warn that photos keep their location, which matters on a public GitHub repository. Stripping JPEG EXIF also drops the orientation tag (photos turn sideways) unless the image is re-encoded. | pending |
-| Q7 | A storage quota per vault or per user? | **No quota in v1**: disk is the operator's, uploads are capped per file (25 MiB) and GitHub vaults by the tree cap (§ 6 Git). | pending |
+| # | Question | Recommendation (2026-12-08) | Owner (2026-12-09) |
+| - | -------- | --------------------------- | ------------------ |
+| Q1 | A vault with `content_roots` (e.g. only `docs/` of a code repository): `attachments/` at the vault root sits outside the readable and writable area. | Use `attachments/` inside the first content root (`docs/attachments/`). Without content roots it is the vault root, as M1a says. Writing outside the roots would break ADR-012's promise that the app only touches those folders. | **Yes**: inside the first content root. |
+| Q2 | Moving a note to another folder depth breaks its relative image links on GitHub (the app still shows them through the vault-root and file-name fallbacks). Rewrite them on move? | No in v1. Note moves do not rewrite wikilinks either; add a card if it bites. | **Yes (no rewrite in v1).** |
+| Q3 | Agents: an MCP / agent tool to upload or read attachments? | No in v1. `read_note` returns the links; binary content over MCP needs its own size and type rules. | **Yes (no MCP or agent attachment tool in v1).** |
+| Q4 | Remote `https://` images load straight from third-party hosts (they see the reader's IP; no CSP limits it). Keep? | Keep (Notion and Obsidian do the same); a later SPA CSP card can add an opt-in "block remote images". | **Yes**: remote `https://` images keep rendering. |
+| Q5 | Delete an attachment from the app? | No in v1: files are removed through the file system or Git; an app delete needs a "still used by N notes" check. | **Yes, delete is in v1**: anyone who may write notes in the vault (`write` role) may delete an attachment, `DELETE /api/attachments/{path}` (A1b); the button is A2 (image block) and A3 (file card). No "still used by" check in v1. On a GitHub vault the file stays in the repository's history (the docs say so). |
+| Q6 | Strip EXIF metadata (GPS location of phone photos) on upload? | No in v1, files kept byte for byte (as Obsidian does); stripping JPEG EXIF also drops the orientation tag (photos turn sideways) unless the image is re-encoded. | **No stripping**: files are stored byte for byte. The user docs say that photo metadata (e.g. the GPS location) is kept. |
+| Q7 | A storage quota per vault or per user? | No quota in v1: disk is the operator's, uploads are capped per file (25 MiB) and GitHub vaults by the tree cap (§ 6 Git). | **None**: no per-vault or per-user quota and no upload rate limit beyond the per-file cap and the GitHub tree cap. |
 
 ## 10. Success metrics
 

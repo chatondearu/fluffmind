@@ -2,7 +2,7 @@
 title: "epic: images and PDFs in notes (attachments)"
 status: backlog
 priority: P1
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 
 PRD: [[../../prd/PRD-046-attachments|PRD-046]] · ADR: [[../decisions/ADR-026-vault-attachments|ADR-026]] (accepted)
@@ -16,9 +16,11 @@ M5, 2026-12-08).
 
 ## Gate
 
-Owner decisions recorded in PRD-046 § 2 (2026-12-08). PRD-046 § 9 Q1–Q7 are **pending owner**,
-each with a recommendation. A1a can start now (no open question touches it); A1b waits for Q1
-(where `attachments/` goes with content roots) and Q7 (quota).
+Owner decisions recorded in PRD-046 § 2 (2026-12-08). PRD-046 § 9 Q1–Q7 were answered by the owner
+on 2026-12-09: `attachments/` in the first content root (Q1), no link rewrite on move (Q2), no MCP
+tool (Q3), remote images kept (Q4), writers may delete an attachment (Q5: route in A1b, button in A2
+and A3), files byte for byte with metadata kept (Q6, said in A4's user docs), no quota (Q7). Nothing
+is pending.
 
 ## Slices, in order
 
@@ -27,7 +29,7 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks. One slice in progress at a time
 | # | Card | Size | Blocked by | Side |
 | - | ---- | ---- | ---------- | ---- |
 | A1a | [[attachments-1a-serve-list]] | M | — | server (index, serve, list, headers) |
-| A1b | [[attachments-1b-upload]] | M | A1a | server (upload, CSRF exception, snapshot, tree cap) |
+| A1b | [[attachments-1b-upload]] | M | A1a | server (upload, delete, CSRF exception, snapshot, tree cap) |
 | A2 | [[attachments-2-editor-upload-images]] | M | A1b | editor + SPA |
 | A3 | [[attachments-3-pdf-links-picker]] | M | A2 | editor + SPA (+ PDF CSP check) |
 | A4 | [[attachments-4-e2e-docs]] | S | A3 | e2e + docs |

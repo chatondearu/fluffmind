@@ -380,6 +380,7 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
             .filter(|s| !s.is_empty())
             .map(PathBuf::from),
         github_manual_gap: None,
+        tree_caps: None,
         lock,
         users,
         data_dir: Some(dir.clone()),
