@@ -570,3 +570,41 @@ async fn renaming_or_deleting_a_note_leaves_its_attachments() {
     assert!(call(&app, remove).await.0.is_success());
     assert!(dir.path().join(&path).is_file());
 }
+
+/// Card A2: the SPA's event stream names an upload or a delete as `attachment` (with its
+/// path), so the editor refreshes its file list; a note write stays `note-write`.
+#[tokio::test]
+async fn uploads_and_deletes_send_an_attachment_event() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path());
+    let response = app
+        .clone()
+        .oneshot(Request::get("/api/events").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let mut stream = response.into_body();
+    let (_, uploaded) = upload(&app, "photo.png", &png(64)).await;
+    assert_eq!(
+        delete(&app, "attachments/photo.png").await.0,
+        StatusCode::OK
+    );
+    assert_eq!(uploaded["path"], "attachments/photo.png");
+
+    let mut events = Vec::new();
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(500);
+    while events.len() < 2 {
+        let Ok(Some(Ok(frame))) = tokio::time::timeout_at(deadline, stream.frame()).await else {
+            break;
+        };
+        let Ok(bytes) = frame.into_data() else {
+            continue;
+        };
+        for line in String::from_utf8_lossy(&bytes).lines() {
+            if let Some(data) = line.strip_prefix("data:") {
+                events.push(serde_json::from_str::<Value>(data.trim()).unwrap());
+            }
+        }
+    }
+    let event = json!({ "type": "vault-invalidate", "workspaceId": "default", "reason": "attachment", "path": "attachments/photo.png" });
+    assert_eq!(events, [event.clone(), event]);
+}

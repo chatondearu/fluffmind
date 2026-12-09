@@ -1,6 +1,6 @@
 ---
 title: "feat(editor): upload by paste, drop and button; render vault images and ![[…]] embeds"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-09
 blocked_by: [attachments-1b-upload]

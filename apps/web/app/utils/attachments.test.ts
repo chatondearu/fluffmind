@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest'
+
+import { relativeLink, resolveAttachment, uploadError, uploadName, uploadPrecheck, type AttachmentEntry } from './attachments'
+
+const files = (...paths: string[]): AttachmentEntry[] => paths.map(path => ({ path, size: 1 }))
+
+describe('resolveAttachment (PRD-046 § 6)', () => {
+  const vault = files('attachments/a.png', 'projects/assets/y.png', 'trips/photo.png', 'archive/photo.png', 'docs/My Photo.PNG', 'attachments/two words.png')
+
+  it('resolves a Markdown path relative to the note, with `..`', () => {
+    expect(resolveAttachment('projects/plan', 'assets/y.png', false, vault)).toEqual({ path: 'projects/assets/y.png' })
+    expect(resolveAttachment('projects/plan', '../attachments/a.png', false, vault)).toEqual({ path: 'attachments/a.png' })
+    expect(resolveAttachment('projects/plan', './assets/./y.png', false, vault)).toEqual({ path: 'projects/assets/y.png' })
+  })
+
+  it('refuses `..` above the vault root, with no fallback', () => {
+    expect(resolveAttachment('projects/plan', '../../attachments/a.png', false, vault)).toEqual({ missing: true })
+    expect(resolveAttachment('index', '../a.png', false, vault)).toEqual({ missing: true })
+  })
+
+  it('falls back to the vault root, then to the only file with that name', () => {
+    expect(resolveAttachment('projects/plan', 'attachments/a.png', false, vault)).toEqual({ path: 'attachments/a.png' })
+    expect(resolveAttachment('projects/plan', 'old/place/y.png', false, vault)).toEqual({ path: 'projects/assets/y.png' })
+    expect(resolveAttachment('index', 'photo.png', false, vault)).toEqual({ ambiguous: 2 })
+    expect(resolveAttachment('index', 'nope.png', false, vault)).toEqual({ missing: true })
+  })
+
+  it('percent-decodes a Markdown path and drops its query and fragment', () => {
+    expect(resolveAttachment('index', 'attachments/two%20words.png', false, vault)).toEqual({ path: 'attachments/two words.png' })
+    expect(resolveAttachment('index', 'attachments/a.png#page=2', false, vault)).toEqual({ path: 'attachments/a.png' })
+    expect(resolveAttachment('index', 'attachments/100%.png', false, vault)).toEqual({ missing: true })
+  })
+
+  it('resolves an Obsidian target by exact path, else by unique name in any case', () => {
+    expect(resolveAttachment('projects/plan', 'attachments/a.png', true, vault)).toEqual({ path: 'attachments/a.png' })
+    expect(resolveAttachment('projects/plan', 'y.png', true, vault)).toEqual({ path: 'projects/assets/y.png' })
+    expect(resolveAttachment('index', 'my photo.png', true, vault)).toEqual({ path: 'docs/My Photo.PNG' })
+    expect(resolveAttachment('index', 'photo.png', true, vault)).toEqual({ ambiguous: 2 })
+    expect(resolveAttachment('index', 'trips/photo.png', true, vault)).toEqual({ path: 'trips/photo.png' })
+  })
+
+  it('ignores an `|alt` and a `#heading` suffix', () => {
+    expect(resolveAttachment('index', 'y.png|A view', true, vault)).toEqual({ path: 'projects/assets/y.png' })
+    expect(resolveAttachment('index', 'a.png#section', true, vault)).toEqual({ path: 'attachments/a.png' })
+    expect(resolveAttachment('index', '|alt', true, vault)).toEqual({ missing: true })
+  })
+})
+
+describe('relativeLink (ADR-026 § 2)', () => {
+  it('writes a path relative to the note\'s folder', () => {
+    expect(relativeLink('index', 'attachments/a.png')).toBe('attachments/a.png')
+    expect(relativeLink('projects/plan', 'attachments/a.png')).toBe('../attachments/a.png')
+    expect(relativeLink('a/b/c', 'attachments/a.png')).toBe('../../attachments/a.png')
+    expect(relativeLink('docs/guide', 'docs/attachments/a.png')).toBe('attachments/a.png')
+    expect(relativeLink('attachments/x', 'attachments/a.png')).toBe('a.png')
+  })
+
+  it('resolves back to the same file', () => {
+    for (const [note, path] of [['projects/plan', 'attachments/a.png'], ['docs/guide', 'docs/attachments/a.png'], ['a/b/c', 'attachments/a.png']] as const)
+      expect(resolveAttachment(note, relativeLink(note, path), false, files(path))).toEqual({ path })
+  })
+})
+
+describe('uploads', () => {
+  it('names a pasted `image.png` after the time, and keeps other names', () => {
+    const now = new Date(2026, 11, 9, 8, 5, 3)
+    expect(uploadName('image.png', true, now)).toBe('pasted-20261209-080503.png')
+    expect(uploadName('image.JPEG', true, now)).toBe('pasted-20261209-080503.jpeg')
+    expect(uploadName('image.png', false, now)).toBe('image.png')
+    expect(uploadName('holiday.png', true, now)).toBe('holiday.png')
+  })
+
+  it('checks the type and the 25 MiB cap before sending', () => {
+    expect(uploadPrecheck({ name: 'a.PNG', size: 25 * 1024 * 1024 })).toBeNull()
+    expect(uploadPrecheck({ name: 'a.png', size: 25 * 1024 * 1024 + 1 })).toBe('tooLarge')
+    expect(uploadPrecheck({ name: 'a.docx', size: 1 })).toBe('type')
+    expect(uploadPrecheck({ name: 'noextension', size: 1 })).toBe('type')
+  })
+
+  it('names the reason of a refused upload', () => {
+    expect([413, 415, 403, 507, undefined, 500].map(uploadError)).toEqual(['tooLarge', 'type', 'permission', 'vaultFull', 'network', 'failed'])
+  })
+})

@@ -64,6 +64,10 @@ export interface BlockNode {
   alt?: string
   /** Image title attribute. */
   title?: string
+  /** Image: an Obsidian embed `![[url|alt]]` instead of `![alt](url)`. */
+  embed?: boolean
+  /** Image: a placeholder while this file uploads (its name); written as nothing. */
+  uploading?: string
   /**
    * `callout`: a quote holding blocks (`children`). With a kind it is an Obsidian callout
    * (`note`, `tip`, `warning`…, as written; `text` is its title's Markdown); without, a plain

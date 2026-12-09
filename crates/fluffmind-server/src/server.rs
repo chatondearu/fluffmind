@@ -166,7 +166,7 @@ pub struct Config {
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct VaultEvent {
     pub(crate) vault: String,
-    change: &'static str,
+    pub(crate) change: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) id: Option<String>,
 }

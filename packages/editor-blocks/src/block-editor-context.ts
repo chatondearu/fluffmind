@@ -1,5 +1,6 @@
 import type { InjectionKey, Ref } from 'vue'
 
+import type { EditorFiles } from './files'
 import type { PreviewLinks } from './inline-dom'
 import type { InlinePromptKind } from './inline-prompt'
 import type { BlockNode } from './types'
@@ -27,6 +28,10 @@ export interface BlockEditorContext {
   menuKeydown: (event: KeyboardEvent) => boolean
   /** ⌘/ and the block handle: the "Turn into" menu for this block. */
   openBlockMenu: (blockId: string, anchor: DOMRect) => void
+  /** The host's vault files (image targets, uploads); undefined: none. */
+  files: Ref<EditorFiles | undefined>
+  /** Uploads `files` into image lines after this block, in order (paste, drop, picker). */
+  insertFiles: (afterBlockId: string, files: File[], pasted?: boolean) => void
 }
 
 export const blockEditorContextKey: InjectionKey<BlockEditorContext> = Symbol('blockEditorContext')

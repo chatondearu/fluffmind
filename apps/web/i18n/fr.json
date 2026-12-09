@@ -82,6 +82,13 @@
       "title": "Titre de l’encadré"
     },
     "content": "Contenu de la note",
+    "file": {
+      "deleteBody": "{path} quitte le vault. Les notes qui l’affichent gardent leur ligne. Dans un vault synchronisé avec Git, le fichier reste dans son historique.",
+      "deleteConfirm": "Supprimer le fichier",
+      "deleted": "{path} supprimé",
+      "deleteFailed": "Le fichier n’a pas pu être supprimé.",
+      "deleteTitle": "Supprimer ce fichier ?"
+    },
     "format": {
       "bold": "Gras",
       "code": "Code",
@@ -93,8 +100,14 @@
       "alt": "Texte alternatif",
       "altMissing": "Décrivez l’image, ou marquez-la décorative.",
       "altPlaceholder": "Ce que montre l’image",
+      "ambiguous": "{count} fichiers nommés {name}",
       "decorative": "Image décorative (sans texte alternatif)",
       "empty": "Pas encore d’image : indiquez son URL.",
+      "missing": "Fichier introuvable",
+      "notShown": "Ce fichier ne peut pas être affiché ici",
+      "open": "Ouvrir",
+      "unsafe": "Cette adresse ne peut pas être affichée comme image",
+      "uploading": "Envoi de {name}…",
       "url": "URL",
       "urlPlaceholder": "https://…"
     },
@@ -102,6 +115,7 @@
       "blockActions": "Actions du bloc",
       "blocks": "Blocs",
       "delete": "Supprimer le bloc",
+      "deleteFile": "Supprimer le fichier",
       "insert": "Insérer un bloc",
       "turnInto": "Transformer en"
     },
@@ -133,6 +147,7 @@
       "code": "Bloc de code",
       "date": "Date du jour",
       "divider": "Séparateur",
+      "file": "Image ou fichier",
       "heading1": "Titre 1",
       "heading2": "Titre 2",
       "heading3": "Titre 3",
@@ -152,7 +167,15 @@
       "removeColumn": "Retirer une colonne",
       "removeRow": "Retirer une ligne"
     },
-    "unsupported": "Bloc non pris en charge"
+    "unsupported": "Bloc non pris en charge",
+    "upload": {
+      "failed": "{name} n’a pas pu être envoyé.",
+      "network": "{name} n’a pas pu être envoyé : vérifiez la connexion.",
+      "permission": "Vous ne pouvez pas ajouter de fichiers à ce vault.",
+      "tooLarge": "{name} est trop lourd : 25 Mo au plus.",
+      "type": "{name} ne peut pas être joint : images (PNG, JPEG, GIF, WebP, AVIF, SVG) et PDF seulement.",
+      "vaultFull": "{name} ferait dépasser à ce vault GitHub sa taille maximale."
+    }
   },
   "graph": {
     "allTags": "Tous les tags",
@@ -707,6 +730,7 @@
     "actionsFor": "Actions pour {title}",
     "alreadyOpen": "Déjà ouverte à gauche. Choisissez une autre note à ouvrir à droite.",
     "appName": "FluffMind",
+    "attachFile": "Joindre un fichier",
     "closeRight": "Fermer le volet de droite",
     "closeTab": "Fermer {title}",
     "delete": {

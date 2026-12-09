@@ -107,4 +107,13 @@ describe('menus and keys', () => {
     // "Turn into": block types only, no link, date or extra blocks.
     expect(filterSlashCommands('', label, 'block').map(c => c.key)).toEqual(['text', 'heading1', 'heading2', 'heading3', 'bulleted', 'numbered', 'todo', 'quote', 'divider'])
   })
+
+  it('offers "Image or file" only to an editor that can upload', () => {
+    const label = (key: string) => key === 'file' ? 'Image or file' : key
+    expect(filterSlashCommands('ima', label).map(c => c.key)).toEqual(['image'])
+    expect(filterSlashCommands('ima', label, 'slash', true).map(c => c.key)).toEqual(['file', 'image'])
+    expect(filterSlashCommands('upload', label, 'slash', true).map(c => c.key)).toEqual(['file'])
+    expect(filterSlashCommands('', label, 'slash', true).map(c => c.key)).not.toContain('file')
+    expect(filterSlashCommands('file', label, 'block', true)).toEqual([])
+  })
 })

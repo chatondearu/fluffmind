@@ -276,7 +276,7 @@ App components specific to FluffMind:
 | `page-icon` | Optional emoji from the `icon:` frontmatter key, 56px, above the title (Notion page header). No cover images. |
 | `sidebar-row` | 28px, `ui`, `slate` icon 16px, `sm` radius, hover `surface-high`, current = `surface-high` + `ink` text + `aria-current="page"`. Tree rows indent 12px per level, chevron button separate from the link. |
 | `vault-switcher` | Row with a 20px letter-avatar (tag tint from vault id), vault name `ui-medium`, chevron. Opens a menu: vault list with check on current, "Add vault…" (admin/solo), "Vault settings". |
-| `top-bar` | 44px, `canvas`, no border until scrolled (then `hairline`). Left: sidebar toggle (when collapsed), breadcrumb (`vault / folder / note`). Right: save state, mode toggle, right-rail toggle, `…` menu. |
+| `top-bar` | 44px, `canvas`, no border until scrolled (then `hairline`). Left: sidebar toggle (when collapsed), breadcrumb (`vault / folder / note`). Right: save state, mode toggle, "Attach file" `icon-button` (paperclip, `aria-label` + tooltip; a writer in Rendered mode only), split, right-rail toggle, `…` menu. On mobile "Attach file" is the first item of the bottom bar's `…` menu. |
 | `save-state` | `caption`, `slate`: "Saved", "Saving…", "Offline — changes kept locally"; snapshot state "Snapshot 2 min ago" / "Snapshot unavailable" with a dot (`success` / `warning` / `error`). Text, not colour alone. |
 | `properties` | Frontmatter shown under the title as rows: key (`slate`, 120px) and value; `tags`/`keywords` render as `tag-chip`s. Collapsible; edits write YAML. |
 | `tag-chip` | `xs` radius, 2px 8px, `caption` 500, tag tint bg/fg. Clickable → search `tag:<name>`. |
@@ -287,6 +287,8 @@ App components specific to FluffMind:
 | `graph-canvas` | `canvas` bg; nodes `slate` 4–10px by degree; current note `primary` with a 2px ring; tag-group colours from `tags` fg; edges `hairline` (hover path `primary` 1.5px). Labels `caption` shown on hover/zoom ≥ 1.2. Controls in a floating `card` panel. |
 | `board` | Columns on `surface` with `md` radius; cards `canvas`, `hairline`, `subtle` shadow, `ui` title, tag chips. |
 | `lock-card` | Centered 360px card (`lg`, `hairline`, no shadow) on `sidebar` fill: logo, vault/instance name, PIN (6 boxes, `inputmode="numeric"`) or password field, `button-primary` "Unlock", lockout message. |
+| `upload-placeholder` | The line a file takes while it uploads (ADR-026): `caption`, `slate`, a 16px spinner icon (still under `prefers-reduced-motion`) and "Uploading photo.png…" in a `role="status"`; replaced by the image, or removed with an error `toast` (too large, type, permission, vault size limit, network). |
+| `broken-embed` | An image line that cannot show (file missing, several files with that name, a refused URL, a file that is not an image): `slate` `ui` text in a box with a dashed `hairline` border, `md` radius, `sm` padding, an image-off icon, the raw target in mono, the reason, and an "Open" link (`link`, new tab, `noopener noreferrer`) when the file exists but cannot show. |
 | `toast` | Bottom centre (above the bottom bar on mobile), `card` shadow, `ui`, auto-dismiss 5s except errors (closed by hand); `role="status"` / `role="alert"`. "Copied: …" after every copy button. |
 | `empty-state` | Icon 32px `stone`, `heading-3`, one `ui` sentence, one action. |
 

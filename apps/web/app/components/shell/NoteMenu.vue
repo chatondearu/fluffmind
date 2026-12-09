@@ -21,7 +21,9 @@ const props = withDefaults(defineProps<{
   label: string
   readOnly?: boolean
   size?: 'sm' | 'md' | 'lg'
-}>(), { readOnly: false, size: 'md' })
+  /** The mobile bottom bar's menu: "Attach file" opens the editor's picker (ADR-026). */
+  attach?: (() => void) | null
+}>(), { readOnly: false, size: 'md', attach: null })
 
 const { t } = useI18n()
 const { state, go, openSplit, copyLink, showMarkdown } = useShell()
@@ -36,6 +38,9 @@ const pinned = computed(() => pins.value.includes(props.id))
         <span class="i-lucide-ellipsis" aria-hidden="true" />
       </FluffmindIconButton>
     </template>
+    <FluffmindMenuItem v-if="attach" icon="i-lucide-paperclip" @select="attach()">
+      {{ t('shell.attachFile') }}
+    </FluffmindMenuItem>
     <FluffmindMenuItem icon="i-lucide-plus" :hint="t('shell.hint.newTab', { mod: MOD })" @select="go(props.vault, props.id, true)">
       {{ t('shell.menu.newTab') }}
     </FluffmindMenuItem>

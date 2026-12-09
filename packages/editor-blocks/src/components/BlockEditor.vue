@@ -12,6 +12,8 @@ import {
 } from '../block-text'
 import { blockEditorContextKey } from '../block-editor-context'
 import { useEditorT } from '../editor-i18n'
+import { type EditorFiles, imageView, transferFiles } from '../files'
+import { createBlockId } from '../ids'
 import { splitInlinesAt } from '../inline-marks'
 import type { PreviewLinks } from '../inline-dom'
 import { inlinesToMarkdown } from '../inlines'
@@ -35,11 +37,14 @@ const props = withDefaults(defineProps<{
   readonly?: boolean
   /** How rendered lines link wikilinks and tags (live preview). */
   preview?: PreviewLinks
+  /** The vault's files: image targets, uploads (paste, drop, picker) and "Delete file". */
+  files?: EditorFiles
 }>(), {
   vaultNotes: () => [],
   autofocus: true,
   readonly: false,
   preview: undefined,
+  files: undefined,
 })
 
 const model = defineModel<BlockNode[]>({ required: true })
@@ -66,6 +71,8 @@ const emit = defineEmits<{
 const parent = inject(blockEditorContextKey, null)
 const nested = parent !== null
 const isReadonly = computed(() => parent?.readonly.value ?? props.readonly)
+const files = computed(() => parent ? parent.files.value : props.files)
+const canUpload = computed(() => !isReadonly.value && !!files.value?.upload)
 
 const t = useEditorT()
 const listId = `fm-block-menu-${++menuCount}`
@@ -91,19 +98,28 @@ function today(): string {
   return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-')
 }
 
-const menuCommands = computed<Array<SlashCommand | 'delete'>>(() => {
+/** The vault attachment an image block shows, when this editor may delete it. */
+function deletablePath(block: BlockNode | undefined): string | undefined {
+  if (block?.type !== 'image' || block.uploading || isReadonly.value || !files.value?.remove) return undefined
+  return imageView(block.url ?? '', !!block.embed, files.value)?.path
+}
+
+const menuCommands = computed<Array<SlashCommand | 'delete' | 'deleteFile'>>(() => {
   const m = menu.value
   if (!m) return []
-  const list: Array<SlashCommand | 'delete'> = filterSlashCommands(m.query, key => t(`slash.${key}`), m.mode)
+  const list: Array<SlashCommand | 'delete' | 'deleteFile'> = filterSlashCommands(m.query, key => t(`slash.${key}`), m.mode, canUpload.value)
   if (m.mode !== 'block') return list
   // A callout with a list, code… cannot be turned into a text block without losing them.
   const block = blocks.value[indexOf(m.blockId)]
-  return block && !canConvert(block) ? ['delete'] : [...list, 'delete']
+  const file = deletablePath(block) ? ['deleteFile' as const] : []
+  return [...(block && !canConvert(block) ? [] : list), ...file, 'delete']
 })
 
-const menuOptions = computed<MenuOption[]>(() => menuCommands.value.map((command, i) => command === 'delete'
-  ? { id: `${listId}-del`, label: t('menu.delete'), danger: true, separated: true }
-  : { id: `${listId}-${i}`, label: t(`slash.${command.key}`), hint: command.type === 'date' ? today() : command.hint }))
+const menuOptions = computed<MenuOption[]>(() => menuCommands.value.map((command, i, all) => command === 'delete'
+  ? { id: `${listId}-del`, label: t('menu.delete'), danger: true, separated: all[i - 1] !== 'deleteFile' }
+  : command === 'deleteFile'
+    ? { id: `${listId}-file`, label: t('menu.deleteFile'), danger: true, separated: true }
+    : { id: `${listId}-${i}`, label: t(`slash.${command.key}`), hint: command.type === 'date' ? today() : command.hint }))
 
 const isDragging = computed(() => dragFromBlockId.value !== null)
 
@@ -148,6 +164,8 @@ provide(blockEditorContextKey, {
   openBlockMenu(blockId, anchor) {
     menu.value = { mode: 'block', blockId, query: '', sel: 0, rect: anchor }
   },
+  files,
+  insertFiles,
 })
 
 function indexOf(blockId: string): number {
@@ -179,6 +197,72 @@ function insertBlockAfter(index: number, block: BlockNode) {
   copy.splice(index + 1, 0, block)
   setBlocks(copy)
   focusBlock(index + 1, 0)
+}
+
+/**
+ * Files to upload (PRD-046 § 6): one placeholder line each after `afterBlockId` (else at the
+ * end), uploaded in order; each becomes `![](<path>)`, or goes when its upload fails (the host
+ * says why).
+ */
+async function insertFiles(afterBlockId: string | null, list: File[], pasted = false) {
+  const upload = files.value?.upload
+  if (!upload || isReadonly.value || !list.length) return
+  const placeholders: BlockNode[] = list.map(file => ({ id: createBlockId(), type: 'image', url: '', alt: '', title: '', uploading: file.name }))
+  const at = afterBlockId ? indexOf(afterBlockId) : -1
+  const copy = [...blocks.value]
+  copy.splice(at === -1 ? copy.length : at + 1, 0, ...placeholders)
+  setBlocks(copy)
+  for (const [i, file] of list.entries()) {
+    const target = await upload(file, pasted)
+    const { uploading: _, ...placeholder } = placeholders[i]!
+    const index = indexOf(placeholder.id)
+    // Deleted meanwhile: the file is in the vault, the note does not show it.
+    if (index === -1) continue
+    const next = [...blocks.value]
+    if (target) next[index] = { ...placeholder, url: target }
+    else next.splice(index, 1)
+    setBlocks(next)
+  }
+}
+
+const picker = ref<HTMLInputElement | null>(null)
+/** The block the picked files go after; the last focused one for the top bar's button. */
+let pickAfter: string | null = null
+let lastBlockId: string | null = null
+
+/** "Attach file" and the slash menu's "Image or file": the file picker. */
+function pickFiles(afterBlockId: string | null = lastBlockId) {
+  if (!canUpload.value || !picker.value) return
+  pickAfter = afterBlockId
+  picker.value.value = ''
+  picker.value.click()
+}
+
+function onPicked() {
+  void insertFiles(pickAfter, Array.from(picker.value?.files ?? []))
+}
+
+/** The top-level block of this editor a drop landed on (nested editors' blocks are inside one). */
+function dropBlockId(event: DragEvent): string | null {
+  let el = (event.target as Element | null)?.closest?.('[data-block-id]') ?? null
+  while (el && indexOf(el.getAttribute('data-block-id') ?? '') === -1) el = el.parentElement?.closest('[data-block-id]') ?? null
+  return el?.getAttribute('data-block-id') ?? null
+}
+
+// Files dropped on the editor (a block drag is `isDragging`, handled by its block). Taken here,
+// never by the browser (which would open the file), also when this editor cannot upload.
+function onFilesDragOver(event: DragEvent) {
+  if (nested || isDragging.value || !transferFiles(event.dataTransfer)) return
+  event.preventDefault()
+  event.dataTransfer!.dropEffect = canUpload.value ? 'copy' : 'none'
+}
+
+function onFilesDrop(event: DragEvent) {
+  if (nested || isDragging.value) return
+  const list = transferFiles(event.dataTransfer)
+  if (!list) return
+  event.preventDefault()
+  void insertFiles(dropBlockId(event), list)
 }
 
 /** On blur, a text line holding block Markdown (`---`, a fence, pasted lines) becomes those blocks. */
@@ -298,6 +382,7 @@ function handleNavigate(index: number, direction: 'up' | 'down') {
 
 function handleFocus(blockId: string) {
   activeBlockId.value = blockId
+  lastBlockId = blockId
 }
 
 function handleBlur(blockId: string) {
@@ -357,12 +442,21 @@ async function pick(i: number) {
   closeMenu()
   if (!m || !command || !current) return
   if (command === 'delete') return deleteBlockAt(index)
+  if (command === 'deleteFile') {
+    const path = deletablePath(current)
+    if (path) files.value?.remove?.(path)
+    return
+  }
   // The slash menu: the `/query` typed in the line goes away.
   const text = isLineBlock(current) ? inlinesToMarkdown(lineInlines(current)) : ''
   const rest = m.mode === 'slash' ? text.replace(/^\/\S*\s?/, '') : text
   const base = isLineBlock(current) ? withText(current, rest) : current
   if (command.type === 'date') {
     updateBlock(index, withText(base, rest + today()))
+  }
+  else if (command.type === 'file') {
+    updateBlock(index, base)
+    pickFiles(base.id)
   }
   else if (command.type === 'link') {
     updateBlock(index, base)
@@ -455,6 +549,8 @@ defineExpose({
   focusFirst: () => focusBlock(0, 0),
   /** ↑ into a callout from below: its last block, the caret at the end. */
   focusLast: () => focusBlock(blocks.value.length - 1),
+  /** The top bar's "Attach file": the picker; files go after the last focused block. */
+  pickFiles: () => pickFiles(),
 })
 </script>
 
@@ -463,7 +559,22 @@ let menuCount = 0
 </script>
 
 <template>
-  <div class="blocks" :aria-label="nested ? undefined : t('content')">
+  <div
+    class="blocks"
+    :aria-label="nested ? undefined : t('content')"
+    @dragover="onFilesDragOver"
+    @drop="onFilesDrop"
+  >
+    <input
+      v-if="canUpload"
+      ref="picker"
+      type="file"
+      hidden
+      multiple
+      :accept="files?.accept"
+      data-testid="file-picker"
+      @change="onPicked"
+    >
     <div
       v-for="block in visibleBlocks"
       :key="block.id"
@@ -579,6 +690,27 @@ let menuCount = 0
 .bt .wikilink.unresolved { color: var(--fm-slate); text-decoration: underline dashed; text-underline-offset: 0.1875rem; }
 .bt .web-link { color: var(--fm-link); }
 .bt .tag { vertical-align: baseline; cursor: pointer; }
+/* Attachments (ADR-026, DESIGN.md `upload-placeholder`, `broken-embed`). */
+.upload-placeholder { display: flex; align-items: center; gap: var(--fm-space-xs); margin: 0; padding: 0.1875rem 0.125rem; font-size: var(--fm-text-caption); color: var(--fm-slate); }
+.upload-placeholder .upload-icon { width: 1rem; height: 1rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .upload-placeholder .upload-icon { animation: fm-spin 1s linear infinite; }
+}
+@keyframes fm-spin { to { transform: rotate(360deg); } }
+.broken-embed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fm-space-xs);
+  padding: var(--fm-space-sm);
+  border: 0.0625rem dashed var(--fm-hairline);
+  border-radius: var(--fm-radius-md);
+  font-size: var(--fm-text-ui);
+  color: var(--fm-slate);
+}
+.broken-embed .broken-icon { width: 1rem; height: 1rem; }
+.broken-embed .broken-target { font-family: var(--fm-font-mono); overflow-wrap: anywhere; }
+.broken-embed a { color: var(--fm-link); }
 .blocks > .add-block { margin-top: var(--fm-space-xs); padding: 0 var(--fm-space-xs); color: var(--fm-slate); }
 .blocks > .add-block .add-block-icon { width: 1rem; height: 1rem; }
 .block-menu {

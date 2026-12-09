@@ -82,6 +82,13 @@
       "title": "Callout title"
     },
     "content": "Note content",
+    "file": {
+      "deleteBody": "{path} leaves the vault. Notes that show it keep their line. On a vault synced with Git, the file stays in its history.",
+      "deleteConfirm": "Delete file",
+      "deleted": "Deleted {path}",
+      "deleteFailed": "The file could not be deleted.",
+      "deleteTitle": "Delete this file?"
+    },
     "format": {
       "bold": "Bold",
       "code": "Code",
@@ -93,8 +100,14 @@
       "alt": "Alt text",
       "altMissing": "Describe the image, or mark it decorative.",
       "altPlaceholder": "What the image shows",
+      "ambiguous": "{count} files named {name}",
       "decorative": "Decorative image (no alt text)",
       "empty": "No image yet: enter its URL.",
+      "missing": "File not found",
+      "notShown": "This file cannot be shown here",
+      "open": "Open",
+      "unsafe": "This address cannot be shown as an image",
+      "uploading": "Uploading {name}…",
       "url": "URL",
       "urlPlaceholder": "https://…"
     },
@@ -102,6 +115,7 @@
       "blockActions": "Block actions",
       "blocks": "Blocks",
       "delete": "Delete block",
+      "deleteFile": "Delete file",
       "insert": "Insert block",
       "turnInto": "Turn into"
     },
@@ -133,6 +147,7 @@
       "code": "Code block",
       "date": "Today’s date",
       "divider": "Divider",
+      "file": "Image or file",
       "heading1": "Heading 1",
       "heading2": "Heading 2",
       "heading3": "Heading 3",
@@ -152,7 +167,15 @@
       "removeColumn": "Remove column",
       "removeRow": "Remove row"
     },
-    "unsupported": "Unsupported block"
+    "unsupported": "Unsupported block",
+    "upload": {
+      "failed": "{name} could not be uploaded.",
+      "network": "{name} could not be sent: check the connection.",
+      "permission": "You cannot add files to this vault.",
+      "tooLarge": "{name} is too large: files up to 25 MB.",
+      "type": "{name} cannot be attached: images (PNG, JPEG, GIF, WebP, AVIF, SVG) and PDFs only.",
+      "vaultFull": "{name} would take this GitHub vault over its size limit."
+    }
   },
   "graph": {
     "allTags": "All tags",
@@ -707,6 +730,7 @@
     "actionsFor": "Actions for {title}",
     "alreadyOpen": "Already open on the left. Pick another note to open to the right.",
     "appName": "FluffMind",
+    "attachFile": "Attach file",
     "closeRight": "Close right pane",
     "closeTab": "Close {title}",
     "delete": {

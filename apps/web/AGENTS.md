@@ -80,6 +80,12 @@ a class in `server.rs::need` and a row in its route-table tests.
 - View state lives in `composables/useNoteView.ts` (module state, usable from key handlers):
   Rendered / Markdown per vault, note width, the left pane's save state (top bar) and its
   headings (the rail's Outline). `⌘⇧M` and "Show Markdown" change the vault's mode.
+- Attachments (ADR-026, card A2): `NoteEditor` gives `BlockEditor` an `EditorFiles` host
+  (`files` prop): image lines resolve through `utils/attachments.ts` (`resolveAttachment`,
+  PRD-046 § 6) against `useAttachments(vault)` (`GET /api/attachments`, refreshed on an
+  `attachment` event); a writer uploads by paste, drop, the slash menu's "Image or file" and
+  "Attach file" (`useAttachTarget`: the top bar, the mobile `⋯` menu), which write
+  `![](<note-relative path>)`, and deletes from the image block's menu after a confirm.
 - The editor's strings are the app's `editor.*` messages: a page mounting `BlockEditor` calls
   `provideEditorTranslate` (the package shows the key when nobody does).
 - "Today's note": `utils/daily-note.ts` (Foam template variables, `foam_template.filepath`,

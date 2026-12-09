@@ -343,6 +343,11 @@ async fn events(
                         Delivery::End => return None,
                     }
                     match change.id {
+                        // An upload or delete (ADR-026): the SPA refreshes its file list.
+                        Some(path) if change.change == "attachment" => {
+                            event["reason"] = "attachment".into();
+                            event["path"] = path.into();
+                        }
                         Some(id) => {
                             event["reason"] = "note-write".into();
                             event["noteId"] = id.into();
