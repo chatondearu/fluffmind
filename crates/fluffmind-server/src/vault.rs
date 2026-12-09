@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use crate::attachments::is_attachment;
 use crate::fsio::write_atomic;
@@ -148,6 +148,38 @@ async fn resolves_to_itself(path: &Path) -> bool {
     tokio::fs::canonicalize(path)
         .await
         .is_ok_and(|real| real == path)
+}
+
+/// `place_attachment`'s file work: `name`, else `stem-1.ext` … `stem-999.ext`, reserved with
+/// `create_new`, then `temp` renamed onto it (the reserved name removed if that fails).
+fn place_blocking(temp: &Path, folder: &Path, name: &str) -> Result<PathBuf, VaultError> {
+    if std::fs::canonicalize(folder).ok().as_deref() != Some(folder) {
+        return Err(not_a_folder());
+    }
+    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+    for n in 0..1000 {
+        let target = match n {
+            0 => folder.join(name),
+            n => folder.join(format!("{stem}-{n}.{ext}")),
+        };
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+        {
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        }
+        if let Err(e) = std::fs::rename(temp, &target) {
+            let _ = std::fs::remove_file(&target);
+            return Err(e.into());
+        }
+        return Ok(target);
+    }
+    Err(VaultError::Conflict(format!(
+        "\"{name}\" and its 999 numbered variants are taken"
+    )))
 }
 
 async fn exists(path: &Path) -> Result<bool, VaultError> {
@@ -293,43 +325,30 @@ impl Vault {
     /// Moves an uploaded temp file into `folder` (`attachment_folder`) under `name`, or
     /// `name-1` … `name-999` when taken: never over an existing file, also on a
     /// case-insensitive file system (`create_new` reserves the name). Returns the final
-    /// vault-relative path. The caller holds the write lock (`write_lock`).
+    /// vault-relative path with the write lock `held` (`write_lock`), given back for the
+    /// caller's last step under it.
+    ///
+    /// Reserve and rename run as one blocking task that owns the lock: a request dropped
+    /// meanwhile (the client went away) never leaves an empty reserved name, and the lock is
+    /// released only once the task ends.
     pub async fn place_attachment(
         &self,
+        held: OwnedMutexGuard<()>,
         temp: &Path,
         (folder, folder_rel): (&Path, &str),
         name: &str,
-    ) -> Result<String, VaultError> {
-        if !resolves_to_itself(folder).await {
-            return Err(not_a_folder());
-        }
-        let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
-        for n in 0..1000 {
-            let candidate = match n {
-                0 => name.to_string(),
-                n => format!("{stem}-{n}.{ext}"),
-            };
-            let target = folder.join(&candidate);
-            let reserved = tokio::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&target)
-                .await;
-            match reserved {
-                Ok(_) => {}
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e.into()),
-            }
-            if let Err(e) = tokio::fs::rename(temp, &target).await {
-                let _ = tokio::fs::remove_file(&target).await;
-                return Err(e.into());
-            }
-            self.index.note_changed(&target);
-            return Ok(format!("{folder_rel}/{candidate}"));
-        }
-        Err(VaultError::Conflict(format!(
-            "\"{name}\" and its 999 numbered variants are taken"
-        )))
+    ) -> Result<(String, OwnedMutexGuard<()>), VaultError> {
+        let (temp, folder, name) = (temp.to_path_buf(), folder.to_path_buf(), name.to_string());
+        let index = self.index.clone();
+        let (target, held) = tokio::task::spawn_blocking(move || {
+            let target = place_blocking(&temp, &folder, &name)?;
+            index.note_changed(&target);
+            Ok::<_, VaultError>((target, held))
+        })
+        .await
+        .map_err(std::io::Error::other)??;
+        let saved = target.file_name().unwrap_or_default().to_string_lossy();
+        Ok((format!("{folder_rel}/{saved}"), held))
     }
 
     /// Removes an indexed attachment (PRD-046 Q5, the `write` role): inside the content

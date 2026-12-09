@@ -242,11 +242,11 @@ pub struct Snapshotter {
     tree: Mutex<Tree>,
 }
 
-/// `(bytes, files)` of `HEAD`, counted once per commit, and of the uploads since.
+/// `(bytes, files)` of `HEAD`, counted once per commit, and the uploads since (path → size).
 #[derive(Default)]
 struct Tree {
     head: Option<(u64, u64)>,
-    uploaded: (u64, u64),
+    uploaded: std::collections::BTreeMap<String, u64>,
 }
 
 /// The manual actions of a GitHub vault, each rate-limited on its own.
@@ -318,12 +318,18 @@ impl Snapshotter {
         }
     }
 
+    /// Uploads count against the tree cap (`tree_room`) only on a GitHub vault whose snapshots
+    /// run: nothing else grows a tracked tree.
+    fn counts_tree(&self) -> bool {
+        self.remote.is_some() && self.active_git().is_some()
+    }
+
     /// Whether a new file of `size` bytes keeps a GitHub vault's tracked tree within its caps
-    /// (ADR-026 § 7: `HEAD`, plus the files uploaded since the last commit, plus this one);
-    /// with `reserve` it is counted until the next commit. Always true for another vault, or
-    /// when snapshots are off (nothing grows the tree). Run under the vault's write lock when
-    /// reserving, so the commit that drops the count never splits an upload.
-    pub async fn tree_room(&self, size: u64, reserve: bool) -> Result<bool, String> {
+    /// (ADR-026 § 7: `HEAD`, plus the files uploaded since the last commit, plus this one).
+    /// Always true for another vault, or when snapshots are off. An upload checks it, places
+    /// its file and records it (`tree_uploaded`) under the vault's write lock, so neither
+    /// another upload nor the commit that drops the count comes between.
+    pub async fn tree_room(&self, size: u64) -> Result<bool, String> {
         let (Some(remote), Some(git)) = (&self.remote, self.active_git()) else {
             return Ok(true);
         };
@@ -352,16 +358,29 @@ impl Snapshotter {
                 *tree.head.insert(head)
             }
         };
-        let bytes = head.0 + tree.uploaded.0 + size;
-        let files = head.1 + tree.uploaded.1 + 1;
+        let bytes = head.0 + tree.uploaded.values().sum::<u64>() + size;
+        let files = head.1 + tree.uploaded.len() as u64 + 1;
         let (max_bytes, max_files) = remote.tree_caps;
-        if bytes > max_bytes || files > max_files {
-            return Ok(false);
+        Ok(bytes <= max_bytes && files <= max_files)
+    }
+
+    /// An upload placed at `path`: counted by `tree_room` until the next commit.
+    pub async fn tree_uploaded(&self, path: &str, size: u64) {
+        if self.counts_tree() {
+            self.tree
+                .lock()
+                .await
+                .uploaded
+                .insert(path.to_string(), size);
         }
-        if reserve {
-            tree.uploaded = (tree.uploaded.0 + size, tree.uploaded.1 + 1);
+    }
+
+    /// An attachment deleted at `path`: an upload not committed yet no longer counts (a
+    /// committed file leaves `HEAD`'s count at the next commit).
+    pub async fn tree_deleted(&self, path: &str) {
+        if self.counts_tree() {
+            self.tree.lock().await.uploaded.remove(path);
         }
-        Ok(true)
     }
 
     /// A GitHub vault: every snapshot also fetches its branch (`sync` also pushes), and

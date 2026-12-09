@@ -31,9 +31,10 @@ back unchanged, writes included; failures map to `offline` / `signed-out`.
   `/api/graph`, `/api/search`, `/api/daily-template`, `/api/sync-status`, `/api/sync/snapshot`,
   `/api/vaults/{v}/prefs/pins` (and `/api/events`, served by RS4). Anything else with a remote
   vault → 404. If [[attachments-1a-serve-list]] / [[attachments-1b-upload]] are done first: also `/api/attachments[/…]`
-  (ADR-026 § 8: upload streamed with a 25 MiB cap and its `application/octet-stream` type, the
-  `DELETE` of PRD-046 Q5 too, answer headers `Content-Disposition` and `ETag` kept, local
-  `nosniff` / CSP / CORP set on the answer). A1a and A1b are merged before RS3 starts.
+  (ADR-026 § 8: answer headers `Content-Disposition` and `ETag` kept, local `nosniff` / CSP /
+  CORP set on the answer). Read-only here (list and serve); relaying the upload (streamed,
+  25 MiB cap, `application/octet-stream`) and the `DELETE` of PRD-046 Q5 is on
+  [[remote-servers-6-offline-edits-e2e]].
 - Upstream `<origin>/api/<path>?<query with vault=<remote id>>`, method and JSON body kept;
   headers forwarded: `Content-Type`, `Accept`, `Authorization: Bearer <device>`, a fixed
   `User-Agent`; answered: status, `Content-Type`, `Retry-After`, body (≤ 32 MiB). ≤ 8 calls in
