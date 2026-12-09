@@ -197,7 +197,8 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `Retry-After`, `Content-Disposition`, `ETag` (`remote::KEPT`), body, plus `nosniff` and a
   sandbox CSP, or for an attachment file (ADR-026 § 8) the local ones
   (`attachments::safe_headers`: CSP `sandbox` but for a PDF, CORP `same-origin`, `private,
-  no-cache`). Attachments are relayed read-only (GET/HEAD; others 405 until the upload, A1b).
+  no-cache`); a file's 200 must `sniff` as its name's type (`Content-Type` set to it), else
+  `502 bad-attachment`. Attachments are relayed read-only (GET/HEAD; others 405 until the upload, A1b).
   One deadline covers the wait for one of the 8 call slots
   and the call. Remote 401 → `502 { reason: "signed-out", server: { id, name } }` and the
   credential dropped; no connection or 502–504 → `502 offline` (stored); too slow, over 32 MiB
