@@ -7,10 +7,21 @@ import {
   provideEditorTranslate,
   stripTrailingEmptyBlocks,
 } from '@fluffmind/editor-blocks'
-import type { BlockNode, PreviewLinks } from '@fluffmind/editor-blocks'
+import type { BlockNode, EditorFiles, PreviewLinks } from '@fluffmind/editor-blocks'
+import { FluffmindConfirmDialog, useToast } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
+import { useAttachments, useAttachTarget } from '../../composables/useAttachments'
 import { useLeaveGuard } from '../../composables/useLeaveGuard'
+import {
+  ATTACHMENT_ACCEPT,
+  isImageAttachment,
+  relativeLink,
+  resolveAttachment,
+  uploadError,
+  uploadName,
+  uploadPrecheck,
+} from '../../utils/attachments'
 import { useNoteAutosave } from '../../composables/useNoteAutosave'
 import type { EditorMode } from '../../utils/note-autosave'
 import { buildNoteSourceFile, parseNoteSourceFile } from '../../utils/note-source'
@@ -86,6 +97,66 @@ const preview = computed<PreviewLinks>(() => {
   }
 })
 const icon = computed(() => typeof frontmatter.value.icon === 'string' ? frontmatter.value.icon : '')
+
+// Vault files in the note (PRD-046 § 6, ADR-026): image lines resolve against the vault's
+// attachment list; a writer uploads (paste, drop, "Attach file", "Image or file") and deletes.
+const toast = useToast()
+const { attachments, refresh: refreshFiles } = useAttachments(props.vault)
+const deleting = ref<string | null>(null)
+
+async function upload(file: File, pasted: boolean): Promise<string | null> {
+  const name = uploadName(file.name, pasted)
+  const refused = uploadPrecheck(file)
+  if (refused) {
+    toast.show(t(`editor.upload.${refused}`, { name }), 'error')
+    return null
+  }
+  // The note the upload started in: the link is relative to it, even if it moves meanwhile.
+  const note = noteId.value
+  try {
+    const { path } = await $fetch<{ path: string }>(vaultApi(props.vault, `attachments?name=${encodeURIComponent(name)}`), {
+      method: 'POST',
+      body: file,
+      headers: { 'Content-Type': 'application/octet-stream' },
+    })
+    void refreshFiles()
+    return relativeLink(note, path)
+  }
+  catch (error) {
+    toast.show(t(`editor.upload.${uploadError((error as { statusCode?: number }).statusCode)}`, { name }), 'error')
+    return null
+  }
+}
+
+async function deleteFile() {
+  const path = deleting.value
+  if (!path) return
+  try {
+    await $fetch(attachmentApi(props.vault, path), { method: 'DELETE', body: {} })
+    toast.show(t('editor.file.deleted', { path }))
+  }
+  catch {
+    toast.show(t('editor.file.deleteFailed'), 'error')
+  }
+  void refreshFiles()
+}
+
+const files = computed<EditorFiles>(() => {
+  const list = attachments.value
+  return {
+    accept: ATTACHMENT_ACCEPT,
+    resolve: (target, embed) => {
+      if (!list) return null
+      const found = resolveAttachment(noteId.value, target, embed, list)
+      if ('ambiguous' in found) return { broken: 'ambiguous', count: found.ambiguous }
+      if (!('path' in found)) return { broken: 'missing' }
+      const src = attachmentApi(props.vault, found.path)
+      return isImageAttachment(found.path) ? { src, path: found.path } : { broken: 'file', open: src, path: found.path }
+    },
+    upload: props.readOnly ? undefined : upload,
+    remove: props.readOnly ? undefined : (path) => { deleting.value = path },
+  }
+})
 
 /** Shows `markdown`; a first-line heading becomes the header unless a `title` names the note. */
 function setBody(blockList: BlockNode[], markdown: string) {
@@ -163,6 +234,17 @@ if (props.pane === 0) {
   onBeforeUnmount(() => {
     if (saveState.value?.id === noteId.value) saveState.value = null
     if (outline.value?.id === noteId.value) outline.value = null
+  })
+
+  // "Attach file" opens this editor's picker while it shows blocks to a writer.
+  const attach = useAttachTarget()
+  const pick = () => editor.value?.pickFiles()
+  watchEffect(() => {
+    if (!props.readOnly && editorMode.value === 'blocks') attach.value = pick
+    else if (attach.value === pick) attach.value = null
+  })
+  onBeforeUnmount(() => {
+    if (attach.value === pick) attach.value = null
   })
 }
 
@@ -263,6 +345,7 @@ onBeforeUnmount(() => {
         :autofocus="false"
         :readonly="readOnly"
         :preview="preview"
+        :files="files"
         @inline-prompt="prompt?.request($event)"
       />
     </template>
@@ -298,6 +381,17 @@ onBeforeUnmount(() => {
       :close-label="t('common.close')"
       danger
       @confirm="settle(true)"
+    />
+    <FluffmindConfirmDialog
+      :open="deleting !== null"
+      :title="t('editor.file.deleteTitle')"
+      :description="t('editor.file.deleteBody', { path: deleting ?? '' })"
+      :confirm-label="t('editor.file.deleteConfirm')"
+      :cancel-label="t('dialog.cancel')"
+      :close-label="t('common.close')"
+      danger
+      @update:open="!$event && (deleting = null)"
+      @confirm="deleteFile"
     />
   </article>
 </template>

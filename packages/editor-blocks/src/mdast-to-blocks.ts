@@ -114,8 +114,14 @@ function paragraphToBlocks(node: Paragraph, source: string, depth = 0): BlockNod
   if (children.length === 1 && children[0]!.type === 'image') {
     return [imageToBlock(children[0])]
   }
+  // An Obsidian embed alone on its line (ADR-026 § 2): the same image block, written back as is.
+  const embed = OBSIDIAN_EMBED.exec(sourceOf(node, source).trim())
+  if (embed) return [block({ type: 'image', embed: true, url: embed[1]!, alt: embed[2] ?? '', title: '' })]
   return [block({ type: 'paragraph', inlines: phrasingToInlines(children, source, depth) })]
 }
+
+/** `![[target]]` or `![[target|alt]]`. */
+const OBSIDIAN_EMBED = /^!\[\[([^[\]|\n]+)(?:\|([^[\]\n]*))?\]\]$/
 
 function imageToBlock(node: Image): BlockNode {
   return block({

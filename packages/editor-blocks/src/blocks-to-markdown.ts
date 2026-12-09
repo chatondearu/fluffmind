@@ -109,6 +109,8 @@ function blockToMarkdown(block: BlockNode): string {
     case 'divider':
       return '---'
     case 'image': {
+      if (block.uploading) return ''
+      if (block.embed) return `![[${block.url ?? ''}${block.alt ? `|${block.alt}` : ''}]]`
       // Escape `[`/`]` (and `\`) in alt, and wrap URLs containing spaces or parens in
       // angle brackets, so an alt/url with special chars round-trips instead of breaking
       // the `![alt](url)` syntax when reopened in Obsidian/VS Code.

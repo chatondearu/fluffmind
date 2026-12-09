@@ -7,7 +7,7 @@ import type { BlockType } from './types'
  */
 export interface SlashCommand {
   key: string
-  type: BlockType | 'link' | 'date'
+  type: BlockType | 'link' | 'date' | 'file'
   /** Heading level when type is `heading`. */
   level?: number
   hint: string
@@ -32,6 +32,8 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { key: 'date', type: 'date', hint: '', keywords: ['today'] },
   { key: 'callout', type: 'callout', hint: '> [!note]', keywords: ['admonition'], more: true },
   { key: 'code', type: 'code', hint: '```', keywords: ['snippet', 'pre'], more: true },
+  // Opens the file picker (PRD-046 § 6); only offered when the host can upload.
+  { key: 'file', type: 'file', hint: '', keywords: ['image', 'upload', 'attach', 'attachment', 'picture', 'photo', 'pdf'], more: true },
   { key: 'image', type: 'image', hint: '![]()', keywords: ['img', 'picture'], more: true },
   { key: 'table', type: 'table', hint: '| |', keywords: ['grid'], more: true },
   { key: 'mermaid', type: 'mermaid', hint: '```mermaid', keywords: ['diagram', 'flowchart'], more: true },
@@ -42,9 +44,10 @@ export const SLASH_COMMANDS: SlashCommand[] = [
  * else every entry whose label starts a word with it or whose type or keyword starts with it.
  * `block` is the "Turn into" menu: block types only.
  */
-export function filterSlashCommands(query: string, label: (key: string) => string = k => k, mode: 'slash' | 'block' = 'slash'): SlashCommand[] {
+export function filterSlashCommands(query: string, label: (key: string) => string = k => k, mode: 'slash' | 'block' = 'slash', canUpload = false): SlashCommand[] {
   const q = query.trim().toLowerCase()
   return SLASH_COMMANDS.filter((command) => {
+    if (command.type === 'file' && (!canUpload || mode === 'block')) return false
     if (mode === 'block' && (command.type === 'link' || command.type === 'date' || command.more)) return false
     if (!q) return !command.more
     const words = [label(command.key), command.type, ...command.keywords].join(' ').toLowerCase().split(/[\s-]+/)

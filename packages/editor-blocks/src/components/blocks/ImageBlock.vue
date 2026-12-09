@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { FluffmindCheckbox, FluffmindTextField } from '@fluffmind/design-system/src/components'
-import { computed, inject, onMounted, onUnmounted, ref } from 'vue'
+import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 
 import { blockEditorContextKey } from '../../block-editor-context'
 import { useEditorT } from '../../editor-i18n'
+import { imageView } from '../../files'
 import type { BlockNode } from '../../types'
 
 const props = defineProps<{
@@ -44,6 +45,26 @@ const missingAlt = computed(() => Boolean(url.value.trim()) && !alt.value.trim()
 
 const hasUrl = computed(() => Boolean(url.value.trim()))
 
+// Vault files resolve through the host; only a checked URL reaches `src`, and every image,
+// SVG included, is shown through `<img>` (scripts never run there; ADR-026 § 5).
+const view = computed(() => imageView(url.value, !!props.block.embed, editor?.files.value))
+const failed = ref(false)
+watch(() => view.value && 'src' in view.value ? view.value.src : '', () => {
+  failed.value = false
+})
+const src = computed(() => view.value && 'src' in view.value && !failed.value ? view.value.src : '')
+/** Why the target does not show, and where to open the file when it exists. */
+const broken = computed(() => {
+  const v = view.value
+  if (!v || src.value) return null
+  if ('src' in v) return { reason: t('image.notShown'), open: v.path ? v.src : undefined }
+  const name = url.value.trim().split('|')[0]!.split('/').pop()!
+  const reason = v.broken === 'ambiguous'
+    ? t('image.ambiguous', { count: v.count ?? 2, name })
+    : t(`image.${v.broken === 'file' ? 'notShown' : v.broken}`)
+  return { reason, open: v.open }
+})
+
 onMounted(() => {
   editor?.registerSurface(props.block.id, {
     focus: () => root.value?.querySelector<HTMLInputElement>('input')?.focus(),
@@ -56,6 +77,13 @@ onUnmounted(() => {
 })
 
 function onKeydown(event: KeyboardEvent) {
+  if (editor?.menuKeydown(event)) return
+  // ⌘/: the block menu (Turn into, Delete file, Delete block), as on a text line.
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key === '/') {
+    event.preventDefault()
+    editor?.openBlockMenu(props.block.id, root.value!.getBoundingClientRect())
+    return
+  }
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault()
     emit('enter', 0)
@@ -69,7 +97,11 @@ function setDecorative(value: boolean) {
 </script>
 
 <template>
+  <p v-if="block.uploading" class="upload-placeholder" role="status" data-testid="upload-placeholder">
+    <span class="i-lucide-loader-circle upload-icon" aria-hidden="true" />{{ t('image.uploading', { name: block.uploading }) }}
+  </p>
   <div
+    v-else
     ref="root"
     class="flex flex-col gap-2 rounded-lg border border-hairline p-3"
     @focusin="emit('focus')"
@@ -77,19 +109,26 @@ function setDecorative(value: boolean) {
     @keydown="onKeydown"
   >
     <img
-      v-if="hasUrl"
-      :src="url"
+      v-if="src"
+      :src="src"
       :alt="alt"
       class="max-h-64 max-w-full rounded object-contain"
+      @error="failed = true"
     >
+    <div v-else-if="broken" class="broken-embed" data-testid="broken-embed">
+      <span class="i-lucide-image-off broken-icon" aria-hidden="true" />
+      <code class="broken-target">{{ url }}</code>
+      <span>{{ broken.reason }}</span>
+      <a v-if="broken.open" :href="broken.open" target="_blank" rel="noopener noreferrer">{{ t('image.open') }}</a>
+    </div>
     <p
-      v-else
+      v-else-if="!hasUrl"
       class="md3-body-sm"
     >
       {{ t('image.empty') }}
     </p>
     <template v-if="!readonly">
-      <FluffmindTextField v-model="url" type="url" :label="t('image.url')" :placeholder="t('image.urlPlaceholder')" />
+      <FluffmindTextField v-model="url" :type="block.embed ? 'text' : 'url'" :label="t('image.url')" :placeholder="t('image.urlPlaceholder')" />
       <FluffmindTextField
         v-model="alt"
         :label="t('image.alt')"

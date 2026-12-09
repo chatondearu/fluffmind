@@ -111,6 +111,31 @@ describe('inline-dom', () => {
       expect(sanitizeLinkUrl(undefined)).toBe('')
     })
 
+    it('keeps tel: and protocol-relative links in link mode', () => {
+      expect(sanitizeLinkUrl('tel:+33100000000')).toBe('tel:+33100000000')
+      expect(sanitizeLinkUrl('//example.com/x')).toBe('//example.com/x')
+    })
+
+    it('binds only http(s) and relative paths in image mode', () => {
+      for (const url of ['https://example.com/a.png', 'http://example.com/a.png', '../attachments/a.png', 'attachments/my photo.png', 'a.png'])
+        expect(sanitizeLinkUrl(url, 'image')).toBe(url)
+      for (const url of [
+        'javascript:alert(1)',
+        'JaVaScRiPt:alert(1)',
+        'java\tscript:alert(1)',
+        'data:image/svg+xml,<svg onload="alert(1)"/>',
+        'data:image/png;base64,iVBORw0KGgo=',
+        'file:///etc/passwd',
+        'mailto:a@b.com',
+        'tel:+33100000000',
+        'blob:https://example.com/x',
+        '//evil.example/x.png',
+        '\\\\evil.example/x.png',
+        '/\\evil.example/x.png',
+        ' //evil.example/x.png',
+      ]) expect(sanitizeLinkUrl(url, 'image'), url).toBe('')
+    })
+
     it('neutralizes a javascript: link at render time', () => {
       const root = document.createElement('div')
       writeInlinesToDom(root, [

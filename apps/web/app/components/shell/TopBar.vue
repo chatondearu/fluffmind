@@ -17,6 +17,8 @@ const { data } = useVaultNotes(vault)
 const notes = computed(() => data.value?.notes ?? [])
 const mode = useViewMode(vault)
 const saveState = useSaveState()
+// The left pane's editor, when it takes files (ADR-026): its picker.
+const attach = useAttachTarget()
 
 const note = computed(() => currentNote.value && notes.value.find(n => n.id === currentNote.value!.id))
 const tabs = computed(() => tabsOf(vault.value))
@@ -71,6 +73,7 @@ function openDrawer() {
         :title="note.title"
         :label="t('shell.noteActions')"
         :read-only="readOnly"
+        :attach="readOnly ? null : attach"
       />
     </div>
   </div>
@@ -111,6 +114,14 @@ function openDrawer() {
           @update:model-value="setMode"
         />
       </template>
+      <FluffmindIconButton
+        v-if="note && attach && !readOnly"
+        :label="t('shell.attachFile')"
+        data-testid="attach-file"
+        @click="attach()"
+      >
+        <span class="i-lucide-paperclip" aria-hidden="true" />
+      </FluffmindIconButton>
       <FluffmindIconButton
         v-if="note && !isBoard(note)"
         :label="t('shell.splitView')"

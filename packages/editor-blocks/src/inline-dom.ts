@@ -10,14 +10,18 @@ const URL_STRIP = /[\u0000-\u001F\u007F-\u009F\s]/g
  * fragments and query strings (no scheme) pass through untouched; absolute URLs are
  * only allowed for http(s)/mailto/tel. `javascript:`, `data:`, `vbscript:`, … collapse
  * to an empty href so a note synced from disk or a pasted link can't execute script.
+ *
+ * `image` mode (an `<img src>`, ADR-026 § 2): http(s) and relative paths only, so neither
+ * `mailto:`/`tel:` nor a protocol-relative `//host/x.png` (another origin) gets through.
  */
-export function sanitizeLinkUrl(url: string | undefined): string {
+export function sanitizeLinkUrl(url: string | undefined, mode: 'link' | 'image' = 'link'): string {
   const raw = (url ?? '').trim()
   if (!raw) return ''
   const stripped = raw.replace(URL_STRIP, '')
+  if (mode === 'image' && /^[/\\]{2}/.test(stripped)) return ''
   // No leading scheme → relative/anchor/query, safe.
   if (!/^[a-z][a-z0-9+.-]*:/i.test(stripped)) return raw
-  return SAFE_LINK_SCHEME.test(stripped) ? raw : ''
+  return (mode === 'image' ? /^https?:/i : SAFE_LINK_SCHEME).test(stripped) ? raw : ''
 }
 
 const INLINE_CODE_CLASS = 'rounded bg-on-surface/8 px-1 font-mono text-[0.9em]'

@@ -93,9 +93,11 @@ function writeExpanded(vault: string, paths: Set<string>) {
 export function useVaultTree(vault: MaybeRefOrGetter<string>) {
   const { data, pending, refresh } = useVaultNotes(vault)
 
-  // Another tab, an agent or a peer wrote to the vault: refresh the tree (PRD-042 T5).
-  useVaultInvalidate(vault, () => {
-    void refresh()
+  // Another tab, an agent or a peer wrote to the vault: refresh the tree (PRD-042 T5), or the
+  // attachment list for an attachment (ADR-026: not in the tree); `index` may be either.
+  useVaultInvalidate(vault, (event) => {
+    if (event.reason !== 'note-write') refreshAttachments(toValue(vault))
+    if (event.reason !== 'attachment') void refresh()
   })
 
   const expanded = ref<Set<string>>(readExpanded(toValue(vault)))

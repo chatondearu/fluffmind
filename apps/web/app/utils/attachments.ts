@@ -1,0 +1,125 @@
+// Vault attachments in notes (PRD-046 § 6 "Resolution", ADR-026 § 2, 5): pure helpers.
+
+/** `GET /api/attachments` (attachments.rs). */
+export interface AttachmentEntry { path: string, size: number }
+
+/** A target → the attachment's vault path, or why none. */
+export type AttachmentResolution = { path: string } | { missing: true } | { ambiguous: number }
+
+/** The types the binary serves and accepts (ADR-026 § 5). */
+export const ATTACHMENT_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'pdf'] as const
+const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg'])
+/** The file picker's `accept`. */
+export const ATTACHMENT_ACCEPT = ATTACHMENT_EXTENSIONS.map(ext => `.${ext}`).join(',')
+/** The upload cap (26 214 400 bytes); the binary stays the authority. */
+export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
+
+function extension(name: string): string {
+  const dot = name.lastIndexOf('.')
+  return dot === -1 ? '' : name.slice(dot + 1).toLowerCase()
+}
+
+export function isAllowedAttachment(name: string): boolean {
+  return (ATTACHMENT_EXTENSIONS as readonly string[]).includes(extension(name))
+}
+
+export function isImageAttachment(path: string): boolean {
+  return IMAGE_EXTENSIONS.has(extension(path))
+}
+
+/** `a/./b/../c` → `a/c`; null when `..` climbs above the vault root. */
+function normalize(path: string): string | null {
+  const out: string[] = []
+  for (const segment of path.split('/')) {
+    if (segment === '' || segment === '.') continue
+    if (segment !== '..') out.push(segment)
+    else if (!out.pop()) return null
+  }
+  return out.join('/')
+}
+
+function folderOf(noteId: string): string {
+  const slash = noteId.lastIndexOf('/')
+  return slash === -1 ? '' : noteId.slice(0, slash)
+}
+
+/** The only attachment with this file name (any case), like `resolveWikilink`. */
+function byName(name: string, attachments: AttachmentEntry[]): AttachmentResolution {
+  const lower = name.toLowerCase()
+  const hits = attachments.filter(a => a.path.slice(a.path.lastIndexOf('/') + 1).toLowerCase() === lower)
+  if (hits.length === 1) return { path: hits[0]!.path }
+  return hits.length ? { ambiguous: hits.length } : { missing: true }
+}
+
+/**
+ * A written target → an attachment (PRD-046 § 6). Markdown (`embed` false): the percent-decoded
+ * path relative to the note's folder (`..` above the vault root: unresolved), else from the
+ * vault root, else the only file with that name. Obsidian (`![[target]]`, `[[target]]`): the
+ * exact vault path, else the only file with that name (any case). `|alt` and `#heading` are
+ * not part of the target.
+ */
+export function resolveAttachment(noteId: string, target: string, embed: boolean, attachments: AttachmentEntry[]): AttachmentResolution {
+  const paths = new Set(attachments.map(a => a.path))
+  if (embed) {
+    const name = target.split('|')[0]!.split('#')[0]!.trim()
+    const exact = normalize(name)
+    if (exact && paths.has(exact)) return { path: exact }
+    return name ? byName(name.slice(name.lastIndexOf('/') + 1), attachments) : { missing: true }
+  }
+  const raw = target.split(/[?#]/)[0]!.trim()
+  let path = raw
+  try {
+    path = decodeURIComponent(raw)
+  }
+  catch {
+    // A stray `%`: the path as written.
+  }
+  const relative = normalize(`${folderOf(noteId)}/${path}`)
+  if (relative === null) return { missing: true }
+  if (paths.has(relative)) return { path: relative }
+  const fromRoot = normalize(path)
+  if (fromRoot && paths.has(fromRoot)) return { path: fromRoot }
+  const name = path.slice(path.lastIndexOf('/') + 1)
+  return name ? byName(name, attachments) : { missing: true }
+}
+
+/** The note-relative link the app writes (ADR-026 § 2): `../attachments/a.png` from `projects/plan`. */
+export function relativeLink(noteId: string, attachmentPath: string): string {
+  const from = folderOf(noteId).split('/').filter(Boolean)
+  const to = attachmentPath.split('/')
+  let common = 0
+  while (common < from.length && common < to.length - 1 && from[common] === to[common]) common++
+  return [...Array.from({ length: from.length - common }, () => '..'), ...to.slice(common)].join('/')
+}
+
+/** A pasted file with the browser's default name (`image.png`) gets `pasted-YYYYMMDD-HHMMSS.png`. */
+export function uploadName(name: string, pasted: boolean, now = new Date()): string {
+  const generic = /^image\.([a-z0-9]+)$/i.exec(name)
+  if (!pasted || !generic) return name
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`
+  const time = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+  return `pasted-${date}-${time}.${generic[1]!.toLowerCase()}`
+}
+
+/** Why an upload failed, as an `editor.upload.*` message key. */
+export type UploadError = 'tooLarge' | 'type' | 'permission' | 'vaultFull' | 'network' | 'failed'
+
+/** Checked before sending (the binary checks again): type by extension, then size. */
+export function uploadPrecheck(file: Pick<File, 'name' | 'size'>): UploadError | null {
+  if (!isAllowedAttachment(file.name)) return 'type'
+  return file.size > MAX_ATTACHMENT_BYTES ? 'tooLarge' : null
+}
+
+/** A failed upload's HTTP status (none: the request never got an answer). */
+export function uploadError(status: number | undefined): UploadError {
+  switch (status) {
+    case undefined: return 'network'
+    case 413: return 'tooLarge'
+    case 415: return 'type'
+    case 401:
+    case 403: return 'permission'
+    case 507: return 'vaultFull'
+    default: return 'failed'
+  }
+}
