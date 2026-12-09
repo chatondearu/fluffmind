@@ -807,6 +807,39 @@ async fn a_remotes_headers_never_loosen_an_attachments() {
     assert!(!answer.headers.contains_key("access-control-allow-origin"));
 }
 
+/// A remote file is what its name promises and its bytes show (ADR-026 § 3), whatever the
+/// remote's `Content-Type`.
+#[tokio::test]
+async fn a_remote_attachment_must_be_what_its_name_says() {
+    let hostile = Router::new().fallback(|request: Request<Body>| async move {
+        let body: &[u8] = match request.uri().path() {
+            "/api/attachments/real.png" => PNG,
+            _ => b"<html><script>alert(1)</script></html>",
+        };
+        ([("content-type", "text/html")], body)
+    });
+    let origin = serve(hostile).await;
+    let local = local(None, None);
+    register(&local, "fake", &origin);
+    let get = |uri: &str| call(&local.app, request(Method::GET, uri, None));
+    for name in ["x.png", "x.pdf", "x.html", "x"] {
+        let answer = get(&format!("/api/attachments/{name}?vault=fake~notes")).await;
+        assert_eq!(
+            answer.status,
+            StatusCode::BAD_GATEWAY,
+            "{name}: {}",
+            answer.text
+        );
+        assert_eq!(answer.json()["reason"], "bad-attachment", "{name}");
+        assert!(!answer.text.contains("<script>"), "{name}");
+    }
+    assert_eq!(stored(&local.data, "fake").1, "online");
+    // Real PNG bytes mislabelled: served as the PNG they are.
+    let real = get("/api/attachments/real.png?vault=fake~notes").await;
+    assert_eq!(real.status, StatusCode::OK, "{}", real.text);
+    assert_eq!(real.headers["content-type"], "image/png");
+}
+
 /// A redirect or an answer over 32 MiB is a 502 of its own: it does not say the remote is down.
 #[tokio::test]
 async fn a_redirect_or_a_too_large_answer_leaves_the_status_alone() {

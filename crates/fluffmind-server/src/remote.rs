@@ -33,6 +33,7 @@ use serde_json::{json, Value};
 use tokio::sync::Semaphore;
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::attachments::{sniff, type_of_name};
 use crate::auth::{device_token, unix_now, Store, DEVICE_PREFIX, LOGIN_BODY_LIMIT};
 use crate::config::is_valid_id;
 use crate::server::{
@@ -1168,7 +1169,10 @@ async fn relay(state: &Shared, request: Request, local: &str, pins: bool) -> Res
     else {
         return refuse(StatusCode::BAD_REQUEST, "Invalid path");
     };
+    // The type an attachment file's name promises (`None`: no allowed extension).
+    let promised = path.rsplit('/').next().and_then(type_of_name);
     let (parts, body) = request.into_parts();
+    let head = parts.method == Method::HEAD;
     let Ok(body) = axum::body::to_bytes(body, BODY_LIMIT).await else {
         return refuse(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
     };
@@ -1186,6 +1190,19 @@ async fn relay(state: &Shared, request: Request, local: &str, pins: bool) -> Res
         }
     }
     match (outcome, refused) {
+        // A file is what its name promises and its first bytes show, as the local serve checks
+        // (ADR-026 § 3), never what the remote says it is.
+        (Ok(mut answer), None) if file && answer.status == 200 => {
+            match promised.filter(|mime| head || sniff(&answer.body) == Some(*mime)) {
+                Some(mime) => {
+                    answer
+                        .headers
+                        .insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+                    relayed(answer, true)
+                }
+                None => unavailable(&row, "bad-attachment"),
+            }
+        }
         (Ok(answer), None) => relayed(answer, file),
         (_, reason) => unavailable(&row, reason.unwrap_or("offline")),
     }
@@ -1282,6 +1299,9 @@ fn unavailable(row: &Row, reason: &str) -> Response {
         "incompatible" => format!("{name} runs a FluffMind with another API version"),
         "timeout" => format!("{name} did not answer in time"),
         "too-large" => format!("{name} sent an answer over 32 MiB"),
+        "bad-attachment" => {
+            format!("{name} sent an attachment whose content does not match its type")
+        }
         "redirect" => format!(
             "{name} answers with a redirect: a sign-in proxy (SSO) in front of FluffMind is not supported"
         ),
