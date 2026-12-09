@@ -2,10 +2,13 @@
 import { FluffmindButton, FluffmindDialog, FluffmindTextField } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
-// The editor's `inline-prompt` (BlockEditor): a note link (`[[`, the toolbar's wikilink
-// button, a note link block) picks its note in the palette's link mode (UI-4); a web link
-// asks for its URL.
-interface Prompt { kind: 'link' | 'wikilink', confirm: (value: string | null) => void }
+// The editor's `inline-prompt` (BlockEditor): a note link (the toolbar's wikilink button, a
+// note link block) picks its note in the palette's link mode (UI-4); `[[` in a line picks a
+// note or, with `fileLink`, a vault file (card A3); a web link asks for its URL.
+interface Prompt { kind: 'link' | 'wikilink' | 'reference', confirm: (value: string | null) => void }
+
+/** A picked vault file → the Markdown to write (`attachmentLink`); absent: notes only. */
+const props = defineProps<{ fileLink?: (path: string) => string }>()
 
 const { t } = useI18n()
 const palette = usePalette()
@@ -17,6 +20,15 @@ let confirm: Prompt['confirm'] | null = null
 function request(prompt: Prompt) {
   if (prompt.kind === 'wikilink') {
     palette.open('link', { onPick: id => prompt.confirm(id), onCancel: () => prompt.confirm(null) })
+    return
+  }
+  if (prompt.kind === 'reference') {
+    const fileLink = props.fileLink
+    palette.open('link', {
+      onPick: id => prompt.confirm(`[[${id}]]`),
+      onPickFile: fileLink && (path => prompt.confirm(fileLink(path))),
+      onCancel: () => prompt.confirm(null),
+    })
     return
   }
   confirm = prompt.confirm

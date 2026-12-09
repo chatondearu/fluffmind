@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  attachmentLink,
   attachmentLinkText,
   isImageAttachment,
   isPdfAttachment,
@@ -76,6 +77,19 @@ describe('attachmentLinkText (the `[[` picker, card A3)', () => {
   it('inserts what resolves back to the same file', () => {
     for (const { path } of vault)
       expect(resolveAttachment('index', attachmentLinkText(path, vault), true, vault)).toEqual({ path })
+  })
+
+  it('writes a wikilink, or a Markdown link when the name holds wikilink syntax (# | [ ] ^)', () => {
+    const odd = files(...vault.map(a => a.path), 'attachments/Invoice #12.pdf', 'attachments/a [b] (c).png', 'attachments/x|y^z.png')
+    expect(attachmentLink('projects/plan', 'attachments/spec.pdf', odd)).toBe('[[spec.pdf]]')
+    expect(attachmentLink('projects/plan', 'trips/photo.png', odd)).toBe('[[trips/photo.png]]')
+    expect(attachmentLink('projects/plan', 'attachments/Invoice #12.pdf', odd)).toBe('[Invoice #12.pdf](../attachments/Invoice%20%2312.pdf)')
+    expect(attachmentLink('index', 'attachments/a [b] (c).png', odd)).toBe('[a \\[b\\] (c).png](attachments/a%20%5Bb%5D%20%28c%29.png)')
+    // Each link resolves back to its file, never to a note.
+    for (const path of ['attachments/Invoice #12.pdf', 'attachments/a [b] (c).png', 'attachments/x|y^z.png']) {
+      const href = /\]\(([^)]+)\)$/.exec(attachmentLink('projects/plan', path, odd))![1]!
+      expect(resolveAttachment('projects/plan', href, false, odd), path).toEqual({ path })
+    }
   })
 
   it('tells a PDF from an image', () => {

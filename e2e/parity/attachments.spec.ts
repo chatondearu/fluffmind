@@ -49,6 +49,7 @@ test('attachments: PDF line, links to files, the [[ picker, Delete file (card A3
     mkdirSync(path.join(vault, 'docs'), { recursive: true })
     writeFileSync(path.join(vault, 'attachments/spec.pdf'), PDF)
     writeFileSync(path.join(vault, 'attachments/photo.png'), PNG)
+    writeFileSync(path.join(vault, 'attachments/Invoice #12.pdf'), PDF)
     writeFileSync(path.join(vault, 'docs/evil.svg'), SVG)
     writeFileSync(path.join(vault, 'guides/files.md'), NOTE)
 
@@ -64,7 +65,7 @@ test('attachments: PDF line, links to files, the [[ picker, Delete file (card A3
     })
     expect(accepted.ok).toBe(true)
     // The watcher has indexed the files.
-    await expect.poll(async () => (await (await page.request.get(`${url}/api/attachments?vault=handbook`)).json()).attachments.length).toBe(3)
+    await expect.poll(async () => (await (await page.request.get(`${url}/api/attachments?vault=handbook`)).json()).attachments.length).toBe(4)
     await expect.poll(async () => (await page.request.get(`${url}/api/notes/guides/files?vault=handbook`)).status()).toBe(200)
 
     // The PDF response: never sniffed, not sandboxed (the viewers refuse it), not framed elsewhere.
@@ -124,7 +125,23 @@ test('attachments: PDF line, links to files, the [[ picker, Delete file (card A3
     await picker.getByRole('combobox').fill('spe')
     await expect(picker.getByText('Attachments', { exact: true })).toBeVisible()
     await picker.getByRole('option', { name: /^spec\.pdf/ }).click()
-    await expect(page.getByTestId('block-text').filter({ hasText: 'Pick:' })).toHaveText('Pick: [[spec.pdf]]')
+    const pickLine = page.getByTestId('block-text').filter({ hasText: 'Pick:' })
+    await expect(pickLine).toHaveText('Pick: [[spec.pdf]]')
+    // A name a wikilink cannot hold (`#` would link note "Invoice "): a Markdown link to the file.
+    await page.keyboard.type(' [[')
+    await picker.getByRole('combobox').fill('invoice')
+    await picker.getByRole('option', { name: /^Invoice #12\.pdf/ }).click()
+    await expect(pickLine).toHaveText('Pick: [[spec.pdf]] [Invoice #12.pdf](../attachments/Invoice%20%2312.pdf)')
+    await page.keyboard.press('Enter')
+    await expect(pickLine.getByTestId('attachment-link')).toHaveText(['spec.pdf', 'Invoice #12.pdf'])
+    await expect(pickLine.getByTestId('attachment-link').nth(1)).toHaveAttribute('href', '/api/attachments/attachments/Invoice%20%2312.pdf?vault=handbook')
+    // The "Link to note" picker (slash command; a note link block's too) lists notes only.
+    await page.keyboard.type('/link')
+    await page.keyboard.press('Enter')
+    await picker.getByRole('combobox').fill('spe')
+    await expect(picker.getByRole('option').first()).toBeVisible()
+    await expect(picker.getByText('Attachments', { exact: true })).toHaveCount(0)
+    await page.keyboard.press('Escape')
 
     // A read member: the card and Open, no Delete file.
     const reader = await browser.newContext()

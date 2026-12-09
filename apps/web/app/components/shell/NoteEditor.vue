@@ -15,6 +15,7 @@ import { useAttachments, useAttachTarget } from '../../composables/useAttachment
 import { useLeaveGuard } from '../../composables/useLeaveGuard'
 import {
   ATTACHMENT_ACCEPT,
+  attachmentLink,
   isImageAttachment,
   isPdfAttachment,
   isRemoteVault,
@@ -80,7 +81,7 @@ const blocks = ref<BlockNode[]>([])
 const editorMode = ref<EditorMode>('blocks')
 const sourceText = ref('')
 const sourceError = ref<string | null>(null)
-const prompt = ref<{ request: (p: { kind: 'link' | 'wikilink', confirm: (value: string | null) => void }) => void } | null>(null)
+const prompt = ref<{ request: (p: { kind: 'link' | 'wikilink' | 'reference', confirm: (value: string | null) => void }) => void } | null>(null)
 const editor = ref<InstanceType<typeof BlockEditor> | null>(null)
 const titleEl = ref<HTMLElement | null>(null)
 
@@ -385,7 +386,7 @@ onBeforeUnmount(() => {
     <p v-if="errorMessage && !remote" class="save-error" role="alert">
       {{ t('notePage.saveError') }}: {{ errorMessage }}
     </p>
-    <ShellInlinePrompt ref="prompt" />
+    <ShellInlinePrompt ref="prompt" :file-link="path => attachmentLink(noteId, path, attachments ?? [])" />
     <FluffmindConfirmDialog
       v-model:open="leaving"
       :title="t('note.leaveTitle')"

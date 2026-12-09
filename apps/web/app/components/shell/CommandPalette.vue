@@ -67,7 +67,8 @@ const items = computed(() => paletteItems({
   tags: vaultTags(notes.value),
   commands: commands.value,
   vaults: vaults.value,
-  attachments: cachedAttachments(vault.value),
+  // Only a requester that can link a file (`[[` in a line) gets them, never a note link block.
+  attachments: request.value?.onPickFile ? cachedAttachments(vault.value) : undefined,
 }))
 
 const GROUPS = computed(() => ({
@@ -196,6 +197,7 @@ async function pick(i: number, split = false) {
   const v = vault.value
   if (item.kind === 'command') return run(item.command)
   const onPick = request.value?.onPick
+  const onPickFile = request.value?.onPickFile
   close(true)
   if (item.kind === 'note') {
     // The requester (the editor) puts the focus back itself, after the link.
@@ -203,10 +205,10 @@ async function pick(i: number, split = false) {
     if (onPick) return onPick(item.id)
     return split ? shell.openSplit(v, item.id) : void shell.go(v, item.id)
   }
-  // Only the link picker lists files: `[[name]]`, or `[[path]]` when the name is not unique.
+  // Only a line's link picker lists files; it writes the link (`attachmentLink`).
   if (item.kind === 'attachment') {
-    handOff = !!onPick
-    return onPick?.(item.insert)
+    handOff = !!onPickFile
+    return onPickFile?.(item.path)
   }
   if (item.kind === 'create') return void shell.createNote(v, slugifyNoteId(item.title), `# ${item.title}\n\n`)
   if (item.kind === 'tag') return void navigateTo(`/v/${encodeURIComponent(v)}/tag/${encodeURIComponent(item.tag)}`)

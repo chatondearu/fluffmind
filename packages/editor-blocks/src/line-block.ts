@@ -164,8 +164,10 @@ export function toggleWrap(line: string, from: number, to: number, marker: strin
   return { line: line.slice(0, from) + marker + line.slice(from, to) + marker + line.slice(to), from: from + n, to: to + n }
 }
 
-/** The `[[` just typed at `at` becomes `[[target]]`; the caret goes after it. */
-export function insertWikilink(line: string, at: number, target: string): { line: string, caret: number } {
-  const link = `[[${target}]]`
+/**
+ * The `[[` just typed at `at` becomes `link`, the Markdown the picker answered (`[[target]]`, or a
+ * Markdown link to a file whose name a wikilink cannot hold); the caret goes after it.
+ */
+export function insertLink(line: string, at: number, link: string): { line: string, caret: number } {
   return { line: line.slice(0, at) + link + line.slice(at + 2), caret: at + link.length }
 }

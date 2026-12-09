@@ -14,7 +14,7 @@ const noteId = ref('new')
 const isNew = ref(true)
 const title = ref(t('note.untitled'))
 const blocks = ref<BlockNode[]>([createEmptyBlock('paragraph')])
-const prompt = ref<{ request: (p: { kind: 'link' | 'wikilink', confirm: (value: string | null) => void }) => void } | null>(null)
+const prompt = ref<{ request: (p: { kind: 'link' | 'wikilink' | 'reference', confirm: (value: string | null) => void }) => void } | null>(null)
 
 const vaultId = useVaultId()
 await loadVaults()
