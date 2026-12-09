@@ -1,6 +1,6 @@
 ---
 title: "epic: images and PDFs in notes (attachments)"
-status: backlog
+status: in-review
 priority: P1
 updated: 2026-12-09
 ---
@@ -39,7 +39,14 @@ ADR-026 § 8 (proxy allowlist line; a line is already on [[remote-servers-3-prox
 
 ## Acceptance
 
-- [ ] A1a, A1b, A2–A4 `done`.
-- [ ] PRD-046 success metrics checked and written in the PRD.
+- [ ] A1a, A1b, A2–A4 `done` (A1a–A3 merged, A4 in review; the cards close on the owner's review).
+- [x] PRD-046 success metrics checked and written in the PRD (§ 10, measured by A4; PRD `shipped`).
 - [x] ADR-026 `accepted` (owner decisions 2026-12-08).
-- [ ] AGENTS.md describes the attachment routes, the upload content type and the served-file headers.
+- [x] AGENTS.md describes the attachment routes, the upload content type and the served-file headers
+      (root A1a/A1b paragraphs, `apps/web/AGENTS.md` § Note page; user guide
+      `apps/docs/guide/attachments.md`).
+
+## Deferred work
+
+- [[remote-servers-attachment-writes]]: attachment upload and delete on a remote server's vault
+  (relayed read-only; A2 hides the controls there).

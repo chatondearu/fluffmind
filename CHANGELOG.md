@@ -47,12 +47,23 @@ All notable changes to Fluffmind are listed here. The format follows
   usual data dir and vaults; it restarts after a crash, and `brew services stop fluffmind`
   ends it. Logs: `$(brew --prefix)/var/log/fluffmind.log`. `fluffmind` then just opens the
   running one.
-- **Attachments, read side** (images and PDFs, A1a): the server lists a vault's png, jpg,
-  gif, webp, avif, svg and pdf files (`GET /api/attachments`) and serves them
-  (`GET /api/attachments/{path}`) to anyone who can read the vault. A file is served only when
-  its content matches its extension, never through a symlink or from a hidden folder, and with
-  headers that keep the browser from running it as a page (an SVG opened directly runs no
-  script). Uploading and showing them in notes come in the next slices.
+- **Images and PDFs in notes** (attachments, ADR-026). Paste a screenshot, drop files on a
+  note, use **Attach file** (top bar; the `⋯` menu on a phone) or `/file`: the file goes to the
+  vault's `attachments/` folder (inside the first content root when the vault has some) under a
+  safe name that never replaces another file, and the note gets `![](../attachments/photo.png)`,
+  relative to the note so it also shows on GitHub. Images show in the page, also Obsidian's
+  `![[photo.png]]` from any folder; PDFs show in the browser's viewer (a file card with **Open**
+  on a phone); `[[spec.pdf]]` and Markdown links open the file; `[[` suggests files. Writers can
+  delete a file (its lines stay, "File not found"). png, jpg, gif, webp, avif, svg and pdf only,
+  25 MB per file, checked by content. Files are stored byte for byte: **photos keep their
+  metadata, such as the GPS location**. On a Git or GitHub vault the next snapshot commits the
+  file as it is (no Git LFS) and a deleted file stays in the history. A vault of a remote server
+  shows and opens its files but cannot upload or delete them yet. API: `GET /api/attachments`,
+  `GET|HEAD|DELETE /api/attachments/{path}`, `POST /api/attachments?name=` (raw
+  `application/octet-stream` body, the only non-JSON write). Files are served only to who can
+  read the vault, never through a symlink or from a hidden folder, with headers that keep the
+  browser from running one as a page (an SVG opened directly runs no script). User guide:
+  Images and PDFs.
 
 ### Changed
 

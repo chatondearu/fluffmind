@@ -1,0 +1,117 @@
+# Images and PDFs
+
+A note can show images and PDFs stored in its vault, like in Notion or Obsidian. The files are
+plain files next to your notes: they sync, back up and show on GitHub like the rest of the
+vault (ADR-026).
+
+## Add a file
+
+You need write access to the vault (a `read` grant, or a vault of a remote server, shows no
+upload control). Four ways, all doing the same thing:
+
+- **Paste** a screenshot or a copied image into a line.
+- **Drop** files from your desktop onto the note.
+- **Attach file**: the paperclip in the top bar; on a phone, the `⋯` menu of the bottom bar.
+- The slash command **Image or file** (`/file`).
+
+Each file gets its own line after the one you were on ("Uploading photo.png…", then the image).
+Several files at once keep their order. A file that cannot be added is removed from the note and
+a message says why: too large, a type that is not allowed, no permission, the GitHub vault's size
+limit, or the network.
+
+## Where the files go
+
+- Into the folder `attachments/` at the vault root. When the vault lists `content_roots` (a code
+  repository whose notes live in `docs/`, say), into `attachments/` inside the first one
+  (`docs/attachments/`): the app writes nowhere else.
+- The name is made safe for every system: spaces become `-`, characters such as `#`, `%`, `?` or
+  brackets are dropped, the extension is lower-cased (`Contract (final).PDF` →
+  `Contract-final.pdf`). A name already taken gets `-1`, `-2`, …: an upload never replaces a file.
+- A pasted screenshot that the browser names `image.png` is saved as
+  `pasted-YYYYMMDD-HHMMSS.png`.
+
+The note gets one standard Markdown line, with a path **relative to the note**:
+
+```md
+![](../attachments/photo.png)
+```
+
+from `projects/plan.md`. That form shows the image on github.com, in VS Code, in Obsidian (its
+"relative path" setting) and in any Markdown tool. The image block then asks for an alt text,
+which screen readers read.
+
+Moving a note to another folder does not rewrite its links. The app still finds the file (it
+also tries the path from the vault root, then the only file with that name), but GitHub and other
+tools will not: fix the line by hand if you need them.
+
+## Allowed files
+
+| Type | Extensions |
+| ---- | ---------- |
+| Images | `png`, `jpg` / `jpeg`, `gif`, `webp`, `avif`, `svg` |
+| Documents | `pdf` |
+
+- **25 MB per file** (25 MiB, 26 214 400 bytes). There is no quota per vault or per person.
+- The content must match the extension: an HTML page renamed `photo.png` is refused, also when
+  it was copied into the vault by hand (it is never served).
+- Other types (audio, video, Office documents, archives) cannot be attached.
+
+## Photos keep their metadata
+
+Files are stored **byte for byte**. A photo taken with a phone keeps its metadata, **for example
+the GPS location where it was taken**, the date and the camera. Anyone who can read the vault, or
+its GitHub repository, can read them. Remove the location before you upload (most phones and
+photo apps can) if the vault is shared or public.
+
+## How files show in a note
+
+- **Images**: a line that is only `![alt](path)`, or Obsidian's `![[photo.png]]` /
+  `![[photo.png|alt]]`. A web image (`https://…`) shows too; its host then sees your IP address,
+  as anywhere else on the web.
+- **PDFs**: the same two forms with a `.pdf`. On a computer, the browser's own PDF viewer shows it
+  in the page, with **Open** for the full viewer in a new tab. On a phone, or in a browser without
+  an inline viewer, a file card shows its name and size, with **Open**.
+- **Links**: `[[spec.pdf]]`, `[[photo.png]]` or `[the spec](../attachments/spec.pdf)` open the
+  file in a new tab. Typing `[[` suggests files under **Attachments**, after the notes.
+- A file that cannot be found shows its line and "File not found"; two files with the same name
+  anywhere in the vault show "2 files named photo.png" (write the path, `![[assets/photo.png]]`).
+
+An **Obsidian vault** works as it is: `![[diagram.png]]` finds the file in any folder (Obsidian's
+rule: the exact path, else the only file with that name), and opening or showing a note changes
+none of its files.
+
+## Delete a file
+
+Anyone who can write in the vault can delete a file: **Delete file** in an image's block menu, or
+on a PDF's frame or card, then confirm. The file leaves the vault; notes that show it keep their
+line, which then says "File not found". The app does not check whether other notes still use
+the file.
+
+On a vault synced with Git or GitHub, the next snapshot commits the removal, but **the file stays
+in the repository's history**: anyone with access to the repository can still get it from an
+older commit. Removing it from the history means rewriting it (for example with
+`git filter-repo`) and force-pushing, outside the app.
+
+Renaming or moving a file is not in the app: do it in the file system or Git, then fix the
+lines that point to it.
+
+## GitHub vaults
+
+Uploads are committed by the next snapshot with the note, **as they are: no Git LFS**. A GitHub
+vault's tracked files are capped (2 GiB and 200 000 files, ADR-024): an upload that would go over
+is refused with "would take this GitHub vault over its size limit". Keep large PDFs elsewhere if
+the repository must stay small.
+
+## Remote servers
+
+On a vault of a [remote server](./remote-servers.md), images and PDFs show and open, but you
+cannot upload or delete a file yet: those controls are hidden there. Open the server's own address
+to add files to it.
+
+## Safety
+
+- Files are served only to people who can read the vault (lock, team grants, signed-in apps),
+  like its notes. Agent tokens do not open them, and the MCP and agent tools have no attachment
+  tool: `read_note` returns the Markdown lines.
+- A served file can never run as a page of the app: its type comes from its content, never from
+  its name, and an SVG (shown as an image only) opened directly runs no script.

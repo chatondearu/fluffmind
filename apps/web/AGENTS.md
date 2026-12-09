@@ -94,8 +94,10 @@ a class in `server.rs::need` and a row in its route-table tests.
   `reference`, answered as the Markdown to write) lists matching files under "Attachments" from
   the cached list (`cachedAttachments`) and writes `attachmentLink`: `[[name]]`, `[[path]]`, or a
   Markdown link with an encoded path when the name holds `# | [ ] ^`; the note-only pickers (note
-  link block, slash "Link to note", toolbar) list no files. Browser
-  checks: the app-only `e2e/parity/attachments.spec.ts`.
+  link block, slash "Link to note", toolbar) list no files. Upload errors are `role="alert"`
+  toasts (`editor.upload.*`: the size and type pre-check, then the binary's status). Browser
+  checks: the app-only `e2e/parity/attachments.spec.ts` (A3, and A4's paste, drop, button,
+  reload, `read` member, refusals); user guide `apps/docs/guide/attachments.md`.
 - The editor's strings are the app's `editor.*` messages: a page mounting `BlockEditor` calls
   `provideEditorTranslate` (the package shows the key when nobody does).
 - "Today's note": `utils/daily-note.ts` (Foam template variables, `foam_template.filepath`,
