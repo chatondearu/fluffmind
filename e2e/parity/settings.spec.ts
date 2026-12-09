@@ -28,7 +28,9 @@ test(...item('settings.layout', 'team: section list + pane, Team listed; horizon
 
 test(...item('settings.layout', 'solo: no Team section', { part: 'solo' }), async ({ page, ui }) => {
   await ui.open('/settings/appearance', { mode: 'solo' })
-  await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link')).toHaveText(['Appearance', 'Vault', 'Agents', 'Security'])
+  // The app adds Servers where remote servers can be added (RS5: solo on loopback); the prototype has none.
+  const sections = ['Appearance', 'Vault', 'Agents', 'Security']
+  await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link')).toHaveText(ui.target === 'app' ? [...sections, 'Servers'] : sections)
 })
 
 test(...item('settings.container', 'one content container: same max width and left edge everywhere'), async ({ page, ui }) => {

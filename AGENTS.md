@@ -204,7 +204,7 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   credential dropped; no connection or 502–504 → `502 offline` (stored); too slow, over 32 MiB
   or a 3xx but 304 → `502` `timeout` / `too-large` / `redirect`, status left alone (`remote::judge`);
   other statuses pass through. `GET /api/vaults` appends each remote's stored vaults (`{ id:
-  "<server>~<vault>", name, role, server, status }`), probing those checked ≥ 30 s ago (one
+  "<server>~<vault>", name, role, server: { id, name, origin }, status }`), probing those checked ≥ 30 s ago (one
   probe at a time per remote: `checked_at` is claimed first) and waiting 2 s at most (not to
   a device credential). Since RS4 (`remote::stream`) `GET /api/events` on such a vault (GET
   only) opens one upstream `/api/events?vault=<vault>` per local subscriber, outside the 8
@@ -219,6 +219,12 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   back to 1 s on open) and asks for an `index` refresh once a stream opens again after an
   error, at most one per 10 s (a later one is deferred, never dropped). Tests:
   `tests/remote_proxy.rs`.
+  Since RS5 (SPA) `GET /api/session` adds `remotes: true` where `remotes_on` holds: the SPA then
+  shows Settings → Servers (`pages/settings/servers.vue`); the switcher and the palette group
+  vaults as "This computer" then one group per server (`utils/remotes.ts`). A remote sign-in's
+  `401` (wrong secret) is the remote's answer shown in the form, never the local lock; a relayed
+  call's `502 { reason, server }` is the remote vault page (`ShellRemoteUnavailable`), never
+  "note missing".
   GitHub vaults (`github.rs`, ADR-024): an entry with `remote` + `branch` (+ `update = "auto" |
   "notify"`, `update_interval` minutes; a `remote` alone is migrate-from-v1's note, ignored) is
   cloned by `POST /api/admin/vaults/{id}/clone` over SSH with a per-vault deploy key

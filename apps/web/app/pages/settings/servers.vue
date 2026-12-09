@@ -208,7 +208,10 @@ onMounted(() => {
         <tbody>
           <tr v-for="server in servers" :key="server.id">
             <td>
-              <div>{{ server.name }}</div>
+              <!-- Also the section's icon (useSettings.ts): Uno only generates icons named in a .vue file. -->
+              <div class="inline-flex items-center gap-2">
+                <span class="i-lucide-server icon" aria-hidden="true" />{{ server.name }}
+              </div>
               <div class="help">
                 {{ server.origin }}
               </div>
