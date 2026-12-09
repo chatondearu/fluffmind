@@ -79,7 +79,8 @@ const URL_REASONS = ['offline', 'sso', 'incompatible', 'no-lock', 'not-fluffmind
 
 /**
  * A refusal of `POST /api/remotes` or `…/sign-in` (RS2), for the form. Its `401` is the remote
- * refusing the secret (`attemptsLeft`), never this app's session ending: no reload, no lock page.
+ * refusing the secret (`attemptsLeft`), unless `localSessionEnded` says this app's own session
+ * ended meanwhile (the gate answers 401 too).
  */
 export function signInError(error: unknown): SignInError {
   const e = error as FetchError | null
@@ -96,4 +97,12 @@ export function signInError(error: unknown): SignInError {
   const url = URL_REASONS.find(r => r === reason)
   if (url) return { kind: 'url', reason: url }
   return { kind: 'other', message: typeof data.error === 'string' ? data.error : undefined }
+}
+
+/**
+ * After a `401` on `/api/remotes*`: whether it was this app's session that ended (locked, signed
+ * out elsewhere), confirmed by `GET /api/session` answering `401` too. A network error is not.
+ */
+export async function localSessionEnded(): Promise<boolean> {
+  return $fetch('/api/session').then(() => false, (e: FetchError) => e?.statusCode === 401)
 }

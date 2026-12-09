@@ -572,7 +572,8 @@
       "nameRequired": "Donnez un nom au serveur.",
       "needsEmail": "Ce serveur se connecte avec un e-mail et un mot de passe.",
       "none": "Aucun serveur pour l’instant.",
-      "pinHint": "Cette application n’a pas de verrou : toute personne qui utilise cet ordinateur peut ouvrir les vaults de ces serveurs. Définissez un code PIN dans",
+      "noAccount": "Serveur solo",
+      "pinHint": "Cette application n’a pas de verrou : toute personne qui utilise cet ordinateur peut ouvrir les vaults de ces serveurs. Définissez un code PIN dans {security}.",
       "reason": {
         "incompatible": "Ce serveur a une autre version de FluffMind : mettez à jour la plus ancienne.",
         "no-lock": "Ce serveur n’a pas de verrou : définissez-y d’abord un mot de passe.",

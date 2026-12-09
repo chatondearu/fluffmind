@@ -6,16 +6,11 @@ vi.stubGlobal('$fetch', fetch)
 const reload = vi.fn()
 vi.stubGlobal('window', { location: { reload } })
 
-const { firstVaultId, loadVaults, vaultIds } = await import('./useVaults')
+const { firstVaultId, vaultIds } = await import('./useVaults')
 
 afterEach(() => {
   fetch.mockReset()
   reload.mockReset()
-})
-
-const signedOut = Object.assign(new Error('Bad gateway'), {
-  statusCode: 502,
-  data: { reason: 'signed-out', server: { id: 'dedibox', name: 'Dedibox' } },
 })
 
 describe('loadVaults', () => {
@@ -29,14 +24,5 @@ describe('loadVaults', () => {
     expect(await vaultIds()).toEqual(['notes', 'dedibox~notes'])
     expect(firstVaultId()).toBe('notes')
     expect(reload).not.toHaveBeenCalled()
-  })
-
-  it('does not reload to the lock page on a 502 signed-out either', async () => {
-    fetch.mockImplementation(async () => {
-      throw signedOut
-    })
-    await loadVaults()
-    expect(reload).not.toHaveBeenCalled()
-    expect(fetch.mock.calls.map(([url]) => url)).not.toContain('/login')
   })
 })

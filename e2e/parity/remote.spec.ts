@@ -28,9 +28,15 @@ test('remote: add a server, open its vault, see it offline, remove it', async ({
     await content.getByRole('button', { name: 'Add server' }).click()
     const dialog = page.getByRole('dialog', { name: 'Add a server' })
     await dialog.getByLabel('Server address').fill(remote.url)
+    // A password manager never fills this app's own lock here, nor saves the remote's over it:
+    // the secret is a new password, keyed by the remote's origin as the username.
+    await expect(dialog.getByLabel('Password or PIN on that server')).toHaveAttribute('autocomplete', 'new-password')
+    await expect(dialog.getByTestId('remote-username')).toHaveAttribute('autocomplete', 'username')
+    await expect(dialog.getByTestId('remote-username')).toHaveValue(remote.url)
     await dialog.getByLabel('Password or PIN on that server').fill(TEAM_PASSWORD)
     await dialog.getByRole('button', { name: 'Add', exact: true }).click()
     await expect(dialog.getByText('This server signs in with an email and a password.')).toBeVisible()
+    await expect(dialog.getByLabel('Email')).toHaveAttribute('autocomplete', 'email')
     await dialog.getByLabel('Email').fill('linus@example.org')
     await dialog.getByLabel('Password or PIN on that server').fill('not the password')
     await dialog.getByRole('button', { name: 'Add', exact: true }).click()

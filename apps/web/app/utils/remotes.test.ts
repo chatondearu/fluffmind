@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { groupVaults, remoteFailure, signInError, statusDot, statusKey } from './remotes'
+// Nuxt auto-import, stubbed before the module loads.
+const fetch = vi.fn()
+vi.stubGlobal('$fetch', fetch)
+
+const { groupVaults, localSessionEnded, remoteFailure, signInError, statusDot, statusKey } = await import('./remotes')
 
 const dedibox = { id: 'dedibox', name: 'Dedibox', origin: 'https://notes.example.org' }
 const lab = { id: 'lab', name: 'Lab' }
@@ -78,5 +82,20 @@ describe('signInError', () => {
       expect(signInError(refusal(502, { reason, error: 'x' }))).toEqual({ kind: 'url', reason })
     expect(signInError(refusal(400, { error: 'Bad URL' }))).toEqual({ kind: 'other', message: 'Bad URL' })
     expect(signInError(new Error('network'))).toEqual({ kind: 'other' })
+  })
+})
+
+describe('localSessionEnded', () => {
+  it('tells a wrong remote secret from this app\'s own session ending', async () => {
+    // The local session still answers: the 401 was the remote's.
+    fetch.mockResolvedValueOnce({ mode: 'none' })
+    expect(await localSessionEnded()).toBe(false)
+    // The local session check is refused too: this app was locked meanwhile.
+    fetch.mockRejectedValueOnce(Object.assign(new Error('Unauthorized'), { statusCode: 401 }))
+    expect(await localSessionEnded()).toBe(true)
+    // A network error proves nothing about the session.
+    fetch.mockRejectedValueOnce(new Error('network'))
+    expect(await localSessionEnded()).toBe(false)
+    expect(fetch).toHaveBeenCalledWith('/api/session')
   })
 })
