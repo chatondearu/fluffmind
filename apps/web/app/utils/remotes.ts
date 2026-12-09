@@ -61,6 +61,8 @@ export function remoteFailure(error: unknown): RemoteFailure | null {
   if (e?.statusCode !== 502 || !e.data) return null
   const { reason, server } = e.data as { reason?: unknown, server?: RemoteServer }
   if (typeof reason !== 'string' || !server?.id) return null
+  // `timeout` reads as offline: a write that timed out may have landed there after all, so its
+  // retry can be a 409 against our own text (the editor keeps it; docs: remote-servers.md).
   const kind: UnavailableReason = reason === 'signed-out' || reason === 'incompatible'
     ? reason
     : reason === 'redirect' ? 'sso' : 'offline'

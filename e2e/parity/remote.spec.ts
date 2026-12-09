@@ -235,6 +235,35 @@ test.describe.serial('remote: edits and live updates (RS6)', () => {
     expect((await res.json() as { note: { content: string } }).note.content).toContain('(offline edit)')
   })
 
+  test('an offline edit in the right pane: closing the split asks first', async ({ page, browser }) => {
+    test.setTimeout(120_000)
+    const server = await remoteTab(browser)
+    await server.api('POST', '/api/notes?vault=handbook', { id: 'rs6-split', content: '# Split\n' })
+    await server.close()
+    await openNote(page, 'index')
+    await page.getByRole('navigation', { name: 'Vault' }).getByRole('link', { name: 'Split', exact: true }).click({ modifiers: ['Alt'] })
+    const right = page.locator('section.pane[data-pane="1"]')
+    const title = right.getByRole('textbox', { name: 'Note title' })
+    await expect(title).toHaveText('Split')
+
+    await remote.stop()
+    await typeInTitle(title, ' (offline)')
+    await expect(right.getByTestId('remote-unsaved')).toContainText('Offline — not saved.')
+    await right.getByRole('button', { name: 'Close right pane' }).click()
+    const ask = page.getByRole('dialog', { name: 'Leave without saving?' })
+    await expect(ask).toBeVisible()
+    await ask.getByRole('button', { name: 'Stay' }).click()
+    await expect(title).toHaveText('Split (offline)')
+
+    // Back online, the edit saves, then the split closes without asking.
+    await remote.restart()
+    await focus(page)
+    await expect(right.getByTestId('remote-unsaved')).toHaveCount(0, { timeout: 15_000 })
+    await right.getByRole('button', { name: 'Close right pane' }).click()
+    await expect(right).toHaveCount(0)
+    await expect(ask).toHaveCount(0)
+  })
+
   test('a note changed on the server meanwhile: the save is the usual conflict, never an overwrite', async ({ page, browser }) => {
     test.setTimeout(120_000)
     const server = await remoteTab(browser)

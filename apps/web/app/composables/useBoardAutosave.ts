@@ -1,6 +1,6 @@
 import { watchDebounced } from '@vueuse/core'
 import type { Ref } from 'vue'
-import { computed, getCurrentInstance, onBeforeUnmount, ref } from 'vue'
+import { computed, getCurrentInstance, onBeforeUnmount, ref, watch } from 'vue'
 
 import { remoteFailure, type RemoteFailure } from '../utils/remotes'
 import { onWindowClose } from '../utils/window-close'
@@ -42,6 +42,14 @@ export function useBoardAutosave(options: {
   const dirty = computed(() => {
     const now = snapshot(options.file.value)
     return now !== null && now !== saved.value
+  })
+
+  // Back to what was last written (an undo after a refused write): nothing to write or retry.
+  watch(dirty, (now) => {
+    if (now || status.value !== 'error' || !options.file.value) return
+    status.value = 'saved'
+    errorMessage.value = null
+    remote.value = null
   })
 
   async function persist() {

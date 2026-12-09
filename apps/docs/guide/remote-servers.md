@@ -68,9 +68,14 @@ vaults; without it they show "offline".
 - **Changed meanwhile.** The save names the version of the note you started from. If someone
   changed the note on the server in the meantime, you get the usual "changed on disk" conflict:
   nothing is overwritten. Copy your text, then reload the note.
+- **Too slow to answer.** A save the server did not answer within 30 seconds counts as offline,
+  but the server may have written it after all. The retry then answers that same conflict, against
+  your own text: nothing is lost, the editor keeps it; reload the note to see what the server has.
 - **Signed out.** If the server ended this device's session, the note says "Signed out of
   &lt;server&gt; — not saved" and never retries by itself. **Sign in again** opens Settings →
-  Servers in another tab; after signing in, come back to the note (or press **Try again**).
+  Servers in another tab; after signing in, come back to the note (or press **Try again**). In the
+  desktop app's own window, that tab opens in your web browser instead, which asks for this app's
+  PIN or password first when it is locked.
 - **Create, rename, move, delete** on an unreachable server are refused with that message:
   nothing changes, here or there.
 - **Live updates** (another browser, an agent, another laptop) reconnect by themselves once the

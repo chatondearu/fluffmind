@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { nextTick, ref } from 'vue'
 
-import { useLeaveGuard } from './useLeaveGuard'
+import { leaveRightPane, useLeaveGuard } from './useLeaveGuard'
 
 describe('useLeaveGuard', () => {
   it('leaves at once when nothing is unsaved, or once a pending save made it so', async () => {
@@ -33,6 +33,18 @@ describe('useLeaveGuard', () => {
     await vi.waitFor(() => expect(guard.leaving.value).toBe(true))
     guard.settle(true)
     expect(await leave).toBe(true)
+  })
+
+  it('the right pane asks before the split replaces or closes it (an edit refused offline)', async () => {
+    const offline = ref(true)
+    const guard = useLeaveGuard({ unsaved: () => offline.value, flush: async () => {}, routes: false })
+    const stay = leaveRightPane()
+    await vi.waitFor(() => expect(guard.leaving.value).toBe(true))
+    guard.settle(false)
+    expect(await stay).toBe(false)
+
+    offline.value = false
+    expect(await leaveRightPane()).toBe(true)
   })
 
   it('stops waiting for a hung save after its time limit, then asks', async () => {
