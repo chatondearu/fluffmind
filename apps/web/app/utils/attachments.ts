@@ -103,7 +103,8 @@ export function uploadName(name: string, pasted: boolean, now = new Date()): str
 
 /**
  * A vault of a remote server (`<server>~<vault>`, ADR-025 RS3), whose relay answers uploads and
- * deletes with 405. shortcut: no upload or delete there, until RS6 relays them.
+ * deletes with 405. shortcut: no upload or delete there, until card remote-servers-attachment-writes
+ * relays them.
  */
 export function isRemoteVault(vault: string): boolean {
   return vault.includes('~')
