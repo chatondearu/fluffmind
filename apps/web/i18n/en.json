@@ -72,9 +72,14 @@
       "done": "Done: {text}"
     },
     "callout": {
-      "body": "Callout text",
+      "collapse": "Collapse callout",
+      "expand": "Expand callout",
+      "fold": "Foldable",
+      "foldClosed": "Foldable, closed",
+      "foldNone": "Not foldable",
+      "foldOpen": "Foldable, open",
       "kind": "Callout type",
-      "title": "Title"
+      "title": "Callout title"
     },
     "content": "Note content",
     "format": {

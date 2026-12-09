@@ -22,6 +22,8 @@ const emit = defineEmits<{
   backspaceEmpty: []
   deleteBlock: []
   navigate: [direction: 'up' | 'down']
+  /** A callout's Enter on its empty last line: a text block after the callout. */
+  exit: []
   slashChange: [payload: { active: boolean, query: string, rect: DOMRect | null }]
   blur: []
   focus: []
@@ -54,6 +56,7 @@ function onUpdate(next: BlockNode) {
     @backspace-empty="emit('backspaceEmpty')"
     @delete-block="emit('deleteBlock')"
     @navigate="emit('navigate', $event)"
+    @exit="emit('exit')"
     @slash-change="emit('slashChange', $event)"
     @blur="emit('blur')"
     @focus="emit('focus')"

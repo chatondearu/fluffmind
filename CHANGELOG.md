@@ -17,7 +17,12 @@ All notable changes to Fluffmind are listed here. The format follows
   new windows and downloads open in the default browser; nothing else leaves the app.
   `--browser` keeps the browser. Linux keeps the browser: its binary is static and the image
   builds without the window.
-
+- **Editable callouts.** Obsidian callouts (`> [!note] Title`, foldable `+` / `-`) show with
+  the icon and colour of their type in blocks mode, and are edited there: title, type, fold
+  marker, and everything inside (text, lists, to-dos, code, nested quotes and callouts) like the
+  rest of the note. Insert one with `/callout` or by typing `> [!note]` then Enter. A quote with
+  a list, code or a nested quote is editable too (it was read-only since the lossless save).
+  Saving still rewrites only the lines you changed. User guide: Getting started → Callouts.
 - **Device sign-in** (remote servers, RS1): `POST /login` with a `device` name answers a
   bearer credential (`fm_device_…`) instead of a cookie, through the same limiters and
   lockouts. It opens only the UI vault routes, your pins, `/api/vaults`, `/api/session` and

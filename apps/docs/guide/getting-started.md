@@ -84,4 +84,35 @@ frontmatter `title` when the note has one, else the first-line heading (written 
 you edit it); with neither, it shows in grey what the note is called (the file name), and typing
 there adds a `#` heading.
 
+## Callouts
+
+Callouts are Obsidian's: a quote whose first line is `[!type]`, then an optional fold marker
+(`+` open, `-` closed) and title.
+
+```md
+> [!warning]- Before you deploy
+> Check the **backups**:
+> - database
+> - files
+```
+
+The editor shows each with the icon and colour of its type: `note`, `abstract` (`summary`,
+`tldr`), `info`, `todo`, `tip` (`hint`, `important`), `success` (`check`, `done`), `question`
+(`help`, `faq`), `warning` (`caution`, `attention`), `failure` (`fail`, `missing`), `danger`
+(`error`), `bug`, `example`, `quote` (`cite`); any other type (`[!NOTE]`, `[!my-type]`) looks
+like a note and is kept as written.
+
+- **Insert one:** type `/callout`, or type `> [!note] Title` and press Enter.
+- **Edit it:** click the title to edit it (its Markdown shows while you type); the type and fold
+  pickers appear when you point at the callout or are inside it. Inside, write as in the rest
+  of the note: text, headings, lists, to-dos, code, nested quotes and callouts. Enter on an
+  empty last line leaves the callout; ↑ and ↓ move in and out of it.
+- **Fold it:** the arrow next to a foldable callout's title opens or closes it on screen only;
+  the fold picker changes the `+` / `-` written in the note.
+
+A quote holding more than text (a list, code, a nested quote) is edited the same way, without
+the header. Saving rewrites only the lines you changed: the rest of the callout stays as it was
+written (spacing, `>` without a space, lines without `>`). What the editor cannot show (HTML, a
+footnote definition) stays visible as written and is kept as is.
+
 Next: [Self-hosting](./self-hosting) · [MCP](./mcp)

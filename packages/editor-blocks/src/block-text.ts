@@ -22,9 +22,7 @@ export function blockPlainText(block: BlockNode): string {
     return link?.alias ?? link?.target ?? link?.value ?? ''
   }
   if (block.type === 'callout') {
-    const title = block.text ?? ''
-    const body = inlinesToPlainText(block.inlines ?? [])
-    return title ? `${title}\n${body}` : body
+    return [block.text ?? '', ...(block.children ?? []).map(blockPlainText)].filter(Boolean).join('\n')
   }
   if (block.inlines?.length) {
     return inlinesToPlainText(block.inlines)
@@ -44,9 +42,6 @@ export function blockEditableText(block: BlockNode): string {
     const item = block.children?.[0]
     const paragraph = item?.children?.[0]
     return paragraph ? blockEditableText(paragraph) : ''
-  }
-  if (block.type === 'callout') {
-    return inlinesToMarkdown(block.inlines ?? [])
   }
   if (block.type === 'noteLink') {
     return blockPlainText(block)
@@ -90,19 +85,10 @@ export function setBlockPlainText(block: BlockNode, text: string): BlockNode {
     }
   }
   if (block.type === 'callout') {
+    // A callout's first line is its title (a plain quote has none); the rest is one paragraph.
     const newline = text.indexOf('\n')
-    if (newline === -1) {
-      return {
-        ...block,
-        text,
-        inlines: [{ type: 'text', value: '' }],
-      }
-    }
-    return {
-      ...block,
-      text: text.slice(0, newline),
-      inlines: parseInlineMarkdownPreservingBlocks(text.slice(newline + 1)),
-    }
+    const [title, body] = !block.calloutKind ? [block.text, text] : newline === -1 ? [text, ''] : [text.slice(0, newline), text.slice(newline + 1)]
+    return { ...block, text: title, children: [{ ...createEmptyBlock('paragraph'), inlines: parseInlineMarkdownPreservingBlocks(body) }] }
   }
   return {
     ...block,
@@ -175,13 +161,7 @@ export function createEmptyBlock(type: BlockType, level = 1): BlockNode {
     case 'image':
       return { id, type: 'image', url: '', alt: '', title: '' }
     case 'callout':
-      return {
-        id,
-        type: 'callout',
-        calloutKind: 'note',
-        text: '',
-        inlines: [{ type: 'text', value: '' }],
-      }
+      return { id, type: 'callout', calloutKind: 'note', fold: '', text: '', children: [createEmptyBlock('paragraph')] }
     case 'table': {
       const emptyCell = (): InlineNode[] => [{ type: 'text', value: '' }]
       return {

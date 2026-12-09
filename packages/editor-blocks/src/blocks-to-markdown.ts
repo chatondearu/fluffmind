@@ -1,3 +1,4 @@
+import { calloutHeadMarkdown } from './callouts'
 import { inlinesToMarkdown } from './inlines'
 import { isListBlock, listIndent, orderedListNumber } from './list-utils'
 import type { BlockNode, TableRow } from './types'
@@ -93,13 +94,17 @@ function blockToMarkdown(block: BlockNode): string {
       return body.split('\n').map(line => `> ${line}`).join('\n')
     }
     case 'callout': {
-      const kind = block.calloutKind ?? 'note'
-      const title = (block.text ?? '').trim()
-      const head = title ? `> [!${kind}] ${title}` : `> [!${kind}]`
-      const body = inlinesToMarkdown(block.inlines ?? [])
-      if (!body.trim()) return head
-      const bodyLines = body.split('\n').map(line => `> ${line}`)
-      return [head, ...bodyLines].join('\n')
+      const children = block.children ?? []
+      const body = blocksToMarkdown(children)
+      const lines = body ? body.split('\n') : []
+      if (block.calloutKind) {
+        const head = calloutHeadMarkdown({ kind: block.calloutKind, fold: block.fold ?? '', title: (block.text ?? '').trim() })
+        // A first child that is not a paragraph comes after a quote blank line, so it is never
+        // read as part of the header's paragraph.
+        const first = children.find(child => blockToMarkdown(child))
+        lines.unshift(...(lines.length && first?.type !== 'paragraph' ? [head, ''] : [head]))
+      }
+      return quoteLines(lines.length ? lines.join('\n') : '')
     }
     case 'divider':
       return '---'
@@ -123,6 +128,11 @@ function blockToMarkdown(block: BlockNode): string {
       return _exhaustive
     }
   }
+}
+
+/** `markdown` in a quote: each line after `> ` (`>` alone when empty). */
+export function quoteLines(markdown: string, prefix = '> '): string {
+  return markdown.split('\n').map(line => line ? prefix + line : prefix.trimEnd()).join('\n')
 }
 
 function tableToMarkdown(rows: TableRow[]): string {

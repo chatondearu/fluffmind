@@ -72,9 +72,14 @@
       "done": "Fait : {text}"
     },
     "callout": {
-      "body": "Texte de l’encadré",
+      "collapse": "Replier l’encadré",
+      "expand": "Déplier l’encadré",
+      "fold": "Repliable",
+      "foldClosed": "Repliable, fermé",
+      "foldNone": "Non repliable",
+      "foldOpen": "Repliable, ouvert",
       "kind": "Type d’encadré",
-      "title": "Titre"
+      "title": "Titre de l’encadré"
     },
     "content": "Contenu de la note",
     "format": {

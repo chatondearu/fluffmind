@@ -3,6 +3,13 @@
  * (`foam/board/lossless-blocks-save.md`): what the editor does not model, and what its
  * serializer writes differently (markers, spacing, line endings).
  */
+/** Obsidian's callout types and their aliases. */
+export const CALLOUT_KINDS = [
+  'note', 'abstract', 'summary', 'tldr', 'info', 'todo', 'tip', 'hint', 'important', 'success', 'check', 'done',
+  'question', 'help', 'faq', 'warning', 'caution', 'attention', 'failure', 'fail', 'missing', 'danger', 'error',
+  'bug', 'example', 'quote', 'cite',
+]
+
 export const LOSSLESS_CORPUS: Array<[label: string, markdown: string]> = [
   ['HTML comment', 'Intro\n\n<!-- a comment -->\n\nOutro\n'],
   ['block HTML', '<div align="center">\n  <b>hi</b>\n</div>\n\nText\n'],
@@ -28,4 +35,21 @@ export const LOSSLESS_CORPUS: Array<[label: string, markdown: string]> = [
   ['no final line ending', 'Just text'],
   ['tilde fence', '~~~python\nprint(1)\n~~~\n'],
   ['autolinks and entities', '<https://example.com> &copy; &amp; &#x2014;\n'],
+  // Callouts and quotes with more than paragraphs (foam/board/editor-callouts.md).
+  ['every callout type and alias', `${CALLOUT_KINDS.map(kind => `> [!${kind}] ${kind} title\n> ${kind} body`).join('\n\n')}\n`],
+  ['callout fold markers', '> [!faq]- Closed\n> hidden\n\n> [!tip]+ Open\n> shown\n\n> [!note]-\n> no title\n'],
+  ['callout title with inline Markdown', '> [!info] **Bold** _em_ [[note|alias]] `code` [x](https://x.y)\n> body *em*\n'],
+  ['nested callouts', '> [!note] Outer\n> text\n>\n> > [!warning]- Inner\n> > - a\n> > - b\n>\n> after\n'],
+  ['code fence inside a callout', '> [!example]\n> ```js\n> const a = 1\n>\n> ```\n'],
+  ['lists inside a callout', '> [!todo] Tasks\n> - [ ] one\n> - [x] two\n>   continued\n> 1. first\n'],
+  ['empty callout', '> [!note]\n'],
+  ['callout with lazy lines and no space', '> [!note] T\nlazy line\n>a\n>\n>- item\nlazy item\n'],
+  ['callout with CRLF', '> [!tip] T\r\n> body\r\n>\r\n> - a\r\n'],
+  ['callout in a list item', '- item\n\n  > [!note] In list\n  > - x\n'],
+  ['uppercase and custom callout types', '> [!NOTE] GitHub style\n> x\n\n> [!my-type] Mine\n> y\n'],
+  ['callout with HTML and a table', '> [!info]\n> <div>\n> x\n> </div>\n>\n> | a | b |\n> | - | - |\n> | 1 | 2 |\n'],
+  ['callout ending with a blank quote line', '> [!note]\n> a\n>\n'],
+  ['callout header with a hard break', '> [!note] Title  \n> body\n'],
+  ['nested plain quote', '> a\n> > b\n> > c\n>\n> d\n'],
+  ['callouts on one line markers', '>> [!tip] Deep\n>> x\n'],
 ]

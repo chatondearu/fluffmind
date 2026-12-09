@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { FluffmindButton } from '@fluffmind/design-system/src/components'
-import { computed, nextTick, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, provide, ref, shallowRef, watch } from 'vue'
 
 import { promoteBlockFromMarkdown, stripTrailingEmptyBlocks } from '../block-markdown'
 import { reorderBlocksById } from '../reorder-blocks'
@@ -55,7 +55,17 @@ const emit = defineEmits<{
     kind: InlinePromptKind
     confirm: (value: string | null) => void
   }]
+  /** Nested (a callout's blocks): ↑ on the first block, ↓ on the last. */
+  'navigate': [direction: 'up' | 'down']
+  /** Nested: Enter on an empty last line, which is removed. */
+  'exit': []
 }>()
+
+// An editor inside a block of another one (a callout's children) takes the outer editor's
+// settings and prompts; its blocks are its own.
+const parent = inject(blockEditorContextKey, null)
+const nested = parent !== null
+const isReadonly = computed(() => parent?.readonly.value ?? props.readonly)
 
 const t = useEditorT()
 const listId = `fm-block-menu-${++menuCount}`
@@ -101,29 +111,31 @@ const visibleBlocks = computed(() => {
   return reorderBlocksById(blocks.value, fromId, overId)
 })
 
+// The prompt takes the focus: no blur promotion meanwhile, which would remount the block
+// whose surface waits for the answer.
+async function requestPrompt(kind: InlinePromptKind) {
+  suppressBlurPromotion.value = true
+  try {
+    return await (parent ? parent.requestInlinePrompt(kind) : inlinePrompt.request(kind))
+  }
+  finally {
+    suppressBlurPromotion.value = false
+  }
+}
+
 provide(blockEditorContextKey, {
   blockIndex: computed(() => menu.value ? indexOf(menu.value.blockId) : null),
   blocks,
-  // The prompt takes the focus: no blur promotion meanwhile, which would remount the block
-  // whose surface waits for the answer.
-  async requestInlinePrompt(kind: InlinePromptKind) {
-    suppressBlurPromotion.value = true
-    try {
-      return await inlinePrompt.request(kind)
-    }
-    finally {
-      suppressBlurPromotion.value = false
-    }
-  },
-  vaultNotes: computed(() => props.vaultNotes),
+  requestInlinePrompt: requestPrompt,
+  vaultNotes: computed(() => parent?.vaultNotes.value ?? props.vaultNotes),
   registerSurface(blockId, surface) {
     surfaces.set(blockId, surface)
   },
   unregisterSurface(blockId) {
     surfaces.delete(blockId)
   },
-  readonly: computed(() => props.readonly),
-  preview: computed(() => props.preview),
+  readonly: isReadonly,
+  preview: computed(() => parent ? parent.preview.value : props.preview),
   menu: computed(() => {
     const m = menu.value
     const option = menuOptions.value[m?.sel ?? 0]
@@ -181,12 +193,13 @@ function promoteLater(blockId: string) {
 }
 
 onMounted(() => {
-  if (props.autofocus && !props.readonly) focusBlock(0, 0)
+  if (props.autofocus && !isReadonly.value) focusBlock(0, 0)
 })
 
 onUnmounted(() => {
   suppressBlurPromotion.value = true
-  model.value = stripTrailingEmptyBlocks(blocks.value)
+  // Nested, the outer editor keeps the blocks (and an unchanged callout its source).
+  if (!nested) model.value = stripTrailingEmptyBlocks(blocks.value)
   inlinePrompt.dispose()
 })
 
@@ -213,6 +226,11 @@ function handleEnter(index: number, offset: number) {
 
 function handleSplitLine(index: number, line: string, offset: number) {
   closeMenu()
+  if (nested && !line && index > 0 && index === blocks.value.length - 1 && blocks.value[index]!.type === 'paragraph') {
+    setBlocks(blocks.value.slice(0, index))
+    emit('exit')
+    return
+  }
   const mutation = splitLine(blocks.value, index, line, offset)
   setBlocks(mutation.blocks)
   focusBlock(mutation.focusIndex, mutation.focusOffset)
@@ -271,7 +289,8 @@ function handleDeleteBlock(index: number) {
 function handleNavigate(index: number, direction: 'up' | 'down') {
   closeMenu()
   if (direction === 'up' && index > 0) focusBlock(index - 1)
-  if (direction === 'down' && index < blocks.value.length - 1) focusBlock(index + 1, 0)
+  else if (direction === 'down' && index < blocks.value.length - 1) focusBlock(index + 1, 0)
+  else if (nested) emit('navigate', direction)
 }
 
 function handleFocus(blockId: string) {
@@ -344,15 +363,9 @@ async function pick(i: number) {
   }
   else if (command.type === 'link') {
     updateBlock(index, base)
-    suppressBlurPromotion.value = true
-    try {
-      const target = await inlinePrompt.request('wikilink')
-      const now = indexOf(base.id)
-      if (target && now !== -1) updateBlock(now, withText(blocks.value[now]!, `${rest}[[${target}]]`))
-    }
-    finally {
-      suppressBlurPromotion.value = false
-    }
+    const target = await requestPrompt('wikilink')
+    const now = indexOf(base.id)
+    if (target && now !== -1) updateBlock(now, withText(blocks.value[now]!, `${rest}[[${target}]]`))
   }
   else {
     updateBlock(index, convertBlock(base, command.type, command.level ?? 1))
@@ -437,6 +450,8 @@ defineExpose({
   focusBlock: (blockId: string) => focusBlockById(blockId),
   /** The title's Enter: the first block. */
   focusFirst: () => focusBlock(0, 0),
+  /** ↑ into a callout from below: its last block, the caret at the end. */
+  focusLast: () => focusBlock(blocks.value.length - 1),
 })
 </script>
 
@@ -445,7 +460,7 @@ let menuCount = 0
 </script>
 
 <template>
-  <div class="blocks" :aria-label="t('content')">
+  <div class="blocks" :aria-label="nested ? undefined : t('content')">
     <div
       v-for="block in visibleBlocks"
       :key="block.id"
@@ -459,7 +474,7 @@ let menuCount = 0
       @drop="onBlockDrop(block.id, $event)"
     >
       <button
-        v-if="!readonly"
+        v-if="!isReadonly"
         type="button"
         class="handle"
         tabindex="-1"
@@ -484,12 +499,13 @@ let menuCount = 0
         @backspace-empty="handleBackspaceEmpty(indexOf(block.id))"
         @delete-block="handleDeleteBlock(indexOf(block.id))"
         @navigate="handleNavigate(indexOf(block.id), $event)"
+        @exit="insertBlockAfter(indexOf(block.id), createEmptyBlock('paragraph'))"
         @slash-change="handleSlashChange(block.id, $event)"
         @blur="handleBlur(block.id)"
         @focus="handleFocus(block.id)"
       />
     </div>
-    <FluffmindButton v-if="!readonly" variant="ghost" class="add-block" @click="addBlock">
+    <FluffmindButton v-if="!isReadonly && !nested" variant="ghost" class="add-block" @click="addBlock">
       <span class="i-lucide-plus add-block-icon" aria-hidden="true" />{{ t('addBlock') }}<kbd aria-hidden="true">/</kbd>
     </FluffmindButton>
 

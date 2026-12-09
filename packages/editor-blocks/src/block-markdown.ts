@@ -1,5 +1,6 @@
 import { blockPlainText, createEmptyBlock, isBlockEmpty } from './block-text'
 import { createBlockId } from './ids'
+import { quoteToCallout } from './line-block'
 import { mdastToBlocks } from './mdast-to-blocks'
 import { markdownProcessor } from './remark'
 import type { BlockNode } from './types'
@@ -33,6 +34,10 @@ export function hasMarkdownBlockSyntax(text: string): boolean {
 
 /** Promote a block's plain text into typed block(s) after markdown parsing on blur. */
 export function promoteBlockFromMarkdown(block: BlockNode): BlockNode[] {
+  // A callout's blocks are promoted by its own editor, never re-parsed from its text.
+  if (block.type === 'callout') return [block]
+  const callout = quoteToCallout(block)
+  if (callout) return [callout]
   const text = blockPlainText(block).trim()
   if (!text || text.startsWith('/')) return [block]
 

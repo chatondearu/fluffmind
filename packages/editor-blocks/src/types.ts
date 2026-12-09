@@ -1,4 +1,5 @@
 /** Block document model for P3 editor (#56+). */
+import type { CalloutFold } from './callouts'
 
 export type BlockType =
   | 'paragraph'
@@ -63,8 +64,14 @@ export interface BlockNode {
   alt?: string
   /** Image title attribute. */
   title?: string
-  /** Obsidian callout kind (`note`, `tip`, `warning`, …). */
+  /**
+   * `callout`: a quote holding blocks (`children`). With a kind it is an Obsidian callout
+   * (`note`, `tip`, `warning`…, as written; `text` is its title's Markdown); without, a plain
+   * quote with more than paragraphs.
+   */
   calloutKind?: string
+  /** Callout fold marker: `+` open, `-` closed, '' not foldable. */
+  fold?: CalloutFold
   /** Where a loaded block came from: an unchanged node saves as its source (`serializeDocument`). */
   source?: BlockSource
 }
@@ -76,8 +83,10 @@ export interface BlockNode {
 export interface BlockSource {
   /** The Markdown the document was read from. */
   doc: string
-  /** The node's index among the document's top-level nodes. */
+  /** The node's index among the document's top-level nodes (or its quote's children). */
   index: number
+  /** In a quote: the quote's start offset (its children are siblings). */
+  parent?: number
   part: number
   parts: number
   /** The block's type when read. */
@@ -87,7 +96,7 @@ export interface BlockSource {
   end: number
   /** `blocksToMarkdown` of the node's blocks when read: equal again means unchanged. */
   markdown: string
-  /** What follows the document's last node (its final line ending). */
+  /** What follows the last node of the document (its final line ending) or of the quote. */
   tail: string
 }
 
