@@ -257,9 +257,17 @@ test('drag and drop: a note onto a folder, a folder onto the root, never into it
     await page.goto(`${url}/v/handbook/n/linker`)
     await expand(page, 'dd')
     await expect(row('dd/b')).toHaveAttribute('draggable', 'true')
+    // What a drag carries, read after the row's own `dragstart` handler.
+    await page.evaluate(() => {
+      const w = window as unknown as { dragTypes: string[][] }
+      w.dragTypes = []
+      window.addEventListener('dragstart', e => w.dragTypes.push([...e.dataTransfer!.types]))
+    })
 
     // A note onto a folder: moved on disk, the linking note changed in its link only.
     await row('dd/b').dragTo(row('drop'))
+    // The tree's own type alone: no URL or text an editor would write into its note.
+    expect(await page.evaluate(() => (window as unknown as { dragTypes: string[][] }).dragTypes)).toEqual([['application/x-fluffmind-tree']])
     await expect(page.getByRole('status').filter({ hasText: 'Moved to drop.' })).toContainText('1 link updated in 1 note.')
     await expect.poll(() => existsSync(path.join(vault, 'drop/b.md'))).toBe(true)
     expect(existsSync(path.join(vault, 'dd/b.md'))).toBe(false)
@@ -288,10 +296,14 @@ test('drag and drop: a note onto a folder, a folder onto the root, never into it
     await page.mouse.down()
     await dragOver('dd/inner')
     await expect(tree(page).getByTestId('tree-drop-root')).toBeVisible()
+    // The `dragover` landed and was refused, so the class check cannot pass early.
+    await expect(row('dd/inner')).toHaveAttribute('data-drop', 'none')
     await expect(row('dd/inner')).not.toHaveClass(/drop-target/)
     await dragOver('drop')
     await expect(row('drop')).toHaveClass(/drop-target/)
+    await expect(row('dd/inner')).not.toHaveAttribute('data-drop')
     await dragOver('dd/inner')
+    await expect(row('dd/inner')).toHaveAttribute('data-drop', 'none')
     await expect(row('dd/inner')).not.toHaveClass(/drop-target/)
     await expect(row('drop')).not.toHaveClass(/drop-target/)
     await page.mouse.up()

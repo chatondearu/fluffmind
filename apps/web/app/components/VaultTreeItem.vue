@@ -29,8 +29,9 @@ const path = computed(() => folder.value ? props.node.path : props.node.noteId!)
 const hasMenu = computed(() => !folder.value || rowMenu('folder', props.rights).length > 0)
 const label = computed(() => t('tree.actionsFor', { name: props.node.title }))
 
-// Drag and drop (card M3): the row drags; a folder row takes a drop (`useTreeDrag`).
-const { enabled: dragOn, over, start, hover, leave, drop, end } = useTreeDrag()
+// Drag and drop (card M3): the row drags (its link does not, so no URL travels with it); a
+// folder row takes a drop (`useTreeDrag`).
+const { enabled: dragOn, over, refused, start, hover, leave, drop, end } = useTreeDrag()
 
 const row = ref<HTMLElement | null>(null)
 // Esc (or an item) closes the context menu: the focus goes back to the row's link or button.
@@ -49,6 +50,7 @@ function focusRow(event: Event) {
           ref="row"
           class="tree-row"
           :class="{ 'drop-target': folder && over === node.path }"
+          :data-drop="folder && refused === node.path ? 'none' : undefined"
           :data-path="path"
           :draggable="dragOn ? 'true' : undefined"
           @dragstart="start($event, path, folder)"
@@ -74,6 +76,7 @@ function focusRow(event: Event) {
               :to="notePath(vault, node.noteId!)"
               class="sb-row"
               :aria-current="node.noteId === activeId ? 'page' : undefined"
+              :draggable="dragOn ? 'false' : undefined"
               @click="onNoteClick($event, vault, node.noteId!)"
             >
               <span :class="node.board ? 'i-lucide-square-kanban' : 'i-lucide-file'" class="icon" aria-hidden="true" />
