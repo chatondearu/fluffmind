@@ -5,6 +5,7 @@
 - **Tags**: #architecture #storage #security #editor
 - **PRD**: [[../../prd/PRD-046-attachments|PRD-046]] · Board: [[../board/epic-attachments|epic-attachments]]
 - **Amends**: [[ADR-021-rust-core-single-binary|ADR-021]] (the vault serves non-note files; one non-JSON write), [[ADR-024-github-vault-deploy-keys|ADR-024]] § 3 (its tree caps also gate uploads to a GitHub vault, § 7 below), [[ADR-025-remote-servers-local-proxy|ADR-025]] § 3 and § 6 (device allowlist and proxy allowlist gain `/api/attachments`, with its own body cap)
+- **Amended by**: [[ADR-028-link-rewrite-on-move|ADR-028]] (2026-12-09, PRD-047 D2a): a folder the user moves takes its attachments along and the links to them are rewritten (§ 1 "never … moved by the app" now means "never alone"); the server ports § 2's resolution rule for that rewrite (the rule itself is unchanged); PRD-046 Q2 superseded
 - **Unaffected**: [[ADR-001-markdown-git-source-of-truth|ADR-001]] (files stay the source of truth), [[ADR-011-agent-tokens-and-cli|ADR-011]] (no agent tool change)
 
 ## Context

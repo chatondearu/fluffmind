@@ -61,7 +61,10 @@ wrong folder, is covered by the reader's fallback (§ 6, "Resolution") and by Q2
   cleanup. Files stay manageable through the file system or Git.
 - Stripping photo metadata (EXIF, GPS location): files are stored byte for byte (Q6).
 - Storage quotas or upload rate limits (Q7).
-- Rewriting relative links when a note moves (Q2).
+- Rewriting relative links when a note moves (Q2). **Superseded 2026-12-09** by owner decision D2a
+  of [[PRD-047-tree-move|PRD-047]]: a move or rename rewrites the links to the moved notes, folders
+  and attachments vault-wide ([[../foam/decisions/ADR-028-link-rewrite-on-move|ADR-028]]); an
+  attachment still never moves alone, only with its folder.
 - Images inside a sentence (an image is its own line, as today), resizing, captions, galleries,
   cover images (`DESIGN.md` still says "No cover images"), thumbnails, image editing or conversion.
 - Attachment previews for other vaults' files; cross-vault embeds.
@@ -232,7 +235,7 @@ None is open any more: the cards follow these answers unconditionally.
 | # | Question | Recommendation (2026-12-08) | Owner (2026-12-09) |
 | - | -------- | --------------------------- | ------------------ |
 | Q1 | A vault with `content_roots` (e.g. only `docs/` of a code repository): `attachments/` at the vault root sits outside the readable and writable area. | Use `attachments/` inside the first content root (`docs/attachments/`). Without content roots it is the vault root, as M1a says. Writing outside the roots would break ADR-012's promise that the app only touches those folders. | **Yes**: inside the first content root. |
-| Q2 | Moving a note to another folder depth breaks its relative image links on GitHub (the app still shows them through the vault-root and file-name fallbacks). Rewrite them on move? | No in v1. Note moves do not rewrite wikilinks either; add a card if it bites. | **Yes (no rewrite in v1).** |
+| Q2 | Moving a note to another folder depth breaks its relative image links on GitHub (the app still shows them through the vault-root and file-name fallbacks). Rewrite them on move? | No in v1. Note moves do not rewrite wikilinks either; add a card if it bites. | **Yes (no rewrite in v1).** Superseded 2026-12-09 by [[PRD-047-tree-move|PRD-047]] D2a: links are rewritten on move ([[../foam/decisions/ADR-028-link-rewrite-on-move|ADR-028]]). |
 | Q3 | Agents: an MCP / agent tool to upload or read attachments? | No in v1. `read_note` returns the links; binary content over MCP needs its own size and type rules. | **Yes (no MCP or agent attachment tool in v1).** |
 | Q4 | Remote `https://` images load straight from third-party hosts (they see the reader's IP; no CSP limits it). Keep? | Keep (Notion and Obsidian do the same); a later SPA CSP card can add an opt-in "block remote images". | **Yes**: remote `https://` images keep rendering. |
 | Q5 | Delete an attachment from the app? | No in v1: files are removed through the file system or Git; an app delete needs a "still used by N notes" check. | **Yes, delete is in v1**: anyone who may write notes in the vault (`write` role) may delete an attachment, `DELETE /api/attachments/{path}` (A1b); the button is A2 (image block) and A3 (file card). No "still used by" check in v1. On a GitHub vault the file stays in the repository's history (the docs say so). |

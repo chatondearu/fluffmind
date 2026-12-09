@@ -1,0 +1,65 @@
+---
+title: "feat(web): tree row menu (right-click, ⋯, long press) with Move to…, Rename, New here, Delete"
+status: backlog
+priority: P1
+updated: 2026-12-09
+blocked_by: [tree-move-1-server-links]
+---
+
+Epic: [[epic-tree-move]] · PRD [[../../prd/PRD-047-tree-move|PRD-047]] § 6 (SPA) ·
+ADR [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]] § 7.
+
+## Goal
+
+Every note and folder row of the tree has the D1a actions by right-click, its `⋯` button and a
+long press, and a move or rename keeps the app (tabs, panes, URL, editors) on the moved items.
+
+## Scope
+
+- Design system: a context-menu wrapper on Reka `ContextMenu` reusing `MenuItem` /
+  `MenuSeparator` styles (`DESIGN.md` § components first if a token or state is missing); bottom
+  sheet below 768 px like the other menus.
+- `VaultTreeItem.vue`: one items list for both menus (`NoteMenu` items for notes; folder items:
+  New note here, New folder here, Move to…, Rename…, Delete…); folder rows get a `⋯`; long press
+  (500 ms, touch, no text selection) opens the same menu; readers see no writing item and a folder
+  row without menu.
+- Command palette `folder` mode (`usePalette().open('folder', { onPick })`, `utils/palette.ts`
+  with tests): "Vault root", then folders by path; the item's folder, itself and descendants left
+  out.
+- `NoteDialogs.vue`: Rename… by name only for notes and folders (Q3), Delete… for folders with
+  "N notes and M files" (`useVaultNotes`, `useAttachments`) and the `unknown-files` refusal.
+- `useShell`: `folderMoved(vault, from, to)` next to `noteMoved` (tabs, split, URL, recent and last
+  note, expanded folders in `useVaultTree`); both applied on the `moved` event in every window; a
+  clean editor reloads on its note's `changed` event (ADR-028 § 7); before a move, flush the
+  pending saves of open editors under the item (`useLeaveGuard` / autosave flush) and stop on a
+  failed flush.
+- Toasts and live region: "Moved to <folder>", "Links updated in N notes", skipped notes named,
+  refusals by `reason` (EN, FR); a remote vault's `refusedMessage`; Q1's "older FluffMind" line
+  when `links` is missing.
+- Remote vaults: actions shown for `write`/`owner` and status `online`.
+
+## Acceptance
+
+- [ ] Right-click, `⋯` and long press open the same menu on note and folder rows; Esc returns the
+      focus to the row; keyboard only: every action reachable.
+- [ ] Move to… moves a note and a folder (local vault and the `e2e` remote instance), links
+      rewritten (M1), tabs/split/URL follow, toast and live region say it.
+- [ ] Rename… (name only), New note here (opens it, folder expanded), New folder here, Delete…
+      (counts; `unknown-files` message) work; collision shows the `exists` sentence.
+- [ ] Window B: a clean editor on a moved/rewritten note reloads; a dirty one keeps its text and
+      shows the conflict on save (no overwrite, no note recreated at the old path).
+- [ ] A `read` member (team instance) sees no writing item; a remote vault offline or older shows
+      the RS6 / Q1 messages.
+- [ ] `cda-design-loop` at 375 / 768 / 1440, both themes; axe clean; EN + FR strings; `pnpm lint`,
+      `typecheck`, `test` green.
+
+## Guard tests
+
+- Vitest: `utils/palette.ts` folder mode (exclusions), `utils/shell.ts` folder tab renaming,
+  `useShell` `moved` handling, the menu's item list per role/kind.
+- Playwright (app-only spec, `e2e/parity/tree-move.spec.ts`, not a prototype checklist item):
+  menu by right-click and keyboard, Move to…, Rename…, folder Delete… counts, window-B conflict.
+
+## Notes
+
+- `apps/web/AGENTS.md` § App shell: the row menu, `folderMoved`, the `moved` event.
