@@ -1046,7 +1046,8 @@ async fn session(
     Json(body)
 }
 
-/// `[{ id, name, role }]` in `fluffmind.toml` order (`name` is the id without one): in team
+/// `[{ id, name, role, root? }]` in `fluffmind.toml` order (`name` is the id without one;
+/// `root`: the first content root, when the entry has any): in team
 /// mode only the vaults the caller can read; otherwise (one owner, or the core's bearer)
 /// every vault, as `owner`. Then each remote server's vaults (RS3, `remote::vaults`), never
 /// to a device credential (another machine's app does not relay through this one).
@@ -1064,7 +1065,12 @@ async fn list_vaults(
                 _ => Role::Owner,
             };
             let name = entry.name.unwrap_or_else(|| entry.id.clone());
-            Some(json!({ "id": entry.id, "name": name, "role": role }))
+            let mut vault = json!({ "id": entry.id, "name": name, "role": role });
+            // Where the app's "Vault root" moves to (PRD-047 Q4): the first content root.
+            if let Some(root) = entry.content_roots.first() {
+                vault["root"] = json!(root);
+            }
+            Some(vault)
         })
         .collect();
     if state.remotes_on() && auth::device_token(&headers).is_none() {
