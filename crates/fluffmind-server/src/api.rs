@@ -21,8 +21,8 @@ use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 use tokio_stream::{Stream, StreamExt};
 
 use crate::server::{
-    delivery, json_body, required_str, ticks, ApiError, AppState, Delivery, Shared, SoloSession,
-    UiVault,
+    delivery, json_body, move_item, required_str, ticks, ApiError, AppState, Delivery, Shared,
+    SoloSession, UiVault,
 };
 use crate::team::Member;
 use crate::vault::{Save, Vault};
@@ -201,9 +201,7 @@ async fn rename_note(
             "Missing \"newId\" or \"folder\" in request body",
         ));
     }
-    let (target, links) = vault.rename_note(&id, &target).await?;
-    state.pins_moved(&vault_id, &id, Some(&target), false);
-    state.emit_moved(&vault_id, &id, &target, false, &links.notes);
+    let (target, links) = move_item(&state, (&vault_id, vault), &id, &target, false).await?;
     Ok(written(json!({ "id": target, "links": links.answer() })))
 }
 
@@ -245,9 +243,8 @@ async fn rename_folder(
     if new_path.is_empty() {
         return Err(ApiError::bad_request("Missing \"newPath\" in request body"));
     }
-    let (new_path, links) = &vault.rename_folder(folder_path(&path), new_path).await?;
-    state.pins_moved(&vault_id, folder_path(&path), Some(new_path), true);
-    state.emit_moved(&vault_id, folder_path(&path), new_path, true, &links.notes);
+    let from = folder_path(&path);
+    let (new_path, links) = move_item(&state, (&vault_id, vault), from, new_path, true).await?;
     Ok(written(
         json!({ "path": new_path, "links": links.answer() }),
     ))

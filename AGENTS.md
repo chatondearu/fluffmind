@@ -323,16 +323,23 @@ remote vault).
   `link-encoding`) are run by `cargo test` and `vitest`: change a resolver, change its table.
   New text keeps the author's form (`.md`, `!`, `#…`, `|alias`, spacing, `<angle>`, `./`,
   `?query`, `#fragment`, titles; a rewritten Markdown path is note-relative and
-  `encodeLinkPath`-encoded); only the target bytes change, and each rewritten file must parse back
-  the same (§ 4). A note not UTF-8, with a frontmatter the parser refuses, holding a frontmatter
-  link the move would change (shortcut: reported, not rewritten, until card `tree-move-1c-frontmatter-links`), or changed on disk before its
-  swap is left as it was and listed in the answer's `links: { notes, links, skipped }`. Under the
-  vault lock: plan (`vault::MOVE_BUDGET` 15 s → `503 too-slow`, nothing written), stage temps next
-  to each file (inside a moved folder they travel with it), journal
-  `.fluffmind-move.journal.tmp` (synced), rename, journal `moved`, swap each temp in unless its
-  file changed, then the journal goes; a swap failure restores every file and the item (`500
-  move-failed`). `Vault::open` rolls a `moved` journal forward (`recover_move`), discards an
-  earlier one, keeps an unreadable one as `.fluffmind-move.journal.broken.tmp`, then removes
+  `encodeLinkPath`-encoded; inside `<…>` raw but `%`, `?`, `#`, `<`, `>` encoded); only the
+  target bytes change, every rewritten link must find its item again after the move (both
+  resolvers), and each rewritten file must parse back the same (§ 4). A note is left as it was and
+  listed in the answer's `links: { notes, links, skipped }` (ids after the move; the reason is
+  logged) when it is not UTF-8, its frontmatter is refused, a frontmatter property links to the
+  moved item (shortcut: reported, not rewritten, until card `tree-move-1c-frontmatter-links`), a
+  wikilink's new path would hold `# | [ ] ^`, a rewritten link would not find its item, it is over
+  16 MB or a symlink, or it changed on disk before its swap. A move runs as its own task
+  (`server.rs::move_item`: rename, pins, events) and its job owns the vault lock
+  (`lock_owned`), so a caller going away (a closed tab, the relay's 30 s) never cuts it. Under the
+  lock: plan and stage (`vault::MOVE_BUDGET` 15 s from the request → `503 too-slow`, nothing
+  moved), temps next to each file (inside a moved folder they travel with it), journal
+  `.fluffmind-move.journal.tmp` (synced), rename, journal `moved` (a failure to write it undoes the
+  move), swap each temp in unless its file changed, then the journal goes; a swap failure restores
+  every file and the item (`500 move-failed`). `Vault::open` rolls a move forward when its journal
+  says `moved` or the disk does (source gone, target there: `recover_move`), discards an earlier
+  one, keeps an unreadable one as `.fluffmind-move.journal.broken.tmp`, then removes
   `.fluffmind-*.tmp` files older than 1 h (`sweep_temps`). Events: `moved`, then `changed` per
   rewritten note; the snapshot (same lock) commits the move and the rewrites together. `/health`
   says `relink: true`; a remote's last probe keeps it (table `remote`, column `relink`) and

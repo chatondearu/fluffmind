@@ -325,6 +325,33 @@ fn kept(before: &Found, after: Found, moved: impl Fn(&str) -> String) -> bool {
     }
 }
 
+/// What a link names after the move: a note id, or an attachment path.
+#[derive(Debug, PartialEq)]
+enum Item {
+    Note(String),
+    File(String),
+}
+
+impl Item {
+    fn id(&self) -> &str {
+        match self {
+            Item::Note(id) | Item::File(id) => id,
+        }
+    }
+
+    /// Its vault path, as a Markdown link names it.
+    fn path(&self) -> String {
+        match self {
+            Item::Note(id) => format!("{id}.md"),
+            Item::File(path) => path.clone(),
+        }
+    }
+}
+
+/// Characters a wikilink target cannot hold: `#` and `^` start a heading or a block reference,
+/// `|` an alias, `[` `]` end the link (`attachments.ts` `attachmentLink`).
+const NOT_IN_WIKILINKS: [char; 5] = ['#', '|', '[', ']', '^'];
+
 /// What a move does to one note file.
 #[derive(Debug, PartialEq)]
 pub enum Plan {
@@ -356,8 +383,9 @@ impl<'a> Relink<'a> {
         self.mv.note_after(id)
     }
 
-    /// A wikilink's new target (`t`: `oracle_target`), when it must change (ADR-028 § 2–3).
-    fn wiki(&self, t: &str) -> Option<String> {
+    /// A wikilink's new target (`t`: `oracle_target`) and the item it names after the move, when
+    /// it must change (ADR-028 § 2–3).
+    fn wiki(&self, t: &str) -> Option<(String, Item)> {
         let ((b, bf), (a, af)) = (&self.before, &self.after);
         if type_of_name(file_name(t)).is_some() {
             let found = b.attachment("", t, true);
@@ -368,10 +396,11 @@ impl<'a> Relink<'a> {
             let item = moved(&found?.0);
             let name = file_name(&item);
             let by_name = a.attachment("", name, true).is_some_and(|(p, _)| p == item);
-            return Some(match t.contains('/') || !by_name {
+            let new = match t.contains('/') || !by_name {
                 true => item.clone(),
                 false => name.to_string(),
-            });
+            };
+            return Some((new, Item::File(item)));
         }
         let (index, spa) = (b.index(t), b.spa(t, bf));
         let item = index.as_ref().or(spa.as_ref())?.0.clone();
@@ -382,19 +411,20 @@ impl<'a> Relink<'a> {
         let item = moved(&item);
         // A path, or a link only the SPA found (a title, another case): the full path.
         if t.contains('/') || index.is_none() {
-            return Some(item);
+            return Some((item.clone(), Item::Note(item)));
         }
         let base = file_name(&item);
         let finds = |found: Found| found.is_some_and(|(id, _)| id == item);
-        Some(match finds(a.index(base)) && finds(a.spa(base, af)) {
+        let new = match finds(a.index(base)) && finds(a.spa(base, af)) {
             true => base.to_string(),
             false => item.clone(),
-        })
+        };
+        Some((new, Item::Note(item)))
     }
 
-    /// A Markdown destination's new vault path (`url` as written, `holder` the note holding it
-    /// before the move), when it must change.
-    fn dest(&self, holder: &str, url: &str) -> Option<String> {
+    /// The item a Markdown destination (`url` as written, `holder` the note holding it before
+    /// the move) names after the move, when the destination must change.
+    fn dest(&self, holder: &str, url: &str) -> Option<Item> {
         let ((b, _), (a, _)) = (&self.before, &self.after);
         let after = self.note_after(holder);
         let path = percent_decode(url.split(['?', '#']).next().unwrap_or_default().trim());
@@ -404,14 +434,40 @@ impl<'a> Relink<'a> {
             if kept(&found, a.note_link(&after, url), moved) {
                 return None;
             }
-            return Some(format!("{}.md", moved(&found?.0)));
+            return Some(Item::Note(moved(&found?.0)));
         }
         let found = b.attachment(holder, url, false);
         let moved = |path: &str| self.mv.file_after(path);
         if kept(&found, a.attachment(&after, url, false), moved) {
             return None;
         }
-        Some(moved(&found?.0))
+        Some(Item::File(moved(&found?.0)))
+    }
+
+    /// Whether a rewritten wikilink target finds `item` after the move: both resolvers for a
+    /// note, the attachment rule for a file.
+    fn wiki_finds(&self, t: &str, item: &Item) -> bool {
+        let (a, af) = &self.after;
+        match item {
+            Item::Note(id) => {
+                let finds = |found: Found| found.is_some_and(|(found, _)| found == *id);
+                finds(a.index(t)) && finds(a.spa(t, af))
+            }
+            Item::File(path) => a
+                .attachment("", t, true)
+                .is_some_and(|(found, _)| found == *path),
+        }
+    }
+
+    /// Whether a rewritten Markdown destination (`url`, in note `holder` after the move) finds
+    /// `item` after the move.
+    fn dest_finds(&self, holder: &str, url: &str, item: &Item) -> bool {
+        let (a, _) = &self.after;
+        let found = match item {
+            Item::Note(_) => a.note_link(holder, url),
+            Item::File(_) => a.attachment(holder, url, false),
+        };
+        found.is_some_and(|(found, _)| found == item.id())
     }
 
     /// Whether a frontmatter value (strings at any depth, never keys) holds a link the move
@@ -443,38 +499,50 @@ impl<'a> Relink<'a> {
         let scan = scan(&text[base..]);
         let holder = self.note_after(id);
         let mut edits: Vec<(Range<usize>, String)> = Vec::new();
-        let mut unsure = false;
+        // Why a link to rewrite cannot be: the note is then left as it was.
+        let mut refused: Option<&'static str> = None;
+        let mut refuse = |why| {
+            refused.get_or_insert(why);
+        };
         let (mut wikis, mut urls) = (Vec::new(), Vec::new());
         for link in &scan.wikis {
             let mut inner = link.inner.clone();
             let new = (!link.target.is_empty())
                 .then(|| self.wiki(&link.target))
                 .flatten()
-                .filter(|new| *new != link.target);
-            if let Some(new) = new {
-                match &link.span {
-                    Some(span) => edits.push((span.start + base..span.end + base, new.clone())),
-                    None => unsure = true,
-                }
+                .filter(|(new, _)| *new != link.target);
+            if let Some((new, item)) = new {
                 inner.replace_range(link.at.clone(), &new);
+                if new.contains(NOT_IN_WIKILINKS) {
+                    refuse("the new path holds # | [ ] or ^, which a wikilink cannot");
+                } else if oracle_target(&inner) != new || !self.wiki_finds(&new, &item) {
+                    refuse("a rewritten wikilink would not find its item");
+                }
+                match &link.span {
+                    Some(span) => edits.push((span.start + base..span.end + base, new)),
+                    None => refuse("a link is written in a way the rewrite does not read"),
+                }
             }
             wikis.push(inner);
         }
         for dest in &scan.dests {
             let mut url = dest.url.clone();
-            let new = in_scope(&dest.url)
+            let found = in_scope(&dest.url)
                 .then(|| self.dest(id, &dest.url))
-                .flatten()
-                .map(|item| dest.written(&relative_link(&holder, &item)));
-            if let Some(new) = new {
+                .flatten();
+            if let Some(item) = found {
+                let new = dest.written(&relative_link(&holder, &item.path()));
+                let end = dest.url.find(['?', '#']).unwrap_or(dest.url.len());
+                url.replace_range(..end, &new);
+                if !self.dest_finds(&holder, &url, &item) {
+                    refuse("a rewritten Markdown link would not find its item");
+                }
                 match &dest.path {
                     Some(path) if text[path.start + base..path.end + base] != new => {
-                        edits.push((path.start + base..path.end + base, new.clone()));
-                        let end = dest.url.find(['?', '#']).unwrap_or(dest.url.len());
-                        url.replace_range(..end, &new);
+                        edits.push((path.start + base..path.end + base, new));
                     }
                     Some(_) => {}
-                    None => unsure = true,
+                    None => refuse("a link is written in a way the rewrite does not read"),
                 }
             }
             urls.push(url);
@@ -482,7 +550,7 @@ impl<'a> Relink<'a> {
         let frontmatter = parsed
             .as_ref()
             .is_ok_and(|note| self.frontmatter_links(&note.frontmatter, id));
-        if edits.is_empty() && !unsure && !frontmatter {
+        if edits.is_empty() && refused.is_none() && !frontmatter {
             return Plan::Same;
         }
         if !utf8 {
@@ -494,8 +562,8 @@ impl<'a> Relink<'a> {
         if frontmatter {
             return Plan::Skipped("a frontmatter property links to the moved item");
         }
-        if unsure {
-            return Plan::Skipped("a link is written in a way the rewrite does not read");
+        if let Some(why) = refused {
+            return Plan::Skipped(why);
         }
         edits.sort_by_key(|(range, _)| range.start);
         if edits.windows(2).any(|w| w[0].0.end > w[1].0.start) {
@@ -611,16 +679,24 @@ impl Dest {
     }
 
     /// `path` (relative, not encoded) written as this destination was: `./` kept when it does
-    /// not climb, raw inside `<…>`, else percent-encoded as the app writes links.
+    /// not climb, inside `<…>` raw but for what the app would read as syntax (`%`, `?`, `#`, `<`,
+    /// `>`, percent-encoded), else percent-encoded as the app writes links.
     fn written(&self, path: &str) -> String {
         let path = match self.dot && !path.starts_with("../") {
             true => format!("./{path}"),
             false => path.to_string(),
         };
-        match self.angle {
-            true => path.replace('<', "%3C").replace('>', "%3E"),
-            false => encode_link_path(&path),
+        if !self.angle {
+            return encode_link_path(&path);
         }
+        let mut out = String::with_capacity(path.len());
+        for c in path.chars() {
+            match c {
+                '%' | '?' | '#' | '<' | '>' => out.push_str(&format!("%{:02X}", c as u32)),
+                c => out.push(c),
+            }
+        }
+        out
     }
 }
 
@@ -1037,6 +1113,55 @@ mod tests {
         let relink = Relink::new(&m, &before, &after);
         assert_eq!(relink.plan("x", b"\xff plain"), Plan::Same);
         assert_eq!(relink.plan("x", b"---\na: [\n---\nplain"), Plan::Same);
+    }
+
+    #[test]
+    fn a_new_path_a_wikilink_cannot_hold_is_skipped_and_markdown_links_encode_it() {
+        let before = files(&[("old/n", "n"), ("x", "X")], &[]);
+        let m = mv("old/n", "C# notes/n", false);
+        // `[[C# notes/n#H]]` would read as a link to `C`: never written.
+        assert!(matches!(
+            moved(&before, &m, None, "x", "[[old/n#H]] [x](old/n.md)\n"),
+            Plan::Skipped(why) if why.contains('#')
+        ));
+        assert_eq!(
+            edited(moved(
+                &before,
+                &m,
+                None,
+                "x",
+                "[x](old/n.md) [y](<old/n.md>)\n"
+            )),
+            "[x](C%23%20notes/n.md) [y](<C%23 notes/n.md>)\n"
+        );
+        // A folder whose new name holds `#`: embeds skipped, angle destinations encoded.
+        let before = files(&[("x", "X")], &["p/a b.pdf", "p/i.png"]);
+        let m = mv("p", "q#1", true);
+        assert!(matches!(
+            moved(&before, &m, None, "x", "![[p/i.png]]\n"),
+            Plan::Skipped(_)
+        ));
+        assert_eq!(
+            edited(moved(
+                &before,
+                &m,
+                None,
+                "x",
+                "[d](<p/a b.pdf>) ![i](p/i.png)\n"
+            )),
+            "[d](<q%231/a b.pdf>) ![i](q%231/i.png)\n"
+        );
+    }
+
+    #[test]
+    fn a_rewritten_link_that_would_find_another_item_is_skipped() {
+        // Renamed `x.md`: `[[x.md]]` reads as `x` (its `.md` dropped), which is not the note.
+        let before = files(&[("n", "n"), ("y", "Y")], &[]);
+        let m = mv("n", "x.md", false);
+        assert!(matches!(
+            moved(&before, &m, Some("x.md"), "y", "[[n]]\n"),
+            Plan::Skipped(why) if why.contains("would not find")
+        ));
     }
 
     #[test]
