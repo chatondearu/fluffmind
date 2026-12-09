@@ -26,7 +26,7 @@ long press, and a move or rename keeps the app (tabs, panes, URL, editors) on th
 - Command palette `folder` mode (`usePalette().open('folder', { onPick })`, `utils/palette.ts`
   with tests): "Vault root", then folders by path; the item's folder, itself and descendants left
   out.
-- `NoteDialogs.vue`: Rename… by name only for notes and folders (Q3), Delete… for folders with
+- `NoteDialogs.vue`: Rename… by name only for notes and folders (owner Q3), Delete… for folders with
   "N notes and M files" (`useVaultNotes`, `useAttachments`) and the `unknown-files` refusal.
 - `useShell`: `folderMoved(vault, from, to)` next to `noteMoved` (tabs, split, URL, recent and last
   note, expanded folders in `useVaultTree`); both applied on the `moved` event in every window; a
@@ -34,12 +34,11 @@ long press, and a move or rename keeps the app (tabs, panes, URL, editors) on th
   pending saves of open editors under the item (`useLeaveGuard` / autosave flush) and stop on a
   failed flush.
 - Toasts and live region: "Moved to <folder>", "N links updated in M notes" counting collateral
-  rewrites (Q5), skipped notes named, refusals by `reason` (EN, FR); a remote vault's
+  rewrites (owner Q5), skipped notes named, refusals by `reason` (EN, FR); a remote vault's
   `refusedMessage`.
 - Remote vaults: Move to…, Rename and (M3) drag shown for `write`/`owner`, status `online` and
-  `server.relink` (Q1 as recommended: hidden without it; New here and Delete stay).
-- A vault with `content_roots`: "Vault root" in Move to… means the first content root (Q4 as
-  recommended).
+  `server.relink` (owner Q1: hidden without it; New here and Delete stay).
+- A vault with `content_roots`: "Vault root" in Move to… means the first content root (owner Q4).
 - `utils/shell.ts` `resolveWikilink` is **not** changed (ADR-028 § 2): its cases are pinned by
   `utils/fixtures/wikilink-resolution.json` (M1b), run by vitest here too.
 

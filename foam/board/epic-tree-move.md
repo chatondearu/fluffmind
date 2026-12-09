@@ -5,7 +5,7 @@ priority: P1
 updated: 2026-12-09
 ---
 
-PRD: [[../../prd/PRD-047-tree-move|PRD-047]] · ADR: [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]] (proposed)
+PRD: [[../../prd/PRD-047-tree-move|PRD-047]] · ADR: [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]] (accepted)
 
 ## Goal
 
@@ -16,10 +16,11 @@ and one commit per move (owner D1a–D5a, 2026-12-09).
 
 ## Gate
 
-Owner decisions D1a–D5a recorded in PRD-047 § 2 (2026-12-09). Open questions PRD-047 § 9 Q1–Q5
-are **pending** with recommendations. M1a depends on none; M1b ships `/health` `relink` (Q1's
-recommendation, harmless if declined); Q1 and Q3–Q5 shape M2, Q2 stays a non-goal unless the
-owner says otherwise. ADR-028 goes `accepted` with the owner's review.
+Owner decisions D1a–D5a recorded in PRD-047 § 2 (2026-12-09). PRD-047 § 9 Q1–Q5 were answered
+by the owner on 2026-12-09: Q1 capability flag and hide (M1b, M2, M3), Q2 = B frontmatter links
+rewritten (M1b), Q3 rename by name only (M2), Q4 "Vault root" = first content root (M2, M3), Q5
+"N links updated in M notes" with collateral rewrites (M2). Nothing is pending; ADR-028
+`accepted`.
 
 ## Slices, in order
 
@@ -28,7 +29,7 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks. One slice in progress at a time
 | # | Card | Size | Blocked by | Side |
 | - | ---- | ---- | ---------- | ---- |
 | M1a | [[tree-move-1a-guards]] | M | — | server (guards incl. `.git/` fix, `PUT` 409 `gone`, `unknown-files`, `moved` event) |
-| M1b | [[tree-move-1b-relink]] | L | M1a | server (`relink.rs`, oracle, transaction, journal, `relink` capability) |
+| M1b | [[tree-move-1b-relink]] | L (upper end, Q2 = B) | M1a | server (`relink.rs`, oracle, body and frontmatter links, transaction, journal, `relink` capability) |
 | M2 | [[tree-move-2-context-menu]] | M | M1b | SPA (row menu, Move to…, Rename, New here, Delete, tabs follow) |
 | M3 | [[tree-move-3-drag-drop]] | M | M2 | SPA (drag and drop) + e2e + docs |
 
@@ -38,7 +39,7 @@ Supersedes [[ui-redesign-tree-folder-actions]] (D1a).
 
 - [ ] M1a, M1b, M2, M3 `done`.
 - [ ] PRD-047 § 10 metrics measured and written in the PRD (M3; PRD `shipped`).
-- [ ] ADR-028 `accepted`.
+- [x] ADR-028 `accepted` (owner, 2026-12-09).
 - [ ] Root `AGENTS.md` (move routes, rewrite, refusals, `PUT` rule, events), `apps/web/AGENTS.md`
       (§ App shell: the row menu, drag and drop), user guide, `CHANGELOG.md`.
 

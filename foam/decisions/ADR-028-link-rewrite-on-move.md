@@ -1,6 +1,6 @@
 # ADR-028 — A move or rename rewrites the links that pointed to it, vault-wide, losslessly, under one lock
 
-- **Status**: proposed (owner decisions D1a–D5a, 2026-12-09, in [[../../prd/PRD-047-tree-move|PRD-047]] § 2; PRD-047 Q1–Q5 pending with the owner; the points marked *technical choice* are the planner's, open to review; revised 2026-12-09 after the orchestrator's review of #230: path-vs-bare oracle, block references, resolver drift, journal, case-folding tests, M1 split, remote capability)
+- **Status**: accepted (owner, 2026-12-09: decisions D1a–D5a and answers Q1–Q5 in [[../../prd/PRD-047-tree-move|PRD-047]] § 2 and § 9; Q2 = B brings frontmatter properties into the rewrite, § 2–4; the points marked *technical choice* are the planner's; revised the same day after the orchestrator's review of #230: path-vs-bare oracle, block references, resolver drift, journal, case-folding tests, M1 split, remote capability)
 - **Date**: 2026-12-09
 - **Tags**: #architecture #storage #editor #git
 - **PRD**: [[../../prd/PRD-047-tree-move|PRD-047]] · Board: [[../board/epic-tree-move|epic-tree-move]]
@@ -86,12 +86,17 @@ What exists and constrains the design:
    - **Markdown links and images** `[x](dest)`, `![x](dest)` and reference definitions
      `[r]: dest`, when `dest` is relative (no scheme, not `/…`, not `#…`) and ends in `.md` or an
      attachment extension (ADR-026's seven).
-   - **Inside the moved notes** too: their folder changed, so their relative links go through the
-     same oracle.
+   - **Frontmatter properties** (owner, PRD-047 Q2 = B, 2026-12-09): string values at any depth,
+     list items included (block `- item` and flow `[a, b]` sequences), never keys. A value holds
+     wikilinks (`up: "[[parent]]"`, `related: ["[[a]]", "[[b]]"]`, resolved as body wikilinks), or
+     **is** a relative path ending in `.md` or an attachment extension (`cover:
+     attachments/a.png`, resolved as a Markdown destination from the note's folder). The index
+     does not read these (no backlink, no graph edge); the oracle does.
+   - **Inside the moved notes** too: their folder changed, so their relative links (body and
+     frontmatter) go through the same oracle.
 
-   Out of scope, left as written: frontmatter values (`up: "[[x]]"`; the index does not read them
-   either; PRD-047 Q2), code, inline code, HTML (`<a href>`, `<img src>`), external URLs, notes
-   outside the vault's content roots (the app does not see them), other vaults.
+   Out of scope, left as written: code, inline code, HTML (`<a href>`, `<img src>`), external URLs,
+   notes outside the vault's content roots (the app does not see them), other vaults.
 
 3. **The new link text.** *Technical choice:* keep the author's form.
    - A wikilink with a path gets the full new path. A bare name gets the new basename when both
@@ -103,14 +108,24 @@ What exists and constrains the design:
      result does not start with `../`; an `<angle bracket>` destination stays one (raw path inside);
      otherwise the path is percent-encoded as the app encodes the links it writes (same fixture
      table as § 2). The `#fragment`, `?query` and `"title"` stay.
+   - A frontmatter value is patched in place, in the YAML block as written, like
+     `parser.rs::patch_yaml_block` (#217, #218) but at the scalar, not the line: only the link
+     text inside the scalar's source span (from the YAML parser's marks) changes; the key, the
+     quoting style, the indentation, the comments and every other line stay. The new text is
+     written in the scalar's own style: plain (only when it stays a plain scalar that reads back
+     the same: no `: `, ` #`, leading indicator), single-quoted (`'` doubled), double-quoted (`"`
+     and `\` escaped), literal block (`|`, raw). A folded block (`>`), or a new text the style
+     cannot hold, is not patched: the note goes to `links.skipped` (§ 4). A path value keeps a
+     path value (no encoding; YAML is not a URL).
 
 4. **Lossless.** An edit replaces the bytes of the link target only; every other byte of the file
-   is copied: frontmatter, line endings, BOM, escapes, blank lines, the rest of the link. Before
-   anything is written, every edited file is checked by parsing it again: same frontmatter value,
-   same title, same link list but for the planned targets. A file that is not UTF-8, whose
-   frontmatter the parser refuses, or that fails the check is **not written**: its id goes to
-   `links.skipped`, the move still happens, and the UI names it. A skipped file is never a reason
-   to write anything else differently.
+   is copied: the rest of the frontmatter block, line endings, BOM, escapes, blank lines, the rest
+   of the link. Before anything is written, every edited file is checked by parsing it again: the
+   frontmatter value equals the old one with only the planned strings changed, same title, same
+   body link list but for the planned targets. A file that is not UTF-8, whose frontmatter the
+   parser refuses, or that fails the check is **not written**: its id goes to `links.skipped`, the
+   move still happens, and the UI names it. A skipped file is never a reason to write anything
+   else differently.
 
 5. **Atomic under the vault lock.** The whole operation holds `Vault::write_lock`, so saves,
    uploads, other moves and the snapshot run before or after it, never in between. Phases:
@@ -206,13 +221,13 @@ What exists and constrains the design:
    - Remote vaults (D5a): `PATCH /api/notes/*`, `PATCH /api/folders/*`, `POST /api/folders` and
      the deletes are already relayed (RS3 `proxied_route`, `Need::Ui`); no proxy change. The remote
      binary does its own rewrite; RS4 relays `moved` with its `to` (a test). A remote running a
-     binary without this ADR would move without rewriting. *Recommended, pending owner (PRD-047
-     Q1):* `/health` gains `relink: true` (M1b); the local registry keeps it from its probe (RS2)
-     and `/api/vaults` gives it as `server.relink` on each remote vault; the SPA **hides** Move to…,
+     binary without this ADR would move without rewriting. Owner, PRD-047 Q1 (2026-12-09):
+     `/health` gains `relink: true` (M1b); the local registry keeps it from its probe (RS2) and
+     `/api/vaults` gives it as `server.relink` on each remote vault; the SPA **hides** Move to…,
      Rename and drag and drop on a remote vault without it (create and delete stay: they rewrite
      nothing).
-   - A vault with `content_roots`: *recommended, pending owner (PRD-047 Q4):* the SPA's "Vault
-     root" target is the first content root (the vault root itself is outside the writable area).
+   - A vault with `content_roots` (owner, PRD-047 Q4, 2026-12-09): the SPA's "Vault root" target
+     is the first content root (the vault root itself is outside the writable area).
    - Agents: no move tool (MCP, `/api/agent/*`); `/core/v1` PATCH gets the rewrite with the rest.
 
 ## Alternatives considered

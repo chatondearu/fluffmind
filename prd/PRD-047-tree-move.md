@@ -1,6 +1,6 @@
 # PRD-047 — Reorganise the file tree: context menu, drag and drop, links that follow
 
-- **Status**: approved (owner decisions D1a–D5a, 2026-12-09: § 2); open questions Q1–Q5 pending in § 9
+- **Status**: approved (owner decisions D1a–D5a, 2026-12-09: § 2; open questions Q1–Q5 answered by the owner, 2026-12-09: § 9)
 - **GitHub**: none (board: [[../foam/board/epic-tree-move|epic-tree-move]])
 - **Date**: 2026-12-09
 - **Tags**: #product #ui #editor #storage
@@ -52,8 +52,8 @@ follow.
 - An undo button: moving back rewrites the links back; history is in the snapshots.
 - Showing attachments (or other files) as tree rows; moving one attachment alone (ADR-026 § 1:
   an attachment moves only with its folder).
-- Rewriting links in frontmatter values, code, HTML, or notes outside the content roots (ADR-028
-  § 2; Q2).
+- Rewriting links in code, HTML, or notes outside the content roots (ADR-028 § 2). Frontmatter
+  properties **are** rewritten (Q2 = B).
 - A "links will be updated in N notes" confirmation (D2a: automatic) or a setting to turn it off.
 - MCP / agent tools to move notes.
 - Drag and drop on touch screens: a long press opens the menu instead (§ 6).
@@ -78,6 +78,9 @@ follow.
       `/core/v1` PATCH the same (one code path). A link written with a path must still resolve by
       exact path after the move; only bare names are exempt while they still resolve uniquely
       (ADR-028 § 2).
+- [ ] Links in frontmatter properties are rewritten too (Q2 = B): wikilinks and relative paths in
+      string values, list items included, patched in place in the YAML block as written (only the
+      link text; key, quoting, indentation and comments kept; ADR-028 § 2–3).
 - [ ] All or nothing under the vault lock; one commit; plan budget 15 s; folder cap 5 000 entries;
       a journal rolls an interrupted move forward at the next start (ADR-028 § 5–6).
 - [ ] `/health` says `relink: true`; remote vaults in `/api/vaults` carry `server.relink` (Q1).
@@ -175,15 +178,18 @@ follow.
   rename by full path, delete); folder rows have none; `noteMoved` renames tabs for one note;
   no drag and drop in the tree; the board has its own card drag and drop.
 
-## 9. Open questions (asked 2026-12-09, pending with the owner, with the recommendation)
+## 9. Decisions on the open questions (owner, 2026-12-09)
 
-| # | Question | Recommendation |
-| - | -------- | -------------- |
-| Q1 | A remote server running a FluffMind older than M1b would move without rewriting links. What does the app do on its vaults? | **A capability flag, and hide.** `/health` gains `relink: true` (M1b); the local registry keeps it from its probe and `/api/vaults` gives `server.relink`; Move to…, Rename and drag are **hidden** on a remote vault without it (New here and Delete stay: they rewrite nothing). Better than a toast after the links already broke. |
-| Q2 | Links in frontmatter properties (`up: "[[parent]]"`, which Obsidian updates since 1.4): rewrite them too? | **No in v1.** The index, backlinks and graph do not read them either, and the frontmatter stays byte for byte; a card if it bites (it needs a YAML-aware splice like `patch_note_file`). |
-| Q3 | "Rename…" takes a full path today (so it also moves). Keep that, or name only with "Move to…" for the folder? | **Name only** (Obsidian, Notion): one action, one meaning; a `/` typed says "Use Move to…". |
-| Q4 | In a vault with `content_roots` (e.g. only `docs/`), what is "Vault root" in Move to… and the root drop zone? | **The first content root** (as PRD-046 Q1 did for `attachments/`): the vault root itself is outside the writable area (ADR-012). |
-| Q5 | The result toast: "N links updated in M notes", collateral rewrites (bare links to another note made ambiguous) included? | **Yes**: every byte the move changed is counted, so the user can check them in the snapshot. |
+Asked on 2026-12-09 with the planner's recommendation; the owner answered all five the same day.
+None is open any more: the cards follow these answers unconditionally.
+
+| # | Question | Recommendation | Owner (2026-12-09) |
+| - | -------- | -------------- | ------------------ |
+| Q1 | A remote server running a FluffMind older than M1b would move without rewriting links. What does the app do on its vaults? | A capability flag, and hide: `/health` gains `relink: true` (M1b); the local registry keeps it from its probe and `/api/vaults` gives `server.relink`; Move to…, Rename and drag are hidden on a remote vault without it (New here and Delete stay: they rewrite nothing). | **Yes.** |
+| Q2 | Links in frontmatter properties (`up: "[[parent]]"`, which Obsidian updates since 1.4): rewrite them too? | No in v1 (the index does not read them either). | **B: yes, in v1.** Wikilinks and relative paths in string values, list items included, rewritten by a lossless in-place patch like `parser.rs::patch_yaml_block` (#217, #218): only the link text changes, YAML comments and quoting kept; frontmatter cases in M1b's fixtures and oracle (ADR-028 § 2–4). |
+| Q3 | "Rename…" takes a full path today (so it also moves). Keep that, or name only with "Move to…" for the folder? | Name only (Obsidian, Notion); a `/` typed says "Use Move to…". | **Yes.** |
+| Q4 | In a vault with `content_roots` (e.g. only `docs/`), what is "Vault root" in Move to… and the root drop zone? | The first content root (as PRD-046 Q1 did for `attachments/`): the vault root itself is outside the writable area (ADR-012). | **Yes.** |
+| Q5 | The result toast: "N links updated in M notes", collateral rewrites (bare links to another note made ambiguous) included? | Yes: every link the move changed is counted. | **Yes.** |
 
 ## 10. Success metrics
 
