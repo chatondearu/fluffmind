@@ -285,15 +285,22 @@ remote vault).
   field): a dot segment in the source or target `400 hidden`; a symlinked source, or a source or
   target under a symlinked folder, `409 symlink`; a folder into itself or a descendant (on
   segments) `400 into-itself`; a taken target `409 exists` (no overwrite, no auto-rename); a
-  folder holding more than `vault::MOVE_CAP` (5 000) entries `413 too-large`. Each vault probes
-  at open whether its file system folds case (`Config::folds_case` overrides it in tests, so
-  Linux CI runs those cases): then collision and into-itself compare case-folded paths and a
-  case-only rename of the same item goes through a temp name. `PUT /api/notes/{id}` with
+  folder holding more than `vault::MOVE_CAP` (5 000) entries `413 too-large`. A target is taken
+  when the file system finds an entry under its name that is not the source (dev + inode), and
+  the rename itself never replaces (`fsio::rename_noreplace`: `renamex_np(RENAME_EXCL)` on macOS,
+  `renameat2(RENAME_NOREPLACE)` on Linux, a check then a rename elsewhere), so a file another
+  program creates meanwhile is a 409 too. Each vault probes at open whether its file system
+  folds case (`Config::folds_case` overrides it in tests, so Linux CI runs those cases): then
+  paths compare case-folded and in NFC (`Vault::fold`: collision against the folder's listing,
+  into-itself, a canonical path that comes back in its on-disk case), and a target naming the
+  source itself (a case or Unicode variant) moves through a temp name. `PUT /api/notes/{id}` with
   `expectedContentHash` on a missing note is `409 gone` (an editor open on a moved note never
   recreates it); without a hash it still creates. `DELETE /api/folders/{path}?recursive=1`
   refuses a folder holding anything the app does not show (a file neither note nor attachment
   nor folder marker, a symlink, a dot entry; or the folder itself a symlink): `409
-  unknown-files`. A move emits `moved` (`id`, `to`, `folder`; `AppState::emit_moved`) before
+  unknown-files`; file-manager leftovers (`vault::OS_JUNK`: `.DS_Store`, `Thumbs.db`,
+  `desktop.ini`, and `._<name>` next to a `<name>` the app shows) go with the folder (owner
+  decision pending). A move emits `moved` (`id`, `to`, `folder`; `AppState::emit_moved`) before
   the `deleted` + `created` (note) or `tree` (folder) kept for today's listeners; `/api/events`
   gives it as `reason: "moved"`, `path`, `to`, `folder`, and RS4 relays it. Tests:
   `tests/move_guards.rs`.

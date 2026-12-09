@@ -1,12 +1,13 @@
 ---
 title: "fix(server): move/rename guards, PUT 409 gone, unknown-files delete guard, moved event"
-status: backlog
+status: in-review
 priority: P1
 updated: 2026-12-09
 ---
 
 Epic: [[epic-tree-move]] · PRD [[../../prd/PRD-047-tree-move|PRD-047]] § 6 (server) ·
-ADR [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]] § 6, § 7, § 9.
+ADR [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]] § 6, § 7, § 9. ·
+PR [#231](https://github.com/chatondearu/fluffmind/pull/231)
 
 ## Goal
 
@@ -36,20 +37,20 @@ place, and the `moved` event the SPA needs.
 
 ## Acceptance
 
-- [ ] `PATCH /api/folders/a {newPath: ".git/x"}`, `{newPath: "a/.hidden"}`, a source under `.foam`
+- [x] `PATCH /api/folders/a {newPath: ".git/x"}`, `{newPath: "a/.hidden"}`, a source under `.foam`
       → 400 `hidden`, nothing moved.
-- [ ] Symlinked source folder, symlinked target parent → refused, nothing moved.
-- [ ] `a` → `a/b` (400 `into-itself`); with the case-fold override, `A` → `a/b` too.
-- [ ] Collision → 409 `exists`; with the case-fold override, `Note` vs `note` → 409 and the
+- [x] Symlinked source folder, symlinked target parent → refused, nothing moved.
+- [x] `a` → `a/b` (400 `into-itself`); with the case-fold override, `A` → `a/b` too.
+- [x] Collision → 409 `exists`; with the case-fold override, `Note` vs `note` → 409 and the
       case-only rename `Note` → `note` succeeds (Linux CI); the real APFS case-only rename checked by
       hand on macOS, written in the PR.
-- [ ] A folder over the cap → 413 `too-large`.
-- [ ] `PUT` with a hash on a moved note → 409 `gone`, no file at the old path; `PUT` without a hash
+- [x] A folder over the cap → 413 `too-large`.
+- [x] `PUT` with a hash on a moved note → 409 `gone`, no file at the old path; `PUT` without a hash
       still creates.
-- [ ] Recursive delete of a folder holding a `.txt`, a symlink or a `.git` → 409 `unknown-files`;
+- [x] Recursive delete of a folder holding a `.txt`, a symlink or a `.git` → 409 `unknown-files`;
       notes, attachments and markers only → deleted.
-- [ ] `moved` reaches `/api/events` and a relayed remote stream with `to`.
-- [ ] `cargo fmt`, `clippy -D warnings`, `cargo test`, `pnpm run parity` green.
+- [x] `moved` reaches `/api/events` and a relayed remote stream with `to`.
+- [x] `cargo fmt`, `clippy -D warnings`, `cargo test`, `pnpm run parity` green.
 
 ## Guard tests
 
@@ -61,3 +62,11 @@ place, and the `moved` event the SPA needs.
 
 - No new route: `need`, `device_route`, `proxied_route` and the route-table tests unchanged.
 - Root `AGENTS.md`: refusals, the `PUT` rule, `unknown-files`, the `moved` event.
+- Shipped: a symlinked source or target folder answers `409 { reason: "symlink" }` (ADR-028 § 6
+  names the guard, not its reason); `/api/events` `moved` also carries `folder`.
+- Review fixes (#231): a taken target is the file system's answer (an entry that is not the
+  source by dev + inode) plus, where case folds, the folder's listing in NFC and case-folded;
+  renames never replace (`fsio::rename_noreplace`); a path given in another case than on disk
+  names the item; recursive delete takes `.DS_Store`, `Thumbs.db`, `desktop.ini` and an
+  AppleDouble `._<name>` next to a shown `<name>` with the folder (`vault::OS_JUNK`; the
+  recommendation, owner decision pending).
