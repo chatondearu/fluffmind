@@ -1,13 +1,13 @@
 ---
 title: "feat(web): tree row menu (right-click, ⋯, long press) with Move to…, Rename, New here, Delete"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-09
 blocked_by: [tree-move-1b-relink, tree-move-1c-frontmatter-links]
 ---
 
 Epic: [[epic-tree-move]] · PRD [[../../prd/PRD-047-tree-move|PRD-047]] § 6 (SPA) ·
-ADR [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]] § 7.
+ADR [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]] § 7. PR: #234.
 
 ## Goal
 
