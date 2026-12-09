@@ -47,18 +47,21 @@ long press, and a move or rename keeps the app (tabs, panes, URL, editors) on th
 
 ## Acceptance
 
-- [ ] Right-click, `⋯` and long press open the same menu on note and folder rows; Esc returns the
+- [x] Right-click, `⋯` and long press open the same menu on note and folder rows; Esc returns the
       focus to the row; keyboard only: every action reachable.
 - [ ] Move to… moves a note and a folder (local vault and the `e2e` remote instance), links
-      rewritten (M1b), tabs/split/URL follow, toast and live region say it.
-- [ ] Rename… (name only), New note here (opens it, folder expanded), New folder here, Delete…
+      rewritten (M1b), tabs/split/URL follow, toast and live region say it. Local vault: done
+      (`tree-move.spec.ts`); the remote instance in a browser: [[tree-move-2b-remote-e2e]].
+- [x] Rename… (name only), New note here (opens it, folder expanded), New folder here, Delete…
       (counts; `unknown-files` message) work; collision shows the `exists` sentence.
-- [ ] Window B: a clean editor on a moved/rewritten note reloads; a dirty one keeps its text and
+- [x] Window B: a clean editor on a moved/rewritten note reloads; a dirty one keeps its text and
       shows the conflict on save (no overwrite, no note recreated at the old path).
 - [ ] A `read` member (team instance) sees no writing item; a remote vault offline shows the RS6
-      message; a remote without `server.relink` shows no Move to… or Rename.
+      message; a remote without `server.relink` shows no Move to… or Rename. Built and pinned by
+      vitest (`vaultRights`, `rowMenu`); in a browser: [[tree-move-2b-remote-e2e]].
 - [ ] `cda-design-loop` at 375 / 768 / 1440, both themes; axe clean; EN + FR strings; `pnpm lint`,
-      `typecheck`, `test` green.
+      `typecheck`, `test` green. All but axe (no axe runner in the repo yet:
+      [[tree-move-2b-remote-e2e]]); the loop found the menus under the mobile drawer (fixed: layer 66).
 
 ## Guard tests
 
@@ -70,3 +73,7 @@ long press, and a move or rename keeps the app (tabs, panes, URL, editors) on th
 ## Notes
 
 - `apps/web/AGENTS.md` § App shell: the row menu, `folderMoved`, the `moved` event.
+- Shipped as `itemMoved(vault, from, to | null, folder)` (one function for notes, folders and
+  deletes). `/api/vaults` gives `root` (first content root) so the SPA knows Q4's "Vault root".
+  Two parity tests (`found.dialog`, `shell.row-menu`) read the app's name-only Rename field (Q3)
+  next to the prototype's "File path".

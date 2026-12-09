@@ -10,6 +10,7 @@ import { useI18n } from 'vue-i18n'
 
 import { useAttachments } from '../../composables/useAttachments'
 import { flushNotes } from '../../composables/useOpenNotes'
+import { vaultInfo } from '../../composables/useVaults'
 import { notesOf, refreshVaultNotes, setFolderExpanded } from '../../composables/useVaultTree'
 import { parentFolder } from '../../utils/palette'
 import { refusedMessage } from '../../utils/remotes'
@@ -28,6 +29,8 @@ function refusedText(error: unknown, params: { name: string, folder: string }) {
   return refusal(error, t, params) ?? refusedMessage(error, t) ?? data?.error ?? t('sidebar.actionFailed')
 }
 const name = (path: string) => path.slice(path.lastIndexOf('/') + 1)
+/** A folder as the dialogs say it: "Vault root" for the vault's first content root or root (Q4). */
+const folderText = (vault: string, folder: string) => folder === (vaultInfo(vault)?.root ?? '') ? t('tree.vaultRoot') : folder
 
 const renameOpen = computed({
   get: () => !!state.value.renaming,
@@ -100,7 +103,7 @@ async function remove() {
     await $fetch(folder ? `${folderApi(item.vault, item.id)}&recursive=1` : noteApi(item.vault, item.id), { method: 'DELETE', body: {} })
   }
   catch (error) {
-    toast.show(refusedText(error, { name: name(item.id), folder: parentFolder(item.id) }), 'error')
+    toast.show(refusedText(error, { name: name(item.id), folder: folderText(item.vault, parentFolder(item.id)) }), 'error')
     return
   }
   toast.show(t('shell.delete.done', { path: folder ? item.id : `${item.id}.md` }))
@@ -131,7 +134,7 @@ async function createFolder() {
     await $fetch(vaultApi(target.vault, 'folders'), { method: 'POST', body: { path } })
   }
   catch (error) {
-    folderError.value = refusedText(error, { name: typed, folder: target.parent || t('tree.vaultRoot') })
+    folderError.value = refusedText(error, { name: typed, folder: folderText(target.vault, target.parent) })
     return
   }
   state.value.creatingFolder = null
@@ -150,7 +153,7 @@ async function createFolder() {
     <FluffmindTextField
       v-model="newName"
       :label="t('tree.rename.name')"
-      :help="t('tree.rename.help', { folder: parentFolder(state.renaming?.id ?? '') || t('tree.vaultRoot') })"
+      :help="t('tree.rename.help', { folder: folderText(state.renaming?.vault ?? '', parentFolder(state.renaming?.id ?? '')) })"
       :error="nameError"
       autocomplete="off"
       spellcheck="false"
@@ -175,7 +178,7 @@ async function createFolder() {
     <FluffmindTextField
       v-model="folderName"
       :label="t('tree.rename.name')"
-      :help="t('tree.newFolder.help', { folder: state.creatingFolder?.parent || t('tree.vaultRoot') })"
+      :help="t('tree.newFolder.help', { folder: folderText(state.creatingFolder?.vault ?? '', state.creatingFolder?.parent ?? '') })"
       :error="folderError"
       autocomplete="off"
       spellcheck="false"
