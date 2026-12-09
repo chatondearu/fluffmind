@@ -50,4 +50,4 @@ Supersedes [[ui-redesign-tree-folder-actions]] (D1a).
   resolves for backlinks and the graph; ADR-028's oracle cuts it for the rewrite only (parity).
 - [[tree-move-1c-frontmatter-links]]: split out of M1b (orchestrator, 2026-12-09, PR size). M1b
   finds frontmatter links and lists their notes in `links.skipped` without writing them; M1c
-  patches them in place (owner Q2 = B). Blocks M2.
+  patches them in place (owner Q2 = B). Blocks M2. Shipped in #233.
