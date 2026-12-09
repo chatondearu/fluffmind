@@ -68,5 +68,7 @@ place, and the `moved` event the SPA needs.
   source by dev + inode) plus, where case folds, the folder's listing in NFC and case-folded;
   renames never replace (`fsio::rename_noreplace`); a path given in another case than on disk
   names the item; recursive delete takes `.DS_Store`, `Thumbs.db`, `desktop.ini` and an
-  AppleDouble `._<name>` next to a shown `<name>` with the folder (`vault::OS_JUNK`; the
-  recommendation, owner decision pending).
+  AppleDouble `._<name>` (magic number checked) next to a shown `<name>` with the folder
+  (`vault::OS_JUNK`; the recommendation, owner decision pending). A case-only rename is one
+  step where the file system takes it, else a temp name with a journal finished at the next
+  open; a refused no-replace flag is logged once per vault; answers name the indexed id.
