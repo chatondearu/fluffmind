@@ -1,6 +1,6 @@
 ---
 title: "feat(web): remote vaults in the switcher, Settings → Servers, offline vault page"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-09
 blocked_by: [remote-servers-4-event-relay]
@@ -37,10 +37,18 @@ with their status; an offline or signed-out vault says so instead of failing.
 
 ## Acceptance
 
-- [ ] Add a server, see its vaults grouped in the switcher, open one, remove the server: its
+- [x] Add a server, see its vaults grouped in the switcher, open one, remove the server: its
       vaults leave the switcher and the "last vault" falls back to a local one.
-- [ ] A `read` remote vault opens read-only (same as a local `read` grant).
-- [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` green; no hard-coded string.
+- [x] A `read` remote vault opens read-only (same as a local `read` grant).
+- [x] `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` green; no hard-coded string.
+
+PR: https://github.com/chatondearu/fluffmind/pull/223
+
+Notes: `GET /api/session` adds `remotes: true` where `/api/remotes` exists (the SPA shows
+Servers without probing every remote), and `/api/vaults`' `server` adds `origin` (the "Manage on"
+link). The email field of Add appears once the server answers `reason: "email"` (the browser never
+calls the remote's `/health`). The offline page shows on the vault home, a note and the graph
+(`remoteFailure` of the relayed 502), never over an editor already open (RS6 keeps its buffer).
 
 ## Guard tests
 
