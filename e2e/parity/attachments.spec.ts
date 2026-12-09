@@ -271,7 +271,8 @@ test('attachments: paste, drop and Attach file upload into attachments/; a reade
     const pasted = main.locator('img[src^="/api/attachments/attachments/pasted-"]')
     await expect(pasted).toHaveJSProperty('naturalWidth', 1)
     const pasteMs = Date.now() - started
-    test.info().annotations.push({ type: 'paste to image', description: `${pasteMs} ms` })    expect(pasteMs).toBeLessThan(2000)
+    test.info().annotations.push({ type: 'paste to image', description: `${pasteMs} ms` })
+    expect(pasteMs).toBeLessThan(2000)
 
     // Drop a PDF on "Second": its name is sanitized; headless Chromium shows the card.
     await page.getByTestId('block-text').filter({ hasText: 'Second' }).evaluate((el, bytes) => {
