@@ -879,6 +879,11 @@
   },
   "tree": {
     "actionsFor": "Plus d’actions pour {name}",
+    "askMove": {
+      "confirm": "Déplacer quand même",
+      "description": "Une note ouverte ici a des modifications non enregistrées. Si le déplacement réécrit ses liens, leur enregistrement sera refusé. Copiez-les d’abord, ou déplacez quand même.",
+      "title": "Déplacer avec des modifications non enregistrées ?"
+    },
     "deleteFolder": {
       "description": "{notes} et {files} dans {path} seront supprimés. Avec les instantanés Git, le dernier instantané les garde."
     },
@@ -929,7 +934,7 @@
       "too-large": "elle est trop volumineuse",
       "unread-link": "un lien est écrit d’une façon que FluffMind ne lit pas",
       "unreadable": "elle n’a pas pu être lue",
-      "wikilink-chars": "le nouveau chemin contient # | [ ] ou ^"
+      "wikilink-chars": "le nouveau chemin contient # {'|'} [ ] ou ^"
     },
     "skippedNote": "{name} ({reason})",
     "unsaved": "Une note qu’il contient a des modifications non enregistrées. Enregistrez-les ou copiez-les d’abord, puis réessayez.",

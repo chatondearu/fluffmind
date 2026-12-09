@@ -66,17 +66,21 @@ a class in `server.rs::need` and a row in its route-table tests.
   the top bar's note `⋯` (`NoteMenu`) shows the same note items. A reader gets no writing item
   and a folder row no menu; a remote vault writes only `online`, and Move to… / Rename need its
   `server.relink` (Q1). Move to… is the palette's `folder` mode (`usePalette().open('folder',
-  { moving, onPick })`: "Vault root" = the vault's `root`, its first content root, Q4). Rename
-  is by name only (Q3). Moves go through `useShell().relocate` (the editors under the item save
-  first, `composables/useOpenNotes.ts` `flushNotes`, and a failed save stops it), then
-  `itemMoved(vault, from, to | null, folder)`: tabs, split, URL, recent and last note, open
-  folders (`useVaultTree` `moveExpanded`). The sidebar's event stream calls `vaultEvent`: a
-  `moved` event runs `itemMoved` in every window (a timed-out call is followed too), a
-  `note-write` bumps `changedNotes`, and `NotePane` reloads a clean editor whose file hash
-  changed; a dirty one keeps its text and its save gets the 409 (`gone`: `note.gone`). The
-  answer's `links` and refusals read through `moveSummary` / `refusal` (`tree.skipped.*`,
-  `tree.refused.*`: a new reason the binary gives needs its sentence there, EN and FR).
-  Browser checks: the app-only `e2e/parity/tree-move.spec.ts`.
+  { moving, onPick })`: with the vault's `roots` (content roots), only folders in them, the
+  first being "Vault root", Q4). Rename is by name only (Q3). Moves go through
+  `useShell().relocate`: every editor of the vault saves first (`composables/useOpenNotes.ts`
+  `flushVault`: the move may rewrite any note's links); one under the item still unsaved stops
+  it, one elsewhere asks "Move anyway?" (`askMove`, in `NoteDialogs`); a delete saves the
+  item's own (`flushNotes`). Then `itemMoved(vault, from, to | null, folder)`: tabs, split,
+  URL, recent and last note, open folders (`useVaultTree` `moveExpanded`). The sidebar's event
+  stream calls `vaultEvent`: a `moved` event runs `itemMoved` in every window (a timed-out call
+  is followed too), a `note-write` bumps `changedNotes` and an `index` `changedVaults`, and
+  `NotePane` reloads a clean editor whose file hash changed, or closes a clean pane whose note
+  is gone (404: deleted elsewhere); a dirty one keeps its text and its save gets the 409
+  (`gone`: `note.gone`). The answer's `links` and refusals read through `moveSummary` /
+  `refusal` (`tree.skipped.*`, `tree.refused.*`: a new reason the binary gives needs its
+  sentence there, EN and FR; a literal `|` in a message is `{'|'}`, else vue-i18n cuts it as a
+  plural). Browser checks: the app-only `e2e/parity/tree-move.spec.ts`.
 
 ## Command palette (PRD-044 UI-4)
 

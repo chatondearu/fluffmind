@@ -423,7 +423,7 @@ impl Client {
 /// A remote's state (ADR-025 § 7), stored with it.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Probe {
-    /// Its vault list: `[{ id, name, role, root? }]`, and whether its moves rewrite links (`relink` of
+    /// Its vault list: `[{ id, name, role, roots? }]`, and whether its moves rewrite links (`relink` of
     /// its `/health`, ADR-028 § 9).
     Online(Vec<Value>, bool),
     Offline,
@@ -442,6 +442,13 @@ impl Probe {
             Self::Incompatible => "incompatible",
         }
     }
+}
+
+/// A remote vault's `roots` (its content roots, PRD-047 Q4) when it is a non-empty list of
+/// strings; anything else is left out.
+fn content_roots(vault: &Value) -> Option<Value> {
+    let roots = vault["roots"].as_array()?;
+    (!roots.is_empty() && roots.iter().all(Value::is_string)).then(|| Value::Array(roots.clone()))
 }
 
 /// `GET /health` (the same `api`?) then `GET /api/vaults` with the credential, both within
@@ -475,8 +482,8 @@ pub(crate) async fn probe(client: &Client, token: &str) -> Probe {
                         .map(|v| {
                             let mut vault =
                                 json!({ "id": v["id"], "name": v["name"], "role": v["role"] });
-                            if v["root"].is_string() {
-                                vault["root"] = v["root"].clone();
+                            if let Some(roots) = content_roots(v) {
+                                vault["roots"] = roots;
                             }
                             vault
                         })
@@ -1135,8 +1142,8 @@ async fn remove(
 // --- Remote vaults (RS3) ---------------------------------------------------------------------
 
 /// Each remote's last vault list for the local `GET /api/vaults` (PRD-045 § 6, Q1): `{ id:
-/// "<server>~<vault>", name, role, root?, server: { id, name, origin, relink }, status }` (`root`:
-/// its first content root, the app's "Vault root", PRD-047 Q4; `relink`: its
+/// "<server>~<vault>", name, role, roots?, server: { id, name, origin, relink }, status }`
+/// (`roots`: its content roots, where the app moves items, PRD-047 Q4; `relink`: its
 /// moves rewrite links, PRD-047 Q1; `origin`: the SPA's
 /// "Manage on <server>" link, RS5), a remote's vaults kept whatever its status. Remotes probed `STATUS_TTL` ago or more are probed again (once at a
 /// time each), in parallel; the list waits `LIST_WAIT` for them at most, then answers what is
@@ -1191,8 +1198,8 @@ pub(crate) async fn vaults(state: &Shared) -> Vec<Value> {
                 "server": { "id": row.id, "name": row.name, "origin": row.origin, "relink": row.relink },
                 "status": row.status,
             });
-            if vault["root"].is_string() {
-                item["root"] = vault["root"].clone();
+            if let Some(roots) = content_roots(&vault) {
+                item["roots"] = roots;
             }
             items.push(item);
         }
@@ -2077,8 +2084,9 @@ mod tests {
                         let list = json!([
                             { "id": "notes", "name": "Notes", "role": "owner", "extra": 1 },
                             { "id": 5 },
-                            { "id": "docs", "name": "Docs", "role": "read", "root": "foam" },
-                            { "id": "odd", "name": "Odd", "role": "read", "root": 3 },
+                            { "id": "docs", "name": "Docs", "role": "read", "roots": ["foam", "notes"] },
+                            { "id": "odd", "name": "Odd", "role": "read", "roots": ["foam", 3] },
+                            { "id": "none", "name": "None", "role": "read", "roots": [] },
                         ]);
                         (vaults, Json(list))
                     }),
@@ -2091,12 +2099,13 @@ mod tests {
         assert_eq!(
             probe_of(remote(REMOTE_API, StatusCode::OK)).await,
             // A remote whose `/health` has no `relink`: its moves rewrite no link. A vault's
-            // first content root (`root`, PRD-047 Q4) is kept when it is a string.
+            // content roots (`roots`, PRD-047 Q4) are kept when they are a list of strings.
             Probe::Online(
                 vec![
                     json!({ "id": "notes", "name": "Notes", "role": "owner" }),
-                    json!({ "id": "docs", "name": "Docs", "role": "read", "root": "foam" }),
+                    json!({ "id": "docs", "name": "Docs", "role": "read", "roots": ["foam", "notes"] }),
                     json!({ "id": "odd", "name": "Odd", "role": "read" }),
+                    json!({ "id": "none", "name": "None", "role": "read" }),
                 ],
                 false
             )

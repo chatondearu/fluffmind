@@ -7,7 +7,7 @@ import { slugifyNoteId } from '../utils/note-document'
 import { parentFolder, pushRecent } from '../utils/palette'
 import { refusedMessage } from '../utils/remotes'
 import { leaveRightPane } from './useLeaveGuard'
-import { flushNotes, noteChanged } from './useOpenNotes'
+import { flushVault, noteChanged, vaultChanged } from './useOpenNotes'
 import { vaultInfo } from './useVaults'
 import type { VaultInvalidateClientEvent } from './useVaultInvalidate'
 import { closeTab, movedTo, moveTabs, movesWith, openTab, type Tabs } from '../utils/shell'
@@ -43,6 +43,9 @@ const tabsKey = (vault: string) => `fluffmind-tabs:${vault}`
 const lastNoteKey = (vault: string) => `fluffmind-last-note:${vault}`
 const recentKey = (vault: string) => `fluffmind-recent:${vault}`
 const LAST_VAULT_KEY = 'fluffmind-last-vault'
+
+/** The pending "Move anyway?" answer (one at a time). */
+let moveAnswer: ((go: boolean) => void) | null = null
 
 /** The vault's recently shown notes, most recent first (the palette's "Recent"). */
 export function recentNotes(vault: string): string[] {
@@ -86,6 +89,8 @@ export function useShell() {
     deleting: null as (NoteRef & { title: string }) | null,
     /** "New folder here": the folder it goes in ('' = the vault root). */
     creatingFolder: null as { vault: string, parent: string } | null,
+    /** A move waits for "Move anyway?" (`askMove`). */
+    askingMove: false,
   }))
   const palette = usePalette()
   const allTabs = useState<Record<string, Tabs>>('shell-tabs', () => ({}))
@@ -271,20 +276,39 @@ export function useShell() {
     return navigateTo(open ? notePath(vault, open) : `/v/${encodeURIComponent(vault)}`, { replace: true })
   }
 
-  /** "Vault root" of a vault: its first content root when it has some (PRD-047 Q4). */
+  /** "Move anyway?" (`NoteDialogs`): true to move past an unsaved edit in another note. */
+  function askMove(): Promise<boolean> {
+    moveAnswer?.(false)
+    state.value.askingMove = true
+    return new Promise((resolve) => {
+      moveAnswer = resolve
+    })
+  }
+
+  function answerMove(go: boolean) {
+    moveAnswer?.(go)
+    moveAnswer = null
+    state.value.askingMove = false
+  }
+
+  /** A folder as the toasts say it: "Vault root" for the root or the first content root (Q4). */
   function folderLabel(vault: string, folder: string) {
-    return folder === (vaultInfo(vault)?.root ?? '') ? t('tree.vaultRoot') : folder
+    return folder === (vaultInfo(vault)?.roots?.[0] ?? '') ? t('tree.vaultRoot') : folder
   }
 
   /**
    * Moves or renames a note or folder to `to` (ADR-028): the editors in it save first (a failed
    * save stops it), then tabs, panes and the URL follow, and a toast (a live region) says where
-   * it went and the links rewritten. Returns the refusal as a sentence, or null once moved.
+   * it went and the links rewritten. Returns the refusal as a sentence, or null once moved (or
+   * when the user chose not to move past an unsaved edit elsewhere).
    */
   async function relocate(vault: string, from: string, to: string, folder: boolean): Promise<string | null> {
     const name = to.slice(to.lastIndexOf('/') + 1)
     const where = folderLabel(vault, parentFolder(to))
-    if (!await flushNotes(vault, from, folder)) return t('tree.unsaved')
+    const unsaved = await flushVault(vault, from, folder)
+    if (unsaved.item) return t('tree.unsaved')
+    // An edit elsewhere the move may rewrite under it: the user chooses.
+    if (unsaved.others && !await askMove()) return null
     let answer: { id?: string, path?: string, links?: LinksReport }
     try {
       answer = folder
@@ -312,10 +336,14 @@ export function useShell() {
     })
   }
 
-  /** A vault event: a move made anywhere is followed; a note written elsewhere may reload. */
+  /**
+   * A vault event: a move made anywhere is followed; a note written or deleted elsewhere is
+   * checked by its pane (`NotePane`), every pane on an `index` event (a folder deleted).
+   */
   function vaultEvent(vault: string, event: VaultInvalidateClientEvent) {
     if (event.reason === 'moved' && event.path && event.to) void itemMoved(vault, event.path, event.to, !!event.folder)
     else if (event.reason === 'note-write' && event.noteId) noteChanged(vault, event.noteId)
+    else if (event.reason === 'index') vaultChanged(vault)
   }
 
   return {
@@ -336,6 +364,7 @@ export function useShell() {
     todaysNote,
     itemMoved,
     relocate,
+    answerMove,
     moveTo,
     vaultEvent,
     toggleSidebar: () => { state.value.sidebarHidden = !state.value.sidebarHidden },

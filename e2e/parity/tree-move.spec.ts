@@ -213,6 +213,14 @@ test('window B follows a move: a clean editor reloads, a dirty one keeps its tex
     await expect(b.getByRole('alert').filter({ hasText: 'This note was moved or deleted elsewhere' })).toBeVisible()
     expect(await note(a, url, 'w/dirty')).toBeNull()
     expect(await note(a, url, 'target/dirty')).toBe('# Dirty\n\nFirst line\n')
+
+    // Deleted from window A: C's clean pane on it goes, as a delete made there would.
+    await c.goto(`${url}/v/handbook/n/target/clean`)
+    await expect(c.getByRole('heading', { level: 1, name: 'Clean' })).toBeVisible()
+    const deleted = await a.request.delete(`${url}/api/notes/target/clean?vault=handbook`, { data: {} })
+    expect(deleted.status()).toBe(200)
+    await expect(c).not.toHaveURL(/target\/clean/)
+    await expect(c.getByRole('navigation', { name: 'Open notes' }).getByRole('link', { name: 'Clean' })).toHaveCount(0)
   }
   finally {
     await context.close()

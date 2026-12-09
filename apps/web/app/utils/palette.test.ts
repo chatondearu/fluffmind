@@ -152,13 +152,22 @@ describe('folder mode (Move to…, PRD-047)', () => {
   })
 
   it('makes the first content root the vault root, and offers nothing outside it (Q4)', () => {
-    const roots = folderPaths(['docs/a', 'docs/sub/b', 'src/c'])
-    const list = items({ mode: 'folder', folders: roots, root: 'docs', rootLabel: 'Vault root', moving: { path: 'docs/sub/b', folder: false } })
+    const folders = folderPaths(['docs/a', 'docs/sub/b', 'src/c'])
+    const list = items({ mode: 'folder', folders, roots: ['docs'], rootLabel: 'Vault root', moving: { path: 'docs/sub/b', folder: false } })
     expect(list).toEqual([
       { kind: 'folder', group: 'folders', path: 'docs', label: 'Vault root', root: true },
     ])
-    expect(items({ mode: 'folder', folders: roots, root: 'docs', rootLabel: 'Vault root', moving: { path: 'docs/a', folder: false } })
+    expect(items({ mode: 'folder', folders, roots: ['docs'], rootLabel: 'Vault root', moving: { path: 'docs/a', folder: false } })
       .map(i => i.kind === 'folder' && i.path)).toEqual(['docs/sub'])
+  })
+
+  it('offers the folders of every content root, the others by their own path', () => {
+    const folders = folderPaths(['docs/a', 'docs/sub/b', 'notes/c', 'notes/deep/d', 'src/e', 'notes-old/f'])
+    const list = items({ mode: 'folder', folders, roots: ['docs', 'notes'], rootLabel: 'Vault root', moving: { path: 'docs/sub/b', folder: false } })
+    expect(list.map(i => i.kind === 'folder' && (i.root ? `/${i.path}` : i.path))).toEqual(['/docs', 'notes', 'notes/deep'])
+    // A note at the top of the second root: that root is where it is, the first one is not.
+    expect(items({ mode: 'folder', folders, roots: ['docs', 'notes'], rootLabel: 'Vault root', moving: { path: 'notes/c', folder: false } })
+      .map(i => i.kind === 'folder' && i.path)).toEqual(['docs', 'docs/sub', 'notes/deep'])
   })
 })
 

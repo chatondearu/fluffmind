@@ -74,6 +74,9 @@ long press, and a move or rename keeps the app (tabs, panes, URL, editors) on th
 
 - `apps/web/AGENTS.md` § App shell: the row menu, `folderMoved`, the `moved` event.
 - Shipped as `itemMoved(vault, from, to | null, folder)` (one function for notes, folders and
-  deletes). `/api/vaults` gives `root` (first content root) so the SPA knows Q4's "Vault root".
+  deletes). `/api/vaults` gives `roots` (the content roots): Move to… lists the folders of every
+  root, the first being Q4's "Vault root". A move saves every open editor of the vault first and
+  asks when one elsewhere still holds edits; a note deleted in another window closes a clean
+  pane there (review of #234).
   Two parity tests (`found.dialog`, `shell.row-menu`) read the app's name-only Rename field (Q3)
   next to the prototype's "File path".
