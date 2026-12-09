@@ -20,6 +20,7 @@ export default defineConfig({
         text: 'Guide',
         items: [
           { text: 'Getting started', link: '/guide/getting-started' },
+          { text: 'Organise notes and folders', link: '/guide/organise-notes' },
           { text: 'Images and PDFs', link: '/guide/attachments' },
           { text: 'Self-hosting', link: '/guide/self-hosting' },
           { text: 'Connect to a remote server', link: '/guide/remote-servers' },
