@@ -3,7 +3,8 @@ import { DropdownMenuContent, DropdownMenuPortal, DropdownMenuRoot, DropdownMenu
 import { useId } from 'vue'
 
 // Reka DropdownMenu: arrow keys, Esc / outside click close it and focus returns to the
-// trigger, and it opens above the trigger when there is no room below.
+// trigger, and it opens above the trigger when there is no room below. Layer 66: above the
+// mobile drawer (65), whose tree rows have menus, below the palette (70).
 interface Props {
   /** Accessible name of the menu, e.g. "Switch vault" (the trigger keeps its own name). */
   label: string
@@ -40,7 +41,7 @@ function focusFirstItem(event: Event) {
         :align="align"
         :side-offset="4"
         :collision-padding="8"
-        class="z-60 max-h-80 min-w-55 overflow-auto p-1 md3-menu font-sans"
+        class="z-66 max-h-80 min-w-55 overflow-auto p-1 md3-menu font-sans"
         @open-auto-focus="focusFirstItem"
       >
         <span :id="labelId" class="sr-only">{{ label }}</span>
