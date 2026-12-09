@@ -81,7 +81,7 @@ use crate::mcp;
 use crate::prefs;
 use crate::snapshot::{Remote, Snapshotter, Status};
 use crate::team::{self, Member, Role, Team};
-use crate::vault::{MoveOptions, Vault, VaultError};
+use crate::vault::{MoveOptions, Relinked, Vault, VaultError};
 
 /// Notes are text; this only bounds a runaway client.
 pub(crate) const BODY_LIMIT: usize = 16 * 1024 * 1024;
@@ -979,6 +979,31 @@ async fn health(State(state): State<Shared>) -> Json<Value> {
     }))
 }
 
+/// A note or folder move with its follow-ups (pins, events), run as its own task: a caller that
+/// goes away (a closed tab, the relay's 30 s deadline) never cuts it between its swaps and its
+/// events (ADR-028 § 5). Returns where the item landed and the links it rewrote.
+pub(crate) async fn move_item(
+    state: &Shared,
+    (vault_id, vault): (&str, Arc<Vault>),
+    from: &str,
+    to: &str,
+    folder: bool,
+) -> Result<(String, Relinked), ApiError> {
+    let (state, vault_id) = (state.clone(), vault_id.to_string());
+    let (from, to) = (from.to_string(), to.to_string());
+    tokio::spawn(async move {
+        let (landed, links) = match folder {
+            true => vault.rename_folder(&from, &to).await?,
+            false => vault.rename_note(&from, &to).await?,
+        };
+        state.pins_moved(&vault_id, &from, Some(&landed), folder);
+        state.emit_moved(&vault_id, &from, &landed, folder, &links.notes);
+        Ok((landed, links))
+    })
+    .await
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?
+}
+
 pub(crate) fn vault(state: &AppState, id: &str) -> Result<Arc<Vault>, ApiError> {
     state
         .vaults()
@@ -1230,9 +1255,7 @@ async fn rename_note(
     let vault = vault(&state, &vault_id)?;
     let body = json_body(body)?;
     let new_id = required_str(&body, "newId")?.trim();
-    let (new_id, links) = &vault.rename_note(&id, new_id).await?;
-    state.pins_moved(&vault_id, &id, Some(new_id), false);
-    state.emit_moved(&vault_id, &id, new_id, false, &links.notes);
+    let (new_id, links) = move_item(&state, (&vault_id, vault), &id, new_id, false).await?;
     Ok(Json(json!({ "id": new_id, "links": links.answer() })))
 }
 
@@ -1269,9 +1292,7 @@ async fn rename_folder(
     let vault = vault(&state, &vault_id)?;
     let body = json_body(body)?;
     let new_path = required_str(&body, "newPath")?.trim();
-    let (new_path, links) = &vault.rename_folder(&path, new_path).await?;
-    state.pins_moved(&vault_id, &path, Some(new_path), true);
-    state.emit_moved(&vault_id, &path, new_path, true, &links.notes);
+    let (new_path, links) = move_item(&state, (&vault_id, vault), &path, new_path, true).await?;
     Ok(Json(json!({ "path": new_path, "links": links.answer() })))
 }
 

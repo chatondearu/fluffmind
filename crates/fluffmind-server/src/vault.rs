@@ -597,6 +597,11 @@ struct Rewrite {
 
 /// A move and its link rewrite (ADR-028 § 5), run off the async runtime under the vault lock.
 struct Job {
+    /// The vault lock, released when the job ends, whatever became of its caller.
+    _held: OwnedMutexGuard<()>,
+    /// Plan and stage end within `options.budget` from here (`503 too-slow`, nothing moved),
+    /// under the relay's 30 s; the swap is renames only.
+    started: Instant,
     root: PathBuf,
     index: Arc<Index>,
     racy: Arc<AtomicBool>,
@@ -647,10 +652,10 @@ impl Job {
             record.files = files.iter().map(|f| self.entry(f)).collect();
             match files.is_empty() {
                 true => Ok(()),
-                false => write_synced(&journal, &record),
+                false => Ok(write_synced(&journal, &record)?),
             }
         });
-        let moved = staged.map_err(VaultError::from).and_then(|()| {
+        let moved = staged.and_then(|()| {
             move_blocking(&self.root, &self.racy, (&self.from, &self.to, self.same))
         });
         if let Err(e) = moved {
@@ -662,8 +667,9 @@ impl Job {
         }
         if !files.is_empty() {
             record.moved = true;
+            // Not recorded: undone now rather than left for a recovery that might not see it.
             if let Err(e) = write_synced(&journal, &record) {
-                eprintln!("fluffmind: WARNING: move journal not updated ({e})");
+                return Err(self.roll_back(&files, &[], &journal, e));
             }
         }
         #[cfg(test)]
@@ -704,7 +710,7 @@ impl Job {
 
     /// Read-only: every note's new text, within the budget (ADR-028 § 5).
     fn plan(&self, mv: &Move) -> Result<(Vec<Rewrite>, Vec<String>), VaultError> {
-        let started = Instant::now();
+        let started = self.started;
         let (before, failed) = self.index.relink_inputs()?;
         // A note titled by its file name gets the new one.
         let title = (!self.folder)
@@ -720,13 +726,24 @@ impl Job {
                 return Err(too_slow());
             }
             let before_path = self.root.join(format!("{id}.md"));
-            let small = std::fs::symlink_metadata(&before_path)
-                .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_NOTE_BYTES);
-            let Some(raw) = small.then(|| std::fs::read(&before_path).ok()).flatten() else {
-                continue;
-            };
             let after_id = mv.note(id).unwrap_or_else(|| id.clone());
-            match relink.plan(id, &raw) {
+            // A note not read is not checked: reported, never assumed link-free.
+            let unread = match std::fs::symlink_metadata(&before_path) {
+                Err(e) if e.kind() == ErrorKind::NotFound => continue,
+                Err(_) => Some("it cannot be read"),
+                Ok(meta) if meta.is_symlink() || !meta.is_file() => Some("it is a symlink"),
+                Ok(meta) if meta.len() > MAX_NOTE_BYTES => Some("it is larger than 16 MB"),
+                Ok(_) => None,
+            };
+            let raw = match unread {
+                None => std::fs::read(&before_path).map_err(|_| "it cannot be read"),
+                Some(why) => Err(why),
+            };
+            let (plan, raw) = match raw {
+                Ok(raw) => (relink.plan(id, &raw), raw),
+                Err(why) => (Plan::Skipped(why), Vec::new()),
+            };
+            match plan {
                 Plan::Same => {}
                 Plan::Skipped(why) => {
                     eprintln!("fluffmind: move: \"{after_id}\" is not rewritten: {why}");
@@ -749,8 +766,11 @@ impl Job {
 
     /// Each new text in a temp file next to the file it replaces: inside a moved folder, it
     /// travels with the folder's rename.
-    fn stage(&self, files: &mut [Rewrite], target: &Path) -> std::io::Result<()> {
+    fn stage(&self, files: &mut [Rewrite], target: &Path) -> Result<(), VaultError> {
         for f in files.iter_mut() {
+            if self.started.elapsed() >= self.options.budget {
+                return Err(too_slow());
+            }
             f.staged = crate::fsio::temp_path(f.before.parent().unwrap_or(&self.root));
             f.temp = match (self.folder, f.staged.strip_prefix(&self.real)) {
                 (true, Ok(rest)) => target.join(rest),
@@ -846,6 +866,15 @@ fn restore(f: &Rewrite) -> std::io::Result<()> {
     written
 }
 
+/// Whether `path`'s folder lists an entry spelled exactly as its last segment (a case-only
+/// rename leaves the other spelling findable where case folds).
+fn named_exactly(path: &Path) -> bool {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return false;
+    };
+    std::fs::read_dir(dir).is_ok_and(|entries| entries.flatten().any(|e| e.file_name() == name))
+}
+
 /// Finishes a move a crash cut short (ADR-028 § 5): before its rename, its temps go; after it,
 /// each file still at its old text is swapped (rolled forward), one at its new text is done, one
 /// edited since is left; then the journal goes. An unreadable journal is kept aside, logged.
@@ -863,12 +892,19 @@ fn recover_move(root: &Path) {
     let journal = serde_json::from_slice::<MoveJournal>(&text)
         .ok()
         .and_then(|journal| {
+            let file = |id: &str| match journal.folder {
+                true => join(id),
+                false => join(&format!("{id}.md")),
+            };
+            // A crash between the rename and the journal's `moved` leaves the disk saying it.
+            let moved = journal.moved
+                || (!named_exactly(&file(&journal.from)?) && named_exactly(&file(&journal.to)?));
             let files = journal
                 .files
                 .into_iter()
                 .map(|f| Some((join(&f.path)?, join(&f.staged)?, join(&f.temp)?, f)))
                 .collect::<Option<Vec<_>>>()?;
-            Some((journal.moved, files))
+            Some((moved, files))
         });
     let Some((moved, files)) = journal else {
         let broken = root.join(MOVE_JOURNAL_BROKEN);
@@ -1092,15 +1128,19 @@ impl Vault {
     }
 
     /// Moves `from` to `to` and rewrites the links of the vault (ADR-028 § 5), under the vault
-    /// lock the caller holds: `real` is the source's canonical path, `same` whether `to` names it
-    /// (`check_move`).
+    /// lock: `held`, owned by the job, so a caller that goes away never releases it while files
+    /// are still swapped. `real` is the source's canonical path, `same` whether `to` names it
+    /// (`check_move`), `started` when the move was asked (the budget counts from there).
     async fn relocate(
         &self,
+        held: OwnedMutexGuard<()>,
         (from, to, same): (&Path, &Path, bool),
-        real: PathBuf,
+        (real, started): (PathBuf, Instant),
         folder: bool,
     ) -> Result<Relinked, VaultError> {
         let job = Job {
+            _held: held,
+            started,
             root: self.root.clone(),
             index: self.index.clone(),
             racy: self.racy.clone(),
@@ -1460,12 +1500,13 @@ impl Vault {
         hidden(new)?;
         self.writable(old)?;
         self.writable(new)?;
-        let _guard = self.lock.lock().await;
+        let started = Instant::now();
+        let held = self.lock.clone().lock_owned().await;
         let from = self.note_path(old).await?;
         let to = self.note_path(new).await?;
         let (real, same) = self.check_move(&from, &to, false).await?;
         let relinked = self
-            .relocate((&from, &to, same), real.clone(), false)
+            .relocate(held, (&from, &to, same), (real.clone(), started), false)
             .await?;
         // The index knows the path in its case on disk.
         let (id, landed) = self.indexed(&to).await;
@@ -1516,7 +1557,8 @@ impl Vault {
         }
         self.writable(old)?;
         self.writable(new)?;
-        let _guard = self.lock.lock().await;
+        let started = Instant::now();
+        let held = self.lock.clone().lock_owned().await;
         let from = self.folder_path(old).await?;
         let to = self.folder_path(new).await?;
         let (real, same) = self.check_move(&from, &to, true).await?;
@@ -1532,7 +1574,9 @@ impl Vault {
                 &format!("A folder holding more than {cap} entries is moved with a file manager or git mv"),
             ));
         }
-        let relinked = self.relocate((&from, &to, same), real, true).await?;
+        let relinked = self
+            .relocate(held, (&from, &to, same), (real, started), true)
+            .await?;
         self.index.tree_changed();
         Ok((self.indexed(&to).await.0, relinked))
     }

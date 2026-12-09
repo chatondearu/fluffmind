@@ -536,6 +536,84 @@ async fn a_failed_swap_restores_every_file_and_the_item() {
 }
 
 #[tokio::test]
+async fn a_new_path_holding_link_syntax_is_encoded_or_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "p/n.md", "# N\n");
+    write(root, "p/a b.pdf", b"%PDF-1.4\n");
+    write(root, "wiki.md", "[[p/n#H]]\n");
+    write(root, "md.md", "[x](p/n.md) [d](<p/a b.pdf>)\n");
+    let app = app(root);
+    let (status, body) = move_folder(&app, "p", "q#1").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // `[[q#1/n#H]]` would name note `q`: left and reported.
+    assert_eq!(body["links"]["skipped"], json!(["wiki"]));
+    assert_eq!(read(root, "wiki.md"), "[[p/n#H]]\n");
+    assert_eq!(
+        read(root, "md.md"),
+        "[x](q%231/n.md) [d](<q%231/a b.pdf>)\n"
+    );
+}
+
+#[tokio::test]
+async fn notes_over_16_mb_are_reported_not_assumed_link_free() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "old/n.md", "# N\n");
+    let mut big = b"[[old/n]]\n".to_vec();
+    big.resize(16 * 1024 * 1024 + 1, b'x');
+    write(root, "big.md", &big);
+    let app = app(root);
+    let (status, body) = move_note(&app, "old/n", "new/n").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["links"]["skipped"], json!(["big"]));
+    assert_eq!(std::fs::read(root.join("big.md")).unwrap(), big);
+}
+
+/// ADR-028 § 5: the caller going away (a closed tab, the relay's deadline) never cuts a move
+/// between its swaps and its events.
+#[tokio::test]
+async fn a_move_whose_caller_goes_away_still_ends_with_its_events() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "old/n.md", "# N\n");
+    // Fewer than the 256 events a subscriber buffers.
+    for i in 0..200 {
+        write(
+            root,
+            &format!("l/n{i}.md"),
+            format!("# L{i}\n\n[[old/n]]\n"),
+        );
+    }
+    let app = app(root);
+    send(&app, Method::GET, "/api/notes", None).await;
+    let mut events = Events::open(&app).await;
+    let request = Request::builder()
+        .method(Method::PATCH)
+        .uri("/api/notes/old/n")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({ "newId": "new/n" }).to_string()))
+        .unwrap();
+    let cut = tokio::time::timeout(Duration::from_millis(1), app.clone().oneshot(request)).await;
+    assert!(
+        cut.is_err(),
+        "the move answered within 1 ms: nothing was cut"
+    );
+    assert_eq!(events.next().await["reason"], "moved");
+    // `deleted`, `created`, then one write per rewritten note.
+    for _ in 0..202 {
+        events.next().await;
+    }
+    for i in 0..200 {
+        assert_eq!(
+            read(root, &format!("l/n{i}.md")),
+            format!("# L{i}\n\n[[new/n]]\n")
+        );
+    }
+    assert!(leftovers(root).is_empty(), "{:?}", leftovers(root));
+}
+
+#[tokio::test]
 async fn a_lowered_budget_moves_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -610,6 +688,27 @@ async fn a_move_cut_after_its_rename_is_rolled_forward_at_the_next_open() {
     assert_eq!(read(root, "a.md"), "[[new/n]]\n");
     assert_eq!(read(root, "b.md"), "[[new/n]] b\n");
     assert_eq!(read(root, "c.md"), "edited by hand\n");
+    assert!(leftovers(root).is_empty(), "{:?}", leftovers(root));
+}
+
+#[tokio::test]
+async fn a_move_cut_before_its_journal_said_moved_is_rolled_forward_from_the_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    // Renamed on disk, the crash came before the journal's `moved`.
+    write(root, "new/n.md", "# N\n");
+    write(root, "a.md", "[[old/n]]\n");
+    write(root, ".fluffmind-1-1.tmp", "[[new/n]]\n");
+    write(
+        root,
+        JOURNAL,
+        journal(
+            false,
+            &[("a.md", ".fluffmind-1-1.tmp", "[[old/n]]\n", "[[new/n]]\n")],
+        ),
+    );
+    let _app = app(root);
+    assert_eq!(read(root, "a.md"), "[[new/n]]\n");
     assert!(leftovers(root).is_empty(), "{:?}", leftovers(root));
 }
 
