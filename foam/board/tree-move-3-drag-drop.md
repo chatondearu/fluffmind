@@ -1,12 +1,13 @@
 ---
 title: "feat(web): drag and drop in the file tree; e2e and docs"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-09
 blocked_by: [tree-move-2-context-menu]
 ---
 
 Epic: [[epic-tree-move]] · PRD [[../../prd/PRD-047-tree-move|PRD-047]] § 6 (drag and drop), § 10.
+PR: #236.
 
 ## Goal
 
