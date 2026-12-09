@@ -227,6 +227,7 @@ export function useNoteAutosave(options: {
     errorMessage,
     dirty,
     saveNow: persist,
+    flush,
     markClean: () => {
       markClean()
       dirty.value = false

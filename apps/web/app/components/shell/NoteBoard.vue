@@ -45,7 +45,7 @@ const file = computed<BoardFile | null>(() => {
   if (!parsed) return { content: body.value, frontmatter: frontmatter.value }
   return parsed.error ? null : { content: parsed.content, frontmatter: parsed.frontmatter }
 })
-const { status, errorMessage, dirty, markClean } = useBoardAutosave({ vault: props.vault, id: props.note.id, file, contentHash: props.note.contentHash })
+const { status, errorMessage, dirty, markClean, flush } = useBoardAutosave({ vault: props.vault, id: props.note.id, file, contentHash: props.note.contentHash })
 
 if (props.pane === 0) {
   watchEffect(() => {
@@ -75,13 +75,18 @@ function showMarkdown() {
   if (clean) markClean()
 }
 
-// While the YAML does not parse nothing saves the Markdown: leaving would drop the edits,
-// so ask first (UI-7 review). A route change asks in the app; closing the tab, the browser.
+// Leaving drops edits not on disk: Markdown whose YAML does not parse (nothing saves it, UI-7
+// review), a refused save (a 409), a pending one. A pending save goes first, then only what
+// is still unsaved asks. A route change asks in the app; closing the tab, the browser.
 const sourceAtOpen = ref('')
-const unsaved = computed(() => !!parsedSource.value?.error && source.value !== sourceAtOpen.value)
-const { leaving, settle } = useLeaveGuard({ unsaved: () => unsaved.value, routes: props.pane === 0 })
+const yamlUnsaved = computed(() => !!parsedSource.value?.error && source.value !== sourceAtOpen.value)
+const { leaving, settle } = useLeaveGuard({
+  unsaved: () => !props.readOnly && (yamlUnsaved.value || status.value === 'error' || dirty.value),
+  flush,
+  routes: props.pane === 0,
+})
 // The desktop window has no beforeunload (ADR-027): its close asks in the app (WindowCloseDialog).
-onWindowClose({ unsaved: () => unsaved.value })
+onWindowClose({ unsaved: () => yamlUnsaved.value })
 
 /** Back to the board; a file whose YAML does not parse stays in Markdown, with the error. */
 function showBoard(): boolean {
@@ -266,7 +271,7 @@ function moveCardTo(col: number, card: number, to: number, before?: number, refo
     <FluffmindConfirmDialog
       v-model:open="leaving"
       :title="t('board.leaveTitle')"
-      :description="t('board.leaveBody')"
+      :description="yamlUnsaved ? t('board.leaveBody') : t('note.leaveBody')"
       :confirm-label="t('board.leave')"
       :cancel-label="t('board.stay')"
       :close-label="t('common.close')"

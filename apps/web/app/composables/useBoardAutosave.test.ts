@@ -8,6 +8,7 @@ vi.stubGlobal('vaultApi', (vault: string, path: string) => `/api/${path}?vault=$
 
 const { useBoardAutosave } = await import('./useBoardAutosave')
 const { closeHook } = await import('../utils/window-close')
+const { useLeaveGuard } = await import('./useLeaveGuard')
 
 const HASH_1 = 'a'.repeat(64)
 const HASH_2 = 'b'.repeat(64)
@@ -53,6 +54,25 @@ describe('useBoardAutosave', () => {
     expect(puts()[0]![1].body.expectedContentHash).toBe(HASH_1)
     expect(saver.status.value).toBe('error')
     expect(saver.dirty.value).toBe(true)
+  })
+
+  it('a board refused with a 409 asks before it is left (NoteBoard\'s guard)', async () => {
+    fetch.mockImplementation(async (_url, init) => {
+      if (init?.method === 'PUT') throw Object.assign(new Error('conflict'), { statusCode: 409 })
+      return { notes: [] }
+    })
+    const { file, saver } = board()
+    file.value = { ...file.value!, content: '## Todo\n- [ ] dragged\n' }
+    const guard = useLeaveGuard({
+      unsaved: () => saver.status.value === 'error' || saver.dirty.value,
+      flush: saver.flush,
+      routes: false,
+    })
+    const answer = guard.confirmLeave()
+    await vi.waitFor(() => expect(guard.leaving.value).toBe(true))
+    expect(puts()).toHaveLength(1)
+    guard.settle(false)
+    expect(await answer).toBe(false)
   })
 
   it('never overwrites a change made elsewhere: a 409 is an error, the next write names the same hash', async () => {
