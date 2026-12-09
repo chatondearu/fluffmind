@@ -190,6 +190,30 @@ fn relative_link(holder: &str, target: &str) -> String {
     parts.join("/")
 }
 
+/// A frontmatter path's new text (`new`, not encoded) written as `old` was: the segments it keeps
+/// at its end stay as written, encoding included; the others are encoded only when `old` holds a
+/// `%` (the encoded segments then still decode as one path).
+fn keep_tail(old: &str, new: &str) -> String {
+    let old: Vec<&str> = old.split('/').collect();
+    let new: Vec<&str> = new.split('/').collect();
+    let mut kept = 0;
+    while kept < old.len().min(new.len())
+        && percent_decode(old[old.len() - 1 - kept]) == new[new.len() - 1 - kept]
+    {
+        kept += 1;
+    }
+    let encoded = old.iter().any(|s| s.contains('%'));
+    new[..new.len() - kept]
+        .iter()
+        .map(|s| match encoded {
+            true => encode_link_path(s),
+            false => s.to_string(),
+        })
+        .chain(old[old.len() - kept..].iter().map(|s| s.to_string()))
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 /// A Markdown destination the rewrite reads: relative (no scheme, not `/…` nor `#…`), its path
 /// (before `?` or `#`) ending in `.md` or an attachment extension.
 fn in_scope(url: &str) -> bool {
@@ -526,6 +550,7 @@ impl<'a> Relink<'a> {
                 new = format!("./{new}");
             }
             let end = url.find(['?', '#']).unwrap_or(url.len());
+            let new = keep_tail(&url[..end], &new);
             let mut written = url.to_string();
             written.replace_range(..end, &new);
             if !self.dest_finds(&holder, &written, &item) {
@@ -1328,6 +1353,27 @@ mod tests {
             moved(&before, &m, None, "x", raw),
             Plan::Skipped("read-back")
         );
+        // A path keeps its own encoding: only the moved prefix changes.
+        let before = files(&[("x", "X")], &["old/a b.png", "my old/c d.png", "e.png"]);
+        let raw = "---\nc: old/a%20b.png\nd: old/a b.png\n---\n";
+        assert_eq!(
+            edited(moved(&before, &m, None, "x", raw)),
+            "---\nc: new/a%20b.png\nd: new/a b.png\n---\n"
+        );
+        let m2 = mv("my old", "new dir", true);
+        let raw = "---\nc: my%20old/c%20d.png\nd: ./my old/c d.png\n---\n";
+        assert_eq!(
+            edited(moved(&before, &m2, None, "x", raw)),
+            "---\nc: new%20dir/c%20d.png\nd: ./new dir/c d.png\n---\n"
+        );
+        // Moving the note holding the path: the tail kept, `../` prefixed.
+        let m3 = mv("x", "sub/x", false);
+        let raw = "---\nc: old/a%20b.png\n---\n";
+        assert_eq!(
+            edited(moved(&before, &m3, None, "x", raw)),
+            "---\nc: ../old/a%20b.png\n---\n"
+        );
+        let before = files(&[("old/n", "n"), ("x", "X")], &["old/a.png"]);
         // A folded block with no link to rewrite is no reason to skip.
         let raw = "---\na: >\n  [[n]]\nb: \"[[old/n]]\"\n---\n";
         assert_eq!(
