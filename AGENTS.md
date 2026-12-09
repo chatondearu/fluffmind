@@ -82,7 +82,8 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   and the UI's `/api/*` (`api.rs`, Node's shapes, on the vault the call names with `?vault=`
   (UI-3, the page's `/v/<vault>/…`; the member's role on it in team mode) else the first
   configured one, SSE `/api/events` instead of `/ws/vault`; `GET /api/vaults` gives each
-  vault's `name`; since UI-4 `GET /api/search?q=` is the palette's title, path and body search,
+  vault's `name`, and `root`, its first content root, when it has some (PRD-047 Q4: the app's
+  "Vault root" of Move to…; a remote's is kept from its probe); since UI-4 `GET /api/search?q=` is the palette's title, path and body search,
   `Index::find`); any other `/api/*` is a 404 (403 for a non-admin in team mode; R8
   removed the `FLUFFMIND_LEGACY_URL` proxy). Auth mode `none`: no `FLUFFMIND_CORE_TOKEN` + non-loopback `--host` exits
   with the S0 message unless `FLUFFMIND_ALLOW_OPEN=1`; every write must be JSON (CSRF
@@ -342,7 +343,9 @@ remote vault).
   (`wikilink-chars`), a rewritten link would not find its item (`lost-item`), a link is written in
   a way the rewrite does not read (`unread-link`), two edits overlap (`overlap`), it would not read
   back the same (`read-back`), it is over 16 MB (`too-large`), a symlink (`symlink`) or unreadable
-  (`unreadable`), or it changed on disk before its swap (`changed`). A move runs as its own task
+  (`unreadable`), or it changed on disk before its swap (`changed`). The SPA names each reason
+  (`apps/web/app/utils/tree-menu.ts` `SKIP_REASONS`, i18n `tree.skipped.*`): a new one needs its
+  sentence there. A move runs as its own task
   (`server.rs::move_item`: rename, pins, events) and its job owns the vault lock
   (`lock_owned`), so a caller going away (a closed tab, the relay's 30 s) never cuts it. Under the
   lock: plan and stage (`vault::MOVE_BUDGET` 15 s from the request → `503 too-slow`, nothing
