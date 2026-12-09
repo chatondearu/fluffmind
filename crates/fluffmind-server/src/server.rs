@@ -45,7 +45,8 @@
 //!
 //! RS3, the proxy (ADR-025 § 1–2, 6–7): there, a UI call on vault `<server>~<vault>`
 //! (`proxied_route`) is relayed to that server (`remote::proxy`), and `GET /api/vaults` lists
-//! each server's vaults too.
+//! each server's vaults too. RS4: its `GET /api/events` relays the remote's stream
+//! (`remote::stream`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -100,10 +101,9 @@ pub(crate) fn device_route(need: &Need, path: &str) -> bool {
 }
 
 /// The routes the local binary relays to a remote vault (RS3, ADR-025 § 1–2): the UI vault
-/// routes a device credential opens there, on one vault. `/api/events` is relayed by RS4.
+/// routes a device credential opens there, on one vault; `/api/events` as a stream (RS4).
 pub(crate) fn proxied_route(path: &str) -> bool {
-    pins_vault(path).is_some()
-        || (matches!(need(&Method::GET, path), Need::Ui(_)) && path != "/api/events")
+    pins_vault(path).is_some() || matches!(need(&Method::GET, path), Need::Ui(_))
 }
 
 /// The vault of `/api/vaults/{vault}/prefs/pins` (R5c, the caller's pins).

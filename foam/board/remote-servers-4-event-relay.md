@@ -1,8 +1,8 @@
 ---
 title: "feat(server, web): relay remote live events and reconnect SSE after an outage"
-status: backlog
+status: in-progress
 priority: P1
-updated: 2026-12-08
+updated: 2026-12-09
 blocked_by: [remote-servers-3-proxy]
 ---
 
@@ -31,11 +31,17 @@ remote, the network or the local binary drops.
 
 ## Acceptance
 
-- [ ] A save on the remote appears as an event on the local stream with the local id (server test
+- [x] A save on the remote appears as an event on the local stream with the local id (server test
       against a second in-process instance).
-- [ ] Remote stopped then restarted: the SPA's stream reconnects and the next remote save
+- [x] Remote stopped then restarted: the SPA's stream reconnects and the next remote save
       refreshes the page (unit test with a fake `EventSource`; e2e in RS6).
-- [ ] Clippy, fmt, `cargo test`, `pnpm lint`, `pnpm test` green.
+- [x] Clippy, fmt, `cargo test`, `pnpm lint`, `pnpm test` green.
+
+Notes: `remote::stream` / `remote::pump` (tests in `tests/remote_proxy.rs` and `remote.rs`);
+`useVaultInvalidate` keeps its API, its reconnecting core is `vaultEvents`
+(`useVaultInvalidate.test.ts`). The relayed stream also ends with the local session (like a
+local stream), and the `index` refresh also follows the browser's own retry of a dropped 200
+stream (events may have been missed there too). Only `GET` opens a stream (405 otherwise).
 
 ## Guard tests
 

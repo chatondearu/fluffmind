@@ -20,7 +20,9 @@ a class in `server.rs::need` and a row in its route-table tests.
   Every write must be JSON (CSRF guard): a call without a body sends `body: {}`.
 - API answer shapes live in `app/utils/vault-types.ts` (the former Node server's shapes, kept
   by the binary: `GET /api/notes`, `/api/notes/:id`, `/api/graph`).
-- Live updates: `useVaultInvalidate` opens `EventSource('/api/events?vault=<id>')`.
+- Live updates: `useVaultInvalidate` opens `EventSource('/api/events?vault=<id>')` and
+  reopens it with backoff once the browser gives up (an HTTP error: an offline remote vault's
+  502, RS4), then asks for one `index` refresh (`vaultEvents`, with its tests).
 
 ## Conventions
 

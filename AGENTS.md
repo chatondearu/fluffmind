@@ -187,8 +187,8 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `attemptsLeft`, 429 `retryAfter`) pass through, never retried. Tests: `tests/remotes.rs`.
   Since RS3 (`remote::proxy`, a layer after the gate, only where `remotes_on`) a UI call on vault
   `<server>~<vault>` (`?vault=`, or the `/api/vaults/{v}/prefs/pins` segment) never reaches the
-  local handlers: `server.rs::proxied_route` (next to `REMOTE_API`: `Need::Ui` routes but
-  `/api/events`, plus pins) else 404; both halves pass `is_valid_id`, unknown server 404; the
+  local handlers: `server.rs::proxied_route` (next to `REMOTE_API`: `Need::Ui` routes plus
+  pins) else 404; both halves pass `is_valid_id`, unknown server 404; the
   `local_only` rules (403) and a device credential of this instance 403; methods other than
   GET, HEAD, POST, PUT, PATCH, DELETE 405. It goes to `<origin><path>?…&vault=<vault>` (query
   keys that decode to `[A-Za-z_]+` only, any `vault` dropped) with the device bearer, the
@@ -206,7 +206,15 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   other statuses pass through. `GET /api/vaults` appends each remote's stored vaults (`{ id:
   "<server>~<vault>", name, role, server, status }`), probing those checked ≥ 30 s ago (one
   probe at a time per remote: `checked_at` is claimed first) and waiting 2 s at most (not to
-  a device credential). Tests: `tests/remote_proxy.rs`.
+  a device credential). Since RS4 (`remote::stream`) `GET /api/events` on such a vault (GET
+  only) opens one upstream `/api/events?vault=<vault>` per local subscriber, outside the 8
+  call slots, ≤ 16 per remote (`503` past that), relayed by `remote::pump` with each event's
+  `workspaceId` set to the local id; it closes on the upstream's end (a device revoked there),
+  90 s without a byte (keep-alives count), an event over 64 KiB, or the local session's end.
+  A non-stream answer maps as a plain call's (401 `signed-out`, …). The SPA's
+  `useVaultInvalidate` (`vaultEvents`) reopens a closed `EventSource` with backoff (1 s → 30 s)
+  and asks for an `index` refresh once a stream opens again after an error. Tests:
+  `tests/remote_proxy.rs`.
   GitHub vaults (`github.rs`, ADR-024): an entry with `remote` + `branch` (+ `update = "auto" |
   "notify"`, `update_interval` minutes; a `remote` alone is migrate-from-v1's note, ignored) is
   cloned by `POST /api/admin/vaults/{id}/clone` over SSH with a per-vault deploy key
