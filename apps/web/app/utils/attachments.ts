@@ -26,6 +26,24 @@ export function isImageAttachment(path: string): boolean {
   return IMAGE_EXTENSIONS.has(extension(path))
 }
 
+export function isPdfAttachment(path: string): boolean {
+  return extension(path) === 'pdf'
+}
+
+function fileName(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1)
+}
+
+/**
+ * What the `[[` picker inserts for an attachment (PRD-046 § 6): its file name, or its vault path
+ * when another file has that name (any case), Obsidian's shortest unique form.
+ */
+export function attachmentLinkText(path: string, attachments: AttachmentEntry[]): string {
+  const name = fileName(path)
+  const lower = name.toLowerCase()
+  return attachments.some(a => a.path !== path && fileName(a.path).toLowerCase() === lower) ? path : name
+}
+
 /** `a/./b/../c` → `a/c`; null when `..` climbs above the vault root. */
 function normalize(path: string): string | null {
   const out: string[] = []
@@ -62,7 +80,9 @@ export function resolveAttachment(noteId: string, target: string, embed: boolean
   if (embed) {
     const name = target.split('|')[0]!.split('#')[0]!.trim()
     const exact = normalize(name)
-    if (exact && paths.has(exact)) return { path: exact }
+    // `[[../../etc/passwd.pdf]]`: never the file of that name elsewhere.
+    if (exact === null) return { missing: true }
+    if (paths.has(exact)) return { path: exact }
     return name ? byName(name.slice(name.lastIndexOf('/') + 1), attachments) : { missing: true }
   }
   const raw = target.split(/[?#]/)[0]!.trim()

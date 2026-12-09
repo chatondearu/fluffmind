@@ -1,3 +1,4 @@
+import { attachmentLinkTarget } from './files'
 import type { InlineNode } from './types'
 
 /** Schemes safe to render as a clickable link href. */
@@ -101,6 +102,28 @@ export interface PreviewLinks {
   tagHref: (tag: string) => string
   /** The tag's tint name (`data-c`, the shell's tag colours). */
   tagColor: (tag: string) => string
+  /**
+   * A link to a vault file (`attachmentLinkTarget`) → the file's URL, or null when no vault file
+   * matches (`markdown`: a Markdown link's path rules, else a wikilink's). Absent: unresolved.
+   */
+  attachment?: (target: string, markdown: boolean) => string | null
+}
+
+/** A link to a vault file: opens it in a new tab; unresolved, it has no href (no "Create note"). */
+function renderAttachmentLink(link: HTMLAnchorElement, href: string | null | undefined) {
+  link.contentEditable = 'false'
+  link.dataset.attachment = 'true'
+  if (href) {
+    link.href = href
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+    link.className = 'wikilink'
+    link.dataset.testid = 'attachment-link'
+  }
+  else {
+    link.className = 'wikilink unresolved'
+    link.dataset.testid = 'attachment-unresolved'
+  }
 }
 
 // `#tag` after a space or at the start, as the prototype marks tags in text.
@@ -132,11 +155,16 @@ function renderText(document: Document, value: string, preview?: PreviewLinks): 
 function renderWikilink(document: Document, inline: InlineNode, preview?: PreviewLinks): Node {
   const link = document.createElement('a')
   const target = inline.target ?? ''
-  const id = preview ? preview.resolve(target) : target
   link.dataset.wikilink = 'true'
   link.dataset.target = target
   if (inline.alias !== undefined) link.dataset.alias = inline.alias
   link.textContent = inline.alias ?? (inline.value || target)
+  // `[[doc.pdf]]`: the attachment rules, never a note's (ADR-026 § 2).
+  if (preview && attachmentLinkTarget(target, false)) {
+    renderAttachmentLink(link, preview.attachment?.(target, false))
+    return link
+  }
+  const id = preview ? preview.resolve(target) : target
   if (!preview) {
     link.href = `/notes/${encodeURI(target)}`
     link.className = WIKILINK_CLASS
@@ -183,7 +211,11 @@ function renderInline(document: Document, inline: InlineNode, preview?: PreviewL
     : [document.createTextNode(inline.value || inline.url || '')]
   element.append(...children)
 
-  if (inline.type === 'link') {
+  const file = inline.type === 'link' && preview ? attachmentLinkTarget(inline.url ?? '', true) : null
+  if (file !== null) {
+    renderAttachmentLink(element as HTMLAnchorElement, preview!.attachment?.(file, true))
+  }
+  else if (inline.type === 'link') {
     element.setAttribute('href', sanitizeLinkUrl(inline.url))
     element.className = preview ? 'web-link' : LINK_CLASS
     element.setAttribute('target', '_blank')

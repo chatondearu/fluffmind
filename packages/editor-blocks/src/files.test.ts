@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { blocksToMarkdown } from './blocks-to-markdown'
 import { parseMarkdownToDocument, serializeDocument } from './document'
-import { type EditorFiles, embedSize, imageView, pastedFiles, transferFiles, uploadIntoBlocks } from './files'
+import { attachmentLinkTarget, type EditorFiles, embedSize, fileSize, imageView, pastedFiles, pdfLayout, transferFiles, uploadIntoBlocks } from './files'
 import type { BlockNode } from './types'
 
 const load = (markdown: string) => parseMarkdownToDocument(markdown).blocks
@@ -96,6 +96,38 @@ describe('imageView', () => {
     expect(source).toMatch(/<img\s[^>]*:src="src"/)
     for (const banned of ['v-html', 'innerHTML', '<object', '<embed', '<iframe', '<svg'])
       expect(source, banned).not.toContain(banned)
+  })
+})
+
+describe('PDFs and links to files (card A3)', () => {
+  it('shows a PDF in a frame, else a card below 768px or with no inline viewer', () => {
+    expect(pdfLayout(false, true)).toBe('frame')
+    expect(pdfLayout(false, undefined)).toBe('frame')
+    expect(pdfLayout(false, false)).toBe('card')
+    expect(pdfLayout(true, true)).toBe('card')
+  })
+
+  it('frames only the host\'s PDF URL, never sandboxed, and opens it with noopener noreferrer', () => {
+    const source = readFileSync(new URL('./components/blocks/PdfEmbed.vue', import.meta.url), 'utf8')
+    expect(source.match(/<iframe[^>]*>/g)).toEqual(['<iframe :src="file.pdf" :title="name" class="pdf-view" />'])
+    expect(source).not.toContain('sandbox=')
+    for (const link of source.match(/<a [^>]*>/g)!)
+      expect(link).toContain('target="_blank" rel="noopener noreferrer"')
+  })
+
+  it('takes a Markdown link\'s relative path or a wikilink to an allowed type only', () => {
+    expect(attachmentLinkTarget('../attachments/spec.pdf', true)).toBe('../attachments/spec.pdf')
+    expect(attachmentLinkTarget('scan.PNG?x=1#y', true)).toBe('scan.PNG?x=1#y')
+    for (const url of ['https://example.com/a.pdf', 'javascript:alert(1)//a.pdf', 'data:application/pdf,x.pdf', '//evil.example/a.pdf', 'notes.md', 'x.html', 'mailto:a@b.pdf'])
+      expect(attachmentLinkTarget(url, true), url).toBeNull()
+    expect(attachmentLinkTarget('spec.pdf', false)).toBe('spec.pdf')
+    expect(attachmentLinkTarget('notes.md.pdf', false)).toBe('notes.md.pdf')
+    for (const target of ['x.html', 'Plan', 'notes.md'])
+      expect(attachmentLinkTarget(target, false), target).toBeNull()
+  })
+
+  it('writes a file size in decimal units', () => {
+    expect([999, 1536, 2_400_000].map(n => fileSize(n, 'en-US'))).toEqual(['999B', '1.5 kB', '2.4 MB'])
   })
 })
 

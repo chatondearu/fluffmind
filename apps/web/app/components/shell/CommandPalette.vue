@@ -3,6 +3,7 @@ import { useToast } from '@fluffmind/design-system/src/components'
 import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { useI18n } from 'vue-i18n'
 
+import { cachedAttachments } from '../../composables/useAttachments'
 import { MOD, recentNotes } from '../../composables/useShell'
 import { endSession } from '../../composables/useVaults'
 import { slugifyNoteId } from '../../utils/note-document'
@@ -66,11 +67,13 @@ const items = computed(() => paletteItems({
   tags: vaultTags(notes.value),
   commands: commands.value,
   vaults: vaults.value,
+  attachments: cachedAttachments(vault.value),
 }))
 
 const GROUPS = computed(() => ({
   recent: t('palette.group.recent'),
   notes: t('palette.group.notes'),
+  attachments: t('palette.group.attachments'),
   tags: t('palette.group.tags'),
   commands: t('palette.group.commands'),
   create: t('palette.group.create'),
@@ -98,6 +101,7 @@ function label(item: PaletteItem) {
 function hint(item: PaletteItem) {
   switch (item.kind) {
     case 'note': return item.snippet ?? `${item.id}.md`
+    case 'attachment': return item.path
     case 'tag': return t('palette.tagCount', { n: item.count }, item.count)
     case 'command': return item.hint ?? ''
     case 'vault':
@@ -109,6 +113,7 @@ function hint(item: PaletteItem) {
 function icon(item: PaletteItem) {
   switch (item.kind) {
     case 'note': return item.board ? 'i-lucide-square-kanban' : 'i-lucide-file'
+    case 'attachment': return /\.pdf$/i.test(item.path) ? 'i-lucide-file-text' : 'i-lucide-image'
     case 'tag': return 'i-lucide-tag'
     case 'command': return item.icon
     case 'create': return 'i-lucide-plus'
@@ -197,6 +202,11 @@ async function pick(i: number, split = false) {
     handOff = !!onPick
     if (onPick) return onPick(item.id)
     return split ? shell.openSplit(v, item.id) : void shell.go(v, item.id)
+  }
+  // Only the link picker lists files: `[[name]]`, or `[[path]]` when the name is not unique.
+  if (item.kind === 'attachment') {
+    handOff = !!onPick
+    return onPick?.(item.insert)
   }
   if (item.kind === 'create') return void shell.createNote(v, slugifyNoteId(item.title), `# ${item.title}\n\n`)
   if (item.kind === 'tag') return void navigateTo(`/v/${encodeURIComponent(v)}/tag/${encodeURIComponent(item.tag)}`)

@@ -35,6 +35,11 @@ export function useAttachments(vault: MaybeRefOrGetter<string>) {
   }
 }
 
+/** The vault's list as last fetched (by a note page), without fetching: the `[[` picker's. */
+export function cachedAttachments(vault: string): AttachmentEntry[] | undefined {
+  return store[vault]
+}
+
 /** A vault event said its attachments changed: a list already shown is fetched again. */
 export function refreshAttachments(vault: string) {
   if (store[vault]) void load(vault, true)

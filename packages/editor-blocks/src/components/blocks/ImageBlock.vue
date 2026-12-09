@@ -5,6 +5,7 @@ import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import { blockEditorContextKey } from '../../block-editor-context'
 import { useEditorT } from '../../editor-i18n'
 import { embedSize, imageView } from '../../files'
+import PdfEmbed from './PdfEmbed.vue'
 import type { BlockNode } from '../../types'
 
 const props = defineProps<{
@@ -55,11 +56,14 @@ watch(() => view.value && 'src' in view.value ? view.value.src : '', () => {
 /** `![[photo.png|300]]`: Obsidian's width (and height), in CSS pixels. */
 const size = computed(() => embedSize(props.block.size))
 const src = computed(() => view.value && 'src' in view.value && !failed.value ? view.value.src : '')
+/** A vault PDF: `PdfEmbed` (its frame or card). */
+const pdf = computed(() => view.value && 'pdf' in view.value ? view.value : null)
 /** Why the target does not show, and where to open the file when it exists. */
 const broken = computed(() => {
   const v = view.value
   if (!v || src.value) return null
   if ('src' in v) return { reason: t('image.notShown'), open: v.path ? v.src : undefined }
+  if ('pdf' in v) return null
   const name = url.value.trim().split('|')[0]!.split('/').pop()!
   const reason = v.broken === 'ambiguous'
     ? t('image.ambiguous', { count: v.count ?? 2, name })
@@ -105,7 +109,8 @@ function setDecorative(value: boolean) {
   <div
     v-else
     ref="root"
-    class="flex flex-col gap-2 rounded-lg border border-hairline p-3"
+    class="flex flex-col gap-2"
+    :class="{ 'rounded-lg border border-hairline p-3': !pdf }"
     @focusin="emit('focus')"
     @focusout="emit('blur')"
     @keydown="onKeydown"
@@ -122,6 +127,7 @@ function setDecorative(value: boolean) {
       :class="{ 'self-start': size.width }"
       @error="failed = true"
     >
+    <PdfEmbed v-else-if="pdf" :file="pdf" />
     <div v-else-if="broken" class="broken-embed" data-testid="broken-embed">
       <span class="i-lucide-image-off broken-icon" aria-hidden="true" />
       <code class="broken-target">{{ url }}</code>
@@ -136,14 +142,17 @@ function setDecorative(value: boolean) {
     </p>
     <template v-if="!readonly">
       <FluffmindTextField v-model="url" :type="block.embed ? 'text' : 'url'" :label="t('image.url')" :placeholder="t('image.urlPlaceholder')" />
-      <FluffmindTextField
-        v-model="alt"
-        :label="t('image.alt')"
-        :placeholder="t('image.altPlaceholder')"
-        :disabled="decorative"
-        :error="missingAlt ? t('image.altMissing') : undefined"
-      />
-      <FluffmindCheckbox :model-value="decorative" :label="t('image.decorative')" @update:model-value="setDecorative(!!$event)" />
+      <!-- A PDF is named by its frame's title (the file name), not by alt text. -->
+      <template v-if="!pdf">
+        <FluffmindTextField
+          v-model="alt"
+          :label="t('image.alt')"
+          :placeholder="t('image.altPlaceholder')"
+          :disabled="decorative"
+          :error="missingAlt ? t('image.altMissing') : undefined"
+        />
+        <FluffmindCheckbox :model-value="decorative" :label="t('image.decorative')" @update:model-value="setDecorative(!!$event)" />
+      </template>
     </template>
   </div>
 </template>

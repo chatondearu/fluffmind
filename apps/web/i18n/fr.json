@@ -356,6 +356,7 @@
     "create": "Créer la note « {title} »",
     "current": "actuel",
     "group": {
+      "attachments": "Pièces jointes",
       "commands": "Commandes",
       "create": "Créer",
       "notes": "Notes",
