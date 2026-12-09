@@ -184,9 +184,13 @@
     "folderPrefix": "Folder: {folder}",
     "frontmatterInvalid": "Invalid YAML frontmatter",
     "frontmatterNotMapping": "Frontmatter must be a YAML mapping",
+    "leave": "Leave",
+    "leaveBody": "Your last edits to this note are not saved. Leave and lose them? Stay to copy them first.",
+    "leaveTitle": "Leave without saving?",
     "saveFailed": "Save failed.",
     "saved": "Saved",
     "saving": "Saving…",
+    "stay": "Stay",
     "untitled": "Untitled"
   },
   "notePage": {

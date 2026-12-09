@@ -1,0 +1,38 @@
+import { describe, expect, it, vi } from 'vitest'
+import { nextTick, ref } from 'vue'
+
+import { useLeaveGuard } from './useLeaveGuard'
+
+describe('useLeaveGuard', () => {
+  it('leaves at once when nothing is unsaved, or once a pending save made it so', async () => {
+    const dirty = ref(false)
+    const flush = vi.fn(async () => {
+      dirty.value = false
+    })
+    const guard = useLeaveGuard({ unsaved: () => dirty.value, flush, routes: false })
+    expect(await guard.confirmLeave()).toBe(true)
+    expect(flush).not.toHaveBeenCalled()
+
+    dirty.value = true
+    expect(await guard.confirmLeave()).toBe(true)
+    expect(flush).toHaveBeenCalledOnce()
+    expect(guard.leaving.value).toBe(false)
+  })
+
+  it('asks when the save fails (a 409): Stay keeps the page, Leave goes', async () => {
+    const failed = ref(true)
+    const guard = useLeaveGuard({ unsaved: () => failed.value, flush: async () => {}, routes: false })
+
+    const stay = guard.confirmLeave()
+    await nextTick()
+    expect(guard.leaving.value).toBe(true)
+    await nextTick() // the dialog is open
+    guard.leaving.value = false // then closed without confirming
+    expect(await stay).toBe(false)
+
+    const leave = guard.confirmLeave()
+    await nextTick()
+    guard.settle(true)
+    expect(await leave).toBe(true)
+  })
+})

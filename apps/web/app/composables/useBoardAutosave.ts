@@ -8,7 +8,7 @@ import { noteApi } from './useVaultRoute'
 import { refreshVaultNotes } from './useVaultTree'
 
 // Autosave of a board (PRD-044 UI-7), as notes save (useNoteAutosave): debounced, one write at
-// a time, each write after the first naming the hash of the previous one
+// a time, each write naming the hash of the file as read, then as last written
 // (`expectedContentHash`), so a change made elsewhere meanwhile is a 409, never overwritten.
 
 export interface BoardFile { content: string, frontmatter: Record<string, unknown> }
@@ -22,12 +22,14 @@ export function useBoardAutosave(options: {
   id: string
   /** What the file should hold; `null` while it cannot be saved (a YAML error). */
   file: Ref<BoardFile | null>
+  /** sha256 of the file as read (`GET /api/notes/:id`): the first save names it too. */
+  contentHash?: string | null
 }) {
   const status = ref<'saved' | 'saving' | 'error'>('saved')
   const errorMessage = ref<string | null>(null)
   const snapshot = (f: BoardFile | null) => f && JSON.stringify(f)
   const saved = ref(snapshot(options.file.value))
-  let hash: string | null = null
+  let hash: string | null = options.contentHash ?? null
   let inFlight = false
   let queued = false
   /** `flush` callers waiting for the writes in flight (and the one queued behind) to end. */
