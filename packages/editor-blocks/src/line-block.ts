@@ -85,13 +85,30 @@ export function lineToBlock(line: string, prev: BlockNode): BlockNode {
 }
 
 /**
+ * Whether "Turn into" keeps the block's content: a callout or quote holding anything but
+ * paragraphs (a list, code, a table…) has no one-text form, so it cannot be turned into.
+ */
+export function canConvert(block: BlockNode): boolean {
+  return block.type !== 'callout' || (block.children ?? []).every(child => child.type === 'paragraph')
+}
+
+/** A callout of paragraphs as one text: its title, then its lines, their Markdown kept. */
+function calloutInlines(block: BlockNode): InlineNode[] {
+  const lines = [block.text ?? '', ...(block.children ?? []).map(child => inlinesToMarkdown(child.inlines ?? []))]
+  return parseInlineMarkdown(lines.filter(Boolean).join('\n'))
+}
+
+/**
  * "Turn into" and the slash menu: the same text (and id) as another type; a divider drops
- * the text. A block that is not a line block keeps its plain text.
+ * the text. A block that is not a line block keeps its plain text (a callout, its Markdown).
+ * A block that `canConvert` refuses is returned unchanged.
  */
 export function convertBlock(block: BlockNode, type: BlockType, level = 1): BlockNode {
+  if (!canConvert(block) || (type === 'callout' && block.type === 'callout')) return block
   if (type === 'divider') return { id: block.id, type: 'divider' }
-  if (type === 'callout' && block.type === 'callout') return block
-  const inlines = isLineBlock(block) ? lineInlines(block) : parseInlineMarkdown(blockPlainText(block))
+  const inlines = isLineBlock(block)
+    ? lineInlines(block)
+    : block.type === 'callout' ? calloutInlines(block) : parseInlineMarkdown(blockPlainText(block))
   if (type === 'callout') {
     // The text goes in the callout's first line.
     const callout = createEmptyBlock('callout')

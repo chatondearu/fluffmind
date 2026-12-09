@@ -16,7 +16,7 @@ import { splitInlinesAt } from '../inline-marks'
 import type { PreviewLinks } from '../inline-dom'
 import { inlinesToMarkdown } from '../inlines'
 import { createInlinePromptController, type InlinePromptKind } from '../inline-prompt'
-import { blockKind, convertBlock, isLineBlock, lineInlines, linePrefix, lineToBlock, splitLine } from '../line-block'
+import { blockKind, canConvert, convertBlock, isLineBlock, lineInlines, linePrefix, lineToBlock, splitLine } from '../line-block'
 import { applyListShiftTab, applyListTab } from '../list-behavior'
 import { isListBlock, listIndent, orderedListNumber } from '../list-utils'
 import { registerDefaultBlocks } from '../register-defaults'
@@ -95,7 +95,10 @@ const menuCommands = computed<Array<SlashCommand | 'delete'>>(() => {
   const m = menu.value
   if (!m) return []
   const list: Array<SlashCommand | 'delete'> = filterSlashCommands(m.query, key => t(`slash.${key}`), m.mode)
-  return m.mode === 'block' ? [...list, 'delete'] : list
+  if (m.mode !== 'block') return list
+  // A callout with a list, code… cannot be turned into a text block without losing them.
+  const block = blocks.value[indexOf(m.blockId)]
+  return block && !canConvert(block) ? ['delete'] : [...list, 'delete']
 })
 
 const menuOptions = computed<MenuOption[]>(() => menuCommands.value.map((command, i) => command === 'delete'

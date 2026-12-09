@@ -22,7 +22,10 @@ All notable changes to Fluffmind are listed here. The format follows
   marker, and everything inside (text, lists, to-dos, code, nested quotes and callouts) like the
   rest of the note. Insert one with `/callout` or by typing `> [!note]` then Enter. A quote with
   a list, code or a nested quote is editable too (it was read-only since the lossless save).
-  Saving still rewrites only the lines you changed. User guide: Getting started → Callouts.
+  Saving still rewrites only the lines you changed. A callout holding a list, code or a table
+  cannot be turned into another block (that dropped them); a list with a quote or callout in
+  one of its items shows as written, read-only (an edit of the list moved the quote out of it).
+  User guide: Getting started → Callouts.
 - **Device sign-in** (remote servers, RS1): `POST /login` with a `device` name answers a
   bearer credential (`fm_device_…`) instead of a cookie, through the same limiters and
   lockouts. It opens only the UI vault routes, your pins, `/api/vaults`, `/api/session` and

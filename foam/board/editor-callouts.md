@@ -27,7 +27,7 @@ blocks mode like Obsidian or Notion, and a save rewrites only what the user chan
   into, ↑ ↓ in and out of the callout, Enter on an empty last line leaves it). Insert: slash
   command `callout`, or type `> [!type] Title` then Enter (or leave the line).
 - [x] Lossless (#217): an unedited quote or callout is written byte for byte (lazy lines,
-  `>a`, CRLF, nested `> >` and `>>`, quotes in lists); an edited child rewrites only its own
+  `>a`, CRLF, nested `> >` and `>>`, quotes in lists, read-only); an edited child rewrites only its own
   lines with the quote prefix of its depth (`document.ts::writeQuote`); an edited header
   rewrites only the header line. Content the container cannot model stays a read-only raw
   child.
@@ -39,10 +39,23 @@ blocks mode like Obsidian or Notion, and a save rewrites only what the user chan
   browser (1440 and 375 px, light and dark): edit, title, `> [!tip]` + Enter, fold toggle.
 - [x] User guide: Getting started → Callouts. CHANGELOG [Unreleased].
 
+## Review (#222) follow-ups
+
+- [x] "Turn into" on a callout dropped tables, code, marks and wikilink targets (it went
+  through the plain text): a callout or quote with anything but paragraphs offers Delete
+  only (`canConvert`, also refused in `convertBlock`); one of paragraphs keeps its Markdown.
+- [x] A `>` content line at the end of a child (indented code `>     >`) was taken for the
+  quote's blank padding, so an edit of that code duplicated it: only lines with no more than
+  the quote's own markers are padding.
+- [x] A list with a quote or callout in an item (pre-existing: an edit of the list moved the
+  quote after the list, before nested lists) is one read-only raw block, written as read.
+
 ## Deferred
 
-- A callout inside a list item is kept as written until the list is edited; then, like a
-  code block in an item (lossless-blocks-save.md § Deferred), it is written after the list.
+- A list with a quote or callout in one of its items is read-only in blocks mode (Markdown
+  mode edits it); editing it in place needs list items that hold blocks.
+- A code block in a list item still moves after the list when the list is edited
+  (lossless-blocks-save.md § Deferred), as before this card.
 - No drag and drop between a callout and the blocks around it (each level reorders its own).
 - Backspace in a callout's empty first line does nothing; delete a callout from its handle
   menu (⌘/ in the title).

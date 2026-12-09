@@ -113,6 +113,8 @@ like a note and is kept as written.
 A quote holding more than text (a list, code, a nested quote) is edited the same way, without
 the header. Saving rewrites only the lines you changed: the rest of the callout stays as it was
 written (spacing, `>` without a space, lines without `>`). What the editor cannot show (HTML, a
-footnote definition) stays visible as written and is kept as is.
+footnote definition) stays visible as written and is kept as is; so does a list with a quote or
+callout in one of its items (edit it in Markdown mode). "Turn into" turns a callout of text into
+a text block with its formatting; a callout holding a list, code or a table only offers Delete.
 
 Next: [Self-hosting](./self-hosting) · [MCP](./mcp)
