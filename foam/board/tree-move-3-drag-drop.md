@@ -17,7 +17,8 @@ M2's move path; the whole feature is covered end to end and documented.
 
 - `VaultTreeItem.vue` / `VaultSidebar.vue`: native HTML5 drag and drop on fine pointers only
   (`(pointer: fine)`, not below 768 px); drag source = row; drop targets = folder rows and the root
-  zone (the "Notes" header and the empty space under the tree); highlight token from `DESIGN.md`;
+  zone (the "Notes" header and the empty space under the tree; the first content root in a vault
+  with `content_roots`, owner Q4); highlight token from `DESIGN.md`;
   600 ms hover expands a folder; edge autoscroll; invalid targets (itself, its current folder, a
   descendant, read-only, a remote vault not `online` or without `server.relink`) show no highlight and `dropEffect = "none"`; Esc
   cancels. The drop calls M2's move (same flush, toasts, refusals). Order stays alphabetical.
