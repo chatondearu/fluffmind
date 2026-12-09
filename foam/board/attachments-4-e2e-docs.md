@@ -1,6 +1,6 @@
 ---
 title: "test(e2e): attachments end to end; docs and AGENTS.md"
-status: backlog
+status: in-progress
 priority: P2
 updated: 2026-12-09
 blocked_by: [attachments-3-pdf-links-picker]
