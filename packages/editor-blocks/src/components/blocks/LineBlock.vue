@@ -7,7 +7,7 @@ import { useEditorT } from '../../editor-i18n'
 import { pastedFiles } from '../../files'
 import { writeInlinesToDom } from '../../inline-dom'
 import { inlinesToMarkdown, inlinesToPlainText } from '../../inlines'
-import { blockToLine, insertWikilink, lineInlines, lineToBlock, toggleWrap } from '../../line-block'
+import { blockToLine, insertLink, lineInlines, lineToBlock, toggleWrap } from '../../line-block'
 import { isListBlock, orderedListNumber } from '../../list-utils'
 import { matchSlashQuery } from '../../slash-commands'
 import type { BlockNode } from '../../types'
@@ -96,15 +96,15 @@ function onInput(event: Event) {
   if (line.slice(caret - 2, caret) === '[[' && line.slice(caret, caret + 2) !== ']]') void pickWikilink(caret - 2)
 }
 
-/** `[[` typed: the app's link picker chooses the note, which replaces the brackets. */
+/** `[[` typed: the app's link picker chooses a note or a vault file, whose link replaces the brackets. */
 async function pickWikilink(at: number) {
-  const target = await editor?.requestInlinePrompt('wikilink')
+  const link = await editor?.requestInlinePrompt('reference')
   const el = root.value
-  if (!target || !el) return
+  if (!link || !el) return
   el.focus()
   const line = domText()
   if (line.slice(at, at + 2) !== '[[') return
-  const next = insertWikilink(line, at, target)
+  const next = insertLink(line, at, link)
   el.textContent = next.line
   setSelectionOffset(el, next.caret)
   emit('update', lineToBlock(next.line, props.block))

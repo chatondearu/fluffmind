@@ -1,4 +1,9 @@
-export type InlinePromptKind = 'link' | 'wikilink'
+/**
+ * `link`: a web URL · `wikilink`: a note id (the toolbar, a note link block, the slash command) ·
+ * `reference`: `[[` typed in a line, a note or a vault file, answered as the Markdown to write
+ * (`[[target]]`, or a Markdown link to a file whose name a wikilink cannot hold).
+ */
+export type InlinePromptKind = 'link' | 'wikilink' | 'reference'
 
 export interface InlinePromptController {
   request: (kind: InlinePromptKind) => Promise<string | null>

@@ -44,6 +44,21 @@ export function attachmentLinkText(path: string, attachments: AttachmentEntry[])
   return attachments.some(a => a.path !== path && fileName(a.path).toLowerCase() === lower) ? path : name
 }
 
+/**
+ * The Markdown the `[[` picker writes for an attachment from note `noteId`: `[[target]]`
+ * (`attachmentLinkText`), or, when the target holds a character a wikilink reads as syntax
+ * (`Invoice #12.pdf` would link note `Invoice `), a Markdown link to its note-relative path,
+ * percent-encoded (ADR-026 § 2).
+ */
+export function attachmentLink(noteId: string, path: string, attachments: AttachmentEntry[]): string {
+  const target = attachmentLinkText(path, attachments)
+  if (!/[#|[\]^]/.test(target)) return `[[${target}]]`
+  const href = relativeLink(noteId, path).split('/')
+    .map(segment => encodeURIComponent(segment).replace(/[()]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`))
+    .join('/')
+  return `[${fileName(path).replace(/[[\]\\]/g, '\\$&')}](${href})`
+}
+
 /** `a/./b/../c` → `a/c`; null when `..` climbs above the vault root. */
 function normalize(path: string): string | null {
   const out: string[] = []

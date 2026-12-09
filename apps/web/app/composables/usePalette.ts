@@ -9,6 +9,8 @@ export interface PaletteRequest {
   mode: PaletteMode
   /** A picked note goes here instead of opening (the link picker, "Open a note to the right…"). */
   onPick?: (id: string) => void
+  /** The link picker of a line (`[[`): also lists vault files, a picked one's path goes here. */
+  onPickFile?: (path: string) => void
   /** Closed without a pick (Esc, the scrim, another request). */
   onCancel?: () => void
 }

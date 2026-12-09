@@ -86,16 +86,17 @@ describe('paletteItems', () => {
       { path: 'archive/photo.png', size: 1 },
     ]
     expect(items({ mode: 'link', query: 'spe', attachments })).toEqual([
-      { kind: 'attachment', group: 'attachments', path: 'attachments/spec.pdf', label: 'spec.pdf', insert: 'spec.pdf' },
+      { kind: 'attachment', group: 'attachments', path: 'attachments/spec.pdf', label: 'spec.pdf' },
     ])
-    // A file named like a note: the note under Notes first, the file under Attachments only,
-    // inserted with its extension.
-    expect(items({ mode: 'link', query: 'roadmap', attachments }).map(i => [i.group, i.kind === 'attachment' ? i.insert : i.kind === 'note' && i.id])).toEqual([
+    // A file named like a note: the note under Notes first, the file under Attachments only
+    // (what it inserts, with its extension: `attachmentLink`).
+    expect(items({ mode: 'link', query: 'roadmap', attachments }).map(i => [i.group, i.kind === 'attachment' ? i.path : i.kind === 'note' && i.id])).toEqual([
       ['notes', 'roadmap'],
-      ['attachments', 'roadmap.png'],
+      ['attachments', 'attachments/roadmap.png'],
     ])
-    // Two files share a name: the vault path, which resolves to one.
-    expect(items({ mode: 'link', query: 'photo', attachments }).map(i => i.kind === 'attachment' && i.insert)).toEqual(['trips/photo.png', 'archive/photo.png'])
+    expect(items({ mode: 'link', query: 'photo', attachments }).map(i => i.kind === 'attachment' && i.label)).toEqual(['photo.png', 'photo.png'])
+    // A note link block's picker gets no files (CommandPalette passes none): notes only.
+    expect(items({ mode: 'link', query: 'roadmap' }).map(i => i.kind)).toEqual(['note'])
     expect(items({ mode: 'notes', query: 'spe', attachments })).toEqual([{ kind: 'create', group: 'create', title: 'spe' }])
     expect(items({ query: 'spe', attachments }).some(i => i.kind === 'attachment')).toBe(false)
     expect(items({ mode: 'link', attachments }).some(i => i.kind === 'attachment')).toBe(false)

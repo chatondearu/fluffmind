@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { blockPlainText, createEmptyBlock } from './block-text'
 import { blocksToMarkdown } from './blocks-to-markdown'
 import { parseMarkdownToDocument } from './document'
-import { blockKind, blockToLine, convertBlock, insertWikilink, lineToBlock, splitLine, toggleWrap } from './line-block'
+import { blockKind, blockToLine, convertBlock, insertLink, lineToBlock, splitLine, toggleWrap } from './line-block'
 import { filterSlashCommands } from './slash-commands'
 import type { BlockNode } from './types'
 
@@ -95,7 +95,8 @@ describe('menus and keys', () => {
   })
 
   it('replaces the typed [[ with the picked link', () => {
-    expect(insertWikilink('See [[ now', 4, 'roadmap')).toEqual({ line: 'See [[roadmap]] now', caret: 15 })
+    expect(insertLink('See [[ now', 4, '[[roadmap]]')).toEqual({ line: 'See [[roadmap]] now', caret: 15 })
+    expect(insertLink('See [[', 4, '[Invoice #12.pdf](a/Invoice%20%2312.pdf)')).toEqual({ line: 'See [Invoice #12.pdf](a/Invoice%20%2312.pdf)', caret: 44 })
   })
 
   it('lists the prototype\'s slash menu, filters it, and finds the other blocks by name', () => {

@@ -90,8 +90,11 @@ a class in `server.rs::need` and a row in its route-table tests.
   `attachment-card` below 768px and where `navigator.pdfViewerEnabled` is false, as in headless
   Chromium), with "Open" and a writer's "Delete file"; a wikilink or relative Markdown link with an
   attachment extension resolves by the attachment rules (`PreviewLinks.attachment`) and opens the
-  file in a new tab (`NotePane` never creates a note for it); the `[[` picker lists matching files
-  under "Attachments" from the cached list (`cachedAttachments`, `attachmentLinkText`). Browser
+  file in a new tab (`NotePane` never creates a note for it); `[[` typed in a line (prompt kind
+  `reference`, answered as the Markdown to write) lists matching files under "Attachments" from
+  the cached list (`cachedAttachments`) and writes `attachmentLink`: `[[name]]`, `[[path]]`, or a
+  Markdown link with an encoded path when the name holds `# | [ ] ^`; the note-only pickers (note
+  link block, slash "Link to note", toolbar) list no files. Browser
   checks: the app-only `e2e/parity/attachments.spec.ts`.
 - The editor's strings are the app's `editor.*` messages: a page mounting `BlockEditor` calls
   `provideEditorTranslate` (the package shows the key when nobody does).
