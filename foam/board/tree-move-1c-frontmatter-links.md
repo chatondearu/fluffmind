@@ -1,6 +1,6 @@
 ---
 title: "feat(server): a move rewrites links in frontmatter properties, patched in place"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-09
 blocked_by: [tree-move-1b-relink]
@@ -10,6 +10,8 @@ Epic: [[epic-tree-move]] · PRD [[../../prd/PRD-047-tree-move|PRD-047]] § 6 and
 Q2 = B, 2026-12-09) · ADR [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]] § 2–4. Split out of
 [[tree-move-1b-relink]] (orchestrator, 2026-12-09) to keep that PR reviewable. Blocks
 [[tree-move-2-context-menu]]: no UI move ships while frontmatter links are only reported.
+PR: [#233](https://github.com/chatondearu/fluffmind/pull/233) (also: `links.skipped` gives
+`{ id, reason }`).
 
 ## Goal
 
@@ -40,13 +42,13 @@ and listed in `links.skipped` (`tests/move_links.rs`
 
 ## Acceptance
 
-- [ ] `up: "[[old/n]]"`, `up: '[[old/n]]'`, `related:` block list and flow list items, a nested
+- [x] `up: "[[old/n]]"`, `up: '[[old/n]]'`, `related:` block list and flow list items, a nested
       map's value, `cover: ../attachments/a.png` and a literal block holding a wikilink are
       rewritten; keys, comments (inline and full-line), quoting, indentation, key order and every
       other line keep their bytes; a key named like a link is never touched; a folded `>` value
       and a plain value whose new text would need quoting are listed in `skipped`.
-- [ ] Body and frontmatter links of one note are rewritten together (one file write).
-- [ ] The frontmatter patch shown to bite once (a whole-block rewrite instead of the scalar splice
+- [x] Body and frontmatter links of one note are rewritten together (one file write).
+- [x] The frontmatter patch shown to bite once (a whole-block rewrite instead of the scalar splice
       → the comment and quoting fixture fails), noted in the PR.
-- [ ] `pnpm run parity` clean, `cargo fmt`, `clippy -D warnings`, `cargo test` green.
-- [ ] Root `AGENTS.md` link-rewrite paragraph: drop the "reported, not rewritten" shortcut.
+- [x] `pnpm run parity` clean, `cargo fmt`, `clippy -D warnings`, `cargo test` green.
+- [x] Root `AGENTS.md` link-rewrite paragraph: drop the "reported, not rewritten" shortcut.
