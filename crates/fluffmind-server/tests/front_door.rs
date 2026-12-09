@@ -491,6 +491,9 @@ async fn the_spa_is_served_with_a_shell_fallback() {
         (StatusCode::OK, "<div id=__nuxt>shell</div>")
     );
     assert!(index.content_type.starts_with("text/html"));
+    // Card A2: a note's address never goes to a remote image's host.
+    let shell = app.clone().oneshot(get("/notes/x")).await.unwrap();
+    assert_eq!(shell.headers()[header::REFERRER_POLICY], "same-origin");
     let page = call(&app, get("/index.html")).await;
     assert_eq!(page.text, "<div id=__nuxt>index</div>");
     let route = call(&app, get("/notes/projects/v1.2")).await;

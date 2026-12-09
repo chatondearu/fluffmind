@@ -13,6 +13,7 @@ import type {
 
 import { blocksToMarkdown } from './blocks-to-markdown'
 import { parseCalloutHead } from './callouts'
+import { embedSize, isAttachmentTarget } from './files'
 import { createBlockId } from './ids'
 import type { BlockNode, InlineNode, TableRow } from './types'
 import { expandTextWithWikilinks } from './wikilinks'
@@ -114,9 +115,14 @@ function paragraphToBlocks(node: Paragraph, source: string, depth = 0): BlockNod
   if (children.length === 1 && children[0]!.type === 'image') {
     return [imageToBlock(children[0])]
   }
-  // An Obsidian embed alone on its line (ADR-026 § 2): the same image block, written back as is.
+  // An Obsidian embed of a file alone on its line (ADR-026 § 2): the same image block, written
+  // back as is. A note transclusion (`![[Meeting notes]]`) stays text with its wikilink.
   const embed = OBSIDIAN_EMBED.exec(sourceOf(node, source).trim())
-  if (embed) return [block({ type: 'image', embed: true, url: embed[1]!, alt: embed[2] ?? '', title: '' })]
+  if (embed && isAttachmentTarget(embed[1]!)) {
+    const parts = embed[2]?.split('|') ?? []
+    const size = parts.length && embedSize(parts.at(-1)).width ? parts.pop() : undefined
+    return [block({ type: 'image', embed: true, url: embed[1]!, alt: parts.join('|'), title: '', ...(size ? { size } : {}) })]
+  }
   return [block({ type: 'paragraph', inlines: phrasingToInlines(children, source, depth) })]
 }
 

@@ -1,4 +1,5 @@
 // Vault attachments in notes (PRD-046 § 6 "Resolution", ADR-026 § 2, 5): pure helpers.
+import { ATTACHMENT_EXTENSIONS } from '@fluffmind/editor-blocks/src/files'
 
 /** `GET /api/attachments` (attachments.rs). */
 export interface AttachmentEntry { path: string, size: number }
@@ -6,8 +7,6 @@ export interface AttachmentEntry { path: string, size: number }
 /** A target → the attachment's vault path, or why none. */
 export type AttachmentResolution = { path: string } | { missing: true } | { ambiguous: number }
 
-/** The types the binary serves and accepts (ADR-026 § 5). */
-export const ATTACHMENT_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'pdf'] as const
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg'])
 /** The file picker's `accept`. */
 export const ATTACHMENT_ACCEPT = ATTACHMENT_EXTENSIONS.map(ext => `.${ext}`).join(',')
@@ -100,6 +99,14 @@ export function uploadName(name: string, pasted: boolean, now = new Date()): str
   const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`
   const time = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
   return `pasted-${date}-${time}.${generic[1]!.toLowerCase()}`
+}
+
+/**
+ * A vault of a remote server (`<server>~<vault>`, ADR-025 RS3), whose relay answers uploads and
+ * deletes with 405. shortcut: no upload or delete there, until RS6 relays them.
+ */
+export function isRemoteVault(vault: string): boolean {
+  return vault.includes('~')
 }
 
 /** Why an upload failed, as an `editor.upload.*` message key. */

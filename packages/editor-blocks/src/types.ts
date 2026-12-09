@@ -66,6 +66,8 @@ export interface BlockNode {
   title?: string
   /** Image: an Obsidian embed `![[url|alt]]` instead of `![alt](url)`. */
   embed?: boolean
+  /** Embed: Obsidian's size suffix as written (`300`, `300x200`: width, then height). */
+  size?: string
   /** Image: a placeholder while this file uploads (its name); written as nothing. */
   uploading?: string
   /**

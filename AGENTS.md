@@ -257,7 +257,8 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   new file must stay within `MAX_TREE_BYTES` / `MAX_TREE_FILES`, else `507 { reason: "tree-limit" }`
   (`Config::tree_caps` lowers them in tests). `DELETE /api/attachments/{*path}` (JSON `{}`, `write`)
   removes an indexed regular file, never a symlink. The SPA's `/api/events` names an upload or a
-  delete `reason: "attachment"` with its `path` (card A2: the editor refreshes its file list). Snapshots' `status` and `add` exclude
+  delete `reason: "attachment"` with its `path` (card A2: the editor refreshes its file list); the
+  SPA shell sends `Referrer-Policy: same-origin` and images `referrerpolicy="no-referrer"`. Snapshots' `status` and `add` exclude
   `**/.fluffmind-*.tmp` (`snapshot::EXCLUDE_TEMP`). Files are stored byte for byte (photo metadata
   kept); no quota. Tests: `tests/attachment_upload.rs`.
   Since R8 the binary is the only server: one image (`Dockerfile`: SPA → static musl

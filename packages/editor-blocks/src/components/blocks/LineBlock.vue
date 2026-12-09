@@ -4,7 +4,7 @@ import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from '
 import { blockEditorContextKey } from '../../block-editor-context'
 import { getSelectionOffset, isSelectionCollapsed, setSelectionOffset } from '../../contenteditable'
 import { useEditorT } from '../../editor-i18n'
-import { transferFiles } from '../../files'
+import { pastedFiles } from '../../files'
 import { writeInlinesToDom } from '../../inline-dom'
 import { inlinesToMarkdown, inlinesToPlainText } from '../../inlines'
 import { blockToLine, insertWikilink, lineInlines, lineToBlock, toggleWrap } from '../../line-block'
@@ -172,13 +172,13 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 /**
- * Paste as plain text: no markup from the clipboard enters the note. Files (a screenshot) are
- * uploaded into image lines after this one when the editor can upload.
+ * Paste as plain text: no markup from the clipboard enters the note. Files with no text (a
+ * screenshot) are uploaded into image lines after this one when the editor can upload.
  */
 function onPaste(event: ClipboardEvent) {
   event.preventDefault()
-  const files = transferFiles(event.clipboardData)
-  if (files?.length && editor?.files.value?.upload) return editor.insertFiles(props.block.id, files, true)
+  const files = pastedFiles(event.clipboardData)
+  if (files.length && editor?.files.value?.upload) return editor.insertFiles(props.block.id, files, true)
   document.execCommand('insertText', false, event.clipboardData?.getData('text/plain') ?? '')
 }
 
