@@ -13,7 +13,7 @@ import {
 import { useI18n } from 'vue-i18n'
 
 import { firstVaultId, loadVaults } from '../../composables/useVaults'
-import { signInError, statusDot, statusKey, type RemoteStatus } from '../../utils/remotes'
+import { localSessionEnded, signInError, statusDot, statusKey, type RemoteStatus } from '../../utils/remotes'
 
 // Settings → Servers (RS5, PRD-045 § 3): the remote servers whose vaults this app shows
 // (`/api/remotes`, RS2; solo on loopback only). The secret goes once to this app's binary,
@@ -96,7 +96,10 @@ async function submit() {
     const e = signInError(error)
     // Sign in again has no URL field: what is about the server goes under the secret.
     const about = target ? 'secret' : 'url'
-    if (e.kind === 'wrong')
+    // This app's own lock answers 401 too: then the binary serves its lock page.
+    if (e.kind === 'wrong' && await localSessionEnded())
+      window.location.reload()
+    else if (e.kind === 'wrong')
       errors.secret = e.attemptsLeft === undefined ? t('settings.servers.wrong') : t('settings.servers.wrongLeft', { n: e.attemptsLeft })
     else if (e.kind === 'wait') {
       now.value = Date.now()
@@ -180,12 +183,13 @@ onMounted(() => {
       <p class="help settings-intro">
         {{ t('settings.servers.intro') }}
       </p>
-      <p v-if="unlocked" class="help settings-notice" data-testid="servers-pin-hint">
-        {{ t('settings.servers.pinHint') }}
-        <NuxtLink to="/settings/security">
-          {{ t('settings.security.title') }}
-        </NuxtLink>
-      </p>
+      <i18n-t v-if="unlocked" keypath="settings.servers.pinHint" tag="p" class="help settings-notice" data-testid="servers-pin-hint">
+        <template #security>
+          <NuxtLink to="/settings/security">
+            {{ t('settings.security.title') }}
+          </NuxtLink>
+        </template>
+      </i18n-t>
       <div class="settings-toolbar">
         <h2>{{ t('settings.servers.list') }}</h2>
         <FluffmindButton v-if="!mobile" @click="startSignIn(null)">
@@ -216,7 +220,7 @@ onMounted(() => {
                 {{ server.origin }}
               </div>
             </td>
-            <td>{{ server.account ?? '—' }}</td>
+            <td>{{ server.account ?? t('settings.servers.noAccount') }}</td>
             <td>
               <span class="inline-flex items-center gap-2">
                 <span class="dot" :class="statusDot(server.status)" aria-hidden="true" />{{ t(statusKey(server.status)) }}
@@ -274,8 +278,11 @@ onMounted(() => {
         :error="errors.url"
         autocomplete="url"
       />
-      <FluffmindTextField v-if="askEmail" v-model="email" type="email" :label="t('settings.servers.email')" :error="errors.email" autocomplete="username" />
-      <FluffmindTextField v-model="secret" type="password" :label="t('settings.servers.secret')" :error="errors.secret" autocomplete="current-password" />
+      <!-- The secret is the remote's, on this app's origin: a password manager must neither fill
+           this app's own lock nor overwrite it, so it is keyed by the remote's origin (username). -->
+      <input class="sr-only" type="text" name="username" autocomplete="username" :value="signing?.target?.origin ?? url" readonly tabindex="-1" aria-hidden="true" data-testid="remote-username">
+      <FluffmindTextField v-if="askEmail" v-model="email" type="email" :label="t('settings.servers.email')" :error="errors.email" autocomplete="email" />
+      <FluffmindTextField v-model="secret" type="password" :label="t('settings.servers.secret')" :error="errors.secret" autocomplete="new-password" />
       <template #actions>
         <FluffmindButton variant="secondary" @click="signing = null">
           {{ t('dialog.cancel') }}

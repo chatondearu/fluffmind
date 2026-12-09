@@ -572,7 +572,8 @@
       "nameRequired": "Give the server a name.",
       "needsEmail": "This server signs in with an email and a password.",
       "none": "No server yet.",
-      "pinHint": "This app has no lock: anyone using this computer can open these servers’ vaults. Set a PIN in",
+      "noAccount": "Solo server",
+      "pinHint": "This app has no lock: anyone using this computer can open these servers’ vaults. Set a PIN in {security}.",
       "reason": {
         "incompatible": "This server runs another FluffMind version: update the older one.",
         "no-lock": "This server has no lock: set a password on it first.",

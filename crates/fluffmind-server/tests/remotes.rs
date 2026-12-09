@@ -187,8 +187,13 @@ async fn round_trip(remote: &Instance, email: Option<&str>, secret: &str, vaults
     let app = &local.app;
     let mut answers = Vec::new();
     // The SPA shows Settings → Servers where the registry exists (RS5).
-    let session = call(app, request(Method::GET, "/api/session", None)).await;
-    assert_eq!(session.json()["remotes"], true, "{}", session.text);
+    let local_session = call(app, request(Method::GET, "/api/session", None)).await;
+    assert_eq!(
+        local_session.json()["remotes"],
+        true,
+        "{}",
+        local_session.text
+    );
 
     let wrong = json!({ "url": origin, "email": email, "secret": "wrong-guess-0" });
     let wrong = call(app, request(Method::POST, "/api/remotes", Some(wrong))).await;
@@ -209,6 +214,33 @@ async fn round_trip(remote: &Instance, email: Option<&str>, secret: &str, vaults
     assert!(token.starts_with("fm_device_"), "the credential is stored");
     assert_eq!(listed, vaults, "the last vault list is kept");
     assert_eq!(remote_status(&remote.app, &token).await, StatusCode::OK);
+    // A device credential never learns of the remote's own registry (solo or team).
+    let mut device_session = request(Method::GET, "/api/session", None);
+    device_session.headers_mut().insert(
+        header::AUTHORIZATION,
+        format!("Bearer {token}").parse().unwrap(),
+    );
+    let device_session = call(&remote.app, device_session).await;
+    assert_eq!(
+        device_session.status,
+        StatusCode::OK,
+        "{}",
+        device_session.text
+    );
+    assert!(
+        device_session.json().get("remotes").is_none(),
+        "{}",
+        device_session.text
+    );
+    if email.is_none() {
+        // …which the same solo server tells its own browser session.
+        let mut owner = request(Method::GET, "/api/session", None);
+        let cookie = session(&remote.app, secret).await;
+        owner
+            .headers_mut()
+            .insert(header::COOKIE, cookie.parse().unwrap());
+        assert_eq!(call(&remote.app, owner).await.json()["remotes"], true);
+    }
 
     let again = json!({ "url": format!("{origin}/"), "secret": secret, "email": email });
     let again = call(app, request(Method::POST, "/api/remotes", Some(again))).await;
