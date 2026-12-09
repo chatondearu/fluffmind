@@ -105,7 +105,7 @@ function openDrawer() {
       <template v-if="note">
         <!-- Text and a dot, never the colour alone; errors are announced by the note (role="alert"). -->
         <span class="save-state" data-testid="save-state">
-          <span class="dot" :class="{ 'dot-ok': save === 'saved', 'dot-warn': save === 'saving', 'dot-error': save === 'error' }" aria-hidden="true" />{{ save === 'saving' ? t('notePage.saving') : save === 'error' ? t('notePage.saveError') : t('notePage.saved') }}
+          <span class="dot" :class="{ 'dot-ok': save === 'saved', 'dot-warn': save === 'saving', 'dot-error': save === 'error' || save === 'offline' }" aria-hidden="true" />{{ save === 'saving' ? t('notePage.saving') : save === 'error' ? t('notePage.saveError') : save === 'offline' ? t('notePage.offline') : t('notePage.saved') }}
         </span>
         <FluffmindSegmentedControl
           :model-value="mode"

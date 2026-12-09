@@ -13,8 +13,10 @@ import {
   resolvePayload,
   shouldAutosave,
 } from '../utils/note-autosave'
+import { remoteFailure, type RemoteFailure } from '../utils/remotes'
 import { onWindowClose } from '../utils/window-close'
 import { i18n } from './useLocale'
+import { useRemoteRetry } from './useRemoteRetry'
 import { noteApi, vaultApi } from './useVaultRoute'
 import { refreshVaultNotes } from './useVaultTree'
 
@@ -59,6 +61,8 @@ export function useNoteAutosave(options: {
 }) {
   const status = ref<AutosaveStatus>('idle')
   const errorMessage = ref<string | null>(null)
+  /** The last save was refused because the remote server could not be reached (RS6). */
+  const remote = ref<RemoteFailure | null>(null)
   /** The editor holds changes the file does not have yet. */
   const dirty = ref(false)
   const lastSavedSnapshot = ref<string | null>(null)
@@ -172,9 +176,11 @@ export function useNoteAutosave(options: {
       }
 
       status.value = 'saved'
+      remote.value = null
       dirty.value = !isClean()
     } catch (error) {
       status.value = 'error'
+      remote.value = remoteFailure(error)
       errorMessage.value = extractErrorMessage(error)
     } finally {
       saveInFlight = false
@@ -198,6 +204,7 @@ export function useNoteAutosave(options: {
   }
   // A failed save (a 409 included) keeps its edits: the window's close asks first.
   onWindowClose({ flush, unsaved: () => status.value === 'error' || !isClean() })
+  useRemoteRetry(options.vault, remote, () => void persist())
 
   const sources = () => [
     options.blocks.value,
@@ -225,6 +232,7 @@ export function useNoteAutosave(options: {
   return {
     status,
     errorMessage,
+    remote,
     dirty,
     saveNow: persist,
     flush,

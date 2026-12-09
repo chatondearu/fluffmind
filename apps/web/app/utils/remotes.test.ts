@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 const fetch = vi.fn()
 vi.stubGlobal('$fetch', fetch)
 
-const { groupVaults, localSessionEnded, remoteFailure, signInError, statusDot, statusKey } = await import('./remotes')
+const { groupVaults, localSessionEnded, refusedMessage, remoteFailure, signInError, statusDot, statusKey } = await import('./remotes')
 
 const dedibox = { id: 'dedibox', name: 'Dedibox', origin: 'https://notes.example.org' }
 const lab = { id: 'lab', name: 'Lab' }
@@ -59,6 +59,13 @@ describe('remoteFailure', () => {
     expect(remoteFailure(failure(502, null))).toBeNull()
     expect(remoteFailure(new Error('network'))).toBeNull()
     expect(remoteFailure(null)).toBeNull()
+  })
+
+  it('says a refused write never reached the server (RS6)', () => {
+    const t = (key: string, params: Record<string, string>) => `${key}(${Object.values(params).join(',')})`
+    expect(refusedMessage(failure(502, { reason: 'offline', server: dedibox }), t))
+      .toBe('remotes.refused(remotes.unavailable.offline.title(Dedibox))')
+    expect(refusedMessage(failure(409, { error: 'exists' }), t)).toBeNull()
   })
 })
 

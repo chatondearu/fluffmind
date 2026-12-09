@@ -2,8 +2,10 @@ import { watchDebounced } from '@vueuse/core'
 import type { Ref } from 'vue'
 import { computed, getCurrentInstance, onBeforeUnmount, ref } from 'vue'
 
+import { remoteFailure, type RemoteFailure } from '../utils/remotes'
 import { onWindowClose } from '../utils/window-close'
 import { i18n } from './useLocale'
+import { useRemoteRetry } from './useRemoteRetry'
 import { noteApi } from './useVaultRoute'
 import { refreshVaultNotes } from './useVaultTree'
 
@@ -27,6 +29,8 @@ export function useBoardAutosave(options: {
 }) {
   const status = ref<'saved' | 'saving' | 'error'>('saved')
   const errorMessage = ref<string | null>(null)
+  /** The last write was refused because the remote server could not be reached (RS6). */
+  const remote = ref<RemoteFailure | null>(null)
   const snapshot = (f: BoardFile | null) => f && JSON.stringify(f)
   const saved = ref(snapshot(options.file.value))
   let hash: string | null = options.contentHash ?? null
@@ -57,12 +61,14 @@ export function useBoardAutosave(options: {
       saved.value = now
       status.value = 'saved'
       errorMessage.value = null
+      remote.value = null
       // Tags and the file's frontmatter show in the sidebar.
       await refreshVaultNotes(options.vault)
     }
     catch (err) {
       const e = err as { statusCode?: number, data?: { error?: string, message?: string } }
       status.value = 'error'
+      remote.value = remoteFailure(err)
       errorMessage.value = e.statusCode === 409
         ? i18n.global.t('board.conflict')
         : e.data?.error ?? e.data?.message ?? i18n.global.t('board.saveFailed')
@@ -91,10 +97,12 @@ export function useBoardAutosave(options: {
   if (getCurrentInstance()) onBeforeUnmount(() => void persist())
   // A failed write (a 409 included) keeps its edits: the window's close asks first.
   onWindowClose({ flush, unsaved: () => status.value === 'error' || dirty.value })
+  useRemoteRetry(options.vault, remote, () => void persist())
 
   return {
     status,
     errorMessage,
+    remote,
     dirty,
     saveNow: persist,
     flush,

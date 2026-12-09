@@ -257,6 +257,23 @@
 .props dd .prop-input { flex: 1; }
 .prop-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--fm-space-xs); margin: calc(-1 * var(--fm-space-xs)) 0 var(--fm-space-md); }
 .prop-error, .save-error { flex-basis: 100%; margin: var(--fm-space-xxs) 0 0; font-size: var(--fm-text-caption); color: var(--fm-error); }
+/* An edit kept in the editor while its remote server is out of reach (RS6). */
+.remote-unsaved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fm-space-sm);
+  margin: var(--fm-space-md) 0 0;
+  padding: var(--fm-space-sm) var(--fm-space-md);
+  border: 0.0625rem solid var(--fm-error);
+  border-radius: var(--fm-radius-md);
+  background: var(--fm-surface);
+  font-size: var(--fm-text-ui);
+  color: var(--fm-charcoal);
+}
+.remote-unsaved p { flex: 1 1 16rem; margin: 0; }
+.remote-unsaved strong { color: var(--fm-error); }
+.remote-unsaved .remote-unsaved-actions { display: flex; flex-wrap: wrap; gap: var(--fm-space-xs); }
 .add-prop { margin: calc(-1 * var(--fm-space-sm)) 0 var(--fm-space-md) calc(-1 * var(--fm-space-xs)); }
 .raw-code { padding: 0.0625rem var(--fm-space-xxs); border-radius: var(--fm-radius-xs); background: var(--fm-surface); color: var(--fm-error); font-family: var(--fm-font-mono); font-size: 0.875em; }
 .raw-code.path { color: var(--fm-slate); }

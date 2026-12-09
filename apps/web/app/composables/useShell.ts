@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { openDailyNote } from '../utils/daily-note'
 import { slugifyNoteId } from '../utils/note-document'
 import { pushRecent } from '../utils/palette'
+import { refusedMessage } from '../utils/remotes'
 import { closeTab, openTab, renameTab, type Tabs } from '../utils/shell'
 import { notesOf, refreshVaultNotes } from './useVaultTree'
 
@@ -183,7 +184,7 @@ export function useShell() {
     }
     catch (error) {
       if ((error as { statusCode?: number }).statusCode !== 409) {
-        toast.show(t('sidebar.actionFailed'), 'error')
+        toast.show(refusedMessage(error, t) ?? t('sidebar.actionFailed'), 'error')
         return
       }
     }
@@ -216,8 +217,8 @@ export function useShell() {
       await refreshVaultNotes(vault)
       await go(vault, id)
     }
-    catch {
-      toast.show(t('sidebar.actionFailed'), 'error')
+    catch (error) {
+      toast.show(refusedMessage(error, t) ?? t('sidebar.actionFailed'), 'error')
     }
   }
 

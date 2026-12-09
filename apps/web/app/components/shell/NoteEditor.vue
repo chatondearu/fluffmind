@@ -192,7 +192,7 @@ const titlePlaceholder = computed(() => title.value.trim()
   ? ''
   : noteDisplayTitle({ id: noteId.value, frontmatterTitle: null, content: documentMarkdown(heading.value, headingText.value, blocks.value) }))
 
-const { status, errorMessage, dirty, markClean, isClean, flush } = useNoteAutosave({
+const { status, errorMessage, remote, dirty, markClean, isClean, flush, saveNow } = useNoteAutosave({
   vault: props.vault,
   noteId,
   title: headingText,
@@ -225,7 +225,7 @@ if (props.pane === 0) {
     saveState.value = {
       vault: props.vault,
       id: noteId.value,
-      status: status.value === 'error' ? 'error' : dirty.value || status.value === 'saving' ? 'saving' : 'saved',
+      status: status.value === 'error' ? (remote.value?.reason === 'offline' ? 'offline' : 'error') : dirty.value || status.value === 'saving' ? 'saving' : 'saved',
     }
   })
   watchEffect(() => {
@@ -320,6 +320,7 @@ onBeforeUnmount(() => {
 
 <template>
   <article class="note" :data-pane="pane">
+    <ShellRemoteUnsaved v-if="remote" :failure="remote" @retry="saveNow" />
     <template v-if="editorMode === 'blocks'">
       <div v-if="icon" class="page-icon" aria-hidden="true" data-testid="page-icon">
         {{ icon }}
@@ -371,7 +372,7 @@ onBeforeUnmount(() => {
       </p>
     </template>
 
-    <p v-if="errorMessage" class="save-error" role="alert">
+    <p v-if="errorMessage && !remote" class="save-error" role="alert">
       {{ t('notePage.saveError') }}: {{ errorMessage }}
     </p>
     <ShellInlinePrompt ref="prompt" />

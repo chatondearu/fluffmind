@@ -249,6 +249,7 @@
       "toCreate": "Not created yet — click to create",
       "toggle": "Linked notes panel"
     },
+    "offline": "Offline — not saved",
     "saveError": "Not saved",
     "saved": "Saved",
     "saving": "Saving…",
@@ -380,6 +381,7 @@
     }
   },
   "remotes": {
+    "refused": "{reason}: nothing changed.",
     "signInAgain": "Sign in again",
     "status": {
       "incompatible": "needs update",
@@ -404,6 +406,24 @@
       "sso": {
         "body": "{name} answers with a sign-in page of its own: a sign-in proxy (SSO) in front of FluffMind is not supported.",
         "title": "Cannot open {name}"
+      }
+    },
+    "unsaved": {
+      "incompatible": {
+        "body": "Your edit stays here: update the older FluffMind, then try again.",
+        "title": "{name} needs an update — not saved."
+      },
+      "offline": {
+        "body": "Your edit stays here and saves when {name} is back.",
+        "title": "Offline — not saved."
+      },
+      "signed-out": {
+        "body": "Your edit stays here: sign in again, then try again.",
+        "title": "Signed out of {name} — not saved."
+      },
+      "sso": {
+        "body": "Your edit stays here: copy it before you leave the page.",
+        "title": "Cannot reach {name} — not saved."
       }
     }
   },
