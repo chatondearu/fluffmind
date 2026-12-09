@@ -133,6 +133,11 @@ pub(crate) fn body_start(raw: &str) -> usize {
     }
 }
 
+/// A note's frontmatter block (`fence`), as bytes of the file.
+pub(crate) fn frontmatter_block(raw: &str) -> Option<Range<usize>> {
+    fence(raw).map(|fence| fence.block)
+}
+
 /// gray-matter's split (`fence`). Also the frontmatter title: an unclosed block has none
 /// (gray-matter still reads it as frontmatter).
 fn split_frontmatter(raw: &str) -> Result<(Value, String, Option<String>), String> {
@@ -923,6 +928,248 @@ fn yaml_scalar(text: &str, key: bool) -> String {
     }
 }
 
+// --- Frontmatter values in place (ADR-028 § 3, card M1c) ---------------------------------------
+
+/// One step to a value inside the frontmatter: a mapping key or a list index.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Step {
+    Key(String),
+    Index(usize),
+}
+
+/// A string value of a frontmatter block (never a key), as written.
+#[derive(Debug)]
+pub(crate) struct YamlString {
+    pub path: Vec<Step>,
+    pub value: String,
+    pub style: TScalarStyle,
+    /// Its first byte in the block: the opening quote, a block scalar's first content line.
+    pub at: usize,
+    /// Inside a flow collection (`[…]`, `{…}`).
+    pub flow: bool,
+}
+
+struct Level {
+    /// A mapping's pending key (`None`: the next scalar is a key), or a list's next index.
+    key: Option<Option<String>>,
+    index: usize,
+    flow: bool,
+}
+
+impl Level {
+    /// Where the next value of this collection goes.
+    fn step(&self) -> Step {
+        match &self.key {
+            Some(key) => Step::Key(key.clone().unwrap_or_default()),
+            None => Step::Index(self.index),
+        }
+    }
+
+    fn done(&mut self) {
+        match &mut self.key {
+            Some(key) => *key = None,
+            None => self.index += 1,
+        }
+    }
+
+    fn wants_key(&self) -> bool {
+        matches!(self.key, Some(None))
+    }
+}
+
+/// Every string value of a frontmatter block, in document order, with where it is written;
+/// `None` when the block does not parse.
+pub(crate) fn yaml_strings(block: &str) -> Option<Vec<YamlString>> {
+    let starts: Vec<usize> = std::iter::once(0)
+        .chain(block.match_indices('\n').map(|(i, _)| i + 1))
+        .collect();
+    // A mark is a line (from 1) and a column in characters.
+    let byte = |line: usize, col: usize| -> Option<usize> {
+        let start = *starts.get(line.checked_sub(1)?)?;
+        let line = &block[start..];
+        let col = line.char_indices().nth(col).map_or(line.len(), |(i, _)| i);
+        Some(start + col)
+    };
+    let mut parser = YamlParser::new_from_str(block);
+    let (mut levels, mut path, mut out) = (Vec::<Level>::new(), Vec::new(), Vec::new());
+    loop {
+        let (event, mark) = parser.next_token().ok()?;
+        let at = || byte(mark.line(), mark.col());
+        match event {
+            YamlEvent::StreamEnd => return Some(out),
+            YamlEvent::Scalar(text, style, _, tag) => {
+                let value = resolve_scalar(text, style, tag.as_ref()).ok()?;
+                match levels.last_mut() {
+                    Some(level) if level.wants_key() => {
+                        level.key = Some(Some(key_string(value).unwrap_or_default()));
+                        continue;
+                    }
+                    _ => {}
+                }
+                if let Value::String(value) = value {
+                    let mut path = path.clone();
+                    path.extend(levels.last().map(Level::step));
+                    out.push(YamlString {
+                        path,
+                        value,
+                        style,
+                        at: at()?,
+                        flow: levels.last().is_some_and(|l| l.flow),
+                    });
+                }
+                levels.last_mut().map(Level::done);
+            }
+            YamlEvent::Alias(_) => match levels.last_mut() {
+                Some(level) if level.wants_key() => level.key = Some(Some(String::new())),
+                level => _ = level.map(Level::done),
+            },
+            YamlEvent::MappingStart(..) | YamlEvent::SequenceStart(..) => {
+                if let Some(parent) = levels.last() {
+                    path.push(parent.step());
+                }
+                let flow = levels.last().is_some_and(|l| l.flow)
+                    || at().is_some_and(|at| block[at..].starts_with(['[', '{']));
+                let map = matches!(event, YamlEvent::MappingStart(..));
+                levels.push(Level {
+                    key: map.then_some(None),
+                    index: 0,
+                    flow,
+                });
+            }
+            YamlEvent::MappingEnd | YamlEvent::SequenceEnd => {
+                levels.pop();
+                if let Some(parent) = levels.last_mut() {
+                    path.pop();
+                    parent.done();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The text of a string value as written in its block, in pieces: each decoded piece with the
+/// bytes it comes from (a newline of a block scalar: none). `None` when it is not written on one
+/// line (a quoted or plain value folded over lines), is a folded block (`>`), or does not read
+/// back as `value`.
+pub(crate) fn scalar_pieces(block: &str, s: &YamlString) -> Option<Vec<(String, Range<usize>)>> {
+    let mut pieces: Vec<(String, Range<usize>)> = Vec::new();
+    let rest = &block[s.at..];
+    match s.style {
+        TScalarStyle::Plain => {
+            rest.starts_with(&s.value)
+                .then(|| pieces.push((s.value.clone(), s.at..s.at + s.value.len())))?;
+        }
+        TScalarStyle::SingleQuoted | TScalarStyle::DoubleQuoted => {
+            let quote = rest.chars().next()?;
+            let mut chars = rest.char_indices().skip(1).peekable();
+            loop {
+                let (i, c) = chars.next()?;
+                let from = s.at + i;
+                let (text, len) = match c {
+                    '\n' | '\r' => return None,
+                    '\'' if quote == '\'' && chars.peek().is_some_and(|(_, n)| *n == '\'') => {
+                        chars.next();
+                        ("'".to_string(), 2)
+                    }
+                    c if c == quote => break,
+                    '\\' if quote == '"' => {
+                        let (_, e) = chars.next()?;
+                        let hex = match e {
+                            'x' => 2,
+                            'u' => 4,
+                            'U' => 8,
+                            _ => 0,
+                        };
+                        let decoded = match hex {
+                            0 => yaml_escape(e)?.to_string(),
+                            n => {
+                                let digits: String = (0..n)
+                                    .filter_map(|_| chars.next())
+                                    .map(|(_, d)| d)
+                                    .collect();
+                                char::from_u32(u32::from_str_radix(&digits, 16).ok()?)?.to_string()
+                            }
+                        };
+                        (decoded, 2 + hex)
+                    }
+                    c => (c.to_string(), c.len_utf8()),
+                };
+                pieces.push((text, from..from + len));
+            }
+        }
+        TScalarStyle::Literal => {
+            // The mark is the first content line at the block's indentation; leading blank
+            // lines are in the value already.
+            let line_start = block[..s.at].rfind('\n').map_or(0, |i| i + 1);
+            let indent = s.at - line_start;
+            let lead = s.value.len() - s.value.trim_start_matches('\n').len();
+            let mut lines = Vec::new();
+            let mut next = line_start;
+            for line in block[line_start..].split('\n') {
+                lines.push(next);
+                next += line.len() + 1;
+            }
+            for (k, text) in s.value.split('\n').enumerate() {
+                if k > 0 {
+                    pieces.push(("\n".into(), 0..0));
+                }
+                if k < lead || text.is_empty() {
+                    continue;
+                }
+                let start = lines.get(k - lead)? + indent;
+                block
+                    .get(start..start + text.len())
+                    .filter(|t| *t == text)?;
+                pieces.push((text.to_string(), start..start + text.len()));
+            }
+        }
+        _ => return None,
+    }
+    (pieces.iter().map(|(t, _)| t.as_str()).collect::<String>() == s.value).then_some(pieces)
+}
+
+/// A double-quoted scalar's one-character escape (`\n`, `\"`, …).
+fn yaml_escape(c: char) -> Option<char> {
+    Some(match c {
+        '0' => '\0',
+        'a' => '\x07',
+        'b' => '\x08',
+        't' | '\t' => '\t',
+        'n' => '\n',
+        'v' => '\x0b',
+        'f' => '\x0c',
+        'r' => '\r',
+        'e' => '\x1b',
+        'N' => '\u{85}',
+        '_' => '\u{a0}',
+        'L' => '\u{2028}',
+        'P' => '\u{2029}',
+        ' ' | '"' | '/' | '\\' => c,
+        _ => return None,
+    })
+}
+
+/// `text` as written inside a scalar of `style` (between its quotes, on a block's line); `None`
+/// when that style cannot hold it as is (a control character, a folded block).
+pub(crate) fn in_style(text: &str, style: TScalarStyle) -> Option<String> {
+    if text.contains(char::is_control) {
+        return None;
+    }
+    match style {
+        TScalarStyle::Plain | TScalarStyle::Literal => Some(text.to_string()),
+        TScalarStyle::SingleQuoted => Some(text.replace('\'', "''")),
+        TScalarStyle::DoubleQuoted => Some(text.replace('\\', "\\\\").replace('"', "\\\"")),
+        _ => None,
+    }
+}
+
+/// Whether `text` written as a plain scalar reads back as that string (no `: `, ` #`, leading
+/// indicator; no `,` `[` `]` `{` `}` inside a flow collection).
+pub(crate) fn plain_holds(text: &str, flow: bool) -> bool {
+    yaml_scalar(text, false) == text && !(flow && text.contains([',', '[', ']', '{', '}']))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1248,5 +1495,44 @@ mod tests {
             patched("---\n{a: 1}\n---\n", &json!({ "a": 2 }), ""),
             Err(Some(_))
         ));
+    }
+
+    /// Each string value (never a key) with its path, and its text in the block, per style.
+    fn written(block: &str) -> Vec<(Vec<Step>, Option<String>)> {
+        yaml_strings(block)
+            .unwrap()
+            .iter()
+            .map(|s| {
+                let pieces = scalar_pieces(block, s)
+                    .map(|p| p.iter().map(|(_, bytes)| &block[bytes.clone()]).collect());
+                (s.path.clone(), pieces)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn string_values_are_found_where_they_are_written() {
+        use Step::{Index as I, Key as K};
+        let k = |key: &str| K(key.to_string());
+        let block = "\n# c\nk: plain é [[x]]  # c\n\"q\": \"a \\\"b\\\" \\u00e9 [[x]]\"\n\
+                     s: 'it''s'\nl:\n  - [a, 'b', {c: d}]\n  - |\n\n    one\n    two\nn: 1\nf: >\n  x\n";
+        assert_eq!(
+            written(block),
+            [
+                (vec![k("k")], Some("plain é [[x]]".to_string())),
+                (vec![k("q")], Some("a \\\"b\\\" \\u00e9 [[x]]".to_string())),
+                (vec![k("s")], Some("it''s".to_string())),
+                (vec![k("l"), I(0), I(0)], Some("a".to_string())),
+                (vec![k("l"), I(0), I(1)], Some("b".to_string())),
+                (vec![k("l"), I(0), I(2), k("c")], Some("d".to_string())),
+                (vec![k("l"), I(1)], Some("onetwo".to_string())),
+                (vec![k("f")], None),
+            ]
+        );
+        let strings = yaml_strings(block).unwrap();
+        assert!(strings[3].flow && !strings[0].flow);
+        // Over several lines: not located.
+        assert_eq!(written("a: \"x\n  y\"\nb: x\n  y\n")[0].1, None);
+        assert_eq!(written("a: \"x\n  y\"\nb: x\n  y\n")[1].1, None);
     }
 }

@@ -398,16 +398,11 @@ async fn notes_it_cannot_rewrite_are_listed_and_left_as_they_were() {
     write(root, "old/n.md", "# N\n");
     write(root, "latin1.md", b"caf\xe9 [[old/n]]\n".as_slice());
     write(root, "refused.md", "---\na: [\n---\n[[old/n]]\n");
-    // shortcut: frontmatter links are reported, not rewritten (card tree-move-1c-frontmatter-links).
+    // A folded block cannot be patched in place: its body link is not rewritten either.
     write(
         root,
-        "property.md",
-        "---\nup: \"[[old/n]]\"\n---\nBody [[old/n]]\n",
-    );
-    write(
-        root,
-        "related.md",
-        "---\nmeta:\n  related:\n    - old/n.md\n---\nBody\n",
+        "folded.md",
+        "---\nup: >\n  [[old/n]]\n---\nBody [[old/n]]\n",
     );
     write(root, "fine.md", "[[old/n]]\n");
     let before = files(root);
@@ -420,10 +415,9 @@ async fn notes_it_cannot_rewrite_are_listed_and_left_as_they_were() {
     assert_eq!(
         skipped,
         [
-            json!("latin1"),
-            json!("property"),
-            json!("refused"),
-            json!("related")
+            json!({ "id": "folded", "reason": "frontmatter-style" }),
+            json!({ "id": "latin1", "reason": "not-utf8" }),
+            json!({ "id": "refused", "reason": "bad-frontmatter" }),
         ]
     );
     assert_eq!(body["links"]["notes"], 1);
@@ -432,6 +426,46 @@ async fn notes_it_cannot_rewrite_are_listed_and_left_as_they_were() {
             "fine.md" => assert_eq!(read(root, "fine.md"), "[[new/n]]\n"),
             "old/n.md" => assert!(root.join("new/n.md").is_file()),
             _ => assert_eq!(std::fs::read(root.join(&file)).unwrap(), bytes, "{file}"),
+        }
+    }
+}
+
+/// `tests/fixtures/frontmatter-links/` (ADR-028 § 3, card M1c): each `<note>.md` sits in
+/// `notes/` next to folder `old` (note `n`, `a.png`), which moves to the case's `to`. After it,
+/// the note holds the bytes of `<note>.after.md` (body and frontmatter links in one write), or it
+/// is left as it was and listed in `skipped` with the case's reason.
+#[tokio::test]
+async fn frontmatter_links_are_patched_in_place_as_the_fixtures_say() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/frontmatter-links");
+    let cases: Vec<Value> = serde_json::from_str(&read(&fixtures, "cases.json")).unwrap();
+    for case in cases {
+        let note = case["note"].as_str().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(root, "old/n.md", "# N\n");
+        write(root, "old/a.png", b"\x89PNG\r\n\x1a\n");
+        let before = read(&fixtures, &format!("{note}.md"));
+        let file = format!("notes/{note}.md");
+        write(root, &file, &before);
+
+        let to = case["to"].as_str().unwrap();
+        let (status, body) = move_folder(&app(root), "old", to).await;
+        assert_eq!(status, StatusCode::OK, "{note}: {body}");
+        let links = &body["links"];
+        match case["skipped"].as_str() {
+            Some(reason) => {
+                let id = format!("notes/{note}");
+                let skipped = json!([{ "id": id, "reason": reason }]);
+                assert_eq!(links["skipped"], skipped, "{note}");
+                assert_eq!(read(root, &file), before, "{note}");
+            }
+            None => {
+                assert_eq!(links["skipped"], json!([]), "{note}");
+                let expected = read(&fixtures, &format!("{note}.after.md"));
+                assert_eq!(read(root, &file), expected, "{note}");
+                assert_eq!(links["notes"], 1, "{note}");
+                assert_eq!(links["links"], case["links"], "{note}");
+            }
         }
     }
 }
@@ -547,7 +581,10 @@ async fn a_new_path_holding_link_syntax_is_encoded_or_reported() {
     let (status, body) = move_folder(&app, "p", "q#1").await;
     assert_eq!(status, StatusCode::OK, "{body}");
     // `[[q#1/n#H]]` would name note `q`: left and reported.
-    assert_eq!(body["links"]["skipped"], json!(["wiki"]));
+    assert_eq!(
+        body["links"]["skipped"],
+        json!([{ "id": "wiki", "reason": "wikilink-chars" }])
+    );
     assert_eq!(read(root, "wiki.md"), "[[p/n#H]]\n");
     assert_eq!(
         read(root, "md.md"),
@@ -566,7 +603,10 @@ async fn notes_over_16_mb_are_reported_not_assumed_link_free() {
     let app = app(root);
     let (status, body) = move_note(&app, "old/n", "new/n").await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["links"]["skipped"], json!(["big"]));
+    assert_eq!(
+        body["links"]["skipped"],
+        json!([{ "id": "big", "reason": "too-large" }])
+    );
     assert_eq!(std::fs::read(root.join("big.md")).unwrap(), big);
 }
 

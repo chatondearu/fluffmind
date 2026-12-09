@@ -18,9 +18,10 @@ use serde_json::Value;
 use crate::attachments::type_of_name;
 use crate::index::Resolver;
 use crate::parser::{
-    body_start, extract_wikilinks, markdown_options, parse_note, wikilink_spans, ParsedNote,
-    WikiLink,
+    body_start, extract_wikilinks, frontmatter_block, in_style, markdown_options, parse_note,
+    plain_holds, scalar_pieces, wikilink_spans, yaml_strings, ParsedNote, Step, WikiLink,
 };
+use yaml_rust2::scanner::TScalarStyle;
 
 /// A note (ids without `.md`) or a folder moved, as the index names them.
 pub struct Move {
@@ -359,8 +360,20 @@ pub enum Plan {
     Same,
     /// Its new text, and how many links changed.
     Edited { text: String, links: usize },
-    /// A link to rewrite, but the file is left as it was (ADR-028 § 4): why.
+    /// A link to rewrite, but the file is left as it was (ADR-028 § 4): why, as the answer's
+    /// `links.skipped[].reason` names it.
     Skipped(&'static str),
+}
+
+/// A frontmatter link to rewrite: its bytes in the value, its new text.
+type Change = (Range<usize>, String);
+
+/// The value at `path` inside a frontmatter value.
+fn at_path<'v>(value: &'v mut Value, path: &[Step]) -> Option<&'v mut Value> {
+    path.iter().try_fold(value, |value, step| match step {
+        Step::Key(key) => value.get_mut(key.as_str()),
+        Step::Index(i) => value.get_mut(*i),
+    })
 }
 
 /// The vault before and after one move.
@@ -470,9 +483,120 @@ impl<'a> Relink<'a> {
         found.is_some_and(|(found, _)| found == item.id())
     }
 
+    /// The links of one frontmatter string the move changes (ADR-028 § 2–3): its wikilinks, else
+    /// the value itself when it is a relative note or attachment path, kept a path (no encoding:
+    /// YAML is not a URL). Each rewritten text must find its item again, else `refuse` hears why.
+    fn value_changes(
+        &self,
+        value: &str,
+        id: &str,
+        refuse: &mut impl FnMut(&'static str),
+    ) -> Vec<Change> {
+        let mut out = Vec::new();
+        let spans = wikilink_spans(value);
+        for (start, target_end, _) in &spans {
+            let inner = &value[start + 2..*target_end];
+            let target = oracle_target(inner);
+            let Some((new, item)) = (!target.is_empty())
+                .then(|| self.wiki(target))
+                .flatten()
+                .filter(|(new, _)| new != target)
+            else {
+                continue;
+            };
+            let lead = inner.len() - inner.trim_start().len();
+            let mut written = inner.to_string();
+            written.replace_range(lead..lead + target.len(), &new);
+            let at = start + 2 + lead;
+            if new.contains(NOT_IN_WIKILINKS) {
+                refuse("wikilink-chars");
+            } else if oracle_target(&written) != new || !self.wiki_finds(&new, &item) {
+                refuse("lost-item");
+            }
+            out.push((at..at + target.len(), new));
+        }
+        let url = value.trim();
+        let item = (spans.is_empty() && in_scope(url))
+            .then(|| self.dest(id, url))
+            .flatten();
+        if let Some(item) = item {
+            let holder = self.note_after(id);
+            let mut new = relative_link(&holder, &item.path());
+            if url.starts_with("./") && !new.starts_with("../") {
+                new = format!("./{new}");
+            }
+            let end = url.find(['?', '#']).unwrap_or(url.len());
+            let mut written = url.to_string();
+            written.replace_range(..end, &new);
+            if !self.dest_finds(&holder, &written, &item) {
+                refuse("lost-item");
+            }
+            let at = value.len() - value.trim_start().len();
+            out.push((at..at + end, new));
+        }
+        out
+    }
+
+    /// The frontmatter's link edits as bytes of `text` (ADR-028 § 3, card M1c): only the link
+    /// text inside each string value changes, written in the value's own style; `expected` gets
+    /// the new values. A value the style cannot hold, or not written on one line (a folded `>`
+    /// block, a quoted value over several lines), is refused.
+    fn frontmatter(
+        &self,
+        text: &str,
+        id: &str,
+        expected: &mut Value,
+        edits: &mut Vec<(Range<usize>, String)>,
+        refuse: &mut impl FnMut(&'static str),
+    ) {
+        let Some(block) = frontmatter_block(text) else {
+            return;
+        };
+        let Some(strings) = yaml_strings(&text[block.clone()]) else {
+            // Read by the note's parser, not by the YAML walk: never assumed link-free.
+            if self.frontmatter_links(expected, id) {
+                refuse("frontmatter-style");
+            }
+            return;
+        };
+        for s in strings {
+            let changes = self.value_changes(&s.value, id, refuse);
+            if changes.is_empty() {
+                continue;
+            }
+            let mut value = s.value.clone();
+            for (range, new) in changes.iter().rev() {
+                value.replace_range(range.clone(), new);
+            }
+            let pieces = scalar_pieces(&text[block.clone()], &s)
+                .filter(|_| s.style != TScalarStyle::Plain || plain_holds(&value, s.flow));
+            let Some(pieces) = pieces else {
+                refuse("frontmatter-style");
+                continue;
+            };
+            let mut run = Run::default();
+            for (piece, bytes) in pieces {
+                run.push(
+                    &piece,
+                    bytes.start + block.start..bytes.end + block.start,
+                    text,
+                );
+            }
+            for (range, new) in changes {
+                match (run.source(&range), in_style(&new, s.style)) {
+                    (Some(bytes), Some(new)) => edits.push((bytes, new)),
+                    _ => refuse("frontmatter-style"),
+                }
+            }
+            match at_path(expected, &s.path) {
+                Some(slot) => *slot = Value::String(value),
+                None => refuse("read-back"),
+            }
+        }
+    }
+
     /// Whether a frontmatter value (strings at any depth, never keys) holds a link the move
     /// would change: a wikilink, or a value that is a relative note or attachment path.
-    // shortcut: such a note is skipped, never rewritten, until card tree-move-1c-frontmatter-links.
     fn frontmatter_links(&self, value: &Value, holder: &str) -> bool {
         match value {
             Value::String(text) => {
@@ -513,14 +637,15 @@ impl<'a> Relink<'a> {
                 .filter(|(new, _)| *new != link.target);
             if let Some((new, item)) = new {
                 inner.replace_range(link.at.clone(), &new);
+                // `#` `^` start a heading or a block reference, `|` an alias.
                 if new.contains(NOT_IN_WIKILINKS) {
-                    refuse("the new path holds # | [ ] or ^, which a wikilink cannot");
+                    refuse("wikilink-chars");
                 } else if oracle_target(&inner) != new || !self.wiki_finds(&new, &item) {
-                    refuse("a rewritten wikilink would not find its item");
+                    refuse("lost-item");
                 }
                 match &link.span {
                     Some(span) => edits.push((span.start + base..span.end + base, new)),
-                    None => refuse("a link is written in a way the rewrite does not read"),
+                    None => refuse("unread-link"),
                 }
             }
             wikis.push(inner);
@@ -535,39 +660,38 @@ impl<'a> Relink<'a> {
                 let end = dest.url.find(['?', '#']).unwrap_or(dest.url.len());
                 url.replace_range(..end, &new);
                 if !self.dest_finds(&holder, &url, &item) {
-                    refuse("a rewritten Markdown link would not find its item");
+                    refuse("lost-item");
                 }
                 match &dest.path {
                     Some(path) if text[path.start + base..path.end + base] != new => {
                         edits.push((path.start + base..path.end + base, new));
                     }
                     Some(_) => {}
-                    None => refuse("a link is written in a way the rewrite does not read"),
+                    None => refuse("unread-link"),
                 }
             }
             urls.push(url);
         }
-        let frontmatter = parsed
-            .as_ref()
-            .is_ok_and(|note| self.frontmatter_links(&note.frontmatter, id));
-        if edits.is_empty() && refused.is_none() && !frontmatter {
+        let mut expected = Value::Null;
+        if let Ok(note) = &parsed {
+            expected = note.frontmatter.clone();
+            self.frontmatter(&text, id, &mut expected, &mut edits, &mut refuse);
+        }
+        if edits.is_empty() && refused.is_none() {
             return Plan::Same;
         }
         if !utf8 {
-            return Plan::Skipped("it is not UTF-8");
+            return Plan::Skipped("not-utf8");
         }
         let Ok(old) = &parsed else {
-            return Plan::Skipped("its frontmatter does not parse");
+            return Plan::Skipped("bad-frontmatter");
         };
-        if frontmatter {
-            return Plan::Skipped("a frontmatter property links to the moved item");
-        }
         if let Some(why) = refused {
             return Plan::Skipped(why);
         }
         edits.sort_by_key(|(range, _)| range.start);
         if edits.windows(2).any(|w| w[0].0.end > w[1].0.start) {
-            return Plan::Skipped("two links overlap");
+            return Plan::Skipped("overlap");
         }
         let mut new = String::with_capacity(text.len());
         let mut at = 0;
@@ -584,8 +708,8 @@ impl<'a> Relink<'a> {
             .filter(|(link, inner)| link.inner != **inner)
             .map(|(link, inner)| (format!("[[{}", link.inner), format!("[[{inner}")))
             .collect();
-        if !reads_back(old, &scan, &new, (&wikis, &urls), &renamed) {
-            return Plan::Skipped("the rewritten note would not read back the same");
+        if !reads_back(old, &expected, &scan, &new, (&wikis, &urls), &renamed) {
+            return Plan::Skipped("read-back");
         }
         Plan::Edited {
             text: new,
@@ -594,10 +718,12 @@ impl<'a> Relink<'a> {
     }
 }
 
-/// ADR-028 § 4: the rewritten file parses again, with the same frontmatter, the same title (but
-/// for a rewritten link in it), and the same links but for the planned targets.
+/// ADR-028 § 4: the rewritten file parses again, with the frontmatter `expected` (the old one
+/// with only the planned strings changed), the same title (but for a rewritten link in it), and
+/// the same links but for the planned targets.
 fn reads_back(
     old: &ParsedNote,
+    expected: &Value,
     scan: &Scan,
     new: &str,
     (wikis, urls): (&[String], &[String]),
@@ -606,11 +732,17 @@ fn reads_back(
     let Ok(parsed) = parse_note(new) else {
         return false;
     };
-    let title = old.title.as_ref().map(|title| {
-        renamed
-            .iter()
-            .fold(title.clone(), |t, (from, to)| t.replace(from, to))
-    });
+    let title = match old.frontmatter.get("title") == expected.get("title") {
+        true => old.title.as_ref().map(|title| {
+            renamed
+                .iter()
+                .fold(title.clone(), |t, (from, to)| t.replace(from, to))
+        }),
+        false => expected["title"]
+            .as_str()
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty()),
+    };
     // The scan reads the links the parser reads, in its order: else nothing is checked.
     let same_scan = old.links.len() == scan.wikis.len()
         && old
@@ -620,7 +752,7 @@ fn reads_back(
             .all(|(l, w)| l.target == w.inner.trim());
     let rescan = self::scan(&new[body_start(new)..]);
     same_scan
-        && parsed.frontmatter == old.frontmatter
+        && parsed.frontmatter == *expected
         && parsed.title == title
         && parsed
             .links
@@ -1097,17 +1229,19 @@ mod tests {
         let m = mv("old/n", "new/n", false);
         let skipped = |raw: &[u8]| {
             let after = before.after(&m, None);
-            matches!(
-                Relink::new(&m, &before, &after).plan("x", raw),
-                Plan::Skipped(_)
-            )
+            match Relink::new(&m, &before, &after).plan("x", raw) {
+                Plan::Skipped(why) => why,
+                other => panic!("{other:?}"),
+            }
         };
-        assert!(skipped(b"[[old/n]] \xff"));
-        assert!(skipped(b"---\na: [\n---\n[[old/n]]"));
-        assert!(skipped(b"---\nup: \"[[old/n]]\"\n---\nBody"));
-        assert!(skipped(b"---\ncover: old/n.md\n---\nBody"));
+        assert_eq!(skipped(b"[[old/n]] \xff"), "not-utf8");
+        assert_eq!(skipped(b"---\na: [\n---\n[[old/n]]"), "bad-frontmatter");
+        assert_eq!(
+            skipped(b"---\nup: >\n  [[old/n]]\n---\nBody"),
+            "frontmatter-style"
+        );
         // An entity in the link: the parser reads it, the bytes do not say it.
-        assert!(skipped(b"[[old&#47;n]]"));
+        assert_eq!(skipped(b"[[old&#47;n]]"), "unread-link");
         // Nothing to rewrite: no reason to skip.
         let after = before.after(&m, None);
         let relink = Relink::new(&m, &before, &after);
@@ -1122,7 +1256,7 @@ mod tests {
         // `[[C# notes/n#H]]` would read as a link to `C`: never written.
         assert!(matches!(
             moved(&before, &m, None, "x", "[[old/n#H]] [x](old/n.md)\n"),
-            Plan::Skipped(why) if why.contains('#')
+            Plan::Skipped("wikilink-chars")
         ));
         assert_eq!(
             edited(moved(
@@ -1160,8 +1294,46 @@ mod tests {
         let m = mv("n", "x.md", false);
         assert!(matches!(
             moved(&before, &m, Some("x.md"), "y", "[[n]]\n"),
-            Plan::Skipped(why) if why.contains("would not find")
+            Plan::Skipped("lost-item")
         ));
+    }
+
+    #[test]
+    fn frontmatter_values_are_patched_in_their_own_style() {
+        let before = files(&[("old/n", "n"), ("x", "X")], &["old/a.png"]);
+        let m = mv("old", "new", true);
+        for (raw, expected) in [
+            (
+                "---\nup: \"[[old/n]]\"\n---\n",
+                "---\nup: \"[[new/n]]\"\n---\n",
+            ),
+            (
+                "---\nup: \"\\u00e9 [[old/n]]\"\n---\n",
+                "---\nup: \"\\u00e9 [[new/n]]\"\n---\n",
+            ),
+            (
+                "---\r\nup: '[[old/n]]'\r\nc: old/a.png\r\n---\r\n",
+                "---\r\nup: '[[new/n]]'\r\nc: new/a.png\r\n---\r\n",
+            ),
+            (
+                "---json\n{\"up\": \"[[old/n]]\"}\n---\n",
+                "---json\n{\"up\": \"[[new/n]]\"}\n---\n",
+            ),
+        ] {
+            assert_eq!(edited(moved(&before, &m, None, "x", raw)), expected);
+        }
+        // An anchored value another key repeats: patching it would change both.
+        let raw = "---\na: &x \"[[old/n]]\"\nb: *x\n---\n";
+        assert_eq!(
+            moved(&before, &m, None, "x", raw),
+            Plan::Skipped("read-back")
+        );
+        // A folded block with no link to rewrite is no reason to skip.
+        let raw = "---\na: >\n  [[n]]\nb: \"[[old/n]]\"\n---\n";
+        assert_eq!(
+            edited(moved(&before, &m, None, "x", raw)),
+            "---\na: >\n  [[n]]\nb: \"[[new/n]]\"\n---\n"
+        );
     }
 
     #[test]
