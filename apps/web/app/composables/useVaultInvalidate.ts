@@ -1,5 +1,5 @@
 import type { MaybeRefOrGetter } from 'vue'
-import { onBeforeUnmount, onMounted, toValue, watch } from 'vue'
+import { onBeforeUnmount, onMounted, reactive, toValue, watch } from 'vue'
 
 export interface VaultInvalidateClientEvent {
   type: 'vault-invalidate'
@@ -15,6 +15,9 @@ const FIRST_RETRY_MS = 1000
 const MAX_RETRY_MS = 30_000
 /** At most one full refresh this often: a stream that keeps reopening does not refetch each time. */
 const REFRESH_GAP_MS = 10_000
+
+/** Per vault, bumped each time its stream opens again after an error: a refused remote save retries (RS6). */
+export const reopened = reactive<Record<string, number>>({})
 
 /**
  * One vault's event stream that comes back by itself (`useVaultInvalidate`). An `EventSource`
@@ -62,6 +65,7 @@ export function vaultEvents(
       if (!dropped)
         return
       dropped = false
+      reopened[workspaceId] = (reopened[workspaceId] ?? 0) + 1
       refreshIndex(workspaceId)
     })
     current.addEventListener('message', (event) => {

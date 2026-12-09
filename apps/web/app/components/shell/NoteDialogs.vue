@@ -8,6 +8,8 @@ import {
 } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
+import { refusedMessage } from '../../utils/remotes'
+
 // Rename… and Delete… of a note, opened from any note menu (the sidebar row, the top bar).
 const { t } = useI18n()
 const toast = useToast()
@@ -44,7 +46,7 @@ async function rename() {
   }
   catch (error) {
     const data = (error as { data?: { message?: string } }).data
-    pathError.value = data?.message ?? t('sidebar.actionFailed')
+    pathError.value = refusedMessage(error, t) ?? data?.message ?? t('sidebar.actionFailed')
     return
   }
   state.value.renaming = null
@@ -67,8 +69,8 @@ async function remove() {
     // `body: {}` sends JSON: the Rust front door refuses other writes (CSRF guard).
     await $fetch(noteApi(note.vault, note.id), { method: 'DELETE', body: {} })
   }
-  catch {
-    toast.show(t('sidebar.actionFailed'), 'error')
+  catch (error) {
+    toast.show(refusedMessage(error, t) ?? t('sidebar.actionFailed'), 'error')
     return
   }
   toast.show(t('shell.delete.done', { path: `${note.id}.md` }))

@@ -105,6 +105,29 @@ describe('useBoardAutosave', () => {
     expect(ask).toHaveBeenCalledOnce()
   })
 
+  it('a remote server offline keeps the board and writes it with the same hash once back (RS6)', async () => {
+    vi.useFakeTimers()
+    let online = false
+    fetch.mockImplementation(async (url, init) => {
+      if (url === '/api/remotes') return [{ id: 'dedibox', status: online ? 'online' : 'offline' }]
+      if (init?.method !== 'PUT') return { notes: [] }
+      if (!online) throw Object.assign(new Error('bad gateway'), { statusCode: 502, data: { reason: 'offline', server: { id: 'dedibox', name: 'Dedibox' } } })
+      return { contentHash: HASH_2 }
+    })
+    const file = ref<{ content: string, frontmatter: Record<string, unknown> } | null>({ content: '## Todo\n', frontmatter: {} })
+    const saver = useBoardAutosave({ vault: 'dedibox~notes', id: 'b', file, contentHash: HASH_1 })
+    file.value = { ...file.value!, content: '## Doing\n' }
+    await saver.saveNow()
+    expect(saver.remote.value?.reason).toBe('offline')
+    expect(saver.dirty.value).toBe(true)
+    online = true
+    await vi.advanceTimersByTimeAsync(30_000)
+    await vi.waitFor(() => expect(saver.status.value).toBe('saved'))
+    expect(puts().map(([, init]) => init.body.expectedContentHash)).toEqual([HASH_1, HASH_1])
+    expect(saver.dirty.value).toBe(false)
+    vi.useRealTimers()
+  })
+
   it('saves nothing while the file cannot be saved (a YAML error), then the fixed file', async () => {
     fetch.mockResolvedValue({ contentHash: HASH_1, notes: [] })
     const { file, saver } = board()

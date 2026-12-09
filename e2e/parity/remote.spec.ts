@@ -4,7 +4,9 @@
 // vaults when the server is removed. Two instances of its own (instances.mjs), both on
 // loopback: the remote's origin is `http://127.0.0.1:<port>`, the SSH-tunnel case. Not a
 // parity item: the prototype has no remote servers (like github.spec.ts).
+import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import type { Browser, Locator, Page } from '@playwright/test'
 import { expect, freePort, TEAM_PASSWORD, test } from './parity'
 
 test('remote: add a server, open its vault, see it offline, remove it', async ({ page }) => {
@@ -93,4 +95,200 @@ test('remote: add a server, open its vault, see it offline, remove it', async ({
     await local?.stop()
     await remote.stop()
   }
+})
+
+// RS6: editing a remote vault's note never loses text when the server drops or signs this app
+// out, and live updates come back by themselves. One team remote and one solo local for the
+// group, in order (two of them restart the remote). Each test edits a note of its own, written
+// at the top level so the sidebar shows its title.
+test.describe.serial('remote: edits and live updates (RS6)', () => {
+  type Instance = { url: string, stop: () => Promise<void>, restart: () => Promise<void> }
+  let remote: Instance
+  let local: Instance
+  let vault = ''
+  let remoteDir = ''
+
+  test.beforeAll(async () => {
+    const bin = process.env.PARITY_APP_BIN
+    test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instances: app target with PARITY_APP_BIN')
+    test.setTimeout(120_000)
+    const { startInstance } = await import('./instances.mjs')
+    // One pair per worker: a retry or a repeat may run while another worker still has its own.
+    const out = path.join(__dirname, '../../target', `parity-rs6-${test.info().workerIndex}`)
+    remoteDir = path.join(out, 'remote')
+    remote = await startInstance({ bin, out: remoteDir, port: await freePort(), team: true })
+    local = await startInstance({ bin, out: path.join(out, 'local'), port: await freePort(), only: 'handbook' })
+    // Added through the API: the form is remote.spec.ts' first test.
+    const res = await fetch(`${local.url}/api/remotes`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: remote.url, name: 'Dedibox', email: 'linus@example.org', secret: TEAM_PASSWORD }),
+    })
+    expect(res.status, await res.clone().text()).toBe(201)
+    vault = `${(await res.json() as { id: string }).id}~handbook`
+  })
+
+  test.afterAll(async () => {
+    await local?.stop()
+    await remote?.stop()
+  })
+
+  /** Linus on the remote's own web app, in a browser of their own; `api` writes as Linus. */
+  async function remoteTab(browser: Browser) {
+    const context = await browser.newContext()
+    const tab = await context.newPage()
+    const res = await tab.request.post(`${remote.url}/login`, { data: { email: 'linus@example.org', password: TEAM_PASSWORD } })
+    expect(res.ok()).toBe(true)
+    const api = async (method: 'POST' | 'PUT', url: string, data: object) => {
+      const r = await tab.request.fetch(`${remote.url}${url}`, { method, data })
+      expect(r.ok(), `${method} ${url}: ${r.status()}`).toBe(true)
+    }
+    return { tab, api, close: () => context.close() }
+  }
+
+  /** Opens a note of the remote vault in this app, ready to edit its title. */
+  async function openNote(page: Page, id: string) {
+    await page.goto(`${local.url}/v/${vault}/n/${id}`)
+    const title = page.getByRole('textbox', { name: 'Note title' })
+    await expect(title).toBeVisible()
+    return title
+  }
+
+  async function typeInTitle(title: Locator, text: string) {
+    await title.click()
+    await title.press('End')
+    await title.pressSequentially(text)
+  }
+
+  /** The user comes back to the window: the app asks whether the server is back. */
+  const focus = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('focus')))
+
+  test('live updates both ways: a laptop save shows on the server, and back', async ({ page, browser }) => {
+    const server = await remoteTab(browser)
+    try {
+      await server.api('POST', '/api/notes?vault=handbook', { id: 'rs6-live', content: '# Live\n\nBody.\n' })
+      await server.tab.goto(`${remote.url}/v/handbook`)
+      const serverSidebar = server.tab.getByRole('navigation', { name: 'Vault' })
+      await expect(serverSidebar).toContainText('Live')
+
+      const title = await openNote(page, 'rs6-live')
+      await typeInTitle(title, ' from the laptop')
+      await expect(page.getByTestId('save-state')).toHaveText('Saved')
+      // PRD-045 § 10: shown on the server's open page in ≤ 2 s (SSE).
+      const saved = Date.now()
+      await expect(serverSidebar).toContainText('Live from the laptop', { timeout: 2_000 })
+      test.info().annotations.push({ type: 'metric', description: `laptop save → server page: ${Date.now() - saved} ms` })
+      // And back: the server's own save shows in this app's sidebar.
+      await server.tab.goto(`${remote.url}/v/handbook/n/rs6-live`)
+      await typeInTitle(server.tab.getByRole('textbox', { name: 'Note title' }), ' and the server')
+      await expect(server.tab.getByTestId('save-state')).toHaveText('Saved')
+      await expect(page.getByRole('navigation', { name: 'Vault' })).toContainText('Live from the laptop and the server', { timeout: 2_000 })
+    }
+    finally {
+      await server.close()
+    }
+  })
+
+  test('updates resume after a remote restart, with no reload', async ({ page, browser }) => {
+    test.setTimeout(120_000)
+    const server = await remoteTab(browser)
+    try {
+      await server.api('POST', '/api/notes?vault=handbook', { id: 'rs6-resume', content: '# Resume\n' })
+      await openNote(page, 'rs6-resume')
+      await page.evaluate(() => { (window as { stayed?: boolean }).stayed = true })
+
+      await remote.restart()
+      // The stream comes back by itself (1 s, doubling): a first note shows, by the reopened
+      // stream's refresh or a live event…
+      await server.api('POST', '/api/notes?vault=handbook', { id: 'rs6-after-1', content: '# After restart one\n' })
+      const sidebar = page.getByRole('navigation', { name: 'Vault' })
+      await expect(sidebar).toContainText('After restart one', { timeout: 45_000 })
+      // …then a later save shows live (a reopened stream refreshes at most once per 10 s).
+      await server.api('POST', '/api/notes?vault=handbook', { id: 'rs6-after-2', content: '# After restart two\n' })
+      await expect(sidebar).toContainText('After restart two', { timeout: 5_000 })
+      expect(await page.evaluate(() => (window as { stayed?: boolean }).stayed)).toBe(true)
+    }
+    finally {
+      await server.close()
+    }
+  })
+
+  test('remote stopped mid-edit: the edit stays, says so, and saves once the server is back', async ({ page }) => {
+    test.setTimeout(120_000)
+    const title = await openNote(page, 'index')
+    await remote.stop()
+    await typeInTitle(title, ' (offline edit)')
+    const banner = page.getByTestId('remote-unsaved')
+    await expect(banner).toContainText('Offline — not saved.')
+    await expect(page.getByTestId('save-state')).toHaveText('Offline — not saved')
+    await expect(title).toContainText('(offline edit)')
+    // PRD-045 § 10: an offline server never blocks the vault list (≤ 2 s).
+    const asked = Date.now()
+    expect((await page.request.get(`${local.url}/api/vaults`)).ok()).toBe(true)
+    expect(Date.now() - asked).toBeLessThan(2_000)
+
+    await remote.restart()
+    await focus(page)
+    await expect(page.getByTestId('save-state')).toHaveText('Saved', { timeout: 15_000 })
+    await expect(banner).toHaveCount(0)
+    const res = await page.request.get(`${local.url}/api/notes/index?vault=${vault}`)
+    expect((await res.json() as { note: { content: string } }).note.content).toContain('(offline edit)')
+  })
+
+  test('a note changed on the server meanwhile: the save is the usual conflict, never an overwrite', async ({ page, browser }) => {
+    test.setTimeout(120_000)
+    const server = await remoteTab(browser)
+    await server.api('POST', '/api/notes?vault=handbook', { id: 'rs6-conflict', content: '# Conflict\n' })
+    await server.close()
+    const title = await openNote(page, 'rs6-conflict')
+    await remote.stop()
+    await typeInTitle(title, ' on the laptop')
+    await expect(page.getByTestId('remote-unsaved')).toContainText('Offline — not saved.')
+    // Someone edits the note on the server while this app cannot reach it.
+    writeFileSync(path.join(remoteDir, 'vaults/handbook/rs6-conflict.md'), '# Conflict on the server\n')
+
+    await remote.restart()
+    await focus(page)
+    await expect(page.getByRole('alert').filter({ hasText: 'changed on disk' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByTestId('remote-unsaved')).toHaveCount(0)
+    await expect(title).toContainText('Conflict on the laptop')
+    expect(readFileSync(path.join(remoteDir, 'vaults/handbook/rs6-conflict.md'), 'utf8')).toBe('# Conflict on the server\n')
+  })
+
+  test('this app signed out on the server: the edit stays, sign in again, then it saves', async ({ page, browser, context }) => {
+    test.setTimeout(120_000)
+    const server = await remoteTab(browser)
+    try {
+      await server.api('POST', '/api/notes?vault=handbook', { id: 'rs6-revoked', content: '# Revoked\n' })
+      const title = await openNote(page, 'rs6-revoked')
+      // Linus signs this laptop out from the server's Settings → Security (their sessions).
+      await server.tab.goto(`${remote.url}/settings/security`)
+      await server.tab.getByRole('row').filter({ hasText: 'App on FluffMind app on' }).getByRole('button', { name: 'Sign out' }).click()
+      await expect(server.tab.getByRole('row').filter({ hasText: 'App on FluffMind app on' })).toHaveCount(0)
+
+      await typeInTitle(title, ' then saved')
+      const banner = page.getByTestId('remote-unsaved')
+      await expect(banner).toContainText('Signed out of Dedibox — not saved.')
+      // Signed out: never retried by itself, even when asked whether the server is back.
+      await focus(page)
+      await expect(banner).toBeVisible()
+
+      // Sign in again opens Settings → Servers in another tab: the note keeps its edit.
+      const [signIn] = await Promise.all([context.waitForEvent('page'), banner.getByRole('link', { name: 'Sign in again' }).click()])
+      const dialog = signIn.getByRole('dialog', { name: 'Sign in to Dedibox' })
+      await dialog.getByLabel('Password or PIN on that server').fill(TEAM_PASSWORD)
+      await dialog.getByRole('button', { name: 'Sign in again' }).click()
+      await expect(dialog).toHaveCount(0)
+      await signIn.close()
+
+      await focus(page)
+      await expect(page.getByTestId('save-state')).toHaveText('Saved', { timeout: 15_000 })
+      await expect(banner).toHaveCount(0)
+      await expect(server.tab.request.get(`${remote.url}/api/notes/rs6-revoked?vault=handbook`).then(r => r.json())).resolves
+        .toMatchObject({ note: { content: expect.stringContaining('Revoked then saved') } })
+    }
+    finally {
+      await server.close()
+    }
+  })
 })

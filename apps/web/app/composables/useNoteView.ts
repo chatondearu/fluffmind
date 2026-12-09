@@ -8,7 +8,7 @@ import { computed, reactive, ref, toValue } from 'vue'
 
 export type ViewMode = 'rendered' | 'markdown'
 export type NoteWidth = 'readable' | 'full'
-export interface SaveState { vault: string, id: string, status: 'saved' | 'saving' | 'error' }
+export interface SaveState { vault: string, id: string, status: 'saved' | 'saving' | 'error' | 'offline' }
 
 function read(key: string): string | null {
   try {

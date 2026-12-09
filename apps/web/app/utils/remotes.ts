@@ -67,6 +67,15 @@ export function remoteFailure(error: unknown): RemoteFailure | null {
   return { reason: kind, server: { id: server.id, name: server.name ?? server.id } }
 }
 
+/**
+ * A write (create, rename, move, delete) a remote server never got (RS6): its message, or null
+ * for any other refusal. The binary relays the call as one request: nothing changed anywhere.
+ */
+export function refusedMessage(error: unknown, t: (key: string, params: Record<string, string>) => string): string | null {
+  const f = remoteFailure(error)
+  return f && t('remotes.refused', { reason: t(`remotes.unavailable.${f.reason}.title`, { name: f.server.name }) })
+}
+
 export type SignInError
   = | { kind: 'wrong', attemptsLeft?: number }
     | { kind: 'wait', seconds: number }

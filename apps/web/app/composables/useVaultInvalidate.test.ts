@@ -43,7 +43,7 @@ class FakeSource extends EventTarget {
 }
 vi.stubGlobal('EventSource', FakeSource)
 
-const { vaultEvents } = await import('./useVaultInvalidate')
+const { reopened, vaultEvents } = await import('./useVaultInvalidate')
 
 const last = () => FakeSource.opened.at(-1)!
 
@@ -110,8 +110,11 @@ describe('vaultEvents', () => {
     // The remote went down: two failed attempts, then it is back.
     delaysOfFailures(2)
     expect(seen).not.toHaveBeenCalled()
+    expect(reopened['fake~notes']).toBeUndefined()
     last().open()
     expect(seen).toHaveBeenCalledExactlyOnceWith({ type: 'vault-invalidate', workspaceId: 'fake~notes', reason: 'index' })
+    // An editor holding a refused save hears it too (useRemoteRetry).
+    expect(reopened['fake~notes']).toBe(1)
     // The next remote save refreshes as before.
     last().send({ type: 'vault-invalidate', workspaceId: 'fake~notes', reason: 'note-write', noteId: 'b' })
     expect(seen).toHaveBeenCalledTimes(2)

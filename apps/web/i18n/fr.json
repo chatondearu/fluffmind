@@ -249,6 +249,7 @@
       "toCreate": "Pas encore créée — cliquez pour la créer",
       "toggle": "Panneau des notes liées"
     },
+    "offline": "Hors ligne — non enregistré",
     "saveError": "Non enregistré",
     "saved": "Enregistré",
     "saving": "Enregistrement…",
@@ -380,6 +381,7 @@
     }
   },
   "remotes": {
+    "refused": "{reason} : rien n’a changé.",
     "signInAgain": "Se reconnecter",
     "status": {
       "incompatible": "mise à jour requise",
@@ -404,6 +406,24 @@
       "sso": {
         "body": "{name} répond avec sa propre page de connexion : un proxy de connexion (SSO) devant FluffMind n’est pas pris en charge.",
         "title": "Impossible d’ouvrir {name}"
+      }
+    },
+    "unsaved": {
+      "incompatible": {
+        "body": "Votre modification reste ici : mettez à jour le FluffMind le plus ancien, puis réessayez.",
+        "title": "{name} doit être mis à jour — non enregistré."
+      },
+      "offline": {
+        "body": "Votre modification reste ici et s’enregistre quand {name} revient.",
+        "title": "Hors ligne — non enregistré."
+      },
+      "signed-out": {
+        "body": "Votre modification reste ici : reconnectez-vous, puis réessayez.",
+        "title": "Déconnecté de {name} — non enregistré."
+      },
+      "sso": {
+        "body": "Votre modification reste ici : copiez-la avant de quitter la page.",
+        "title": "Impossible de joindre {name} — non enregistré."
       }
     }
   },

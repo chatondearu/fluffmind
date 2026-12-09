@@ -58,24 +58,28 @@ export async function startInstance ({ bin, out, port, team = false, lock = 'non
   }
 
   const log = path.join(path.resolve(out), 'fluffmind.log')
-  const server = spawn(path.resolve(bin), ['serve', '--data-dir', path.join(out, 'data'), '--port', String(port)], {
-    stdio: ['ignore', openSync(log, 'a'), openSync(log, 'a')],
-    env: team
-      ? { ...process.env, ...env, FLUFFMIND_ADMIN_EMAIL: admin.email, FLUFFMIND_ADMIN_PASSWORD: PASSWORD }
-      : { ...process.env, ...env },
-  })
-  const exited = new Promise(resolve => server.once('exit', resolve))
+  let server, exited
+  const launch = async () => {
+    server = spawn(path.resolve(bin), ['serve', '--data-dir', path.join(out, 'data'), '--port', String(port)], {
+      stdio: ['ignore', openSync(log, 'a'), openSync(log, 'a')],
+      env: team
+        ? { ...process.env, ...env, FLUFFMIND_ADMIN_EMAIL: admin.email, FLUFFMIND_ADMIN_PASSWORD: PASSWORD }
+        : { ...process.env, ...env },
+    })
+    exited = new Promise(resolve => server.once('exit', resolve))
+    for (let i = 0; !(await answers(base)); i++) {
+      if (server.exitCode !== null || i === 150)
+        throw new Error(`${base}/health: no answer (exit ${server.exitCode}). Log:\n${readFileSync(log, 'utf8')}`)
+      await sleep(200)
+    }
+  }
   const stop = async () => {
     if (server.exitCode === null && server.signalCode === null)
       server.kill()
     await exited
   }
   try {
-    for (let i = 0; !(await answers(base)); i++) {
-      if (server.exitCode !== null || i === 150)
-        throw new Error(`${base}/health: no answer (exit ${server.exitCode}). Log:\n${readFileSync(log, 'utf8')}`)
-      await sleep(200)
-    }
+    await launch()
     if (team) {
       if (!only)
         await seed(base)
@@ -90,7 +94,18 @@ export async function startInstance ({ bin, out, port, team = false, lock = 'non
     await stop()
     throw error
   }
-  return { url: base, stop }
+  /** Stops the server, then starts it again on the same data dir and port (a server back after an outage). */
+  const restart = async () => {
+    await stop()
+    try {
+      await launch()
+    }
+    catch (error) {
+      await stop()
+      throw error
+    }
+  }
+  return { url: base, stop, restart }
 }
 
 async function send (base, method, url, body, cookie) {

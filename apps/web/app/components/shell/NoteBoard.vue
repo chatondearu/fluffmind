@@ -45,14 +45,14 @@ const file = computed<BoardFile | null>(() => {
   if (!parsed) return { content: body.value, frontmatter: frontmatter.value }
   return parsed.error ? null : { content: parsed.content, frontmatter: parsed.frontmatter }
 })
-const { status, errorMessage, dirty, markClean, flush } = useBoardAutosave({ vault: props.vault, id: props.note.id, file, contentHash: props.note.contentHash })
+const { status, errorMessage, remote, dirty, markClean, flush, saveNow } = useBoardAutosave({ vault: props.vault, id: props.note.id, file, contentHash: props.note.contentHash })
 
 if (props.pane === 0) {
   watchEffect(() => {
     saveState.value = {
       vault: props.vault,
       id: props.note.id,
-      status: status.value === 'error' ? 'error' : dirty.value || status.value === 'saving' ? 'saving' : 'saved',
+      status: status.value === 'error' ? (remote.value?.reason === 'offline' ? 'offline' : 'error') : dirty.value || status.value === 'saving' ? 'saving' : 'saved',
     }
   })
   onBeforeUnmount(() => {
@@ -249,6 +249,7 @@ function moveCardTo(col: number, card: number, to: number, before?: number, refo
 
 <template>
   <article v-if="markdown" class="note" :data-pane="pane">
+    <ShellRemoteUnsaved v-if="remote" :failure="remote" @retry="saveNow" />
     <label class="sr-only" :for="`md-source-${pane}`">{{ t('shell.markdownSource', { title: note.title }) }}</label>
     <textarea
       :id="`md-source-${pane}`"
@@ -265,7 +266,7 @@ function moveCardTo(col: number, card: number, to: number, before?: number, refo
     <p v-if="parsedSource?.error" class="save-error" role="alert">
       {{ parsedSource.error }}
     </p>
-    <p v-if="errorMessage" class="save-error" role="alert">
+    <p v-if="errorMessage && !remote" class="save-error" role="alert">
       {{ t('notePage.saveError') }}: {{ errorMessage }}
     </p>
     <FluffmindConfirmDialog
@@ -288,7 +289,8 @@ function moveCardTo(col: number, card: number, to: number, before?: number, refo
     <p class="caption board-caption">
       {{ mobile ? t('board.captionMobile') : t('board.caption') }}
     </p>
-    <p v-if="errorMessage" class="save-error" role="alert">
+    <ShellRemoteUnsaved v-if="remote" :failure="remote" @retry="saveNow" />
+    <p v-else-if="errorMessage" class="save-error" role="alert">
       {{ t('notePage.saveError') }}: {{ errorMessage }}
     </p>
     <p class="sr-only" aria-live="polite" aria-atomic="true">
