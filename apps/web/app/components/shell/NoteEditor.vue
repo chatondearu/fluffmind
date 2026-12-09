@@ -16,6 +16,7 @@ import { useLeaveGuard } from '../../composables/useLeaveGuard'
 import {
   ATTACHMENT_ACCEPT,
   isImageAttachment,
+  isRemoteVault,
   relativeLink,
   resolveAttachment,
   uploadError,
@@ -103,6 +104,8 @@ const icon = computed(() => typeof frontmatter.value.icon === 'string' ? frontma
 const toast = useToast()
 const { attachments, refresh: refreshFiles } = useAttachments(props.vault)
 const deleting = ref<string | null>(null)
+/** A writer on a local vault (a remote one's relay refuses uploads and deletes until RS6). */
+const canChangeFiles = computed(() => !props.readOnly && !isRemoteVault(props.vault))
 
 async function upload(file: File, pasted: boolean): Promise<string | null> {
   const name = uploadName(file.name, pasted)
@@ -153,8 +156,8 @@ const files = computed<EditorFiles>(() => {
       const src = attachmentApi(props.vault, found.path)
       return isImageAttachment(found.path) ? { src, path: found.path } : { broken: 'file', open: src, path: found.path }
     },
-    upload: props.readOnly ? undefined : upload,
-    remove: props.readOnly ? undefined : (path) => { deleting.value = path },
+    upload: canChangeFiles.value ? upload : undefined,
+    remove: canChangeFiles.value ? (path) => { deleting.value = path } : undefined,
   }
 })
 
@@ -240,7 +243,7 @@ if (props.pane === 0) {
   const attach = useAttachTarget()
   const pick = () => editor.value?.pickFiles()
   watchEffect(() => {
-    if (!props.readOnly && editorMode.value === 'blocks') attach.value = pick
+    if (canChangeFiles.value && editorMode.value === 'blocks') attach.value = pick
     else if (attach.value === pick) attach.value = null
   })
   onBeforeUnmount(() => {

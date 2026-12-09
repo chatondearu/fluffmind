@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { relativeLink, resolveAttachment, uploadError, uploadName, uploadPrecheck, type AttachmentEntry } from './attachments'
+import { isRemoteVault, relativeLink,resolveAttachment, uploadError, uploadName, uploadPrecheck, type AttachmentEntry } from './attachments'
 
 const files = (...paths: string[]): AttachmentEntry[] => paths.map(path => ({ path, size: 1 }))
 
@@ -75,6 +75,11 @@ describe('uploads', () => {
     expect(uploadPrecheck({ name: 'a.png', size: 25 * 1024 * 1024 + 1 })).toBe('tooLarge')
     expect(uploadPrecheck({ name: 'a.docx', size: 1 })).toBe('type')
     expect(uploadPrecheck({ name: 'noextension', size: 1 })).toBe('type')
+  })
+
+  it('tells a remote server\'s vault from a local one', () => {
+    expect(isRemoteVault('work~notes')).toBe(true)
+    expect(isRemoteVault('notes')).toBe(false)
   })
 
   it('names the reason of a refused upload', () => {

@@ -1,4 +1,21 @@
 import { sanitizeLinkUrl } from './inline-dom'
+import type { BlockNode } from './types'
+
+/** The file types a vault serves and accepts (ADR-026 § 5). */
+export const ATTACHMENT_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'pdf'] as const
+
+/** A target naming an attachment by its extension (`photo.PNG`, `doc.pdf#page=2`), not a note. */
+export function isAttachmentTarget(target: string): boolean {
+  const name = target.split('#')[0]!.trim()
+  const dot = name.lastIndexOf('.')
+  return dot !== -1 && (ATTACHMENT_EXTENSIONS as readonly string[]).includes(name.slice(dot + 1).toLowerCase())
+}
+
+/** Obsidian's size suffix `|300` or `|300x200` (the image's width, then height), not an alt. */
+export function embedSize(size: string | undefined): { width?: number, height?: number } {
+  const match = /^(\d+)(?:x(\d+))?$/.exec(size ?? '')
+  return match ? { width: Number(match[1]), height: match[2] ? Number(match[2]) : undefined } : {}
+}
 
 /**
  * What an image block shows for its target (ADR-026 § 2). `path`: the vault attachment it
@@ -34,6 +51,45 @@ export interface EditorFiles {
 export function transferFiles(data: Pick<DataTransfer, 'types' | 'files'> | null | undefined): File[] | null {
   if (!data || !Array.from(data.types ?? []).includes('Files')) return null
   return Array.from(data.files ?? [])
+}
+
+/**
+ * The files a paste uploads: none when it also carries text (cells copied from a spreadsheet
+ * or a word processor come with a picture of themselves: the text is what was meant).
+ */
+export function pastedFiles(data: Pick<DataTransfer, 'types' | 'files' | 'getData'> | null | undefined): File[] {
+  const files = transferFiles(data)
+  return files?.length && !data!.getData('text/plain') ? files : []
+}
+
+/**
+ * Uploads `list` into image lines after `afterBlockId` (else at the end), in order: one
+ * placeholder each at once, then each becomes the target `upload` answers, or goes when it
+ * answers null. A placeholder deleted meanwhile is left out (its file is in the vault).
+ */
+export async function uploadIntoBlocks(
+  blocks: { get: () => BlockNode[], set: (next: BlockNode[]) => void },
+  afterBlockId: string | null,
+  list: File[],
+  upload: (file: File) => Promise<string | null>,
+  newId: () => string,
+): Promise<void> {
+  const placeholders: BlockNode[] = list.map(file => ({ id: newId(), type: 'image', url: '', alt: '', title: '', uploading: file.name }))
+  const copy = [...blocks.get()]
+  const at = afterBlockId ? copy.findIndex(block => block.id === afterBlockId) : -1
+  copy.splice(at === -1 ? copy.length : at + 1, 0, ...placeholders)
+  blocks.set(copy)
+  for (const [i, file] of list.entries()) {
+    const target = await upload(file)
+    const placeholder = { ...placeholders[i]! }
+    delete placeholder.uploading
+    const next = [...blocks.get()]
+    const index = next.findIndex(block => block.id === placeholder.id)
+    if (index === -1) continue
+    if (target) next[index] = { ...placeholder, url: target }
+    else next.splice(index, 1)
+    blocks.set(next)
+  }
 }
 
 /**

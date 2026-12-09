@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 import { blocksToMarkdown } from './blocks-to-markdown'
 import { parseMarkdownToDocument, serializeDocument } from './document'
-import { type EditorFiles, imageView, transferFiles } from './files'
+import { type EditorFiles, embedSize, imageView, pastedFiles, transferFiles, uploadIntoBlocks } from './files'
 import type { BlockNode } from './types'
 
 const load = (markdown: string) => parseMarkdownToDocument(markdown).blocks
@@ -29,6 +29,37 @@ describe('image lines (ADR-026 § 2)', () => {
     expect(blocks.slice(1).map(b => blocksToMarkdown([{ ...b, source: undefined }]))).toEqual(['![[a.png|alt]]', '![](../attachments/b.png)', '![[c.png]]'])
     const edited = blocks.map(b => b.type === 'heading' ? { ...b, inlines: [{ type: 'text' as const, value: 'Trip 2' }] } : b)
     expect(save(edited)).toBe(markdown.replace('Trip', 'Trip 2'))
+  })
+
+  it('keeps a note transclusion `![[Note]]` as text with its wikilink, and embeds files by extension', () => {
+    const markdown = '![[Meeting notes]]\n\n![[Note#Heading]]\n\n![[doc.PDF]]\n\n![[scan.jpeg#page]]\n'
+    const blocks = load(markdown)
+    expect(blocks.map(b => [b.type, b.url ?? null])).toEqual([
+      ['paragraph', null],
+      ['paragraph', null],
+      ['image', 'doc.PDF'],
+      ['image', 'scan.jpeg#page'],
+    ])
+    expect(blocks[0]!.inlines!.some(inline => inline.type === 'wikilink' && inline.target === 'Meeting notes')).toBe(true)
+    expect(save(blocks)).toBe(markdown)
+  })
+
+  it('reads `|300` and `|300x200` as Obsidian\'s size, not as alt, and writes them back', () => {
+    const markdown = '![[a.png|300]]\n\n![[b.png|300x200]]\n\n![[c.png|A cat|120]]\n\n![[d.png|2024]]\n'
+    const blocks = load(markdown)
+    expect(blocks.map(b => [b.alt, b.size])).toEqual([['', '300'], ['', '300x200'], ['A cat', '120'], ['', '2024']])
+    expect(blocks.map(b => embedSize(b.size))).toEqual([{ width: 300 }, { width: 300, height: 200 }, { width: 120 }, { width: 2024 }])
+    expect(blocks.map(b => blocksToMarkdown([{ ...b, source: undefined }]))).toEqual(markdown.trim().split('\n\n'))
+    expect(embedSize(undefined)).toEqual({})
+    expect(embedSize('wide')).toEqual({})
+  })
+
+  it('never writes broken `![[…]]` syntax: a target with brackets or `|` becomes a Markdown image', () => {
+    const embed: BlockNode = { id: 'e', type: 'image', embed: true, url: 'a]]b.png', alt: '' }
+    expect(blocksToMarkdown([embed])).toBe('![](a]]b.png)')
+    expect(blocksToMarkdown([{ ...embed, url: 'a|b.png', alt: 'x' }])).toBe('![x](a|b.png)')
+    expect(blocksToMarkdown([{ ...embed, url: 'a.png', alt: 'x]]' }])).toBe('![x\\]\\]](a.png)')
+    expect(blocksToMarkdown([{ ...embed, url: 'a.png', alt: 'ok' }])).toBe('![[a.png|ok]]')
   })
 
   it('writes an upload placeholder as nothing, and the image once it is uploaded', () => {
@@ -77,9 +108,73 @@ describe('transferFiles', () => {
     expect(transferFiles({ types: ['Files'], files: [] as unknown as FileList })).toEqual([])
   })
 
+  it('pastes text, not the picture of it, when the clipboard carries both (spreadsheet cells)', () => {
+    const data = (text: string) => ({ types: ['Files', 'text/plain'], files: [file] as unknown as FileList, getData: () => text })
+    expect(pastedFiles(data('A1\tB1'))).toEqual([])
+    expect(pastedFiles(data(''))).toEqual([file])
+    expect(pastedFiles({ types: ['text/plain'], files: [] as unknown as FileList, getData: () => 'x' })).toEqual([])
+    expect(pastedFiles(null)).toEqual([])
+  })
+
   it('leaves text pastes and block drags alone', () => {
     expect(transferFiles({ types: ['text/plain', 'text/html'], files: [] as unknown as FileList })).toBeNull()
     expect(transferFiles({ types: ['application/x-fluffmind-block-id', 'text/plain'], files: [] as unknown as FileList })).toBeNull()
     expect(transferFiles(null)).toBeNull()
+  })
+})
+
+describe('uploadIntoBlocks', () => {
+  const line = (id: string): BlockNode => ({ id, type: 'paragraph', inlines: [{ type: 'text', value: id }] })
+  const named = (...names: string[]) => names.map(name => new File(['x'], name))
+  const view = (blocks: BlockNode[]) => blocks.map(b => b.type === 'image' ? (b.uploading ? `…${b.uploading}` : b.url ?? '') : b.id)
+
+  function editor(initial: BlockNode[]) {
+    let blocks = initial
+    let n = 0
+    const states: string[][] = []
+    return {
+      io: { get: () => blocks, set: (next: BlockNode[]) => { blocks = next; states.push(view(next)) } },
+      newId: () => `u${++n}`,
+      states,
+      blocks: () => blocks,
+      remove: (id: string) => { blocks = blocks.filter(b => b.id !== id) },
+    }
+  }
+
+  it('puts one placeholder per file after the block at once, then each image in order', async () => {
+    const e = editor([line('a'), line('b')])
+    await uploadIntoBlocks(e.io, 'a', named('1.png', '2.png', '3.png'), async file => `../attachments/${file.name}`, e.newId)
+    expect(e.states[0]).toEqual(['a', '…1.png', '…2.png', '…3.png', 'b'])
+    expect(view(e.blocks())).toEqual(['a', '../attachments/1.png', '../attachments/2.png', '../attachments/3.png', 'b'])
+    expect(e.blocks().every(b => !('uploading' in b))).toBe(true)
+  })
+
+  it('uploads one file at a time, in order', async () => {
+    const e = editor([line('a')])
+    const order: string[] = []
+    let running = 0
+    await uploadIntoBlocks(e.io, 'a', named('1.png', '2.png'), async (file) => {
+      expect(running++).toBe(0)
+      order.push(file.name)
+      await Promise.resolve()
+      running--
+      return file.name
+    }, e.newId)
+    expect(order).toEqual(['1.png', '2.png'])
+  })
+
+  it('removes the placeholder of a failed upload and keeps the others', async () => {
+    const e = editor([line('a')])
+    await uploadIntoBlocks(e.io, 'a', named('ok.png', 'bad.docx', 'ok2.png'), async file => file.name.endsWith('.docx') ? null : file.name, e.newId)
+    expect(view(e.blocks())).toEqual(['a', 'ok.png', 'ok2.png'])
+  })
+
+  it('appends at the end when the block is unknown, and skips a placeholder deleted meanwhile', async () => {
+    const e = editor([line('a')])
+    await uploadIntoBlocks(e.io, 'gone', named('1.png', '2.png'), async (file) => {
+      if (file.name === '1.png') e.remove('u2')
+      return file.name
+    }, e.newId)
+    expect(view(e.blocks())).toEqual(['a', '1.png'])
   })
 })

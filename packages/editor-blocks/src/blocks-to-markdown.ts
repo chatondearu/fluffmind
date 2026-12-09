@@ -110,7 +110,11 @@ function blockToMarkdown(block: BlockNode): string {
       return '---'
     case 'image': {
       if (block.uploading) return ''
-      if (block.embed) return `![[${block.url ?? ''}${block.alt ? `|${block.alt}` : ''}]]`
+      // An embed whose target or alt can no longer be written inside `![[…]]` (brackets, `|` in
+      // the target, a line break) is written as a Markdown image instead of broken syntax.
+      const target = block.url ?? ''
+      if (block.embed && !/[[\]\n|]/.test(target) && !/[[\]\n]/.test(block.alt ?? ''))
+        return `![[${[target, block.alt, block.size].filter(Boolean).join('|')}]]`
       // Escape `[`/`]` (and `\`) in alt, and wrap URLs containing spaces or parens in
       // angle brackets, so an alt/url with special chars round-trips instead of breaking
       // the `![alt](url)` syntax when reopened in Obsidian/VS Code.

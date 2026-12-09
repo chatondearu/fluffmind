@@ -90,6 +90,8 @@ pub async fn serve(dir: Option<&Path>, path: &str) -> Response {
                 [
                     (header::CONTENT_TYPE, content_type(shell)),
                     (header::CACHE_CONTROL, "no-cache"),
+                    // A note's address never leaves for a remote image or link (ADR-026).
+                    (header::REFERRER_POLICY, "same-origin"),
                 ],
                 data,
             )

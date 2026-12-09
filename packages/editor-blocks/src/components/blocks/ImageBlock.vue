@@ -4,7 +4,7 @@ import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 
 import { blockEditorContextKey } from '../../block-editor-context'
 import { useEditorT } from '../../editor-i18n'
-import { imageView } from '../../files'
+import { embedSize, imageView } from '../../files'
 import type { BlockNode } from '../../types'
 
 const props = defineProps<{
@@ -52,6 +52,8 @@ const failed = ref(false)
 watch(() => view.value && 'src' in view.value ? view.value.src : '', () => {
   failed.value = false
 })
+/** `![[photo.png|300]]`: Obsidian's width (and height), in CSS pixels. */
+const size = computed(() => embedSize(props.block.size))
 const src = computed(() => view.value && 'src' in view.value && !failed.value ? view.value.src : '')
 /** Why the target does not show, and where to open the file when it exists. */
 const broken = computed(() => {
@@ -108,11 +110,16 @@ function setDecorative(value: boolean) {
     @focusout="emit('blur')"
     @keydown="onKeydown"
   >
+    <!-- No referrer: a remote image's host never learns the note's address. -->
     <img
       v-if="src"
       :src="src"
       :alt="alt"
+      :width="size.width"
+      :height="size.height"
+      referrerpolicy="no-referrer"
       class="max-h-64 max-w-full rounded object-contain"
+      :class="{ 'self-start': size.width }"
       @error="failed = true"
     >
     <div v-else-if="broken" class="broken-embed" data-testid="broken-embed">

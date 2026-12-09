@@ -12,7 +12,7 @@ import {
 } from '../block-text'
 import { blockEditorContextKey } from '../block-editor-context'
 import { useEditorT } from '../editor-i18n'
-import { type EditorFiles, imageView, transferFiles } from '../files'
+import { type EditorFiles, imageView, transferFiles, uploadIntoBlocks } from '../files'
 import { createBlockId } from '../ids'
 import { splitInlinesAt } from '../inline-marks'
 import type { PreviewLinks } from '../inline-dom'
@@ -199,30 +199,11 @@ function insertBlockAfter(index: number, block: BlockNode) {
   focusBlock(index + 1, 0)
 }
 
-/**
- * Files to upload (PRD-046 § 6): one placeholder line each after `afterBlockId` (else at the
- * end), uploaded in order; each becomes `![](<path>)`, or goes when its upload fails (the host
- * says why).
- */
-async function insertFiles(afterBlockId: string | null, list: File[], pasted = false) {
+/** Files to upload (PRD-046 § 6) into image lines after `afterBlockId` (`uploadIntoBlocks`). */
+function insertFiles(afterBlockId: string | null, list: File[], pasted = false) {
   const upload = files.value?.upload
   if (!upload || isReadonly.value || !list.length) return
-  const placeholders: BlockNode[] = list.map(file => ({ id: createBlockId(), type: 'image', url: '', alt: '', title: '', uploading: file.name }))
-  const at = afterBlockId ? indexOf(afterBlockId) : -1
-  const copy = [...blocks.value]
-  copy.splice(at === -1 ? copy.length : at + 1, 0, ...placeholders)
-  setBlocks(copy)
-  for (const [i, file] of list.entries()) {
-    const target = await upload(file, pasted)
-    const { uploading: _, ...placeholder } = placeholders[i]!
-    const index = indexOf(placeholder.id)
-    // Deleted meanwhile: the file is in the vault, the note does not show it.
-    if (index === -1) continue
-    const next = [...blocks.value]
-    if (target) next[index] = { ...placeholder, url: target }
-    else next.splice(index, 1)
-    setBlocks(next)
-  }
+  void uploadIntoBlocks({ get: () => blocks.value, set: setBlocks }, afterBlockId, list, file => upload(file, pasted), createBlockId)
 }
 
 const picker = ref<HTMLInputElement | null>(null)
@@ -239,7 +220,7 @@ function pickFiles(afterBlockId: string | null = lastBlockId) {
 }
 
 function onPicked() {
-  void insertFiles(pickAfter, Array.from(picker.value?.files ?? []))
+  insertFiles(pickAfter, Array.from(picker.value?.files ?? []))
 }
 
 /** The top-level block of this editor a drop landed on (nested editors' blocks are inside one). */
@@ -262,7 +243,7 @@ function onFilesDrop(event: DragEvent) {
   const list = transferFiles(event.dataTransfer)
   if (!list) return
   event.preventDefault()
-  void insertFiles(dropBlockId(event), list)
+  insertFiles(dropBlockId(event), list)
 }
 
 /** On blur, a text line holding block Markdown (`---`, a fence, pasted lines) becomes those blocks. */
