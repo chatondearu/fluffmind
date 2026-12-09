@@ -29,15 +29,16 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks. One slice in progress at a time
 | # | Card | Size | Blocked by | Side |
 | - | ---- | ---- | ---------- | ---- |
 | M1a | [[tree-move-1a-guards]] | M | — | server (guards incl. `.git/` fix, `PUT` 409 `gone`, `unknown-files`, `moved` event) |
-| M1b | [[tree-move-1b-relink]] | L (upper end, Q2 = B) | M1a | server (`relink.rs`, oracle, body and frontmatter links, transaction, journal, `relink` capability) |
-| M2 | [[tree-move-2-context-menu]] | M | M1b | SPA (row menu, Move to…, Rename, New here, Delete, tabs follow) |
+| M1b | [[tree-move-1b-relink]] | L | M1a | server (`relink.rs`, oracle, body links, transaction, journal, `relink` capability; frontmatter links reported in `skipped`) |
+| M1c | [[tree-move-1c-frontmatter-links]] | M | M1b | server (frontmatter links patched in place, Q2 = B) |
+| M2 | [[tree-move-2-context-menu]] | M | M1b, M1c | SPA (row menu, Move to…, Rename, New here, Delete, tabs follow) |
 | M3 | [[tree-move-3-drag-drop]] | M | M2 | SPA (drag and drop) + e2e + docs |
 
 Supersedes [[ui-redesign-tree-folder-actions]] (D1a).
 
 ## Acceptance
 
-- [ ] M1a, M1b, M2, M3 `done`.
+- [ ] M1a, M1b, M1c, M2, M3 `done`.
 - [ ] PRD-047 § 10 metrics measured and written in the PRD (M3; PRD `shipped`).
 - [x] ADR-028 `accepted` (owner, 2026-12-09).
 - [ ] Root `AGENTS.md` (move routes, rewrite, refusals, `PUT` rule, events), `apps/web/AGENTS.md`
@@ -47,3 +48,6 @@ Supersedes [[ui-redesign-tree-folder-actions]] (D1a).
 
 - [[wikilink-heading-targets]]: the index keeps `#H` in wikilink targets, so `[[b#H]]` never
   resolves for backlinks and the graph; ADR-028's oracle cuts it for the rewrite only (parity).
+- [[tree-move-1c-frontmatter-links]]: split out of M1b (orchestrator, 2026-12-09, PR size). M1b
+  finds frontmatter links and lists their notes in `links.skipped` without writing them; M1c
+  patches them in place (owner Q2 = B). Blocks M2.

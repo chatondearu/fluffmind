@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   attachmentLink,
   attachmentLinkText,
+  encodeLinkPath,
   isImageAttachment,
   isPdfAttachment,
   isRemoteVault,
@@ -13,8 +14,23 @@ import {
   uploadPrecheck,
   type AttachmentEntry,
 } from './attachments'
+import attachmentTable from './fixtures/attachment-resolution.json'
+import encodingTable from './fixtures/link-encoding.json'
 
 const files = (...paths: string[]): AttachmentEntry[] => paths.map(path => ({ path, size: 1 }))
+
+// The binary's link rewrite (`relink.rs`, ADR-028 § 2–3) runs the same tables with its ports.
+describe('shared tables with the binary', () => {
+  it.each(attachmentTable.cases)('resolveAttachment: $case', ({ note, target, embed, path }) => {
+    const found = resolveAttachment(note, target, embed, files(...attachmentTable.attachments))
+    expect('path' in found ? found.path : null).toBe(path)
+  })
+
+  it.each(encodingTable)('encodeLinkPath($path)', ({ path, encoded }) => {
+    expect(encodeLinkPath(path)).toBe(encoded)
+    expect(decodeURIComponent(encoded)).toBe(path)
+  })
+})
 
 describe('resolveAttachment (PRD-046 § 6)', () => {
   const vault = files('attachments/a.png', 'projects/assets/y.png', 'trips/photo.png', 'archive/photo.png', 'docs/My Photo.PNG', 'attachments/two words.png')

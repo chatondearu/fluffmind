@@ -123,6 +123,16 @@ fn fence(raw: &str) -> Option<Fence> {
     })
 }
 
+/// Where the Markdown body starts in a note file: after the frontmatter block, else after a
+/// byte order mark.
+pub(crate) fn body_start(raw: &str) -> usize {
+    match fence(raw) {
+        Some(fence) => fence.body,
+        None if raw.starts_with('\u{feff}') => 3,
+        None => 0,
+    }
+}
+
 /// gray-matter's split (`fence`). Also the frontmatter title: an unclosed block has none
 /// (gray-matter still reads it as frontmatter).
 fn split_frontmatter(raw: &str) -> Result<(Value, String, Option<String>), String> {
@@ -606,7 +616,7 @@ fn yaml_timestamp(text: &str) -> Option<i64> {
 // --- Markdown ---------------------------------------------------------------------------
 
 /// Markdown with the GFM extensions remark-gfm enables (autolink literals aside).
-fn markdown_options() -> Options {
+pub(crate) fn markdown_options() -> Options {
     Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
@@ -667,7 +677,19 @@ fn scan_markdown(content: &str) -> (Option<String>, Vec<WikiLink>) {
 }
 
 /// `/\[\[([^[\]|]+)(?:\|([^[\]]+))?\]\]/g` over one text run.
-fn extract_wikilinks(text: &str, out: &mut Vec<WikiLink>) {
+pub(crate) fn extract_wikilinks(text: &str, out: &mut Vec<WikiLink>) {
+    for (start, target_end, alias_end) in wikilink_spans(text) {
+        out.push(WikiLink {
+            target: text[start + 2..target_end].trim().to_string(),
+            alias: alias_end.map(|a| text[target_end + 1..a].trim().to_string()),
+        });
+    }
+}
+
+/// Each wikilink of a text run (the regex above): its `[[` offset, where its target ends (at
+/// `|` or `]]`), and where its alias ends.
+pub(crate) fn wikilink_spans(text: &str) -> Vec<(usize, usize, Option<usize>)> {
+    let mut out = Vec::new();
     let bytes = text.as_bytes();
     let take = |from: usize, stop: &[u8]| {
         bytes[from..]
@@ -692,15 +714,13 @@ fn extract_wikilinks(text: &str, out: &mut Vec<WikiLink>) {
         }
         match matched {
             Some((target_end, alias_end, end)) => {
-                out.push(WikiLink {
-                    target: text[start + 2..target_end].trim().to_string(),
-                    alias: alias_end.map(|a| text[target_end + 1..a].trim().to_string()),
-                });
+                out.push((start, target_end, alias_end));
                 i = end;
             }
             None => i = start + 1,
         }
     }
+    out
 }
 
 // --- Writing (PLAN-043 R4a) ---------------------------------------------------------------

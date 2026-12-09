@@ -309,6 +309,35 @@ remote vault).
   the `deleted` + `created` (note) or `tree` (folder) kept for today's listeners; `/api/events`
   gives it as `reason: "moved"`, `path`, `to`, `folder`, and RS4 relays it. Tests:
   `tests/move_guards.rs`.
+  Link rewrite (ADR-028 § 2–5, card M1b; `relink.rs` pure, `vault.rs::Job` the I/O): a note or
+  folder move rewrites every link to what moved, vault-wide, and the relative links inside what
+  moved. Read where the parser reads wikilinks (`[[t]]`, `|alias`, `#H`, `#^id`, `![[t]]`) plus
+  Markdown links, images and reference definitions with a relative `.md` or attachment
+  destination; never code, inline code, HTML, URLs. The oracle: a link that resolved before must
+  resolve after to the same item **the same way**, per resolver (the index's `Resolver`, and ports
+  of the SPA's `resolveWikilink` (any case, titles; its first of several counts as unresolved) and
+  `resolveAttachment`); an exact path must stay exact (the index finding `[[old/n]]` by its
+  basename is not enough), a bare name stays while unique, else full path (the collateral
+  case: bare links to another note made ambiguous). The three tables in
+  `apps/web/app/utils/fixtures/` (`wikilink-resolution`, `attachment-resolution`,
+  `link-encoding`) are run by `cargo test` and `vitest`: change a resolver, change its table.
+  New text keeps the author's form (`.md`, `!`, `#…`, `|alias`, spacing, `<angle>`, `./`,
+  `?query`, `#fragment`, titles; a rewritten Markdown path is note-relative and
+  `encodeLinkPath`-encoded); only the target bytes change, and each rewritten file must parse back
+  the same (§ 4). A note not UTF-8, with a frontmatter the parser refuses, holding a frontmatter
+  link the move would change (shortcut: reported, not rewritten, until card `tree-move-1c-frontmatter-links`), or changed on disk before its
+  swap is left as it was and listed in the answer's `links: { notes, links, skipped }`. Under the
+  vault lock: plan (`vault::MOVE_BUDGET` 15 s → `503 too-slow`, nothing written), stage temps next
+  to each file (inside a moved folder they travel with it), journal
+  `.fluffmind-move.journal.tmp` (synced), rename, journal `moved`, swap each temp in unless its
+  file changed, then the journal goes; a swap failure restores every file and the item (`500
+  move-failed`). `Vault::open` rolls a `moved` journal forward (`recover_move`), discards an
+  earlier one, keeps an unreadable one as `.fluffmind-move.journal.broken.tmp`, then removes
+  `.fluffmind-*.tmp` files older than 1 h (`sweep_temps`). Events: `moved`, then `changed` per
+  rewritten note; the snapshot (same lock) commits the move and the rewrites together. `/health`
+  says `relink: true`; a remote's last probe keeps it (table `remote`, column `relink`) and
+  `/api/vaults` gives `server.relink`. Tests: `tests/move_links.rs` (the 5 000-note timing is
+  `--ignored`), `relink.rs` unit tests.
   Since R8 the binary is the only server: one image (`Dockerfile`: SPA → static musl
   build → Alpine `runner` with `git`, volumes `/data` and `/vaults`) and one binary per OS
   (`release-portable.yml`, SPA embedded, smoked by `scripts/portable-smoke.mjs`).

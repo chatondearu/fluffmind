@@ -1,0 +1,26 @@
+{
+  "attachments": [
+    "attachments/a.png",
+    "projects/attachments/a.png",
+    "projects/plan.pdf",
+    "img/Photo.JPG",
+    "docs/Invoice #12.pdf",
+    "root.png"
+  ],
+  "cases": [
+    { "case": "Markdown: relative to the note", "note": "projects/plan", "target": "attachments/a.png", "embed": false, "path": "projects/attachments/a.png" },
+    { "case": "Markdown: from the vault root", "note": "notes/x", "target": "attachments/a.png", "embed": false, "path": "attachments/a.png" },
+    { "case": "Markdown: up a folder", "note": "projects/plan", "target": "../attachments/a.png", "embed": false, "path": "attachments/a.png" },
+    { "case": "Markdown: above the vault root", "note": "x", "target": "../root.png", "embed": false, "path": null },
+    { "case": "Markdown: percent-encoded", "note": "x", "target": "docs/Invoice%20%2312.pdf", "embed": false, "path": "docs/Invoice #12.pdf" },
+    { "case": "Markdown: the only file of that name, any case", "note": "x", "target": "photo.jpg", "embed": false, "path": "img/Photo.JPG" },
+    { "case": "Markdown: two files of that name", "note": "x", "target": "a.png", "embed": false, "path": null },
+    { "case": "Markdown: fragment and query dropped", "note": "projects/plan", "target": "plan.pdf?v=1#page=2", "embed": false, "path": "projects/plan.pdf" },
+    { "case": "wikilink: exact path", "note": "x", "target": "attachments/a.png", "embed": true, "path": "attachments/a.png" },
+    { "case": "wikilink: the only file of that name, any case", "note": "x", "target": "Photo.jpg", "embed": true, "path": "img/Photo.JPG" },
+    { "case": "wikilink: two files of that name", "note": "x", "target": "a.png", "embed": true, "path": null },
+    { "case": "wikilink: size and heading dropped", "note": "x", "target": "plan.pdf|300#p", "embed": true, "path": "projects/plan.pdf" },
+    { "case": "wikilink: above the vault root", "note": "x", "target": "../root.png", "embed": true, "path": null },
+    { "case": "wikilink: a wrong folder falls back to the name", "note": "x", "target": "x/root.png", "embed": true, "path": "root.png" }
+  ]
+}

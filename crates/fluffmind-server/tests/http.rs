@@ -113,7 +113,11 @@ async fn note_write_read_rename_delete_round_trip() {
         Some(json!({ "newId": "c/d" })),
     )
     .await;
-    assert_eq!((status, body), (StatusCode::OK, json!({ "id": "c/d" })));
+    let links = json!({ "notes": 0, "links": 0, "skipped": [] });
+    assert_eq!(
+        (status, body),
+        (StatusCode::OK, json!({ "id": "c/d", "links": links }))
+    );
     assert!(!dir.path().join("a/b.md").exists());
     assert_eq!(
         std::fs::read_to_string(dir.path().join("c/d.md")).unwrap(),
@@ -347,7 +351,10 @@ async fn folders_create_rename_delete() {
     .await;
     assert_eq!(
         (status, body),
-        (StatusCode::OK, json!({ "path": "archive/projects" }))
+        (
+            StatusCode::OK,
+            json!({ "path": "archive/projects", "links": { "notes": 0, "links": 0, "skipped": [] } })
+        )
     );
     assert!(dir
         .path()
@@ -441,7 +448,7 @@ async fn guards_token_host_content_type_and_unknown_vault() {
         (status, body),
         (
             StatusCode::OK,
-            json!({ "ok": true, "app": "fluffmind", "api": 1, "signIn": "none" })
+            json!({ "ok": true, "app": "fluffmind", "api": 1, "signIn": "none", "relink": true })
         )
     );
     let (status, _) = send(&gated, Method::GET, &uri, None, None).await;

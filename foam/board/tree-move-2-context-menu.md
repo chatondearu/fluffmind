@@ -3,7 +3,7 @@ title: "feat(web): tree row menu (right-click, ⋯, long press) with Move to…,
 status: backlog
 priority: P1
 updated: 2026-12-09
-blocked_by: [tree-move-1b-relink]
+blocked_by: [tree-move-1b-relink, tree-move-1c-frontmatter-links]
 ---
 
 Epic: [[epic-tree-move]] · PRD [[../../prd/PRD-047-tree-move|PRD-047]] § 6 (SPA) ·
@@ -34,7 +34,9 @@ long press, and a move or rename keeps the app (tabs, panes, URL, editors) on th
   pending saves of open editors under the item (`useLeaveGuard` / autosave flush) and stop on a
   failed flush.
 - Toasts and live region: "Moved to <folder>", "N links updated in M notes" counting collateral
-  rewrites (owner Q5), skipped notes named, refusals by `reason` (EN, FR); a remote vault's
+  rewrites (owner Q5), skipped notes counted and named from the answer's `links.skipped` (ids
+  after the move: "N notes were not updated: a, b…"; a note whose frontmatter links to the moved
+  item lands there until [[tree-move-1c-frontmatter-links]]), refusals by `reason` (EN, FR); a remote vault's
   `refusedMessage`.
 - Remote vaults: Move to…, Rename and (M3) drag shown for `write`/`owner`, status `online` and
   `server.relink` (owner Q1: hidden without it; New here and Delete stay).
