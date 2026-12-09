@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import wikilinkTable from './fixtures/wikilink-resolution.json'
-import { closeTab, defaultNoteId, noteTags, openTab, otherPaneInVault, renameTab, resolveWikilink, tagColor, vaultTags } from './shell'
+import { closeTab, defaultNoteId, movedTo, moveTabs, movesWith, noteTags, openTab, otherPaneInVault, renameTab, resolveWikilink, tagColor, vaultTags } from './shell'
 
 describe('otherPaneInVault', () => {
   it('looks at the split from the left pane and at the route from the right one', () => {
@@ -68,5 +68,20 @@ describe('tabs', () => {
     expect(closeTab({ list: ['a', 'b', 'c'], active: 0 }, 2)).toEqual({ list: ['a', 'b'], active: 0 })
     expect(renameTab({ list: ['a', 'b'], active: 1 }, 'a', 'x')).toEqual({ list: ['x', 'b'], active: 1 })
     expect(renameTab({ list: ['a', 'b'], active: 1 }, 'b', null)).toEqual({ list: ['a'], active: 0 })
+  })
+
+  it('moves the tabs of a note or of every note under a folder (ADR-028 § 7)', () => {
+    const tabs = { list: ['guides/a', 'guides-old/b', 'guides/sub/c', 'guides'], active: 2 }
+    expect(moveTabs(tabs, 'guides', 'archive/guides', true)).toEqual({ list: ['archive/guides/a', 'guides-old/b', 'archive/guides/sub/c', 'guides'], active: 2 })
+    // A note named like the folder moves alone.
+    expect(moveTabs(tabs, 'guides', 'g', false)).toEqual({ list: ['guides/a', 'guides-old/b', 'guides/sub/c', 'g'], active: 2 })
+    // A case-only rename (a case-insensitive file system) still follows.
+    expect(moveTabs(tabs, 'guides', 'Guides', true).list).toEqual(['Guides/a', 'guides-old/b', 'Guides/sub/c', 'guides'])
+    // A deleted folder closes its notes' tabs.
+    expect(moveTabs(tabs, 'guides', null, true)).toEqual({ list: ['guides-old/b', 'guides'], active: 0 })
+    expect(moveTabs(tabs, 'nothing', 'x', true)).toBe(tabs)
+    expect(movesWith('guides/a', 'guides', true)).toBe(true)
+    expect(movesWith('guides', 'guides', true)).toBe(false)
+    expect(movedTo('guides/sub/c', 'guides', 'x/y')).toBe('x/y/sub/c')
   })
 })
