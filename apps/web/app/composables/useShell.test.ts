@@ -1,0 +1,117 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { computed, reactive, ref } from 'vue'
+
+// Nuxt auto-imports and the app's i18n and toasts, stubbed before the module loads.
+const fetch = vi.fn()
+const navigateTo = vi.fn()
+const toast = { show: vi.fn(), copy: vi.fn() }
+const palette = { open: vi.fn(), close: vi.fn() }
+const storage = new Map<string, string>()
+const states = new Map<string, unknown>()
+const route = reactive({ path: '/v/handbook/n/guides/a', params: { vault: 'handbook', slug: ['guides', 'a'] } as Record<string, unknown> })
+vi.mock('@fluffmind/design-system/src/components', () => ({ useToast: () => toast }))
+vi.mock('vue-i18n', async importOriginal => ({
+  ...await importOriginal<object>(),
+  useI18n: () => ({ t: (key: string, params?: object) => params ? `${key}${JSON.stringify(params)}` : key }),
+}))
+vi.stubGlobal('computed', computed)
+vi.stubGlobal('$fetch', fetch)
+vi.stubGlobal('navigateTo', navigateTo)
+vi.stubGlobal('useRoute', () => route)
+vi.stubGlobal('useState', (key: string, init: () => unknown) => {
+  if (!states.has(key)) states.set(key, ref(init()))
+  return states.get(key)
+})
+vi.stubGlobal('usePalette', () => palette)
+vi.stubGlobal('vaultApi', (vault: string, path: string) => `/api/${path}?vault=${vault}`)
+vi.stubGlobal('noteApi', (vault: string, id: string) => `/api/notes/${id}?vault=${vault}`)
+vi.stubGlobal('folderApi', (vault: string, path: string) => `/api/folders/${path}?vault=${vault}`)
+vi.stubGlobal('notePath', (vault: string, id: string) => `/v/${vault}/n/${id}`)
+vi.stubGlobal('localStorage', {
+  getItem: (k: string) => storage.get(k) ?? null,
+  setItem: (k: string, v: string) => void storage.set(k, v),
+})
+
+const { useShell } = await import('./useShell')
+const { changedNotes, noteKey, onNoteOpen } = await import('./useOpenNotes')
+const { setFolderExpanded } = await import('./useVaultTree')
+
+const tabs = () => JSON.parse(storage.get('fluffmind-tabs:handbook') ?? 'null')
+
+beforeEach(() => {
+  storage.clear()
+  states.clear()
+  fetch.mockReset()
+  fetch.mockResolvedValue({ notes: [] })
+  navigateTo.mockReset()
+  toast.show.mockReset()
+  storage.set('fluffmind-tabs:handbook', JSON.stringify({ list: ['guides/a', 'roadmap', 'guides/deep/c'], active: 0 }))
+  storage.set('fluffmind-last-note:handbook', JSON.stringify('guides/a'))
+  storage.set('fluffmind-recent:handbook', JSON.stringify(['guides/a', 'roadmap']))
+})
+
+describe('useShell moves (ADR-028 § 7)', () => {
+  it('follows a folder moved in another window: tabs, split, URL, recent, last note, open folders', async () => {
+    const shell = useShell()
+    for (const folder of ['guides', 'guides/deep', 'other']) setFolderExpanded('handbook', folder, true)
+    shell.state.value.split = 'guides/b'
+    shell.state.value.splitVault = 'handbook'
+    shell.vaultEvent('handbook', { type: 'vault-invalidate', workspaceId: 'handbook', reason: 'moved', path: 'guides', to: 'archive/guides', folder: true })
+    await vi.waitFor(() => expect(navigateTo).toHaveBeenCalled())
+    expect(tabs()).toEqual({ list: ['archive/guides/a', 'roadmap', 'archive/guides/deep/c'], active: 0 })
+    expect(shell.state.value.split).toBe('archive/guides/b')
+    expect(navigateTo).toHaveBeenCalledWith('/v/handbook/n/archive/guides/a', { replace: true })
+    expect(JSON.parse(storage.get('fluffmind-last-note:handbook')!)).toBe('archive/guides/a')
+    expect(JSON.parse(storage.get('fluffmind-recent:handbook')!)).toEqual(['archive/guides/a', 'roadmap'])
+    expect(JSON.parse(storage.get('fluffmind-sidebar-expanded:handbook')!)).toEqual(['archive/guides', 'archive/guides/deep', 'other'])
+  })
+
+  it('follows a note moved, and a second time (the answer, then the event) changes nothing more', async () => {
+    const shell = useShell()
+    await shell.itemMoved('handbook', 'roadmap', 'plans/roadmap', false)
+    await shell.itemMoved('handbook', 'roadmap', 'plans/roadmap', false)
+    expect(tabs().list).toEqual(['guides/a', 'plans/roadmap', 'guides/deep/c'])
+    // The left pane shows another note: it stays.
+    expect(navigateTo).not.toHaveBeenCalled()
+  })
+
+  it('closes the tabs of a deleted folder and shows the next one', async () => {
+    const shell = useShell()
+    await shell.itemMoved('handbook', 'guides', null, true)
+    expect(tabs()).toEqual({ list: ['roadmap'], active: 0 })
+    expect(navigateTo).toHaveBeenCalledWith('/v/handbook/n/roadmap', { replace: true })
+  })
+
+  it('tells an open pane its note was written elsewhere', () => {
+    const shell = useShell()
+    shell.vaultEvent('handbook', { type: 'vault-invalidate', workspaceId: 'handbook', reason: 'note-write', noteId: 'roadmap' })
+    expect(changedNotes[noteKey('handbook', 'roadmap')]).toBe(1)
+  })
+
+  it('moves after the editors in it saved, and says where with the links rewritten', async () => {
+    const shell = useShell()
+    const flush = vi.fn(async () => {})
+    onNoteOpen({ vault: 'handbook', id: () => 'guides/a', flush, unsaved: () => false, hash: () => null })
+    fetch.mockImplementation(async (_url: string, opts?: { method?: string }) => opts?.method === 'PATCH'
+      ? { path: 'archive/guides', links: { notes: 2, links: 3, skipped: [] } }
+      : { notes: [] })
+    expect(await shell.relocate('handbook', 'guides', 'archive/guides', true)).toBeNull()
+    expect(flush).toHaveBeenCalledOnce()
+    expect(fetch).toHaveBeenCalledWith('/api/folders/guides?vault=handbook', { method: 'PATCH', body: { newPath: 'archive/guides' } })
+    expect(toast.show.mock.calls[0]![0]).toContain('tree.moved{"folder":"archive"}')
+    expect(toast.show.mock.calls[0]![0]).toContain('tree.linksUpdated')
+    expect(tabs().list[0]).toBe('archive/guides/a')
+  })
+
+  it('stops before the move when an editor in it cannot save, and names a refusal', async () => {
+    const shell = useShell()
+    onNoteOpen({ vault: 'handbook', id: () => 'guides/deep/c', flush: async () => {}, unsaved: () => true, hash: () => null })
+    expect(await shell.relocate('handbook', 'guides', 'archive/guides', true)).toBe('tree.unsaved')
+    expect(fetch).not.toHaveBeenCalled()
+
+    fetch.mockRejectedValueOnce({ statusCode: 409, data: { error: 'taken', reason: 'exists' } })
+    expect(await shell.relocate('handbook', 'roadmap', 'plans/roadmap', false))
+      .toBe('tree.refused.exists{"name":"roadmap","folder":"plans"}')
+    expect(tabs().list).toContain('roadmap')
+  })
+})
