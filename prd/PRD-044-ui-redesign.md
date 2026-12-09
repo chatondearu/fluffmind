@@ -524,6 +524,13 @@ orchestrator on the owner's request: "what is best so agents always respect the 
    template variables such as `$FOAM_DATE_YEAR`, and its `foam_template.filepath` for
    the location); otherwise `journal/YYYY-MM-DD.md` from a built-in template with the
    same variables (UI-5).
+8. **Tree actions (owner, 2026-12-09, D1a; asked by the UI-3 deferral
+   [[../foam/board/ui-redesign-tree-folder-actions|ui-redesign-tree-folder-actions]]).** Folder and
+   note actions live in **one row menu** opened by right-click, by the row's `⋯` (folder rows get
+   one) and by a long press on touch: Move to…, Rename, New note here / New folder here (folders),
+   Open in split, Copy link, Delete (confirmed; a folder delete says how many notes go with it).
+   Not in the prototype: specified in [[PRD-047-tree-move|PRD-047]] (with drag and drop and links
+   rewritten on move, ADR-028) and shipped by [[../foam/board/epic-tree-move|epic-tree-move]].
 
 ## Slices
 

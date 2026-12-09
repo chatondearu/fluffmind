@@ -1,0 +1,200 @@
+# ADR-028 — A move or rename rewrites the links that pointed to it, vault-wide, losslessly, under one lock
+
+- **Status**: proposed (owner decisions D1a–D5a, 2026-12-09, in [[../../prd/PRD-047-tree-move|PRD-047]] § 2; the points marked *technical choice* are the planner's, open to review)
+- **Date**: 2026-12-09
+- **Tags**: #architecture #storage #editor #git
+- **PRD**: [[../../prd/PRD-047-tree-move|PRD-047]] · Board: [[../board/epic-tree-move|epic-tree-move]]
+- **Amends**: [[ADR-026-vault-attachments|ADR-026]] § 1 ("never … renamed or moved by the app; a note's rename … leaves them alone") and § 2 ("the server's wikilink resolver … unchanged"): a folder the user moves takes its attachments with it, links to them are rewritten, and the server gets a port of the attachment resolver for that; PRD-046 Q2 ("no link rewrite on move in v1") is superseded by D2a
+- **Builds on**: [[ADR-021-rust-core-single-binary|ADR-021]] (vault write lock, atomic writes, snapshot), [[ADR-025-remote-servers-local-proxy|ADR-025]] (relay), the lossless-save rules of [[../board/lossless-blocks-save|lossless-blocks-save]] (#217, #218) and [[../board/editor-callouts|editor-callouts]] (#222)
+
+## Context
+
+`PATCH /api/notes/{id}` (`{ newId }` or `{ folder }`) and `PATCH /api/folders/{path}`
+(`{ newPath }`) already move notes and folders (`vault.rs::rename_note`, `rename_folder`; the same
+methods serve `/core/v1`). They rename on disk, move the pins (`AppState::pins_moved`) and emit
+events, and **rewrite no link**: every `[[wikilink]]` with a path, every relative Markdown link
+and every image or PDF embed that pointed to the moved item breaks, and so do the relative links
+inside a note moved to another depth. The owner wants Obsidian's "Automatically update internal
+links" (D2a).
+
+What exists and constrains the design:
+
+- The index resolves a wikilink by exact id, else the one note with that basename, case-sensitive
+  (`index.rs::Resolver`); the parser finds wikilinks only in Markdown text runs (not code, inline
+  code, image alt, HTML, frontmatter: `parser.rs::scan_markdown`). Attachments resolve on the client
+  only (ADR-026 § 2, `utils/attachments.ts`): a Markdown path relative to the note, else from the
+  vault root, else the one attachment with that file name; a wikilink by exact path, else the one
+  file with that name, case-insensitive.
+- Saves are lossless (#217, #218, #222): a save never changes bytes the user did not edit; the
+  editor names `expectedContentHash`, so a file changed on disk since it was read is a 409.
+- Every write holds the vault lock (`Vault::write_lock`); the snapshot takes the same lock
+  (`snapshot.rs` `writes`) and commits with `git add -A` after a debounce.
+- RS3 relays every `Need::Ui` route to a remote vault (`server.rs::proxied_route`), PATCH included,
+  with a 30 s call deadline (`remote::LIMITS.call`).
+- Today a `PUT /api/notes/{id}` on a missing file creates it, even with `expectedContentHash`: an
+  editor still open on a moved note would recreate it at its old path.
+- `rename_folder` accepts a dot segment (`newPath: ".git/x"`), compares "into itself" on strings
+  only, and refuses a case-only rename on a case-insensitive file system as "already exists".
+
+## Decision
+
+1. **One code path.** The rewrite lives in `Vault::rename_note` / `Vault::rename_folder`, so
+   `/api/notes`, `/api/folders`, `/core/v1/…` and a relayed call on a remote vault behave the same.
+   *Technical choice:* the link scanning and splicing is a pure module (`relink.rs`: files and the
+   move in, edits out) with its own tests; the vault does the I/O. No new route; the answers gain
+   `links: { notes, links, skipped }` (notes rewritten, links rewritten, ids not rewritten) and the
+   refusals a `reason` (`{ error, reason }`, as the upload's 507).
+
+2. **What is rewritten: one invariant.** *Every link that resolved before the move resolves to the
+   same item after it.* An item is a note, or an attachment file moved with its folder. A link that
+   did not resolve is left alone (it may start resolving; Obsidian does the same). A link is never
+   rewritten when it still resolves to its item: a bare `[[name]]` that still finds the one note
+   with that basename stays as written (D2a). The links in scope, read where the parser reads them:
+   - **Wikilinks** in body text runs: `[[t]]`, `[[t|alias]]`, `[[t#heading]]`, `[[t^block]]`,
+     `![[t]]`. A note target resolves by the index's rule (exact id, a written `.md` stripped,
+     else the one note with that basename; case-sensitive); the part after the first `#` or `^` is
+     not part of the target. An attachment target resolves by ADR-026 § 2, ported to Rust (one
+     JSON fixture table run by both test suites, like `utils/fixtures/note-titles.json`).
+   - **Markdown links and images** `[x](dest)`, `![x](dest)` and reference definitions
+     `[r]: dest`, when `dest` is relative (no scheme, not `/…`, not `#…`) and ends in `.md` or an
+     attachment extension (ADR-026's seven): resolved by ADR-026 § 2 (note-relative, else from the
+     vault root, else, for an attachment, the one file with that name).
+   - **Inside the moved notes** too: their folder changed, so their relative links are checked by
+     the same invariant.
+   - **Collateral**: a rename that gives a note the basename of another makes bare links to the
+     other one ambiguous; the invariant rewrites those to the other note's full path.
+
+   Out of scope, left as written: frontmatter values (`up: "[[x]]"`; the index does not read them
+   either), code, inline code, HTML (`<a href>`, `<img src>`), external URLs, notes outside the
+   vault's content roots (the app does not see them), other vaults.
+
+3. **The new link text.** *Technical choice:* keep the author's form.
+   - A wikilink written as a bare name keeps a bare name (the new basename) when that resolves to
+     the item after the move, else gets the full new vault path; one written with a path gets the
+     full new path. A written `.md`, the `!`, `#heading`, `^block`, `|alias` and the spacing inside
+     `[[ ]]` stay.
+   - A Markdown destination becomes the path from the (new) folder of the note holding the link to
+     the item's new path (`../` allowed, never above the vault root). A leading `./` stays when the
+     result does not start with `../`; an `<angle bracket>` destination stays one (raw path inside);
+     otherwise the path is percent-encoded as the app encodes the links it writes (same fixture
+     table as § 2). The `#fragment`, `?query` and `"title"` stay.
+
+4. **Lossless.** An edit replaces the bytes of the link target only; every other byte of the file
+   is copied: frontmatter, line endings, BOM, escapes, blank lines, the rest of the link. Before
+   anything is written, every edited file is checked by parsing it again: same frontmatter value,
+   same title, same link list but for the planned targets. A file that is not UTF-8, whose
+   frontmatter the parser refuses, or that fails the check is **not written**: its id goes to
+   `links.skipped`, the move still happens, and the UI names it. A skipped file is never a reason
+   to write anything else differently.
+
+5. **Atomic under the vault lock.** The whole operation holds `Vault::write_lock`, so saves,
+   uploads, other moves and the snapshot run before or after it, never in between. Phases:
+   1. *Validate* (§ 6): nothing read but metadata.
+   2. *Plan* (read-only): from a fresh index snapshot (notes and attachments), compute the
+      post-move paths, read each note in the content roots, compute its edits, check them (§ 4),
+      remember each file's hash. *Technical choice:* the plan has a 15 s budget, under the relay's
+      30 s; past it nothing was written and the answer is `503 { reason: "too-slow" }`.
+   3. *Stage*: each new file content is written to a `fsio::temp_path` file next to the file it
+      replaces (same file system). A file inside a moved folder is staged inside that folder, so its
+      temp travels with the folder's rename.
+   4. *Move*: one `rename(2)` of the note or folder (a case-only rename: two renames through a temp
+      name).
+   5. *Swap*: each staged file is renamed over its target, after checking that the target's hash
+      is still the planned one (an outside program wrote it meanwhile → not swapped, listed in
+      `skipped`; no overwrite).
+
+   Failure before the move: temps removed, nothing changed, the error answered. Failure during the
+   swap: the files already swapped get their original bytes back (kept in memory from the plan),
+   the item is renamed back, temps removed, `500 { reason: "move-failed" }`; a rollback that fails
+   too is logged with what is left, and the answer says so. A crash mid-swap leaves the move done
+   and each file either old or new, never half written; leftover temps are `.fluffmind-*.tmp`,
+   never indexed nor committed (`snapshot::EXCLUDE_TEMP`), as for any atomic write today.
+
+6. **Guards** (validate phase), for notes and folders, source and target:
+   - `join_relative`'s rules; **no segment starting with `.`** (`.git`, `.foam`, `.obsidian`;
+     today's `rename_folder` accepts them → 400 `hidden`); both sides inside the content roots.
+   - The source is no symlink and resolves to itself (no symlinked folder above it); the target's
+     deepest existing folder resolves to itself (the attachment rule, `Vault::open_attachment`).
+     A symlink inside a moved folder moves as an entry, never followed; the scan skips it.
+   - A folder never moves into itself or a descendant, compared on canonical paths (`A` → `a/b` on
+     a case-insensitive file system is refused) → 400 `into-itself`.
+   - **Collision (D4a)**: a target that exists, a case variant included on a case-insensitive file
+     system, is `409 { reason: "exists" }`; no auto-rename, no overwrite. A case-only rename of the
+     same item (same device and inode / file index) is allowed.
+   - **Bounded**: a folder holding more than 5 000 entries is `413 { reason: "too-large" }` (move
+     it with a file manager or `git mv`; the index follows, links are not rewritten). With the plan
+     budget (§ 5), the lock is never held for long.
+   - `attachments/` (ADR-026 § 1) is a folder like any other: moving it rewrites the links to its
+     files; the next upload creates `attachments/` again. *Technical choice.*
+   - A recursive folder delete (D1a) refuses a folder holding an entry the app does not show (a
+     file neither note nor attachment nor folder marker, a symlink, a dot entry) →
+     `409 { reason: "unknown-files" }`, so the confirm's "N notes and M files" is the whole truth.
+
+7. **Open editors never overwrite.**
+   - A rewritten note open in an editor: its next save carries `expectedContentHash` → 409 (the
+     #217/#218 rule), the edit stays in the editor with the conflict message. An editor with no
+     unsaved edit reloads on the note's `changed` event (SPA, card M2).
+   - A moved note still open somewhere (another window, device, remote app):
+     `PUT /api/notes/{old id}` **with** `expectedContentHash` on a missing file is now
+     `409 { reason: "gone" }` instead of creating the note again. A `PUT` without a hash keeps
+     today's create-or-replace (scripts).
+   - In the window that moves: the SPA flushes the pending saves of open editors on the moved items
+     first and does not move when a flush fails; then tabs, panes, the URL, the last-note and
+     expanded-folder memory follow the move.
+   - Events: one `moved` (`id` = old path, `to` = new path, `folder`), then `changed` per rewritten
+     note (a slow subscriber gets `lagged` and refetches, as today). `/api/events` gives the SPA
+     `reason: "moved"`, `path`, `to`; every window applies it to its tabs.
+
+8. **Git: one commit, history follows.** No `git mv`: snapshots are optional and git may be
+   absent. Because the snapshot takes the vault lock, the debounced commit after the operation
+   holds the move and every rewrite together (D2a: one commit). `git add -A` stages each move as a
+   deletion plus an addition; git's rename detection (`git log --follow`, GitHub, ≥ 50 % similar)
+   links the history. GitHub vaults (ADR-024) push that commit as usual.
+
+9. **Who and where.**
+   - Team mode: the routes stay `Need::Ui(Write)`: a `write` grant on the vault moves anything in
+     it and rewrites any note of it; `read` gets 403 and the UI hides the actions.
+   - Pins: `pins_moved` runs after a successful move only (every user of the vault, as today).
+   - Remote vaults (D5a): `PATCH /api/notes/*`, `PATCH /api/folders/*`, `POST /api/folders` and
+     the deletes are already relayed (RS3 `proxied_route`, `Need::Ui`); no proxy change. The remote
+     binary does its own rewrite; RS4 relays `moved` with its `to` (a test). A remote running a
+     binary without this ADR moves without rewriting and answers no `links`: PRD-047 Q1.
+   - Agents: no move tool (MCP, `/api/agent/*`); `/core/v1` PATCH gets the rewrite with the rest.
+
+## Alternatives considered
+
+| Option | Why not |
+| ------ | ------- |
+| Client-side rewrite (the SPA reads and saves every linking note) | N round trips, no atomicity, no lock with the snapshot, other windows race it, a remote vault doubles the latency. |
+| Rewrite from the index's link list only | The index keeps wikilink targets without positions and no Markdown links; the plan must read the files anyway to splice bytes. |
+| Re-serialize the linking notes (parse → change → write) | Breaks #217's lossless rule: only a byte splice keeps every other byte. |
+| `git mv` | Git is optional (snapshot `off`, no git on PATH); a commit with the move and the rewrites already reads as renames. |
+| Two commits (move, then rewrites) so `--follow` always sees a pure rename | D2a: one commit for the whole operation. |
+| Abort the move when one file cannot be rewritten | One odd note (bad frontmatter, not UTF-8) would block every move touching it; `skipped` reports it instead and writes nothing wrong. |
+| Always the full path in rewritten wikilinks | Rewrites links that still resolve (D2a forbids it) and changes the author's style. |
+| Auto-rename on collision (`name 1`) | D4a: refuse with a clear message. |
+
+## Consequences
+
+- **Positive:** moving and renaming in the tree no longer breaks links, backlinks, the graph,
+  embeds, or relative links on GitHub; one commit per move; the same behaviour in the UI, scripts
+  (`/core/v1`) and remote vaults.
+- **Negative:** a move reads every note of the vault under the write lock (bounded by § 5's
+  budget and § 6's cap); saves wait meanwhile. A very small note whose bytes are mostly rewritten
+  link text can fall under git's 50 % similarity and show as delete + add. A link the client
+  resolves but the server does not (a wikilink whose case differs from the note's: the SPA's
+  `resolveWikilink` folds case, the index does not) is not rewritten.
+- **Breaking (small):** `PUT /api/notes/{id}` with `expectedContentHash` on a missing note is a
+  409 (was: created); `PATCH /api/folders/*` refuses dot segments; `DELETE /api/folders/*?recursive=1`
+  refuses a folder holding files the app does not show; `/core/v1` PATCH now rewrites links.
+
+## References
+
+- [[../../prd/PRD-047-tree-move|PRD-047]] · [[../board/epic-tree-move|epic-tree-move]] (M1–M3)
+- `crates/fluffmind-server/src/vault.rs` (`rename_note`, `rename_folder`, `delete_folder`,
+  `save_note`), `index.rs` (`Resolver`), `parser.rs` (`scan_markdown`, `extract_wikilinks`),
+  `prefs.rs` (`move_pins`), `snapshot.rs` (`snapshot`, `EXCLUDE_TEMP`), `server.rs`
+  (`proxied_route`, `need`, `emit`), `fsio.rs` (`temp_path`, `write_atomic`)
+- `apps/web/app/utils/attachments.ts` (`resolveAttachment`), `utils/shell.ts` (`resolveWikilink`,
+  `renameTab`), `composables/useShell.ts` (`noteMoved`)
+- Obsidian, Settings → Files and links → "Automatically update internal links"
