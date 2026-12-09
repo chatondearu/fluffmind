@@ -44,7 +44,7 @@ function focusFirstItem(event: Event) {
       <ContextMenuContent
         :aria-labelledby="labelId"
         :collision-padding="8"
-        class="z-60 max-h-80 min-w-55 overflow-auto p-1 md3-menu font-sans"
+        class="z-66 max-h-80 min-w-55 overflow-auto p-1 md3-menu font-sans"
         @open-auto-focus="focusFirstItem"
         @close-auto-focus="emit('closeAutoFocus', $event)"
       >

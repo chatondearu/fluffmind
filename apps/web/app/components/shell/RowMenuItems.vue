@@ -47,6 +47,12 @@ const ITEMS = computed<Record<Exclude<RowAction, 'separator'>, { icon: string, l
     delete: { icon: 'i-lucide-trash-2', label: t('shell.menu.delete'), danger: true, run: () => { state.value.deleting = { vault, id: path, title, folder: folder.value } } },
   }
 })
+
+// The mobile drawer sits over the page: the dialog or palette an item opens must not be under it.
+function select(action: Exclude<RowAction, 'separator'>) {
+  state.value.drawerOpen = false
+  ITEMS.value[action].run()
+}
 </script>
 
 <template>
@@ -57,7 +63,7 @@ const ITEMS = computed<Record<Exclude<RowAction, 'separator'>, { icon: string, l
       :icon="ITEMS[action].icon"
       :hint="ITEMS[action].hint"
       :danger="ITEMS[action].danger"
-      @select="ITEMS[action].run()"
+      @select="select(action)"
     >
       {{ ITEMS[action].label }}
     </FluffmindMenuItem>

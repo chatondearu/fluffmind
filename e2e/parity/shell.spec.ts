@@ -73,10 +73,11 @@ test(...item('shell.tree', 'file tree: folders, notes, indentation, expanded sta
   await ui.open('/v/handbook/n/journal/2026-12-06')
   const tree = ui.sidebar().getByTestId('sb-notes')
   await expect(tree.getByRole('button', { name: 'New note' })).toBeVisible()
-  await expect(tree.getByRole('button', { name: 'journal' })).toHaveAttribute('aria-expanded', 'true')
+  // Exact: on the app a folder row also has its `⋯` "More actions for <folder>" (PRD-047 M2).
+  await expect(tree.getByRole('button', { name: 'journal', exact: true })).toHaveAttribute('aria-expanded', 'true')
   const note = tree.getByRole('link', { name: '2026-12-06' })
   await expect(note).toHaveAttribute('aria-current', 'page')
-  const decisions = tree.getByRole('button', { name: 'decisions' })
+  const decisions = tree.getByRole('button', { name: 'decisions', exact: true })
   await expect(decisions).toHaveAttribute('aria-expanded', 'false')
   await decisions.click()
   await expect(decisions).toHaveAttribute('aria-expanded', 'true')
@@ -104,10 +105,11 @@ test(...item('shell.row-menu', 'row ⋯ menu on hover and focus; rename refuses 
   for (const label of ['Open in new tab', 'Open to the right', 'Copy link', 'Show Markdown', 'Rename…', 'Delete…'])
     await expect(menu.getByRole('menuitem', { name: label })).toBeVisible()
   await menu.getByRole('menuitem', { name: 'Rename…' }).click()
-  const path = page.getByRole('dialog', { name: 'Rename note' }).getByLabel('File path')
+  // The prototype renames by file path; the app by name only, in the same folder (PRD-047 Q3).
+  const path = page.getByRole('dialog', { name: 'Rename note' }).getByLabel(/^(File path|Name)$/)
   await path.fill('index')
   await path.press('Enter')
-  await expect(path).toHaveAccessibleDescription(/already exists/)
+  await expect(path).toHaveAccessibleDescription(/already (exists|in)/)
   await page.keyboard.press('Escape')
 
   await more.click()

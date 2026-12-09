@@ -163,11 +163,12 @@ test(...item('found.dialog', 'modal dialog: focus inside, Esc, focus back, Enter
 
   await more.click()
   await page.getByRole('menuitem', { name: 'Rename…' }).click()
-  const path = dialog.getByLabel('File path')
+  // The prototype renames by file path; the app by name only, in the same folder (PRD-047 Q3).
+  const path = dialog.getByLabel(/^(File path|Name)$/)
   await path.fill('index')
   await path.press('Enter')
   await expect(path).toHaveAttribute('aria-invalid', 'true')
-  await expect(path).toHaveAccessibleDescription(/already exists/)
+  await expect(path).toHaveAccessibleDescription(/already (exists|in)/)
 })
 
 test(...item('found.toasts', 'toasts: bottom centre, role=status, auto-dismiss, "Copied: …"'), async ({ page, ui }) => {
