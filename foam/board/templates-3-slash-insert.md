@@ -1,0 +1,49 @@
+---
+title: "feat(editor): /template inserts a template into the current note and merges its frontmatter"
+status: backlog
+priority: P2
+updated: 2026-12-10
+blocked_by: [templates-2-new-from-template, media-4-embed-link-modes]
+---
+
+Epic: [[epic-templates]] · PRD [[../../prd/PRD-049-templates|PRD-049]] § 6 (insert), § 10 · Plan
+[[../../plans/PLAN-049-templates|PLAN-049]] (T3).
+
+## Goal
+
+A writer types `/template`, picks one, and its body lands under the cursor while its frontmatter is
+merged into the note's (owner T3, T4).
+
+## Scope
+
+- `slash-commands.ts`: a `template` entry (keywords `snippet`, `insert`), offered when the host
+  gives a templates callback (writers); not in "Turn into".
+- `NoteEditor.vue` host: opens the palette's `template` mode (T2); on pick, expands the template
+  with the note's title (`expandTemplate`), splits frontmatter and body.
+- Body: parsed to blocks (`mdast-to-blocks`) and inserted after the current block, replacing the
+  `/template` line; focus at the end of the inserted blocks.
+- Frontmatter: `mergeFrontmatter(noteYaml, templateYaml)` (pure, `yaml` `Document`, tests): keys
+  missing from the note are appended in the template's order; a key in both keeps the note's value,
+  except two sequences → the note's items then the template's items not already there;
+  `foam_template` never copied; the note's existing YAML text unchanged apart from the additions
+  (comments, quoting, order). Applied through `NoteProperties`' write path so it saves with the
+  body in one autosave.
+- Undo: one undo step restores body and frontmatter (or document the limit if the editor's history
+  cannot hold the frontmatter: then a toast "Template inserted" with Undo).
+- PRD-049 § 10 measured and written, status `shipped`; epic acceptance; `apps/web/AGENTS.md`, user
+  guide (`/template`, merge rule), `CHANGELOG.md`.
+
+## Acceptance
+
+- [ ] `projects/plan.md` (`tags: [project]`, a comment line in its YAML) + `/template` → "Risks"
+      (`tags: [risk]`, `owner: ""`, body `## Risks`): the file has `tags: [project, risk]`,
+      `owner: ""`, the comment kept, `## Risks` under the cursor, nothing else changed.
+- [ ] `{{title}}` in the template's body becomes the note's title.
+- [ ] A reader has no `/template`; a remote vault (write) works.
+- [ ] `cda-design-loop` 375 / 768 / 1440; `pnpm lint`, `typecheck`, `test` green.
+
+## Guard tests
+
+- Vitest: `mergeFrontmatter` (add, keep scalar, list union, flow and block lists, no frontmatter in
+  the note, no frontmatter in the template, `foam_template`, comments kept); slash filtering.
+- Playwright (app-only spec): `/template` into a note with frontmatter, file read from disk.
