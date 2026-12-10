@@ -159,6 +159,13 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
         (get.clone(), "/api/attachments/secret.png", None),
         (Method::HEAD, "/api/attachments/secret.png", None),
         (Method::POST, "/api/attachments?name=up.png", None),
+        (Method::POST, "/api/attachments?name=in.png&folder=f", None),
+        // ADR-029 § 3: a move.
+        (
+            Method::PATCH,
+            "/api/attachments/secret.png",
+            Some(json!({ "newPath": "moved/secret.png" })),
+        ),
         // Last of them: it removes the file the rows above read.
         (Method::DELETE, "/api/attachments/secret.png", None),
         (get.clone(), "/api/deployment-info", None),
@@ -354,6 +361,7 @@ async fn every_route_but_health_and_login_needs_a_session() {
     );
     assert!(!root.join("x.md").exists() && !root.join("f").exists());
     assert!(!root.join("attachments").exists() && root.join("secret.png").exists());
+    assert!(!root.join("moved").exists());
 
     // The public ones.
     let health = call(app, request(&Method::GET, "/health", None, None)).await;
@@ -417,9 +425,11 @@ async fn attachments_need_a_session_and_never_take_an_agent_token() {
         (Method::GET, "/api/attachments"),
         (Method::GET, "/api/attachments/secret.png"),
         (Method::POST, "/api/attachments?name=agent.png"),
+        (Method::PATCH, "/api/attachments/secret.png"),
         (Method::DELETE, "/api/attachments/secret.png"),
     ] {
-        let answer = call(app, bearer(&method, uri, None, &agent)).await;
+        let body = (method == Method::PATCH).then(|| json!({ "newPath": "agent.png" }));
+        let answer = call(app, bearer(&method, uri, body, &agent)).await;
         assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{method} {uri}");
     }
     assert!(!fixture.vault.path().join("attachments").exists());

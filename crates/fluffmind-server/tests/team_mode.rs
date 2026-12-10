@@ -286,9 +286,15 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
                 format!("/api/attachments?vault=handbook&name=up-{who}.png"),
                 None,
             ),
+            // ADR-029 § 3: a move follows it too.
+            (
+                Method::PATCH,
+                format!("/api/attachments/attachments/up-{who}.png?vault=handbook"),
+                Some(json!({ "newPath": format!("moved-{who}/up-{who}.png") })),
+            ),
             (
                 Method::DELETE,
-                format!("/api/attachments/attachments/up-{who}.png?vault=handbook"),
+                format!("/api/attachments/moved-{who}/up-{who}.png?vault=handbook"),
                 Some(json!({})),
             ),
         ],
@@ -365,6 +371,7 @@ async fn each_role_gets_its_route_classes_and_no_more() {
         assert!(!handbook.join(format!("ui-{who}.md")).exists(), "{who}");
         let upload = handbook.join(format!("attachments/up-{who}.png"));
         assert!(!upload.exists(), "{who}");
+        assert!(!handbook.join(format!("moved-{who}")).exists(), "{who}");
     }
     assert!(handbook.join("by-writer.md").exists());
 }
@@ -1894,9 +1901,11 @@ async fn a_device_credential_gets_the_ui_vault_routes_only() {
     assert_eq!(call(app, write).await.status, StatusCode::FORBIDDEN);
     for (method, uri) in [
         (Method::POST, "/api/attachments?vault=handbook&name=r.png"),
+        (Method::PATCH, "/api/attachments/pic.png?vault=handbook"),
         (Method::DELETE, "/api/attachments/pic.png?vault=handbook"),
     ] {
-        let answer = call(app, bearer(&method, uri, Some(json!({})), &reader)).await;
+        let body = json!({ "newPath": "r/pic.png" });
+        let answer = call(app, bearer(&method, uri, Some(body), &reader)).await;
         assert_eq!(answer.status, StatusCode::FORBIDDEN, "{method} {uri}");
     }
     let handbook = fixture.root.path().join("vaults/handbook");

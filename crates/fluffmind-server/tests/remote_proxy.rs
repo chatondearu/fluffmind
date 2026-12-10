@@ -761,9 +761,12 @@ async fn attachments_of_a_remote_vault_carry_this_binarys_headers() {
     for (method, uri) in [
         (Method::POST, "/api/attachments?vault=fake~notes"),
         (Method::PUT, "/api/attachments/a.png?vault=fake~notes"),
+        // ADR-029 § 3: a move is not relayed either.
+        (Method::PATCH, "/api/attachments/a.png?vault=fake~notes"),
         (Method::DELETE, "/api/attachments/a.png?vault=fake~notes"),
     ] {
-        let answer = call(app, request(method.clone(), uri, Some(json!({})))).await;
+        let body = json!({ "newPath": "b.png" });
+        let answer = call(app, request(method.clone(), uri, Some(body))).await;
         assert_eq!(
             answer.status,
             StatusCode::METHOD_NOT_ALLOWED,

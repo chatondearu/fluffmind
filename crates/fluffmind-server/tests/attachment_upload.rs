@@ -481,6 +481,116 @@ async fn a_symlinked_attachments_folder_is_refused() {
     assert_eq!(status, StatusCode::CONFLICT);
 }
 
+/// An upload into `<folder>/attachments/` (ADR-029 § 1).
+async fn upload_into(app: &Router, folder: &str, name: &str, bytes: &[u8]) -> (StatusCode, Value) {
+    let folder: String = folder
+        .bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'/' => {
+                (b as char).to_string()
+            }
+            b => format!("%{b:02X}"),
+        })
+        .collect();
+    let request = Request::post(format!("{}&folder={folder}", query(name)))
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .body(Body::from(bytes.to_vec()))
+        .unwrap();
+    call(app, request).await
+}
+
+#[tokio::test]
+async fn an_upload_with_a_folder_lands_in_its_attachments_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("projects/deep")).unwrap();
+    let app = app(root);
+    let (status, body) = upload_into(&app, "projects", "photo.png", &png(64)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["path"], "projects/attachments/photo.png");
+    assert!(root.join("projects/attachments/photo.png").is_file());
+    // An existing `attachments/` is used as is.
+    let (_, body) = upload_into(&app, "projects", "two.png", &png(64)).await;
+    assert_eq!(body["path"], "projects/attachments/two.png");
+    let (_, body) = upload_into(&app, "projects/deep", "photo.png", &png(64)).await;
+    assert_eq!(body["path"], "projects/deep/attachments/photo.png");
+    // Empty, or absent: the vault's attachments folder, as before.
+    let (_, body) = upload_into(&app, "", "root.png", &png(64)).await;
+    assert_eq!(body["path"], "attachments/root.png");
+    let (_, body) = upload(&app, "compat.png", &png(64)).await;
+    assert_eq!(body["path"], "attachments/compat.png");
+    no_temp(root);
+
+    // With content roots: empty is the first one's; a folder inside a root is taken.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("docs/sub")).unwrap();
+    let app = app_with(dir.path(), &["docs"]);
+    let (_, body) = upload_into(&app, "", "a.png", &png(64)).await;
+    assert_eq!(body["path"], "docs/attachments/a.png");
+    let (_, body) = upload_into(&app, "docs/sub", "a.png", &png(64)).await;
+    assert_eq!(body["path"], "docs/sub/attachments/a.png");
+}
+
+#[tokio::test]
+async fn a_folder_upload_is_refused_outside_what_the_app_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::create_dir_all(root.join("other")).unwrap();
+    std::fs::create_dir_all(root.join("docs")).unwrap();
+    let app = app_with(root, &["docs"]);
+    let (status, body) = upload_into(&app, ".git", "x.png", &png(64)).await;
+    assert_eq!(
+        (status, body["reason"].clone()),
+        (StatusCode::BAD_REQUEST, json!("hidden")),
+        "{body}"
+    );
+    let (status, body) = upload_into(&app, "docs/.hidden", "x.png", &png(64)).await;
+    assert_eq!(body["reason"], "hidden", "{status} {body}");
+    for refused in ["../x", "/docs", "docs/../other", "docs//x"] {
+        let (status, body) = upload_into(&app, refused, "x.png", &png(64)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}: {body}");
+    }
+    // Outside the content roots: the refusal of a note write there.
+    let (status, body) = upload_into(&app, "other", "x.png", &png(64)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["error"].as_str().unwrap().contains("content roots"),
+        "{body}"
+    );
+    // A folder that does not exist: 404, nothing created.
+    let (status, body) = upload_into(&app, "docs/missing", "x.png", &png(64)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert!(!root.join("docs/missing").exists());
+    let (status, _) = upload_into(&app, "docs/note.md", "x.png", &png(64)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(files(root), Vec::<String>::new());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_symlinked_folder_or_attachments_folder_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("projects")).unwrap();
+    std::fs::create_dir_all(root.join("real")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), root.join("projects/attachments")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), root.join("linked")).unwrap();
+    std::os::unix::fs::symlink(root.join("real"), root.join("inside")).unwrap();
+    let app = app(root);
+    for folder in ["projects", "linked", "inside"] {
+        let (status, body) = upload_into(&app, folder, "x.png", &png(64)).await;
+        assert_eq!(
+            (status, body["reason"].clone()),
+            (StatusCode::CONFLICT, json!("symlink")),
+            "{folder}: {body}"
+        );
+    }
+    assert!(files(outside.path()).is_empty());
+    assert!(!root.join("real/attachments").exists());
+}
+
 async fn delete(app: &Router, path: &str) -> (StatusCode, Value) {
     let request = Request::delete(format!("/api/attachments/{path}"))
         .header(header::CONTENT_TYPE, "application/json")

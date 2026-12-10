@@ -23,26 +23,46 @@ use crate::parser::{
 };
 use yaml_rust2::scanner::TScalarStyle;
 
-/// A note (ids without `.md`) or a folder moved, as the index names them.
+/// What a move moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Note,
+    Folder,
+    /// One attachment on its own (ADR-029 § 3).
+    File,
+}
+
+/// A note (ids without `.md`), a folder or an attachment (its path) moved, as the index names
+/// them.
 pub struct Move {
     pub from: String,
     pub to: String,
-    pub folder: bool,
+    pub kind: Kind,
 }
 
 impl Move {
     /// Where note `id` is after the move, when it moves.
     pub fn note(&self, id: &str) -> Option<String> {
-        match self.folder {
-            true => self.file(id),
-            false => (id == self.from).then(|| self.to.clone()),
+        match self.kind {
+            Kind::Note => (id == self.from).then(|| self.to.clone()),
+            Kind::Folder => self.inside(id),
+            Kind::File => None,
+        }
+    }
+
+    /// Where an attachment is after the move, when it moves (alone or inside the folder).
+    pub fn file(&self, path: &str) -> Option<String> {
+        match self.kind {
+            Kind::Note => None,
+            Kind::Folder => self.inside(path),
+            Kind::File => (path == self.from).then(|| self.to.clone()),
         }
     }
 
     /// Where a path inside the moved folder is after the move.
-    pub fn file(&self, path: &str) -> Option<String> {
+    fn inside(&self, path: &str) -> Option<String> {
         let rest = path.strip_prefix(&self.from)?.strip_prefix('/')?;
-        self.folder.then(|| format!("{}/{rest}", self.to))
+        Some(format!("{}/{rest}", self.to))
     }
 
     fn note_after(&self, id: &str) -> String {
@@ -69,7 +89,9 @@ impl Files {
             .notes
             .iter()
             .map(|(id, old)| match mv.note(id) {
-                Some(to) if !mv.folder => (to, title.clone().unwrap_or_else(|| old.clone())),
+                Some(to) if mv.kind == Kind::Note => {
+                    (to, title.clone().unwrap_or_else(|| old.clone()))
+                }
                 Some(to) => (to, old.clone()),
                 None => (id.clone(), old.clone()),
             })
@@ -1114,7 +1136,7 @@ mod tests {
         Move {
             from: from.into(),
             to: to.into(),
-            folder,
+            kind: if folder { Kind::Folder } else { Kind::Note },
         }
     }
 
@@ -1224,6 +1246,34 @@ mod tests {
         assert_eq!(
             edited(moved(&before, &m, None, "p/a", inner)),
             "[up](../../x.md) [b](sub/b.md) ![i](img.png) ![o](../../other.png)\n"
+        );
+    }
+
+    #[test]
+    fn a_file_move_rewrites_the_links_to_that_file_only() {
+        let before = files(
+            &[("projects/plan", "plan"), ("x", "X")],
+            &["projects/attachments/a.png", "other/b.png"],
+        );
+        let file = |from: &str, to: &str| Move {
+            from: from.into(),
+            to: to.into(),
+            kind: Kind::File,
+        };
+        let m = file("projects/attachments/a.png", "archive/attachments/a.png");
+        assert_eq!(m.note("projects/attachments/a"), None);
+        let raw = "---\ncover: attachments/a.png\n---\n![](attachments/a.png) [[a.png]] \
+                   ![[projects/attachments/a.png]] [[b.png]]\n";
+        assert_eq!(
+            edited(moved(&before, &m, None, "projects/plan", raw)),
+            "---\ncover: ../archive/attachments/a.png\n---\n![](../archive/attachments/a.png) \
+             [[a.png]] ![[archive/attachments/a.png]] [[b.png]]\n"
+        );
+        // A rename onto a name another file has: both bare names become paths.
+        let m = file("projects/attachments/a.png", "projects/attachments/b.png");
+        assert_eq!(
+            edited(moved(&before, &m, None, "x", "[[a.png]] [[b.png]]\n")),
+            "[[projects/attachments/b.png]] [[other/b.png]]\n"
         );
     }
 

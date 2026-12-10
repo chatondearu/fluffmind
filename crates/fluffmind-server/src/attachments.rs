@@ -1,8 +1,9 @@
 //! Vault attachments (ADR-026 § 3–7; PRD-046 A1a, A1b): images and PDFs the index records
 //! during its walk, listed at `GET /api/attachments` and served at
 //! `GET|HEAD /api/attachments/{*path}` with the `read` role; uploaded at
-//! `POST /api/attachments?name=` and removed at `DELETE /api/attachments/{*path}` with the
-//! `write` role. All on the UI vault (`?vault=`).
+//! `POST /api/attachments?name=&folder=` (into `<folder>/attachments/`, ADR-029 § 1), moved or
+//! renamed at `PATCH /api/attachments/{*path}` (ADR-029 § 3) and removed at
+//! `DELETE /api/attachments/{*path}` with the `write` role. All on the UI vault (`?vault=`).
 //!
 //! A served or uploaded file must have an allowed extension **and** first bytes of that type
 //! (`sniff`); `Content-Type` is the sniffed type and the headers never let a browser run it as
@@ -13,6 +14,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
+use axum::extract::rejection::BytesRejection;
 use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -25,7 +27,7 @@ use tokio_util::io::ReaderStream;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::api::Ui;
-use crate::server::{content_type_is, ApiError, Shared};
+use crate::server::{content_type_is, json_body, ApiError, Shared};
 
 /// The allowed types (owner M5) by extension, matched without case.
 const TYPES: [(&str, &str); 8] = [
@@ -69,7 +71,10 @@ pub(crate) fn routes() -> Router<Shared> {
             "/api/attachments",
             post(upload).layer(DefaultBodyLimit::disable()).get(list),
         )
-        .route("/api/attachments/{*path}", get(serve).delete(remove))
+        .route(
+            "/api/attachments/{*path}",
+            get(serve).patch(rename).delete(remove),
+        )
 }
 
 /// The headers this binary sets on every attachment it answers, its own or a remote vault's
@@ -381,8 +386,9 @@ async fn receive(body: Body, temp: &std::path::Path, promised: &str) -> Result<u
     Ok(size)
 }
 
-/// `POST /api/attachments?vault=&name=<original file name>`, the file's raw bytes as the body
-/// (ADR-026 § 4, 6): `201 { path, name, size, type }` once saved in the attachments folder
+/// `POST /api/attachments?vault=&name=<original file name>&folder=<note's folder>`, the file's
+/// raw bytes as the body (ADR-026 § 4, 6): `201 { path, name, size, type }` once saved in
+/// `<folder>/attachments/` (ADR-029 § 1; without `folder`, the vault's attachments folder)
 /// under a sanitized name that takes no existing one.
 async fn upload(
     State(state): State<Shared>,
@@ -435,7 +441,8 @@ async fn upload(
             return Ok(tree_limit());
         }
     }
-    let (folder, folder_rel) = vault.attachment_folder().await?;
+    let target = params.get("folder").map(String::as_str);
+    let (folder, folder_rel) = vault.attachment_folder(target).await?;
     let temp = TempFile(crate::fsio::temp_path(&folder));
     let size = receive(body, &temp.0, promised).await?;
     let held = vault.write_lock().lock_owned().await;
@@ -470,6 +477,35 @@ async fn remove(
     snapshot.tree_deleted(path.trim()).await;
     state.emit(&vault_id, "attachment", Some(&path));
     Ok(Json(json!({ "path": path.trim(), "deleted": true })))
+}
+
+/// `PATCH /api/attachments/{*path}?vault=` `{ newPath }` (ADR-029 § 3, the `write` role):
+/// `{ path, links }` once the file is moved through ADR-028's job, every link to it rewritten.
+/// Run as its own task (as `server::move_item`): a caller going away never cuts it before its
+/// events.
+async fn rename(
+    State(state): State<Shared>,
+    Ui(vault_id, vault): Ui,
+    UrlPath(path): UrlPath<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let body = json_body(body)?;
+    let new_path = body
+        .get("newPath")
+        .and_then(Value::as_str)
+        .map_or(String::new(), |s| s.trim().to_string());
+    if new_path.is_empty() {
+        return Err(ApiError::bad_request("Missing \"newPath\" in request body"));
+    }
+    let moved = tokio::spawn(async move {
+        let (landed, links) = vault.rename_attachment(&path, &new_path).await?;
+        state.emit_file_moved(&vault_id, path.trim(), &landed, &links.notes);
+        Ok::<_, ApiError>((landed, links))
+    })
+    .await
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))?;
+    let (landed, links) = moved?;
+    Ok(Json(json!({ "path": landed, "links": links.answer() })))
 }
 
 /// `inline` with the file name twice: an ASCII fallback and the UTF-8 original (RFC 6266).
