@@ -70,10 +70,13 @@ test('long tree names fade out; the sidebar keeps its width and the row ⋯ its 
 
     // 1440 px.
     await checkSidebar(page, sidebarWidth)
-    // Hovering the name shows it whole.
+    // Hovering the name shows it whole. (The `⋯` button keeps its own tooltip open while it
+    // has the focus, hence the filter.) Reka's `role="tooltip"` node is an `aria-hidden` copy
+    // inside the visible bubble: `includeHidden` finds it, its parent is what the user sees.
     await link.locator('.row-name').hover()
-    // (The `⋯` button keeps its own tooltip open while it has the focus.)
-    await expect(page.getByRole('tooltip').filter({ hasText: TITLE })).toHaveCount(1)
+    const tip = page.getByRole('tooltip', { includeHidden: true }).filter({ hasText: TITLE })
+    await expect(tip).toHaveCount(1)
+    await expect(tip.locator('..')).toBeVisible()
     // The "Pinned" row fades too.
     await expect(tree(page).getByTestId('sb-pinned').locator('.row-name')).toHaveClass(/\bcut\b/)
 
