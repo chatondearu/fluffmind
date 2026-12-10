@@ -1,6 +1,6 @@
 ---
 title: "fix(web, editor): a dropped file never leaves the app, and the image block shows no form at rest"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-10
 github_issue: 245
