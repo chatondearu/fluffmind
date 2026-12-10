@@ -12,11 +12,18 @@ export interface OpenBlockMenu {
   activeId: string
 }
 
+/** A block's keyboard surface. `focus(offset)`: a line block's offset is in its raw Markdown line; undefined = the end. */
+export interface BlockSurface {
+  focus: (offset?: number) => void
+  getOffset: () => number
+  /** The block menu's "Edit" (an image block): its fields, focused. */
+  edit?: () => void
+}
+
 export interface BlockEditorContext {
   blockIndex: Ref<number | null>
   blocks: Ref<BlockNode[]>
-  /** `focus(offset)`: a line block's offset is in its raw Markdown line; undefined = the end. */
-  registerSurface: (blockId: string, surface: { focus: (offset?: number) => void, getOffset: () => number }) => void
+  registerSurface: (blockId: string, surface: BlockSurface) => void
   unregisterSurface: (blockId: string) => void
   vaultNotes: Ref<Array<{ id: string, title: string }>>
   requestInlinePrompt: (kind: InlinePromptKind) => Promise<string | null>
@@ -26,7 +33,7 @@ export interface BlockEditorContext {
   menu: Ref<OpenBlockMenu | null>
   /** A key in a block: the open menu takes it first; true when it did. */
   menuKeydown: (event: KeyboardEvent) => boolean
-  /** ⌘/ and the block handle: the "Turn into" menu for this block. */
+  /** ⌘/ and the block handle: the block menu (Edit, Turn into, Delete) for this block. */
   openBlockMenu: (blockId: string, anchor: DOMRect) => void
   /** The host's vault files (image targets, uploads); undefined: none. */
   files: Ref<EditorFiles | undefined>

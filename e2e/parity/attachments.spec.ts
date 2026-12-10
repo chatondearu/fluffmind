@@ -342,3 +342,117 @@ test('attachments: paste, drop and Attach file upload into attachments/; a reade
     await instance.stop()
   }
 })
+
+const IMAGE_NOTE = '# Image\n\nBefore\n\n![A cat](../attachments/photo.png)\n\nAfter\n'
+
+/** Drags a file over `loc` and drops it there: whether the page took each event, and the cursor it asked for. */
+function dropFile (loc: Locator) {
+  return loc.evaluate((el) => {
+    const dt = new DataTransfer()
+    dt.items.add(new File(['x'], 'x.png', { type: 'image/png' }))
+    const over = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true })
+    el.dispatchEvent(over)
+    const effect = dt.dropEffect
+    const drop = new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })
+    el.dispatchEvent(drop)
+    return { over: over.defaultPrevented, effect, drop: drop.defaultPrevented }
+  })
+}
+
+test('attachments: a file dropped outside the editor stays out; the image block shows its fields only when focused (card MR0)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const { startInstance } = await import('./instances.mjs')
+  const out = path.join(__dirname, '../../target/parity-attachments-image')
+  const instance = await startInstance({ bin, out, port: await freePort(), team: true, only: 'handbook' })
+  try {
+    const { url } = instance
+    const vault = path.join(out, 'vaults/handbook')
+    mkdirSync(path.join(vault, 'attachments'), { recursive: true })
+    writeFileSync(path.join(vault, 'attachments/photo.png'), PNG)
+    writeFileSync(path.join(vault, 'guides/image.md'), IMAGE_NOTE)
+    await signIn(page.request, url, ADMIN)
+    await expect.poll(async () => (await (await page.request.get(`${url}/api/attachments?vault=handbook`)).json()).attachments.length).toBe(1)
+    await expect.poll(async () => (await page.request.get(`${url}/api/notes/guides/image?vault=handbook`)).status()).toBe(200)
+
+    await page.goto(`${url}/v/handbook/n/guides/image`)
+    const main = page.getByRole('main')
+    const block = main.getByTestId('image-block')
+    await expect(block.locator('img')).toHaveJSProperty('naturalWidth', 1)
+
+    // A file dropped on the sidebar or the top bar: taken by the page, a "no drop" cursor, nothing
+    // opens; one dropped on the editor is still the editor's (its upload: the A4 test).
+    const at = page.url()
+    for (const target of [page.getByRole('navigation', { name: 'Vault' }), page.getByRole('button', { name: 'Attach file' })])
+      expect(await dropFile(target)).toEqual({ over: true, effect: 'none', drop: true })
+    expect(await dropFile(main.getByTestId('block-text').filter({ hasText: 'After' }))).toEqual({ over: true, effect: 'copy', drop: true })
+    // Its bytes are no PNG: the binary refuses it, and the note keeps its blocks.
+    await expect(page.getByRole('alert').filter({ hasText: 'x.png cannot be attached' })).toBeVisible()
+    await expect(main.getByTestId('upload-placeholder')).toHaveCount(0)
+    expect(page.url()).toBe(at)
+
+    // At rest: the image only. A click on it: the fields; a click elsewhere: gone.
+    const fields = block.locator('input')
+    await expect(fields).toHaveCount(0)
+    await block.locator('img').click()
+    await expect(block).toBeFocused()
+    await expect(block.getByRole('textbox', { name: 'URL' })).toHaveValue('../attachments/photo.png')
+    await expect(block.getByRole('textbox', { name: 'Alt text' })).toHaveValue('A cat')
+    await expect(block.getByRole('checkbox', { name: 'Decorative image (no alt text)' })).toBeVisible()
+    const before = main.getByTestId('block-text').filter({ hasText: 'Before' })
+    await before.click()
+    await expect(fields).toHaveCount(0)
+
+    // Keyboard only: ↓ from the line above focuses the block's root (a ring), ⌘/ opens the block
+    // menu, Edit puts the caret in alt text, Tab reaches the other fields.
+    await page.keyboard.press('End')
+    await page.keyboard.press('ArrowDown')
+    await expect(block).toBeFocused()
+    await expect(block).toHaveAccessibleName('A cat')
+    expect(await block.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid')
+    await page.keyboard.press('ControlOrMeta+/')
+    const menu = page.getByRole('listbox', { name: 'Block actions' })
+    await expect(menu.getByRole('option').first()).toHaveText('Edit')
+    await page.keyboard.press('Enter')
+    const altText = block.getByRole('textbox', { name: 'Alt text' })
+    await expect(altText).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(block.getByRole('textbox', { name: 'URL' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await expect(block.getByRole('checkbox', { name: 'Decorative image (no alt text)' })).toBeFocused()
+
+    // A missing alt text is help text, not an error.
+    await altText.fill('')
+    await expect(block.getByText('Describe the image, or mark it decorative.')).toBeVisible()
+    await expect(altText).not.toHaveAttribute('aria-invalid', /./)
+    await altText.fill('A cat')
+
+    // Enter on the focused root: an empty line below, the alt text kept.
+    await block.locator('img').click()
+    await page.keyboard.press('Enter')
+    const below = main.locator('.block:has([data-testid="image-block"]) + .block [contenteditable]')
+    await expect(below).toBeFocused()
+    await expect(below).toHaveText('')
+    await expect(block).toHaveAccessibleName('A cat')
+
+    // ↑ / ↓ from the root reach the neighbours; Backspace deletes the block.
+    await page.keyboard.press('ArrowUp')
+    await expect(block).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(before.locator('[contenteditable]')).toBeFocused()
+    await page.keyboard.press('End')
+    await page.keyboard.press('ArrowDown')
+    await expect(block).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(below).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('Backspace')
+    await expect(main.getByTestId('image-block')).toHaveCount(0)
+    await expect.poll(() => readFileSync(path.join(vault, 'guides/image.md'), 'utf8')).not.toContain('A cat')
+  }
+  finally {
+    await instance.stop()
+  }
+})

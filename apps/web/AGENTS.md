@@ -126,6 +126,17 @@ a class in `server.rs::need` and a row in its route-table tests.
   toasts (`editor.upload.*`: the size and type pre-check, then the binary's status). Browser
   checks: the app-only `e2e/parity/attachments.spec.ts` (A3, and A4's paste, drop, button,
   reload, `read` member, refusals); user guide `apps/docs/guide/attachments.md`.
+- Card MR0 (PRD-048 § 6): `plugins/drop-guard.client.ts` takes a file drag nobody took on
+  `window` (`utils/drop-guard.ts`: `Files` in `dataTransfer.types` and not `defaultPrevented`:
+  `preventDefault()`, `dropEffect = 'none'`; never `stopPropagation`), so a file dropped outside
+  the editor never opens in place of the app. A drop handler of its own must `preventDefault()`
+  to keep its drop. The image block (`ImageBlock.vue`, DESIGN.md `image-block`) shows the image
+  only at rest; its root is focusable (`role="group"`, named by `image-block.ts`
+  `imageBlockName`) and is its keyboard surface (`surface.focus()`), and its fields show while
+  focus is in it. Its keys are `imageBlockKey`: ⌘/ and Enter anywhere in it, ↑ / ↓ and
+  Backspace / Delete on the root only. The block menu starts with "Edit" for an image
+  (`blockMenuCommands`, the surface's `edit()`: alt text, URL for a PDF); a missing alt text is
+  help text, not an error. Browser check: the MR0 test of `e2e/parity/attachments.spec.ts`.
 - The editor's strings are the app's `editor.*` messages: a page mounting `BlockEditor` calls
   `provideEditorTranslate` (the package shows the key when nobody does).
 - "Today's note": `utils/daily-note.ts` (Foam template variables, `foam_template.filepath`,
