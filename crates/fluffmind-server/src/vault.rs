@@ -1461,7 +1461,12 @@ impl Vault {
             .await?;
         let (real, same) = self.check_move(&from, &to, false).await?;
         let relinked = self
-            .relocate(held, (&from, &to, same), (real.clone(), started), Kind::File)
+            .relocate(
+                held,
+                (&from, &to, same),
+                (real.clone(), started),
+                Kind::File,
+            )
             .await?;
         let (landed_rel, landed) = self.indexed(&to).await;
         self.index.note_changed(&real);
@@ -1641,7 +1646,12 @@ impl Vault {
         let to = self.note_path(new).await?;
         let (real, same) = self.check_move(&from, &to, false).await?;
         let relinked = self
-            .relocate(held, (&from, &to, same), (real.clone(), started), Kind::Note)
+            .relocate(
+                held,
+                (&from, &to, same),
+                (real.clone(), started),
+                Kind::Note,
+            )
             .await?;
         // The index knows the path in its case on disk.
         let (id, landed) = self.indexed(&to).await;

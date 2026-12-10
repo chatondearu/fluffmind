@@ -272,7 +272,17 @@ remote vault).
   On a GitHub vault (`Snapshotter::tree_room`) `HEAD` plus the uploads since the last commit plus the
   new file must stay within `MAX_TREE_BYTES` / `MAX_TREE_FILES`, else `507 { reason: "tree-limit" }`
   (`Config::tree_caps` lowers them in tests). `DELETE /api/attachments/{*path}` (JSON `{}`, `write`)
-  removes an indexed regular file, never a symlink. The SPA's `/api/events` names an upload or a
+  removes an indexed regular file, never a symlink. Card MR1 (ADR-029 § 1, 3): `&folder=<vault-relative
+  folder>` puts an upload in `<folder>/attachments/` (only `attachments/` is created; a missing folder
+  → 404, a dot segment → `400 hidden`, outside the content roots → the note-write 400, the folder or
+  its `attachments/` symlinked → `409 symlink`; empty or absent = the target above, `Vault::attachment_folder`).
+  `PATCH /api/attachments/{*path}` `{ newPath }` (JSON, `write`) moves or renames one indexed
+  attachment (else 404) through ADR-028's job (`relink::Kind::File`; the journal's `file` flag): the
+  new file name sanitized as an upload's, the same extension any case (else `400 extension`), a missing
+  target folder created, refusals `hidden`, `symlink`, `exists`, `too-slow`, `move-failed` → `{ path,
+  links }`; events `moved` (`folder: false`), `attachment` (new path), `changed` per rewritten note
+  (`AppState::emit_file_moved`). Not relayed to a remote vault (405). Tests: `tests/move_links.rs`
+  (`an_attachment_move_*`). The SPA's `/api/events` names an upload or a
   delete `reason: "attachment"` with its `path`; the SPA fetches its file list again on it (not the
   note tree) and on any event but `note-write` (`useVaultTree`). The SPA's upload entry points (paste,
   drop, "Attach file", slash "Image or file") are in `apps/web/AGENTS.md` § Note page; the SPA
