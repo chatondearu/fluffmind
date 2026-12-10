@@ -14,5 +14,6 @@ rust = { version = "1.99.1", components = "rustfmt,clippy" }
 all_compile = false
 
 [env]
-# Load dotenv if present (replaces direnv dotenv_if_exists).
-_.file = [".env", ".env.local"]
+# Plaintext local overrides only. Secrets come from dotenvx
+# (`pnpm env:dev` / `env:dev:host`): do not load the encrypted `.env` here.
+_.file = [".env.local"]

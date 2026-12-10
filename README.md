@@ -285,6 +285,39 @@ pnpm run web:dev                                                 # UI with HMR o
 the embedded UI instead: `pnpm build` (the SPA), then the same `serve` serves it on :8788
 (a debug build reads `apps/web/.output/public` from disk).
 
+#### Environment (dotenvx)
+
+Optional, for maintainers: keep env values in local files encrypted with
+[`@dotenvx/dotenvx`](https://dotenvx.com). They are **not committed**: every `.env*` file but
+`.env.example` is gitignored, `.env.keys` (the private keys) included.
+
+| File | Use | Variables |
+| ---- | --- | --------- |
+| `.env` | Local solo | `FLUFFMIND_ADMIN_PASSWORD` (optional: locks the instance) |
+| `.env.host` | Local team mode | `FLUFFMIND_ADMIN_EMAIL`, `FLUFFMIND_ADMIN_PASSWORD`, `FLUFFMIND_DATA_DIR` (its own, absolute) |
+| `.env.motoko` | Motoko / Coolify | `FLUFFMIND_ADMIN_EMAIL` (Coolify generates the password) |
+| `.env.local` | Optional plaintext overrides loaded by Mise, no secrets | e.g. `FLUFFMIND_CORE_URL` |
+| `.env.example` | Catalog of the variables (committed) | |
+
+```sh
+pnpm env:dev                    # serve with .env (add --vault ~/notes); UI: pnpm web:dev
+pnpm env:dev:host               # serve with .env.host
+pnpm env:motoko printenv FLUFFMIND_ADMIN_EMAIL    # run any command with .env.motoko
+
+pnpm env:set FLUFFMIND_ADMIN_EMAIL you@example.com -f .env.motoko    # set one value
+pnpm env:encrypt                # re-encrypt after editing plaintext values
+```
+
+`dotenvx encrypt` / `set` can prefer a variable already in your shell over the file's value:
+unset any `FLUFFMIND_*` first.
+
+Docker Compose reads `.env` by itself and would take an encrypted value literally (the
+ciphertext would become the password). With an encrypted `.env`, run
+`pnpm exec dotenvx run -f .env -- docker compose up --build`.
+
+**Motoko:** Coolify does not read these files: copy the values into its environment UI
+(`docker-compose.coolify.yml` maps `FLUFFMIND_ADMIN_EMAIL`).
+
 ---
 
 ## MCP (AI agents)

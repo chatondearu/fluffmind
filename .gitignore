@@ -7,11 +7,15 @@ dist
 .nuxt
 .nitro
 
-# Env files
+# Env files. The dotenvx profiles (.env, .env.host, .env.motoko) are encrypted but stay
+# local too; .env.keys holds their private keys.
 .env
 .env.*
 !.env.example
 .envrc.local
+
+# Local v1 workspaces root, if one is left over
+.fluffmind-workspaces/
 
 # Logs
 logs

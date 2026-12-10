@@ -419,6 +419,11 @@ by `node scripts/package-portable.mjs --target <os-arch> --bin <binary>`. Releas
 and the root `package.json`, a `v*` tag must match both and have a `CHANGELOG.md` section,
 and it publishes the binaries, the GHCR image and the GitHub Release.
 
+Env secrets: **dotenvx**, local encrypted profiles `.env` (solo), `.env.host` (team mode),
+`.env.motoko` (Motoko); `pnpm env:dev` / `env:dev:host`. Never commit them or `.env.keys`
+(all gitignored). Mise loads only the plaintext `.env.local`. See README § Environment
+(dotenvx).
+
 Environment (all optional; `.env.example` lists them): `FLUFFMIND_DATA_DIR`,
 `FLUFFMIND_ADMIN_PASSWORD` / `FLUFFMIND_ADMIN_EMAIL` (first start only),
 `FLUFFMIND_DEFAULT_VAULT` (folder of vault `notes`, which `serve` without `--vault` creates on
