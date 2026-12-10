@@ -42,6 +42,12 @@ appear only when the writer focuses the block or asks for "Edit". Both work with
   "Edit", as today.
 - i18n EN/FR; `apps/web/AGENTS.md` § Note page.
 
+## Decisions
+
+- Enter in the alt field splits at `alt.length` (was 0): kept provisionally 2026-12-10, revertible on
+  maintainer request (issue #245 comment).
+- The Vitest SFC tests below moved to [[editor-blocks-sfc-tests]] (issue #245, decision 3a).
+
 ## Acceptance
 
 - [ ] Dropping a file on the sidebar, the top bar or the empty page leaves the URL and the page as
