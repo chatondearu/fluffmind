@@ -1,8 +1,8 @@
 ---
 title: "fix(web): long tree names fade out instead of pushing the row ⋯ out of reach"
-status: in-progress
+status: in-review
 priority: P1
-updated: 2026-12-10
+updated: 2026-12-11
 github_issue: 244
 ---
 
