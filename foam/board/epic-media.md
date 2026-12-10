@@ -41,3 +41,5 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks.
 ## Deferred work
 
 - [[remote-servers-attachment-writes]]: upload, move and delete on a remote vault (still hidden).
+- [[editor-blocks-sfc-tests]]: Vue SFC tests for `packages/editor-blocks` (MR0's component behaviour is
+  only checked by Playwright).
