@@ -10,7 +10,8 @@ You need write access to the vault (a `read` grant, or a vault of a remote serve
 upload control). Four ways, all doing the same thing:
 
 - **Paste** a screenshot or a copied image into a line.
-- **Drop** files from your desktop onto the note.
+- **Drop** files from your desktop onto the note's text. A file dropped anywhere else (the
+  sidebar, the top bar) is ignored: the browser never opens it in place of the app.
 - **Attach file**: the paperclip in the top bar; on a phone, the `⋯` menu of the bottom bar.
 - The slash command **Image or file** (`/file`).
 
@@ -37,8 +38,16 @@ The note gets one standard Markdown line, with a path **relative to the note**:
 ```
 
 from `projects/plan.md`. That form shows the image on github.com, in VS Code, in Obsidian (its
-"relative path" setting) and in any Markdown tool. The image block then asks for an alt text,
-which screen readers read.
+"relative path" setting) and in any Markdown tool.
+
+## Edit an image
+
+An image shows as the image only. Click it (or reach it with the arrow keys) to show its fields:
+the URL, the alt text, which screen readers read (the field reminds you when it is empty), and
+"Decorative image" for an image that needs none. They hide again when you leave the block. From
+the keyboard, `⌘/` (`Ctrl+/`) opens the block menu: **Edit** puts the cursor in the alt text.
+With the block itself focused, `Enter` adds a line below, `↑` / `↓` go to the next block, and
+`Backspace` / `Delete` remove the line (the file stays in the vault).
 
 Moving a note or folder in the app rewrites these lines, so the image still shows there and on
 GitHub ([Organise notes and folders](./organise-notes.md)). A note moved outside the app keeps its

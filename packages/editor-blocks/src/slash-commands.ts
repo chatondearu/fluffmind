@@ -55,6 +55,21 @@ export function filterSlashCommands(query: string, label: (key: string) => strin
   })
 }
 
+export type BlockMenuCommand = SlashCommand | 'edit' | 'deleteFile' | 'delete'
+
+/**
+ * The block menu (handle, ⌘/): "Edit" first (an image block's fields), then the "Turn into"
+ * `list` when the block keeps its content, "Delete file", "Delete block".
+ */
+export function blockMenuCommands(list: SlashCommand[], opts: { edit: boolean, convertible: boolean, deleteFile: boolean }): BlockMenuCommand[] {
+  return [
+    ...(opts.edit ? ['edit' as const] : []),
+    ...(opts.convertible ? list : []),
+    ...(opts.deleteFile ? ['deleteFile' as const] : []),
+    'delete',
+  ]
+}
+
 /** A line starting with `/` opens the slash menu; its query runs to the first space. */
 export function matchSlashQuery(text: string): { active: boolean, query: string } {
   if (!text.startsWith('/')) {

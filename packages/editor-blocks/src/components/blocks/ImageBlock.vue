@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { FluffmindCheckbox, FluffmindTextField } from '@fluffmind/design-system/src/components'
-import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 
 import { blockEditorContextKey } from '../../block-editor-context'
 import { useEditorT } from '../../editor-i18n'
 import { embedSize, imageView } from '../../files'
+import { imageBlockKey, imageBlockName } from '../../image-block'
 import PdfEmbed from './PdfEmbed.vue'
 import type { BlockNode } from '../../types'
 
@@ -19,6 +20,7 @@ const emit = defineEmits<{
   shiftEnter: [offset: number]
   backspaceEmpty: []
   deleteBlock: []
+  navigate: [direction: 'up' | 'down']
   slashChange: [payload: { active: boolean, query: string, rect: DOMRect | null }]
   blur: []
   focus: []
@@ -71,10 +73,41 @@ const broken = computed(() => {
   return { reason, open: v.open }
 })
 
+/** The block's name for a screen reader (`role="group"`): alt text, else the file name. */
+const name = computed(() => imageBlockName(url.value, alt.value) || t('slash.image'))
+const menu = computed(() => editor?.menu.value?.blockId === props.block.id ? editor.menu.value : null)
+
+// At rest the block is its image; its fields show while focus is in it (the root included).
+const editing = ref(false)
+
+function onFocusIn() {
+  editing.value = true
+  emit('focus')
+}
+
+function onFocusOut() {
+  emit('blur')
+  // After the move: focus going to another field of the block keeps the form, and a window
+  // that loses focus keeps `activeElement`, so the form is still there when it comes back.
+  setTimeout(() => {
+    editing.value = !!root.value?.contains(document.activeElement)
+  }, 0)
+}
+
+/** "Edit" (the block menu): the form, the caret in alt text (URL for a PDF, or when decorative). */
+async function edit() {
+  editing.value = true
+  await nextTick()
+  const field = root.value?.querySelector<HTMLInputElement>('input[data-field="alt"]:not(:disabled)')
+    ?? root.value?.querySelector<HTMLInputElement>('input[data-field="url"]')
+  field?.focus()
+}
+
 onMounted(() => {
   editor?.registerSurface(props.block.id, {
-    focus: () => root.value?.querySelector<HTMLInputElement>('input')?.focus(),
+    focus: () => root.value?.focus(),
     getOffset: () => 0,
+    edit,
   })
 })
 
@@ -84,16 +117,18 @@ onUnmounted(() => {
 
 function onKeydown(event: KeyboardEvent) {
   if (editor?.menuKeydown(event)) return
-  // ⌘/: the block menu (Turn into, Delete file, Delete block), as on a text line.
-  if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key === '/') {
-    event.preventDefault()
-    editor?.openBlockMenu(props.block.id, root.value!.getBoundingClientRect())
-    return
-  }
-  if (event.key === 'Enter' && !event.shiftKey) {
-    event.preventDefault()
-    emit('enter', 0)
-  }
+  const onRoot = event.target === root.value
+  // A PDF card's buttons and links keep their own keys.
+  if (!onRoot && !(event.target instanceof HTMLInputElement)) return
+  const action = imageBlockKey(event, onRoot)
+  if (!action) return
+  event.preventDefault()
+  // ⌘/: the block menu (Edit, Turn into, Delete file, Delete block), as on a text line.
+  if (action === 'menu') editor?.openBlockMenu(props.block.id, root.value!.getBoundingClientRect())
+  // The split offset is in the block's text (its alt): at its end, the alt stays here.
+  else if (action === 'enter') emit('enter', alt.value.length)
+  else if (action === 'delete') emit('deleteBlock')
+  else emit('navigate', action)
 }
 
 function setDecorative(value: boolean) {
@@ -109,11 +144,16 @@ function setDecorative(value: boolean) {
   <div
     v-else
     ref="root"
-    class="flex flex-col gap-2"
-    :class="{ 'rounded-lg border border-hairline p-3': !pdf }"
-    @focusin="emit('focus')"
-    @focusout="emit('blur')"
-    @keydown="onKeydown"
+    class="image-block"
+    :tabindex="readonly ? undefined : 0"
+    :role="readonly ? undefined : 'group'"
+    :aria-label="readonly ? undefined : name"
+    :aria-controls="menu?.listId"
+    :aria-activedescendant="menu?.activeId"
+    data-testid="image-block"
+    @focusin="onFocusIn"
+    @focusout="onFocusOut"
+    @keydown="readonly || onKeydown($event)"
   >
     <!-- No referrer: a remote image's host never learns the note's address. -->
     <img
@@ -140,16 +180,24 @@ function setDecorative(value: boolean) {
     >
       {{ t('image.empty') }}
     </p>
-    <template v-if="!readonly">
-      <FluffmindTextField v-model="url" :type="block.embed ? 'text' : 'url'" :label="t('image.url')" :placeholder="t('image.urlPlaceholder')" />
+    <template v-if="!readonly && editing">
+      <FluffmindTextField
+        v-model="url"
+        :type="block.embed ? 'text' : 'url'"
+        :label="t('image.url')"
+        :placeholder="t('image.urlPlaceholder')"
+        data-field="url"
+      />
       <!-- A PDF is named by its frame's title (the file name), not by alt text. -->
       <template v-if="!pdf">
+        <!-- A missing alt text is a hint while editing, never an error (PRD-048 decision 2). -->
         <FluffmindTextField
           v-model="alt"
           :label="t('image.alt')"
           :placeholder="t('image.altPlaceholder')"
           :disabled="decorative"
-          :error="missingAlt ? t('image.altMissing') : undefined"
+          :help="missingAlt ? t('image.altMissing') : undefined"
+          data-field="alt"
         />
         <FluffmindCheckbox :model-value="decorative" :label="t('image.decorative')" @update:model-value="setDecorative(!!$event)" />
       </template>

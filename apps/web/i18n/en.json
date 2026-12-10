@@ -116,6 +116,7 @@
       "blocks": "Blocks",
       "delete": "Delete block",
       "deleteFile": "Delete file",
+      "edit": "Edit",
       "insert": "Insert block",
       "turnInto": "Turn into"
     },

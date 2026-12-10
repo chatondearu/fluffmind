@@ -10,7 +10,7 @@ import {
   setBlockPlainText,
   splitTextAt,
 } from '../block-text'
-import { blockEditorContextKey } from '../block-editor-context'
+import { blockEditorContextKey, type BlockSurface } from '../block-editor-context'
 import { useEditorT } from '../editor-i18n'
 import { type EditorFiles, imageView, transferFiles, uploadIntoBlocks } from '../files'
 import { createBlockId } from '../ids'
@@ -22,7 +22,7 @@ import { blockKind, canConvert, convertBlock, isLineBlock, lineInlines, linePref
 import { applyListShiftTab, applyListTab } from '../list-behavior'
 import { isListBlock, listIndent, orderedListNumber } from '../list-utils'
 import { registerDefaultBlocks } from '../register-defaults'
-import { filterSlashCommands, type SlashCommand } from '../slash-commands'
+import { type BlockMenuCommand, blockMenuCommands, filterSlashCommands } from '../slash-commands'
 import type { BlockNode } from '../types'
 import BlockRenderer from './BlockRenderer.vue'
 import SlashMenu, { type MenuOption } from './SlashMenu.vue'
@@ -76,7 +76,7 @@ const canUpload = computed(() => !isReadonly.value && !!files.value?.upload)
 
 const t = useEditorT()
 const listId = `fm-block-menu-${++menuCount}`
-const surfaces = new Map<string, { focus: (offset?: number) => void, getOffset: () => number }>()
+const surfaces = new Map<string, BlockSurface>()
 const activeBlockId = ref<string | null>(null)
 const dragFromBlockId = ref<string | null>(null)
 const dragOverBlockId = ref<string | null>(null)
@@ -104,22 +104,30 @@ function deletablePath(block: BlockNode | undefined): string | undefined {
   return imageView(block.url ?? '', !!block.embed, files.value)?.path
 }
 
-const menuCommands = computed<Array<SlashCommand | 'delete' | 'deleteFile'>>(() => {
+const menuCommands = computed<BlockMenuCommand[]>(() => {
   const m = menu.value
   if (!m) return []
-  const list: Array<SlashCommand | 'delete' | 'deleteFile'> = filterSlashCommands(m.query, key => t(`slash.${key}`), m.mode, canUpload.value)
+  const list = filterSlashCommands(m.query, key => t(`slash.${key}`), m.mode, canUpload.value)
   if (m.mode !== 'block') return list
-  // A callout with a list, code… cannot be turned into a text block without losing them.
   const block = blocks.value[indexOf(m.blockId)]
-  const file = deletablePath(block) ? ['deleteFile' as const] : []
-  return [...(block && !canConvert(block) ? [] : list), ...file, 'delete']
+  return blockMenuCommands(list, {
+    edit: block?.type === 'image' && !block.uploading && !isReadonly.value,
+    // A callout with a list, code… cannot be turned into a text block without losing them.
+    convertible: !block || canConvert(block),
+    deleteFile: !!deletablePath(block),
+  })
 })
 
 const menuOptions = computed<MenuOption[]>(() => menuCommands.value.map((command, i, all) => command === 'delete'
   ? { id: `${listId}-del`, label: t('menu.delete'), danger: true, separated: all[i - 1] !== 'deleteFile' }
   : command === 'deleteFile'
     ? { id: `${listId}-file`, label: t('menu.deleteFile'), danger: true, separated: true }
-    : { id: `${listId}-${i}`, label: t(`slash.${command.key}`), hint: command.type === 'date' ? today() : command.hint }))
+    : command === 'edit'
+      ? { id: `${listId}-edit`, label: t('menu.edit') }
+      : { id: `${listId}-${i}`, label: t(`slash.${command.key}`), hint: command.type === 'date' ? today() : command.hint, separated: all[i - 1] === 'edit' }))
+
+/** "Edit" is no "Turn into": a menu that starts with it is the block's actions. */
+const blockMenuTitle = computed(() => menuCommands.value[0] === 'edit' ? t('menu.blockActions') : t('menu.turnInto'))
 
 const isDragging = computed(() => dragFromBlockId.value !== null)
 
@@ -422,6 +430,7 @@ async function pick(i: number) {
   const current = blocks.value[index]
   closeMenu()
   if (!m || !command || !current) return
+  if (command === 'edit') return surfaces.get(m.blockId)?.edit?.()
   if (command === 'delete') return deleteBlockAt(index)
   if (command === 'deleteFile') {
     const path = deletablePath(current)
@@ -607,8 +616,8 @@ let menuCount = 0
     <SlashMenu
       v-if="menu && menuOptions.length"
       :id="listId"
-      :label="menu.mode === 'block' ? t('menu.turnInto') : t('menu.insert')"
-      :heading="menu.mode === 'block' ? t('menu.turnInto') : t('menu.blocks')"
+      :label="menu.mode === 'block' ? blockMenuTitle : t('menu.insert')"
+      :heading="menu.mode === 'block' ? blockMenuTitle : t('menu.blocks')"
       :options="menuOptions"
       :active="menu.sel"
       :anchor-rect="menu.rect"
@@ -671,6 +680,10 @@ let menuCount = 0
 .bt .wikilink.unresolved { color: var(--fm-slate); text-decoration: underline dashed; text-underline-offset: 0.1875rem; }
 .bt .web-link { color: var(--fm-link); }
 .bt .tag { vertical-align: baseline; cursor: pointer; }
+/* DESIGN.md `image-block`: the image at rest; framed, with its fields, while focus is in it. */
+.image-block { display: flex; flex-direction: column; gap: var(--fm-space-xs); border-radius: var(--fm-radius-md); outline: none; }
+.image-block:focus-within { outline: 0.0625rem solid var(--fm-hairline); outline-offset: var(--fm-space-xxs); }
+.image-block:focus { outline: var(--fm-focus-width) solid var(--fm-primary); }
 /* Attachments (ADR-026, DESIGN.md `upload-placeholder`, `broken-embed`). */
 .upload-placeholder { display: flex; align-items: center; gap: var(--fm-space-xs); margin: 0; padding: 0.1875rem 0.125rem; font-size: var(--fm-text-caption); color: var(--fm-slate); }
 .upload-placeholder .upload-icon { width: 1rem; height: 1rem; }
