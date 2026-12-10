@@ -16,8 +16,9 @@ inside a note, with the template's frontmatter merged (owner requests T1–T4, 2
 
 ## Gate
 
-Owner requests recorded in PRD-049 § 2 (2026-12-10), owner decisions D1–D5 in § 9 (2026-12-11:
-`/template` in v1, frontmatter merge rule, who edits the templates folder). Planner assumptions A2,
+Owner requests recorded in PRD-049 § 2 (2026-12-10), owner decisions D1–D7 in § 9 (2026-12-11:
+`/template` in v1, frontmatter merge rule, who edits the templates folder and through which
+route). Planner assumptions A2,
 A3, A5, A6 (§ 9) are open to the owner's review and block no card. Dispatched after
 [[epic-media]] (owner order: long names, root "+", media, templates).
 

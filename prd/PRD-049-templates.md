@@ -64,8 +64,10 @@ note they are writing. FluffMind only knows Foam's daily-note template (`.foam/t
 - [ ] `GET /api/vaults` gives each vault's resolved `templates` folder (like `roots`); a remote
       server's value is kept from its probe (RS2 stored vault list).
 - [ ] Instance admins, the solo owner and vault owners can edit `templates`; anyone else gets 403.
-      `PUT /api/admin/vaults/{id}` accepts it (admins; the solo owner, as for the onboarding);
-      Settings → Vault edits it, with the default as placeholder.
+      A new route, `PUT /api/vaults/{vault}/templates`, takes it from the vault `owner` role (admins
+      and the solo owner included). `PUT /api/admin/vaults/{id}` accepts the field too (admins; the
+      solo owner, as for the onboarding); the admin gate does not change. Settings → Vault edits it,
+      with the default as placeholder.
 
 ### SPA (cards [[../foam/board/templates-2-new-from-template|T2]], [[../foam/board/templates-3-slash-insert|T3]])
 
@@ -85,7 +87,8 @@ note they are writing. FluffMind only knows Foam's daily-note template (`.foam/t
       after "New note here" in a folder row's menu → the palette in a `template` mode (templates by
       title, filtered as typed; empty state "No templates in <folder>/" with a hint) → creates
       `untitled` (`untitled-2`, …) in that folder with the expanded template as its whole content,
-      `foam_template` dropped, and opens it. `{{title}}` / `FOAM_TITLE` = "Untitled" (localised),
+      `foam_template` dropped, and opens it. A `title` in the template's frontmatter is copied: the
+      new note has none (§ 9 D7). `{{title}}` / `FOAM_TITLE` = "Untitled" (localised),
       as "New note" writes today.
 - [ ] **Insert** (T3): `/template` (writers) opens the same picker; the template's body (after its
       frontmatter) is inserted as blocks after the current line (replacing the `/template` line);
@@ -131,6 +134,8 @@ note they are writing. FluffMind only knows Foam's daily-note template (`.foam/t
 | D3 | A list key present in both is united: the note's items first, then the template's new ones. |
 | D4 | Instance admins, the solo owner and vault owners can edit the templates folder. |
 | D5 | A templates folder with a leading `/` (`/meta/templates`) is refused as absolute. |
+| D6 | Vault owners (admins and the solo owner included) edit it through a new route, `PUT /api/vaults/{vault}/templates`. The admin route accepts the field too; the admin gate does not change. |
+| D7 | A new note from a template gets the template's `title` when the note has none. |
 
 ### Assumptions (planner, 2026-12-10; open to the owner's review, none blocks a card)
 
