@@ -3,6 +3,7 @@ title: "fix(web): long tree names fade out instead of pushing the row ⋯ out of
 status: ready
 priority: P1
 updated: 2026-12-10
+github_issue: 244
 ---
 
 Fast lane (owner request, 2026-12-10): no PRD, this card is the brief. Follows

@@ -3,6 +3,7 @@ title: "feat(server): uploads into the note's folder attachments/, move or renam
 status: ready
 priority: P1
 updated: 2026-12-10
+github_issue: 246
 ---
 
 Epic: [[epic-media]] · PRD [[../../prd/PRD-048-media-rework|PRD-048]] § 6 (server) ·
