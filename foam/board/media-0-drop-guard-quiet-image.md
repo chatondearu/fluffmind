@@ -3,6 +3,7 @@ title: "fix(web, editor): a dropped file never leaves the app, and the image blo
 status: ready
 priority: P1
 updated: 2026-12-10
+github_issue: 245
 ---
 
 Epic: [[epic-media]] · PRD [[../../prd/PRD-048-media-rework|PRD-048]] § 6 (editor; R5, R6) ·
