@@ -118,11 +118,13 @@ onUnmounted(() => {
 function onKeydown(event: KeyboardEvent) {
   if (editor?.menuKeydown(event)) return
   const onRoot = event.target === root.value
-  // A PDF card's buttons and links keep their own keys.
-  if (!onRoot && !(event.target instanceof HTMLInputElement)) return
+  // A PDF card's (or a broken embed's) buttons and links keep their own keys.
+  if ((event.target as Element).closest?.('.pdf-frame, .attachment-card, .broken-embed')) return
   const action = imageBlockKey(event, onRoot)
   if (!action) return
   event.preventDefault()
+  // A held Backspace that just emptied the line below never goes on to delete the image.
+  if (action === 'delete' && event.repeat) return
   // ⌘/: the block menu (Edit, Turn into, Delete file, Delete block), as on a text line.
   if (action === 'menu') editor?.openBlockMenu(props.block.id, root.value!.getBoundingClientRect())
   // The split offset is in the block's text (its alt): at its end, the alt stays here.
