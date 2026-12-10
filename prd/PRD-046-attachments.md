@@ -1,6 +1,6 @@
 # PRD-046 — Images and PDFs in notes (attachments)
 
-- **Status**: shipped (A1a–A4, 2026-12-09; approved by the owner decisions M1a, M2a, M3, M4a, M5, 2026-12-08: § 2; open questions Q1–Q7 answered 2026-12-09: § 9)
+- **Status**: shipped (A1a–A4, 2026-12-09; approved by the owner decisions M1a, M2a, M3, M4a, M5, 2026-12-08: § 2; open questions Q1–Q7 answered 2026-12-09: § 9). **M1a superseded for new uploads** by [[PRD-048-media-rework|PRD-048]] (2026-12-10, [[../foam/decisions/ADR-029-attachments-next-to-notes|ADR-029]]): files go to `<note's folder>/attachments/`, show in the tree and convert between embed and link.
 - **GitHub**: none (board: [[../foam/board/epic-attachments|epic-attachments]])
 - **Date**: 2026-12-08
 - **Tags**: #product #editor #security #storage

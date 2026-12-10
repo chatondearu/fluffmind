@@ -29,9 +29,10 @@
 | [[ADR-023-plain-svg-graph|ADR-023]] | The graph is a plain SVG with the prototype's layout (no v-network-graph) | accepted |
 | [[ADR-024-github-vault-deploy-keys|ADR-024]] | GitHub vaults: per-vault SSH deploy keys, pinned host keys | accepted |
 | [[ADR-025-remote-servers-local-proxy|ADR-025]] | Remote servers through the local binary (proxy + per-device credential) | accepted |
-| [[ADR-026-vault-attachments|ADR-026]] | Vault attachments: `attachments/` folder, relative Markdown links, served behind the note gate | accepted (amended by ADR-028) |
+| [[ADR-026-vault-attachments|ADR-026]] | Vault attachments: `attachments/` folder, relative Markdown links, served behind the note gate | accepted (amended by ADR-028; § 1 superseded by ADR-029) |
 | [[ADR-027-native-desktop-window|ADR-027]] | Desktop mode opens a native window (system WebView in the same binary, feature `window`) | accepted |
-| [[ADR-028-link-rewrite-on-move|ADR-028]] | A move or rename rewrites the links that pointed to it, vault-wide, losslessly, under one lock | accepted |
+| [[ADR-028-link-rewrite-on-move|ADR-028]] | A move or rename rewrites the links that pointed to it, vault-wide, losslessly, under one lock | accepted (amended by ADR-029) |
+| [[ADR-029-attachments-next-to-notes|ADR-029]] | Attachments next to their notes (`<folder>/attachments/`), shown and movable in the tree, embed or link | accepted |
 
 "Superseded" ADRs describe the v1 code that [[../../plans/PLAN-043-rust-core|PLAN-043]] slice R8 deleted (kept for history). "Frozen" ADRs describe code kept in the tree but not developed (owner D4).
 
