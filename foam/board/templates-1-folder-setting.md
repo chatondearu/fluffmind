@@ -1,9 +1,8 @@
 ---
 title: "feat(server, web): per-vault templates folder (default templates/) in fluffmind.toml and Settings → Vault"
-status: backlog
+status: ready
 priority: P2
-updated: 2026-12-10
-blocked_by: [media-1-server-folder-uploads-file-moves]
+updated: 2026-12-11
 ---
 
 Epic: [[epic-templates]] · PRD [[../../prd/PRD-049-templates|PRD-049]] § 6 (server) · Plan
