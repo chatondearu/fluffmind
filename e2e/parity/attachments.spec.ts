@@ -350,14 +350,16 @@ function dropFile (loc: Locator) {
   return loc.evaluate((el) => {
     const dt = new DataTransfer()
     dt.items.add(new File(['x'], 'x.png', { type: 'image/png' }))
-    // Not the default `none`: the guard must set it.
-    dt.dropEffect = 'copy'
+    // Chromium ignores `dropEffect` writes on a script-built DataTransfer (it belongs to no drag):
+    // an own accessor records them. It starts at `link`, which no handler sets.
+    let effect = 'link'
+    Object.defineProperty(dt, 'dropEffect', { get: () => effect, set: (value: string) => { effect = value } })
     const over = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true })
     el.dispatchEvent(over)
-    const effect = dt.dropEffect
+    const asked = effect
     const drop = new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })
     el.dispatchEvent(drop)
-    return { over: over.defaultPrevented, effect, drop: drop.defaultPrevented }
+    return { over: over.defaultPrevented, effect: asked, drop: drop.defaultPrevented }
   })
 }
 
@@ -443,7 +445,7 @@ test('attachments: a file dropped outside the editor stays out; the image block 
     await page.keyboard.press('ArrowUp')
     await expect(block).toBeFocused()
     await page.keyboard.press('ArrowUp')
-    await expect(before.locator('[contenteditable]')).toBeFocused()
+    await expect(before).toBeFocused()
     await page.keyboard.press('End')
     await page.keyboard.press('ArrowDown')
     await expect(block).toBeFocused()
