@@ -724,7 +724,12 @@ async fn an_attachment_move_rewrites_the_links_to_it() {
     );
     let moved = events.next().await;
     assert_eq!(
-        (&moved["reason"], &moved["path"], &moved["to"], &moved["folder"]),
+        (
+            &moved["reason"],
+            &moved["path"],
+            &moved["to"],
+            &moved["folder"]
+        ),
         (
             &json!("moved"),
             &json!("projects/attachments/a.png"),
@@ -785,7 +790,10 @@ async fn an_attachment_move_keeps_its_extension_and_takes_no_name() {
         let (status, body) = move_file(&app, "p/a.PNG", to).await;
         assert_eq!(body["reason"], reason, "{to}: {status} {body}");
     }
-    assert_eq!(move_file(&app, "p/a.PNG", "p/b.png").await.0, StatusCode::CONFLICT);
+    assert_eq!(
+        move_file(&app, "p/a.PNG", "p/b.png").await.0,
+        StatusCode::CONFLICT
+    );
     for (from, status) in [
         ("p/missing.png", StatusCode::NOT_FOUND),
         ("p/n.md", StatusCode::NOT_FOUND),
