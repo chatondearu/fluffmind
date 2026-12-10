@@ -50,3 +50,14 @@ ADR-026 § 8 (proxy allowlist line; a line is already on [[remote-servers-3-prox
 
 - [[remote-servers-attachment-writes]]: attachment upload and delete on a remote server's vault
   (relayed read-only; A2 hides the controls there).
+
+## Review against what shipped (planner, 2026-12-10)
+
+A1a–A4 are merged (#213, #220, #224, #226, #227); the cards stay `in-review` until the owner's
+review (A3's manual PDF-viewer check is still open). The owner found the result "unfinished"; the
+gaps, all carried by [[epic-media]] (PRD-048, ADR-029, which supersedes ADR-026 § 1):
+
+- the image block shows its URL, alt and decorative fields to every writer at rest → [[media-3-drop-and-chips]];
+- every upload is an embed (a PDF always opens a large viewer), no compact file form → [[media-3-drop-and-chips]], [[media-4-embed-link-modes]];
+- a file dropped outside the editor makes the browser leave the app → [[media-3-drop-and-chips]];
+- files sit in one root `attachments/`, invisible in the tree → [[media-1-server-folder-uploads-file-moves]], [[media-2-tree-files]].

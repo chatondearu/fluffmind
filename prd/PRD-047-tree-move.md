@@ -51,7 +51,8 @@ follow.
 - Moving between vaults (local or remote); drag from or to the OS file manager.
 - An undo button: moving back rewrites the links back; history is in the snapshots.
 - Showing attachments (or other files) as tree rows; moving one attachment alone (ADR-026 § 1:
-  an attachment moves only with its folder).
+  an attachment moves only with its folder). **Lifted 2026-12-10** by [[PRD-048-media-rework|PRD-048]]
+  ([[../foam/decisions/ADR-029-attachments-next-to-notes|ADR-029]] § 3–4, cards MR1, MR2).
 - Rewriting links in code, HTML, or notes outside the content roots (ADR-028 § 2). Frontmatter
   properties **are** rewritten (Q2 = B).
 - A "links will be updated in N notes" confirmation (D2a: automatic) or a setting to turn it off.

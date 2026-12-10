@@ -1,0 +1,42 @@
+---
+title: "epic: media rework (files next to notes, in the tree, embed or link, dropped like an email)"
+status: backlog
+priority: P1
+updated: 2026-12-10
+---
+
+PRD: [[../../prd/PRD-048-media-rework|PRD-048]] · Plan: [[../../plans/PLAN-048-media-rework|PLAN-048]] ·
+ADR: [[../decisions/ADR-029-attachments-next-to-notes|ADR-029]] (accepted; supersedes ADR-026 § 1)
+
+## Goal
+
+New uploads go to `<note's folder>/attachments/`; files show in the tree and move with their links;
+an image drops in with no form, a PDF as a chip; embed and link modes convert; a file dropped
+outside the editor never navigates away (owner requests R1–R7, 2026-12-10).
+
+## Gate
+
+Owner requests recorded in PRD-048 § 2 (2026-12-10). Planner assumptions A1–A6 in PRD-048 § 9 are
+open to the owner's review and block no card.
+
+## Slices, in order
+
+Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks.
+
+| # | Card | Size | Blocked by | Side |
+| - | ---- | ---- | ---------- | ---- |
+| MR1 | [[media-1-server-folder-uploads-file-moves]] | M | — | server (upload `folder=`, `PATCH /api/attachments`, relink) |
+| MR2 | [[media-2-tree-files]] | M | MR1, [[tree-long-names]] | SPA (file rows, menu, drag, "Show special folders") |
+| MR3 | [[media-3-drop-and-chips]] | M | MR1 | editor + SPA (note-folder uploads, chips, quiet image block, drop guard) |
+| MR4 | [[media-4-embed-link-modes]] | M | MR3 | editor (convert, `/embed`, `/image`, `/media`) + metrics + docs |
+
+## Acceptance
+
+- [ ] MR1–MR4 `done`.
+- [ ] PRD-048 § 10 measured and written in the PRD (MR4; PRD `shipped`).
+- [x] ADR-029 `accepted` (owner requests, 2026-12-10).
+- [ ] Root `AGENTS.md`, `apps/web/AGENTS.md`, user guide, `CHANGELOG.md` updated.
+
+## Deferred work
+
+- [[remote-servers-attachment-writes]]: upload, move and delete on a remote vault (still hidden).
