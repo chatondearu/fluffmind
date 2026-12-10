@@ -24,8 +24,9 @@ chip) in one action, and the slash menu has `/embed`, `/image` and `/media`.
   text becomes the file name only when converting to link: `[x.pdf](p)`), with tests; nothing else
   in the line changes.
 - Menus: the image, PDF and chip blocks get a context menu (Reka `ContextMenu`, as the tree) and a
-  `⋯` with Edit (MR3), Show as embed / Show as link, Open, Delete file (writer, local vault); the
-  block handle's "Turn into" lists "Embed" / "Link" for a file line.
+  `⋯`, both new here, with Edit (images and PDFs: MR0 put it in the block menu of ⌘/ and the
+  handle), Show as embed / Show as link, Open, Delete file (writer, local vault); the block
+  handle's "Turn into" lists "Embed" / "Link" for a file line.
 - Slash (`slash-commands.ts`, `filterSlashCommands`): `image` → upload, image types only (embed);
   `media` (was `file`, "Image or file") → upload, any allowed type (image → embed, other → link);
   `embed` → on a file link line converts it, on an empty line opens the palette in a new `file`

@@ -26,7 +26,7 @@ modes convert by toggling `!`; a file dropped outside the editor does nothing.
 
 ### In scope
 
-PRD-048 § 6, in four cards.
+PRD-048 § 6, in five cards.
 
 ### Out of scope
 
@@ -34,6 +34,10 @@ PRD-048 § 4.
 
 ## Technical approach
 
+- **Drop guard and quiet image (MR0, SPA only)** — a window-level file drop guard in the layout
+  (`layouts/default.vue` or a plugin) that leaves handled events alone; `ImageBlock.vue` gets a
+  focusable root (`tabindex="0"`, accessible name, the block's keyboard surface) and shows its form
+  only while focused; "Edit" in the block menu focuses the alt field.
 - **Server (MR1)** — `attachments.rs`: parse `folder`, resolve `<folder>/attachments` through the
   existing guards (`join_relative`, dot segments, `contained`, `writable`, symlink check of each
   component, the same `create_dir` as today); keep the old target when absent. `api.rs` /
@@ -48,19 +52,18 @@ PRD-048 § 4.
   composable next to `useNoteView`'s localStorage pattern.
 - **Editor (MR3)** — upload host gets the note's folder; insertion writes link lines for
   non-images; `mdast-to-blocks.ts` maps a paragraph that is only a file link to a `file` block
-  (source kept) rendered by an `AttachmentChip` (the `attachment-card` look, compact);
-  `ImageBlock.vue` shows its form only while focused or after "Edit"; a window-level drop guard in
-  the layout (`layouts/default.vue` or a plugin).
+  (source kept) rendered by an `AttachmentChip` (the `attachment-card` look, compact).
 - **Modes and slash (MR4)** — a pure `toggleEmbed(line)` in `editor-blocks` (`!` on/off for
-  `[..](..)`, `[[..]]`); block context menu (Reka `ContextMenu`, as the tree) with Edit, Show as
-  embed / link, Open, Delete file; `slash-commands.ts`: `image` (upload images), `media` (was
-  `file`), `embed`; palette mode `file` (`utils/palette.ts`) over the attachment list.
+  `[..](..)`, `[[..]]`); block context menu (Reka `ContextMenu`, as the tree) and `⋯` with Edit,
+  Show as embed / link, Open, Delete file; `slash-commands.ts`: `image` (upload images), `media`
+  (was `file`), `embed`; palette mode `file` (`utils/palette.ts`) over the attachment list.
 
 ## Tasks
 
+- [ ] [[../foam/board/media-0-drop-guard-quiet-image|MR0]] global drop guard, quiet image block (keyboard-focusable).
 - [ ] [[../foam/board/media-1-server-folder-uploads-file-moves|MR1]] server: folder uploads, file moves with relink.
 - [ ] [[../foam/board/media-2-tree-files|MR2]] tree: file rows, file row menu and drag, "Show special folders".
-- [ ] [[../foam/board/media-3-drop-and-chips|MR3]] editor: note-folder uploads, chips, quiet image block, global drop guard.
+- [ ] [[../foam/board/media-3-drop-and-chips|MR3]] editor: note-folder uploads, chips.
 - [ ] [[../foam/board/media-4-embed-link-modes|MR4]] editor: convert embed / link, `/embed`, `/image`, `/media`; PRD metrics; docs.
 
 ## Risks & mitigations
@@ -69,7 +72,7 @@ PRD-048 § 4.
 | ---- | ---------- |
 | Relink of a single file misses a link form | Reuse ADR-028's fixture tables (`attachment-resolution`); add single-file cases to `tests/move_links.rs`. |
 | A tree with thousands of files gets slow | Files come from the existing ≤ 20 000 list; folders stay collapsed; "Show special folders" off removes most rows. |
-| The window drop guard breaks the editor or tree drop | Guard only cancels the default (`preventDefault`), never stops propagation; e2e for editor drop, tree drag and board drag. |
+| The window drop guard breaks the editor or tree drop | Guard acts only on events no handler took (`!defaultPrevented`), never stops propagation; e2e for editor drop, tree drag and board drag. |
 | Chip parsing changes a note's bytes | Round-trip tests on `lossless-corpus` plus chip lines. |
 | Old SPA against new binary (or the reverse) | `folder` optional; a missing route is a 404 the SPA shows as a refusal. |
 

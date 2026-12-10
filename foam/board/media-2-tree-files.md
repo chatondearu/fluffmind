@@ -26,11 +26,18 @@ renamed and deleted from there; a vault setting hides the special folders.
 - Special folders: a pure predicate (any segment named `attachments`; the templates folder once
   [[templates-1-folder-setting]] gives it, else none) and a per-vault view setting (browser
   storage, the `useNoteView` pattern), default **shown**; off removes those folders and their
-  content from the tree only. Settings → Vault toggle (also shown for a remote vault: it is local).
+  content from the tree only. The choice is **not shared** by members: each browser keeps its own
+  (unlike the templates folder, a shared vault entry field).
+- Settings → Vault toggle in `pages/settings/vault.vue`, also for a remote vault (the setting is
+  local): that page renders only `SettingsRemoteVault` (`components/settings/RemoteVault.vue`)
+  there, so put the toggle next to it, not inside it (Settings → Agents uses it too).
 - Row menu `rowMenu('file', rights)` in `utils/tree-menu.ts`: Open (new tab), Copy link, then for
   writers on a local vault Move to…, Rename… (name only; extension kept, typed extension change →
   "Keep the .png extension"), Delete… (A2's confirm, `DELETE attachmentApi`). File row click opens
   the file in a new tab (`rel="noopener noreferrer"`).
+- "Copy link" copies Markdown that links the file, as a note row copies `[[id]]`, never its URL:
+  `attachmentLink('', path, attachments)` (`[[name]]`, `[[path]]` when the name is not unique, a
+  Markdown link with the encoded vault path when the name holds `# | [ ] ^`).
 - Drag: `useTreeDrag` takes file rows (same type `application/x-fluffmind-tree`, same targets);
   Move to… and drag call `PATCH attachmentApi(vault, path)` `{ newPath }` through
   `useShell().relocate` (toasts, `moveSummary`, refusals; `tree.refused.extension` EN/FR).

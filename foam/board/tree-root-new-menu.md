@@ -3,11 +3,13 @@ title: "feat(web): the tree root \"+\" opens a menu: New note / New folder at th
 status: ready
 priority: P1
 updated: 2026-12-10
+blocked_by: [tree-long-names]
 ---
 
 Fast lane (owner request, 2026-12-10): no PRD, this card is the brief. Reuses the row menu of
 [[tree-move-2-context-menu]] (PRD-047 D1a). The third item "From template…" is
-[[templates-2-new-from-template]].
+[[templates-2-new-from-template]]. After [[tree-long-names]] only because both edit
+`VaultSidebar.vue`.
 
 ## Goal
 
