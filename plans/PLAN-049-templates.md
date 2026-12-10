@@ -16,7 +16,7 @@ a note from one; `/template` inserts one into the current note and merges its fr
 | ADR | Constraint |
 | --- | ---------- |
 | [[../foam/decisions/ADR-012-workspace-content-roots|ADR-012]] | The templates folder sits inside the content roots; the default lives in the first one. |
-| [[../foam/decisions/ADR-021-rust-core-single-binary|ADR-021]] | Vault entries live in `fluffmind.toml`, edited with `toml_edit` (comments kept), admin-only fields. |
+| [[../foam/decisions/ADR-021-rust-core-single-binary|ADR-021]] | Vault entries live in `fluffmind.toml`, edited with `toml_edit` (comments kept). `templates` is editable by instance admins, the solo owner and vault owners (PRD-049 § 9 D4, 2026-12-11). |
 | [[../foam/decisions/ADR-025-remote-servers-local-proxy|ADR-025]] | A remote vault's metadata comes from its probe and the stored list. |
 | [[../foam/decisions/ADR-029-attachments-next-to-notes|ADR-029]] § 5 | The templates folder is a special folder (hidden with "Show special folders" off). |
 
@@ -35,18 +35,20 @@ PRD-049 § 4.
 
 ## Technical approach
 
-- **T1 server** — `config.rs`: `VaultEntry.templates: Option<String>`, parsed and normalised like
-  `content_roots`, checked (relative, no `..`, no dot segment, inside the roots); a resolved
-  default. `api.rs`: `/api/vaults` adds `templates`; admin vault edit accepts it. `remote.rs`:
-  keep it in the stored vault list. SPA: `VaultInfo.templates`, Settings → Vault field.
+- **T1 server** — `config.rs`: `VaultEntry.templates: Option<String>`, parsed like
+  `content_roots`, checked (relative, a leading `/` refused as absolute, no `..`, no dot segment,
+  inside the roots); a resolved default. `api.rs`: `/api/vaults` adds `templates`; admin vault edit
+  accepts it, and vault owners can edit it too (D4). `remote.rs`: keep it in the stored vault list.
+  SPA: `VaultInfo.templates`, Settings → Vault field.
 - **T2 SPA** — `utils/templates.ts`: `templatesOf(notes, folder)`, `expandTemplate(text, ctx)`
   (Obsidian tokens + `daily-note.ts` Foam helpers, generalised to take a title), `fromTemplate(text)`
   (drops `foam_template`, as `dailyNote`); palette `template` mode; `rowMenu` items
   (`newFromTemplate` for folders and the root menu); `useShell().newNote(vault, folder, content?)`.
   Special-folder predicate gains the templates folder.
 - **T3 editor** — slash entry `template` (writers) → host callback (like the files host) → palette
-  → `mergeFrontmatter(noteYaml, templateYaml)` (pure, YAML document, tests) applied through
-  `NoteProperties`' write path, body parsed to blocks and inserted after the current block.
+  → `mergeFrontmatter(noteYaml, templateYaml)` (pure, YAML document, tests; PRD-049 § 9 D2, D3:
+  template wins except `title`, lists united) applied through `NoteProperties`' write path, body
+  parsed to blocks and inserted after the current block. In v1 (D1).
 
 ## Tasks
 
@@ -60,7 +62,7 @@ PRD-049 § 4.
 | ---- | ---------- |
 | Moment-format parsing drifts from Obsidian | A fixed token table with tests per token; unknown letters kept literally. |
 | `{{` in a code block of a template gets expanded | Accepted (Obsidian does the same); documented. |
-| Frontmatter merge rewrites the note's YAML style | Edit through the YAML `Document` (keeps comments and order), add-only; round-trip test. |
+| Frontmatter merge rewrites the note's YAML style | Edit through the YAML `Document` (keeps comments and order), touch only added and replaced keys; round-trip test. |
 | Templates show up in search and graph | Assumption A6; a follow-up card if the owner wants them excluded. |
 
 ## Test plan
@@ -68,7 +70,8 @@ PRD-049 § 4.
 - [ ] `cargo test`: config parse / check of `templates`, `/api/vaults` field, admin edit, remote
       stored list.
 - [ ] Vitest: `expandTemplate` (every token, `[literal]`, Foam braced / bare / tabstops, unknown),
-      `mergeFrontmatter` (add, keep, list union, `foam_template`), `templatesOf`, `rowMenu`.
+      `mergeFrontmatter` (add, template wins, `title` kept, list union, `foam_template`),
+      `templatesOf`, `rowMenu`.
 - [ ] Playwright (app-only spec): From template… at the root and in a folder; `/template` into a
       note with frontmatter (file read from disk).
 
