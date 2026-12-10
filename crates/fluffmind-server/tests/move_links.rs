@@ -674,6 +674,217 @@ async fn a_lowered_budget_moves_nothing() {
     assert_eq!(files(root), before);
 }
 
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+
+async fn move_file(app: &Router, from: &str, to: &str) -> (StatusCode, Value) {
+    let uri = format!("/api/attachments/{from}");
+    send(app, Method::PATCH, &uri, Some(json!({ "newPath": to }))).await
+}
+
+/// ADR-029 § 3: one attachment moved alone, every link to it rewritten, its events.
+#[tokio::test]
+async fn an_attachment_move_rewrites_the_links_to_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "projects/attachments/a.png", PNG);
+    write(root, "other/b.png", PNG);
+    write(
+        root,
+        "projects/plan.md",
+        "---\ncover: attachments/a.png\n---\n![](attachments/a.png) [[a.png]] \
+         ![[projects/attachments/a.png]] [[b.png]]\n",
+    );
+    write(root, "x.md", "No link.\n");
+    let app = app(root);
+    let mut events = Events::open(&app).await;
+
+    // `archive/` does not exist: created (owner decision 2).
+    let (status, body) = move_file(
+        &app,
+        "projects/attachments/a.png",
+        "archive/attachments/a.png",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body,
+        json!({ "path": "archive/attachments/a.png",
+                "links": { "notes": 1, "links": 3, "skipped": [] } })
+    );
+    assert_eq!(
+        std::fs::read(root.join("archive/attachments/a.png")).unwrap(),
+        PNG
+    );
+    assert!(!root.join("projects/attachments/a.png").exists());
+    // `[[a.png]]` stays: the bare name is still unique.
+    assert_eq!(
+        read(root, "projects/plan.md"),
+        "---\ncover: ../archive/attachments/a.png\n---\n![](../archive/attachments/a.png) \
+         [[a.png]] ![[archive/attachments/a.png]] [[b.png]]\n"
+    );
+    let moved = events.next().await;
+    assert_eq!(
+        (&moved["reason"], &moved["path"], &moved["to"], &moved["folder"]),
+        (
+            &json!("moved"),
+            &json!("projects/attachments/a.png"),
+            &json!("archive/attachments/a.png"),
+            &json!(false)
+        )
+    );
+    let listed = events.next().await;
+    assert_eq!(
+        (&listed["reason"], &listed["path"]),
+        (&json!("attachment"), &json!("archive/attachments/a.png"))
+    );
+    let written = events.next().await;
+    assert_eq!(
+        (&written["reason"], &written["noteId"]),
+        (&json!("note-write"), &json!("projects/plan"))
+    );
+    let (_, list) = send(&app, Method::GET, "/api/attachments", None).await;
+    assert_eq!(
+        list["attachments"],
+        json!([{ "path": "archive/attachments/a.png", "size": PNG.len() },
+               { "path": "other/b.png", "size": PNG.len() }])
+    );
+
+    // A rename onto a name another file has: both bare names become paths.
+    let (status, body) = move_file(
+        &app,
+        "archive/attachments/a.png",
+        "archive/attachments/b.png",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        read(root, "projects/plan.md"),
+        "---\ncover: ../archive/attachments/b.png\n---\n![](../archive/attachments/b.png) \
+         [[archive/attachments/b.png]] ![[archive/attachments/b.png]] [[other/b.png]]\n"
+    );
+    assert_eq!(read(root, "x.md"), "No link.\n");
+    assert!(leftovers(root).is_empty(), "{:?}", leftovers(root));
+}
+
+#[tokio::test]
+async fn an_attachment_move_keeps_its_extension_and_takes_no_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "p/a.PNG", PNG);
+    write(root, "p/b.png", PNG);
+    write(root, "p/n.md", "![](a.PNG)\n");
+    write(root, ".hidden/c.png", PNG);
+    let before = files(root);
+    let app = app(root);
+    for (to, reason) in [
+        ("p/b.jpg", "extension"),
+        ("p/b", "extension"),
+        ("p/b.png", "exists"),
+        (".hidden/a.png", "hidden"),
+    ] {
+        let (status, body) = move_file(&app, "p/a.PNG", to).await;
+        assert_eq!(body["reason"], reason, "{to}: {status} {body}");
+    }
+    assert_eq!(move_file(&app, "p/a.PNG", "p/b.png").await.0, StatusCode::CONFLICT);
+    for (from, status) in [
+        ("p/missing.png", StatusCode::NOT_FOUND),
+        ("p/n.md", StatusCode::NOT_FOUND),
+        (".hidden/c.png", StatusCode::BAD_REQUEST),
+    ] {
+        assert_eq!(move_file(&app, from, "p/z.png").await.0, status, "{from}");
+    }
+    let (status, _) = send(
+        &app,
+        Method::PATCH,
+        "/api/attachments/p/a.PNG",
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(files(root), before);
+
+    // The new name is stored as an upload would store it (owner decision 3), and the
+    // extension compares without case.
+    let (status, body) = move_file(&app, "p/a.PNG", "q/My Photo (1).png").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["path"], "q/My-Photo-1.png");
+    assert!(root.join("q/My-Photo-1.png").is_file());
+    assert_eq!(read(root, "p/n.md"), "![](../q/My-Photo-1.png)\n");
+}
+
+#[tokio::test]
+async fn one_snapshot_commit_holds_an_attachment_move_and_the_rewrites() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "projects/attachments/a.png", PNG);
+    write(root, "projects/plan.md", "![](attachments/a.png)\n");
+    git(root, &["init", "-q", "-b", "main"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "base"]);
+    let app = router(Config {
+        vaults: vec![VaultEntry {
+            id: "default".into(),
+            path: root.to_path_buf(),
+            git: GitMode::Commit,
+            ..Default::default()
+        }],
+        git: Some(find_git().expect("this test needs git on PATH")),
+        snapshot_idle: Duration::from_secs(60),
+        folds_case: Some(false),
+        ..Default::default()
+    })
+    .unwrap();
+
+    let (status, body) = move_file(
+        &app,
+        "projects/attachments/a.png",
+        "archive/attachments/a.png",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let snapshot = "/core/v1/vaults/default/snapshot";
+    let (status, answer) = send(&app, Method::POST, snapshot, Some(json!({}))).await;
+    assert_eq!(
+        (status, &answer["status"]),
+        (StatusCode::OK, &json!("clean")),
+        "{answer}"
+    );
+    assert_eq!(git(root, &["rev-list", "--count", "HEAD"]), "2");
+    let changed = git(root, &["show", "--name-status", "-M", "--format=", "HEAD"]);
+    let mut lines: Vec<&str> = changed.lines().collect();
+    lines.sort();
+    assert_eq!(
+        lines,
+        [
+            "M\tprojects/plan.md",
+            "R100\tprojects/attachments/a.png\tarchive/attachments/a.png"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_attachment_move_cut_short_is_rolled_forward_at_the_next_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    // Renamed on disk, the crash came before the journal's `moved`: only a journal that says
+    // it moved a file finds the paths (not `<path>.md`).
+    write(root, "archive/a.png", PNG);
+    write(root, "n.md", "![](p/a.png)\n");
+    write(root, ".fluffmind-1-1.tmp", "![](archive/a.png)\n");
+    let file = json!({ "path": "n.md", "staged": ".fluffmind-1-1.tmp", "temp": ".fluffmind-1-1.tmp",
+                       "old": sha256(b"![](p/a.png)\n"), "new": sha256(b"![](archive/a.png)\n") });
+    write(
+        root,
+        JOURNAL,
+        json!({ "from": "p/a.png", "to": "archive/a.png", "folder": false, "file": true,
+                "moved": false, "files": [file] })
+        .to_string(),
+    );
+    let _app = app(root);
+    assert_eq!(read(root, "n.md"), "![](archive/a.png)\n");
+    assert!(leftovers(root).is_empty(), "{:?}", leftovers(root));
+}
+
 const JOURNAL: &str = ".fluffmind-move.journal.tmp";
 
 /// A journal of a note move `old/n` → `new/n` that rewrites `rel` from `old` to `new`.

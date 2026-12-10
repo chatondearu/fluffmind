@@ -16,14 +16,14 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, OwnedMutexGuard};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::attachments::is_attachment;
+use crate::attachments::{is_attachment, sanitize_name};
 use crate::fsio::write_atomic;
 use crate::index::{
     in_content_roots, read_lossy, real_parent, Graph, GraphNode, Index, NoteRead, NoteSummary,
     SearchHit, IGNORED_DIRS, MAX_NOTE_BYTES,
 };
 use crate::parser::{parse_note, patch_note_file, serialize_note_file, title_or_file_name};
-use crate::relink::{Move, Plan, Relink};
+use crate::relink::{Kind, Move, Plan, Relink};
 
 /// Marks an explicit (possibly empty) folder; same name as the Node server's.
 pub const FOLDER_MARKER: &str = ".fluffmind-folder";
@@ -572,6 +572,10 @@ struct MoveJournal {
     from: String,
     to: String,
     folder: bool,
+    /// One attachment moved alone (ADR-029 § 3): `from` and `to` are its paths. Absent from a
+    /// journal written before it.
+    #[serde(default)]
+    file: bool,
     /// Set (and synced) right after the rename.
     moved: bool,
     files: Vec<JournalFile>,
@@ -620,7 +624,7 @@ struct Job {
     same: bool,
     /// The source's canonical path.
     real: PathBuf,
-    folder: bool,
+    kind: Kind,
 }
 
 fn too_slow() -> VaultError {
@@ -637,22 +641,23 @@ impl Job {
         let target = landing(&self.to);
         let id = |path: &Path| {
             let rel = relative(&self.root, path);
-            match self.folder {
-                true => rel,
-                false => rel.strip_suffix(".md").unwrap_or(&rel).to_string(),
+            match self.kind {
+                Kind::Note => rel.strip_suffix(".md").unwrap_or(&rel).to_string(),
+                Kind::Folder | Kind::File => rel,
             }
         };
         let mv = Move {
             from: id(&self.real),
             to: id(&target),
-            folder: self.folder,
+            kind: self.kind,
         };
         let (mut files, mut skipped) = self.plan(&mv)?;
         let journal = self.root.join(MOVE_JOURNAL);
         let mut record = MoveJournal {
             from: mv.from.clone(),
             to: mv.to.clone(),
-            folder: self.folder,
+            folder: self.kind == Kind::Folder,
+            file: self.kind == Kind::File,
             moved: false,
             files: Vec::new(),
         };
@@ -721,7 +726,7 @@ impl Job {
         let started = self.started;
         let (before, failed) = self.index.relink_inputs()?;
         // A note titled by its file name gets the new one.
-        let title = (!self.folder)
+        let title = (self.kind == Kind::Note)
             .then(|| read_lossy(&self.real).ok())
             .flatten()
             .and_then(|raw| parse_note(&raw).ok())
@@ -780,7 +785,7 @@ impl Job {
                 return Err(too_slow());
             }
             f.staged = crate::fsio::temp_path(f.before.parent().unwrap_or(&self.root));
-            f.temp = match (self.folder, f.staged.strip_prefix(&self.real)) {
+            f.temp = match (self.kind == Kind::Folder, f.staged.strip_prefix(&self.real)) {
                 (true, Ok(rest)) => target.join(rest),
                 _ => f.staged.clone(),
             };
@@ -900,7 +905,7 @@ fn recover_move(root: &Path) {
     let journal = serde_json::from_slice::<MoveJournal>(&text)
         .ok()
         .and_then(|journal| {
-            let file = |id: &str| match journal.folder {
+            let file = |id: &str| match journal.folder || journal.file {
                 true => join(id),
                 false => join(&format!("{id}.md")),
             };
@@ -1144,7 +1149,7 @@ impl Vault {
         held: OwnedMutexGuard<()>,
         (from, to, same): (&Path, &Path, bool),
         (real, started): (PathBuf, Instant),
-        folder: bool,
+        kind: Kind,
     ) -> Result<Relinked, VaultError> {
         let job = Job {
             _held: held,
@@ -1157,7 +1162,7 @@ impl Vault {
             to: to.to_path_buf(),
             same,
             real,
-            folder,
+            kind,
         };
         tokio::task::spawn_blocking(move || job.run())
             .await
@@ -1244,10 +1249,65 @@ impl Vault {
             .ok_or_else(not_found)
     }
 
-    /// The folder uploads go to (ADR-026 § 1): `attachments/` at the root, or inside the first
-    /// content root (PRD-046 Q1), created on first use. `(absolute, vault-relative)`. Refused
-    /// (409) when it, or a folder above it, is a symlink or not a folder.
-    pub async fn attachment_folder(&self) -> Result<(PathBuf, String), VaultError> {
+    /// The folder an upload goes to: `<folder>/attachments/` when the SPA names the note's
+    /// folder (ADR-029 § 1), else `default_attachment_folder`. `(absolute, vault-relative)`.
+    ///
+    /// `folder` must exist (404 otherwise: only `attachments/` is ever created), sit in the
+    /// content roots and hold no dot segment (400 `hidden`); it and its `attachments/` must
+    /// resolve to themselves (409 `symlink`).
+    pub async fn attachment_folder(
+        &self,
+        folder: Option<&str>,
+    ) -> Result<(PathBuf, String), VaultError> {
+        let Some(folder) = folder.map(str::trim).filter(|f| !f.is_empty()) else {
+            return self.default_attachment_folder().await;
+        };
+        let dir = join_relative(&self.root, folder, "Folder")?;
+        if folder.split('/').any(|segment| segment.starts_with('.')) {
+            return Err(refused(
+                400,
+                "hidden",
+                "Files are never added to a hidden folder (a name starting with \".\")",
+            ));
+        }
+        self.writable(&format!("{folder}/attachments"))?;
+        let symlink = || refused(409, "symlink", "The folder is a symlink or under one");
+        match tokio::fs::symlink_metadata(&dir).await {
+            Ok(meta) if meta.is_symlink() => return Err(symlink()),
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => return Err(VaultError::NotFound("Folder not found".into())),
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                return Err(VaultError::NotFound("Folder not found".into()))
+            }
+            Err(e) => return Err(e.into()),
+        }
+        if !self.resolves(&dir).await {
+            return Err(symlink());
+        }
+        let path = dir.join("attachments");
+        match tokio::fs::symlink_metadata(&path).await {
+            Ok(meta) if meta.is_symlink() => return Err(symlink()),
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => return Err(not_a_folder()),
+            Err(e) if e.kind() == ErrorKind::NotFound => match tokio::fs::create_dir(&path).await {
+                Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(e.into()),
+                _ => {}
+            },
+            Err(e) => return Err(e.into()),
+        }
+        // Its case on disk (where case folds), as the index names its files.
+        let real = tokio::fs::canonicalize(&path).await?;
+        if !self.same_path(&real, &path) {
+            return Err(symlink());
+        }
+        let rel = relative(&self.root, &real);
+        Ok((real, rel))
+    }
+
+    /// The folder uploads go to without a `folder` (ADR-026 § 1): `attachments/` at the root, or
+    /// inside the first content root (PRD-046 Q1), created on first use. Refused (409) when it,
+    /// or a folder above it, is a symlink or not a folder.
+    async fn default_attachment_folder(&self) -> Result<(PathBuf, String), VaultError> {
         let rel = match self.content_roots.first() {
             Some(root) => format!("{root}/attachments"),
             None => "attachments".to_string(),
@@ -1340,6 +1400,73 @@ impl Vault {
         tokio::fs::remove_file(&path).await?;
         self.index.note_changed(&path);
         Ok(())
+    }
+
+    /// Moves or renames one indexed attachment and rewrites the links to it (ADR-029 § 3,
+    /// through ADR-028's job). The new file name is sanitized as an upload's; its extension must
+    /// stay (any case: the type was sniffed for it), else 400 `extension`; a missing target
+    /// folder is created. Returns the new path as the index names it, and the links rewritten.
+    pub async fn rename_attachment(
+        &self,
+        path: &str,
+        new_path: &str,
+    ) -> Result<(String, Relinked), VaultError> {
+        let old = path.trim();
+        join_relative(&self.root, old, "Attachment path")?;
+        join_relative(&self.root, new_path, "New attachment path")?;
+        hidden(old)?;
+        hidden(new_path)?;
+        if !is_attachment(old) {
+            return Err(VaultError::NotFound("Attachment not found".into()));
+        }
+        let (dir, name) = match new_path.trim().rsplit_once('/') {
+            Some((dir, name)) => (Some(dir), name),
+            None => (None, new_path.trim()),
+        };
+        let name = sanitize_name(name);
+        let new = match dir {
+            Some(dir) => format!("{dir}/{name}"),
+            None => name.clone(),
+        };
+        let extension = |path: &str| {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            name.rsplit_once('.').map(|(_, ext)| ext.to_lowercase())
+        };
+        if extension(old) != extension(&new) {
+            return Err(refused(
+                400,
+                "extension",
+                "A file keeps its extension when it is renamed",
+            ));
+        }
+        if new == old {
+            return Err(invalid("New attachment path is unchanged"));
+        }
+        self.writable(old)?;
+        self.writable(&new)?;
+        let started = Instant::now();
+        let held = self.lock.clone().lock_owned().await;
+        let indexed = old.to_string();
+        if !self
+            .with_index(move |index| index.has_attachment(&indexed))
+            .await?
+        {
+            return Err(VaultError::NotFound("Attachment not found".into()));
+        }
+        let from = self
+            .contained(join_relative(&self.root, old, "Attachment path")?)
+            .await?;
+        let to = self
+            .contained(join_relative(&self.root, &new, "New attachment path")?)
+            .await?;
+        let (real, same) = self.check_move(&from, &to, false).await?;
+        let relinked = self
+            .relocate(held, (&from, &to, same), (real.clone(), started), Kind::File)
+            .await?;
+        let (landed_rel, landed) = self.indexed(&to).await;
+        self.index.note_changed(&real);
+        self.index.note_changed(&landed);
+        Ok((landed_rel, relinked))
     }
 
     /// Foam's daily-note template, when the vault has one (PRD-044 decision 7): "Today's
@@ -1514,7 +1641,7 @@ impl Vault {
         let to = self.note_path(new).await?;
         let (real, same) = self.check_move(&from, &to, false).await?;
         let relinked = self
-            .relocate(held, (&from, &to, same), (real.clone(), started), false)
+            .relocate(held, (&from, &to, same), (real.clone(), started), Kind::Note)
             .await?;
         // The index knows the path in its case on disk.
         let (id, landed) = self.indexed(&to).await;
@@ -1583,7 +1710,7 @@ impl Vault {
             ));
         }
         let relinked = self
-            .relocate(held, (&from, &to, same), (real, started), true)
+            .relocate(held, (&from, &to, same), (real, started), Kind::Folder)
             .await?;
         self.index.tree_changed();
         Ok((self.indexed(&to).await.0, relinked))

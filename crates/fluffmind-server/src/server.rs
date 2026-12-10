@@ -40,7 +40,8 @@
 //!
 //! Attachments (ADR-026, `attachments.rs`): `GET /api/attachments` (list) and
 //! `GET|HEAD /api/attachments/{*path}` (serve), UI vault routes with the `read` role;
-//! `POST /api/attachments` (upload, the one `application/octet-stream` write) and
+//! `POST /api/attachments` (upload, the one `application/octet-stream` write; `folder=` since
+//! ADR-029), `PATCH /api/attachments/{*path}` (move or rename one, links followed) and
 //! `DELETE /api/attachments/{*path}` with the `write` role.
 //!
 //! RS3, the proxy (ADR-025 § 1–2, 6–7): there, a UI call on vault `<server>~<vault>`
@@ -428,6 +429,22 @@ impl AppState {
             self.emit(vault, "deleted", Some(from));
             self.emit(vault, "created", Some(to));
         }
+        for id in rewritten {
+            self.emit(vault, "changed", Some(id));
+        }
+    }
+
+    /// One attachment moved alone (ADR-029 § 3): `moved` (`folder: false`), then `attachment`
+    /// (the new path: the SPA's file list), then `changed` for each note whose links it rewrote.
+    pub(crate) fn emit_file_moved(&self, vault: &str, from: &str, to: &str, rewritten: &[String]) {
+        self.send(VaultEvent {
+            vault: vault.to_string(),
+            change: "moved",
+            id: Some(from.trim().to_string()),
+            to: Some(to.trim().to_string()),
+            folder: Some(false),
+        });
+        self.emit(vault, "attachment", Some(to));
         for id in rewritten {
             self.emit(vault, "changed", Some(id));
         }
