@@ -2,7 +2,7 @@
 title: "feat(web): new note from template — Obsidian and Foam variables, template picker, root \"+\" and folder menu items"
 status: backlog
 priority: P2
-updated: 2026-12-10
+updated: 2026-12-11
 blocked_by: [templates-1-folder-setting, tree-root-new-menu, media-2-tree-files]
 ---
 
@@ -33,7 +33,9 @@ note from a picked template, variables filled, and open it.
 - Menus: `utils/tree-menu.ts` `rowMenu` adds `newFromTemplate` after `newNote` for folders and as
   the third item of the root menu ([[tree-root-new-menu]]); `RowMenuItems.vue` runs it:
   `useShell().newNote(vault, folder, content)` (an optional content argument; name `untitled`, …),
-  content = `fromTemplate(expandTemplate(template, { title: t('note.untitled'), … }))`.
+  content = `fromTemplate(expandTemplate(template, { title: t('note.untitled'), … }))`. A `title`
+  in the template's frontmatter stays in the new note, which has none of its own (owner,
+  2026-12-11).
 - Special folders: the predicate of [[media-2-tree-files]] includes `VaultInfo.templates`.
 - i18n EN/FR; `apps/web/AGENTS.md` (templates); user guide `apps/docs/guide/templates.md` (folder,
   variables, both menus).
@@ -44,6 +46,7 @@ note from a picked template, variables filled, and open it.
       `meetings` row → New note from template… → Meeting creates `meetings/untitled.md` with
       `date: 2026-12-10`, `tags: [meeting]`, no `foam_template`, `# Untitled`, and opens it.
 - [ ] Root "+" → From template… creates it at the root (first content root).
+- [ ] A template with `title: Weekly` gives a new note with `title: Weekly`.
 - [ ] A vault without templates shows the empty state; a reader sees neither item.
 - [ ] "Show special folders" off hides `templates/`.
 - [ ] `cda-design-loop` 375 / 768 / 1440; `pnpm lint`, `typecheck`, `test` green.

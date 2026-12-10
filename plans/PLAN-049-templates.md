@@ -20,8 +20,9 @@ a note from one; `/template` inserts one into the current note and merges its fr
 | [[../foam/decisions/ADR-025-remote-servers-local-proxy|ADR-025]] | A remote vault's metadata comes from its probe and the stored list. |
 | [[../foam/decisions/ADR-029-attachments-next-to-notes|ADR-029]] § 5 | The templates folder is a special folder (hidden with "Show special folders" off). |
 
-No new ADR: no new route, no storage or security change (one vault entry field, client-side
-templating).
+No new ADR: one vault entry field, client-side templating, no storage change. The one new route
+(`PUT /api/vaults/{vault}/templates`, PRD-049 § 9 D6, 2026-12-11) uses the existing vault `owner`
+role.
 
 ## Scope
 
@@ -38,8 +39,9 @@ PRD-049 § 4.
 - **T1 server** — `config.rs`: `VaultEntry.templates: Option<String>`, parsed like
   `content_roots`, checked (relative, a leading `/` refused as absolute, no `..`, no dot segment,
   inside the roots); a resolved default. `api.rs`: `/api/vaults` adds `templates`; admin vault edit
-  accepts it, and vault owners can edit it too (D4). `remote.rs`: keep it in the stored vault list.
-  SPA: `VaultInfo.templates`, Settings → Vault field.
+  accepts it; new `PUT /api/vaults/{vault}/templates` for the vault `owner` role (D4, D6; class in
+  `server.rs::need`). `remote.rs`: keep it in the stored vault list. SPA: `VaultInfo.templates`,
+  Settings → Vault field.
 - **T2 SPA** — `utils/templates.ts`: `templatesOf(notes, folder)`, `expandTemplate(text, ctx)`
   (Obsidian tokens + `daily-note.ts` Foam helpers, generalised to take a title), `fromTemplate(text)`
   (drops `foam_template`, as `dailyNote`); palette `template` mode; `rowMenu` items
@@ -67,8 +69,8 @@ PRD-049 § 4.
 
 ## Test plan
 
-- [ ] `cargo test`: config parse / check of `templates`, `/api/vaults` field, admin edit, remote
-      stored list.
+- [ ] `cargo test`: config parse / check of `templates`, `/api/vaults` field, admin edit, owner
+      route (rights), remote stored list.
 - [ ] Vitest: `expandTemplate` (every token, `[literal]`, Foam braced / bare / tabstops, unknown),
       `mergeFrontmatter` (add, template wins, `title` kept, list union, `foam_template`),
       `templatesOf`, `rowMenu`.
