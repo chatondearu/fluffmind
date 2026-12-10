@@ -67,7 +67,7 @@ const snapshotDot = computed(() => ({
           </div>
           <NuxtLink v-for="id in pinned" :key="id" :to="notePath(vault, id)" class="sb-row">
             <span class="i-lucide-star icon" aria-hidden="true" />
-            <span class="grow">{{ titleOf(id) }}</span>
+            <ShellRowName :text="titleOf(id)" />
           </NuxtLink>
         </div>
         <div class="sb-section" data-testid="sb-notes">
