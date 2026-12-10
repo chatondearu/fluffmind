@@ -1,6 +1,6 @@
 # PRD-049 — Note templates (Notion / Obsidian style)
 
-- **Status**: approved (owner requests, 2026-12-10: § 2; assumptions in § 9)
+- **Status**: approved (owner requests, 2026-12-10: § 2; owner decisions, 2026-12-11, and assumptions: § 9)
 - **GitHub**: none (board: [[../foam/board/epic-templates|epic-templates]])
 - **Date**: 2026-12-10
 - **Tags**: #product #editor #ui
@@ -19,7 +19,7 @@ note they are writing. FluffMind only knows Foam's daily-note template (`.foam/t
 | T1 | **Storage**: a per-vault configurable templates folder, default `templates/`. |
 | T2 | **Variables**: both Obsidian `{{title}}` / `{{date:YYYY-MM-DD}}` and Foam `${FOAM_TITLE}`-style. |
 | T3 | **Usage**: on note creation (the tree root "+" and the row menu's "New note here" → "From template…") **and** a `/template` slash command that inserts a template into an existing note. |
-| T4 | The template's frontmatter is **merged** into the note's frontmatter (owner's "33 oui", read as yes: assumption A1). |
+| T4 | The template's frontmatter is **merged** into the note's frontmatter (merge rule: § 9, decisions D2 and D3, 2026-12-11). |
 
 ## 3. Goals
 
@@ -59,12 +59,13 @@ note they are writing. FluffMind only knows Foam's daily-note template (`.foam/t
 
 - [ ] A vault entry field `templates` in `fluffmind.toml` (vault-relative folder; absent = the
       default `templates`, inside the first content root when the vault has `content_roots`).
-      Validated on start and on every admin edit: relative, no `..`, no dot segment, inside the
-      content roots (ADR-012).
+      Validated on start and on every edit: relative (a leading `/`, as in `/meta/templates`, is
+      refused as absolute), no `..`, no dot segment, inside the content roots (ADR-012).
 - [ ] `GET /api/vaults` gives each vault's resolved `templates` folder (like `roots`); a remote
       server's value is kept from its probe (RS2 stored vault list).
-- [ ] `PUT /api/admin/vaults/{id}` accepts `templates` (admins; the solo owner, as for the
-      onboarding); Settings → Vault edits it (owner/admin), with the default as placeholder.
+- [ ] Instance admins, the solo owner and vault owners can edit `templates`; anyone else gets 403.
+      `PUT /api/admin/vaults/{id}` accepts it (admins; the solo owner, as for the onboarding);
+      Settings → Vault edits it, with the default as placeholder.
 
 ### SPA (cards [[../foam/board/templates-2-new-from-template|T2]], [[../foam/board/templates-3-slash-insert|T3]])
 
@@ -88,11 +89,13 @@ note they are writing. FluffMind only knows Foam's daily-note template (`.foam/t
       as "New note" writes today.
 - [ ] **Insert** (T3): `/template` (writers) opens the same picker; the template's body (after its
       frontmatter) is inserted as blocks after the current line (replacing the `/template` line);
-      its frontmatter is merged into the note's: a missing key is added (template order, after the
-      note's keys); a key present in both keeps the note's value, except two lists, which become
-      the note's items then the template's new ones; `foam_template` never copied. The note's own
-      frontmatter text stays as written apart from the additions (lossless, `NoteProperties` YAML
-      document). `{{title}}` = the note's title.
+      its frontmatter is merged into the note's (rule below). The note's own frontmatter text stays
+      as written apart from the additions and the values the template replaces (lossless,
+      `NoteProperties` YAML document). `{{title}}` = the note's title.
+- [ ] **Frontmatter merge** (new note and `/template` alike): a key missing from the note is added
+      (template order, after the note's keys); on a key clash the template's value wins, except
+      `title`, which stays the note's, and two lists, which become the note's items then the
+      template's new ones; `foam_template` is never copied.
 - [ ] The templates folder is a special folder for "Show special folders" (PRD-048 MR2).
 - [ ] Remote vaults: templates and `/template` work (notes API relayed); creation follows the
       vault's write rights.
@@ -117,14 +120,26 @@ note they are writing. FluffMind only knows Foam's daily-note template (`.foam/t
 - "New note" / "New note here" create `untitled` with `# Untitled`.
 - No templates folder, no `{{…}}` variables, no `/template`.
 
-## 9. Assumptions (planner, 2026-12-10; open to the owner's review, none blocks a card)
+## 9. Decisions and assumptions
+
+### Owner decisions (2026-12-11)
+
+| # | Decision |
+| - | -------- |
+| D1 | The `/template` slash command (insert a template into an existing note) ships in v1. |
+| D2 | The template's frontmatter is merged into the note's, for a new note and for `/template`. On a key clash the template's value wins, except `title`, which stays the note's. |
+| D3 | A list key present in both is united: the note's items first, then the template's new ones. |
+| D4 | Instance admins, the solo owner and vault owners can edit the templates folder. |
+| D5 | A templates folder with a leading `/` (`/meta/templates`) is refused as absolute. |
+
+### Assumptions (planner, 2026-12-10; open to the owner's review, none blocks a card)
+
+A1 (frontmatter merge) and A4 (merge rule) were replaced by D2 and D3.
 
 | # | Assumption |
 | - | ---------- |
-| A1 | The owner's "33 oui" means yes to merging the template's frontmatter into the note's (T4). |
 | A2 | The templates folder is a vault entry field (shared by every member, like the vault's name), not a per-user setting. |
 | A3 | A new note from a template is named like "New note" (`untitled`, …); the title comes from the template's heading or frontmatter, else the file name. No name prompt. |
-| A4 | Merge rule for a key in both: the note's value wins; lists are united (Obsidian's behaviour). |
 | A5 | Obsidian month / day names follow the app's locale; Foam variables keep Foam's English defaults (as "Today's note"). |
 | A6 | Templates stay ordinary notes (search, graph, backlinks). |
 

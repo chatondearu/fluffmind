@@ -15,13 +15,15 @@ knows it for local and remote vaults.
 
 ## Scope
 
-- `config.rs`: `VaultEntry.templates` (optional string), normalised like a content root (no
-  leading/trailing `/`), refused at start and on edit when absolute, holding `..` or a dot segment,
-  or outside the content roots; the resolved value (`templates`, or `<first root>/templates` with
-  `content_roots`) used everywhere.
+- `config.rs`: `VaultEntry.templates` (optional string), trailing `/` dropped, refused at start and
+  on edit when absolute (a leading `/`, as in `/meta/templates`, is refused, not stripped; owner,
+  2026-12-11), holding `..` or a dot segment, or outside the content roots; the resolved value
+  (`templates`, or `<first root>/templates` with `content_roots`) used everywhere.
 - `api.rs`: `GET /api/vaults` adds `templates` (the resolved folder) to each local vault;
   `PUT /api/admin/vaults/{id}` accepts `templates` (`toml_edit`, comments kept; empty = remove the
-  field = default); same rights as the other entry fields.
+  field = default).
+- Rights (owner, 2026-12-11): instance admins, the solo owner **and vault owners** can edit
+  `templates`; anyone else gets 403. The other entry fields keep their rights.
 - `remote.rs`: the stored vault list keeps a remote vault's `templates` from its probe (as `roots`),
   `/api/vaults` gives it (absent from an older remote → the SPA assumes `templates`).
 - SPA: `VaultInfo.templates` (`utils/vault-types.ts`); Settings → Vault (`pages/settings/vault.vue`)
@@ -37,12 +39,14 @@ knows it for local and remote vaults.
 - [ ] No `templates` in the entry: `/api/vaults` says `templates`; with `content_roots = ["docs"]`:
       `docs/templates`.
 - [ ] Settings → Vault sets `meta/templates`: `fluffmind.toml` gets `templates = "meta/templates"`
-      with its comments kept; `/api/vaults` gives it; `../x`, `.obsidian/t` and a folder outside the
-      roots are refused with a message.
+      with its comments kept; `/api/vaults` gives it; `/meta/templates`, `../x`, `.obsidian/t` and a
+      folder outside the roots are refused with a message.
+- [ ] Team mode: a vault owner who is not an instance admin can set it; a `write` or `read` member
+      gets 403.
 - [ ] A remote vault's `templates` comes through `/api/vaults`.
 - [ ] `cargo fmt`, `clippy -D warnings`, `cargo test`; `pnpm lint`, `typecheck`, `test` green.
 
 ## Guard tests
 
-- `config.rs` unit tests (default, roots, refusals); `api.rs` / `tests/team_mode.rs` admin edit row
-  (a non-admin 403); `tests/remotes.rs` stored `templates`.
+- `config.rs` unit tests (default, roots, refusals); `api.rs` / `tests/team_mode.rs` edit rows
+  (admin and vault owner accepted, `write` member 403); `tests/remotes.rs` stored `templates`.
