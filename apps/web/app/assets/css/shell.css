@@ -73,14 +73,20 @@
 .sb-row:hover { background: var(--fm-surface-high); }
 .sb-row[aria-current="page"] { background: var(--fm-surface-high); color: var(--fm-ink); font-weight: 500; }
 .sb-row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A tree or "Pinned" name that does not fit fades out over its last `spacing.xl` (DESIGN.md
+   `sidebar-row`; `.cut` set by `ShellRowName`). A mask, so it works on any row fill (hover,
+   current, drop target); it reads only the alpha of its colours. No ellipsis: it reads like `⋯`. */
+.sb-row .row-name { text-overflow: clip; }
+.sb-row .row-name.cut { mask-image: linear-gradient(to right, var(--fm-ink) calc(100% - var(--fm-space-xl)), transparent); }
 .sb-status { cursor: default; }
 .sb-status:hover { background: transparent; }
 .tree { list-style: none; margin: 0; padding: 0; }
 .tree .tree { padding-left: var(--fm-space-sm); }
 .tree-row { display: flex; align-items: center; }
-.tree-row .sb-row { padding-left: var(--fm-space-xxs); }
+/* A long name shrinks the row's link, never the `⋯` (no min-content push past the sidebar). */
+.tree-row .sb-row { padding-left: var(--fm-space-xxs); min-width: 0; }
 .tree-row .spacer { width: 1.25rem; flex: none; }
-.row-actions { display: flex; opacity: 0; }
+.row-actions { display: flex; flex: none; opacity: 0; }
 .tree-row:hover .row-actions,
 .tree-row:focus-within .row-actions,
 .row-actions:has([aria-expanded="true"]) { opacity: 1; }

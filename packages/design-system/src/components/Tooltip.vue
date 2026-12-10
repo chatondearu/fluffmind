@@ -3,6 +3,7 @@ import { TooltipContent, TooltipPortal, TooltipProvider, TooltipRoot, TooltipTri
 
 interface Props {
   text: string
+  disabled?: boolean
 }
 
 defineProps<Props>()
@@ -10,7 +11,7 @@ defineProps<Props>()
 
 <template>
   <TooltipProvider :delay-duration="400">
-    <TooltipRoot>
+    <TooltipRoot :disabled="disabled">
       <TooltipTrigger as-child>
         <slot />
       </TooltipTrigger>

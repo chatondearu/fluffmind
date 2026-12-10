@@ -68,7 +68,7 @@ function focusRow(event: Event) {
           >
             <span :class="open ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" class="icon" aria-hidden="true" />
             <span class="i-lucide-folder icon" aria-hidden="true" />
-            <span class="grow">{{ node.name }}</span>
+            <ShellRowName :text="node.name" />
           </button>
           <template v-else>
             <span class="spacer" />
@@ -80,7 +80,7 @@ function focusRow(event: Event) {
               @click="onNoteClick($event, vault, node.noteId!)"
             >
               <span :class="node.board ? 'i-lucide-square-kanban' : 'i-lucide-file'" class="icon" aria-hidden="true" />
-              <span class="grow">{{ node.title }}</span>
+              <ShellRowName :text="node.title" />
             </NuxtLink>
           </template>
           <span v-if="hasMenu" class="row-actions">
