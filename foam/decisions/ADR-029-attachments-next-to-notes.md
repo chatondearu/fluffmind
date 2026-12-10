@@ -57,13 +57,15 @@ editor writes `![](<note-relative path>)` for every upload; a PDF line is always
    files can be moved); a **vault setting "Show special folders"** hides them and their content
    from the tree only (links, palette, search unchanged). *Technical choice:* a per-vault view
    preference kept in the browser (localStorage, like Rendered / Markdown), set in Settings →
-   Vault; it needs no server change and works on remote vaults and for readers. The owner may
-   move it to a vault entry field (shared by every member) later.
+   Vault; it needs no server change and works on remote vaults and for readers. It is therefore
+   **not shared** by the vault's members (the templates folder is). The owner may move it to a
+   vault entry field (shared by every member) later.
 6. **Embed or link.** A line that is only a vault file reference is shown one of two ways, decided
    by the Markdown alone: **embed** `![alt](path)` / `![[target]]` (an image in the page, a PDF in
    the browser's viewer, as today) or **link** `[name](path)` / `[[target]]` / `[[target|name]]`
    (an **attachment chip**: type icon, name, size; opens the file). Converting toggles the leading
-   `!` and nothing else (lossless, #217). A link inside a sentence stays an inline link.
+   `!` and nothing else, except that an empty text gets the file name when converting to a link
+   (lossless, #217). A link inside a sentence stays an inline link.
 7. **Drops never leave the editor.** The SPA cancels the browser's default for a file drag over the
    window (`dragover` / `drop` with `Files` in `dataTransfer.types`): a file dropped anywhere is
    ignored unless the editor takes it (the tree's own row drag keeps its type,

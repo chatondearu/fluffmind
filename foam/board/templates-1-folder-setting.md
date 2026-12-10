@@ -28,7 +28,9 @@ knows it for local and remote vaults.
 - SPA: `VaultInfo.templates` (`utils/vault-types.ts`); Settings → Vault (`pages/settings/vault.vue`)
   gets a "Templates folder" text field for whoever may edit the entry (placeholder `templates`,
   help "Notes in this folder are offered by New note from template and /template"), i18n EN/FR;
-  a remote vault shows it read-only.
+  a remote vault shows it read-only: that page renders only `SettingsRemoteVault`
+  (`components/settings/RemoteVault.vue`) there, so put the field next to it, not inside it
+  (Settings → Agents uses it too).
 - Root `AGENTS.md`: the vault entry field. `.env.example` / compose unchanged (no variable).
 
 ## Acceptance

@@ -25,14 +25,15 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks.
 
 | # | Card | Size | Blocked by | Side |
 | - | ---- | ---- | ---------- | ---- |
+| MR0 | [[media-0-drop-guard-quiet-image]] | S | — | editor + SPA (drop guard, no image form at rest) |
 | MR1 | [[media-1-server-folder-uploads-file-moves]] | M | — | server (upload `folder=`, `PATCH /api/attachments`, relink) |
 | MR2 | [[media-2-tree-files]] | M | MR1, [[tree-long-names]] | SPA (file rows, menu, drag, "Show special folders") |
-| MR3 | [[media-3-drop-and-chips]] | M | MR1 | editor + SPA (note-folder uploads, chips, quiet image block, drop guard) |
+| MR3 | [[media-3-drop-and-chips]] | M | MR0, MR1 | editor + SPA (note-folder uploads, chips) |
 | MR4 | [[media-4-embed-link-modes]] | M | MR3 | editor (convert, `/embed`, `/image`, `/media`) + metrics + docs |
 
 ## Acceptance
 
-- [ ] MR1–MR4 `done`.
+- [ ] MR0–MR4 `done`.
 - [ ] PRD-048 § 10 measured and written in the PRD (MR4; PRD `shipped`).
 - [x] ADR-029 `accepted` (owner requests, 2026-12-10).
 - [ ] Root `AGENTS.md`, `apps/web/AGENTS.md`, user guide, `CHANGELOG.md` updated.

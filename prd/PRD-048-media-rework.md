@@ -40,7 +40,7 @@ Attachments shipped (PRD-046, A1a–A4) but feel unfinished:
 - [ ] "Show special folders" (Settings → Vault) hides `attachments/` folders and the templates
       folder from the tree.
 - [ ] A dropped image shows at once with no form; a dropped PDF is a chip; either converts to the
-      other mode in one action, changing only the `!`.
+      other mode in one action, changing only the `!` (an empty link text gets the file name).
 - [ ] No file drop anywhere in the app navigates away.
 
 ## 4. Non-goals
@@ -96,7 +96,7 @@ Attachments shipped (PRD-046, A1a–A4) but feel unfinished:
       content, in the tree only.
 - [ ] Refusals and toasts reuse `tree.refused.*` / `moveSummary`; `extension` gets its sentence.
 
-### SPA — editor (cards [[../foam/board/media-3-drop-and-chips|MR3]], [[../foam/board/media-4-embed-link-modes|MR4]])
+### SPA — editor (cards [[../foam/board/media-0-drop-guard-quiet-image|MR0]], [[../foam/board/media-3-drop-and-chips|MR3]], [[../foam/board/media-4-embed-link-modes|MR4]])
 
 - [ ] Uploads (paste, drop, "Attach file", slash) send `folder=` the note's folder and write
       `![](attachments/x.png)` for an image, `[x.pdf](attachments/x.pdf)` for any other type.
@@ -104,24 +104,28 @@ Attachments shipped (PRD-046, A1a–A4) but feel unfinished:
       to a vault file with an allowed extension renders as a chip (type icon, name = link text or
       file name, size from the attachment list, opens in a new tab); source kept byte for byte.
 - [ ] **No form at rest**: the image block shows only the image; its alt text, URL and decorative
-      fields show when the block is focused or after "Edit" (context menu / `⋯`), and hide on blur.
-      The A2 rule that an image needs alt text stays as a non-blocking hint in the focused form.
+      fields show when the block is focused or after "Edit" (block menu in MR0; context menu / `⋯`
+      in MR4), and hide on blur. The block itself is focusable, so the keyboard reaches its fields,
+      menu and "Edit". The A2 rule that an image needs alt text stays as a non-blocking hint in the
+      focused form.
 - [ ] **Convert**: "Show as embed" / "Show as link" in the block's context menu, its `⋯` and the
-      block handle's "Turn into" (`/embed` there); toggles the leading `!` only.
+      block handle's "Turn into" (`/embed` there); toggles the leading `!`, and converting to a
+      link gives an empty text the file name (`![](p/x.pdf)` → `[x.pdf](p/x.pdf)`).
 - [ ] **Slash**: `/image` (upload, images only, embed), `/media` (upload, any allowed type; image →
       embed, other → link), `/embed` (on a link line: convert; on an empty line: the palette's file
       picker over `GET /api/attachments`, inserts `![](<note-relative path>)`). The old "Image or
       file" entry becomes `/media`; the empty URL image block leaves the slash menu (a remote image
       is still `![](https://…)` typed, and its URL is editable from "Edit").
 - [ ] **Global drop guard**: a window-level `dragover` / `drop` handler cancels the default for
-      `Files` drags; the editor's drop and the tree's row drag keep working.
+      `Files` drags that nothing else took, with a "no drop" cursor; the editor's drop and the
+      tree's row drag keep working.
 - [ ] i18n EN/FR; `DESIGN.md` first: `attachment-chip`, the block context menu items, the focused
       image form, the file tree row, "Show special folders".
 
 ### Non-functional
 
 - [ ] Lossless: opening and saving a note with chips, embeds and converted lines changes only the
-      converted `!` (round-trip tests).
+      converted `!` (plus the file name filled into an empty link text) (round-trip tests).
 - [ ] A11y: the chip is a link with its name and size in its accessible name; "Edit" and the
       convert items reachable by keyboard; file rows in the tree follow the row rules (PRD-047).
 - [ ] Remote vaults: no upload, move, rename or delete of files (hidden), chips and embeds render.
@@ -151,7 +155,7 @@ Attachments shipped (PRD-046, A1a–A4) but feel unfinished:
 | # | Assumption |
 | - | ---------- |
 | A1 | "Note's folder" is the folder of the note the file is added to; a note at the root (or the first content root's top) keeps today's `attachments/` there. |
-| A2 | "Show special folders" is a per-vault view setting kept in the browser (ADR-029 § 5), on by default (R2: shown so files can be moved). |
+| A2 | "Show special folders" is a per-vault view setting kept in the browser (ADR-029 § 5), on by default (R2: shown so files can be moved). R2 says "vault setting": this one is **not shared** by the vault's members, unlike the templates folder (PRD-049, a vault entry field). |
 | A3 | The chip is for a line that is only the link; inside a sentence a file link stays an inline link. Images get the chip in link mode too. |
 | A4 | `/image` replaces the slash menu's empty URL image block; `/media` replaces "Image or file". |
 | A5 | A note moved alone does not take its files; ADR-028 rewrites its links to them. |
@@ -167,4 +171,5 @@ Attachments shipped (PRD-046, A1a–A4) but feel unfinished:
 ## 11. Implementation pointer
 
 Plan: [[../plans/PLAN-048-media-rework|PLAN-048]]. Cards on [[../foam/board/epic-media|epic-media]]:
-MR1 server → MR2 tree → MR3 drop, chips, quiet image block → MR4 embed / link modes and slash.
+MR0 drop guard and quiet image block (no dependency) · MR1 server → MR2 tree · MR3 note-folder
+uploads and chips (after MR0, MR1) → MR4 embed / link modes and slash.
