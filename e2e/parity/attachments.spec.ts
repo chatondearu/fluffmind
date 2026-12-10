@@ -350,6 +350,8 @@ function dropFile (loc: Locator) {
   return loc.evaluate((el) => {
     const dt = new DataTransfer()
     dt.items.add(new File(['x'], 'x.png', { type: 'image/png' }))
+    // Not the default `none`: the guard must set it.
+    dt.dropEffect = 'copy'
     const over = new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true })
     el.dispatchEvent(over)
     const effect = dt.dropEffect
