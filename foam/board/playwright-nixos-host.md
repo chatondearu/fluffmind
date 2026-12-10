@@ -1,7 +1,7 @@
 ---
 title: "chore(dev): run Playwright (e2e parity, cda-design-loop) on the NixOS dev host"
 status: backlog
-priority: P3
+priority: P2
 updated: 2026-12-10
 ---
 
