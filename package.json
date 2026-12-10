@@ -10,6 +10,12 @@
   },
   "scripts": {
     "dev": "turbo run dev",
+    "env:dev": "dotenvx run -f .env -- cargo run -p fluffmind-server -- serve",
+    "env:dev:host": "dotenvx run -f .env.host -- cargo run -p fluffmind-server -- serve",
+    "env:motoko": "dotenvx run -f .env.motoko --",
+    "env:encrypt": "dotenvx encrypt -f .env -f .env.host -f .env.motoko --no-armor --no-native",
+    "env:decrypt": "dotenvx decrypt -f .env -f .env.host -f .env.motoko",
+    "env:set": "dotenvx set",
     "build": "turbo run build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
@@ -27,6 +33,7 @@
     "docs:build": "pnpm --filter @fluffmind/docs build"
   },
   "devDependencies": {
+    "@dotenvx/dotenvx": "^2.38.2",
     "@intlify/eslint-plugin-vue-i18n": "^4.0.1",
     "@playwright/test": "1.56.1",
     "eslint": "^10.6.0",
