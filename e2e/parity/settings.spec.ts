@@ -79,9 +79,12 @@ test(...item('settings.vault', 'Vault: fields, Git snapshots, Snapshot now, owne
   await ui.open('/settings/vault', { mode: 'team' })
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Vault · Handbook/)
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Handbook')
-  await expect(page.getByLabel('Folder')).toBeDisabled()
-  await expect(page.getByLabel('Folder')).toHaveAccessibleDescription(/never deleted/)
+  await expect(page.getByLabel('Folder', { exact: true })).toBeDisabled()
+  await expect(page.getByLabel('Folder', { exact: true })).toHaveAccessibleDescription(/never deleted/)
   await expect(page.getByLabel('Content roots')).toBeEditable()
+  // Not in the prototype (PRD-049 § 6): the vault's owners set its templates folder.
+  if (ui.target === 'app')
+    await expect(page.getByLabel('Templates folder')).toBeEditable()
   await expect(page.getByRole('radiogroup', { name: 'Git snapshots' }).getByRole('radio', { name: 'Commit locally' })).toBeChecked()
   await page.getByRole('button', { name: 'Snapshot now' }).click()
   await expect(page.getByRole('status')).toContainText('Snapshot committed')
@@ -98,6 +101,8 @@ test(...item('settings.vault', 'Vault: fields, Git snapshots, Snapshot now, owne
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Vault · Archive/)
   await expect(page.getByText('Only a vault owner or an admin can change these settings.')).toBeVisible()
   await expect(page.getByLabel('Name', { exact: true })).toBeDisabled()
+  if (ui.target === 'app')
+    await expect(page.getByLabel('Templates folder')).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Remove vault…' })).toHaveCount(0)
 })
 
