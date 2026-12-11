@@ -423,7 +423,7 @@ impl Client {
 /// A remote's state (ADR-025 § 7), stored with it.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Probe {
-    /// Its vault list: `[{ id, name, role, roots? }]`, and whether its moves rewrite links (`relink` of
+    /// Its vault list: `[{ id, name, role, roots?, templates? }]`, and whether its moves rewrite links (`relink` of
     /// its `/health`, ADR-028 § 9).
     Online(Vec<Value>, bool),
     Offline,
@@ -449,6 +449,17 @@ impl Probe {
 fn content_roots(vault: &Value) -> Option<Value> {
     let roots = vault["roots"].as_array()?;
     (!roots.is_empty() && roots.iter().all(Value::is_string)).then(|| Value::Array(roots.clone()))
+}
+
+/// A remote vault's `templates` folder (PRD-049 § 6) when it reads as a vault-relative folder
+/// (`config::normalize_templates`, its own content roots unknown here); else left out, and the
+/// app assumes `templates` (an older remote never sends it).
+fn templates(vault: &Value) -> Option<Value> {
+    let folder = vault["templates"].as_str()?;
+    crate::config::normalize_templates(folder, &[])
+        .ok()
+        .flatten()
+        .map(Value::String)
 }
 
 /// `GET /health` (the same `api`?) then `GET /api/vaults` with the credential, both within
@@ -484,6 +495,9 @@ pub(crate) async fn probe(client: &Client, token: &str) -> Probe {
                                 json!({ "id": v["id"], "name": v["name"], "role": v["role"] });
                             if let Some(roots) = content_roots(v) {
                                 vault["roots"] = roots;
+                            }
+                            if let Some(folder) = templates(v) {
+                                vault["templates"] = folder;
                             }
                             vault
                         })
@@ -1200,6 +1214,9 @@ pub(crate) async fn vaults(state: &Shared) -> Vec<Value> {
             });
             if let Some(roots) = content_roots(&vault) {
                 item["roots"] = roots;
+            }
+            if let Some(folder) = templates(&vault) {
+                item["templates"] = folder;
             }
             items.push(item);
         }
@@ -2084,9 +2101,9 @@ mod tests {
                         let list = json!([
                             { "id": "notes", "name": "Notes", "role": "owner", "extra": 1 },
                             { "id": 5 },
-                            { "id": "docs", "name": "Docs", "role": "read", "roots": ["foam", "notes"] },
-                            { "id": "odd", "name": "Odd", "role": "read", "roots": ["foam", 3] },
-                            { "id": "none", "name": "None", "role": "read", "roots": [] },
+                            { "id": "docs", "name": "Docs", "role": "read", "roots": ["foam", "notes"], "templates": "foam/t/" },
+                            { "id": "odd", "name": "Odd", "role": "read", "roots": ["foam", 3], "templates": "../x" },
+                            { "id": "none", "name": "None", "role": "read", "roots": [], "templates": 3 },
                         ]);
                         (vaults, Json(list))
                     }),
@@ -2099,11 +2116,12 @@ mod tests {
         assert_eq!(
             probe_of(remote(REMOTE_API, StatusCode::OK)).await,
             // A remote whose `/health` has no `relink`: its moves rewrite no link. A vault's
-            // content roots (`roots`, PRD-047 Q4) are kept when they are a list of strings.
+            // content roots (`roots`, PRD-047 Q4) are kept when they are a list of strings, its
+            // templates folder (PRD-049 § 6) when it reads as a vault-relative folder.
             Probe::Online(
                 vec![
                     json!({ "id": "notes", "name": "Notes", "role": "owner" }),
-                    json!({ "id": "docs", "name": "Docs", "role": "read", "roots": ["foam", "notes"] }),
+                    json!({ "id": "docs", "name": "Docs", "role": "read", "roots": ["foam", "notes"], "templates": "foam/t" }),
                     json!({ "id": "odd", "name": "Odd", "role": "read" }),
                     json!({ "id": "none", "name": "None", "role": "read" }),
                 ],

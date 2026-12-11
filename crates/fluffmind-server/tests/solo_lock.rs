@@ -233,6 +233,12 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
             Some(json!({ "name": "n", "scope": "write" })),
         ),
         (Method::DELETE, "/api/vaults/default/agent/tokens/x", None),
+        // PRD-049 § 6: a vault's templates folder (its owner).
+        (
+            Method::PUT,
+            "/api/vaults/default/templates",
+            Some(json!({ "templates": "meta/templates" })),
+        ),
         (get.clone(), "/api/agent/workspace", None),
         (get.clone(), "/api/agent/notes/search?q=secret", None),
         (get.clone(), "/api/agent/notes/secret", None),
@@ -768,8 +774,8 @@ async fn the_solo_owner_adds_a_vault() {
     assert_eq!(
         vaults,
         json!([
-            { "id": "handbook", "name": "handbook", "role": "owner" },
-            { "id": "research", "name": "Research", "role": "owner" },
+            { "id": "handbook", "name": "handbook", "role": "owner", "templates": "templates" },
+            { "id": "research", "name": "Research", "role": "owner", "templates": "templates" },
         ])
     );
     let toml = std::fs::read_to_string(root.path().join("data/fluffmind.toml")).unwrap();
@@ -777,6 +783,36 @@ async fn the_solo_owner_adds_a_vault() {
         toml.contains("[auth]") && toml.contains("name = \"Research\""),
         "{toml}"
     );
+}
+
+/// PRD-049 § 6: the solo owner sets a vault's templates folder as on the admin route.
+#[tokio::test]
+async fn the_solo_owner_sets_the_templates_folder() {
+    let (root, app) = editable(true, false);
+    let body = json!({ "templates": "meta/templates" });
+    let put = |cookie: Option<&str>| {
+        request(
+            &Method::PUT,
+            "/api/vaults/handbook/templates",
+            Some(body.clone()),
+            cookie,
+        )
+    };
+    assert_eq!(call(&app, put(None)).await.status, StatusCode::UNAUTHORIZED);
+    let cookie = session_cookie(&login(&app, PIN).await);
+    let answer = call(&app, put(Some(&cookie))).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    let toml = std::fs::read_to_string(root.path().join("data/fluffmind.toml")).unwrap();
+    assert!(
+        toml.contains("[auth]") && toml.contains("templates = \"meta/templates\""),
+        "{toml}"
+    );
+    let vaults = call(
+        &app,
+        request(&Method::GET, "/api/vaults", None, Some(&cookie)),
+    )
+    .await;
+    assert_eq!(json_of(&vaults)[0]["templates"], "meta/templates");
 }
 
 #[tokio::test]

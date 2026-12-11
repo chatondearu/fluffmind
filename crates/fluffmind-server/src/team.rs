@@ -967,7 +967,7 @@ pub(crate) fn routes() -> Router<Shared> {
 }
 
 /// Vault entries, in every mode (UI-8 onboarding): a team admin (the gate's `Need::Admin`),
-/// the solo owner, or the core's bearer token.
+/// the solo owner, or the core's bearer token; a vault's templates folder for its owners too.
 pub(crate) fn vault_routes() -> Router<Shared> {
     Router::new()
         .route("/api/admin/vaults", get(list_vaults))
@@ -975,6 +975,7 @@ pub(crate) fn vault_routes() -> Router<Shared> {
             "/api/admin/vaults/{id}",
             put(put_vault).delete(delete_vault),
         )
+        .route("/api/vaults/{vault}/templates", put(put_templates))
 }
 
 fn team(state: &Shared) -> Result<&Team, ApiError> {
@@ -1549,6 +1550,7 @@ pub(crate) fn entry_json(entry: &RawEntry) -> Value {
         "name": entry.name,
         "path": entry.path,
         "contentRoots": entry.content_roots,
+        "templates": entry.templates,
         "git": entry.git,
         "gitInit": entry.git_init,
     })
@@ -1583,6 +1585,7 @@ async fn list_vaults(State(state): State<Shared>) -> Result<Json<Value>, ApiErro
                 name: e.name,
                 path: e.path.to_string_lossy().into_owned(),
                 content_roots: e.content_roots,
+                templates: e.templates,
                 git: e.git,
                 git_init: e.git_init,
             })
@@ -1624,7 +1627,17 @@ pub(crate) fn apply(
     Ok(())
 }
 
-/// Adds or replaces the entry `id` (`{ path, name?, contentRoots?, git?, gitInit? }`).
+/// `templates` of a body: absent = keep, a string (empty = the default), else 400.
+fn templates_field(body: &Value) -> Result<Option<String>, ApiError> {
+    match body.get("templates") {
+        None => Ok(None),
+        Some(Value::String(folder)) => Ok(Some(folder.clone())),
+        Some(_) => Err(bad("\"templates\" must be a folder (a string)")),
+    }
+}
+
+/// Adds or replaces the entry `id` (`{ path, name?, contentRoots?, templates?, git?, gitInit?
+/// }`; an absent `name` or `templates` keeps the current one).
 async fn put_vault(
     State(state): State<Shared>,
     UrlPath(id): UrlPath<String>,
@@ -1665,6 +1678,7 @@ async fn put_vault(
         name,
         path: path.to_string(),
         content_roots,
+        templates: templates_field(&body)?,
         git,
         git_init: optional_bool(&body, "gitInit")?.unwrap_or(false),
     };
@@ -1682,6 +1696,34 @@ async fn put_vault(
         StatusCode::OK
     };
     Ok((status, Json(entry_json(&raw))).into_response())
+}
+
+/// `PUT /api/vaults/{vault}/templates` `{ templates }` (PRD-049 § 6): the vault's templates
+/// folder only, for its owners (the gate's `Need::Vault(_, Owner)`: team admins, vault
+/// owners, the solo owner), with the admin route's checks and write; empty = the default.
+/// Answers `{ id, templates }`, the resolved folder.
+async fn put_templates(
+    State(state): State<Shared>,
+    UrlPath(id): UrlPath<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let dir = vault_config(&state)?.ok_or_else(not_editable)?;
+    let body = json_body(body)?;
+    let templates =
+        templates_field(&body)?.ok_or_else(|| bad("\"templates\" must be a folder (a string)"))?;
+    let _edit = state.config_edit();
+    let text = config::config_text(dir).map_err(server_error)?;
+    let text = config::with_templates(&text, &id, &templates)
+        .map_err(|e| bad(&e))?
+        .ok_or_else(|| ApiError::not_found("Unknown vault"))?;
+    apply(&state, dir, &text, None)?;
+    let folder = state
+        .vault_entries()
+        .into_iter()
+        .find(|e| e.id == id)
+        .map(|e| e.templates_folder())
+        .ok_or_else(|| ApiError::not_found("Unknown vault"))?;
+    Ok(Json(json!({ "id": id, "templates": folder })))
 }
 
 /// Removes the entry, its grants and pending invitations; the folder stays.

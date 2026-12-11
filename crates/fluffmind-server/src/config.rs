@@ -5,6 +5,7 @@
 //! id = "default"
 //! path = "/srv/notes"   # a folder outside the data dir (`check_roots`): absolute, or `../…`
 //! content_roots = ["foam"]   # optional (ADR-012); omitted or [] = the whole folder
+//! templates = "meta/templates"   # optional (PRD-049): `templates`, or `<first root>/templates`
 //! git = "commit"   # optional snapshot (R3): "off" (default) | "commit" | "sync"
 //! git_init = true  # optional: allow `git init` when the folder is in no repository
 //! remote = "git@github.com:owner/notes.git"   # a GitHub vault (`github.rs`), with:
@@ -62,10 +63,63 @@ pub struct VaultEntry {
     pub path: PathBuf,
     /// Normalized vault-relative folders the index sees; empty = all.
     pub content_roots: Vec<String>,
+    /// The templates folder as written (`normalize_templates`); `None` = the default
+    /// (`templates_folder`).
+    pub templates: Option<String>,
     pub git: GitMode,
     pub git_init: bool,
     /// A GitHub vault (`github.rs`): the repository it was cloned from.
     pub remote: Option<GitRemote>,
+}
+
+/// The templates folder of a vault without a `templates` key (PRD-049 § 6).
+pub const DEFAULT_TEMPLATES: &str = "templates";
+
+impl VaultEntry {
+    /// The vault-relative templates folder: `templates` as set, else `templates`, or
+    /// `<first content root>/templates` with content roots (inside what the index sees).
+    pub fn templates_folder(&self) -> String {
+        match (&self.templates, self.content_roots.first()) {
+            (Some(folder), _) => folder.clone(),
+            (None, Some(root)) => format!("{root}/{DEFAULT_TEMPLATES}"),
+            (None, None) => DEFAULT_TEMPLATES.into(),
+        }
+    }
+}
+
+/// A `templates` value: trimmed, trailing `/` dropped; empty = `None` (the default). Refused
+/// when absolute (a leading `/` too, never stripped), with `\`, a drive, `..`, an empty or a
+/// dot segment (`.obsidian/t`: hidden folders are not indexed), or outside `content_roots`
+/// (normalized, ADR-012).
+pub(crate) fn normalize_templates(
+    raw: &str,
+    content_roots: &[String],
+) -> Result<Option<String>, String> {
+    let folder = raw.trim().trim_end_matches('/');
+    if folder.is_empty() {
+        return Ok(None);
+    }
+    let drive = folder.as_bytes().get(1) == Some(&b':');
+    if folder.starts_with('/') || folder.contains('\\') || folder.contains('\0') || drive {
+        return Err(format!(
+            "templates folder \"{raw}\" must be a folder inside the vault, not an absolute path"
+        ));
+    }
+    if folder
+        .split('/')
+        .any(|s| s.is_empty() || s == ".." || s.starts_with('.'))
+    {
+        return Err(format!(
+            "templates folder \"{raw}\" must not hold \"..\", an empty segment or a hidden (dot) folder"
+        ));
+    }
+    if !crate::index::in_content_roots(folder, content_roots) {
+        return Err(format!(
+            "templates folder \"{raw}\" must sit inside the content roots ({})",
+            content_roots.join(", ")
+        ));
+    }
+    Ok(Some(folder.to_string()))
 }
 
 /// `remote`, `branch`, `update` and `update_interval` of a GitHub vault's entry.
@@ -99,6 +153,8 @@ struct RawVault {
     path: PathBuf,
     #[serde(default)]
     content_roots: Vec<String>,
+    #[serde(default)]
+    templates: Option<String>,
     #[serde(default)]
     git: GitMode,
     #[serde(default)]
@@ -216,6 +272,11 @@ pub fn parse_entries(text: &str, base: &Path) -> Result<Vec<VaultEntry>, String>
             .map_err(|e| format!("{CONFIG_FILE}: vault \"{}\": {e}", vault.id))?;
         let content_roots = normalize_content_roots(vault.content_roots)
             .map_err(|e| format!("{CONFIG_FILE}: vault \"{}\": {e}", vault.id))?;
+        let templates = match &vault.templates {
+            Some(raw) => normalize_templates(raw, &content_roots)
+                .map_err(|e| format!("{CONFIG_FILE}: vault \"{}\": {e}", vault.id))?,
+            None => None,
+        };
         entries.push(VaultEntry {
             id: vault.id,
             name: vault
@@ -224,6 +285,7 @@ pub fn parse_entries(text: &str, base: &Path) -> Result<Vec<VaultEntry>, String>
                 .filter(|n| !n.is_empty()),
             path: base.join(vault.path),
             content_roots,
+            templates,
             git: vault.git,
             git_init: vault.git_init,
             remote,
@@ -477,6 +539,9 @@ pub struct RawEntry {
     pub name: Option<String>,
     pub path: String,
     pub content_roots: Vec<String>,
+    /// Templates folder as typed; `None` keeps the entry's current one (or none), `Some("")`
+    /// removes it (the default). `parse_entries` checks it.
+    pub templates: Option<String>,
     pub git: GitMode,
     pub git_init: bool,
 }
@@ -531,6 +596,9 @@ pub fn with_vault(text: &str, raw: &RawEntry) -> Result<String, String> {
         let roots: toml_edit::Array = raw.content_roots.iter().map(String::as_str).collect();
         table.insert("content_roots", toml_edit::value(roots));
     }
+    if let Some(templates) = &raw.templates {
+        set_templates(table, templates);
+    }
     match raw.git {
         GitMode::Off => table.remove("git"),
         GitMode::Commit => table.insert("git", toml_edit::value("commit")),
@@ -543,6 +611,31 @@ pub fn with_vault(text: &str, raw: &RawEntry) -> Result<String, String> {
     }
     mark_vaults_configured(&mut doc)?;
     Ok(doc.to_string())
+}
+
+/// `templates` of one entry: trimmed and without a trailing `/`; empty removes the key.
+fn set_templates(table: &mut toml_edit::Table, templates: &str) {
+    let folder = templates.trim().trim_end_matches('/');
+    if folder.is_empty() {
+        table.remove("templates");
+    } else {
+        table.insert("templates", toml_edit::value(folder));
+    }
+}
+
+/// `text` with only the `templates` key of the existing entry `id` changed (empty = removed,
+/// the default); everything else, comments too, is kept. `None` when there is no such entry.
+pub fn with_templates(text: &str, id: &str, templates: &str) -> Result<Option<String>, String> {
+    let mut doc = edit(text)?;
+    let tables = vault_tables(&mut doc)?;
+    let Some(table) = tables
+        .iter_mut()
+        .find(|t| t.get("id").and_then(|v| v.as_str()) == Some(id))
+    else {
+        return Ok(None);
+    };
+    set_templates(table, templates);
+    Ok(Some(doc.to_string()))
 }
 
 /// `text` without the entry `id` (`None` when there is no such entry). The folder stays.
@@ -597,6 +690,7 @@ pub fn raw_entries(text: &str) -> Result<Vec<RawEntry>, String> {
             name: v.name,
             path: v.path.to_string_lossy().into_owned(),
             content_roots: v.content_roots,
+            templates: v.templates,
             git: v.git,
             git_init: v.git_init,
         })
@@ -834,6 +928,7 @@ mod tests {
                     name: Some("A".into()),
                     path: "/srv/a".into(),
                     content_roots: vec!["foam".into(), "docs/x".into()],
+                    templates: None,
                     git: GitMode::Sync,
                     git_init: true,
                     remote: None,
@@ -926,6 +1021,93 @@ mod tests {
             let text = format!("[[vaults]]\nid = \"a\"\npath = \"p\"\ncontent_roots = {roots}\n");
             assert!(parse(&text, Path::new("/data")).is_err(), "{roots}");
         }
+    }
+
+    #[test]
+    fn templates_folder_defaults_and_refusals() {
+        let base = Path::new("/data");
+        let entry = |extra: &str| {
+            parse(
+                &format!("[[vaults]]\nid = \"a\"\npath = \"/srv/a\"\n{extra}\n"),
+                base,
+            )
+            .map(|e| e[0].clone())
+        };
+        assert_eq!(entry("").unwrap().templates_folder(), "templates");
+        assert_eq!(
+            entry("content_roots = [\"docs\", \"foam\"]")
+                .unwrap()
+                .templates_folder(),
+            "docs/templates"
+        );
+        let set = entry("templates = \" meta/templates/ \"").unwrap();
+        assert_eq!(set.templates.as_deref(), Some("meta/templates"));
+        assert_eq!(set.templates_folder(), "meta/templates");
+        // Empty = the default.
+        assert_eq!(entry("templates = \"\"").unwrap().templates, None);
+        assert_eq!(
+            entry("content_roots = [\"docs\"]\ntemplates = \"docs/t\"")
+                .unwrap()
+                .templates_folder(),
+            "docs/t"
+        );
+        for (bad, why) in [
+            ("/meta/templates", "absolute"),
+            ("../x", "\"..\""),
+            ("a/../b", "\"..\""),
+            (".obsidian/t", "hidden"),
+            ("a/./b", "hidden"),
+            ("a//b", "empty"),
+            ("a\\\\b", "absolute"),
+            ("C:/t", "absolute"),
+        ] {
+            let err = entry(&format!("templates = \"{bad}\"")).unwrap_err();
+            assert!(err.contains(why), "{bad}: {err}");
+        }
+        let outside = entry("content_roots = [\"docs\"]\ntemplates = \"meta/t\"").unwrap_err();
+        assert!(outside.contains("content roots"), "{outside}");
+        // A prefix of a root's name is not inside it.
+        assert!(entry("content_roots = [\"docs\"]\ntemplates = \"docsx\"").is_err());
+    }
+
+    #[test]
+    fn templates_edits_keep_the_rest_of_the_file() {
+        let text = "# my vaults\n[[vaults]]\nid = \"a\" # main\npath = \"/srv/a\"\n";
+        let set = with_templates(text, "a", "meta/templates/")
+            .unwrap()
+            .unwrap();
+        assert!(
+            set.contains("# my vaults") && set.contains("# main"),
+            "{set}"
+        );
+        assert!(set.contains("templates = \"meta/templates\""), "{set}");
+        let base = Path::new("/data");
+        assert_eq!(
+            parse(&set, base).unwrap()[0].templates.as_deref(),
+            Some("meta/templates")
+        );
+        // An entry edit without `templates` keeps it; an empty one removes it.
+        let raw = RawEntry {
+            id: "a".into(),
+            path: "/srv/a".into(),
+            ..Default::default()
+        };
+        let kept = with_vault(&set, &raw).unwrap();
+        assert!(kept.contains("templates = \"meta/templates\""), "{kept}");
+        let cleared = with_vault(
+            &kept,
+            &RawEntry {
+                templates: Some(" ".into()),
+                ..raw
+            },
+        )
+        .unwrap();
+        assert!(!cleared.contains("templates"), "{cleared}");
+        assert_eq!(
+            raw_entries(&set).unwrap()[0].templates.as_deref(),
+            Some("meta/templates")
+        );
+        assert_eq!(with_templates(text, "missing", "t").unwrap(), None);
     }
 
     #[test]
@@ -1131,6 +1313,7 @@ mod tests {
                 name: Some("Old notes".into()),
                 path: "/srv/archive".into(),
                 content_roots: vec!["docs".into()],
+                templates: None,
                 git: GitMode::Sync,
                 git_init: true,
             },

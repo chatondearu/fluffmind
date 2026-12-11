@@ -1063,8 +1063,9 @@ async fn session(
     Json(body)
 }
 
-/// `[{ id, name, role, roots? }]` in `fluffmind.toml` order (`name` is the id without one;
-/// `roots`: the content roots, when the entry has any): in team
+/// `[{ id, name, role, templates, roots? }]` in `fluffmind.toml` order (`name` is the id
+/// without one; `templates`: its templates folder, `VaultEntry::templates_folder`; `roots`:
+/// the content roots, when the entry has any): in team
 /// mode only the vaults the caller can read; otherwise (one owner, or the core's bearer)
 /// every vault, as `owner`. Then each remote server's vaults (RS3, `remote::vaults`), never
 /// to a device credential (another machine's app does not relay through this one).
@@ -1081,8 +1082,11 @@ async fn list_vaults(
                 (Some(team), Some(Extension(m))) => team.store.role(m, &entry.id)?,
                 _ => Role::Owner,
             };
+            // Its templates folder (PRD-049 § 6), resolved: never absent from a local vault.
+            let templates = entry.templates_folder();
             let name = entry.name.unwrap_or_else(|| entry.id.clone());
-            let mut vault = json!({ "id": entry.id, "name": name, "role": role });
+            let mut vault =
+                json!({ "id": entry.id, "name": name, "role": role, "templates": templates });
             // Where the app may move items (PRD-047 Q4: the first is its "Vault root").
             if !entry.content_roots.is_empty() {
                 vault["roots"] = json!(entry.content_roots);
