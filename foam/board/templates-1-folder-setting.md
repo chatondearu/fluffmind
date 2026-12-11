@@ -6,7 +6,7 @@ updated: 2026-12-11
 ---
 
 Epic: [[epic-templates]] · PRD [[../../prd/PRD-049-templates|PRD-049]] § 6 (server) · Plan
-[[../../plans/PLAN-049-templates|PLAN-049]] (T1).
+[[../../plans/PLAN-049-templates|PLAN-049]] (T1). Size: M (was S before the vault-owner route).
 
 ## Goal
 
@@ -26,7 +26,9 @@ knows it for local and remote vaults.
   `templates`; anyone else gets 403. The other entry fields keep their rights.
 - New route (owner, 2026-12-11) `PUT /api/vaults/{vault}/templates`: vault `owner` role (admins and
   the solo owner included; the solo owner as on the admin route, "as for the onboarding"), same
-  field, validation and write as the admin route. The admin gate is unchanged. Class in
+  field, validation and write as the admin route. It answers like the admin route on an open
+  off-loopback instance (403, `team.rs::vault_config`) and on a `--vault` run (not editable). The
+  admin gate is unchanged. Class in
   `server.rs::need`, rows in `tests/solo_lock.rs` and `tests/team_mode.rs`. Not relayed to a remote
   vault and not open to a device credential (the field is read-only there).
 - `remote.rs`: the stored vault list keeps a remote vault's `templates` from its probe (as `roots`),

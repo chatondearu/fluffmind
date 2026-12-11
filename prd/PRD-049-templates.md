@@ -151,8 +151,8 @@ A1 (frontmatter merge) and A4 (merge rule) were replaced by D2 and D3.
 ## 10. Success metrics
 
 - A note created from a template in two clicks plus a pick (root "+" → From template… → Enter).
-- `/template` into a note with frontmatter: only the inserted blocks and the added keys / list
-  items differ on disk (e2e reads the file).
+- `/template` into a note with frontmatter: only the inserted blocks, the added keys, replaced
+  values and list items differ on disk (e2e reads the file).
 - Every variable form in § 6 covered by `expandTemplate`'s tests.
 
 ## 11. Implementation pointer

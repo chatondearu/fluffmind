@@ -36,9 +36,9 @@ PRD-049 § 4.
 
 ## Technical approach
 
-- **T1 server** — `config.rs`: `VaultEntry.templates: Option<String>`, parsed like
-  `content_roots`, checked (relative, a leading `/` refused as absolute, no `..`, no dot segment,
-  inside the roots); a resolved default. `api.rs`: `/api/vaults` adds `templates`; admin vault edit
+- **T1 server** — `config.rs`: `VaultEntry.templates: Option<String>`, a leading `/` refused as
+  absolute (never stripped, unlike `normalize_content_roots`), a trailing `/` dropped, checked (no
+  `..`, no dot segment, inside the roots); a resolved default. `api.rs`: `/api/vaults` adds `templates`; admin vault edit
   accepts it; new `PUT /api/vaults/{vault}/templates` for the vault `owner` role (D4, D6; class in
   `server.rs::need`). `remote.rs`: keep it in the stored vault list. SPA: `VaultInfo.templates`,
   Settings → Vault field.
