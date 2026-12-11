@@ -566,7 +566,9 @@ test('attachments: files dropped next to the note, images inline, other files as
 
     // Enter: an empty line below; ↑ / ↓ reach the neighbours.
     await page.keyboard.press('Enter')
-    const below = main.locator('.block', { has: quoteBlock }).locator('xpath=following-sibling::div[1]').locator('[contenteditable]')
+    // `has` is matched inside each `.block`: its locator starts at `page` (`main` is outside).
+    const quoteLine = main.locator('.block', { has: page.getByTestId('file-block').filter({ hasText: 'Quote.pdf' }) })
+    const below = quoteLine.locator('xpath=following-sibling::div[1]').locator('[contenteditable]')
     await expect(below).toBeFocused()
     await expect(below).toHaveText('')
     await page.keyboard.press('ArrowUp')
