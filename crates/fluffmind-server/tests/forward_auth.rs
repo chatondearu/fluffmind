@@ -110,7 +110,7 @@ async fn the_header_signs_in_from_the_proxy_only() {
     let vaults = get_as(&app, PROXY, "/api/vaults", "ANN@example.org").await;
     assert_eq!(
         vaults.json(),
-        json!([{ "id": "handbook", "name": "handbook", "role": "read" }])
+        json!([{ "id": "handbook", "name": "handbook", "role": "read", "templates": "templates" }])
     );
     let note = get_as(
         &app,

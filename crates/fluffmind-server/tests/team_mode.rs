@@ -230,6 +230,12 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
             // GitHub vaults: the GitHub side of a vault and "Check now".
             (Method::GET, "/api/vaults/handbook/git".into(), None),
             (Method::POST, "/api/vaults/handbook/git/check".into(), None),
+            // PRD-049 § 6: the vault's templates folder.
+            (
+                Method::PUT,
+                "/api/vaults/handbook/templates".into(),
+                Some(json!({ "templates": format!("t-{who}") })),
+            ),
         ],
         Class::Admin => vec![
             // GitHub vaults: a deploy key for a vault to clone.
@@ -551,18 +557,18 @@ async fn the_vault_list_and_the_session_follow_the_grants() {
     // No `name` in fluffmind.toml: the id stands for it.
     assert_eq!(
         vaults(reader.clone()).await,
-        json!([{ "id": "handbook", "name": "handbook", "role": "read" }])
+        json!([{ "id": "handbook", "name": "handbook", "role": "read", "templates": "templates" }])
     );
     assert_eq!(
         vaults(sign_in(app, "writer").await).await,
-        json!([{ "id": "handbook", "name": "handbook", "role": "write" }])
+        json!([{ "id": "handbook", "name": "handbook", "role": "write", "templates": "templates" }])
     );
     assert_eq!(vaults(sign_in(app, "outsider").await).await, json!([]));
     assert_eq!(
         vaults(sign_in(app, "admin").await).await,
         json!([
-            { "id": "handbook", "name": "handbook", "role": "owner" },
-            { "id": "archive", "name": "archive", "role": "owner" }
+            { "id": "handbook", "name": "handbook", "role": "owner", "templates": "templates" },
+            { "id": "archive", "name": "archive", "role": "owner", "templates": "templates" }
         ])
     );
     let session = call(
@@ -1127,7 +1133,7 @@ async fn an_invitation_link_is_single_use_expires_and_grants_what_it_names() {
     .await;
     assert_eq!(
         vaults.json(),
-        json!([{ "id": "handbook", "name": "handbook", "role": "write" }])
+        json!([{ "id": "handbook", "name": "handbook", "role": "write", "templates": "templates" }])
     );
     let reader = sign_in(app, "reader").await;
     let by_reader = request(
@@ -1393,6 +1399,125 @@ async fn admins_edit_vault_entries_and_the_file_keeps_its_comments() {
         Some(&reader),
     );
     assert_eq!(call(app, read).await.status, StatusCode::FORBIDDEN);
+}
+
+/// PRD-049 § 6: a vault's owners set its templates folder (`templates` by default, inside the
+/// content roots); the rest of its entry stays an admin's.
+#[tokio::test]
+async fn vault_owners_set_the_templates_folder_and_nothing_else() {
+    let fixture = team();
+    let app = &fixture.app;
+    let admin = sign_in(app, "admin").await;
+    let owner = sign_in(app, "owner").await;
+    let set = |cookie: &str, folder: &str| {
+        request(
+            &Method::PUT,
+            "/api/vaults/handbook/templates",
+            Some(json!({ "templates": folder })),
+            Some(cookie),
+        )
+    };
+    let listed = |cookie: String| async move {
+        call(
+            app,
+            request(&Method::GET, "/api/vaults", None, Some(&cookie)),
+        )
+        .await
+        .json()[0]["templates"]
+            .clone()
+    };
+    let toml = || std::fs::read_to_string(fixture.data.join("fluffmind.toml")).unwrap();
+
+    let answer = call(app, set(&owner, "meta/templates/")).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    assert_eq!(
+        answer.json(),
+        json!({ "id": "handbook", "templates": "meta/templates" })
+    );
+    let text = toml();
+    assert!(text.contains("templates = \"meta/templates\""), "{text}");
+    for kept in ["# team instance", "# the team's notes"] {
+        assert!(text.contains(kept), "{kept}: {text}");
+    }
+    assert_eq!(listed(owner.clone()).await, "meta/templates");
+    assert_eq!(listed(sign_in(app, "reader").await).await, "meta/templates");
+
+    // Refused with a message, nothing written.
+    for (folder, why) in [
+        ("/meta/templates", "absolute"),
+        ("../x", "\"..\""),
+        (".obsidian/t", "hidden"),
+    ] {
+        let answer = call(app, set(&owner, folder)).await;
+        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{folder}");
+        let error = answer.json()["error"].as_str().unwrap_or("").to_string();
+        assert!(error.contains(why), "{folder}: {error}");
+    }
+    let bad_body = request(
+        &Method::PUT,
+        "/api/vaults/handbook/templates",
+        Some(json!({ "templates": 3 })),
+        Some(&owner),
+    );
+    assert_eq!(call(app, bad_body).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(toml(), text);
+
+    // Writers, readers and the vault's owner on the admin route: 403.
+    for who in ["writer", "reader"] {
+        let cookie = sign_in(app, who).await;
+        let answer = call(app, set(&cookie, "x")).await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN, "{who}");
+    }
+    let entry = request(
+        &Method::PUT,
+        "/api/admin/vaults/handbook",
+        Some(json!({ "path": "../vaults/handbook", "templates": "x" })),
+        Some(&owner),
+    );
+    assert_eq!(call(app, entry).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(toml(), text);
+
+    // An admin's entry edit keeps the folder; content roots it is not inside are refused.
+    let admin_put = |body: Value| {
+        request(
+            &Method::PUT,
+            "/api/admin/vaults/handbook",
+            Some(body),
+            Some(&admin),
+        )
+    };
+    let outside = call(
+        app,
+        admin_put(json!({ "path": "../vaults/handbook", "contentRoots": ["docs"] })),
+    )
+    .await;
+    assert_eq!(outside.status, StatusCode::BAD_REQUEST, "{}", outside.text);
+    assert!(outside.text.contains("content roots"), "{}", outside.text);
+    // Empty = the default, in the first content root.
+    let roots = call(
+        app,
+        admin_put(
+            json!({ "path": "../vaults/handbook", "contentRoots": ["docs"], "templates": "" }),
+        ),
+    )
+    .await;
+    assert_eq!(roots.status, StatusCode::OK, "{}", roots.text);
+    assert!(!toml().contains("templates ="), "{}", toml());
+    assert_eq!(listed(owner.clone()).await, "docs/templates");
+    let answer = call(app, set(&owner, "meta/t")).await;
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{}", answer.text);
+    assert!(answer.text.contains("content roots"), "{}", answer.text);
+    let answer = call(app, set(&admin, "docs/t")).await;
+    assert_eq!(answer.json()["templates"], "docs/t", "{}", answer.text);
+
+    // A vault with no such entry.
+    let missing = request(
+        &Method::PUT,
+        "/api/vaults/nope/templates",
+        Some(json!({ "templates": "t" })),
+        Some(&admin),
+    );
+    assert_eq!(call(app, missing).await.status, StatusCode::NOT_FOUND);
 }
 
 /// The same roots are refused in a hand-edited `fluffmind.toml`: the server does not start.

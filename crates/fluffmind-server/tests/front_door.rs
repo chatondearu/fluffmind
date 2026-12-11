@@ -377,8 +377,9 @@ async fn the_vault_list_names_the_content_roots() {
     assert_eq!(
         vaults,
         json!([
-            { "id": "a", "name": "a", "role": "owner", "roots": ["docs", "notes"] },
-            { "id": "b", "name": "b", "role": "owner" },
+            // Its templates folder (PRD-049 § 6) sits in the first root by default.
+            { "id": "a", "name": "a", "role": "owner", "templates": "docs/templates", "roots": ["docs", "notes"] },
+            { "id": "b", "name": "b", "role": "owner", "templates": "templates" },
         ])
     );
 }

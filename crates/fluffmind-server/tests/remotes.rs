@@ -94,9 +94,11 @@ fn team() -> Instance {
     store
         .set_grant("notes", Subject::User(member), Role::Read)
         .unwrap();
+    // `notes` keeps its templates in another folder (PRD-049 § 6).
     let vaults = ["notes", "private"].map(|id| VaultEntry {
         id: id.into(),
         path: dir.path().join(id),
+        templates: (id == "notes").then(|| "meta/templates".into()),
         ..Default::default()
     });
     let app = router(Config {
@@ -213,6 +215,12 @@ async fn round_trip(remote: &Instance, email: Option<&str>, secret: &str, vaults
     let token = token.unwrap();
     assert!(token.starts_with("fm_device_"), "the credential is stored");
     assert_eq!(listed, vaults, "the last vault list is kept");
+    // The switcher gets each remote vault's templates folder from that list (PRD-049 § 6).
+    let local_vaults = call(app, request(Method::GET, "/api/vaults", None))
+        .await
+        .json();
+    assert_eq!(local_vaults[1]["id"], "dedibox~notes", "{local_vaults}");
+    assert_eq!(local_vaults[1]["templates"], vaults[0]["templates"]);
     assert_eq!(remote_status(&remote.app, &token).await, StatusCode::OK);
     // A device credential never learns of the remote's own registry (solo or team).
     let mut device_session = request(Method::GET, "/api/session", None);
@@ -309,21 +317,24 @@ async fn round_trip(remote: &Instance, email: Option<&str>, secret: &str, vaults
 #[tokio::test]
 async fn a_solo_password_server_round_trip() {
     let remote = solo(Some((Secret::Password, PASSWORD)), false, false);
-    let vaults = json!([{ "id": "notes", "name": "notes", "role": "owner" }]);
+    let vaults =
+        json!([{ "id": "notes", "name": "notes", "role": "owner", "templates": "templates" }]);
     round_trip(&remote, None, PASSWORD, vaults).await;
 }
 
 #[tokio::test]
 async fn a_solo_pin_server_round_trip_over_a_loopback_ip() {
     let remote = solo(Some((Secret::Pin, PIN)), false, false);
-    let vaults = json!([{ "id": "notes", "name": "notes", "role": "owner" }]);
+    let vaults =
+        json!([{ "id": "notes", "name": "notes", "role": "owner", "templates": "templates" }]);
     round_trip(&remote, None, PIN, vaults).await;
 }
 
 #[tokio::test]
 async fn a_team_server_round_trip_sees_the_granted_vaults_only() {
     let remote = team();
-    let vaults = json!([{ "id": "notes", "name": "notes", "role": "read" }]);
+    let vaults =
+        json!([{ "id": "notes", "name": "notes", "role": "read", "templates": "meta/templates" }]);
     round_trip(&remote, Some("member@example.org"), PASSWORD, vaults).await;
     // Without an email a team server cannot sign in.
     let origin = serve(remote.app.clone()).await;

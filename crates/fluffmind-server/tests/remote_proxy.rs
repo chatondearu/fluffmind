@@ -286,10 +286,10 @@ async fn every_ui_call_on_a_remote_vault_answers_as_the_remote_does() {
     assert_eq!(
         vaults.json(),
         json!([
-            { "id": "notes", "name": "notes", "role": "owner" },
+            { "id": "notes", "name": "notes", "role": "owner", "templates": "templates" },
             { "id": "dedibox~notes", "name": "notes", "role": "write",
               "server": { "id": "dedibox", "name": "Dedibox", "origin": origin, "relink": true },
-              "status": "online" },
+              "status": "online", "templates": "templates" },
         ])
     );
 
