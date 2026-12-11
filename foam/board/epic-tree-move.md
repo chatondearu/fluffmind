@@ -2,7 +2,7 @@
 title: "epic: reorganise the file tree (context menu, drag and drop, links that follow)"
 status: backlog
 priority: P1
-updated: 2026-12-09
+updated: 2026-12-11
 ---
 
 PRD: [[../../prd/PRD-047-tree-move|PRD-047]] · ADR: [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]] (accepted)
@@ -55,3 +55,5 @@ Supersedes [[ui-redesign-tree-folder-actions]] (D1a).
   patches them in place (owner Q2 = B). Blocks M2. Shipped in #233.
 - [[tree-move-2b-remote-e2e]]: split out of M2 (PR size): the row menu on a remote vault and for a
   `read` member in a browser, and an axe pass (the behaviour shipped in M2, pinned by vitest).
+- [[menus-mobile-bottom-sheet]]: the tree root "+" menu ([[tree-root-new-menu]]) ships as the same
+  dropdown as the other menus; menus as a bottom sheet below 768px come later (owner, 2026-12-11).
