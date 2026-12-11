@@ -1,6 +1,6 @@
 ---
 title: "feat(editor): drop files like an email — note-folder uploads and attachment chips"
-status: in-progress
+status: done
 priority: P1
 updated: 2026-12-11
 github_issue: 260
