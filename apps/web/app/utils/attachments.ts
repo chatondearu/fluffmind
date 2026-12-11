@@ -124,6 +124,15 @@ export function resolveAttachment(noteId: string, target: string, embed: boolean
   return name ? byName(name, attachments) : { missing: true }
 }
 
+/**
+ * The upload call for a file added to note `noteId` (ADR-029 § 1): into `attachments/` of the
+ * note's folder; a note at the vault root names no folder (the vault's own target).
+ */
+export function uploadPath(name: string, noteId: string): string {
+  const folder = folderOf(noteId)
+  return `attachments?name=${encodeURIComponent(name)}${folder ? `&folder=${encodeURIComponent(folder)}` : ''}`
+}
+
 /** The note-relative link the app writes (ADR-026 § 2): `../attachments/a.png` from `projects/plan`. */
 export function relativeLink(noteId: string, attachmentPath: string): string {
   const from = folderOf(noteId).split('/').filter(Boolean)

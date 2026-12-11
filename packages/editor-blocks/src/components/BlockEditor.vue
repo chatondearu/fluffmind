@@ -12,7 +12,7 @@ import {
 } from '../block-text'
 import { blockEditorContextKey, type BlockSurface } from '../block-editor-context'
 import { useEditorT } from '../editor-i18n'
-import { type EditorFiles, imageView, transferFiles, uploadIntoBlocks } from '../files'
+import { type EditorFiles, fileView, imageView, transferFiles, uploadIntoBlocks } from '../files'
 import { createBlockId } from '../ids'
 import { splitInlinesAt } from '../inline-marks'
 import type { PreviewLinks } from '../inline-dom'
@@ -98,10 +98,12 @@ function today(): string {
   return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-')
 }
 
-/** The vault attachment an image block shows, when this editor may delete it. */
+/** The vault attachment an image block or a chip shows, when this editor may delete it. */
 function deletablePath(block: BlockNode | undefined): string | undefined {
-  if (block?.type !== 'image' || block.uploading || isReadonly.value || !files.value?.remove) return undefined
-  return imageView(block.url ?? '', !!block.embed, files.value)?.path
+  if (!block || block.uploading || isReadonly.value || !files.value?.remove) return undefined
+  if (block.type === 'image') return imageView(block.url ?? '', !!block.embed, files.value)?.path
+  if (block.type === 'file') return fileView(block.url ?? '', !!block.embed, files.value)?.path
+  return undefined
 }
 
 const menuCommands = computed<BlockMenuCommand[]>(() => {
@@ -119,15 +121,15 @@ const menuCommands = computed<BlockMenuCommand[]>(() => {
 })
 
 const menuOptions = computed<MenuOption[]>(() => menuCommands.value.map((command, i, all) => command === 'delete'
-  ? { id: `${listId}-del`, label: t('menu.delete'), danger: true, separated: all[i - 1] !== 'deleteFile' }
+  ? { id: `${listId}-del`, label: t('menu.delete'), danger: true, separated: i > 0 && all[i - 1] !== 'deleteFile' }
   : command === 'deleteFile'
-    ? { id: `${listId}-file`, label: t('menu.deleteFile'), danger: true, separated: true }
+    ? { id: `${listId}-file`, label: t('menu.deleteFile'), danger: true, separated: i > 0 }
     : command === 'edit'
       ? { id: `${listId}-edit`, label: t('menu.edit') }
       : { id: `${listId}-${i}`, label: t(`slash.${command.key}`), hint: command.type === 'date' ? today() : command.hint, separated: all[i - 1] === 'edit' }))
 
-/** "Edit" is no "Turn into": a menu that starts with it is the block's actions. */
-const blockMenuTitle = computed(() => menuCommands.value[0] === 'edit' ? t('menu.blockActions') : t('menu.turnInto'))
+/** "Edit" and "Delete…" are no "Turn into": a menu that starts with one is the block's actions. */
+const blockMenuTitle = computed(() => typeof menuCommands.value[0] === 'string' ? t('menu.blockActions') : t('menu.turnInto'))
 
 const isDragging = computed(() => dragFromBlockId.value !== null)
 
@@ -716,6 +718,28 @@ let menuCount = 0
 .attachment-card .card-name { font-size: var(--fm-text-ui); font-weight: 500; color: var(--fm-ink); }
 .attachment-card .card-size { font-size: var(--fm-text-caption); color: var(--fm-slate); }
 .pdf-frame .file-name, .attachment-card .file-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* DESIGN.md `attachment-chip` (ADR-029 § 6): a link to a vault file alone on its line. */
+.file-block { padding: 0.1875rem 0; border-radius: var(--fm-radius-md); outline: none; }
+.file-block:focus { outline: var(--fm-focus-width) solid var(--fm-primary); outline-offset: var(--fm-space-xxs); }
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--fm-space-xs);
+  max-width: 100%;
+  padding: var(--fm-space-xs) var(--fm-space-sm);
+  border: 0.0625rem solid var(--fm-hairline);
+  border-radius: var(--fm-radius-md);
+  color: var(--fm-charcoal);
+  font-size: var(--fm-text-ui);
+  line-height: 1.5;
+  text-decoration: none;
+}
+a.attachment-chip:hover { background: var(--fm-surface); }
+a.attachment-chip:focus-visible { outline: var(--fm-focus-width) solid var(--fm-primary); outline-offset: var(--fm-focus-width); }
+.attachment-chip .chip-icon { width: 1rem; height: 1rem; flex: none; color: var(--fm-slate); }
+.attachment-chip .chip-name { min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+.attachment-chip .chip-dot, .attachment-chip .chip-size { flex: none; font-size: var(--fm-text-caption); color: var(--fm-slate); }
+.attachment-chip.broken { border-style: dashed; color: var(--fm-slate); }
 .blocks > .add-block { margin-top: var(--fm-space-xs); padding: 0 var(--fm-space-xs); color: var(--fm-slate); }
 .blocks > .add-block .add-block-icon { width: 1rem; height: 1rem; }
 .block-menu {
@@ -750,5 +774,7 @@ let menuCount = 0
 .block-menu-sep { height: 0.0625rem; margin: var(--fm-space-xxs) 0; background: var(--fm-hairline); }
 @media (max-width: 47.99rem) {
   .block > .handle { display: none; }
+  /* Touch targets ≥ 44px (DESIGN.md § Accessibility). */
+  .attachment-chip { min-height: 2.75rem; }
 }
 </style>

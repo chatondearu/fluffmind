@@ -23,6 +23,7 @@ import {
   resolveAttachment,
   uploadError,
   uploadName,
+  uploadPath,
   uploadPrecheck,
 } from '../../utils/attachments'
 import { useNoteAutosave } from '../../composables/useNoteAutosave'
@@ -126,7 +127,7 @@ async function upload(file: File, pasted: boolean): Promise<string | null> {
   // The note the upload started in: the link is relative to it, even if it moves meanwhile.
   const note = noteId.value
   try {
-    const { path } = await $fetch<{ path: string }>(vaultApi(props.vault, `attachments?name=${encodeURIComponent(name)}`), {
+    const { path } = await $fetch<{ path: string }>(vaultApi(props.vault, uploadPath(name, note)), {
       method: 'POST',
       body: file,
       headers: { 'Content-Type': 'application/octet-stream' },
@@ -163,8 +164,9 @@ const files = computed<EditorFiles>(() => {
       if ('ambiguous' in found) return { broken: 'ambiguous', count: found.ambiguous }
       if (!('path' in found)) return { broken: 'missing' }
       const src = attachmentApi(props.vault, found.path)
-      if (isImageAttachment(found.path)) return { src, path: found.path }
-      if (isPdfAttachment(found.path)) return { pdf: src, path: found.path, size: list.find(a => a.path === found.path)!.size }
+      const size = list.find(a => a.path === found.path)!.size
+      if (isImageAttachment(found.path)) return { src, path: found.path, size }
+      if (isPdfAttachment(found.path)) return { pdf: src, path: found.path, size }
       return { broken: 'file', open: src, path: found.path }
     },
     upload: canChangeFiles.value ? upload : undefined,

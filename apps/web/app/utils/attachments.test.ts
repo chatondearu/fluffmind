@@ -11,6 +11,7 @@ import {
   resolveAttachment,
   uploadError,
   uploadName,
+  uploadPath,
   uploadPrecheck,
   type AttachmentEntry,
 } from './attachments'
@@ -110,6 +111,14 @@ describe('attachmentLinkText (the `[[` picker, card A3)', () => {
 
   it('tells a PDF from an image', () => {
     expect([isPdfAttachment('a/Doc.PDF'), isPdfAttachment('a.png'), isImageAttachment('a.pdf')]).toEqual([true, false, false])
+  })
+})
+
+describe('uploadPath (ADR-029 § 1)', () => {
+  it('names the note\'s folder; a note at the root names none', () => {
+    expect(uploadPath('photo.png', 'index')).toBe('attachments?name=photo.png')
+    expect(uploadPath('Quote #1.pdf', 'clients/acme')).toBe('attachments?name=Quote%20%231.pdf&folder=clients')
+    expect(uploadPath('a.png', 'a b/c&d/note')).toBe('attachments?name=a.png&folder=a%20b%2Fc%26d')
   })
 })
 

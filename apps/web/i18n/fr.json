@@ -83,11 +83,14 @@
     },
     "content": "Contenu de la note",
     "file": {
+      "chip": "{name}, {size}",
       "deleteBody": "{path} quitte le vault. Les notes qui l’affichent gardent leur ligne. Dans un vault synchronisé avec Git, le fichier reste dans son historique.",
       "deleteConfirm": "Supprimer le fichier",
       "deleted": "{path} supprimé",
       "deleteFailed": "Le fichier n’a pas pu être supprimé.",
-      "deleteTitle": "Supprimer ce fichier ?"
+      "deleteTitle": "Supprimer ce fichier ?",
+      "label": "Fichier : {name}",
+      "unsafe": "Cette adresse ne peut pas être ouverte"
     },
     "format": {
       "bold": "Gras",

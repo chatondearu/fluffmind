@@ -4,6 +4,7 @@ import CalloutBlock from './components/blocks/CalloutBlock.vue'
 import CodeBlock from './components/blocks/CodeBlock.vue'
 import DividerBlock from './components/blocks/DividerBlock.vue'
 import FallbackBlock from './components/blocks/FallbackBlock.vue'
+import FileBlock from './components/blocks/FileBlock.vue'
 import ImageBlock from './components/blocks/ImageBlock.vue'
 import LineBlock from './components/blocks/LineBlock.vue'
 import MermaidBlock from './components/blocks/MermaidBlock.vue'
@@ -26,6 +27,7 @@ export function registerDefaultBlocks(): void {
   defineBlock({ type: 'callout', component: CalloutBlock as Component })
   defineBlock({ type: 'divider', component: DividerBlock as Component })
   defineBlock({ type: 'image', component: ImageBlock as Component })
+  defineBlock({ type: 'file', component: FileBlock as Component })
   defineBlock({ type: 'code', component: CodeBlock as Component })
   defineBlock({ type: 'mermaid', component: MermaidBlock as Component })
   defineBlock({ type: 'table', component: TableBlock as Component })

@@ -37,7 +37,7 @@ export interface BlockEditorContext {
   openBlockMenu: (blockId: string, anchor: DOMRect) => void
   /** The host's vault files (image targets, uploads); undefined: none. */
   files: Ref<EditorFiles | undefined>
-  /** Uploads `files` into image lines after this block, in order (paste, drop, picker). */
+  /** Uploads `files` into lines after this block, in order (paste, drop, picker): images, or chips. */
   insertFiles: (afterBlockId: string, files: File[], pasted?: boolean) => void
 }
 

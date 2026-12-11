@@ -228,7 +228,7 @@ const OBSIDIAN_NOTE = '# Obsidian\n\n![[diagram.png]]\n'
 // An HTML page named `.png`: never served, never uploaded (the type is checked by its bytes).
 const HTML_PNG = '<html><head><title>page</title></head><body><script>document.title = "pwned"</script></body></html>\n'
 
-test('attachments: paste, drop and Attach file upload into attachments/; a reader cannot; size and type refused (card A4)', async ({ page, browser }) => {
+test('attachments: paste, drop and Attach file upload into the note\'s attachments/; a reader cannot; size and type refused (cards A4, MR3)', async ({ page, browser }) => {
   const bin = process.env.PARITY_APP_BIN
   test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
   test.setTimeout(120_000)
@@ -250,7 +250,8 @@ test('attachments: paste, drop and Attach file upload into attachments/; a reade
     await expect.poll(listed).toBe(2)
     await expect.poll(async () => (await page.request.get(`${url}/api/notes/guides/upload?vault=handbook`)).status()).toBe(200)
     const main = page.getByRole('main')
-    const img = (file: string) => main.locator(`img[src="/api/attachments/attachments/${file}?vault=handbook"]`)
+    // Uploads go next to the note (ADR-029 § 1): `guides/attachments/`.
+    const img = (file: string) => main.locator(`img[src="/api/attachments/guides/attachments/${file}?vault=handbook"]`)
 
     // A `.png` that is HTML, opened top-level: 415, not a page, nothing runs.
     const fake = await page.goto(`${url}/api/attachments/docs/page.png?vault=handbook`)
@@ -268,20 +269,20 @@ test('attachments: paste, drop and Attach file upload into attachments/; a reade
     await first.click()
     const started = Date.now()
     await pasteFile(first, { name: 'image.png', type: 'image/png', bytes: [...PNG] })
-    const pasted = main.locator('img[src^="/api/attachments/attachments/pasted-"]')
+    const pasted = main.locator('img[src^="/api/attachments/guides/attachments/pasted-"]')
     await expect(pasted).toHaveJSProperty('naturalWidth', 1)
     const pasteMs = Date.now() - started
     test.info().annotations.push({ type: 'paste to image', description: `${pasteMs} ms` })
     expect(pasteMs).toBeLessThan(2000)
 
-    // Drop a PDF on "Second": its name is sanitized; headless Chromium shows the card.
+    // Drop a PDF on "Second": its name is sanitized; it is a link line, shown as a chip.
     await page.getByTestId('block-text').filter({ hasText: 'Second' }).evaluate((el, bytes) => {
       const dt = new DataTransfer()
       dt.items.add(new File([new Uint8Array(bytes)], 'Spec sheet.pdf', { type: 'application/pdf' }))
       el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }))
       el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
     }, [...Buffer.from(PDF)])
-    await expect(page.getByTestId('attachment-card')).toContainText('Spec-sheet.pdf')
+    await expect(page.getByTestId('attachment-chip')).toContainText('Spec-sheet.pdf')
 
     // The top bar's button opens the file picker.
     const chooser = page.waitForEvent('filechooser')
@@ -289,23 +290,24 @@ test('attachments: paste, drop and Attach file upload into attachments/; a reade
     await (await chooser).setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: PNG })
     await expect(img('photo.png')).toHaveJSProperty('naturalWidth', 1)
 
-    // The note on disk: one note-relative line per file; the files byte for byte (Q6).
+    // The note on disk: one note-relative line per file (an image embed, a link for the PDF); the
+    // files byte for byte (Q6).
     const note = path.join(vault, 'guides/upload.md')
-    await expect.poll(() => readFileSync(note, 'utf8').match(/^!\[\]\(\.\.\/attachments\//gm)?.length ?? 0).toBe(3)
+    await expect.poll(() => readFileSync(note, 'utf8').match(/^!?\[[^\]]*\]\(attachments\//gm)?.length ?? 0).toBe(3)
     const saved = readFileSync(note, 'utf8')
-    const name = /^!\[\]\(\.\.\/attachments\/(pasted-\d{8}-\d{6}\.png)\)$/m.exec(saved)?.[1]
+    const name = /^!\[\]\(attachments\/(pasted-\d{8}-\d{6}\.png)\)$/m.exec(saved)?.[1]
     expect(name, saved).toBeTruthy()
-    expect(saved).toMatch(/^!\[\]\(\.\.\/attachments\/Spec-sheet\.pdf\)$/m)
-    expect(saved).toMatch(/^!\[\]\(\.\.\/attachments\/photo\.png\)$/m)
-    expect(readFileSync(path.join(vault, 'attachments', name!)).equals(PNG)).toBe(true)
-    expect(readFileSync(path.join(vault, 'attachments/photo.png')).equals(PNG)).toBe(true)
-    expect(readFileSync(path.join(vault, 'attachments/Spec-sheet.pdf'), 'utf8')).toBe(PDF)
+    expect(saved).toMatch(/^\[Spec-sheet\.pdf\]\(attachments\/Spec-sheet\.pdf\)$/m)
+    expect(saved).toMatch(/^!\[\]\(attachments\/photo\.png\)$/m)
+    expect(readFileSync(path.join(vault, 'guides/attachments', name!)).equals(PNG)).toBe(true)
+    expect(readFileSync(path.join(vault, 'guides/attachments/photo.png')).equals(PNG)).toBe(true)
+    expect(readFileSync(path.join(vault, 'guides/attachments/Spec-sheet.pdf'), 'utf8')).toBe(PDF)
 
     // After a reload, from the saved lines.
     await page.reload()
     await expect(img(name!)).toHaveJSProperty('naturalWidth', 1)
     await expect(img('photo.png')).toHaveJSProperty('naturalWidth', 1)
-    await expect(page.getByTestId('attachment-card')).toContainText('Spec-sheet.pdf')
+    await expect(page.getByTestId('attachment-chip')).toContainText('Spec-sheet.pdf')
 
     // Over 25 MiB: refused before sending; HTML named `.png`: the binary's 415. Each says why.
     await first.click()
@@ -314,8 +316,8 @@ test('attachments: paste, drop and Attach file upload into attachments/; a reade
     await pasteFile(first, { name: 'fake.png', type: 'image/png', bytes: [...Buffer.from(HTML_PNG)] })
     await expect(page.getByRole('alert').filter({ hasText: 'fake.png cannot be attached' })).toBeVisible()
     await expect(page.getByTestId('upload-placeholder')).toHaveCount(0)
-    expect(existsSync(path.join(vault, 'attachments/big.png'))).toBe(false)
-    expect(existsSync(path.join(vault, 'attachments/fake.png'))).toBe(false)
+    expect(existsSync(path.join(vault, 'guides/attachments/big.png'))).toBe(false)
+    expect(existsSync(path.join(vault, 'guides/attachments/fake.png'))).toBe(false)
 
     // A read member sees the files, has no way to add one, and the binary refuses it (403).
     const reader = await browser.newContext()
@@ -323,7 +325,7 @@ test('attachments: paste, drop and Attach file upload into attachments/; a reade
       const readerPage = await reader.newPage()
       await signIn(readerPage.request, url, READER)
       await readerPage.goto(`${url}/v/handbook/n/guides/upload`)
-      await expect(readerPage.getByRole('main').locator('img[src="/api/attachments/attachments/photo.png?vault=handbook"]')).toHaveJSProperty('naturalWidth', 1)
+      await expect(readerPage.getByRole('main').locator('img[src="/api/attachments/guides/attachments/photo.png?vault=handbook"]')).toHaveJSProperty('naturalWidth', 1)
       await expect(readerPage.getByRole('button', { name: 'Attach file' })).toHaveCount(0)
       await expect(readerPage.getByTestId('file-picker')).toHaveCount(0)
       await pasteFile(readerPage.getByTestId('block-text').filter({ hasText: 'First' }), { name: 'image.png', type: 'image/png', bytes: [...PNG] })
@@ -455,6 +457,154 @@ test('attachments: a file dropped outside the editor stays out; the image block 
     await page.keyboard.press('Backspace')
     await expect(main.getByTestId('image-block')).toHaveCount(0)
     await expect.poll(() => readFileSync(path.join(vault, 'guides/image.md'), 'utf8')).not.toContain('A cat')
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
+const CHIP_NOTE = '# Acme\n\nIntro\n\n[[spec.pdf]]\n\n[spec](../files/spec.pdf)\n\nSee [[spec.pdf]] and [spec](../files/spec.pdf) inline.\n\nEnd\n'
+
+test('attachments: files dropped next to the note, images inline, other files as chips; the chip\'s keys and menu (card MR3)', async ({ page, browser }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const { startInstance } = await import('./instances.mjs')
+  const out = path.join(__dirname, '../../target/parity-attachments-chips')
+  const instance = await startInstance({ bin, out, port: await freePort(), team: true, only: 'handbook' })
+  try {
+    const { url } = instance
+    const vault = path.join(out, 'vaults/handbook')
+    mkdirSync(path.join(vault, 'files'), { recursive: true })
+    mkdirSync(path.join(vault, 'clients'), { recursive: true })
+    writeFileSync(path.join(vault, 'files/spec.pdf'), PDF)
+    writeFileSync(path.join(vault, 'clients/acme.md'), CHIP_NOTE)
+    await signIn(page.request, url, ADMIN)
+    await addReader(page.request, url)
+    await expect.poll(async () => (await (await page.request.get(`${url}/api/attachments?vault=handbook`)).json()).attachments.length).toBe(1)
+    await expect.poll(async () => (await page.request.get(`${url}/api/notes/clients/acme?vault=handbook`)).status()).toBe(200)
+
+    await page.goto(`${url}/v/handbook/n/clients/acme`)
+    const main = page.getByRole('main')
+    const spec = '/api/attachments/files/spec.pdf?vault=handbook'
+
+    // Hand-written links alone on a line are chips (name and size, a link to the file in a new
+    // tab); the same links in a sentence stay inline links.
+    const chips = main.getByTestId('attachment-chip')
+    await expect(chips).toHaveCount(2)
+    await expect(chips.first()).toHaveAccessibleName(/^spec\.pdf, \d+\s?B$/)
+    await expect(chips.nth(1)).toHaveAccessibleName(/^spec, \d+\s?B$/)
+    for (const chip of [chips.first(), chips.nth(1)]) {
+      await expect(chip).toHaveAttribute('href', spec)
+      await expect(chip).toHaveAttribute('target', '_blank')
+      await expect(chip).toHaveAttribute('rel', 'noopener noreferrer')
+    }
+    const sentence = main.getByTestId('block-text').filter({ hasText: 'inline.' })
+    await expect(sentence.getByTestId('attachment-link')).toHaveText(['spec.pdf', 'spec'])
+
+    // A reader: chips that open, no focusable line, no block menu, no Delete file.
+    const reader = await browser.newContext()
+    try {
+      const readerPage = await reader.newPage()
+      await signIn(readerPage.request, url, READER)
+      await readerPage.goto(`${url}/v/handbook/n/clients/acme`)
+      await expect(readerPage.getByTestId('attachment-chip').first()).toHaveAttribute('href', spec)
+      await expect(readerPage.getByRole('group', { name: /^File:/ })).toHaveCount(0)
+      await expect(readerPage.getByText('Delete file')).toHaveCount(0)
+    }
+    finally {
+      await reader.close()
+    }
+
+    // Drop an image and a PDF on "Intro": both in `clients/attachments/`, an image line (no field
+    // shown) and a link line (a chip); the hand-written lines keep their bytes.
+    await main.getByTestId('block-text').filter({ hasText: 'Intro' }).evaluate((el, bytes) => {
+      const dt = new DataTransfer()
+      dt.items.add(new File([new Uint8Array(bytes.png)], 'photo.png', { type: 'image/png' }))
+      dt.items.add(new File([new Uint8Array(bytes.pdf)], 'Quote.pdf', { type: 'application/pdf' }))
+      el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }))
+      el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
+    }, { png: [...PNG], pdf: [...Buffer.from(PDF)] })
+    const image = main.getByTestId('image-block')
+    await expect(image.locator('img[src="/api/attachments/clients/attachments/photo.png?vault=handbook"]')).toHaveJSProperty('naturalWidth', 1)
+    await expect(image.locator('input')).toHaveCount(0)
+    const quote = chips.filter({ hasText: 'Quote.pdf' })
+    await expect(quote).toHaveAttribute('href', '/api/attachments/clients/attachments/Quote.pdf?vault=handbook')
+    await expect(quote).toHaveAccessibleName(/^Quote\.pdf, \d+\s?B$/)
+    const note = path.join(vault, 'clients/acme.md')
+    const dropped = CHIP_NOTE.replace('Intro\n\n', 'Intro\n\n![](attachments/photo.png)\n\n[Quote.pdf](attachments/Quote.pdf)\n\n')
+    await expect.poll(() => readFileSync(note, 'utf8')).toBe(dropped)
+    expect(readFileSync(path.join(vault, 'clients/attachments/photo.png')).equals(PNG)).toBe(true)
+    expect(readFileSync(path.join(vault, 'clients/attachments/Quote.pdf'), 'utf8')).toBe(PDF)
+
+    // Paste a screenshot on "End": an image line, next to the note too.
+    const end = main.getByTestId('block-text').filter({ hasText: 'End' })
+    await end.click()
+    await pasteFile(end, { name: 'image.png', type: 'image/png', bytes: [...PNG] })
+    await expect(main.locator('img[src^="/api/attachments/clients/attachments/pasted-"]')).toHaveJSProperty('naturalWidth', 1)
+    await expect.poll(() => readFileSync(note, 'utf8')).toMatch(/^End\n\n!\[\]\(attachments\/pasted-\d{8}-\d{6}\.png\)\n$/m)
+
+    // Keyboard only: ↓ from "Intro" reaches the image, then the chip's line (a ring).
+    const quoteBlock = main.getByTestId('file-block').filter({ hasText: 'Quote.pdf' })
+    await main.getByTestId('block-text').filter({ hasText: 'Intro' }).click()
+    await page.keyboard.press('End')
+    await page.keyboard.press('ArrowDown')
+    await expect(image).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(quoteBlock).toBeFocused()
+    await expect(quoteBlock).toHaveAccessibleName('File: Quote.pdf')
+    expect(await quoteBlock.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid')
+
+    // ⌘/: the block menu, "Delete file" and "Delete block" only; Esc closes it.
+    await page.keyboard.press('ControlOrMeta+/')
+    const menu = page.getByRole('listbox', { name: 'Block actions' })
+    await expect(menu.getByRole('option')).toHaveText(['Delete file', 'Delete block'])
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(quoteBlock).toBeFocused()
+
+    // Enter: an empty line below; ↑ / ↓ reach the neighbours.
+    await page.keyboard.press('Enter')
+    const below = main.locator('.block', { has: quoteBlock }).locator('xpath=following-sibling::div[1]').locator('[contenteditable]')
+    await expect(below).toBeFocused()
+    await expect(below).toHaveText('')
+    await page.keyboard.press('ArrowUp')
+    await expect(quoteBlock).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(image).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(quoteBlock).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(below).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(quoteBlock).toBeFocused()
+
+    // Tab then Enter on the link: the file in a new tab.
+    await page.keyboard.press('Tab')
+    await expect(quote).toBeFocused()
+    const popup = page.waitForEvent('popup')
+    await page.keyboard.press('Enter')
+    const tab = await popup
+    await expect(tab).toHaveURL(`${url}/api/attachments/clients/attachments/Quote.pdf?vault=handbook`)
+    await tab.close()
+
+    // Back on the line, Backspace deletes the block; the file stays.
+    await page.keyboard.press('Shift+Tab')
+    await expect(quoteBlock).toBeFocused()
+    await page.keyboard.press('Backspace')
+    await expect(quoteBlock).toHaveCount(0)
+    await expect.poll(() => readFileSync(note, 'utf8')).not.toContain('Quote.pdf')
+    expect(existsSync(path.join(vault, 'clients/attachments/Quote.pdf'))).toBe(true)
+
+    // "Delete file" asks first, then the file goes and its chips show it missing.
+    await main.getByTestId('file-block').first().focus()
+    await page.keyboard.press('ControlOrMeta+/')
+    await expect(menu.getByRole('option').first()).toHaveText('Delete file')
+    await page.keyboard.press('Enter')
+    const confirm = page.getByRole('dialog', { name: 'Delete this file?' })
+    await confirm.getByRole('button', { name: 'Delete file' }).click()
+    await expect(main.getByTestId('attachment-chip').filter({ hasText: 'File not found' })).toHaveCount(2)
+    expect((await page.request.get(`${url}${spec}`)).status()).toBe(404)
   }
   finally {
     await instance.stop()

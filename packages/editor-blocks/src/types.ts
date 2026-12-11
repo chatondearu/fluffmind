@@ -14,6 +14,8 @@ export type BlockType =
   | 'blockquote'
   | 'divider'
   | 'image'
+  /** A line that is only a link to a vault file: an attachment chip (ADR-029 § 6). */
+  | 'file'
   | 'callout'
   | 'mermaid'
   | 'fallback'
@@ -56,15 +58,18 @@ export interface BlockNode {
   inlines?: InlineNode[]
   children?: BlockNode[]
   rows?: TableRow[]
-  /** `fallback`: the source of a node the editor does not model, written back as is. */
+  /**
+   * `fallback`: the source of a node the editor does not model, written back as is. `file`: its
+   * link as written (`[name](path)`, `[[target|name]]`), also written back as is.
+   */
   raw?: string
-  /** Image / link URL. */
+  /** Image / link URL; `file`: the link's target. */
   url?: string
-  /** Image alt text. */
+  /** Image alt text; `file`: the link's text (plain), '' when it has none. */
   alt?: string
   /** Image title attribute. */
   title?: string
-  /** Image: an Obsidian embed `![[url|alt]]` instead of `![alt](url)`. */
+  /** Image: an Obsidian embed `![[url|alt]]` instead of `![alt](url)`; `file`: a wikilink `[[url|alt]]`. */
   embed?: boolean
   /** Embed: Obsidian's size suffix as written (`300`, `300x200`: width, then height). */
   size?: string

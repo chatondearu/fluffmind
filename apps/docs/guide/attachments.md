@@ -15,29 +15,36 @@ upload control). Four ways, all doing the same thing:
 - **Attach file**: the paperclip in the top bar; on a phone, the `⋯` menu of the bottom bar.
 - The slash command **Image or file** (`/file`).
 
-Each file gets its own line after the one you were on ("Uploading photo.png…", then the image).
-Several files at once keep their order. A file that cannot be added is removed from the note and
+Each file gets its own line after the one you were on ("Uploading photo.png…", then the file):
+an image shows in the page, any other file (a PDF) as a **file chip**, its name and size, which
+opens it. Several files at once keep their order. A file that cannot be added is removed from the note and
 a message says why: too large, a type that is not allowed, no permission, the GitHub vault's size
 limit, or the network.
 
 ## Where the files go
 
-- Into the folder `attachments/` at the vault root. When the vault lists `content_roots` (a code
-  repository whose notes live in `docs/`, say), into `attachments/` inside the first one
+- Next to the note: into the folder `attachments/` of the note's folder, created when missing
+  (a file added to `clients/acme.md` goes to `clients/attachments/`). A note at the top of the
+  vault uses `attachments/` at the vault root, or, when the vault lists `content_roots` (a code
+  repository whose notes live in `docs/`, say), `attachments/` inside the first one
   (`docs/attachments/`): the app writes nowhere else.
+- Files added before this rule stay where they are (the root `attachments/` folder): nothing is
+  moved for you.
 - The name is made safe for every system: spaces become `-`, characters such as `#`, `%`, `?` or
   brackets are dropped, the extension is lower-cased (`Contract (final).PDF` →
   `Contract-final.pdf`). A name already taken gets `-1`, `-2`, …: an upload never replaces a file.
 - A pasted screenshot that the browser names `image.png` is saved as
   `pasted-YYYYMMDD-HHMMSS.png`.
 
-The note gets one standard Markdown line, with a path **relative to the note**:
+The note gets one standard Markdown line, with a path **relative to the note**: an image is
+embedded, any other file is linked:
 
 ```md
-![](../attachments/photo.png)
+![](attachments/photo.png)
+[Quote.pdf](attachments/Quote.pdf)
 ```
 
-from `projects/plan.md`. That form shows the image on github.com, in VS Code, in Obsidian (its
+That form shows the image (and links the PDF) on github.com, in VS Code, in Obsidian (its
 "relative path" setting) and in any Markdown tool.
 
 ## Edit an image
@@ -81,8 +88,16 @@ photo apps can) if the vault is shared or public.
 - **PDFs**: the same two forms with a `.pdf`. On a computer, the browser's own PDF viewer shows it
   in the page, with **Open** for the full viewer in a new tab. On a phone, or in a browser without
   an inline viewer, a file card shows its name and size, with **Open**.
-- **Links**: `[[spec.pdf]]`, `[[photo.png]]` or `[the spec](../attachments/spec.pdf)` open the
-  file in a new tab. Typing `[[` suggests files under **Attachments**, after the notes.
+- **File chips**: a line that is only a link to a file, `[[spec.pdf]]`, `[[spec.pdf|The spec]]`
+  or `[the spec](../files/spec.pdf)`, shows as a chip: the file's icon, its name (the link text,
+  else the file name) and its size. Click it (or Tab to it, then `Enter`) to open the file in a
+  new tab. With the line itself focused (the arrow keys reach it), `Enter` adds a line below,
+  `↑` / `↓` go to the next block, `Backspace` / `Delete` remove the line (the file stays), and
+  `⌘/` (`Ctrl+/`) opens its menu: **Delete file** and **Delete block**. To change the link's
+  text or target, switch to Markdown mode. Showing a chip never changes the line on disk.
+- **Links in a sentence**: `See [[spec.pdf]] and [the spec](../attachments/spec.pdf).` keeps
+  them as links that open the file in a new tab. Typing `[[` suggests files under
+  **Attachments**, after the notes.
 - A file that cannot be found shows its line and "File not found"; two files with the same name
   anywhere in the vault show "2 files named photo.png" (write the path, `![[assets/photo.png]]`).
 
@@ -92,8 +107,8 @@ none of its files.
 
 ## Delete a file
 
-Anyone who can write in the vault can delete a file: **Delete file** in an image's block menu, or
-on a PDF's frame or card, then confirm. The file leaves the vault; notes that show it keep their
+Anyone who can write in the vault can delete a file: **Delete file** in an image's or a file
+chip's block menu, or on a PDF's frame or card, then confirm. The file leaves the vault; notes that show it keep their
 line, which then says "File not found". The app does not check whether other notes still use
 the file.
 
@@ -114,7 +129,7 @@ the repository must stay small.
 
 ## Remote servers
 
-On a vault of a [remote server](./remote-servers.md), images and PDFs show and open, but you
+On a vault of a [remote server](./remote-servers.md), images, PDFs and file chips show and open, but you
 cannot upload or delete a file yet: those controls are hidden there. Open the server's own address
 to add files to it.
 

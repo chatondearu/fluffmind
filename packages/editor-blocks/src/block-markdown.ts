@@ -34,8 +34,9 @@ export function hasMarkdownBlockSyntax(text: string): boolean {
 
 /** Promote a block's plain text into typed block(s) after markdown parsing on blur. */
 export function promoteBlockFromMarkdown(block: BlockNode): BlockNode[] {
-  // A callout's blocks are promoted by its own editor, never re-parsed from its text.
-  if (block.type === 'callout') return [block]
+  // A callout's blocks are promoted by its own editor, never re-parsed from its text; a chip's
+  // text is its link's (`[# 1](a.pdf)` is no heading).
+  if (block.type === 'callout' || block.type === 'file') return [block]
   const callout = quoteToCallout(block)
   if (callout) return [callout]
   const text = blockPlainText(block).trim()
