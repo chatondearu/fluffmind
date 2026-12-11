@@ -95,12 +95,15 @@ pub(crate) fn normalize_templates(
     raw: &str,
     content_roots: &[String],
 ) -> Result<Option<String>, String> {
-    let folder = raw.trim().trim_end_matches('/');
-    if folder.is_empty() {
+    let trimmed = raw.trim();
+    let folder = trimmed.trim_end_matches('/');
+    // Checked before the trailing `/` goes: `/` or `///` is absolute, not the default.
+    let absolute = trimmed.starts_with('/');
+    if folder.is_empty() && !absolute {
         return Ok(None);
     }
     let drive = folder.as_bytes().get(1) == Some(&b':');
-    if folder.starts_with('/') || folder.contains('\\') || folder.contains('\0') || drive {
+    if absolute || folder.contains('\\') || folder.contains('\0') || drive {
         return Err(format!(
             "templates folder \"{raw}\" must be a folder inside the vault, not an absolute path"
         ));
@@ -613,9 +616,14 @@ pub fn with_vault(text: &str, raw: &RawEntry) -> Result<String, String> {
     Ok(doc.to_string())
 }
 
-/// `templates` of one entry: trimmed and without a trailing `/`; empty removes the key.
+/// `templates` of one entry: trimmed and without a trailing `/`; empty removes the key. Only
+/// slashes (`/`, `///`) are written as they are, so `normalize_templates` refuses them.
 fn set_templates(table: &mut toml_edit::Table, templates: &str) {
-    let folder = templates.trim().trim_end_matches('/');
+    let trimmed = templates.trim();
+    let folder = match trimmed.trim_end_matches('/') {
+        "" => trimmed,
+        folder => folder,
+    };
     if folder.is_empty() {
         table.remove("templates");
     } else {
@@ -1053,6 +1061,8 @@ mod tests {
         );
         for (bad, why) in [
             ("/meta/templates", "absolute"),
+            ("/", "absolute"),
+            ("///", "absolute"),
             ("../x", "\"..\""),
             ("a/../b", "\"..\""),
             (".obsidian/t", "hidden"),
