@@ -127,6 +127,8 @@ function blockToMarkdown(block: BlockNode): string {
       }
       return `![${alt}](${url})`
     }
+    // A chip's link is written as read (its text and target are edited in Markdown mode).
+    case 'file':
     case 'fallback':
       return block.raw ?? ''
     default: {

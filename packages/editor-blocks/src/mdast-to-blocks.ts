@@ -13,8 +13,9 @@ import type {
 
 import { blocksToMarkdown } from './blocks-to-markdown'
 import { parseCalloutHead } from './callouts'
-import { embedSize, isAttachmentTarget } from './files'
+import { attachmentLinkTarget, embedSize, isAttachmentTarget } from './files'
 import { createBlockId } from './ids'
+import { inlinesToPlainText } from './inlines'
 import type { BlockNode, InlineNode, TableRow } from './types'
 import { expandTextWithWikilinks } from './wikilinks'
 
@@ -123,11 +124,35 @@ function paragraphToBlocks(node: Paragraph, source: string, depth = 0): BlockNod
     const size = parts.length && embedSize(parts.at(-1)).width ? parts.pop() : undefined
     return [block({ type: 'image', embed: true, url: embed[1]!, alt: parts.join('|'), title: '', ...(size ? { size } : {}) })]
   }
+  const chip = fileLinkToBlock(node, source, depth)
+  if (chip) return [chip]
   return [block({ type: 'paragraph', inlines: phrasingToInlines(children, source, depth) })]
 }
 
 /** `![[target]]` or `![[target|alt]]`. */
 const OBSIDIAN_EMBED = /^!\[\[([^[\]|\n]+)(?:\|([^[\]\n]*))?\]\]$/
+/** `[[target]]` or `[[target|text]]`. */
+const WIKILINK = /^\[\[([^[\]|\n]+)(?:\|([^[\]\n]*))?\]\]$/
+
+/**
+ * A paragraph that is only a link to a vault file, `[text](path)` or `[[target]]` /
+ * `[[target|text]]` with an attachment extension, on one line: an attachment chip (ADR-029
+ * § 6), written back as it was read. A link inside a sentence stays an inline link.
+ */
+function fileLinkToBlock(node: Paragraph, source: string, depth: number): BlockNode | null {
+  const only = node.children.length === 1 ? node.children[0]! : null
+  if (only?.type === 'link') {
+    const raw = sourceOf(only, source)
+    // A linked picture (`[![cover](a.png)](doc.pdf)`) keeps its picture.
+    if (!raw || raw.includes('\n') || only.children.some(child => child.type === 'image') || !attachmentLinkTarget(only.url, true)) return null
+    return block({ type: 'file', url: only.url, alt: inlinesToPlainText(phrasingToInlines(only.children, source, depth)), raw })
+  }
+  // The source, not the text's value: an escape (`\_`) is written back as it was.
+  const raw = only?.type === 'text' && only.position ? sourceOf(only, source) : ''
+  const wikilink = WIKILINK.exec(raw)
+  if (!wikilink || !isAttachmentTarget(wikilink[1]!)) return null
+  return block({ type: 'file', embed: true, url: wikilink[1]!, alt: wikilink[2] ?? '', raw })
+}
 
 function imageToBlock(node: Image): BlockNode {
   return block({

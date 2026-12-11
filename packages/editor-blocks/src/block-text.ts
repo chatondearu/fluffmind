@@ -9,7 +9,7 @@ export function blockPlainText(block: BlockNode): string {
   if (block.type === 'divider') {
     return ''
   }
-  if (block.type === 'image') {
+  if (block.type === 'image' || block.type === 'file') {
     return block.alt ?? ''
   }
   if (block.type === 'bulletList' || block.type === 'orderedList' || block.type === 'taskList') {
@@ -59,6 +59,8 @@ export function setBlockPlainText(block: BlockNode, text: string): BlockNode {
   if (block.type === 'image') {
     return { ...block, alt: text }
   }
+  // A chip's link is edited in Markdown mode only (PRD-048 § 6, before MR4).
+  if (block.type === 'file') return block
   if (block.type === 'bulletList' || block.type === 'orderedList' || block.type === 'taskList') {
     const item = block.children?.[0]
     const paragraph = item?.children?.[0]
@@ -192,7 +194,7 @@ export function splitTextAt(text: string, offset: number): [string, string] {
 }
 
 export function isBlockEmpty(block: BlockNode): boolean {
-  if (block.type === 'divider') return false
+  if (block.type === 'divider' || block.type === 'file') return false
   if (block.type === 'image') return !(block.url?.trim())
   return blockPlainText(block).length === 0
 }

@@ -83,11 +83,14 @@
     },
     "content": "Note content",
     "file": {
+      "chip": "{name}, {size}",
       "deleteBody": "{path} leaves the vault. Notes that show it keep their line. On a vault synced with Git, the file stays in its history.",
       "deleteConfirm": "Delete file",
       "deleted": "Deleted {path}",
       "deleteFailed": "The file could not be deleted.",
-      "deleteTitle": "Delete this file?"
+      "deleteTitle": "Delete this file?",
+      "label": "File: {name}",
+      "unsafe": "This address cannot be opened"
     },
     "format": {
       "bold": "Bold",

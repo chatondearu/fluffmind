@@ -112,8 +112,12 @@ a class in `server.rs::need` and a row in its route-table tests.
   (`files` prop): image lines resolve through `utils/attachments.ts` (`resolveAttachment`,
   PRD-046 § 6) against `useAttachments(vault)` (`GET /api/attachments`, refreshed on an
   `attachment` event); a writer uploads by paste, drop, the slash menu's "Image or file" and
-  "Attach file" (`useAttachTarget`: the top bar, the mobile `⋯` menu), which write
-  `![](<note-relative path>)`, and deletes from the image block's menu after a confirm. Card A3:
+  "Attach file" (`useAttachTarget`: the top bar, the mobile `⋯` menu), and deletes from the image
+  block's menu after a confirm. Since MR3 (ADR-029 § 1, 7) every upload names the note's folder
+  (`utils/attachments.ts` `uploadPath`: `&folder=<note's folder>`, none for a root note), so the
+  file lands in `<folder>/attachments/` and the line is `![](attachments/x.png)` for an image, or
+  `[x.pdf](attachments/x.pdf)` (the stored name, `files.ts` `fileLinkBlock`) for any other file.
+  Card A3:
   a vault PDF line is `PdfEmbed` (the browser's viewer in an un-sandboxed `iframe`, or the
   `attachment-card` below 768px and where `navigator.pdfViewerEnabled` is false, as in headless
   Chromium), with "Open" and a writer's "Delete file"; a wikilink or relative Markdown link with an
@@ -137,6 +141,17 @@ a class in `server.rs::need` and a row in its route-table tests.
   Backspace / Delete on the root only. The block menu starts with "Edit" for an image
   (`blockMenuCommands`, the surface's `edit()`: alt text, URL for a PDF); a missing alt text is
   help text, not an error. Browser check: the MR0 test of `e2e/parity/attachments.spec.ts`.
+- Card MR3 (ADR-029 § 6): a paragraph that is only a link to a vault file (`[text](path)`,
+  `[[target]]`, `[[target|text]]`, an attachment extension, one line) is a `file` block
+  (`mdast-to-blocks.ts` `fileLinkToBlock`), written back from its `raw` source byte for byte; a
+  link in a sentence stays inline. `FileBlock.vue` shows it as an `AttachmentChip` (DESIGN.md
+  `attachment-chip`; `files.ts` `fileView` → the host's `resolve`, which gives an image's size
+  too): name (link text, else file name) and size, the whole chip a link to the file in a new
+  tab, unresolved the `broken-embed` look. Its root is the keyboard surface with the image
+  block's keys (`imageBlockKey`; on the link only ⌘/, so Enter opens the file). Its block menu
+  is "Delete file" (a writer on a local vault: `EditorFiles.remove`, the same confirm) and
+  "Delete block"; it is never turned into another block or edited in Rendered mode (Markdown
+  mode only, until MR4). Browser check: the MR3 test of `e2e/parity/attachments.spec.ts`.
 - The editor's strings are the app's `editor.*` messages: a page mounting `BlockEditor` calls
   `provideEditorTranslate` (the package shows the key when nobody does).
 - "Today's note": `utils/daily-note.ts` (Foam template variables, `foam_template.filepath`,

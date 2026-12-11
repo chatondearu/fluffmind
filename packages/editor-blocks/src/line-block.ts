@@ -89,6 +89,8 @@ export function lineToBlock(line: string, prev: BlockNode): BlockNode {
  * paragraphs (a list, code, a table…) has no one-text form, so it cannot be turned into.
  */
 export function canConvert(block: BlockNode): boolean {
+  // A chip has no text to keep: its menu is "Delete file" and "Delete block" (PRD-048 § 6).
+  if (block.type === 'file') return false
   return block.type !== 'callout' || (block.children ?? []).every(child => child.type === 'paragraph')
 }
 

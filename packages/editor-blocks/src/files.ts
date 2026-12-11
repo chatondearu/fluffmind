@@ -4,11 +4,32 @@ import type { BlockNode } from './types'
 /** The file types a vault serves and accepts (ADR-026 § 5). */
 export const ATTACHMENT_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'pdf'] as const
 
-/** A target naming an attachment by its extension (`photo.PNG`, `doc.pdf#page=2`), not a note. */
-export function isAttachmentTarget(target: string): boolean {
+const IMAGE_EXTENSIONS: readonly string[] = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg']
+
+function extensionOf(target: string): string {
   const name = target.split('#')[0]!.trim()
   const dot = name.lastIndexOf('.')
-  return dot !== -1 && (ATTACHMENT_EXTENSIONS as readonly string[]).includes(name.slice(dot + 1).toLowerCase())
+  return dot === -1 ? '' : name.slice(dot + 1).toLowerCase()
+}
+
+/** A target naming an attachment by its extension (`photo.PNG`, `doc.pdf#page=2`), not a note. */
+export function isAttachmentTarget(target: string): boolean {
+  return (ATTACHMENT_EXTENSIONS as readonly string[]).includes(extensionOf(target))
+}
+
+/** A target naming an image by its extension: an upload of it is an image line, else a chip. */
+export function isImageTarget(target: string): boolean {
+  return IMAGE_EXTENSIONS.includes(extensionOf(target.split('?')[0]!))
+}
+
+/**
+ * A `file` block (an attachment chip) for an uploaded file: `[name](url)`, the name's `[`, `]`
+ * and `\` escaped, a URL with spaces or parentheses in `<…>` (as an image line is written).
+ */
+export function fileLinkBlock(id: string, name: string, url: string): BlockNode {
+  const text = name.replace(/[\\[\]]/g, '\\$&')
+  const destination = /[\s()]/.test(url) ? `<${url.replace(/[<>]/g, '\\$&')}>` : url
+  return { id, type: 'file', url, alt: name, raw: `[${text}](${destination})` }
 }
 
 /** Obsidian's size suffix `|300` or `|300x200` (the image's width, then height), not an alt. */
@@ -22,7 +43,8 @@ export function embedSize(size: string | undefined): { width?: number, height?: 
  * names, which a writer may delete.
  */
 export type FileView =
-  | { src: string, path?: string }
+  /** `size`: a vault file's, in bytes (an attachment chip shows it). */
+  | { src: string, path?: string, size?: number }
   /** A vault PDF: the `pdf-frame`, or the `attachment-card` where it cannot show inline. */
   | { pdf: string, path: string, size: number }
   /**
@@ -93,9 +115,10 @@ export function pastedFiles(data: Pick<DataTransfer, 'types' | 'files' | 'getDat
 }
 
 /**
- * Uploads `list` into image lines after `afterBlockId` (else at the end), in order: one
- * placeholder each at once, then each becomes the target `upload` answers, or goes when it
- * answers null. A placeholder deleted meanwhile is left out (its file is in the vault).
+ * Uploads `list` into lines after `afterBlockId` (else at the end), in order: one placeholder
+ * each at once, then each becomes the target `upload` answers (an image line for an image, an
+ * attachment chip `[name](target)` for any other file, ADR-029 § 7), or goes when it answers
+ * null. A placeholder deleted meanwhile is left out (its file is in the vault).
  */
 export async function uploadIntoBlocks(
   blocks: { get: () => BlockNode[], set: (next: BlockNode[]) => void },
@@ -116,10 +139,25 @@ export async function uploadIntoBlocks(
     const next = [...blocks.get()]
     const index = next.findIndex(block => block.id === placeholder.id)
     if (index === -1) continue
-    if (target) next[index] = { ...placeholder, url: target }
-    else next.splice(index, 1)
+    if (!target) next.splice(index, 1)
+    else if (isImageTarget(target)) next[index] = { ...placeholder, url: target }
+    // The stored file's name (the vault may have renamed it `name-1.pdf`).
+    else next[index] = fileLinkBlock(placeholder.id, target.slice(target.lastIndexOf('/') + 1), target)
     blocks.set(next)
   }
+}
+
+/**
+ * An attachment chip's file: through the host (a wikilink `embed` by Obsidian's rules, a
+ * Markdown path relative to the note); a refused path is `unsafe`; null while the vault's list
+ * loads, or with no host.
+ */
+export function fileView(url: string, embed: boolean, files?: EditorFiles): FileView | null {
+  const target = url.trim()
+  if (!target) return { broken: 'missing' }
+  const safe = embed ? target : attachmentLinkTarget(target, true)
+  if (!safe) return { broken: 'unsafe' }
+  return files ? files.resolve(safe, embed) : null
 }
 
 /**
