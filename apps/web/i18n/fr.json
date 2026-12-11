@@ -748,6 +748,9 @@
       "section": "Vault",
       "snapshotDone": "Instantané enregistré.",
       "snapshotJustNow": "Instantané à l’instant",
+      "templates": "Dossier des modèles",
+      "templatesHelp": "Les notes de ce dossier sont proposées par Nouvelle note depuis un modèle et /template",
+      "templatesPlaceholder": "templates",
       "title": "Vault · {name}"
     }
   },

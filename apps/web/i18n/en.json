@@ -748,6 +748,9 @@
       "section": "Vault",
       "snapshotDone": "Snapshot committed.",
       "snapshotJustNow": "Snapshot just now",
+      "templates": "Templates folder",
+      "templatesHelp": "Notes in this folder are offered by New note from template and /template",
+      "templatesPlaceholder": "templates",
       "title": "Vault · {name}"
     }
   },

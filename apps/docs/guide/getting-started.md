@@ -54,7 +54,12 @@ There is no account. An unlocked instance listens on loopback only.
   id = "work"
   path = "/home/me/work"
   content_roots = ["foam"]  # optional: only these folders
+  templates = "foam/meta/templates"  # optional: the templates folder
   ```
+
+  The templates folder is `templates` by default, or `<first content root>/templates` when
+  the vault has content roots. It must be a folder inside the vault (no leading `/`, no `..`,
+  no hidden folder) and inside the content roots. Vault owners change it in Settings → Vault.
 
 `fluffmind --help` lists every command (`serve`, `set-pin`, `set-password`, `mcp`, `token`,
 `migrate-from-v1`, `password-link`).
