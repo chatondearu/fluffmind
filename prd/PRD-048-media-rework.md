@@ -89,8 +89,9 @@ Attachments shipped (PRD-046, A1a–A4) but feel unfinished:
       [[../foam/board/tree-long-names|tree-long-names]]; size in the tooltip) under their folder;
       folders holding only files show; alphabetical with notes (D3a).
 - [ ] A file row click opens the file in a new tab; row menu (right-click, `⋯`, long press): Open,
-      Copy link, then for writers Move to…, Rename… (name only, extension kept), Delete… (the A2
-      confirm); drag like a note row (desktop, fine pointer, writers).
+      Copy link, then for writers Move to…, Rename… (the stem only: the extension is a fixed
+      suffix, not editable; owner, 2026-12-11), Delete… (the A2 confirm); drag like a note row
+      (desktop, fine pointer, writers).
 - [ ] Settings → Vault: "Show special folders" (on by default), per vault, kept in the browser;
       off hides any folder named `attachments` and the templates folder (PRD-049) with their
       content, in the tree only.
@@ -159,7 +160,7 @@ Attachments shipped (PRD-046, A1a–A4) but feel unfinished:
 | A3 | The chip is for a line that is only the link; inside a sentence a file link stays an inline link. Images get the chip in link mode too. |
 | A4 | `/image` replaces the slash menu's empty URL image block; `/media` replaces "Image or file". |
 | A5 | A note moved alone does not take its files; ADR-028 rewrites its links to them. |
-| A6 | A file's rename keeps its extension (`400 extension` otherwise): the type was checked for it. |
+| A6 | A file's rename keeps its extension (`400 extension` otherwise): the type was checked for it. **Owner, 2026-12-11:** in the app the rename field edits the stem only; the extension is not editable. |
 
 ## 10. Success metrics
 
