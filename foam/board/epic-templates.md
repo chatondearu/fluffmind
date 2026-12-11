@@ -2,11 +2,12 @@
 title: "epic: note templates (templates folder, Obsidian and Foam variables, new from template, /template)"
 status: backlog
 priority: P2
-updated: 2026-12-10
+updated: 2026-12-11
 ---
 
 PRD: [[../../prd/PRD-049-templates|PRD-049]] · Plan: [[../../plans/PLAN-049-templates|PLAN-049]] ·
-No new ADR (one vault entry field, client-side templating).
+No new ADR (one vault entry field, one vault-owner route to edit it,
+`PUT /api/vaults/{vault}/templates`, client-side templating).
 
 ## Goal
 
@@ -26,7 +27,7 @@ A3, A5, A6 (§ 9) are open to the owner's review and block no card. Dispatched a
 
 | # | Card | Size | Blocked by | Side |
 | - | ---- | ---- | ---------- | ---- |
-| T1 | [[templates-1-folder-setting]] | S | [[media-1-server-folder-uploads-file-moves]] | server + Settings → Vault |
+| T1 | [[templates-1-folder-setting]] | M | — | server + Settings → Vault |
 | T2 | [[templates-2-new-from-template]] | M | T1, [[tree-root-new-menu]], [[media-2-tree-files]] | SPA (variables, picker, menus) |
 | T3 | [[templates-3-slash-insert]] | M | T2, [[media-4-embed-link-modes]] | editor (`/template`, frontmatter merge) + metrics + docs |
 
