@@ -7,8 +7,9 @@ export type VaultRole = 'read' | 'write' | 'owner'
 /**
  * A remote server's vault (RS3/RS5) has the id `<server>~<vault>`, its `server` and `status`;
  * `roots`: its content roots, where Move to… goes; the first is its "Vault root" (PRD-047 Q4).
+ * `templates`: its templates folder (PRD-049 § 6); absent from an older remote = `templates`.
  */
-export interface VaultInfo { id: string, name: string, role: VaultRole, server?: RemoteServer, status?: RemoteStatus, roots?: string[] }
+export interface VaultInfo { id: string, name: string, role: VaultRole, server?: RemoteServer, status?: RemoteStatus, roots?: string[], templates?: string }
 export interface SessionInfo {
   mode: 'none' | 'pin' | 'password' | 'users'
   /** A host `git` runs snapshots (UI-8 onboarding). */

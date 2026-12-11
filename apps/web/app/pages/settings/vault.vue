@@ -29,6 +29,11 @@ const editable = computed(() => canEdit.value && !!listed?.editable && !!entry.v
 
 const name = ref(entry.value?.name ?? vault.value?.name ?? id.value)
 const roots = ref(entry.value?.contentRoots.join(', ') ?? '')
+// The templates folder (PRD-049 § 6), as `/api/vaults` resolves it; an older remote gives none.
+const templates = ref(vault.value?.templates ?? 'templates')
+// Vault owners set it (`PUT /api/vaults/{vault}/templates`), not only admins; a remote
+// vault's stays read-only here, as does a `--vault` server's.
+const templatesEditable = computed(() => owner.value && listed?.editable !== false)
 const { status: snapshot, label: snapshotLabel } = useSnapshotStatus(id.value)
 if (!server)
   snapshot.value = (await $fetch<{ snapshot?: SnapshotStatus }>(vaultApi(id.value, 'sync-status')).catch(() => null))?.snapshot
@@ -92,7 +97,26 @@ async function save() {
     })
     entry.value = next
     await loadVaults()
+    // New content roots move a default templates folder into the first one.
+    templates.value = vault.value?.templates ?? templates.value
     snapshot.value = (await $fetch<{ snapshot?: SnapshotStatus }>(vaultApi(id.value, 'sync-status')).catch(() => null))?.snapshot
+    toast.show(t('settings.vault.saved'))
+  }
+  catch (error) {
+    toast.show((error as { data?: { error?: string } }).data?.error ?? t('settings.saveFailed'), 'error')
+  }
+}
+
+async function saveTemplates() {
+  if (!templatesEditable.value) return
+  try {
+    // Empty = the default; the answer is the folder as resolved.
+    const res = await $fetch<{ templates: string }>(`/api/vaults/${encodeURIComponent(id.value)}/templates`, {
+      method: 'PUT',
+      body: { templates: templates.value.trim() },
+    })
+    templates.value = res.templates
+    await loadVaults()
     toast.show(t('settings.vault.saved'))
   }
   catch (error) {
@@ -133,7 +157,12 @@ async function remove() {
 <template>
   <div>
     <h1>{{ t('settings.vault.title', { name: vault?.name ?? id }) }}</h1>
-    <SettingsRemoteVault v-if="server" :server="server" />
+    <template v-if="server">
+      <SettingsRemoteVault :server="server" />
+      <div class="field">
+        <FluffmindTextField :model-value="templates" :label="t('settings.vault.templates')" :help="t('settings.vault.templatesHelp')" disabled />
+      </div>
+    </template>
     <template v-else>
       <p v-if="notice" class="help settings-notice">
         {{ notice }}
@@ -146,6 +175,9 @@ async function remove() {
       </div>
       <div class="field">
         <FluffmindTextField v-model="roots" :label="t('settings.vault.roots')" :help="t('settings.vault.rootsHelp')" :placeholder="t('settings.vault.rootsPlaceholder')" :disabled="!editable" @change="save" />
+      </div>
+      <div class="field">
+        <FluffmindTextField v-model="templates" :label="t('settings.vault.templates')" :help="t('settings.vault.templatesHelp')" :placeholder="t('settings.vault.templatesPlaceholder')" :disabled="!templatesEditable" @change="saveTemplates" />
       </div>
 
       <h2>{{ t('settings.vault.git') }}</h2>

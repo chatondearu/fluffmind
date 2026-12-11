@@ -83,7 +83,14 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   (UI-3, the page's `/v/<vault>/…`; the member's role on it in team mode) else the first
   configured one, SSE `/api/events` instead of `/ws/vault`; `GET /api/vaults` gives each
   vault's `name`, and `roots`, its content roots, when it has some (PRD-047 Q4: where the app's
-  Move to… goes, the first being its "Vault root"; a remote's are kept from its probe); since UI-4 `GET /api/search?q=` is the palette's title, path and body search,
+  Move to… goes, the first being its "Vault root"; a remote's are kept from its probe), and
+  `templates`, its templates folder (PRD-049 § 6: the entry's `templates`, else `templates`, or
+  `<first root>/templates` with content roots, `VaultEntry::templates_folder`; refused at start
+  and on every edit when absolute, a leading `/` included, holding `..` or a dot segment, or
+  outside the content roots, `config::normalize_templates`; a remote's kept from its probe,
+  absent from an older one = `templates`). Admins set it with the rest of the entry, the vault's
+  owners alone with `PUT /api/vaults/{vault}/templates` `{ templates }` (empty = the default;
+  answers the resolved folder; never relayed to a remote vault, 403 to a device credential); since UI-4 `GET /api/search?q=` is the palette's title, path and body search,
   `Index::find`); any other `/api/*` is a 404 (403 for a non-admin in team mode; R8
   removed the `FLUFFMIND_LEGACY_URL` proxy). Auth mode `none`: no `FLUFFMIND_CORE_TOKEN` + non-loopback `--host` exits
   with the S0 message unless `FLUFFMIND_ALLOW_OPEN=1`; every write must be JSON (CSRF
