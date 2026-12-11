@@ -525,8 +525,9 @@ test('attachments: files dropped next to the note, images inline, other files as
       el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }))
       el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
     }, { png: [...PNG], pdf: [...Buffer.from(PDF)] })
-    const image = main.getByTestId('image-block')
-    await expect(image.locator('img[src="/api/attachments/clients/attachments/photo.png?vault=handbook"]')).toHaveJSProperty('naturalWidth', 1)
+    // The dropped image's block (a pasted one comes below).
+    const image = main.getByTestId('image-block').filter({ has: page.locator('img[src*="/clients/attachments/photo.png"]') })
+    await expect(image.locator('img')).toHaveJSProperty('naturalWidth', 1)
     await expect(image.locator('input')).toHaveCount(0)
     const quote = chips.filter({ hasText: 'Quote.pdf' })
     await expect(quote).toHaveAttribute('href', '/api/attachments/clients/attachments/Quote.pdf?vault=handbook')
@@ -579,14 +580,17 @@ test('attachments: files dropped next to the note, images inline, other files as
     await page.keyboard.press('ArrowUp')
     await expect(quoteBlock).toBeFocused()
 
-    // Tab then Enter on the link: the file in a new tab.
+    // Tab then Enter on the link: the file in a new tab. Headless Chromium has no PDF viewer (a
+    // download, the tab may stay `about:blank`): the new tab's request is the check.
     await page.keyboard.press('Tab')
     await expect(quote).toBeFocused()
     const popup = page.waitForEvent('popup')
+    const opened = page.context().waitForEvent('request', r => r.url() === `${url}/api/attachments/clients/attachments/Quote.pdf?vault=handbook`)
     await page.keyboard.press('Enter')
     const tab = await popup
-    await expect(tab).toHaveURL(`${url}/api/attachments/clients/attachments/Quote.pdf?vault=handbook`)
+    await opened
     await tab.close()
+    await page.bringToFront()
 
     // Back on the line, Backspace deletes the block; the file stays.
     await page.keyboard.press('Shift+Tab')

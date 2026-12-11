@@ -111,7 +111,8 @@ export function blockFromTopLevel(node: Content, source: string, depth = 0): Blo
   }
 }
 
-function paragraphToBlocks(node: Paragraph, source: string, depth = 0): BlockNode[] {
+/** `text`: the paragraph's source, for one rebuilt without positions (a callout's first line). */
+function paragraphToBlocks(node: Paragraph, source: string, depth = 0, text = sourceOf(node, source)): BlockNode[] {
   const children = node.children
   if (children.length === 1 && children[0]!.type === 'image') {
     return [imageToBlock(children[0])]
@@ -124,7 +125,7 @@ function paragraphToBlocks(node: Paragraph, source: string, depth = 0): BlockNod
     const size = parts.length && embedSize(parts.at(-1)).width ? parts.pop() : undefined
     return [block({ type: 'image', embed: true, url: embed[1]!, alt: parts.join('|'), title: '', ...(size ? { size } : {}) })]
   }
-  const chip = fileLinkToBlock(node, source, depth)
+  const chip = fileLinkToBlock(node, source, depth, text.trim())
   if (chip) return [chip]
   return [block({ type: 'paragraph', inlines: phrasingToInlines(children, source, depth) })]
 }
@@ -139,7 +140,7 @@ const WIKILINK = /^\[\[([^[\]|\n]+)(?:\|([^[\]\n]*))?\]\]$/
  * `[[target|text]]` with an attachment extension, on one line: an attachment chip (ADR-029
  * § 6), written back as it was read. A link inside a sentence stays an inline link.
  */
-function fileLinkToBlock(node: Paragraph, source: string, depth: number): BlockNode | null {
+function fileLinkToBlock(node: Paragraph, source: string, depth: number, text: string): BlockNode | null {
   const only = node.children.length === 1 ? node.children[0]! : null
   if (only?.type === 'link') {
     const raw = sourceOf(only, source)
@@ -147,11 +148,11 @@ function fileLinkToBlock(node: Paragraph, source: string, depth: number): BlockN
     if (!raw || raw.includes('\n') || only.children.some(child => child.type === 'image') || !attachmentLinkTarget(only.url, true)) return null
     return block({ type: 'file', url: only.url, alt: inlinesToPlainText(phrasingToInlines(only.children, source, depth)), raw })
   }
-  // The source, not the text's value: an escape (`\_`) is written back as it was.
-  const raw = only?.type === 'text' && only.position ? sourceOf(only, source) : ''
-  const wikilink = WIKILINK.exec(raw)
+  // The paragraph's source, not its nodes: remark splits `[[a|The *spec*]]` into several, and an
+  // escape (`\_`) is written back as it was.
+  const wikilink = WIKILINK.exec(text)
   if (!wikilink || !isAttachmentTarget(wikilink[1]!)) return null
-  return block({ type: 'file', embed: true, url: wikilink[1]!, alt: wikilink[2] ?? '', raw })
+  return block({ type: 'file', embed: true, url: wikilink[1]!, alt: wikilink[2] ?? '', raw: text })
 }
 
 function imageToBlock(node: Image): BlockNode {
@@ -216,7 +217,7 @@ function calloutToBlock(node: Blockquote, source: string, depth: number): BlockN
     // The body's first line, past its `>` markers.
     const lineStart = newline + 1
     const marks = new RegExp(`^(?:[ \\t]*>){0,${depth}}[ \\t]*`).exec(source.slice(lineStart, end))![0]
-    const blocks = paragraphToBlocks({ type: 'paragraph', children: rest }, source, depth)
+    const blocks = paragraphToBlocks({ type: 'paragraph', children: rest }, source, depth, source.slice(lineStart + marks.length, end))
     parts.push({ blocks, start: lineStart + marks.length, end })
   }
   parts.push(...node.children.slice(1).map(child => partOf(child, source, depth)))
