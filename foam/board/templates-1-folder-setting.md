@@ -1,6 +1,6 @@
 ---
 title: "feat(server, web): per-vault templates folder (default templates/) in fluffmind.toml and Settings → Vault"
-status: ready
+status: in-progress
 priority: P2
 updated: 2026-12-11
 ---
