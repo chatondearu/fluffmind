@@ -31,8 +31,15 @@ attachment chip; files land next to the note.
   `[[target]]` / `[[target|text]]` whose target has an allowed extension to a `file` block keeping
   its source text (`blocks-to-markdown.ts` writes it back byte for byte); the app renders it as an
   `AttachmentChip` resolved by `resolveAttachment` (name = link text, else file name; size from
-  the cached list). A link inside a sentence is unchanged (A3). The `file` block registers its
-  keyboard surface (arrow in, ⌘/ block menu, Enter), as the image block of MR0.
+  the cached list). A link inside a sentence is unchanged (A3).
+- Keys on a focused chip are the image block's (owner, 2026-12-11): the `file` block registers its
+  keyboard surface (arrow in), Enter adds a line below, ↑ / ↓ move to the neighbouring block,
+  Backspace / Delete delete the block, ⌘/ opens the block menu. The file opens by click, or Tab to
+  the link then Enter.
+- The chip's block menu, until [[media-4-embed-link-modes]]: **"Delete file"** (writer, local
+  vault, with confirm) and **"Delete block"** (owner, 2026-12-11).
+- Until MR4, a chip's text or target is edited in **Markdown mode only**, not in Rendered mode
+  (owner, 2026-12-11).
 - i18n EN/FR; `apps/web/AGENTS.md` § Note page; `apps/docs/guide/attachments.md` (where files go,
   chips).
 
@@ -44,12 +51,27 @@ attachment chip; files land next to the note.
       screenshot: same as the image.
 - [ ] A hand-written `[[spec.pdf]]` and `[spec](../files/spec.pdf)` alone on a line are chips; the
       same links inside a sentence stay inline links; save changes no byte.
-- [ ] Keyboard only: arrow into a chip line, ⌘/ opens the block menu.
-- [ ] `cda-design-loop` 375 / 768 / 1440, both themes; `pnpm lint`, `typecheck`, `test` green.
+- [ ] Keyboard only: arrow into a chip line; ⌘/ opens the block menu; Enter adds a line below;
+      ↑ / ↓ reach the neighbouring block; Backspace / Delete delete the block; Tab then Enter on
+      the link opens the file.
+- [ ] A writer on a local vault sees "Delete file" (asks first) and "Delete block"; a reader and a
+      remote vault never see "Delete file".
+- [ ] `cda-design-loop` 375 / 768 / 1440, both themes (see § Visual review); `pnpm lint`,
+      `typecheck`, `test` green.
 
 ## Guard tests
 
 - Vitest (editor-blocks): chip mapping and round-trip for the four link forms, a sentence link not
   mapped.
 - Playwright (`e2e/parity/attachments.spec.ts`): synthetic drop of an image and a PDF (lines on
-  disk, chip).
+  disk, chip); the keyboard path and the block menu above.
+
+## Visual review
+
+Owner (2026-12-11): the visual review (`cda-design-loop`) and an app-only conditional `test.skip`
+are **decided per PR**, with no blanket waiver: if either cannot run, ask on that PR.
+
+Known gap on the NixOS dev host: Playwright's downloaded Chromium cannot start
+(`libglib-2.0.so.0` and `libgobject-2.0.so.0` not found), no other Chromium is installed and
+`flake.nix` provides none, so the design-loop screenshots and `pnpm run test:parity` cannot run
+there (`test:parity` itself was not tried). Fix: [[playwright-nixos-host]].

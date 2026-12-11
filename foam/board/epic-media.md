@@ -2,7 +2,7 @@
 title: "epic: media rework (files next to notes, in the tree, embed or link, dropped like an email)"
 status: backlog
 priority: P1
-updated: 2026-12-10
+updated: 2026-12-11
 ---
 
 PRD: [[../../prd/PRD-048-media-rework|PRD-048]] · Plan: [[../../plans/PLAN-048-media-rework|PLAN-048]] ·
@@ -27,7 +27,7 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks.
 | - | ---- | ---- | ---------- | ---- |
 | MR0 | [[media-0-drop-guard-quiet-image]] | S | — | editor + SPA (drop guard, no image form at rest) |
 | MR1 | [[media-1-server-folder-uploads-file-moves]] | M | — | server (upload `folder=`, `PATCH /api/attachments`, relink) |
-| MR2 | [[media-2-tree-files]] | M | MR1, [[tree-long-names]] | SPA (file rows, menu, drag, "Show special folders") |
+| MR2 | [[media-2-tree-files]] | L | MR1, [[tree-long-names]], [[tree-root-new-menu]] | SPA (file rows, menu, drag, "Show special folders") |
 | MR3 | [[media-3-drop-and-chips]] | M | MR0, MR1 | editor + SPA (note-folder uploads, chips) |
 | MR4 | [[media-4-embed-link-modes]] | M | MR3 | editor (convert, `/embed`, `/image`, `/media`) + metrics + docs |
 
