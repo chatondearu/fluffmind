@@ -42,7 +42,8 @@
   --fm-font-sans: "Inter Variable", Inter, -apple-system, system-ui, "Segoe UI", Helvetica, sans-serif;
   --fm-font-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace;
 
-  /* Type scale (DESIGN.md typography); line heights live in the Uno preset. */
+  /* Type scale (DESIGN.md typography); line heights live in the Uno preset, plus the
+     ones plain CSS needs below. */
   --fm-text-page-title: 40px;
   --fm-text-display: 36px;
   --fm-text-h1: 28px;
@@ -52,6 +53,7 @@
   --fm-text-ui: 14px;
   --fm-text-caption: 13px;
   --fm-text-micro: 12px;
+  --fm-line-ui: 1.5;
 
   --fm-radius-xs: 4px;
   --fm-radius-sm: 6px;

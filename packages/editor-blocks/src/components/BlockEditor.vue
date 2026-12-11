@@ -719,7 +719,7 @@ let menuCount = 0
 .attachment-card .card-size { font-size: var(--fm-text-caption); color: var(--fm-slate); }
 .pdf-frame .file-name, .attachment-card .file-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* DESIGN.md `attachment-chip` (ADR-029 § 6): a link to a vault file alone on its line. */
-.file-block { padding: 0.1875rem 0; border-radius: var(--fm-radius-md); outline: none; }
+.file-block { padding: var(--fm-space-xxs) 0; border-radius: var(--fm-radius-md); outline: none; }
 .file-block:focus { outline: var(--fm-focus-width) solid var(--fm-primary); outline-offset: var(--fm-space-xxs); }
 .attachment-chip {
   display: inline-flex;
@@ -731,7 +731,7 @@ let menuCount = 0
   border-radius: var(--fm-radius-md);
   color: var(--fm-charcoal);
   font-size: var(--fm-text-ui);
-  line-height: 1.5;
+  line-height: var(--fm-line-ui);
   text-decoration: none;
 }
 a.attachment-chip:hover { background: var(--fm-surface); }
