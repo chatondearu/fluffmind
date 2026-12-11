@@ -1520,6 +1520,99 @@ async fn vault_owners_set_the_templates_folder_and_nothing_else() {
     assert_eq!(call(app, missing).await.status, StatusCode::NOT_FOUND);
 }
 
+/// A templates folder of slashes only is absolute, not the default: refused on every edit.
+#[tokio::test]
+async fn a_templates_folder_of_slashes_is_refused_as_absolute() {
+    let fixture = team();
+    let app = &fixture.app;
+    let admin = sign_in(app, "admin").await;
+    let toml = || std::fs::read_to_string(fixture.data.join("fluffmind.toml")).unwrap();
+    let text = toml();
+    for folder in ["/", "///", " / "] {
+        for (uri, body) in [
+            (
+                "/api/vaults/handbook/templates",
+                json!({ "templates": folder }),
+            ),
+            (
+                "/api/admin/vaults/handbook",
+                json!({ "path": "../vaults/handbook", "templates": folder }),
+            ),
+        ] {
+            let answer = call(app, request(&Method::PUT, uri, Some(body), Some(&admin))).await;
+            assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{uri} {folder:?}");
+            assert!(answer.text.contains("absolute"), "{}", answer.text);
+        }
+    }
+    assert_eq!(toml(), text);
+}
+
+/// Changing only the templates folder keeps the vault open (no reindex, no new snapshotter):
+/// a reopen would sweep a stale `.fluffmind-*.tmp`, as a content-roots edit does.
+#[tokio::test]
+async fn a_templates_edit_does_not_reopen_the_vault() {
+    let fixture = team();
+    let app = &fixture.app;
+    let admin = sign_in(app, "admin").await;
+    let stale = fixture.data.join("../vaults/handbook/.fluffmind-stale.tmp");
+    let plant = || {
+        let file = std::fs::File::create(&stale).unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 3600);
+        file.set_modified(old).unwrap();
+    };
+    plant();
+    let set = request(
+        &Method::PUT,
+        "/api/vaults/handbook/templates",
+        Some(json!({ "templates": "meta/t" })),
+        Some(&admin),
+    );
+    assert_eq!(call(app, set).await.status, StatusCode::OK);
+    assert!(stale.exists(), "the vault was reopened");
+    let listed = call(
+        app,
+        request(&Method::GET, "/api/vaults", None, Some(&admin)),
+    )
+    .await;
+    assert_eq!(listed.json()[0]["templates"], "meta/t", "{}", listed.text);
+
+    // Control: an edit of anything else reopens it.
+    let roots = request(
+        &Method::PUT,
+        "/api/admin/vaults/handbook",
+        Some(json!({ "path": "../vaults/handbook", "contentRoots": ["meta"] })),
+        Some(&admin),
+    );
+    let answer = call(app, roots).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    assert!(!stale.exists(), "a content-roots edit reopens the vault");
+}
+
+/// An admin entry edit without `templates` answers the folder the file keeps.
+#[tokio::test]
+async fn an_entry_edit_without_templates_answers_the_kept_folder() {
+    let fixture = team();
+    let app = &fixture.app;
+    let admin = sign_in(app, "admin").await;
+    let put = |body: Value| {
+        request(
+            &Method::PUT,
+            "/api/admin/vaults/handbook",
+            Some(body),
+            Some(&admin),
+        )
+    };
+    let set = call(
+        app,
+        put(json!({ "path": "../vaults/handbook", "templates": "meta/t/" })),
+    )
+    .await;
+    assert_eq!(set.json()["templates"], "meta/t", "{}", set.text);
+    let kept = call(app, put(json!({ "path": "../vaults/handbook" }))).await;
+    assert_eq!(kept.status, StatusCode::OK, "{}", kept.text);
+    assert_eq!(kept.json()["templates"], "meta/t", "{}", kept.text);
+}
+
 /// The same roots are refused in a hand-edited `fluffmind.toml`: the server does not start.
 #[tokio::test]
 async fn a_config_with_overlapping_or_unsafe_roots_does_not_start() {

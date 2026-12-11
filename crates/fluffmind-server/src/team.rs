@@ -1690,6 +1690,12 @@ async fn put_vault(
         .any(|e| e.id == id);
     let text = config::with_vault(&text, &raw).map_err(|e| bad(&e))?;
     apply(&state, dir, &text, created.then_some(id.as_str()))?;
+    // Answer the entry as kept: an absent `templates` keeps the file's value.
+    let raw = config::raw_entries(&text)
+        .map_err(server_error)?
+        .into_iter()
+        .find(|e| e.id == id)
+        .unwrap_or(raw);
     let status = if created {
         StatusCode::CREATED
     } else {

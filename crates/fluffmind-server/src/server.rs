@@ -321,7 +321,13 @@ impl AppState {
         let current = self.vaults();
         let mut next = Vaults::default();
         for entry in &entries {
-            let unchanged = current.entries.iter().any(|e| e == entry);
+            // The templates folder is read from `entries`: changing it alone keeps the vault open.
+            let unchanged = current.entries.iter().any(|e| {
+                *e == VaultEntry {
+                    templates: e.templates.clone(),
+                    ..entry.clone()
+                }
+            });
             if let (true, Some(vault), Some(snapshot)) = (
                 unchanged,
                 current.open.get(&entry.id),
