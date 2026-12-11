@@ -23,7 +23,7 @@ describe('attachment chips (ADR-029 § 6)', () => {
   })
 
   it('writes each one back byte for byte, also when written anew', () => {
-    const lines = ['[[spec.pdf]]', '[[files/spec.pdf|The spec]]', '[spec](../files/spec.pdf)', '[My *quote*](<attachments/Quote 2.pdf> "t")', '[\\[draft\\]](a.PNG)']
+    const lines = ['[[spec.pdf]]', '[[files/spec.pdf|The spec]]', '[spec](../files/spec.pdf)', '[My *quote*](<attachments/Quote 2.pdf> "t")', '[\\[draft\\]](a.PNG)', '[[a_b_.pdf|The *spec*]]']
     const markdown = `# Files\r\n\r\n${lines.join('\r\n\r\n')}\r\n`
     const blocks = load(markdown)
     expect(save(blocks)).toBe(markdown)
@@ -38,8 +38,11 @@ describe('attachment chips (ADR-029 § 6)', () => {
   })
 
   it('reads a chip in a callout, keeps one in a list item or quote line inline', () => {
-    const callout = load('> [!note] Files\n> [[a.pdf]]\n>\n> [b](b.pdf)\n')[0]!
-    expect(callout.children?.map(b => b.type)).toContain('file')
+    const markdown = '> [!note] Files\n> [[a.pdf]]\n>\n> [b](b.pdf)\n\n> [!tip] More\n> [c](c.pdf)\n'
+    const [callout, tip] = load(markdown)
+    expect(callout!.children?.map(b => [b.type, b.raw])).toEqual([['file', '[[a.pdf]]'], ['file', '[b](b.pdf)']])
+    expect(tip!.children?.map(b => [b.type, b.raw])).toEqual([['file', '[c](c.pdf)']])
+    expect(save(load(markdown))).toBe(markdown)
     expect(load('- [[a.pdf]]\n\n> [[b.pdf]]\n').map(b => b.type)).toEqual(['bulletList', 'blockquote'])
   })
 
