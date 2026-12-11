@@ -1,8 +1,8 @@
 ---
 title: "feat(editor): drop files like an email — note-folder uploads and attachment chips"
-status: backlog
+status: ready
 priority: P1
-updated: 2026-12-10
+updated: 2026-12-11
 blocked_by: [media-0-drop-guard-quiet-image, media-1-server-folder-uploads-file-moves]
 ---
 
