@@ -29,13 +29,13 @@ A3, A5, A6 (§ 9) are open to the owner's review and block no card. Dispatched a
 | - | ---- | ---- | ---------- | ---- |
 | T1 | [[templates-1-folder-setting]] | M | — | server + Settings → Vault |
 | T2 | [[templates-2-new-from-template]] | L | T1, [[tree-root-new-menu]], [[media-2-tree-files]] | SPA (variables, picker, menus) |
-| T2b | [[note-frontmatter-lossless-save]] | M | — | SPA (the save keeps the note's YAML text) |
-| T3 | [[templates-3-slash-insert]] | L | T2, T2b, [[media-4-embed-link-modes]] | editor (`/template`, frontmatter merge) + metrics + docs |
+| T2b | [[note-frontmatter-lossless-save]] | S | — | e2e guard (the server already keeps the YAML text; D11) |
+| T3 | [[templates-3-slash-insert]] | L | T2, [[media-4-embed-link-modes]] | editor (`/template`, frontmatter merge) + metrics + docs |
 
 The cross-epic blocks order the work and keep the shared files (`config.rs` / `api.rs`,
-`tree-menu.ts`, `slash-commands.ts`) out of two PRs at once. T2b (found 2026-12-12) is a
-prerequisite of T3's "frontmatter text unchanged" acceptance: today every save rebuilds the YAML.
-T2 and T2b touch different files and can run in parallel.
+`tree-menu.ts`, `slash-commands.ts`) out of two PRs at once. T2b (found 2026-12-12)
+turned out done on the server (`patch_note_file`); it closed as a guard test and no longer blocks T3
+(PRD-049 D11).
 
 ## Acceptance
 
@@ -45,4 +45,6 @@ T2 and T2b touch different files and can run in parallel.
 
 ## Deferred work
 
-_(none yet)_
+- [[note-frontmatter-source-fidelity]] (backlog, P2): Markdown mode shows and saves the file's real
+  YAML, and a changed key keeps its inline comment and list style. Left over from T2b, which closed
+  as a guard test (PRD-049 D11, 2026-12-12).

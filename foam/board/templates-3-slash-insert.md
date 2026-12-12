@@ -3,14 +3,14 @@ title: "feat(editor): /template inserts a template into the current note and mer
 status: ready
 priority: P2
 updated: 2026-12-12
-blocked_by: [templates-2-new-from-template, media-4-embed-link-modes, note-frontmatter-lossless-save]
+blocked_by: [templates-2-new-from-template, media-4-embed-link-modes]
 ---
 
 Epic: [[epic-templates]] · PRD [[../../prd/PRD-049-templates|PRD-049]] § 6 (insert), § 10 · Plan
 [[../../plans/PLAN-049-templates|PLAN-049]] (T3). Size L. After T2 (reuses its palette `template`
-mode, `expandTemplate`, `templatesOf`), [[media-4-embed-link-modes]] (both edit
-`slash-commands.ts`) and [[note-frontmatter-lossless-save]] (the save must keep the note's YAML
-text for this card's acceptance; PRD-049 D10, owner 2026-12-12).
+mode, `expandTemplate`, `templatesOf`) and [[media-4-embed-link-modes]] (both edit
+`slash-commands.ts`). The note's YAML text is kept by the server's save patch (PRD-049 D11,
+guarded by [[note-frontmatter-lossless-save]]).
 
 ## What main has (checked 2026-12-12)
 
@@ -18,8 +18,9 @@ text for this card's acceptance; PRD-049 D10, owner 2026-12-12).
   canUpload)`; upload entries are offered from a host flag (`canUpload`), the pattern to follow.
 - `NoteEditor.vue` keeps the frontmatter as a plain object (`frontmatter` ref, edited by
   `ShellNoteProperties` `v-model`) and saves it through `utils/note-source.ts`
-  `buildNoteSourceFile`, which rebuilds the YAML (comments and quoting lost) until
-  [[note-frontmatter-lossless-save]] lands.
+  `buildNoteSourceFile`; in blocks mode the binary's `parser.rs` `patch_note_file` keeps unchanged
+  keys as written and rewrites only changed, added or removed keys (a changed key loses its inline
+  comment: [[note-frontmatter-source-fidelity]]).
 
 ## Goal
 
@@ -39,8 +40,8 @@ merged into the note's (owner T3, T4). Ships in v1 (PRD-049 D1, 2026-12-11).
   a key clash the template's value wins, except `title`, which stays the note's; two sequences →
   the note's items then the template's items not already there; `foam_template` never copied; the
   note's existing YAML text unchanged apart from the additions and replaced values (comments,
-  quoting, order). Applied through the editor's frontmatter write path (the YAML document of
-  [[note-frontmatter-lossless-save]]) so it saves with the body in one autosave.
+  quoting, order). Applied through the editor's frontmatter write path (the server's
+  `patch_note_file` keeps the untouched keys) so it saves with the body in one autosave.
 - Undo: one undo step restores body and frontmatter (or document the limit if the editor's history
   cannot hold the frontmatter: then a toast "Template inserted" with Undo).
 - PRD-049 § 10 measured and written, status `shipped`; epic acceptance; `apps/web/AGENTS.md`, user
