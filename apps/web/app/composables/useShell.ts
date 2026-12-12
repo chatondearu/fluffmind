@@ -225,6 +225,11 @@ export function useShell() {
     return createNote(vault, id, `# ${t('note.untitled')}\n\n`)
   }
 
+  /** "New folder" (in `dir`, else the vault root as `newNote`): opens the name dialog. */
+  function newFolder(vault: string, dir = '') {
+    state.value.creatingFolder = { vault, parent: dir || (vaultInfo(vault)?.roots?.[0] ?? '') }
+  }
+
   /**
    * "Today's note" (PRD-044 decision 7): from the vault's Foam template when it has one, else
    * `journal/YYYY-MM-DD` with the journal tag; an existing one just opens.
@@ -366,6 +371,7 @@ export function useShell() {
     copyLink,
     createNote,
     newNote,
+    newFolder,
     todaysNote,
     itemMoved,
     relocate,
