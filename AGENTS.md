@@ -400,6 +400,15 @@ Prefer **host / Mise** (`mise.toml` pins Node 22 + pnpm) for day-to-day `node`/`
 Fall back to `nix develop` (or `nix develop -c …`) when Mise binaries fail (e.g. NixOS
 without nix-ld). Keep `.envrc` `use flake` as the hermetic shell; do not remove the flake.
 
+Playwright (`e2e/parity`, `cda-design-loop`) on the NixOS dev host needs the host's
+`browser-qa.nix` (ai-dev-kit): nix-ld with the browser libraries, and `/etc/set-environment`
+exporting `PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1` and
+`PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64`. Only a login shell started after the module
+has them: check with `printenv PLAYWRIGHT_HOST_PLATFORM_OVERRIDE` (empty → open a new login
+shell; `libglib-2.0.so.0` not found is the same cause). Then `pnpm run test:parity:install` once.
+Mise cannot provide the libraries, and the flake has no browser on purpose. Screenshot tests may
+differ there (fonts): CI's `parity-ui` is the reference; never re-render baselines from the host.
+
 ## Commands
 
 From the repo root (Turborepo fans these out to every package):
