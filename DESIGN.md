@@ -70,6 +70,33 @@ tags:              # keyword / tag chips, board labels, graph groups: [light bg,
   pink:   ["#fde0ec", "#a02e6d", "#4e2c3c", "#f7b3d4"]
   red:    ["#fde0e0", "#a51d1d", "#522e2a", "#ffb3ad"]
 
+syntax:            # Markdown source view (ADR-030): each role names an existing colour token, both themes
+  text: charcoal
+  heading: primary              # `#` lines, weight 600
+  mark: slate                   # `#`, `*`, `_`, `>`, `-`, fences, `---`, `[[ ]]` brackets
+  link: link                    # link text
+  url: slate                    # link destination
+  wikilink: link
+  embed: tag-purple-fg          # `![[…]]`, `![](…)`
+  tag: tag-pink-fg              # `#tag`
+  code: tag-red-fg              # inline code
+  quote: slate
+  callout: warning              # `> [!note]` marker, weight 600
+  list: primary                 # list and task markers
+  lang: tag-blue-fg             # a fence's language name
+  key: tag-orange-fg            # YAML keys
+  string: tag-green-fg
+  number: tag-orange-fg
+  keyword: tag-purple-fg
+  comment: slate                # italic
+  function: tag-blue-fg
+  type: tag-yellow-fg
+  fence-bg: surface             # fenced code lines
+  current-line: surface
+  selection: primary-container
+  gutter-number: slate
+  gutter-number-current: ink
+
 typography:
   family-sans: '"Inter Variable", Inter, -apple-system, system-ui, "Segoe UI", Helvetica, sans-serif'
   family-mono: 'ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace'
@@ -194,6 +221,12 @@ Light and dark values are in the front matter. Rules:
 - **Tags**: a tag's colour is stable per name (hash of the tag → one of the 8 tints)
   unless the vault config pins it. Same colour in chips, board labels and graph groups.
 - **Primary is never** body text, a large background, or a sidebar fill.
+- **Syntax** (the Markdown source view, ADR-030, owner 6a 2026-12-12): the `syntax` table maps
+  each highlighting role to an existing colour token, so it needs no new value and follows the
+  theme. Use the token's `--fm-*` variable directly (no `--fm-syntax-*` copy). Every role is text
+  at `code` size, so `stone` and `steel` are never used (marks, URLs, comments and line numbers
+  are `slate`); each pair is checked ≥ 4.5:1 on `canvas` and on `surface` (current line, fences)
+  in both themes. Colour is never the only signal of meaning: the Markdown marks stay visible.
 
 ### Implementation path
 
@@ -228,7 +261,7 @@ aliases and `@material/material-color-utilities`.
 
 ## Typography
 
-- Inter Variable for all UI and note text; mono stack for Markdown mode and code.
+- Inter Variable for all UI and note text; mono stack for Markdown mode (`source-view`) and code.
 - Note column: `body` 16/1.55, max 720px wide. In-note headings use `heading-1..3`
   (28/22/18), never the marketing display sizes.
 - App chrome (sidebar, menus, forms, settings): `ui` 14px. Buttons `ui-medium`.
@@ -295,6 +328,7 @@ App components specific to FluffMind:
 | `pdf-frame` | A line that is only a vault PDF (`![](doc.pdf)`, `![[doc.pdf]]`; ADR-026): full content width, `md` radius, `hairline` border; a title bar (`ui`, `slate` file icon, the file name, then "Delete file" for a writer and "Open" as `button-ghost`; "Open" = new tab, `noopener noreferrer`) over the browser's PDF viewer in an `iframe` (no `sandbox`: the response headers are the safety) titled with the file name, 4:3 up to 70vh, scrolling inside the frame. |
 | `attachment-card` | A vault file shown as a card instead (a PDF below 768px or where the browser has no inline PDF viewer): `hairline` border, `md` radius, `sm` padding, a 20px `slate` file icon, the name (`ui-medium`) and size (`caption`, `slate`), then "Delete file" for a writer and "Open" as `button-ghost`. |
 | `attachment-chip` | A line that is only a link to a vault file (`[name](path)`, `[[target]]`, `[[target\|name]]`; ADR-029 § 6), and what a dropped file that is not an image becomes. An inline-flex row on a line of its own: a 16px `slate` type icon, the name (`ui-medium`, `charcoal`; the link text, else the file name) and the size (`caption`, `slate`), `hairline` 1px border, `md` radius, `xs` (vertical) / `sm` (horizontal) padding, hover fill `surface`. The whole chip is the link: the file in a new tab, `noopener noreferrer`, its accessible name "name, size". Unresolved (no file, several with that name, a refused path): the `broken-embed` look (dashed `hairline` border, `slate` text, a file-x icon, the reason in place of the size), not a link. Like an `image-block`, the line around it is focusable for a writer (`role="group"`, 2px `primary` outline, `md` radius, offset 4px): Enter adds a line below, ↑ / ↓ go to the neighbouring block, Backspace / Delete delete the block, `⌘/` opens the block menu ("Delete file" for a writer on a local vault, "Delete block"); Tab reaches the link. Its text and target are edited in Markdown mode. |
+| `source-view` | Markdown mode of a note or a board (ADR-030): the whole file in a code editor that **fills the pane** (a wide page: not the note width setting), `canvas` fill, no border or card around it, the file path `caption` under it. Text `code` (14/1.6, mono), coloured by the `syntax` roles; soft wrap always, no horizontal scroll. **Gutter** (≥ 768px): line numbers right-aligned in `gutter-number`, the current line's in `gutter-number-current`, `xs` padding each side, no border; below 768px no gutter and `md` side padding. **Current line**: `current-line` fill across the text and gutter while focused. **Selection**: `selection`. **Fold marker**: the frontmatter block (`---` … `---`) only, open by default; a 16px Lucide chevron (`slate`) in the gutter on its first line, a `button` named "Fold properties" / "Unfold properties" with a tooltip; a folded block shows its first line then `…` in a `surface` chip (`xs` radius). Below 768px the marker stays at the start of the line (44px touch target). **Search** (`⌘F` / `Ctrl+F`, focus in the view): a panel at the top of the view (at the bottom below 768px, § Mobile), a `text-input` and `icon-button`s Previous / Next / Close, matches `primary-container`, the current match with a 2px `primary` outline; `Esc` closes it and returns focus to the text. The text area has the accessible name "Markdown source of <title>"; no focus ring on it (the caret and current line show focus). Read-only: the same view, not editable, no current-line fill. |
 | `toast` | Bottom centre (above the bottom bar on mobile), `card` shadow, `ui`, auto-dismiss 5s except errors (closed by hand); `role="status"` / `role="alert"`. "Copied: …" after every copy button. |
 | `empty-state` | Icon 32px `stone`, `heading-3`, one `ui` sentence, one action. |
 
