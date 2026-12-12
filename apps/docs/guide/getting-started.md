@@ -122,4 +122,13 @@ footnote definition) stays visible as written and is kept as is; so does a list 
 callout in one of its items (edit it in Markdown mode). "Turn into" turns a callout of text into
 a text block with its formatting; a callout holding a list, code or a table only offers Delete.
 
+## Markdown mode
+
+Rendered | Markdown in the top bar (the bottom bar on a phone), or `⌘⇧M` / `Ctrl+Shift+M`, shows
+the whole file as it is on disk, in a code editor that fills the pane: highlighted Markdown,
+frontmatter, wikilinks, embeds, tags, callouts and code fences (in their language), line numbers
+on a wide screen, long lines wrapped. Edits save as in Rendered mode. The frontmatter folds with
+the arrow next to its first line, or `Ctrl+Shift+[` / `]` (`⌘⌥[` / `]` on a Mac); `⌘F` /
+`Ctrl+F` searches the file, `Esc` closes the search. A board has the same Markdown mode.
+
 Next: [Self-hosting](./self-hosting) · [MCP](./mcp)

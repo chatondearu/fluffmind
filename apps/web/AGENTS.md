@@ -135,6 +135,20 @@ a class in `server.rs::need` and a row in its route-table tests.
   block), `NoteProperties` (rows of the frontmatter; edits write the YAML through the save),
   the live-preview `BlockEditor` (focused line = its Markdown, see
   `packages/editor-blocks/src/line-block.ts`), or the whole file in Markdown mode.
+- Markdown mode (ADR-030, card `markdown-source-view`) is `components/shell/SourceEditor.vue`
+  (`v-model` = the file text, `readonly`, `label`), for notes and boards: the old textarea
+  (`.md-source`) until the lazy `utils/source-view/` chunk loads (kept if the import fails), then
+  CodeMirror 6 (GFM from `@lezer/markdown`, YAML frontmatter, fence languages from
+  `language-data`, each its own chunk; wikilink / embed / callout / tag marks, `matchers.ts`; the
+  frontmatter fold `frontmatter.ts`; the ⌘F panel `search-panel.ts`; the theme from DESIGN.md
+  `syntax`, `theme.ts`). A text set from outside (a reload) does not emit; edits emit on every
+  change. Only those two places may import `@codemirror/*` / `@lezer/*` (ESLint, both configs);
+  not `@codemirror/lang-markdown`: language-data loads it for a `md` fence, and its `markdown()`
+  would pull HTML, CSS and JavaScript into the chunk (budget ≤ 150 KB gzip, ADR-030 § 4). The
+  note page is wide in Markdown mode (`NotePane`). Icons drawn from `.ts` go in `uno.config.ts`'s
+  `safelist`. Tests: `utils/source-view/*.test.ts` (Vitest, the component on happy-dom with
+  `vitest.config.ts`'s Vue plugin), `e2e/parity/source-view.spec.ts` (app only); parity specs read
+  the source with `expectSource` (textarea or view).
 - View state lives in `composables/useNoteView.ts` (module state, usable from key handlers):
   Rendered / Markdown per vault, note width, the left pane's save state (top bar) and its
   headings (the rail's Outline). `⌘⇧M` and "Show Markdown" change the vault's mode.
@@ -220,7 +234,8 @@ a class in `server.rs::need` and a row in its route-table tests.
 
 - A Kanban note (`kanban-plugin` in its frontmatter) is `components/shell/NoteBoard.vue` on its
   note URL: the board in the wide page container, or in Markdown mode (the vault's
-  Board | Markdown, `useViewMode`) the whole file in a textarea. `/boards/<id>` only redirects.
+  Board | Markdown, `useViewMode`) the whole file in the source view (`SourceEditor`, § Note
+  page). `/boards/<id>` only redirects.
 - Edits save themselves (`composables/useBoardAutosave.ts`): debounced like notes, one `PUT`
   at a time, each write after the first sending `expectedContentHash`, so a change made
   elsewhere is a 409 shown to the user, never overwritten.
