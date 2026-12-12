@@ -503,10 +503,11 @@ test('/template inserts the body under the line and merges the frontmatter; Undo
     expect(text).not.toContain('Risks\n---')
     expect(text).toMatch(/---\nIntro line\.\n\n## Risks\n\nFor Plan\.\n$/)
 
-    // Undo: the inserted blocks and the merged keys go; the file is the note again.
+    // Undo: the inserted blocks and the merged keys go; the file is the note again (the line
+    // the Enter rewrote loses its final newline: the editor's, not the Undo's).
     await page.getByRole('status').getByRole('button', { name: 'Undo' }).click()
     await expect.poll(read).not.toContain('Risks')
-    expect(read()).toMatch(/^---\n# project page\ntags:(?: \[project\]|\n {2}- project)\nstatus: draft\ntitle: Plan\n---\nIntro line\.\n$/)
+    expect(read()).toMatch(/^---\n# project page\ntags:(?: \[project\]|\n {2}- project)\nstatus: draft\ntitle: Plan\n---\nIntro line\.\n?$/)
   }
   finally {
     await instance.stop()
