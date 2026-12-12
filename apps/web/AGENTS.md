@@ -123,7 +123,7 @@ a class in `server.rs::need` and a row in its route-table tests.
   `can.template`). `NoteEditor.pickTemplate` opens the palette's `template` mode with `insert`
   ("Insert which template?"), reads the raw text, `expandTemplate` with the note's title,
   `fromTemplate`, merges the frontmatter (`utils/templates.ts` `mergeFrontmatter`, on `yaml`
-  Documents: D2/D3, `title` never copied) into the `frontmatter` ref and answers the body; the
+  Documents: D2/D3, a note's `title` kept, copied when it has none: D13) into the `frontmatter` ref and answers the body; the
   editor parses it into blocks after the line (an empty `/template` line is replaced) and emits
   `template-inserted` with their ids. The editor has no history: the toast's Undo (design
   system `useToast().show(…, 'info', { label, run })`) removes those blocks and `undoMerge`s the

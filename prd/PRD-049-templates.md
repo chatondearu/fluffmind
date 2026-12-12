@@ -102,7 +102,7 @@ note they are writing. FluffMind only knows Foam's daily-note template (`.foam/t
       `NoteProperties` YAML document). `{{title}}` = the note's title.
 - [ ] **Frontmatter merge** (new note and `/template` alike): a key missing from the note is added
       (template order, after the note's keys); on a key clash the template's value wins, except
-      `title`, which stays the note's, and two lists, which become the note's items then the
+      `title`, which stays the note's (a note without one takes the template's, § 9 D13), and two lists, which become the note's items then the
       template's new ones; `foam_template` is never copied.
 - [ ] The templates folder is a special folder for "Show special folders" (PRD-048 MR2).
 - [ ] Remote vaults: templates and `/template` work (notes API relayed); creation follows the
@@ -151,6 +151,7 @@ note they are writing. FluffMind only knows Foam's daily-note template (`.foam/t
 | D10 | A note save keeps its frontmatter text (comments, quoting, list style) in a separate card, [[../foam/board/note-frontmatter-lossless-save|note-frontmatter-lossless-save]], before T3; T3 keeps its "comment kept" acceptance. |
 | D11 | (2026-12-12, #272 option (c)) The server already keeps a blocks-mode save's frontmatter as written (`parser.rs` `patch_note_file`, unchanged keys byte for byte); `note-frontmatter-lossless-save` closes as an e2e guard test and no longer blocks T3. Markdown mode's rebuilt YAML and a changed key's lost inline comment / list style go to [[../foam/board/note-frontmatter-source-fidelity|note-frontmatter-source-fidelity]] (backlog). |
 | D12 | (2026-12-12) The server gets two read routes for the raw template text (supersedes § 6 "no new route"): a template may hold unquoted variables in its frontmatter (`date: {{date}}`, as in Obsidian), which the YAML parser refuses, so the index skips it, and `GET /api/notes/{id}` returns parsed frontmatter, not the file text. |
+| D13 | (2026-12-12, maintainer, PR #286) `/template` into a note with **no** `title` key copies the template's `title` (as D7); a note with one keeps it (D2). |
 
 ### Assumptions (planner, 2026-12-10; open to the owner's review, none blocks a card)
 

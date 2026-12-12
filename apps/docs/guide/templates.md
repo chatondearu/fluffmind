@@ -30,8 +30,8 @@ text, variables filled, lands under the cursor (in place of the `/template` line
 frontmatter is merged into the note's:
 
 - a property the note does not have is added, after the note's own;
-- on a clash the template's value wins, except `title`: the note keeps its own (and never takes
-  the template's);
+- on a clash the template's value wins, except `title`: a note keeps its own (a note without
+  one takes the template's, which then names the note);
 - two lists are united: the note's items, then the template's new ones (`tags: [project]` plus
   `tags: [risk]` gives `project, risk`);
 - Foam's `foam_template` key is never copied.
