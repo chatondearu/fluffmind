@@ -69,10 +69,10 @@ test('meta: item tests never skip on their own (the shape gate is the only way o
   test.skip(test.info().project.name !== 'prototype', 'repository check, once per run')
   const offenders = readdirSync(__dirname)
     // first-load.spec.ts, one-vault.spec.ts, github.spec.ts, remote.spec.ts, attachments.spec.ts,
-    // tree-move.spec.ts, tree-long-names.spec.ts and frontmatter-save.spec.ts hold no item: they
-    // skip the prototype, which has no API or no row menu (all but first-load also need
-    // PARITY_APP_BIN for their instances).
-    .filter(f => f.endsWith('.spec.ts') && !['meta.spec.ts', 'screens.spec.ts', 'first-load.spec.ts', 'one-vault.spec.ts', 'github.spec.ts', 'remote.spec.ts', 'attachments.spec.ts', 'tree-move.spec.ts', 'tree-long-names.spec.ts', 'frontmatter-save.spec.ts'].includes(f))
+    // tree-move.spec.ts, tree-long-names.spec.ts, frontmatter-save.spec.ts and source-view.spec.ts
+    // hold no item: they skip the prototype, which has no API, no row menu or no source view (all
+    // but first-load also need PARITY_APP_BIN for their instances).
+    .filter(f => f.endsWith('.spec.ts') && !['meta.spec.ts', 'screens.spec.ts', 'first-load.spec.ts', 'one-vault.spec.ts', 'github.spec.ts', 'remote.spec.ts', 'attachments.spec.ts', 'tree-move.spec.ts', 'tree-long-names.spec.ts', 'frontmatter-save.spec.ts', 'source-view.spec.ts'].includes(f))
     .filter(f => /test\.(?:skip|fixme|fail)\s*\(/.test(readFileSync(path.join(__dirname, f), 'utf8')))
   expect(offenders).toEqual([])
 })

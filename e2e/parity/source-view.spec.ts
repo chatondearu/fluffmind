@@ -45,14 +45,15 @@ test('the Markdown mode is a source view: lazy, edits saved, fold, ⌘F, mobile,
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto(`${instance.url}/v/handbook/n/guides/source`)
     await expect(page.getByRole('main').getByText('See')).toBeVisible()
-    await page.waitForLoadState('networkidle')
+    // Not `networkidle`: the event stream never idles. The chunk loads only when SourceEditor mounts.
+    await page.waitForLoadState('load')
     expect(chunk.editor).toBe(false)
 
     // ⌘⇧M: the source view, highlighted, with line numbers.
     await page.keyboard.press('ControlOrMeta+Shift+M')
     const source = page.getByRole('textbox', { name: 'Markdown source of Source view' })
     await expect(page.locator('.cm-editor')).toBeVisible()
-    expect(chunk.editor).toBe(true)
+    await expect.poll(() => chunk.editor).toBe(true)
     await expect(page.locator('.cm-lineNumbers')).toBeVisible()
     // A mark may be cut into several spans by the grammar's own: check the joined text.
     await expect.poll(() => page.locator('.cm-wikilink').allTextContents().then(t => t.join(''))).toContain('[[guides/onboarding]]')
