@@ -162,6 +162,7 @@ async function remove() {
       <div class="field">
         <FluffmindTextField :model-value="templates" :label="t('settings.vault.templates')" :help="t('settings.vault.templatesHelp')" disabled />
       </div>
+      <SettingsSpecialFolders :vault="id" />
     </template>
     <template v-else>
       <p v-if="notice" class="help settings-notice">
@@ -179,6 +180,7 @@ async function remove() {
       <div class="field">
         <FluffmindTextField v-model="templates" :label="t('settings.vault.templates')" :help="t('settings.vault.templatesHelp')" :placeholder="t('settings.vault.templatesPlaceholder')" :disabled="!templatesEditable" @change="saveTemplates" />
       </div>
+      <SettingsSpecialFolders :vault="id" />
 
       <h2>{{ t('settings.vault.git') }}</h2>
       <p class="help">

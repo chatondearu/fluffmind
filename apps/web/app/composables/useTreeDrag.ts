@@ -3,7 +3,7 @@ import type { InjectionKey, Ref } from 'vue'
 import { moveTarget } from '../utils/palette'
 import { vaultInfo } from './useVaults'
 
-// Drag and drop in the file tree (PRD-047 § 6, card M3): a note or folder row drags onto a
+// Drag and drop in the file tree (PRD-047 § 6, card M3): a note, folder or file row drags onto a
 // folder row or the root zone (the "Notes" header, the zone under the tree) and moves through
 // Move to…'s path (`useShell().moveInto`). Fine pointer and desktop width only: touch and the
 // keyboard use the row menu.
@@ -19,7 +19,7 @@ const STEP = 12
 
 function treeDrag(vault: Ref<string>, enabled: Ref<boolean>, expand: (path: string) => void) {
   const { moveInto } = useShell()
-  const item = ref<{ path: string, folder: boolean } | null>(null)
+  const item = ref<{ path: string, folder: boolean, file: boolean } | null>(null)
   /** The zone under the pointer that takes the item: a folder path or `ROOT_ZONE`. */
   const over = ref<string | null>(null)
   /** The zone under the pointer that cannot take it (`data-drop="none"` on its row). */
@@ -37,13 +37,14 @@ function treeDrag(vault: Ref<string>, enabled: Ref<boolean>, expand: (path: stri
     timerFor = null
   }
 
-  function start(event: DragEvent, path: string, folder: boolean) {
+  /** `file`: an attachment row (MR2), moved through its own route. */
+  function start(event: DragEvent, path: string, folder: boolean, file = false) {
     if (!enabled.value || !event.dataTransfer) return
     event.dataTransfer.effectAllowed = 'move'
     // Only our type: a link's URL or text dropped on an editor would write into its note.
     event.dataTransfer.clearData()
     event.dataTransfer.setData(TYPE, path)
-    item.value = { path, folder }
+    item.value = { path, folder, file }
   }
 
   /** `dragover` on a zone: taken (highlight, `move`) or not (`dropEffect = "none"`). */
@@ -91,7 +92,7 @@ function treeDrag(vault: Ref<string>, enabled: Ref<boolean>, expand: (path: stri
     end()
     if (!moving || !ok) return
     event.preventDefault()
-    void moveInto(vault.value, moving.path, folderOf(zone), moving.folder)
+    void moveInto(vault.value, moving.path, folderOf(zone), moving.folder, moving.file)
   }
 
   /** `dragover` on the scrolling list: near its top or bottom edge, it scrolls. */

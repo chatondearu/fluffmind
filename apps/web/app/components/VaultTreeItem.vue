@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { FluffmindContextMenu, FluffmindIconButton, FluffmindMenu } from '@fluffmind/design-system/src/components'
+import { fileSize } from '@fluffmind/editor-blocks/src/files'
 import { useI18n } from 'vue-i18n'
 
+import { isPdfAttachment } from '../utils/attachments'
 import { rowMenu, type VaultRights } from '../utils/tree-menu'
 import type { VaultTreeNode } from '../utils/vault-tree'
 
-// One file-tree row: a folder is a button (`aria-expanded`), a note a link (`aria-current`).
-// Its menu (PRD-047 D1a) opens three ways with the same items: the `⋯` button (shown on hover
-// and keyboard focus, always on touch), a right-click and a long press. A reader's folder row
-// has no menu.
+// One file-tree row: a folder is a button (`aria-expanded`), a note a link (`aria-current`), an
+// attachment file (MR2) a link to the file in a new tab. Its menu (PRD-047 D1a) opens three ways
+// with the same items: the `⋯` button (shown on hover and keyboard focus, always on touch), a
+// right-click and a long press. A reader's folder row has no menu.
 const props = defineProps<{
   node: VaultTreeNode
   vault: string
@@ -24,9 +26,15 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const { onNoteClick } = useShell()
 const folder = computed(() => props.node.kind === 'folder')
+const file = computed(() => props.node.kind === 'file')
+const kind = computed(() => folder.value ? 'folder' : file.value ? 'file' : 'note')
 const open = computed(() => folder.value && props.isExpanded(props.node.path))
-const path = computed(() => folder.value ? props.node.path : props.node.noteId!)
+const path = computed(() => props.node.kind === 'page' ? props.node.noteId! : props.node.path)
 const hasMenu = computed(() => !folder.value || rowMenu('folder', props.rights).length > 0)
+// A file drags where its vault lets files move (never a remote vault's: its relay refuses).
+const draggable = computed(() => dragOn.value && (!file.value || props.rights.files))
+// Name and size, always (decision 2, MR2): a hover tells what the file is even when its name fits.
+const fileTip = computed(() => file.value ? `${props.node.name} · ${fileSize(props.node.size ?? 0)}` : undefined)
 const label = computed(() => t('tree.actionsFor', { name: props.node.title }))
 
 // Drag and drop (card M3): the row drags (its link does not, so no URL travels with it); a
@@ -52,8 +60,8 @@ function focusRow(event: Event) {
           :class="{ 'drop-target': folder && over === node.path }"
           :data-drop="folder && refused === node.path ? 'none' : undefined"
           :data-path="path"
-          :draggable="dragOn ? 'true' : undefined"
-          @dragstart="start($event, path, folder)"
+          :draggable="draggable ? 'true' : undefined"
+          @dragstart="start($event, path, folder, file)"
           @dragend="end"
           @dragover="folder && hover($event, node.path)"
           @dragleave="folder && leave($event, node.path)"
@@ -70,6 +78,19 @@ function focusRow(event: Event) {
             <span class="i-lucide-folder icon" aria-hidden="true" />
             <ShellRowName :text="node.name" />
           </button>
+          <template v-else-if="file">
+            <span class="spacer" />
+            <a
+              :href="attachmentApi(vault, node.path)"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="sb-row"
+              :draggable="draggable ? 'false' : undefined"
+            >
+              <span :class="isPdfAttachment(node.path) ? 'i-lucide-file-text' : 'i-lucide-image'" class="icon" aria-hidden="true" />
+              <ShellRowName :text="node.name" :tip="fileTip" />
+            </a>
+          </template>
           <template v-else>
             <span class="spacer" />
             <NuxtLink
@@ -84,24 +105,24 @@ function focusRow(event: Event) {
             </NuxtLink>
           </template>
           <span v-if="hasMenu" class="row-actions">
-            <ShellNoteMenu v-if="!folder" :id="path" :vault="vault" :title="node.title" :label="label" />
+            <ShellNoteMenu v-if="!folder && !file" :id="path" :vault="vault" :title="node.title" :label="label" />
             <FluffmindMenu v-else :label="t('shell.actionsFor', { title: node.title })" align="end">
               <template #trigger>
                 <FluffmindIconButton :label="label">
                   <span class="i-lucide-ellipsis" aria-hidden="true" />
                 </FluffmindIconButton>
               </template>
-              <ShellRowMenuItems :vault="vault" kind="folder" :path="path" :title="node.title" />
+              <ShellRowMenuItems :vault="vault" :kind="kind" :path="path" :title="node.title" />
             </FluffmindMenu>
           </span>
         </div>
       </template>
-      <ShellRowMenuItems :vault="vault" :kind="folder ? 'folder' : 'note'" :path="path" :title="node.title" />
+      <ShellRowMenuItems :vault="vault" :kind="kind" :path="path" :title="node.title" />
     </FluffmindContextMenu>
     <ul v-if="open" class="tree">
       <VaultTreeItem
         v-for="child in node.children"
-        :key="child.path"
+        :key="`${child.kind}:${child.path}`"
         :node="child"
         :vault="vault"
         :active-id="activeId"

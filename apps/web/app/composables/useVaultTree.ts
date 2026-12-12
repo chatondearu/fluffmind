@@ -2,7 +2,10 @@ import type { MaybeRefOrGetter } from 'vue'
 import { computed, reactive, toValue, watch } from 'vue'
 import type { NoteSummary } from '../utils/vault-types'
 
+import { refreshAttachments, useAttachments } from './useAttachments'
+import { useSpecialFolders } from './useSpecialFolders'
 import type { VaultInvalidateClientEvent } from './useVaultInvalidate'
+import { vaultInfo } from './useVaults'
 import { remoteFailure, type RemoteFailure } from '../utils/remotes'
 import { buildVaultTree, slugifyFolderName, type VaultTreeNode } from '../utils/vault-tree'
 
@@ -139,7 +142,15 @@ export function useVaultTree(vault: MaybeRefOrGetter<string>, onEvent?: (event: 
     expandedStore[v] ??= readExpanded(v)
   }, { immediate: true })
 
-  const tree = computed<VaultTreeNode[]>(() => buildVaultTree(data.value?.notes ?? [], data.value?.folders ?? []))
+  // Attachment files are rows too (MR2); "Show special folders" is this browser's choice.
+  const { attachments } = useAttachments(vault)
+  const showSpecial = useSpecialFolders(vault)
+  const tree = computed<VaultTreeNode[]>(() => buildVaultTree(
+    data.value?.notes ?? [],
+    data.value?.folders ?? [],
+    attachments.value ?? [],
+    { show: showSpecial.value, templates: vaultInfo(toValue(vault))?.templates },
+  ))
 
   function isExpanded(path: string): boolean {
     return expandedStore[toValue(vault)]?.has(path) ?? false

@@ -26,7 +26,8 @@ vi.stubGlobal('usePalette', () => palette)
 vi.stubGlobal('vaultApi', (vault: string, path: string) => `/api/${path}?vault=${vault}`)
 vi.stubGlobal('noteApi', (vault: string, id: string) => `/api/notes/${id}?vault=${vault}`)
 vi.stubGlobal('folderApi', (vault: string, path: string) => `/api/folders/${path}?vault=${vault}`)
-vi.stubGlobal('notePath', (vault: string, id: string) => `/v/${vault}/n/${id}`)
+vi.stubGlobal('attachmentApi', (vault: string, path: string) => `/api/attachments/${path}?vault=${vault}`)
+vi.stubGlobal('notePath',(vault: string, id: string) => `/v/${vault}/n/${id}`)
 vi.stubGlobal('localStorage', {
   getItem: (k: string) => storage.get(k) ?? null,
   setItem: (k: string, v: string) => void storage.set(k, v),
@@ -129,6 +130,22 @@ describe('useShell moves (ADR-028 § 7)', () => {
     expect(toast.show.mock.calls[0]![0]).toContain('tree.moved{"folder":"archive"}')
     expect(toast.show.mock.calls[0]![0]).toContain('tree.linksUpdated')
     expect(tabs().list[0]).toBe('archive/guides/a')
+  })
+
+  it('moves an attachment file through its own route, leaving tabs alone', async () => {
+    const shell = useShell()
+    fetch.mockImplementation(async (_url: string, opts?: { method?: string }) => opts?.method === 'PATCH'
+      ? { path: 'archive/attachments/a.png', links: { notes: 1, links: 2, skipped: [] } }
+      : { notes: [] })
+    expect(await shell.relocate('handbook', 'guides/attachments/a.png', 'archive/attachments/a.png', false, true)).toBeNull()
+    expect(fetch).toHaveBeenCalledWith('/api/attachments/guides/attachments/a.png?vault=handbook', { method: 'PATCH', body: { newPath: 'archive/attachments/a.png' } })
+    expect(toast.show.mock.calls[0]![0]).toContain('tree.moved{"folder":"archive/attachments"}')
+    expect(toast.show.mock.calls[0]![0]).toContain('tree.linksUpdated')
+    expect(tabs().list).toEqual(['guides/a', 'roadmap', 'guides/deep/c'])
+
+    fetch.mockRejectedValueOnce({ statusCode: 400, data: { error: 'type', reason: 'extension' } })
+    expect(await shell.relocate('handbook', 'a.png', 'c.jpg', false, true))
+      .toContain('tree.refused.extension{"name":"c.jpg"')
   })
 
   it('saves every editor of the vault first, and asks when one elsewhere still holds edits', async () => {

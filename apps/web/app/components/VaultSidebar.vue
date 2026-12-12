@@ -92,7 +92,7 @@ const snapshotDot = computed(() => ({
           <ul class="tree">
             <VaultTreeItem
               v-for="node in tree"
-              :key="node.path"
+              :key="`${node.kind}:${node.path}`"
               :node="node"
               :vault="vault"
               :active-id="activeId"

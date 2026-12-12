@@ -9,21 +9,40 @@ export interface VaultRights {
   write: boolean
   /** Move to…, Rename (and M3's drag): also a remote whose moves rewrite links (owner Q1). */
   move: boolean
+  /**
+   * Move, rename, delete and drag of an attachment file (MR2): a writer on a local vault only,
+   * since a remote server's relay answers attachment writes with 405.
+   */
+  files: boolean
 }
 
 export function vaultRights(vault: { role: 'read' | 'write' | 'owner', server?: RemoteServer, status?: RemoteStatus }): VaultRights {
   const write = vault.role !== 'read' && (!vault.server || vault.status === 'online')
-  return { write, move: write && (!vault.server || vault.server.relink === true) }
+  return { write, move: write && (!vault.server || vault.server.relink === true), files: write && !vault.server }
 }
 
 export type RowAction
-  = | 'attach' | 'newTab' | 'split' | 'copyLink' | 'markdown' | 'pin' | 'unpin'
+  = | 'attach' | 'newTab' | 'split' | 'copyLink' | 'markdown' | 'pin' | 'unpin' | 'openFile'
     | 'newNote' | 'newFolder' | 'move' | 'rename' | 'delete' | 'separator'
 
+/** A file name's stem and its fixed extension (`a.tar.png` → `a.tar` + `.png`); no dot: no extension. */
+export function splitFileName(name: string): { stem: string, ext: string } {
+  const dot = name.lastIndexOf('.')
+  return dot <= 0 ? { stem: name, ext: '' } : { stem: name.slice(0, dot), ext: name.slice(dot) }
+}
+
+/** A file renamed to `stem` in its folder: the extension is kept as it is (decision 3, MR2). */
+export function renamedFilePath(path: string, stem: string): string {
+  const slash = path.lastIndexOf('/')
+  return `${path.slice(0, slash + 1)}${stem}${splitFileName(path.slice(slash + 1)).ext}`
+}
+
 /** A row's items in order (D1a); a folder row of a reader has none, so no menu. */
-export function rowMenu(kind: 'note' | 'folder' | 'root', rights: VaultRights, opts: { pinned?: boolean, attach?: boolean } = {}): RowAction[] {
+export function rowMenu(kind: 'note' | 'folder' | 'root' | 'file', rights: VaultRights, opts: { pinned?: boolean, attach?: boolean } = {}): RowAction[] {
   // The tree header's "+": new items at the vault root only.
   if (kind === 'root') return rights.write ? ['newNote', 'newFolder'] : []
+  // An attachment file: Open and Copy link for anyone, the writes where the relay allows them.
+  if (kind === 'file') return ['openFile', 'copyLink', ...(rights.files ? ['separator' as const, 'move' as const, 'rename' as const, 'delete' as const] : [])]
   const writing: RowAction[] = rights.move ? ['move', 'rename', 'delete'] : ['delete']
   if (kind === 'folder') return rights.write ? ['newNote', 'newFolder', 'separator', ...writing] : []
   return [
@@ -57,7 +76,7 @@ export const SKIP_REASONS = [
 ] as const
 
 /** Why the binary refused a move, rename or delete (ADR-028 § 6). */
-export const REFUSALS = ['exists', 'into-itself', 'hidden', 'symlink', 'too-large', 'too-slow', 'move-failed', 'gone', 'unknown-files'] as const
+export const REFUSALS = ['exists', 'into-itself', 'hidden', 'symlink', 'too-large', 'too-slow', 'move-failed', 'gone', 'unknown-files', 'extension'] as const
 
 type T = (key: string, params?: Record<string, unknown>, plural?: number) => string
 

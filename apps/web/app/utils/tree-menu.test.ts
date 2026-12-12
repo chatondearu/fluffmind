@@ -3,7 +3,7 @@ import { createI18n } from 'vue-i18n'
 
 import en from '../../i18n/en.json'
 import fr from '../../i18n/fr.json'
-import { moveSummary, refusal, REFUSALS, rowMenu, SKIP_REASONS, vaultRights } from './tree-menu'
+import { moveSummary, refusal, REFUSALS, renamedFilePath, rowMenu, SKIP_REASONS, splitFileName, vaultRights } from './tree-menu'
 
 // A `t` that shows the key and its parameters, plural count first.
 const t = (key: string, params: Record<string, unknown> = {}, n?: number) =>
@@ -13,18 +13,27 @@ describe('vaultRights', () => {
   const server = { id: 'dedibox', name: 'Dedibox' }
 
   it('lets writers write, and move only where links follow (owner Q1)', () => {
-    expect(vaultRights({ role: 'owner' })).toEqual({ write: true, move: true })
-    expect(vaultRights({ role: 'write' })).toEqual({ write: true, move: true })
-    expect(vaultRights({ role: 'read' })).toEqual({ write: false, move: false })
-    expect(vaultRights({ role: 'write', server: { ...server, relink: true }, status: 'online' })).toEqual({ write: true, move: true })
-    expect(vaultRights({ role: 'write', server, status: 'online' })).toEqual({ write: true, move: false })
-    expect(vaultRights({ role: 'owner', server: { ...server, relink: true }, status: 'offline' })).toEqual({ write: false, move: false })
-    expect(vaultRights({ role: 'read', server: { ...server, relink: true }, status: 'online' })).toEqual({ write: false, move: false })
+    expect(vaultRights({ role: 'owner' })).toEqual({ write: true, move: true, files: true })
+    expect(vaultRights({ role: 'write' })).toEqual({ write: true, move: true, files: true })
+    expect(vaultRights({ role: 'read' })).toEqual({ write: false, move: false, files: false })
+    // A remote vault's attachment writes are refused by the relay (405): never `files`.
+    expect(vaultRights({ role: 'write', server: { ...server, relink: true }, status: 'online' })).toEqual({ write: true, move: true, files: false })
+    expect(vaultRights({ role: 'write', server, status: 'online' })).toEqual({ write: true, move: false, files: false })
+    expect(vaultRights({ role: 'owner', server: { ...server, relink: true }, status: 'offline' })).toEqual({ write: false, move: false, files: false })
+    expect(vaultRights({ role: 'read', server: { ...server, relink: true }, status: 'online' })).toEqual({ write: false, move: false, files: false })
   })
 })
 
 describe('rowMenu', () => {
-  const all = { write: true, move: true }
+  const all = { write: true, move: true, files: true }
+  const none = { write: false, move: false, files: false }
+
+  it('gives a file row Open and Copy link, and the writes only to a writer on a local vault', () => {
+    expect(rowMenu('file', all)).toEqual(['openFile', 'copyLink', 'separator', 'move', 'rename', 'delete'])
+    expect(rowMenu('file', none)).toEqual(['openFile', 'copyLink'])
+    // A remote vault that moves notes still cannot move its files.
+    expect(rowMenu('file', { write: true, move: true, files: false })).toEqual(['openFile', 'copyLink'])
+  })
 
   it('gives a writer\'s note row the D1a items', () => {
     expect(rowMenu('note', all)).toEqual(['newTab', 'split', 'copyLink', 'markdown', 'pin', 'separator', 'move', 'rename', 'delete'])
@@ -33,16 +42,28 @@ describe('rowMenu', () => {
   })
 
   it('gives a reader only what writes nothing, and no folder menu', () => {
-    expect(rowMenu('note', { write: false, move: false })).toEqual(['newTab', 'split', 'copyLink', 'markdown', 'pin'])
-    expect(rowMenu('folder', { write: false, move: false })).toEqual([])
+    expect(rowMenu('note', none)).toEqual(['newTab', 'split', 'copyLink', 'markdown', 'pin'])
+    expect(rowMenu('folder', none)).toEqual([])
   })
 
   it('keeps New here and Delete on a remote that does not rewrite links', () => {
+    const noMove = { write: true, move: false, files: false }
     expect(rowMenu('folder', all)).toEqual(['newNote', 'newFolder', 'separator', 'move', 'rename', 'delete'])
-    expect(rowMenu('folder', { write: true, move: false })).toEqual(['newNote', 'newFolder', 'separator', 'delete'])
+    expect(rowMenu('folder', noMove)).toEqual(['newNote', 'newFolder', 'separator', 'delete'])
     expect(rowMenu('root', all)).toEqual(['newNote', 'newFolder'])
-    expect(rowMenu('root', { write: false, move: false })).toEqual([])
-    expect(rowMenu('note', { write: true, move: false }).slice(-2)).toEqual(['separator', 'delete'])
+    expect(rowMenu('root', none)).toEqual([])
+    expect(rowMenu('note', noMove).slice(-2)).toEqual(['separator', 'delete'])
+  })
+})
+
+describe('renamedFilePath', () => {
+  it('keeps the extension as it is, whatever is typed', () => {
+    expect(splitFileName('a.png')).toEqual({ stem: 'a', ext: '.png' })
+    expect(splitFileName('scan.tar.PDF')).toEqual({ stem: 'scan.tar', ext: '.PDF' })
+    expect(splitFileName('noext')).toEqual({ stem: 'noext', ext: '' })
+    expect(renamedFilePath('projects/attachments/a.png', 'c')).toBe('projects/attachments/c.png')
+    expect(renamedFilePath('b.PDF', 'report')).toBe('report.PDF')
+    expect(renamedFilePath('a.png', 'c.jpg')).toBe('c.jpg.png')
   })
 })
 

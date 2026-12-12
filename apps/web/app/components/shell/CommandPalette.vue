@@ -72,7 +72,8 @@ const items = computed(() => paletteItems({
   // Move to… (PRD-047): within the content roots when the vault has some; the first is "Vault root" (Q4).
   ...(mode.value === 'folder'
     ? {
-        folders: folderPaths(notes.value.map(n => n.id), data.value?.folders),
+        // A folder holding only files (`archive/attachments`) is a target too, as in the tree (MR2).
+        folders: folderPaths([...notes.value.map(n => n.id), ...(cachedAttachments(vault.value) ?? []).map(a => a.path)], data.value?.folders),
         moving: request.value?.moving,
         roots: current.value.roots,
         rootLabel: t('tree.vaultRoot'),

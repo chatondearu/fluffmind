@@ -751,6 +751,8 @@
       "section": "Vault",
       "snapshotDone": "Snapshot committed.",
       "snapshotJustNow": "Snapshot just now",
+      "specialFolders": "Show special folders",
+      "specialFoldersHelp": "Shows the attachments folders and the templates folder in the file tree. Off hides them and what they hold; every other folder stays. Kept in this browser only.",
       "templates": "Templates folder",
       "templatesHelp": "Notes in this folder are offered by New note from template and /template",
       "templatesPlaceholder": "templates",
@@ -901,6 +903,7 @@
       "move": "Move to…",
       "newFolder": "New folder here",
       "newNote": "New note here",
+      "openFile": "Open",
       "rootNewFolder": "New folder",
       "rootNewNote": "New note"
     },
@@ -918,6 +921,7 @@
     "notes": "no note | 1 note | {n} notes",
     "refused": {
       "exists": "{name} is already in {folder}. Pick another name.",
+      "extension": "A file keeps its type: {name} would change its extension. Nothing was changed.",
       "gone": "{name} was moved or deleted elsewhere. Nothing was changed.",
       "hidden": "A name starting with a dot is hidden: FluffMind does not move to or from it.",
       "into-itself": "A folder cannot go inside itself. Nothing was moved.",
@@ -928,6 +932,7 @@
       "unknown-files": "This folder holds files FluffMind does not show. Remove them outside the app first."
     },
     "rename": {
+      "fileTitle": "Rename file",
       "folderTitle": "Rename folder",
       "help": "In {folder}. Use Move to… to change the folder.",
       "name": "Name",
