@@ -1,6 +1,6 @@
 ---
 title: "feat(web): new note from template — Obsidian and Foam variables, template picker, root \"+\" and folder menu items"
-status: ready
+status: in-progress
 priority: P2
 updated: 2026-12-12
 blocked_by: [templates-1-folder-setting, tree-root-new-menu, media-2-tree-files]
