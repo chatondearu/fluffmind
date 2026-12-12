@@ -79,5 +79,4 @@ merged into the note's (owner T3, T4). Ships in v1 (PRD-049 D1, 2026-12-11).
 ## Visual review
 
 Owner (2026-12-11): the visual review (`cda-design-loop`) and an app-only conditional `test.skip`
-are **decided per PR**, with no blanket waiver: if either cannot run, ask on that PR. Known gap on
-the NixOS dev host: [[playwright-nixos-host]].
+are **decided per PR**, with no blanket waiver: if either cannot run, ask on that PR.
