@@ -913,7 +913,7 @@
     },
     "newNote": "Nouvelle note",
     "addToRoot": "Ajouter une note à la racine",
-    "rootMenu": "Nouveau dans la racine du coffre",
+    "rootMenu": "Nouveau à la racine du vault",
     "notUpdated": "{notes} non mises à jour : {list}.",
     "notes": "aucune note | 1 note | {n} notes",
     "refused": {

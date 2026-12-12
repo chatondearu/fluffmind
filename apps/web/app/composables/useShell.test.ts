@@ -63,6 +63,19 @@ describe('useShell new note at the root (issue 258)', () => {
     // Open folders are module state: leave none behind for the move tests.
     setFolderExpanded('handbook', 'content', false)
   })
+
+  it('"New folder" with no folder asks for a name in the first content root', async () => {
+    const { vaultIds } = await import('./useVaults')
+    fetch.mockImplementation(async (url: string) => url === '/api/vaults'
+      ? [{ id: 'handbook', name: 'Handbook', role: 'owner', roots: ['content', 'extra'] }]
+      : url === '/api/session' ? { mode: 'none' } : { notes: [] })
+    await vaultIds()
+    const { state, newFolder } = useShell()
+    newFolder('handbook')
+    expect(state.value.creatingFolder).toEqual({ vault: 'handbook', parent: 'content' })
+    newFolder('handbook', 'guides')
+    expect(state.value.creatingFolder).toEqual({ vault: 'handbook', parent: 'guides' })
+  })
 })
 
 describe('useShell moves (ADR-028 § 7)', () => {
