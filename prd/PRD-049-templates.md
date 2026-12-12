@@ -144,6 +144,7 @@ note they are writing. FluffMind only knows Foam's daily-note template (`.foam/t
 | D8 | The template picker labels each template by its file name without `.md`, its path as caption, sorted by file name (a template's indexed title is often `{{title}}`). |
 | D9 | The tree root "+" keeps its name "Add a note to the root" / "Ajouter une note à la racine" with the third item "From template…". |
 | D10 | A note save keeps its frontmatter text (comments, quoting, list style) in a separate card, [[../foam/board/note-frontmatter-lossless-save|note-frontmatter-lossless-save]], before T3; T3 keeps its "comment kept" acceptance. |
+| D11 | (2026-12-12, #272 option (c)) The server already keeps a blocks-mode save's frontmatter as written (`parser.rs` `patch_note_file`, unchanged keys byte for byte); `note-frontmatter-lossless-save` closes as an e2e guard test and no longer blocks T3. Markdown mode's rebuilt YAML and a changed key's lost inline comment / list style go to [[../foam/board/note-frontmatter-source-fidelity|note-frontmatter-source-fidelity]] (backlog). |
 
 ### Assumptions (planner, 2026-12-10; open to the owner's review, none blocks a card)
 
