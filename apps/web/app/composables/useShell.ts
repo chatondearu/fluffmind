@@ -222,9 +222,12 @@ export function useShell() {
     const base = (folder ? `${folder}/` : '') + slugifyNoteId(t('note.untitled'))
     const ids = new Set(notesOf(vault).map(n => n.id))
     if (folder) setFolderExpanded(vault, folder, true)
-    for (let i = 1; i <= 100; i++) {
+    // The bound is on POSTs only: listed names are skipped freely.
+    let posts = 0
+    for (let i = 1; posts < 100; i++) {
       const id = i === 1 ? base : `${base}-${i}`
       if (ids.has(id)) continue
+      posts++
       try {
         await $fetch(vaultApi(vault, 'notes'), { method: 'POST', body: { id, content: content ?? `# ${t('note.untitled')}\n\n` } })
       }

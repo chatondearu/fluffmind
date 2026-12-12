@@ -78,6 +78,20 @@ describe('useShell new note at the root (issue 258)', () => {
     setFolderExpanded('handbook', 'ideas', false)
   })
 
+  it('100 listed untitled names do not count against the bound on creates', async () => {
+    const notes = Array.from({ length: 100 }, (_, i) => ({ id: i ? `many/note-untitled-${i + 1}` : 'many/note-untitled' }))
+    fetch.mockImplementation(async (url: string, opts?: { method?: string }) => opts?.method === 'POST'
+      ? {}
+      : url === '/api/vaults' ? [{ id: 'handbook', name: 'Handbook', role: 'owner' }] : { notes })
+    const { refreshVaultNotes } = await import('./useVaultTree')
+    await refreshVaultNotes('handbook')
+    await useShell().newNote('handbook', 'many', '# From template\n')
+    const posts = fetch.mock.calls.filter(([, opts]) => opts?.method === 'POST').map(([, opts]) => opts.body.id)
+    expect(posts).toEqual(['many/note-untitled-101'])
+    expect(toast.show).not.toHaveBeenCalled()
+    setFolderExpanded('handbook', 'many', false)
+  })
+
   it('a refused create says so and opens nothing', async () => {
     fetch.mockImplementation(async (_url: string, opts?: { method?: string }) => {
       if (opts?.method === 'POST') throw { statusCode: 400, data: { error: 'Path "x" is outside configured content roots' } }
