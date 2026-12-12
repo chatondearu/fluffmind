@@ -16,6 +16,15 @@ guarded by [[note-frontmatter-lossless-save]]).
 
 - `packages/editor-blocks/src/slash-commands.ts`: `filterSlashCommands(query, label, mode,
   canUpload)`; upload entries are offered from a host flag (`canUpload`), the pattern to follow.
+- T2 ([[templates-2-new-from-template]], PR #278, re-checked 2026-12-12 on its branch): the raw
+  template routes (PRD-049 D12) `GET /api/vaults/{vault}/templates/files` → `{ templates: [{ path,
+  size }] }` and `…/templates/files/{*path}` → `{ path, text }` as written (`read` role, relayed to
+  a remote vault), called through `useVaultRoute.ts` `templatesApi(vault, path?)`;
+  `utils/templates.ts` `templatesOf(files)` (picker rows) and `expandTemplate(text, { title, now,
+  locale })` (Obsidian `{{…}}` and Foam `$FOAM_…`, frontmatter included);
+  `utils/daily-note.ts` `fromTemplate(text)` drops `foam_template` (and a frontmatter left
+  empty); `utils/palette.ts` mode `template`, group `templates`. If #278 lands with other names,
+  use what it merged.
 - `NoteEditor.vue` keeps the frontmatter as a plain object (`frontmatter` ref, edited by
   `ShellNoteProperties` `v-model`) and saves it through `utils/note-source.ts`
   `buildNoteSourceFile`; in blocks mode the binary's `parser.rs` `patch_note_file` keeps unchanged
@@ -31,8 +40,10 @@ merged into the note's (owner T3, T4). Ships in v1 (PRD-049 D1, 2026-12-11).
 
 - `slash-commands.ts`: a `template` entry (keywords `snippet`, `insert`), offered when the host
   gives a templates callback (writers); not in "Turn into".
-- `NoteEditor.vue` host: opens the palette's `template` mode (T2); on pick, `GET` the template,
-  expands it with the note's title (`expandTemplate`), then splits frontmatter and body.
+- `NoteEditor.vue` host: opens the palette's `template` mode (T2); on pick, `GET
+  templatesApi(vault, path)` (the raw text, D12), `expandTemplate(text, { title: <the note's
+  title>, now, locale })`, `fromTemplate` (drops `foam_template`), then splits frontmatter and
+  body.
 - Body: parsed to blocks (`mdast-to-blocks`) and inserted after the current block, replacing the
   `/template` line; focus at the end of the inserted blocks.
 - Frontmatter: `mergeFrontmatter(noteYaml, templateYaml)` (pure, `yaml` `Document`, tests;
