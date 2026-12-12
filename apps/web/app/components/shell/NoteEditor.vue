@@ -368,14 +368,7 @@ onBeforeUnmount(() => {
       />
     </template>
     <template v-else>
-      <label class="sr-only" :for="`md-source-${pane}`">{{ t('shell.markdownSource', { title }) }}</label>
-      <textarea
-        :id="`md-source-${pane}`"
-        v-model="sourceText"
-        class="md-source"
-        spellcheck="false"
-        :readonly="readOnly"
-      />
+      <ShellSourceEditor v-model="sourceText" :readonly="readOnly" :label="t('shell.markdownSource', { title })" />
       <i18n-t keypath="notePage.source" tag="p" class="caption">
         <template #path>
           <code class="raw-code">{{ `${noteId}.md` }}</code>

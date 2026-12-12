@@ -811,6 +811,20 @@
       "title": "Couldn’t load this vault"
     },
     "markdownSource": "Markdown source of {title}",
+    "sourceView": {
+      "close": "Close",
+      "controlCharacter": "Control character",
+      "currentMatch": "Current match",
+      "find": "Find",
+      "fold": "Fold properties",
+      "folded": "Properties folded",
+      "foldedBlock": "Folded properties",
+      "next": "Next match",
+      "onLine": "on line",
+      "previous": "Previous match",
+      "unfold": "Unfold properties",
+      "unfolded": "Properties unfolded"
+    },
     "menu": {
       "copyLink": "Copy link",
       "delete": "Delete…",

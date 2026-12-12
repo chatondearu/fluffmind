@@ -1,5 +1,5 @@
 // Epic § Note page (UI-5).
-import { expect, expectNearBottom, item, paste, test, today } from './parity'
+import { expect, expectNearBottom, expectSource, item, paste, test, today } from './parity'
 
 const NOTE = '/v/handbook/n/guides/onboarding'
 
@@ -19,7 +19,7 @@ test(...item('note.title', 'editable title; Enter goes to the first block; renam
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('block-text').first()).toBeFocused()
   await page.getByRole('group', { name: 'Editor mode' }).getByRole('button', { name: 'Markdown' }).click()
-  await expect(page.getByRole('textbox', { name: /Markdown source/ })).toHaveValue(/^# Onboarding guide$/m)
+  await expectSource(page.getByRole('textbox', { name: /Markdown source/ }), /^# Onboarding guide$/m)
 })
 
 test(...item('note.properties', 'properties: toggle, frontmatter rows, tag chips to the tag view, path, Add property'), async ({ page, ui }) => {
@@ -192,8 +192,8 @@ test(...item('note.markdown-mode', 'Markdown mode: whole file in a monospace edi
   await ui.open(NOTE)
   await page.getByRole('group', { name: 'Editor mode' }).getByRole('button', { name: 'Markdown' }).click()
   const src = page.getByRole('textbox', { name: /Markdown source/ })
-  await expect(src).toHaveValue(/^---\nicon: 👋\ntags: \[people, process\]/)
-  await expect(src).toHaveValue(/# Onboarding/)
+  await expectSource(src, /^---\nicon: 👋\ntags: \[people, process\]/)
+  await expectSource(src, /# Onboarding/)
   expect(await src.evaluate(e => getComputedStyle(e).fontFamily)).toMatch(/mono|Menlo|Consolas/i)
   await expect(page.getByTestId('page')).toContainText('guides/onboarding.md')
 })

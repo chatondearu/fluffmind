@@ -811,6 +811,20 @@
       "title": "Impossible de charger ce vault"
     },
     "markdownSource": "Source Markdown de {title}",
+    "sourceView": {
+      "close": "Fermer",
+      "controlCharacter": "Caractère de contrôle",
+      "currentMatch": "Résultat actuel",
+      "find": "Rechercher",
+      "fold": "Replier les propriétés",
+      "folded": "Propriétés repliées",
+      "foldedBlock": "Propriétés repliées",
+      "next": "Résultat suivant",
+      "onLine": "à la ligne",
+      "previous": "Résultat précédent",
+      "unfold": "Déplier les propriétés",
+      "unfolded": "Propriétés dépliées"
+    },
     "menu": {
       "copyLink": "Copier le lien",
       "delete": "Supprimer…",

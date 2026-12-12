@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest'
+
+import { CALLOUT, EMBED, frontmatterEnd, TAG, WIKILINK } from './matchers'
+
+// The prototype's sample note (prototypes/markdown-source-view/sample.js, PR #270).
+const SAMPLE = `---
+title: Release checklist
+tags: [release, ops]
+status: in-progress
+owner: "[[People/Camille]]"
+due: 2026-12-20
+---
+
+# Release checklist
+
+Before tagging \`v1.4.0\`, walk through every step below. See [[Runbooks/Release|the release runbook]] and the **CHANGELOG** for context; ask in #ops if anything is *unclear*.
+
+> [!warning] Freeze
+> No merge to \`main\` after Thursday 18:00 unless it fixes a **release blocker**.
+
+## Steps
+
+1. Bump the version in \`crates/fluffmind-server/Cargo.toml\` and \`package.json\`.
+2. Run the smoke tests:
+   - [x] \`portable-smoke.mjs\` on Linux
+   - [ ] same on macOS
+3. Write the release notes ([template](templates/release-notes.md)).
+
+![[attachments/release-flow.png]]
+
+\`\`\`bash
+# Tag and push; CI publishes the binaries and the image.
+VERSION=1.4.0
+\`\`\`
+
+Related: [[Runbooks/Rollback]], [[2026-12-05]] · #release/1.4
+`
+
+const all = (regexp: RegExp, text = SAMPLE) => [...text.matchAll(regexp)].map(m => m[0])
+const lines = (text: string) => (n: number) => text.split('\n')[n - 1]
+
+describe('source view matchers', () => {
+  it('finds wikilinks, not embeds', () => {
+    expect(all(WIKILINK)).toEqual(['[[People/Camille]]', '[[Runbooks/Release|the release runbook]]', '[[Runbooks/Rollback]]', '[[2026-12-05]]'])
+  })
+
+  it('finds embeds', () => {
+    expect(all(EMBED)).toEqual(['![[attachments/release-flow.png]]'])
+  })
+
+  it('finds callout markers', () => {
+    expect(all(CALLOUT)).toEqual(['[!warning]'])
+    expect(all(CALLOUT, '> [!note]- Folded')).toEqual(['[!note]-'])
+  })
+
+  it('finds tags after a space or at a line start, never a heading or a bare number', () => {
+    // A tag stops at a character a tag cannot hold (`.`).
+    expect(all(TAG)).toEqual(['#ops', '#release/1'])
+    expect(all(TAG, '#start and # heading and #42 and a#b')).toEqual(['#start'])
+  })
+})
+
+describe('frontmatterEnd', () => {
+  it('gives the closing line of the block', () => {
+    expect(frontmatterEnd(lines(SAMPLE))).toBe(7)
+  })
+
+  it('is null without a block or when it never closes', () => {
+    expect(frontmatterEnd(lines('# Title\n\n---\n'))).toBeNull()
+    expect(frontmatterEnd(lines('---\ntitle: open\n'))).toBeNull()
+    expect(frontmatterEnd(lines(''))).toBeNull()
+  })
+
+  it('closes at the first `---`, not one inside a later fence', () => {
+    expect(frontmatterEnd(lines('---\na: 1\n---\n```\n---\n```\n'))).toBe(3)
+    // A note opening with a fence holding `---` has no frontmatter.
+    expect(frontmatterEnd(lines('```yaml\n---\na: 1\n---\n```\n'))).toBeNull()
+  })
+})

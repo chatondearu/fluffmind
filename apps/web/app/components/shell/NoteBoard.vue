@@ -250,14 +250,7 @@ function moveCardTo(col: number, card: number, to: number, before?: number, refo
 <template>
   <article v-if="markdown" class="note" :data-pane="pane">
     <ShellRemoteUnsaved v-if="remote" :failure="remote" @retry="saveNow" />
-    <label class="sr-only" :for="`md-source-${pane}`">{{ t('shell.markdownSource', { title: note.title }) }}</label>
-    <textarea
-      :id="`md-source-${pane}`"
-      v-model="source"
-      class="md-source"
-      spellcheck="false"
-      :readonly="readOnly"
-    />
+    <ShellSourceEditor v-model="source" :readonly="readOnly" :label="t('shell.markdownSource', { title: note.title })" />
     <i18n-t keypath="notePage.source" tag="p" class="caption">
       <template #path>
         <code class="raw-code">{{ `${note.id}.md` }}</code>
