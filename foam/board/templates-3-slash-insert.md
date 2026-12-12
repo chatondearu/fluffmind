@@ -1,33 +1,46 @@
 ---
 title: "feat(editor): /template inserts a template into the current note and merges its frontmatter"
-status: backlog
+status: ready
 priority: P2
-updated: 2026-12-11
-blocked_by: [templates-2-new-from-template, media-4-embed-link-modes]
+updated: 2026-12-12
+blocked_by: [templates-2-new-from-template, media-4-embed-link-modes, note-frontmatter-lossless-save]
 ---
 
 Epic: [[epic-templates]] · PRD [[../../prd/PRD-049-templates|PRD-049]] § 6 (insert), § 10 · Plan
-[[../../plans/PLAN-049-templates|PLAN-049]] (T3).
+[[../../plans/PLAN-049-templates|PLAN-049]] (T3). Size L. After T2 (reuses its palette `template`
+mode, `expandTemplate`, `templatesOf`), [[media-4-embed-link-modes]] (both edit
+`slash-commands.ts`) and [[note-frontmatter-lossless-save]] (the save must keep the note's YAML
+text for this card's acceptance).
+
+## What main has (checked 2026-12-12)
+
+- `packages/editor-blocks/src/slash-commands.ts`: `filterSlashCommands(query, label, mode,
+  canUpload)`; upload entries are offered from a host flag (`canUpload`), the pattern to follow.
+- `NoteEditor.vue` keeps the frontmatter as a plain object (`frontmatter` ref, edited by
+  `ShellNoteProperties` `v-model`) and saves it through `utils/note-source.ts`
+  `buildNoteSourceFile`, which rebuilds the YAML (comments and quoting lost) until
+  [[note-frontmatter-lossless-save]] lands.
 
 ## Goal
 
 A writer types `/template`, picks one, and its body lands under the cursor while its frontmatter is
-merged into the note's (owner T3, T4). Ships in v1 (owner, 2026-12-11).
+merged into the note's (owner T3, T4). Ships in v1 (PRD-049 D1, 2026-12-11).
 
 ## Scope
 
 - `slash-commands.ts`: a `template` entry (keywords `snippet`, `insert`), offered when the host
   gives a templates callback (writers); not in "Turn into".
-- `NoteEditor.vue` host: opens the palette's `template` mode (T2); on pick, expands the template
-  with the note's title (`expandTemplate`), splits frontmatter and body.
+- `NoteEditor.vue` host: opens the palette's `template` mode (T2); on pick, `GET` the template,
+  expands it with the note's title (`expandTemplate`), then splits frontmatter and body.
 - Body: parsed to blocks (`mdast-to-blocks`) and inserted after the current block, replacing the
   `/template` line; focus at the end of the inserted blocks.
-- Frontmatter: `mergeFrontmatter(noteYaml, templateYaml)` (pure, `yaml` `Document`, tests; owner,
-  2026-12-11): keys missing from the note are appended in the template's order; on a key clash the
-  template's value wins, except `title`, which stays the note's, and two sequences → the note's
-  items then the template's items not already there; `foam_template` never copied; the note's
-  existing YAML text unchanged apart from the additions and replaced values (comments, quoting,
-  order). Applied through `NoteProperties`' write path so it saves with the body in one autosave.
+- Frontmatter: `mergeFrontmatter(noteYaml, templateYaml)` (pure, `yaml` `Document`, tests;
+  PRD-049 D2, D3, 2026-12-11): keys missing from the note are appended in the template's order; on
+  a key clash the template's value wins, except `title`, which stays the note's; two sequences →
+  the note's items then the template's items not already there; `foam_template` never copied; the
+  note's existing YAML text unchanged apart from the additions and replaced values (comments,
+  quoting, order). Applied through the editor's frontmatter write path (the YAML document of
+  [[note-frontmatter-lossless-save]]) so it saves with the body in one autosave.
 - Undo: one undo step restores body and frontmatter (or document the limit if the editor's history
   cannot hold the frontmatter: then a toast "Template inserted" with Undo).
 - PRD-049 § 10 measured and written, status `shipped`; epic acceptance; `apps/web/AGENTS.md`, user
@@ -42,11 +55,18 @@ merged into the note's (owner T3, T4). Ships in v1 (owner, 2026-12-11).
       with `status: review`, `title: Plan`.
 - [ ] `{{title}}` in the template's body becomes the note's title.
 - [ ] A reader has no `/template`; a remote vault (write) works.
-- [ ] `cda-design-loop` 375 / 768 / 1440; `pnpm lint`, `typecheck`, `test` green.
+- [ ] `cda-design-loop` 375 / 768 / 1440 (see § Visual review); `pnpm lint`, `typecheck`, `test`
+      green.
 
 ## Guard tests
 
 - Vitest: `mergeFrontmatter` (add, template scalar wins, `title` kept, list union, flow and block
   lists, no frontmatter in the note, no frontmatter in the template, `foam_template`, comments
-  kept); slash filtering.
+  kept); slash filtering (writer, reader).
 - Playwright (app-only spec): `/template` into a note with frontmatter, file read from disk.
+
+## Visual review
+
+Owner (2026-12-11): the visual review (`cda-design-loop`) and an app-only conditional `test.skip`
+are **decided per PR**, with no blanket waiver: if either cannot run, ask on that PR. Known gap on
+the NixOS dev host: [[playwright-nixos-host]].
