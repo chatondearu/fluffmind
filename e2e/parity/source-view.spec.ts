@@ -1,0 +1,113 @@
+// The Markdown source view (#276, ADR-030): CodeMirror in a note's and a board's Markdown mode,
+// loaded only when that mode opens. Not a parity item: the prototype's Markdown mode is a textarea.
+import { readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import type { Page } from '@playwright/test'
+import { expect, freePort, test } from './parity'
+
+const NOTE = `---
+title: Source view
+tags: [ops]
+---
+# Source view
+
+See [[guides/onboarding]] and #ops.
+
+\`\`\`ts
+const answer: number = 42
+\`\`\`
+`
+
+/** Whether the page has fetched the CodeMirror chunk (the one drawing the search panel). */
+function watchEditorChunk (page: Page) {
+  const seen = { editor: false }
+  page.on('response', async (res) => {
+    if (!/\/_nuxt\/.+\.js$/.test(res.url())) return
+    if ((await res.text().catch(() => '')).includes('cm-search-panel')) seen.editor = true
+  })
+  return seen
+}
+
+test('the Markdown mode is a source view: lazy, edits saved, fold, ⌘F, mobile, boards (#276)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  const { startInstance } = await import('./instances.mjs')
+  const out = path.join(__dirname, '../../target/parity-source-view')
+  const instance = await startInstance({ bin, out, port: await freePort(), only: 'handbook' })
+  try {
+    const file = path.join(out, 'vaults/handbook/guides/source.md')
+    writeFileSync(file, NOTE)
+    const read = () => readFileSync(file, 'utf8')
+    await expect.poll(async () => (await page.request.get(`${instance.url}/api/notes/guides/source?vault=handbook`)).status()).toBe(200)
+
+    // Rendered (Blocks) mode loads no CodeMirror.
+    const chunk = watchEditorChunk(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`${instance.url}/v/handbook/n/guides/source`)
+    await expect(page.getByRole('main').getByText('See')).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    expect(chunk.editor).toBe(false)
+
+    // ⌘⇧M: the source view, highlighted, with line numbers.
+    await page.keyboard.press('ControlOrMeta+Shift+M')
+    const source = page.getByRole('textbox', { name: 'Markdown source of Source view' })
+    await expect(page.locator('.cm-editor')).toBeVisible()
+    expect(chunk.editor).toBe(true)
+    await expect(page.locator('.cm-lineNumbers')).toBeVisible()
+    await expect(page.locator('.cm-wikilink')).toHaveText('[[guides/onboarding]]')
+    await expect(page.locator('.cm-tag').first()).toHaveText('#ops')
+    await expect(page.locator('.cm-fence')).toHaveCount(3)
+
+    // Type, then ⌘⇧M from inside the editor: Rendered shows the edit, the file holds it.
+    await source.click()
+    await page.keyboard.press('ControlOrMeta+End')
+    await page.keyboard.type('Typed in the source.')
+    await expect.poll(read).toContain('Typed in the source.')
+    await page.keyboard.press('ControlOrMeta+Shift+M')
+    await expect(page.getByRole('main').getByText('Typed in the source.')).toBeVisible()
+    await page.keyboard.press('ControlOrMeta+Shift+M')
+    await page.reload()
+    await expect(page.locator('.cm-editor')).toBeVisible()
+    await expect(source).toContainText('Typed in the source.')
+
+    // The frontmatter folds by mouse and by keyboard; open on load.
+    await expect(page.locator('.cm-foldPlaceholder')).toHaveCount(0)
+    await page.locator('.cm-fold-gutter .cm-fold-marker').click()
+    await expect(page.locator('.cm-foldPlaceholder')).toBeVisible()
+    await expect(source).not.toContainText('tags: [ops]')
+    await source.click()
+    await page.keyboard.press('ControlOrMeta+Home')
+    await page.keyboard.press('Control+Shift+BracketRight')
+    await expect(page.locator('.cm-foldPlaceholder')).toHaveCount(0)
+    await expect(source).toContainText('tags: [ops]')
+    await page.keyboard.press('Control+Shift+BracketLeft')
+    await expect(page.locator('.cm-foldPlaceholder')).toBeVisible()
+    await page.keyboard.press('Control+Shift+BracketRight')
+
+    // ⌘F searches in the source; Esc closes the panel and puts the focus back in the text.
+    await source.click()
+    await page.keyboard.press('ControlOrMeta+f')
+    const find = page.getByRole('textbox', { name: 'Find' })
+    await expect(find).toBeFocused()
+    await find.fill('answer')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.cm-searchMatch')).toHaveCount(1)
+    await page.keyboard.press('Escape')
+    await expect(find).toBeHidden()
+    await expect(source).toBeFocused()
+
+    // Below 768px: no gutter; the fold marker sits at the start of line 1.
+    await page.setViewportSize({ width: 375, height: 812 })
+    await expect(page.locator('.cm-gutters')).toHaveCount(0)
+    await expect(page.locator('.cm-fold-inline')).toBeVisible()
+    await page.setViewportSize({ width: 1440, height: 900 })
+
+    // A board's Markdown mode is the same view (the mode is the vault's: still Markdown).
+    await page.goto(`${instance.url}/v/handbook/n/sprint-board`)
+    await expect(page.getByRole('textbox', { name: /^Markdown source of / })).toBeVisible()
+    await expect(page.locator('.cm-editor')).toBeVisible()
+  }
+  finally {
+    await instance.stop()
+  }
+})

@@ -50,7 +50,7 @@ export const frontmatterKeymap: KeyBinding[] = [
 
 function chevron(view: EditorView, folded: boolean): HTMLElement {
   const el = document.createElement('span')
-  // Icons named in SourceEditor.vue too, so Uno generates them.
+  // Icons in uno.config's safelist (Uno does not scan .ts files).
   el.className = `cm-fold-marker ${folded ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'}`
   el.title = view.state.phrase(folded ? 'Unfold properties' : 'Fold properties')
   return el

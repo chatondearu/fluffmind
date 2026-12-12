@@ -6,9 +6,8 @@ import type { SourceView } from '../../utils/source-view'
 
 // The Markdown source view of a note or a board (ADR-030, DESIGN.md `source-view`): today's
 // textarea, swapped for CodeMirror once its lazy chunk loads; a failed load keeps the textarea,
-// so no edit is lost and the pane is never blank. The fold and search icons it draws
-// (i-lucide-chevron-down, i-lucide-chevron-right, i-lucide-chevron-up, i-lucide-x) are named
-// here so Uno generates them.
+// so no edit is lost and the pane is never blank. Its fold and search icons are in uno.config's
+// safelist.
 const props = defineProps<{
   modelValue: string
   readonly?: boolean
