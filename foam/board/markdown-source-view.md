@@ -28,7 +28,7 @@ monospace, soft wrap, frontmatter folding and `⌘F` search; still editable, sav
 1a CodeMirror 6, lazy-loaded only when a Markdown view opens, with an ADR (ADR-030) · 2a line
 numbers hidden under 768px · 3a soft wrap always · 4a the view takes the whole pane, not the note
 width setting · 5b frontmatter foldable, open by default · 6a `syntax-*` roles in `DESIGN.md` mapped
-to existing tokens, reviewed in light and dark · 7a no line numbers in Blocks mode · 8a board notes'
+to existing tokens, reviewed in light and dark · 7a no line numbers in Blocks mode, except fenced code blocks (2b, [[code-block-highlighting]]) · 8a board notes'
 Markdown mode uses the same component · 9a only `⌘F` search at first (`[[` autocomplete:
 [[markdown-source-wikilink-autocomplete]]; `⌘`-click: [[markdown-source-wikilink-click]]).
 
@@ -59,8 +59,12 @@ Markdown mode uses the same component · 9a only `⌘F` search at first (`[[` au
 - Mobile (< 768px): no gutter, the search panel at the bottom (`DESIGN.md` § Mobile), the fold
   marker reachable (44px); IME and the on-screen keyboard checked on a real iPhone and Android phone
   at the owner's demo (the worker lists it if it has no device).
-- Lint: `no-restricted-imports` for `@codemirror/*` and `@lezer/*` outside `SourceEditor.vue` and
-  `utils/source-view/` (ADR-030 § 1).
+- Lint (ADR-030 § 1): `no-restricted-imports` with patterns `@codemirror/*` and `@lezer/*` in
+  **both** ESLint configs. Root `eslint.config.mjs` (it lints `packages/*`, ignores `apps/**`): a
+  block for files `packages/**/*.ts` and `packages/editor-blocks/src/**/*.vue`, so
+  `packages/editor-blocks` can never import them. `apps/web/eslint.config.mjs`: a block for
+  `app/**/*.{ts,vue}` with `ignores` `app/components/shell/SourceEditor.vue` and
+  `app/utils/source-view/**`.
 - Contrast: add the `syntax` pairs (each role on `canvas` and on `surface`, both themes) to
   `packages/design-system/src/tokens/contrast.test.mjs`.
 - i18n EN / FR: fold / unfold names, search panel labels (CodeMirror's `phrases` facet fed from the
@@ -74,7 +78,8 @@ Markdown mode uses the same component · 9a only `⌘F` search at first (`[[` au
 
 - `[[` autocomplete and `⌘`-click in the source ([[markdown-source-wikilink-autocomplete]],
   [[markdown-source-wikilink-click]]).
-- Anything in `packages/editor-blocks` or Rendered / Blocks mode (no line numbers there, 7a).
+- Anything in `packages/editor-blocks` or Rendered / Blocks mode (no line numbers there, 7a; fenced
+  code blocks are [[code-block-highlighting]], 2b).
 - The board's card-edit textareas in `NoteBoard.vue` (they are not Markdown mode).
 - A wrap toggle, a line-numbers setting, vim keys, other extensions (ADR-030: each its own card).
 - The frontmatter's lossless save ([[note-frontmatter-lossless-save]]).
@@ -92,6 +97,10 @@ Markdown mode uses the same component · 9a only `⌘F` search at first (`[[` au
 - [ ] A board in Markdown mode uses the same view; a YAML error still blocks leaving as today.
 - [ ] The Blocks path loads no CodeMirror chunk (network panel / Playwright request check); sizes
       within budget, written in the PR.
+- [ ] An `@codemirror/view` import added to a file of `packages/editor-blocks` fails `pnpm lint`
+      (root `eslint.config.mjs`), and one in any `apps/web/app` file but `SourceEditor.vue` and
+      `utils/source-view/**` fails it too (`apps/web/eslint.config.mjs`); checked by hand, then
+      removed.
 - [ ] Existing parity tests `note.markdown-mode` and `board.toggle` stay green on `app`.
 - [ ] `cda-design-loop` at 375 / 768 / 1440, light and dark (see § Visual review); `pnpm lint`,
       `typecheck`, `test`, the SPA build green.

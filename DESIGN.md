@@ -74,9 +74,9 @@ syntax:            # Markdown source view (ADR-030): each role names an existing
   text: charcoal
   heading: primary              # `#` lines, weight 600
   mark: slate                   # `#`, `*`, `_`, `>`, `-`, fences, `---`, `[[ ]]` brackets
-  link: link                    # link text
+  link: link-pressed            # link text; not `link`: light #0075de is 4.19:1 on `surface`
   url: slate                    # link destination
-  wikilink: link
+  wikilink: link-pressed        # light 6.2:1 on `surface`, dark 6.8:1
   embed: tag-purple-fg          # `![[…]]`, `![](…)`
   tag: tag-pink-fg              # `#tag`
   code: tag-red-fg              # inline code
@@ -225,8 +225,9 @@ Light and dark values are in the front matter. Rules:
   each highlighting role to an existing colour token, so it needs no new value and follows the
   theme. Use the token's `--fm-*` variable directly (no `--fm-syntax-*` copy). Every role is text
   at `code` size, so `stone` and `steel` are never used (marks, URLs, comments and line numbers
-  are `slate`); each pair is checked ≥ 4.5:1 on `canvas` and on `surface` (current line, fences)
-  in both themes. Colour is never the only signal of meaning: the Markdown marks stay visible.
+  are `slate`, and links and wikilinks `link-pressed`, since `link` is under 4.5:1 on `surface` in
+  light); each pair is checked ≥ 4.5:1 on `canvas` and on `surface` (current line, fences) in both
+  themes. The app-wide `link` colour is unchanged. Colour is never the only signal of meaning: the Markdown marks stay visible.
 
 ### Implementation path
 

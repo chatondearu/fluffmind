@@ -75,7 +75,9 @@ the same highlighter and colours as the Markdown source view, with line numbers 
 - [ ] Selecting and copying the unfocused block copies the code without line numbers.
 - [ ] A Blocks page without a fence requests no CodeMirror / Lezer chunk; with a fence, no
       `@codemirror/view` chunk.
-- [ ] `editor-blocks` has no `@codemirror/*` / `@lezer/*` import (lint rule passes).
+- [ ] `editor-blocks` has no `@codemirror/*` / `@lezer/*` import: the `no-restricted-imports` rule
+      of the root `eslint.config.mjs` (files `packages/**/*.ts`, `packages/editor-blocks/src/**/*.vue`,
+      added by [[markdown-source-view]]) passes in `pnpm lint`.
 - [ ] `cda-design-loop` at 375 / 768 / 1440, light and dark (see § Visual review); `pnpm lint`,
       `typecheck`, `test`, the SPA build green; parity suite green on `app`.
 
