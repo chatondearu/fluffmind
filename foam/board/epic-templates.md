@@ -48,5 +48,7 @@ turned out done on the server (`patch_note_file`); it closed as a guard test and
 - [[note-frontmatter-source-fidelity]] (backlog, P2): Markdown mode shows and saves the file's real
   YAML, and a changed key keeps its inline comment and list style. Left over from T2b, which closed
   as a guard test (PRD-049 D11, 2026-12-12).
-- [[note-property-date-display]] (backlog, P2): an unquoted `date:` from a template shows as an ISO
+- [[note-property-date-display]] (ready, P2): an unquoted `date:` from a template shows as an ISO
   timestamp in the properties (seen in PR #289, 2026-12-13).
+- [[named-create-unlisted-file]] (backlog, P2): a named create (link, palette "Create") onto a file
+  the index cannot read still opens a 404; PR #289 fixed "New note" / "From template…" only.

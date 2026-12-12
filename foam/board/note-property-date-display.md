@@ -1,6 +1,6 @@
 ---
 title: "fix: a date property shows as written, not as an ISO timestamp"
-status: backlog
+status: ready
 priority: P2
 updated: 2026-12-13
 blocked_by: []
