@@ -1,0 +1,228 @@
+/* PROTOTYPE — throwaway. Uses only the DESIGN.md tokens (../ui-redesign/tokens.css). */
+
+/* Proposed syntax roles, each mapped to an existing token. Not in DESIGN.md yet
+   (question 6 of the README): the app would add them there first. */
+:root {
+  --syn-heading: var(--fm-primary);
+  --syn-mark: var(--fm-stone);
+  --syn-link: var(--fm-link);
+  --syn-url: var(--fm-steel);
+  --syn-wikilink: var(--fm-link);
+  --syn-embed: var(--fm-tag-purple-fg);
+  --syn-tag: var(--fm-tag-pink-fg);
+  --syn-code: var(--fm-tag-red-fg);
+  --syn-quote: var(--fm-slate);
+  --syn-callout: var(--fm-warning);
+  --syn-list: var(--fm-primary);
+  --syn-lang: var(--fm-tag-blue-fg);
+  --syn-key: var(--fm-tag-orange-fg);
+  --syn-string: var(--fm-tag-green-fg);
+  --syn-number: var(--fm-tag-orange-fg);
+  --syn-keyword: var(--fm-tag-purple-fg);
+  --syn-comment: var(--fm-steel);
+  --syn-fn: var(--fm-tag-blue-fg);
+  --syn-type: var(--fm-tag-yellow-fg);
+  --syn-active: var(--fm-surface);
+  --syn-selection: var(--fm-primary-container);
+  --syn-fence-bg: var(--fm-surface);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--fm-sidebar);
+  color: var(--fm-ink);
+  font: 400 15px/1.5 var(--fm-font-sans);
+}
+
+/* The app frame: desktop fills the window, mobile is a 375px phone. */
+.frame {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--fm-canvas);
+}
+.frame[data-device="mobile"] {
+  width: 375px;
+  height: min(812px, 100vh - 96px);
+  margin: var(--fm-space-md) auto;
+  border: 1px solid var(--fm-hairline);
+  border-radius: var(--fm-radius-lg);
+  box-shadow: var(--fm-shadow-card);
+  overflow: hidden;
+}
+
+.topbar {
+  height: var(--fm-top-bar-height);
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--fm-space-sm);
+  padding: 0 var(--fm-space-md);
+  border-bottom: 1px solid var(--fm-hairline);
+  font-size: 14px;
+  color: var(--fm-slate);
+}
+.topbar .crumb b { color: var(--fm-ink); font-weight: 500; }
+.topbar .spacer { flex: 1; }
+.save { color: var(--fm-steel); font-size: 13px; }
+
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  background: var(--fm-surface-high);
+  border-radius: var(--fm-radius-sm);
+}
+.segmented span {
+  padding: 2px var(--fm-space-xs);
+  border-radius: var(--fm-radius-xs);
+  font-size: 13px;
+}
+.segmented .on { background: var(--fm-canvas); color: var(--fm-ink); box-shadow: var(--fm-shadow-subtle); }
+
+/* The editor area takes every pixel between the bars: the point of the prototype. */
+.panes { flex: 1; min-height: 0; display: flex; }
+.pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pane + .pane { border-left: 1px solid var(--fm-hairline); }
+.pane-label {
+  flex: none;
+  padding: var(--fm-space-xxs) var(--fm-space-md);
+  font-size: 12px;
+  color: var(--fm-steel);
+  background: var(--fm-surface);
+  border-bottom: 1px solid var(--fm-hairline);
+}
+.editor { flex: 1; min-height: 0; overflow: auto; position: relative; }
+.editor.cm-host { overflow: hidden; }
+
+.mobilebar {
+  display: none;
+  flex: none;
+  height: 52px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--fm-space-md);
+  border-top: 1px solid var(--fm-hairline);
+  background: var(--fm-canvas);
+  color: var(--fm-slate);
+  font-size: 20px;
+}
+.frame[data-device="mobile"] .topbar .wide,
+.frame[data-device="mobile"] .pane + .pane { display: none; }
+.frame[data-device="mobile"] .mobilebar { display: flex; }
+@media (max-width: 767px) {
+  .topbar .wide, .pane + .pane { display: none; }
+  .mobilebar { display: flex; }
+  .frame[data-device="mobile"] { width: 100%; margin: 0; border: 0; border-radius: 0; height: 100vh; }
+}
+
+/* ---------- Option A extras (CodeMirror) ---------- */
+.cm-editor { height: 100%; }
+.cm-fence { background: var(--syn-fence-bg); }
+.cm-wikilink, .cm-wikilink * { color: var(--syn-wikilink) !important; }
+.cm-embed, .cm-embed * { color: var(--syn-embed) !important; }
+.cm-callout { color: var(--syn-callout) !important; font-weight: 600; }
+.cm-tag { color: var(--syn-tag) !important; }
+.cm-failed { padding: var(--fm-space-xl); color: var(--fm-error); }
+
+/* ---------- Option B (textarea over a highlighted mirror) ---------- */
+.ov-layer { position: relative; min-height: 100%; padding: var(--fm-space-md) 0 var(--fm-space-page); }
+.ov-rows, .ov-input {
+  font: 400 14px/1.6 var(--fm-font-mono);
+  tab-size: 2;
+  letter-spacing: 0;
+}
+.ov-row { display: grid; grid-template-columns: var(--ov-gutter) minmax(0, 1fr); }
+.ov-ln {
+  text-align: right;
+  padding: 0 var(--fm-space-xs) 0 var(--fm-space-md);
+  color: var(--fm-stone);
+  user-select: none;
+}
+.ov-tx { padding: 0 var(--fm-space-md) 0 var(--fm-space-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ov-row.ov-code .ov-tx { background: var(--syn-fence-bg); }
+.ov-row.ov-active, .ov-row.ov-active .ov-tx { background: var(--syn-active); }
+.ov-row.ov-active .ov-ln { color: var(--fm-slate); }
+.ov-input {
+  position: absolute;
+  top: var(--fm-space-md);
+  bottom: var(--fm-space-page);
+  left: var(--ov-gutter);
+  right: 0;
+  width: calc(100% - var(--ov-gutter));
+  margin: 0;
+  border: 0;
+  padding: 0 var(--fm-space-md) 0 var(--fm-space-xs);
+  resize: none;
+  overflow: hidden;
+  outline: none;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--fm-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ov-input::selection { background: var(--syn-selection); color: transparent; }
+.editor { --ov-gutter: 6ch; }
+.ov-nonumbers { --ov-gutter: 0px; }
+.ov-nonumbers .ov-ln { display: none; }
+.ov-nowrap .ov-layer { width: max-content; min-width: 100%; }
+.ov-nowrap .ov-tx, .ov-nowrap .ov-input { white-space: pre; overflow-wrap: normal; }
+
+.tk-mark, .tk-fm-mark, .tk-fence, .tk-quote-mark { color: var(--syn-mark); }
+.tk-heading { color: var(--syn-heading); font-weight: 700; }
+.tk-em { font-style: italic; }
+.tk-strong { font-weight: 700; }
+.tk-linktext { color: var(--syn-link); }
+.tk-url { color: var(--syn-url); }
+.tk-wikilink { color: var(--syn-wikilink); }
+.tk-embed { color: var(--syn-embed); }
+.tk-tag { color: var(--syn-tag); }
+.tk-code { color: var(--syn-code); }
+.tk-quote { color: var(--syn-quote); }
+.tk-callout { color: var(--syn-callout); font-weight: 600; }
+.tk-list, .tk-task { color: var(--syn-list); }
+.tk-lang { color: var(--syn-lang); }
+.tk-key { color: var(--syn-key); }
+.tk-string { color: var(--syn-string); }
+.tk-number { color: var(--syn-number); }
+.tk-keyword { color: var(--syn-keyword); }
+.tk-comment { color: var(--syn-comment); font-style: italic; }
+/* Bold/italic in a textarea overlay must not change glyph widths, or the caret drifts:
+   monospace bold keeps the advance width; italic too in the mono stack. */
+
+/* Today's Markdown mode, for comparison. */
+.today { width: 100%; height: 100%; border: 0; padding: var(--fm-space-md); resize: none; outline: none;
+  font: 400 14px/1.6 var(--fm-font-mono); background: var(--fm-canvas); color: var(--fm-ink); }
+
+/* ---------- Prototype controls (not part of the design) ---------- */
+.controls {
+  position: fixed;
+  left: 50%;
+  bottom: var(--fm-space-md);
+  transform: translateX(-50%);
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fm-space-xs);
+  align-items: center;
+  max-width: calc(100vw - 32px);
+  padding: var(--fm-space-xs) var(--fm-space-sm);
+  background: var(--fm-canvas);
+  border: 1px dashed var(--fm-border-input);
+  border-radius: var(--fm-radius-md);
+  box-shadow: var(--fm-shadow-modal);
+  font-size: 13px;
+}
+.controls button {
+  font: inherit;
+  padding: 2px var(--fm-space-xs);
+  border: 1px solid var(--fm-hairline);
+  border-radius: var(--fm-radius-xs);
+  background: var(--fm-surface);
+  color: var(--fm-charcoal);
+  cursor: pointer;
+}
+.controls button[aria-pressed="true"] { background: var(--fm-primary); color: var(--fm-on-primary); border-color: var(--fm-primary); }
+.controls .sep { width: 1px; align-self: stretch; background: var(--fm-hairline); }
+.controls output { font-family: var(--fm-font-mono); color: var(--fm-slate); }
