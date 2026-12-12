@@ -16,7 +16,8 @@ import { GFM, parseCode, parser } from '@lezer/markdown'
 import { frontmatterKeymap, frontmatterMarker } from './frontmatter'
 import { CALLOUT, EMBED, TAG, WIKILINK } from './matchers'
 import { searchKeys, searchPanel } from './search-panel'
-import { highlightStyle, listMark, mobileTheme, sourceTheme } from './theme'
+import { listMark } from './syntax'
+import { highlightStyle, mobileTheme, sourceTheme } from './theme'
 
 export interface SourceViewOptions {
   parent: HTMLElement

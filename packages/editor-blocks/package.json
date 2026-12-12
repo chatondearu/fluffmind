@@ -23,6 +23,7 @@
   },
   "devDependencies": {
     "@types/mdast": "^4.0.4",
+    "@vitejs/plugin-vue": "^6.0.7",
     "happy-dom": "^20.11.0",
     "typescript": "^5.7.0",
     "vitest": "^3.2.4",

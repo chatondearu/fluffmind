@@ -2,31 +2,16 @@
 // only, so light and dark follow the app theme.
 import { HighlightStyle } from '@codemirror/language'
 import { EditorView } from '@codemirror/view'
-import { Tag, tags as t } from '@lezer/highlight'
+import { tags as t } from '@lezer/highlight'
 
-/** List and task markers (the grammar tags whole lists as `list`). */
-export const listMark = Tag.define()
+import { ROLE_STYLE, SYNTAX_RULES } from './syntax'
 
-// Later rules win on the same text: marks after headings and links, so `#` and `[ ]` stay `mark`.
+// The colour roles come from `syntax.ts` (shared with the code blocks); emphasis is the view's own.
 export const highlightStyle = HighlightStyle.define([
-  { tag: t.heading, color: 'var(--fm-primary)', fontWeight: '600' },
   { tag: t.emphasis, fontStyle: 'italic' },
   { tag: t.strong, fontWeight: '600' },
   { tag: t.strikethrough, textDecoration: 'line-through' },
-  { tag: t.link, color: 'var(--fm-link-pressed)' },
-  { tag: t.monospace, color: 'var(--fm-tag-red-fg)' },
-  { tag: t.quote, color: 'var(--fm-slate)' },
-  { tag: t.labelName, color: 'var(--fm-tag-blue-fg)' },
-  { tag: [t.propertyName, t.definition(t.propertyName)], color: 'var(--fm-tag-orange-fg)' },
-  { tag: [t.string, t.special(t.string), t.attributeValue], color: 'var(--fm-tag-green-fg)' },
-  { tag: [t.number, t.bool, t.null, t.atom], color: 'var(--fm-tag-orange-fg)' },
-  { tag: [t.keyword, t.operatorKeyword], color: 'var(--fm-tag-purple-fg)' },
-  { tag: t.comment, color: 'var(--fm-slate)', fontStyle: 'italic' },
-  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: 'var(--fm-tag-blue-fg)' },
-  { tag: [t.typeName, t.className], color: 'var(--fm-tag-yellow-fg)' },
-  { tag: t.url, color: 'var(--fm-slate)' },
-  { tag: [t.processingInstruction, t.contentSeparator, t.meta], color: 'var(--fm-slate)', fontWeight: '400' },
-  { tag: listMark, color: 'var(--fm-primary)' },
+  ...SYNTAX_RULES.map(({ tag, role }) => ({ tag, ...ROLE_STYLE[role] })),
 ])
 
 const focusRing = { outline: 'var(--fm-focus-width) solid var(--fm-primary)', outlineOffset: 'var(--fm-focus-width)' }

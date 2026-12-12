@@ -7,7 +7,7 @@ import {
   provideEditorTranslate,
   stripTrailingEmptyBlocks,
 } from '@fluffmind/editor-blocks'
-import type { BlockNode, EditorFiles, PreviewLinks } from '@fluffmind/editor-blocks'
+import type { BlockNode, CodeHighlight, EditorFiles, PreviewLinks } from '@fluffmind/editor-blocks'
 import { FluffmindConfirmDialog, useToast } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 import { Document } from 'yaml'
@@ -179,6 +179,9 @@ const files = computed<EditorFiles>(() => {
     remove: canChangeFiles.value ? (path) => { deleting.value = path } : undefined,
   }
 })
+
+// Fenced code blocks' colours: the highlighter chunk loads the first time a block asks (ADR-030 § 1).
+const highlight: CodeHighlight = (code, lang) => import('../../utils/source-view/highlight').then(m => m.highlightLines(code, lang))
 
 /** Shows `markdown`; a first-line heading becomes the header unless a `title` names the note. */
 function setBody(blockList: BlockNode[], markdown: string) {
@@ -415,6 +418,7 @@ onBeforeUnmount(() => {
         :preview="preview"
         :files="files"
         :template="readOnly ? undefined : pickTemplate"
+        :highlight="highlight"
         @inline-prompt="prompt?.request($event)"
         @template-inserted="onTemplateInserted"
       />

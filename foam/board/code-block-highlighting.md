@@ -1,6 +1,6 @@
 ---
 title: "feat(editor): fenced code blocks in Blocks mode are highlighted like the source view"
-status: ready
+status: in-progress
 priority: P2
 updated: 2026-12-12
 blocked_by: [markdown-source-view]

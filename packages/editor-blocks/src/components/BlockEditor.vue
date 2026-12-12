@@ -11,6 +11,7 @@ import {
   splitTextAt,
 } from '../block-text'
 import { blockEditorContextKey, type BlockSurface } from '../block-editor-context'
+import type { CodeHighlight } from '../code-highlight'
 import { useEditorT } from '../editor-i18n'
 import { toggleFileBlock } from '../embed'
 import { deletableFile, type EditorFiles, IMAGE_ACCEPT, transferFiles, uploadIntoBlocks } from '../files'
@@ -43,6 +44,8 @@ const props = withDefaults(defineProps<{
   files?: EditorFiles
   /** `/template` (PRD-049): the host picks a template and answers its body as Markdown, or null. */
   template?: () => Promise<string | null>
+  /** Colours unfocused fenced code blocks (the app's highlighter); none: plain text. */
+  highlight?: CodeHighlight
 }>(), {
   vaultNotes: () => [],
   autofocus: true,
@@ -50,6 +53,7 @@ const props = withDefaults(defineProps<{
   preview: undefined,
   files: undefined,
   template: undefined,
+  highlight: undefined,
 })
 
 const model = defineModel<BlockNode[]>({ required: true })
@@ -185,6 +189,7 @@ provide(blockEditorContextKey, {
     menu.value = { mode: 'block', blockId, query: '', sel: 0, rect: anchor }
   },
   files,
+  highlight: computed(() => parent ? parent.highlight.value : props.highlight),
   insertFiles,
   toggleFile,
 })
