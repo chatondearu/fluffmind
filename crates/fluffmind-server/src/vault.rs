@@ -239,17 +239,43 @@ const MAX_TEMPLATES: usize = 1_000;
 /// The largest template `template_file` answers.
 const MAX_TEMPLATE_BYTES: u64 = 1024 * 1024;
 
-/// `template_files`'s walk of `dir` (under `root`); symlinks are never entered nor listed.
-fn walk_templates(root: &Path, dir: &Path, files: &mut Vec<(String, u64)>) -> std::io::Result<()> {
+/// `template_files`'s walk of `dir` (under `root`); symlinks are never entered nor listed. An
+/// unreadable subfolder or entry is skipped and counted in `skipped` (its first error kept).
+fn walk_templates(
+    root: &Path,
+    dir: &Path,
+    files: &mut Vec<(String, u64)>,
+    skipped: &mut (usize, Option<String>),
+) -> std::io::Result<()> {
+    fn skip(skipped: &mut (usize, Option<String>), what: &Path, e: std::io::Error) {
+        skipped.0 += 1;
+        skipped
+            .1
+            .get_or_insert_with(|| format!("{}: {e}", what.display()));
+    }
     for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(e) => {
+                skip(skipped, dir, e);
+                continue;
+            }
+        };
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') || IGNORED_DIRS.contains(&name.as_str()) {
             continue;
         }
-        let kind = entry.file_type()?;
+        let kind = match entry.file_type() {
+            Ok(kind) => kind,
+            Err(e) => {
+                skip(skipped, &entry.path(), e);
+                continue;
+            }
+        };
         if kind.is_dir() {
-            walk_templates(root, &entry.path(), files)?;
+            if let Err(e) = walk_templates(root, &entry.path(), files, skipped) {
+                skip(skipped, &entry.path(), e);
+            }
         } else if kind.is_file() && name.ends_with(".md") {
             // Gone since `read_dir` listed it: skip it.
             if let Ok(meta) = entry.metadata() {
@@ -1289,7 +1315,12 @@ impl Vault {
         let root = self.root.clone();
         let mut files = tokio::task::spawn_blocking(move || {
             let mut files = Vec::new();
-            walk_templates(&root, &dir, &mut files).map(|()| files)
+            let mut skipped = (0, None);
+            walk_templates(&root, &dir, &mut files, &mut skipped)?;
+            if let (n, Some(first)) = skipped {
+                eprintln!("fluffmind: templates listing skipped {n} unreadable entries ({first})");
+            }
+            Ok::<_, std::io::Error>(files)
         })
         .await
         .map_err(std::io::Error::other)??;
