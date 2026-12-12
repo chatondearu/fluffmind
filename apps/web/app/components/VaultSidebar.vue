@@ -16,7 +16,7 @@ const props = defineProps<{ mobile: boolean }>()
 const { t } = useI18n()
 const route = useRoute()
 const { vaultId: vault, current, readOnly, lockable, team } = useVaults()
-const { currentNote, newNote: createNewNote, todaysNote: createTodaysNote, vaultEvent } = useShell()
+const { currentNote, currentFile, newNote: createNewNote, todaysNote: createTodaysNote, vaultEvent } = useShell()
 const { effective: theme, toggle: toggleTheme } = useTheme()
 // A move made anywhere (this window, another, an agent) is followed: tabs, panes, URL (ADR-028 § 7).
 const { notes, tree, isExpanded, setExpanded, expandTo } = useVaultTree(vault, event => vaultEvent(vault.value, event))
@@ -28,7 +28,8 @@ const { pins } = usePins(vault)
 const palette = usePalette()
 
 const activeId = computed(() => currentNote.value?.vault === vault.value ? currentNote.value.id : null)
-watch(activeId, id => id && expandTo(id), { immediate: true })
+const activeFile = computed(() => currentFile.value?.vault === vault.value ? currentFile.value.id : null)
+watch(() => activeId.value ?? activeFile.value, path => path && expandTo(path), { immediate: true })
 
 const titleOf = (id: string) => notes.value.find(n => n.id === id)?.title ?? id.split('/').pop()!
 const pinned = computed(() => pins.value.filter(id => notes.value.some(n => n.id === id)))
@@ -96,6 +97,7 @@ const snapshotDot = computed(() => ({
               :node="node"
               :vault="vault"
               :active-id="activeId"
+              :active-file="activeFile"
               :is-expanded="isExpanded"
               :rights="rights"
               @toggle="path => setExpanded(path, !isExpanded(path))"

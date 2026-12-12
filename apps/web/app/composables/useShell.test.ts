@@ -28,6 +28,7 @@ vi.stubGlobal('noteApi', (vault: string, id: string) => `/api/notes/${id}?vault=
 vi.stubGlobal('folderApi', (vault: string, path: string) => `/api/folders/${path}?vault=${vault}`)
 vi.stubGlobal('attachmentApi', (vault: string, path: string) => `/api/attachments/${path}?vault=${vault}`)
 vi.stubGlobal('notePath',(vault: string, id: string) => `/v/${vault}/n/${id}`)
+vi.stubGlobal('filePath', (vault: string, path: string) => `/v/${vault}/f/${path}`)
 vi.stubGlobal('localStorage', {
   getItem: (k: string) => storage.get(k) ?? null,
   setItem: (k: string, v: string) => void storage.set(k, v),
@@ -185,6 +186,36 @@ describe('useShell moves (ADR-028 § 7)', () => {
     fetch.mockRejectedValueOnce({ statusCode: 400, data: { error: 'type', reason: 'extension' } })
     expect(await shell.relocate('handbook', 'a.png', 'c.jpg', false, true))
       .toContain('tree.refused.extension{"name":"c.jpg"')
+  })
+
+  it('the media page follows its file: renamed, its folder moved, deleted (media-5)', async () => {
+    const shell = useShell()
+    Object.assign(route, { path: '/v/handbook/f/guides/attachments/a.png', params: { vault: 'handbook', path: ['guides', 'attachments', 'a.png'] } })
+    try {
+      expect(shell.currentNote.value).toBeNull()
+      fetch.mockImplementation(async (_url: string, opts?: { method?: string }) => opts?.method === 'PATCH'
+        ? { path: 'guides/attachments/b.png', links: { notes: 0, links: 0, skipped: [] } }
+        : { notes: [] })
+      await shell.relocate('handbook', 'guides/attachments/a.png', 'guides/attachments/b.png', false, true)
+      expect(navigateTo).toHaveBeenLastCalledWith('/v/handbook/f/guides/attachments/b.png', { replace: true })
+
+      await shell.itemMoved('handbook', 'guides', 'archive/guides', true)
+      expect(navigateTo).toHaveBeenLastCalledWith('/v/handbook/f/archive/guides/attachments/a.png', { replace: true })
+
+      // Another file, or a note of the same path, leaves the page alone.
+      navigateTo.mockReset()
+      await shell.fileMoved('handbook', 'guides/attachments/other.png', null, false)
+      await shell.fileMoved('elsewhere', 'guides/attachments/a.png', null, false)
+      expect(navigateTo).not.toHaveBeenCalled()
+
+      await shell.fileMoved('handbook', 'guides/attachments/a.png', null, false)
+      expect(navigateTo).toHaveBeenCalledWith('/v/handbook', { replace: true })
+      expect(JSON.parse(storage.get('fluffmind-sidebar-expanded:handbook')!)).toContain('guides/attachments')
+    }
+    finally {
+      setFolderExpanded('handbook', 'guides/attachments', false)
+      Object.assign(route, { path: '/v/handbook/n/guides/a', params: { vault: 'handbook', slug: ['guides', 'a'] } })
+    }
   })
 
   it('saves every editor of the vault first, and asks when one elsewhere still holds edits', async () => {

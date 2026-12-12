@@ -226,6 +226,17 @@
     "welcome": "Welcome",
     "workspaceSettings": "workspace settings"
   },
+  "media": {
+    "actions": "File actions",
+    "actualSize": "Show at actual size",
+    "fit": "Fit to the page",
+    "missing": {
+      "body": "{path} is not in this vault: it was moved or deleted.",
+      "heading": "File not found",
+      "home": "Go to the vault home"
+    },
+    "openNewTab": "Open in new tab"
+  },
   "note": {
     "conflict": "The file changed on disk since it was opened, so your edit is not saved. Copy it, then reload the page to see the file.",
     "error": "Error",

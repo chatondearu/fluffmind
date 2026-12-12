@@ -105,6 +105,26 @@ export function useShell() {
     return { vault, id: Array.isArray(slug) ? slug.join('/') : String(slug) }
   })
 
+  /** The attachment the media page shows (`/v/<vault>/f/<path>`, card media-5), or null. */
+  const currentFile = computed<NoteRef | null>(() => {
+    const { vault, path } = route.params
+    if (!route.path.startsWith('/v/') || typeof vault !== 'string' || !path) return null
+    return { vault, id: Array.isArray(path) ? path.join('/') : String(path), file: true }
+  })
+
+  /**
+   * A file or folder moved to `to` or went away (`null`): the media page showing a file in it
+   * follows to the new path, or goes to the vault home with the file's folder open.
+   */
+  function fileMoved(vault: string, from: string, to: string | null, folder: boolean) {
+    const shown = currentFile.value
+    if (shown?.vault !== vault || !movesWith(shown.id, from, folder)) return
+    if (to !== null) return navigateTo(filePath(vault, movedTo(shown.id, from, to)), { replace: true })
+    const parent = parentFolder(shown.id)
+    if (parent) setFolderExpanded(vault, parent, true)
+    return navigateTo(`/v/${encodeURIComponent(vault)}`, { replace: true })
+  }
+
   function tabsOf(vault: string): Tabs {
     if (!allTabs.value[vault]) allTabs.value[vault] = read<Tabs>(tabsKey(vault), { list: [], active: 0 })
     return allTabs.value[vault]
@@ -305,6 +325,7 @@ export function useShell() {
     if (recent.some(id => follow(id) !== id))
       write(recentKey(vault), recent.map(follow).filter((id): id is string => id !== null))
     if (folder) moveExpanded(vault, from, to)
+    void fileMoved(vault, from, to, folder)
     const split = state.value.splitVault === vault ? state.value.split : null
     if (split && follow(split) !== split) {
       const next = follow(split)
@@ -371,8 +392,10 @@ export function useShell() {
     }
     toast.show(moveSummary(where, answer.links, t))
     if (file) {
-      // No tab, pin or URL names a file: the tree's list and the notes whose links were rewritten.
+      // No tab or pin names a file: the tree's list, the notes whose links were rewritten, and
+      // the media page's URL when it shows this file.
       await Promise.all([refreshAttachments(vault), refreshVaultNotes(vault)])
+      await fileMoved(vault, from, answer.path ?? to, false)
       return null
     }
     await itemMoved(vault, from, (folder ? answer.path : answer.id) ?? to, folder)
@@ -407,6 +430,8 @@ export function useShell() {
   return {
     state,
     currentNote,
+    currentFile,
+    fileMoved,
     tabsOf,
     noteShown,
     closeTabAt,

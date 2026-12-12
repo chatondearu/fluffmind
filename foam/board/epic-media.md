@@ -2,7 +2,7 @@
 title: "epic: media rework (files next to notes, in the tree, embed or link, dropped like an email)"
 status: backlog
 priority: P1
-updated: 2026-12-11
+updated: 2026-12-13
 ---
 
 PRD: [[../../prd/PRD-048-media-rework|PRD-048]] · Plan: [[../../plans/PLAN-048-media-rework|PLAN-048]] ·
@@ -30,6 +30,7 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks.
 | MR2 | [[media-2-tree-files]] | L | MR1, [[tree-long-names]], [[tree-root-new-menu]] | SPA (file rows, menu, drag, "Show special folders") |
 | MR3 | [[media-3-drop-and-chips]] | M | MR0, MR1 | editor + SPA (note-folder uploads, chips) |
 | MR4 | [[media-4-embed-link-modes]] | L | MR3 | editor (convert, `/embed`, `/image`, `/media`) + metrics + docs |
+| media-5 | [[media-5-in-app-viewer]] | M | MR2 | SPA (a file row opens `/v/<vault>/f/<path>` in the content view; maintainer request 2026-12-13) |
 
 ## Acceptance
 
@@ -41,5 +42,6 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks.
 ## Deferred work
 
 - [[remote-servers-attachment-writes]]: upload, move and delete on a remote vault (still hidden).
+- [[media-6-split-pane-files]]: a media file in the right pane (split), deferred by media-5 (decision 5b).
 - [[editor-blocks-sfc-tests]]: Vue SFC tests for `packages/editor-blocks` (MR0's component behaviour is
   only checked by Playwright).

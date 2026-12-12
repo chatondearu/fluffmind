@@ -29,6 +29,11 @@ export function notePath(vault: string, id: string) {
   return `/v/${encodeURIComponent(vault)}/n/${encodeId(id)}`
 }
 
+/** An attachment shown in the app, `/v/<vault>/f/<path>` (card media-5), encoded as a note id. */
+export function filePath(vault: string, path: string) {
+  return `/v/${encodeURIComponent(vault)}/f/${encodeId(path)}`
+}
+
 /** A tag's view, `/v/<vault>/tag/<tag>` (UI-4). */
 export function tagPath(vault: string, tag: string) {
   return `/v/${encodeURIComponent(vault)}/tag/${encodeURIComponent(tag)}`

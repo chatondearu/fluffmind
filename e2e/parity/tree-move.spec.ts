@@ -368,16 +368,14 @@ test('attachment files in the tree: open, tooltip, drag, rename (stem only), del
     await page.goto(`${url}/v/handbook/n/archive/keep`)
     for (const folder of ['fl', 'fl/attachments', 'only', 'only/attachments']) await open(folder)
 
-    // A file row: its full name, a tooltip with name and size, a click opens it in a new tab.
+    // A file row: its full name, a tooltip with name and size (a click opens it in the app:
+    // the media-5 test below).
     await expect(row('fl/attachments/a.png')).toContainText('a.png')
     await row('fl/attachments/a.png').locator('a').hover()
     // Reka's `role="tooltip"` node is an `aria-hidden` copy inside the visible bubble.
     const tip = page.getByRole('tooltip', { includeHidden: true }).filter({ hasText: /a\.png · \d+/ })
     await expect(tip).toHaveCount(1)
     await expect(tip.locator('..')).toBeVisible()
-    const [popup] = await Promise.all([page.waitForEvent('popup'), row('fl/attachments/a.png').locator('a').click()])
-    expect(popup.url()).toContain('/api/attachments/fl/attachments/a.png')
-    await popup.close()
 
     // Drag onto a folder: moved on disk, the linking note rewritten, the toast counts it.
     await row('fl/attachments/a.png').dragTo(row('archive'))
@@ -418,6 +416,89 @@ test('attachment files in the tree: open, tooltip, drag, rename (stem only), del
     await page.getByRole('checkbox', { name: 'Show special folders' }).click()
     await page.goto(`${url}/v/handbook/n/archive/keep`)
     await expect(row('only/attachments')).toBeVisible()
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
+const PDF = '%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n'
+
+test('media files open in the content view: image zoom, PDF, ⌘/Ctrl-click, rename, delete, missing (card media-5)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const out = path.join(__dirname, '../../target/parity-media-view')
+  const { instance } = await start(page.request, out, { 'mv/note': '# Note\n\n![](attachments/a.png)\n' }, {
+    'mv/attachments/a.png': PNG,
+    'mv/attachments/spec.pdf': PDF,
+  })
+  const vault = path.join(out, 'vaults/handbook')
+  const row = (p: string) => tree(page).locator(`[data-path="${p}"]`)
+  const main = page.getByRole('main')
+  try {
+    const { url } = instance
+    await page.goto(`${url}/v/handbook/n/mv/note`)
+    await expand(page, 'mv')
+    await expand(page, 'attachments')
+
+    // A plain click: the image in the content view, its row current, the URL shareable.
+    await row('mv/attachments/a.png').locator('a').click()
+    await expect(page).toHaveURL(`${url}/v/handbook/f/mv/attachments/a.png`)
+    await expect(main.getByRole('heading', { level: 1 })).toHaveText('a.png')
+    await expect(main.getByTestId('media-meta')).toHaveText(/^\d+\s?B · mv\/attachments$/)
+    const image = main.getByTestId('media-image')
+    await expect(image).toHaveJSProperty('naturalWidth', 1)
+    await expect(image).toHaveAttribute('src', '/api/attachments/mv/attachments/a.png?vault=handbook')
+    await expect(row('mv/attachments/a.png').locator('a')).toHaveAttribute('aria-current', 'page')
+    // A click toggles the actual size.
+    const zoom = main.getByRole('button', { name: 'Show at actual size' })
+    await zoom.click()
+    await expect(main.getByRole('button', { name: 'Fit to the page' })).toHaveAttribute('aria-pressed', 'true')
+    // The owner's actions, as the row's.
+    await expect(main.getByTestId('media-actions').getByRole('button')).toHaveText(['Copy link', 'Move to…', 'Rename…', 'Delete…'])
+    await expect(main.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute('href', '/api/attachments/mv/attachments/a.png?vault=handbook')
+
+    // Back returns to the note.
+    await page.goBack()
+    await expect(page).toHaveURL(`${url}/v/handbook/n/mv/note`)
+
+    // ⌘/Ctrl-click keeps opening the raw file in a new tab (a background tab: the context's
+    // `page` event, not the page's `popup`).
+    const [popup] = await Promise.all([
+      page.context().waitForEvent('page'),
+      row('mv/attachments/a.png').locator('a').click({ modifiers: ['ControlOrMeta'] }),
+    ])
+    await expect(popup).toHaveURL(/\/api\/attachments\/mv\/attachments\/a\.png/)
+    await popup.close()
+    await expect(page).toHaveURL(`${url}/v/handbook/n/mv/note`)
+
+    // A PDF: the viewer of note embeds (headless Chromium has none: the attachment card).
+    await row('mv/attachments/spec.pdf').locator('a').click()
+    await expect(page).toHaveURL(`${url}/v/handbook/f/mv/attachments/spec.pdf`)
+    await expect(main.getByTestId('attachment-card')).toContainText('spec.pdf')
+
+    // Rename from the page: the URL follows the new name.
+    await page.goto(`${url}/v/handbook/f/mv/attachments/a.png`)
+    await main.getByRole('button', { name: 'Rename…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Rename file' })
+    await dialog.getByRole('textbox').fill('b')
+    await dialog.getByRole('button', { name: /^Rename/ }).click()
+    await expect(page).toHaveURL(`${url}/v/handbook/f/mv/attachments/b.png`)
+    await expect(main.getByTestId('media-image')).toHaveJSProperty('naturalWidth', 1)
+    expect(readFileSync(path.join(vault, 'mv/note.md'), 'utf8')).toContain('attachments/b.png')
+
+    // Delete from the page: the vault home (which opens the last note), the folder still open.
+    await main.getByRole('button', { name: 'Delete…' }).click()
+    await page.getByRole('button', { name: 'Delete file' }).click()
+    await expect(page).toHaveURL(`${url}/v/handbook/n/mv/note`)
+    await expect.poll(() => existsSync(path.join(vault, 'mv/attachments/b.png'))).toBe(false)
+    await expect(row('mv/attachments/spec.pdf')).toBeVisible()
+
+    // A file that is not there: a clear empty state, never a blank page.
+    await page.goto(`${url}/v/handbook/f/mv/attachments/b.png`)
+    await expect(main.getByTestId('empty-state')).toContainText('File not found')
+    await expect(main.getByRole('link', { name: 'Go to the vault home' })).toBeVisible()
   }
   finally {
     await instance.stop()
