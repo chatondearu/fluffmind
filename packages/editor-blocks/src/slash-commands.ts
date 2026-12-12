@@ -38,7 +38,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   // The file picker (PRD-048 § 6): images only, or any vault file type (an image is shown, any
   // other file a chip); only offered when the host can upload.
   { key: 'image', type: 'file', images: true, hint: '![]()', keywords: ['img', 'picture', 'photo', 'upload'], more: true },
-  { key: 'media', type: 'file', hint: '', keywords: ['image', 'upload', 'attach', 'attachment', 'picture', 'photo', 'pdf', 'file'], more: true },
+  { key: 'media', type: 'file', hint: '', keywords: ['media', 'image', 'upload', 'attach', 'attachment', 'picture', 'photo', 'pdf', 'file'], more: true },
   // A vault file in the page: converts a file link line, else picks the file (the host's palette).
   { key: 'embed', type: 'embed', hint: '![]()', keywords: ['file', 'attachment', 'pdf', 'image', 'show'], more: true },
   { key: 'table', type: 'table', hint: '| |', keywords: ['grid'], more: true },
