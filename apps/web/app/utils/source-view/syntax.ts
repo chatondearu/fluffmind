@@ -1,6 +1,6 @@
 // DESIGN.md `syntax`: Lezer highlight tags → role → `--fm-*` colour. Shared by the source view's
 // theme (`theme.ts`) and the Blocks code-block highlighter (`highlight.ts`), so both colour code
-// the same way. Imports @lezer/highlight only: the code-block chunk must not pull CodeMirror's view.
+// the same way.
 import { Tag, tags as t } from '@lezer/highlight'
 
 /** List and task markers (the grammar tags whole lists as `list`). */

@@ -1,6 +1,6 @@
 ---
 title: "feat(editor): fenced code blocks in Blocks mode are highlighted like the source view"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-12
 blocked_by: [markdown-source-view]
@@ -29,6 +29,11 @@ the same highlighter and colours as the Markdown source view, with line numbers 
   highlighting; `editor-blocks` core unchanged. A real per-block CodeMirror editor is a later card:
   [[code-block-editor]] (backlog).
 - **2b** line numbers in code blocks from 2 lines up, hidden under 768px.
+- **Chunk (owner, 2026-12-12, option 1):** `language-data` imports `@codemirror/language`, which
+  imports `@codemirror/view`, so the build puts view, state, language and language-data in one
+  chunk shared with the source view (96.9 KB gzip). Accepted on Blocks pages **with a fence only**;
+  the check is narrowed to "no fence → no CodeMirror / Lezer chunk; a fence → no source-view
+  (search panel) chunk". The highlighter's own chunk is 578 bytes, plus the fence language's chunk.
 
 ## Scope
 
@@ -74,7 +79,7 @@ the same highlighter and colours as the Markdown source view, with line numbers 
       highlighted; the saved file is byte-identical to today's output for the same edit.
 - [ ] Selecting and copying the unfocused block copies the code without line numbers.
 - [ ] A Blocks page without a fence requests no CodeMirror / Lezer chunk; with a fence, no
-      `@codemirror/view` chunk.
+      source-view chunk (the shared one with `@codemirror/view` is accepted: § Decisions, Chunk).
 - [ ] `editor-blocks` has no `@codemirror/*` / `@lezer/*` import: the `no-restricted-imports` rule
       of the root `eslint.config.mjs` (files `packages/**/*.ts`, `packages/editor-blocks/src/**/*.vue`,
       added by [[markdown-source-view]]) passes in `pnpm lint`.
