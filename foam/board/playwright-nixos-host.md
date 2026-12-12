@@ -53,5 +53,7 @@ Font pinning for screenshot parity on NixOS, a `flake.nix` browser, CI changes, 
       launch Chromium and every non-screenshot test passes (PR body: the run's summary).
 - [x] `AGENTS.md` § Toolchain and `e2e/parity/README.md` say what the host needs and that
       screenshot diffs there are expected.
-- [ ] `cda-design-loop` takes a 375 / 768 / 1440 screenshot of the app on the host (one route,
-      attached to the PR).
+- [x] `cda-design-loop` takes a 375 / 768 / 1440 screenshot of the app on the host (one route,
+      attached to the PR). Maintainer, 2026-12-12: met by the parity `screens.spec` shots
+      (375 / 768 / 1440, passed on the host), since workers may not run `pnpm exec playwright`
+      (ADR-019).
