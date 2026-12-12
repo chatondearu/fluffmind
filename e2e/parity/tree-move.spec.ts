@@ -424,6 +424,46 @@ test('attachment files in the tree: open, tooltip, drag, rename (stem only), del
   }
 })
 
+test('New note from template…: variables filled, written to disk, listed by file name (PRD-049)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const out = path.join(__dirname, '../../target/parity-tree-templates')
+  // Written as files: the unquoted `{{date}}` is no YAML, so the API list never shows it.
+  const { instance } = await start(page.request, out, { 'meetings/old': '# Old\n' }, {
+    'templates/Meeting.md': '---\ndate: {{date}}\ntags: [meeting]\nfoam_template:\n  name: M\n---\n# {{title}}\n',
+  })
+  const vault = path.join(out, 'vaults/handbook')
+  const read = (file: string) => readFileSync(path.join(vault, file), 'utf8')
+  try {
+    const { url } = instance
+    await page.goto(`${url}/v/handbook/n/meetings/old`)
+    const today = await page.evaluate(() => {
+      const d = new Date()
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    })
+    const expected = `---\ndate: ${today}\ntags: [meeting]\n---\n# Untitled\n`
+
+    await tree(page).getByRole('button', { name: 'meetings', exact: true }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'New note from template…' }).click()
+    // By file name, not by its indexed title.
+    await expect(page.getByRole('option')).toHaveText([/^Meeting\s*templates\/Meeting\.md$/])
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(`${url}/v/handbook/n/meetings/untitled`)
+    await expect.poll(() => read('meetings/untitled.md')).toBe(expected)
+
+    // The root "+": the same at the vault root.
+    await tree(page).getByRole('button', { name: 'Add a note to the root' }).click()
+    await page.getByRole('menuitem', { name: 'From template…' }).click()
+    await page.getByRole('option', { name: /^Meeting/ }).click()
+    await expect(page).toHaveURL(`${url}/v/handbook/n/untitled`)
+    await expect.poll(() => read('untitled.md')).toBe(expected)
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
 test('the tree "+" menu: New folder, then New note, at the vault root; keyboard (#258)', async ({ page }) => {
   const bin = process.env.PARITY_APP_BIN
   test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
@@ -439,7 +479,7 @@ test('the tree "+" menu: New folder, then New note, at the vault root; keyboard 
     await plus.focus()
     await page.keyboard.press('Enter')
     const menu = page.getByRole('menu', { name: 'New in vault root' })
-    await expect(menu.getByRole('menuitem')).toHaveText(['New note', 'New folder'])
+    await expect(menu.getByRole('menuitem')).toHaveText(['New note', 'New folder', 'From template…'])
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
     await expect(plus).toBeFocused()
