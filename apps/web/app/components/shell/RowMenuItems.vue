@@ -4,7 +4,6 @@ import { useI18n } from 'vue-i18n'
 
 import { cachedAttachments } from '../../composables/useAttachments'
 import { MOD } from '../../composables/useShell'
-import { vaultInfo } from '../../composables/useVaults'
 import { attachmentLink } from '../../utils/attachments'
 import { rowMenu, vaultRights, type RowAction } from '../../utils/tree-menu'
 
