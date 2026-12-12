@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 
 import { useToast } from '../toast'
+import Button from './Button.vue'
 import IconButton from './IconButton.vue'
 
 // Mounted once (app root). The two live regions exist before any toast, so screen
@@ -15,7 +16,7 @@ interface Props {
 
 defineProps<Props>()
 
-const { toasts, dismiss } = useToast()
+const { toasts, dismiss, act } = useToast()
 const info = computed(() => toasts.value.filter(t => t.tone === 'info'))
 const errors = computed(() => toasts.value.filter(t => t.tone === 'error'))
 </script>
@@ -40,9 +41,13 @@ const errors = computed(() => toasts.value.filter(t => t.tone === 'error'))
       <div
         v-for="toast in info"
         :key="toast.id"
-        class="pointer-events-auto rounded-md border border-hairline bg-canvas px-3.5 py-2.5 text-ui text-charcoal shadow-card"
+        class="pointer-events-auto flex items-center gap-2 rounded-md border border-hairline bg-canvas pl-3.5 text-ui text-charcoal shadow-card"
+        :class="toast.action ? 'py-1.5 pr-1.5' : 'py-2.5 pr-3.5'"
       >
-        {{ toast.message }}
+        <span class="min-w-0 flex-1">{{ toast.message }}</span>
+        <Button v-if="toast.action" variant="ghost" size="sm" @click="act(toast.id)">
+          {{ toast.action.label }}
+        </Button>
       </div>
     </div>
   </div>

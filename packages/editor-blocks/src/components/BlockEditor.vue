@@ -19,6 +19,7 @@ import { splitInlinesAt } from '../inline-marks'
 import type { PreviewLinks } from '../inline-dom'
 import { inlinesToMarkdown } from '../inlines'
 import { createInlinePromptController, type InlinePromptKind } from '../inline-prompt'
+import { parseMarkdownToDocument } from '../document'
 import { blockKind, canConvert, convertBlock, isLineBlock, lineInlines, linePrefix, lineToBlock, splitLine } from '../line-block'
 import { applyListShiftTab, applyListTab } from '../list-behavior'
 import { isListBlock, listIndent, orderedListNumber } from '../list-utils'
@@ -40,12 +41,15 @@ const props = withDefaults(defineProps<{
   preview?: PreviewLinks
   /** The vault's files: image targets, uploads (paste, drop, picker) and "Delete file". */
   files?: EditorFiles
+  /** `/template` (PRD-049): the host picks a template and answers its body as Markdown, or null. */
+  template?: () => Promise<string | null>
 }>(), {
   vaultNotes: () => [],
   autofocus: true,
   readonly: false,
   preview: undefined,
   files: undefined,
+  template: undefined,
 })
 
 const model = defineModel<BlockNode[]>({ required: true })
@@ -65,6 +69,8 @@ const emit = defineEmits<{
   'navigate': [direction: 'up' | 'down']
   /** Nested: Enter on an empty last line, which is removed. */
   'exit': []
+  /** `/template`: the ids of the blocks its body became (the host's Undo removes them). */
+  'template-inserted': [blockIds: string[]]
 }>()
 
 // An editor inside a block of another one (a callout's children) takes the outer editor's
@@ -107,7 +113,8 @@ const menuCommands = computed<BlockMenuCommand[]>(() => {
   const m = menu.value
   if (!m) return []
   // `/embed` picks a file through the host (`inline-prompt` kind `embed`), which a files host has.
-  const list = filterSlashCommands(m.query, key => t(`slash.${key}`), m.mode, { upload: canUpload.value, embed: !!files.value })
+  // `/template` only at the top level: a callout's blocks are not the note's (Undo, PRD-049).
+  const list = filterSlashCommands(m.query, key => t(`slash.${key}`), m.mode, { upload: canUpload.value, embed: !!files.value, template: !nested && !isReadonly.value && !!props.template })
   if (m.mode !== 'block') return list
   const block = blocks.value[indexOf(m.blockId)]
   const fileLine = (block?.type === 'image' || block?.type === 'file') && !block.uploading && !isReadonly.value
@@ -481,6 +488,32 @@ async function pick(i: number) {
     const image: BlockNode = { id: rest.trim() ? createBlockId() : base.id, type: 'image', url: target, alt: '', title: '' }
     if (rest.trim()) return insertBlockAfter(now, image)
     updateBlock(now, image)
+  }
+  else if (command.type === 'template') {
+    updateBlock(index, base)
+    suppressBlurPromotion.value = true
+    let markdown: string | null
+    try {
+      markdown = await props.template!()
+    }
+    finally {
+      suppressBlurPromotion.value = false
+    }
+    if (markdown === null) return focusBlockById(base.id)
+    const now = indexOf(base.id)
+    const body = now === -1 ? [] : stripTrailingEmptyBlocks(parseMarkdownToDocument(markdown).blocks)
+    if (!body.length) {
+      // Frontmatter only: the host still offers its Undo.
+      emit('template-inserted', [])
+      return focusBlockById(base.id)
+    }
+    // The `/template` line, left empty, is replaced; a line with text stays, the body goes below.
+    const copy = [...blocks.value]
+    const empty = !rest.trim()
+    copy.splice(empty ? now : now + 1, empty ? 1 : 0, ...body)
+    setBlocks(copy)
+    emit('template-inserted', body.map(block => block.id))
+    return focusBlockById(body.at(-1)!.id)
   }
   else if (command.type === 'link') {
     updateBlock(index, base)

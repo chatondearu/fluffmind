@@ -23,6 +23,32 @@ the template's text, variables filled, and opens it. The template's frontmatter 
 
 You need write access to the vault.
 
+## Insert a template into a note
+
+In a note, type `/template` (or `/snippet`, `/insert`) and press Enter, then pick a template. Its
+text, variables filled, lands under the cursor (in place of the `/template` line), and its
+frontmatter is merged into the note's:
+
+- a property the note does not have is added, after the note's own;
+- on a clash the template's value wins, except `title`: the note keeps its own (and never takes
+  the template's);
+- two lists are united: the note's items, then the template's new ones (`tags: [project]` plus
+  `tags: [risk]` gives `project, risk`);
+- Foam's `foam_template` key is never copied.
+
+The note's other properties stay as written, comments included. A property the template changes
+is written anew, in block style for a list (`tags:` then one `- item` per line).
+
+::: v-pre
+`{{title}}` is the note's title.
+:::
+
+The "Template inserted" message has an **Undo** button for a few seconds: it removes the inserted
+text and puts back the properties the template changed (one you edited since is kept). There is
+no other undo for it.
+
+`/template` is offered to people who can write to the vault, also on a remote vault.
+
 ## Variables
 
 ::: v-pre
@@ -34,7 +60,7 @@ written.
 
 | Variable | Result |
 | -------- | ------ |
-| `{{title}}` | The new note's title (`Untitled`) |
+| `{{title}}` | The new note's title (`Untitled`), or with `/template` the note's title |
 | `{{date}}` | `2026-12-08` |
 | `{{time}}` | `09:05` |
 | `{{date:FORMAT}}`, `{{time:FORMAT}}` | Your format, for example `{{date:dddd D MMMM YYYY}}` |

@@ -7,8 +7,8 @@ import type { BlockType } from './types'
  */
 export interface SlashCommand {
   key: string
-  /** `file`: the file picker (an upload) · `embed`: a vault file shown in the page. */
-  type: BlockType | 'link' | 'date' | 'file' | 'embed'
+  /** `file`: the file picker (an upload) · `embed`: a vault file shown in the page · `template`: a template's body. */
+  type: BlockType | 'link' | 'date' | 'file' | 'embed' | 'template'
   /** Heading level when type is `heading`. */
   level?: number
   /** An upload of images only (the picker's `accept`). */
@@ -41,6 +41,8 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { key: 'media', type: 'file', hint: '', keywords: ['media', 'image', 'upload', 'attach', 'attachment', 'picture', 'photo', 'pdf', 'file'], more: true },
   // A vault file in the page: converts a file link line, else picks the file (the host's palette).
   { key: 'embed', type: 'embed', hint: '![]()', keywords: ['file', 'attachment', 'pdf', 'image', 'show'], more: true },
+  // A vault template's body under the line, its frontmatter merged (PRD-049): writers only.
+  { key: 'template', type: 'template', hint: '', keywords: ['snippet', 'insert'], more: true },
   { key: 'table', type: 'table', hint: '| |', keywords: ['grid'], more: true },
   { key: 'mermaid', type: 'mermaid', hint: '```mermaid', keywords: ['diagram', 'flowchart'], more: true },
 ]
@@ -49,14 +51,16 @@ export const SLASH_COMMANDS: SlashCommand[] = [
  * The slash menu's entries for `query` (`label` translates a key): the base list when empty,
  * else every entry whose label starts a word with it or whose type or keyword starts with it.
  * `block` is the "Turn into" menu: block types only. Uploads need `can.upload` (a writer on a
- * local vault), `/embed` needs `can.embed` (a host that picks vault files).
+ * local vault), `/embed` needs `can.embed` (a host that picks vault files), `/template`
+ * `can.template` (a writer whose host picks templates).
  */
-export function filterSlashCommands(query: string, label: (key: string) => string = k => k, mode: 'slash' | 'block' = 'slash', can: { upload?: boolean, embed?: boolean } = {}): SlashCommand[] {
+export function filterSlashCommands(query: string, label: (key: string) => string = k => k, mode: 'slash' | 'block' = 'slash', can: { upload?: boolean, embed?: boolean, template?: boolean } = {}): SlashCommand[] {
   const q = query.trim().toLowerCase()
   return SLASH_COMMANDS.filter((command) => {
     if (command.type === 'file' && !can.upload) return false
     if (command.type === 'embed' && !can.embed) return false
-    if (mode === 'block' && (command.type === 'link' || command.type === 'date' || command.type === 'file' || command.type === 'embed' || command.more)) return false
+    if (command.type === 'template' && !can.template) return false
+    if (mode === 'block' && (command.type === 'link' || command.type === 'date' || command.type === 'file' || command.type === 'embed' || command.type === 'template' || command.more)) return false
     if (!q) return !command.more
     const words = [label(command.key), command.type, ...command.keywords].join(' ').toLowerCase().split(/[\s-]+/)
     return words.some(word => word.startsWith(q)) || label(command.key).toLowerCase().startsWith(q)

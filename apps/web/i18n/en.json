@@ -170,6 +170,7 @@
       "numbered": "Numbered list",
       "quote": "Quote",
       "table": "Table",
+      "template": "Template",
       "text": "Text",
       "todo": "To-do"
     },
@@ -179,6 +180,11 @@
       "cell": "Row {row}, column {column}",
       "removeColumn": "Remove column",
       "removeRow": "Remove row"
+    },
+    "template": {
+      "badFrontmatter": "{name} has properties that could not be read: nothing was inserted.",
+      "inserted": "Template inserted",
+      "undo": "Undo"
     },
     "unsupported": "Unsupported block",
     "upload": {
@@ -401,6 +407,7 @@
       "all": "Command palette",
       "file": "Embed which file?",
       "folder": "Move “{name}” to…",
+      "insertTemplate": "Insert which template?",
       "link": "Link to which note?",
       "notes": "Jump to a note",
       "template": "New note from which template?",

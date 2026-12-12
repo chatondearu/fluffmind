@@ -1,6 +1,8 @@
 // "New note from template" (PRD-049): the picker's rows and the variables of a picked
 // template, both spellings: Obsidian's `{{…}}` and Foam's `$FOAM_…`.
 
+import { type Document, isMap, isSeq } from 'yaml'
+
 import { foamVariables, isoWeek, pad } from './daily-note'
 
 /** A template as the picker shows it: its file name without `.md` (D8), and its path. */
@@ -79,4 +81,49 @@ export function expandTemplate(text: string, context: TemplateContext): string {
     if (name) return foam[name] ?? all
     return fallback ? expandTemplate(fallback, context) : ''
   })
+}
+
+const sameItem = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/**
+ * `/template` (PRD-049 D2, D3): the template's frontmatter merged into the note's, in place.
+ * A key the note lacks is added after its keys, in the template's order; on a clash the
+ * template's value wins, but `title` stays the note's (never copied: an insert never renames
+ * the note) and two lists become the note's items then the template's new ones;
+ * `foam_template` is never copied. The note's other nodes are left as they are (comments,
+ * quoting, order). A template whose frontmatter is no mapping adds nothing.
+ */
+export function mergeFrontmatter(note: Document, template: Document): Document {
+  const data: unknown = template.toJS()
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return note
+  if (!isMap(note.contents)) note.contents = note.createNode({})
+  const into = note.contents
+  const current = (note.toJS() ?? {}) as Record<string, unknown>
+  for (const [key, value] of Object.entries(data)) {
+    if (key === 'title' || key === 'foam_template') continue
+    const mine = into.get(key, true)
+    const had = current[key]
+    if (into.has(key) && sameItem(had, value)) continue
+    if (isSeq(mine) && Array.isArray(had) && Array.isArray(value)) {
+      for (const item of value) {
+        if (had.some(old => sameItem(old, item))) continue
+        had.push(item)
+        mine.items.push(note.createNode(item))
+      }
+    }
+    else {
+      into.set(key, note.createNode(value))
+    }
+  }
+  return note
+}
+
+/**
+ * The Undo of `/template`: each key the merge changed goes back to its value `before` (or
+ * away), unless it was edited since (`current` no longer holds the merged value).
+ */
+export function undoMerge(current: Record<string, unknown>, before: Record<string, unknown>, after: Record<string, unknown>): Record<string, unknown> {
+  const undone = new Set(Object.keys(after).filter(key => !sameItem(after[key], before[key]) && sameItem(current[key], after[key])))
+  return Object.fromEntries(Object.entries(current).flatMap(([key, value]): [string, unknown][] =>
+    !undone.has(key) ? [[key, value]] : key in before ? [[key, before[key]]] : []))
 }

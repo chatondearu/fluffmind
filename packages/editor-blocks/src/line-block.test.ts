@@ -131,4 +131,16 @@ describe('menus and keys', () => {
     expect(filterSlashCommands('emb', label, 'block', local)).toEqual([])
     expect(filterSlashCommands('image', label, 'slash', local).find(c => c.key === 'image')?.images).toBe(true)
   })
+
+  it('offers /template to a writer whose host picks templates, never to a reader or in "Turn into"', () => {
+    const label = (key: string) => ({ template: 'Template', code: 'Code block' } as Record<string, string>)[key] ?? key
+    const writer = { template: true }
+    expect(filterSlashCommands('templ', label, 'slash', writer).map(c => c.key)).toEqual(['template'])
+    expect(filterSlashCommands('insert', label, 'slash', writer).map(c => c.key)).toEqual(['template'])
+    expect(filterSlashCommands('snippet', label, 'slash', writer).map(c => c.key)).toEqual(['code', 'template'])
+    // A reader (or a host without templates): no /template.
+    expect(filterSlashCommands('templ', label).map(c => c.key)).toEqual([])
+    expect(filterSlashCommands('', label, 'slash', writer).map(c => c.key)).not.toContain('template')
+    expect(filterSlashCommands('templ', label, 'block', writer)).toEqual([])
+  })
 })

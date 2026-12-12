@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { parseDocument } from 'yaml'
 
 import { fromTemplate } from './daily-note'
-import { expandTemplate, templatesOf } from './templates'
+import { expandTemplate, mergeFrontmatter, templatesOf, undoMerge } from './templates'
 
 // Tuesday 8 December 2026, 09:05:03 local time (ISO week 50).
 const NOW = new Date(2026, 11, 8, 9, 5, 3)
@@ -78,5 +79,48 @@ describe('fromTemplate', () => {
   it('keeps a text without foam_template byte for byte', () => {
     for (const text of ['# x\n', '---\ntags:    [a]   # kept\n---\nbody', '---\n: : broken\n---\n'])
       expect(fromTemplate(text).content).toBe(text)
+  })
+})
+
+describe('mergeFrontmatter', () => {
+  const merge = (note: string, template: string) =>
+    mergeFrontmatter(parseDocument(note), parseDocument(template)).toString({ flowCollectionPadding: false })
+
+  it('adds the template\'s keys after the note\'s and keeps the note\'s comment (the Risks case)', () => {
+    expect(merge('# project page\ntags: [project] # kind\n', 'tags: [risk]\nowner: ""\n'))
+      .toBe('# project page\ntags: [project, risk] # kind\nowner: ""\n')
+  })
+
+  it('lets a template scalar win, but keeps the note\'s title (D2)', () => {
+    expect(merge('status: draft\ntitle: Plan\n', 'status: review\ntitle: Risks\n')).toBe('status: review\ntitle: Plan\n')
+  })
+
+  it('never copies a title the note lacks, nor foam_template', () => {
+    expect(merge('a: 1\n', 'title: Risks\nfoam_template:\n  name: R\nb: 2\n')).toBe('a: 1\nb: 2\n')
+  })
+
+  it('unites lists, block or flow: the note\'s items, then the template\'s new ones (D3)', () => {
+    expect(merge('tags:\n  - a\n  - b\n', 'tags: [b, c, c]\n')).toBe('tags:\n  - a\n  - b\n  - c\n')
+    expect(merge('tags: [a]\n', 'tags:\n  - a\n  - b\n')).toBe('tags: [a, b]\n')
+  })
+
+  it('takes the template\'s frontmatter whole when the note has none', () => {
+    expect(merge('', 'tags: [risk]\nowner: ""\n')).toBe('tags:\n  - risk\nowner: ""\n')
+  })
+
+  it('leaves the note as written when the template has no frontmatter', () => {
+    const note = 'status: \'draft\' # as typed\ntags: [x]\n'
+    expect(merge(note, '')).toBe(note)
+  })
+
+  it('is undone key by key, an edit made since kept', () => {
+    const before = { tags: ['project'], status: 'draft' }
+    const after = { tags: ['project', 'risk'], status: 'review', owner: '' }
+    expect(undoMerge(after, before, after)).toEqual(before)
+    expect(undoMerge({ ...after, status: 'done', more: 1 }, before, after)).toEqual({ tags: ['project'], status: 'done', more: 1 })
+  })
+
+  it('keeps a key whose value is the same as written', () => {
+    expect(merge('status: \'review\' # kept\n', 'status: review\n')).toBe('status: \'review\' # kept\n')
   })
 })

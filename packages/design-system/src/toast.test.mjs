@@ -16,6 +16,16 @@ test('info toasts leave after the duration, errors stay', () => {
   mock.timers.reset()
 })
 
+test('an action runs once and closes its toast', () => {
+  const { toasts, show, act } = useToast()
+  let runs = 0
+  const id = show('Template inserted', 'info', { label: 'Undo', run: () => runs++ })
+  act(id)
+  act(id)
+  assert.equal(runs, 1)
+  assert.equal(toasts.value.length, 0)
+})
+
 test('copy toasts the failure as an error when the clipboard refuses', async () => {
   const { toasts, copy, dismiss } = useToast()
   const clipboard = { writeText: async () => { throw new Error('denied') } }
