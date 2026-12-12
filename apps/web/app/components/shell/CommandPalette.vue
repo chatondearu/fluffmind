@@ -249,6 +249,7 @@ async function pick(i: number, split = false) {
   if (item.kind === 'command') return run(item.command)
   const onPick = request.value?.onPick
   const onPickFile = request.value?.onPickFile
+  const insert = request.value?.insert
   close(true)
   if (item.kind === 'note') {
     // The requester (the editor) puts the focus back itself, after the link.
@@ -263,8 +264,12 @@ async function pick(i: number, split = false) {
   }
   // Move to…: the requester moves the item there.
   if (item.kind === 'folder') return onPick?.(item.path)
-  // New note from template…: the requester creates the note and opens it.
-  if (item.kind === 'template') return onPick?.(item.path)
+  // New note from template…: the requester creates the note and opens it; `/template`: the
+  // editor focuses the end of the inserted blocks itself.
+  if (item.kind === 'template') {
+    handOff = !!insert
+    return onPick?.(item.path)
+  }
   if (item.kind === 'create') return void shell.createNote(v, slugifyNoteId(item.title), `# ${item.title}\n\n`)
   if (item.kind === 'tag') return void navigateTo(`/v/${encodeURIComponent(v)}/tag/${encodeURIComponent(item.tag)}`)
   if (item.kind === 'vault') return void navigateTo(`/v/${encodeURIComponent(item.vault)}`)
