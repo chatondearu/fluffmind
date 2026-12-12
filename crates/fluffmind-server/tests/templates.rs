@@ -79,6 +79,7 @@ async fn templates_are_listed_and_read_as_written() {
     assert_eq!(body["text"], "x");
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn nothing_outside_the_templates_folder_is_read() {
     let dir = tempfile::tempdir().unwrap();
@@ -117,6 +118,7 @@ async fn nothing_outside_the_templates_folder_is_read() {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_symlinked_or_missing_templates_folder_is_empty() {
     let dir = tempfile::tempdir().unwrap();
@@ -131,6 +133,24 @@ async fn a_symlinked_or_missing_templates_folder_is_empty() {
     assert_eq!(get(&app, "").await.1, empty);
     let (status, _) = get(&app, "/templates/b.md").await;
     assert!(status.is_client_error(), "{status}");
+}
+
+/// An unreadable subfolder is skipped, never a 500 for the whole list.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_unreadable_subfolder_is_skipped() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "templates/a.md", b"a");
+    write(root, "templates/locked/b.md", b"b");
+    let locked = root.join("templates/locked");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let (status, body) = get(&app(root, &[], None), "").await;
+    // Restore first so the temp dir can be removed whatever the assertions say.
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["templates"][0]["path"], "templates/a.md", "{body}");
 }
 
 #[tokio::test]

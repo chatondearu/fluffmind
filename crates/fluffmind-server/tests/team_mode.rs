@@ -49,6 +49,9 @@ fn team_with(token: Option<&str>) -> Fixture {
         std::fs::write(dir.join(format!("{note}.md")), format!("# {note}\n")).unwrap();
         std::fs::write(dir.join("pic.png"), b"\x89PNG\r\n\x1a\n").unwrap();
     }
+    let templates = root.path().join("vaults/handbook/templates");
+    std::fs::create_dir_all(&templates).unwrap();
+    std::fs::write(templates.join("a.md"), "# {{title}}\n").unwrap();
     let spa = root.path().join("spa");
     std::fs::create_dir_all(&spa).unwrap();
     std::fs::write(spa.join("200.html"), "<div id=__nuxt>the app</div>").unwrap();
@@ -200,6 +203,11 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
                 "/api/vaults/handbook/templates/files".into(),
                 None,
             ),
+            (
+                Method::GET,
+                "/api/vaults/handbook/templates/files/templates/a.md".into(),
+                None,
+            ),
         ],
         Class::VaultWrite => vec![
             (
@@ -236,11 +244,12 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
             // GitHub vaults: the GitHub side of a vault and "Check now".
             (Method::GET, "/api/vaults/handbook/git".into(), None),
             (Method::POST, "/api/vaults/handbook/git/check".into(), None),
-            // PRD-049 § 6: the vault's templates folder.
+            // PRD-049 § 6: the vault's templates folder (kept as is, so the template
+            // read row above finds `templates/a.md` for the next caller).
             (
                 Method::PUT,
                 "/api/vaults/handbook/templates".into(),
-                Some(json!({ "templates": format!("t-{who}") })),
+                Some(json!({ "templates": "templates" })),
             ),
         ],
         Class::Admin => vec![
@@ -2084,7 +2093,7 @@ async fn a_device_credential_gets_the_ui_vault_routes_only() {
             for (method, uri, body) in routes(class, &format!("device-{who}")) {
                 let allowed = matches!(class, UiRead | UiWrite)
                     || uri.ends_with("/prefs/pins")
-                    || uri.ends_with("/templates/files")
+                    || uri.contains("/templates/files")
                     || uri == "/api/session"
                     || uri == "/api/vaults";
                 let answer = call(app, bearer(&method, &uri, body, &token)).await;
