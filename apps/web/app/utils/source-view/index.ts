@@ -5,7 +5,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { yamlFrontmatter } from '@codemirror/lang-yaml'
 import { codeFolding, defineLanguageFacet, Language, LanguageDescription, languageDataProp, ParseContext, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
-import { search, searchKeymap } from '@codemirror/search'
+import { search } from '@codemirror/search'
 import { Annotation, Compartment, EditorState } from '@codemirror/state'
 import type { Extension, Range } from '@codemirror/state'
 import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, MatchDecorator, ViewPlugin } from '@codemirror/view'
@@ -15,7 +15,7 @@ import { GFM, parseCode, parser } from '@lezer/markdown'
 
 import { frontmatterKeymap, frontmatterMarker } from './frontmatter'
 import { CALLOUT, EMBED, TAG, WIKILINK } from './matchers'
-import { searchPanel } from './search-panel'
+import { searchKeys, searchPanel } from './search-panel'
 import { highlightStyle, listMark, mobileTheme, sourceTheme } from './theme'
 
 export interface SourceViewOptions {
@@ -66,9 +66,24 @@ const markdownSource = new Language(
   'markdown',
 )
 
-/** A class on every match of `regexp` (Obsidian syntax the grammar does not know). */
-function marks(regexp: RegExp, cls: string) {
-  const matcher = new MatchDecorator({ regexp, decoration: Decoration.mark({ class: cls }) })
+/**
+ * A class on every match of `regexp` (Obsidian syntax the grammar does not know). `brackets`:
+ * the match's two first and two last characters (`[[` `]]`) also get `<cls>-bracket` (DESIGN.md
+ * `syntax.mark`); three ranges side by side, never nested.
+ */
+function marks(regexp: RegExp, cls: string, brackets = false) {
+  const decoration = Decoration.mark({ class: cls })
+  const bracket = Decoration.mark({ class: `${cls} ${cls}-bracket` })
+  const matcher = new MatchDecorator(brackets
+    ? {
+        regexp,
+        decorate: (add, from, to) => {
+          add(from, from + 2, bracket)
+          add(from + 2, to - 2, decoration)
+          add(to - 2, to, bracket)
+        },
+      }
+    : { regexp, decoration })
   return ViewPlugin.fromClass(class {
     decorations: DecorationSet
     constructor(view: EditorView) {
@@ -147,14 +162,14 @@ export function createSourceView(options: SourceViewOptions): SourceView {
         history(),
         codeFolding(),
         // Escape then Tab leaves the editor (CodeMirror's tab focus contract), as `note.editing-keys`.
-        keymap.of([...frontmatterKeymap, ...searchKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
+        keymap.of([...frontmatterKeymap, ...searchKeys, ...defaultKeymap, ...historyKeymap, indentWithTab]),
         yamlFrontmatter({ content: markdownSource }),
         syntaxHighlighting(highlightStyle),
         EditorView.lineWrapping,
         sourceTheme,
         fences,
         marks(EMBED, 'cm-embed'),
-        marks(WIKILINK, 'cm-wikilink'),
+        marks(WIKILINK, 'cm-wikilink', true),
         marks(CALLOUT, 'cm-callout'),
         marks(TAG, 'cm-tag'),
         EditorView.updateListener.of((update) => {

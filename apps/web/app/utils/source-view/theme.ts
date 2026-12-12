@@ -50,12 +50,17 @@ export const sourceTheme = EditorView.theme({
   },
   '.cm-fence': { backgroundColor: 'var(--fm-surface)' },
   '.cm-wikilink, .cm-wikilink *': { color: 'var(--fm-link-pressed)' },
+  // After `.cm-wikilink`: the `[[` `]]` brackets are `mark` (DESIGN.md `syntax`).
+  '.cm-wikilink-bracket, .cm-wikilink-bracket *': { color: 'var(--fm-slate)' },
   '.cm-embed, .cm-embed *': { color: 'var(--fm-tag-purple-fg)' },
   '.cm-callout, .cm-callout *': { color: 'var(--fm-warning)', fontWeight: '600' },
   '.cm-tag, .cm-tag *': { color: 'var(--fm-tag-pink-fg)' },
   // The frontmatter fold: a chevron, and `…` in a `surface` chip when folded.
   '.cm-fold-gutter .cm-gutterElement': { display: 'flex', alignItems: 'center', padding: '0 var(--fm-space-xxs)', cursor: 'pointer' },
-  '.cm-fold-marker': { width: '1rem', height: '1rem', color: 'var(--fm-slate)' },
+  '.cm-fold-button, .cm-fold-inline': { padding: '0', border: 'none', backgroundColor: 'transparent', font: 'inherit' },
+  '.cm-fold-button': { display: 'flex', cursor: 'pointer' },
+  '.cm-fold-marker': { display: 'block', width: '1rem', height: '1rem', color: 'var(--fm-slate)' },
+  '.cm-fold-inline:focus-visible': focusRing,
   '.cm-fold-inline': {
     display: 'inline-flex',
     alignItems: 'center',

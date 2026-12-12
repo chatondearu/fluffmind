@@ -48,12 +48,27 @@ export const frontmatterKeymap: KeyBinding[] = [
   { key: 'Ctrl-Shift-]', mac: 'Cmd-Alt-]', run: view => setFold(view, false) },
 ]
 
-function chevron(view: EditorView, folded: boolean): HTMLElement {
-  const el = document.createElement('span')
+/**
+ * The marker: a `button` named "Fold properties" / "Unfold properties" around the chevron.
+ * CodeMirror marks its whole gutter `aria-hidden`, so the gutter's button stays out of the Tab
+ * order (`tabindex=-1`: no focusable control in a hidden subtree); keyboard users fold with the
+ * fold keys above (⌘⌥[ / ⌘⌥], Ctrl+Shift+[ / ]), announced in a live region.
+ */
+function foldButton(view: EditorView, folded: boolean, cls: string, focusable: boolean): HTMLButtonElement {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = cls
+  const name = view.state.phrase(folded ? 'Unfold properties' : 'Fold properties')
+  button.setAttribute('aria-label', name)
+  button.setAttribute('aria-expanded', String(!folded))
+  button.title = name
+  if (!focusable) button.tabIndex = -1
+  const icon = document.createElement('span')
   // Icons in uno.config's safelist (Uno does not scan .ts files).
-  el.className = `cm-fold-marker ${folded ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'}`
-  el.title = view.state.phrase(folded ? 'Unfold properties' : 'Fold properties')
-  return el
+  icon.className = `cm-fold-marker ${folded ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'}`
+  icon.setAttribute('aria-hidden', 'true')
+  button.append(icon)
+  return button
 }
 
 class GutterChevron extends GutterMarker {
@@ -66,7 +81,7 @@ class GutterChevron extends GutterMarker {
   }
 
   override toDOM(view: EditorView) {
-    return chevron(view, this.folded)
+    return foldButton(view, this.folded, 'cm-fold-button', false)
   }
 }
 
@@ -81,11 +96,7 @@ class InlineChevron extends WidgetType {
 
   override toDOM(view: EditorView) {
     // A 44px target around the 16px chevron.
-    const el = document.createElement('span')
-    el.className = 'cm-fold-inline'
-    const icon = chevron(view, this.folded)
-    el.title = icon.title
-    el.append(icon)
+    const el = foldButton(view, this.folded, 'cm-fold-inline', true)
     // No caret move, no on-screen keyboard: a tap only folds or unfolds.
     el.addEventListener('mousedown', event => event.preventDefault())
     el.addEventListener('click', () => setFold(view, null))

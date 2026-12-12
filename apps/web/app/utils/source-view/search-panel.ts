@@ -1,8 +1,19 @@
 // The search panel (DESIGN.md `source-view`): a text field and Previous / Next / Close, at the
 // top of the view (at the bottom below 768px). `Esc` closes it and puts the focus back in the text.
-import { closeSearchPanel, findNext, findPrevious, getSearchQuery, SearchQuery, setSearchQuery } from '@codemirror/search'
+import { closeSearchPanel, findNext, findPrevious, getSearchQuery, openSearchPanel, SearchQuery, setSearchQuery } from '@codemirror/search'
 import { runScopeHandlers } from '@codemirror/view'
-import type { EditorView, Panel } from '@codemirror/view'
+import type { EditorView, KeyBinding, Panel } from '@codemirror/view'
+
+/**
+ * ⌘F search only (owner decision 9a), not `searchKeymap`: open the panel, next / previous match,
+ * `Esc` closes it. No go-to-line, select-next-occurrence or select-all-matches keys.
+ */
+export const searchKeys: KeyBinding[] = [
+  { key: 'Mod-f', run: openSearchPanel, scope: 'editor search-panel' },
+  { key: 'F3', run: findNext, shift: findPrevious, scope: 'editor search-panel', preventDefault: true },
+  { key: 'Mod-g', run: findNext, shift: findPrevious, scope: 'editor search-panel', preventDefault: true },
+  { key: 'Escape', run: closeSearchPanel, scope: 'editor search-panel' },
+]
 
 function iconButton(view: EditorView, phrase: string, icon: string, run: () => void): HTMLButtonElement {
   const button = document.createElement('button')
