@@ -721,7 +721,14 @@ test('attachments: embed or link, the chip\'s Edit, /embed, /image and /media (c
     await page.keyboard.type('/image')
     let chooser = page.waitForEvent('filechooser')
     await page.keyboard.press('Enter')
-    expect(await (await chooser).element().getAttribute('accept')).toBe('.png,.jpg,.jpeg,.gif,.webp,.avif,.svg')
+    const image = await chooser
+    expect(await image.element().getAttribute('accept')).toBe('.png,.jpg,.jpeg,.gif,.webp,.avif,.svg')
+    // A chooser left open blocks the next one: settle it (an image line).
+    await image.setFiles({ name: 'pic.png', mimeType: 'image/png', buffer: PNG })
+    await expect.poll(() => readFileSync(note, 'utf8')).toContain('![](attachments/pic.png)')
+    await end.click()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
     await page.keyboard.type('/media')
     chooser = page.waitForEvent('filechooser')
     await page.keyboard.press('Enter')
