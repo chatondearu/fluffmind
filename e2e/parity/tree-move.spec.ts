@@ -505,9 +505,29 @@ test('/template inserts the body under the line and merges the frontmatter; Undo
 
     // Undo: the inserted blocks and the merged keys go; the file is the note again (the line
     // the Enter rewrote loses its final newline: the editor's, not the Undo's).
-    await page.getByRole('status').getByRole('button', { name: 'Undo' }).click()
+    // From the keyboard: the toast says F8; F8 reaches Undo, Enter runs it.
+    const toast = page.getByRole('status')
+    await expect(toast).toContainText('Template inserted')
+    await expect(toast).toContainText('Press F8 for “Undo”.')
+    await page.keyboard.press('F8')
+    await expect(toast.getByRole('button', { name: 'Undo' })).toBeFocused()
+    await page.keyboard.press('Enter')
     await expect.poll(read).not.toContain('Risks')
     expect(read()).toMatch(/^---\n# project page\ntags:(?: \[project\]|\n {2}- project)\nstatus: draft\ntitle: Plan\n---\nIntro line\.\n?$/)
+
+    // Below 768px the Undo button is a 44px touch target.
+    await page.setViewportSize({ width: 375, height: 800 })
+    await main.getByTestId('block-text').filter({ hasText: 'Intro line.' }).click()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('/template')
+    await expect(page.getByRole('listbox', { name: 'Insert block' }).getByRole('option')).toHaveText([/^Template/])
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('option')).toHaveText([/^Risks/])
+    await page.keyboard.press('Enter')
+    const undo = toast.getByRole('button', { name: 'Undo' })
+    await expect(undo).toBeVisible()
+    expect((await undo.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   }
   finally {
     await instance.stop()
