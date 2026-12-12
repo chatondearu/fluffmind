@@ -47,7 +47,8 @@ merged into the note's (owner T3, T4). Ships in v1 (PRD-049 D1, 2026-12-11).
   `/template` line; focus at the end of the inserted blocks.
 - Frontmatter: `mergeFrontmatter(noteYaml, templateYaml)` (pure, `yaml` `Document`, tests;
   PRD-049 D2, D3, 2026-12-11): keys missing from the note are appended in the template's order; on
-  a key clash the template's value wins, except `title`, which stays the note's; two sequences →
+  a key clash the template's value wins, except `title`, which stays the note's (a note without
+  one takes the template's: PRD-049 D13, maintainer 2026-12-12); two sequences →
   the note's items then the template's items not already there; `foam_template` never copied; the
   note's existing YAML text unchanged apart from the additions and replaced values (comments,
   quoting, order). Applied through the editor's frontmatter write path (the server's

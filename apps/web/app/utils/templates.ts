@@ -88,8 +88,8 @@ const sameItem = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringif
 /**
  * `/template` (PRD-049 D2, D3): the template's frontmatter merged into the note's, in place.
  * A key the note lacks is added after its keys, in the template's order; on a clash the
- * template's value wins, but `title` stays the note's (never copied: an insert never renames
- * the note) and two lists become the note's items then the template's new ones;
+ * template's value wins, but a note's `title` stays (a note without one takes the template's,
+ * D13) and two lists become the note's items then the template's new ones;
  * `foam_template` is never copied. The note's other nodes are left as they are (comments,
  * quoting, order). A template whose frontmatter is no mapping adds nothing.
  */
@@ -100,7 +100,7 @@ export function mergeFrontmatter(note: Document, template: Document): Document {
   const into = note.contents
   const current = (note.toJS() ?? {}) as Record<string, unknown>
   for (const [key, value] of Object.entries(data)) {
-    if (key === 'title' || key === 'foam_template') continue
+    if (key === 'foam_template' || (key === 'title' && into.has('title'))) continue
     const mine = into.get(key, true)
     const had = current[key]
     if (into.has(key) && sameItem(had, value)) continue

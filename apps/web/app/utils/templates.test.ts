@@ -95,8 +95,8 @@ describe('mergeFrontmatter', () => {
     expect(merge('status: draft\ntitle: Plan\n', 'status: review\ntitle: Risks\n')).toBe('status: review\ntitle: Plan\n')
   })
 
-  it('never copies a title the note lacks, nor foam_template', () => {
-    expect(merge('a: 1\n', 'title: Risks\nfoam_template:\n  name: R\nb: 2\n')).toBe('a: 1\nb: 2\n')
+  it('copies the template\'s title when the note has none (D13), never foam_template', () => {
+    expect(merge('a: 1\n', 'title: Risks\nfoam_template:\n  name: R\nb: 2\n')).toBe('a: 1\ntitle: Risks\nb: 2\n')
   })
 
   it('unites lists, block or flow: the note\'s items, then the template\'s new ones (D3)', () => {

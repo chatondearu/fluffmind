@@ -21,7 +21,7 @@ All notable changes to Fluffmind are listed here. The format follows
   the file link on the line). Guide: [Images and PDFs](./apps/docs/guide/attachments.md#embed-or-link).
 - **`/template`** (PRD-049, card T3). Type `/template` in a note and pick a template: its body
   lands under the cursor and its frontmatter merges into the note's (new keys added, the
-  template's value wins on a clash but the note keeps its `title`, lists united). The note's
+  template's value wins on a clash but a note keeps its `title`, lists united). The note's
   untouched properties stay as written. The "Template inserted" toast has **Undo**. Guide:
   [Templates](./apps/docs/guide/templates.md#insert-a-template-into-a-note).
 
