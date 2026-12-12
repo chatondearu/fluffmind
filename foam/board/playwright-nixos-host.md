@@ -1,6 +1,6 @@
 ---
 title: "docs(dev): run Playwright (e2e parity, cda-design-loop) on the NixOS dev host"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-12
 ---
@@ -49,9 +49,9 @@ Font pinning for screenshot parity on NixOS, a `flake.nix` browser, CI changes, 
 
 ## Acceptance
 
-- [ ] On the NixOS host, `pnpm run test:parity --project=prototype` and `pnpm run test:parity:app`
+- [x] On the NixOS host, `pnpm run test:parity --project=prototype` and `pnpm run test:parity:app`
       launch Chromium and every non-screenshot test passes (PR body: the run's summary).
-- [ ] `AGENTS.md` § Toolchain and `e2e/parity/README.md` say what the host needs and that
+- [x] `AGENTS.md` § Toolchain and `e2e/parity/README.md` say what the host needs and that
       screenshot diffs there are expected.
 - [ ] `cda-design-loop` takes a 375 / 768 / 1440 screenshot of the app on the host (one route,
       attached to the PR).

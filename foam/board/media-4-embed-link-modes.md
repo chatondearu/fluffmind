@@ -99,5 +99,4 @@ writes on remote vaults ([[remote-servers-attachment-writes]]), new attachment t
 ## Visual review
 
 Owner (2026-12-11): the visual review (`cda-design-loop`) and an app-only conditional `test.skip`
-are **decided per PR**, with no blanket waiver: if either cannot run, ask on that PR. On the NixOS
-dev host see [[playwright-nixos-host]].
+are **decided per PR**, with no blanket waiver: if either cannot run, ask on that PR.
