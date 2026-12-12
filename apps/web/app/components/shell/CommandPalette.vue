@@ -10,6 +10,7 @@ import { slugifyNoteId } from '../../utils/note-document'
 import { availableCommands, folderPaths, groupKey, paletteItems, type CommandId, type PaletteItem, type SearchHit } from '../../utils/palette'
 import { statusKey } from '../../utils/remotes'
 import { isBoard, vaultTags } from '../../utils/shell'
+import { templatesOf, type Template } from '../../utils/templates'
 
 // The command palette, quick switcher, vault switcher and `[[` link picker (PRD-044 UI-4,
 // prototype openPalette): a combobox over a listbox in a modal dialog. Below 768px it is a
@@ -31,6 +32,27 @@ const hits = ref<SearchHit[]>([])
 const input = ref<HTMLInputElement | null>(null)
 /** A pick handed the focus to its requester: no focus back to the opener. */
 let handOff = false
+
+/** `template` mode's list (PRD-049), fetched each time it opens. */
+const templates = ref<Template[]>([])
+const templatesState = ref<'loading' | 'ready' | 'tooOld' | 'failed'>('loading')
+
+async function loadTemplates(asked: object) {
+  templates.value = []
+  templatesState.value = 'loading'
+  try {
+    const found = await $fetch<{ templates: { path: string }[] }>(templatesApi(vault.value))
+    if (asked !== request.value) return
+    templates.value = templatesOf(found.templates)
+    templatesState.value = 'ready'
+  }
+  catch (error) {
+    if (asked !== request.value) return
+    // An older remote server has no such route: its gate answers 403, or the route 404.
+    const code = (error as { statusCode?: number }).statusCode
+    templatesState.value = current.value.server && (code === 403 || code === 404) ? 'tooOld' : 'failed'
+  }
+}
 
 const COMMANDS = computed<Record<CommandId, { label: string, icon: string, hint?: string }>>(() => ({
   newNote: { label: t('palette.command.newNote'), icon: 'i-lucide-plus' },
@@ -67,6 +89,7 @@ const items = computed(() => paletteItems({
   tags: vaultTags(notes.value),
   commands: commands.value,
   vaults: vaults.value,
+  templates: templates.value,
   // Only a requester that can link a file (`[[` in a line) gets them, never a note link block.
   attachments: request.value?.onPickFile ? cachedAttachments(vault.value) : undefined,
   // Move to… (PRD-047): within the content roots when the vault has some; the first is "Vault root" (Q4).
@@ -90,13 +113,23 @@ const GROUPS = computed(() => ({
   create: t('palette.group.create'),
   vaults: t('palette.group.vaults'),
   folders: t('palette.group.folders'),
+  templates: t('palette.group.templates'),
 }))
+/** What `template` mode says instead of rows; '' = the usual "No results". */
+const templatesMessage = computed(() => {
+  if (mode.value !== 'template') return ''
+  if (templatesState.value === 'loading') return t('palette.templates.loading')
+  if (templatesState.value === 'tooOld') return t('palette.templates.tooOld')
+  if (templatesState.value === 'failed') return t('palette.templates.failed')
+  return templates.value.length ? '' : t('palette.templates.empty', { folder: current.value.templates ?? 'templates' })
+})
 const title = computed(() => ({
   all: t('palette.title.all'),
   notes: t('palette.title.notes'),
   link: t('palette.title.link'),
   vaults: t('palette.title.vaults'),
   folder: t('palette.title.folder', { name: request.value?.moving?.path.split('/').pop() ?? '' }),
+  template: t('palette.title.template'),
 })[mode.value])
 const placeholder = computed(() => mode.value === 'all' ? t('palette.placeholder') : title.value)
 // With remote servers (RS5) the vaults sit under "This computer" and one heading per server.
@@ -114,7 +147,8 @@ function label(item: PaletteItem) {
 function hint(item: PaletteItem) {
   switch (item.kind) {
     case 'note': return item.snippet ?? `${item.id}.md`
-    case 'attachment': return item.path
+    case 'attachment':
+    case 'template': return item.path
     case 'tag': return t('palette.tagCount', { n: item.count }, item.count)
     case 'command': return item.hint ?? ''
     case 'vault':
@@ -132,6 +166,7 @@ function icon(item: PaletteItem) {
     case 'create': return 'i-lucide-plus'
     case 'vault': return 'i-lucide-folder'
     case 'folder': return item.root ? 'i-lucide-house' : 'i-lucide-folder'
+    case 'template': return 'i-lucide-layout-template'
   }
   return ''
 }
@@ -142,6 +177,7 @@ watch(request, (r) => {
   query.value = ''
   sel.value = 0
   recent.value = recentNotes(vault.value)
+  if (r.mode === 'template') void loadTemplates(r)
   nextTick(() => input.value?.focus())
 })
 
@@ -153,7 +189,7 @@ watch([query, mode], ([q]) => {
   hits.value = []
   const term = q.trim()
   const n = ++seq
-  if (!request.value || mode.value === 'vaults' || mode.value === 'folder' || !term || term.startsWith('>')) {
+  if (!request.value || mode.value === 'vaults' || mode.value === 'folder' || mode.value === 'template' || !term || term.startsWith('>')) {
     searching = null
     return
   }
@@ -225,6 +261,8 @@ async function pick(i: number, split = false) {
   }
   // Move to…: the requester moves the item there.
   if (item.kind === 'folder') return onPick?.(item.path)
+  // New note from template…: the requester creates the note and opens it.
+  if (item.kind === 'template') return onPick?.(item.path)
   if (item.kind === 'create') return void shell.createNote(v, slugifyNoteId(item.title), `# ${item.title}\n\n`)
   if (item.kind === 'tag') return void navigateTo(`/v/${encodeURIComponent(v)}/tag/${encodeURIComponent(item.tag)}`)
   if (item.kind === 'vault') return void navigateTo(`/v/${encodeURIComponent(item.vault)}`)
@@ -307,7 +345,13 @@ onBeforeUnmount(() => {
               <span class="caption hint">{{ hint(item) }}</span>
             </li>
           </template>
-          <li v-if="!items.length" class="group" role="presentation">
+          <li v-if="!items.length && templatesMessage" class="palette-empty" role="presentation">
+            <p>{{ templatesMessage }}</p>
+            <p v-if="templatesState === 'ready'" class="caption">
+              {{ t('palette.templates.hint') }}
+            </p>
+          </li>
+          <li v-else-if="!items.length" class="group" role="presentation">
             {{ t('palette.noResults') }}
           </li>
         </ul>
@@ -317,7 +361,7 @@ onBeforeUnmount(() => {
           <span v-if="mode === 'all' || mode === 'notes'"><kbd>{{ `${MOD}↵` }}</kbd> {{ t('palette.keys.openRight') }}</span>
         </div>
         <div class="sr-only" aria-live="polite" aria-atomic="true">
-          {{ t('palette.count', { n: items.length }, items.length) }}
+          {{ !items.length && templatesMessage ? templatesMessage : t('palette.count', { n: items.length }, items.length) }}
         </div>
       </DialogContent>
     </DialogPortal>

@@ -368,6 +368,7 @@
       "notes": "Notes",
       "recent": "Recent",
       "tags": "Tags",
+      "templates": "Templates",
       "vaults": "Vaults"
     },
     "keys": {
@@ -380,11 +381,19 @@
     "placeholder": "Search notes, tags, or type > for commands",
     "results": "Results",
     "tagCount": "{n} note | {n} notes",
+    "templates": {
+      "empty": "No templates in {folder}/",
+      "failed": "The templates could not be read.",
+      "hint": "Add notes to that folder to use them as templates",
+      "loading": "Loading templates…",
+      "tooOld": "This server is too old for templates"
+    },
     "title": {
       "all": "Command palette",
       "folder": "Move “{name}” to…",
       "link": "Link to which note?",
       "notes": "Jump to a note",
+      "template": "New note from which template?",
       "vaults": "Switch to vault"
     }
   },
@@ -902,8 +911,10 @@
     "menu": {
       "move": "Move to…",
       "newFolder": "New folder here",
+      "newFromTemplate": "New note from template…",
       "newNote": "New note here",
       "openFile": "Open",
+      "rootFromTemplate": "From template…",
       "rootNewFolder": "New folder",
       "rootNewNote": "New note"
     },

@@ -368,6 +368,7 @@
       "notes": "Notes",
       "recent": "Récentes",
       "tags": "Tags",
+      "templates": "Modèles",
       "vaults": "Vaults"
     },
     "keys": {
@@ -380,11 +381,19 @@
     "placeholder": "Chercher des notes, des tags, ou tapez > pour les commandes",
     "results": "Résultats",
     "tagCount": "{n} note | {n} notes",
+    "templates": {
+      "empty": "Aucun modèle dans {folder}/",
+      "failed": "Impossible de lire les modèles.",
+      "hint": "Ajoutez des notes dans ce dossier pour les utiliser comme modèles",
+      "loading": "Chargement des modèles…",
+      "tooOld": "Ce serveur est trop ancien pour les modèles"
+    },
     "title": {
       "all": "Palette de commandes",
       "folder": "Déplacer « {name} » vers…",
       "link": "Lier à quelle note ?",
       "notes": "Aller à une note",
+      "template": "Nouvelle note à partir de quel modèle ?",
       "vaults": "Changer de vault"
     }
   },
@@ -902,8 +911,10 @@
     "menu": {
       "move": "Déplacer vers…",
       "newFolder": "Nouveau dossier ici",
+      "newFromTemplate": "Nouvelle note depuis un modèle…",
       "newNote": "Nouvelle note ici",
       "openFile": "Ouvrir",
+      "rootFromTemplate": "Depuis un modèle…",
       "rootNewFolder": "Nouveau dossier",
       "rootNewNote": "Nouvelle note"
     },

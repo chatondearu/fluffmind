@@ -21,7 +21,7 @@ const props = withDefaults(defineProps<{
 
 const { t } = useI18n()
 const toast = useToast()
-const { state, go, openSplit, copyLink, showMarkdown, newNote, newFolder, moveTo } = useShell()
+const { state, go, openSplit, copyLink, showMarkdown, newNote, newFromTemplate, newFolder, moveTo } = useShell()
 const { vaults } = useVaults()
 const { pins, toggle } = usePins(() => props.vault)
 const pinned = computed(() => pins.value.includes(props.path))
@@ -53,7 +53,8 @@ const ITEMS = computed<Record<Exclude<RowAction, 'separator'>, { icon: string, l
     pin: { icon: 'i-lucide-star', label: t('shell.menu.pin'), run: () => toggle(path) },
     unpin: { icon: 'i-lucide-star-off', label: t('shell.menu.unpin'), run: () => toggle(path) },
     newNote: { icon: 'i-lucide-file-plus', label: t(root ? 'tree.menu.rootNewNote' : 'tree.menu.newNote'), run: () => newNote(vault, path) },
-    // `path` is '' for the root: both resolve it to the first content root (PRD-047 Q4).
+    newFromTemplate: { icon: 'i-lucide-layout-template', label: t(root ? 'tree.menu.rootFromTemplate' : 'tree.menu.newFromTemplate'), run: () => newFromTemplate(vault, path) },
+    // `path` is '' for the root: all three resolve it to the first content root (PRD-047 Q4).
     newFolder: { icon: 'i-lucide-folder-plus', label: t(root ? 'tree.menu.rootNewFolder' : 'tree.menu.newFolder'), run: () => newFolder(vault, path) },
     move: { icon: 'i-lucide-folder-input', label: t('tree.menu.move'), run: () => moveTo(vault, path, folder.value, file.value) },
     rename: { icon: 'i-lucide-pencil', label: t('shell.menu.rename'), run: () => { state.value.renaming = { vault, id: path, folder: folder.value, file: file.value } } },

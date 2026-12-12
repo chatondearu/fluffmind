@@ -48,9 +48,9 @@ describe('rowMenu', () => {
 
   it('keeps New here and Delete on a remote that does not rewrite links', () => {
     const noMove = { write: true, move: false, files: false }
-    expect(rowMenu('folder', all)).toEqual(['newNote', 'newFolder', 'separator', 'move', 'rename', 'delete'])
-    expect(rowMenu('folder', noMove)).toEqual(['newNote', 'newFolder', 'separator', 'delete'])
-    expect(rowMenu('root', all)).toEqual(['newNote', 'newFolder'])
+    expect(rowMenu('folder', all)).toEqual(['newNote', 'newFromTemplate', 'newFolder', 'separator', 'move', 'rename', 'delete'])
+    expect(rowMenu('folder', noMove)).toEqual(['newNote', 'newFromTemplate', 'newFolder', 'separator', 'delete'])
+    expect(rowMenu('root', all)).toEqual(['newNote', 'newFolder', 'newFromTemplate'])
     expect(rowMenu('root', none)).toEqual([])
     expect(rowMenu('note', noMove).slice(-2)).toEqual(['separator', 'delete'])
   })
