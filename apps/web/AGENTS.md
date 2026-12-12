@@ -89,6 +89,24 @@ a class in `server.rs::need` and a row in its route-table tests.
   element on: a Playwright check of a highlight moves twice. Browser checks: the app-only
   `e2e/parity/tree-move.spec.ts`; user guide `apps/docs/guide/organise-notes.md`.
 
+- File rows and special folders (card MR2, ADR-029 § 3–5): `useVaultTree` builds the tree from
+  the notes and `useAttachments(vault)` (`utils/vault-tree.ts`: a `file` node carries `path` and
+  `size`, keyed apart from a note of the same name; a folder holding only files appears; notes and
+  files sort together by name after the folders). `VaultTreeItem` renders a file as a link to
+  `attachmentApi` in a new tab (`noopener noreferrer`) with its full name and an always-on
+  tooltip (`ShellRowName` `tip`: name · size). `rowMenu('file', rights)`: Open, Copy link
+  (`attachmentLink('', path, list)`, never a URL), and Move to… / Rename… / Delete… only with
+  `VaultRights.files` (a writer on a local vault: the relay refuses attachment writes). The
+  file flows through `relocate` / `moveInto` / `moveTo` / `useTreeDrag` as a `file` flag: `PATCH
+  attachmentApi` `{ newPath }`, then the attachment list and the note list are fetched again (no
+  tab, pin or URL names a file). Rename edits the stem only (`tree-menu.ts` `splitFileName`,
+  `renamedFilePath`; the extension is a fixed suffix in `NoteDialogs`). "Show special folders"
+  (`composables/useSpecialFolders.ts`, localStorage per vault, on by default; Settings → Vault via
+  `SettingsSpecialFolders`, also on a remote vault) hides `isSpecialFolder` folders (any
+  `attachments` segment, the vault's templates folder) and their content; their non-special
+  ancestors always stay. A new server `reason` for a file move (`extension`) needs its
+  `tree.refused.*` sentence. Browser check: the MR2 test of `e2e/parity/tree-move.spec.ts`.
+
 ## Command palette (PRD-044 UI-4)
 
 - One palette for `⌘K`, `⌘O`, "Switch vault…", "Open a note to the right…" and the editor's

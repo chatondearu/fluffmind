@@ -6,7 +6,8 @@ import { useEventListener, useResizeObserver } from '@vueuse/core'
 // the sidebar. When it does not fit it fades out (no ellipsis: it reads like the row's `⋯`)
 // and the full name shows in a tooltip. The text stays whole in the DOM: a screen reader
 // reads all of it.
-const props = defineProps<{ text: string }>()
+// `tip`: a tooltip that always shows (a file row's name and size, MR2), cut or not.
+const props = defineProps<{ text: string, tip?: string }>()
 
 const el = ref<HTMLElement | null>(null)
 const cut = ref(false)
@@ -20,7 +21,7 @@ watch(() => props.text, () => nextTick(measure))
 </script>
 
 <template>
-  <FluffmindTooltip :text="text" :disabled="!cut">
+  <FluffmindTooltip :text="tip ?? text" :disabled="!tip && !cut">
     <span ref="el" class="grow row-name" :class="{ cut }">{{ text }}</span>
   </FluffmindTooltip>
 </template>

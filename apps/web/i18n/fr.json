@@ -751,6 +751,8 @@
       "section": "Vault",
       "snapshotDone": "Instantané enregistré.",
       "snapshotJustNow": "Instantané à l’instant",
+      "specialFolders": "Afficher les dossiers spéciaux",
+      "specialFoldersHelp": "Affiche les dossiers attachments et le dossier des modèles dans l’arborescence. Désactivé, ils sont masqués avec leur contenu ; tous les autres dossiers restent. Gardé dans ce navigateur seulement.",
       "templates": "Dossier des modèles",
       "templatesHelp": "Les notes de ce dossier sont proposées par Nouvelle note depuis un modèle et /template",
       "templatesPlaceholder": "templates",
@@ -901,6 +903,7 @@
       "move": "Déplacer vers…",
       "newFolder": "Nouveau dossier ici",
       "newNote": "Nouvelle note ici",
+      "openFile": "Ouvrir",
       "rootNewFolder": "Nouveau dossier",
       "rootNewNote": "Nouvelle note"
     },
@@ -918,6 +921,7 @@
     "notes": "aucune note | 1 note | {n} notes",
     "refused": {
       "exists": "{name} existe déjà dans {folder}. Choisissez un autre nom.",
+      "extension": "Un fichier garde son type : {name} changerait son extension. Rien n’a changé.",
       "gone": "{name} a été déplacé ou supprimé ailleurs. Rien n’a changé.",
       "hidden": "Un nom qui commence par un point est caché : FluffMind ne déplace rien vers ou depuis lui.",
       "into-itself": "Un dossier ne peut pas aller dans lui-même. Rien n’a été déplacé.",
@@ -928,6 +932,7 @@
       "unknown-files": "Ce dossier contient des fichiers que FluffMind n’affiche pas. Supprimez-les d’abord hors de l’application."
     },
     "rename": {
+      "fileTitle": "Renommer le fichier",
       "folderTitle": "Renommer le dossier",
       "help": "Dans {folder}. Utilisez Déplacer vers… pour changer de dossier.",
       "name": "Nom",

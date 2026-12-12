@@ -1,13 +1,16 @@
 import { isKanbanBoard } from '@fluffmind/kanban'
 
+import type { AttachmentEntry } from './attachments'
 import type { NoteSummary } from './vault-types'
 
 export interface VaultTreeNode {
-  kind: 'folder' | 'page'
-  /** Display label (last path segment). */
+  kind: 'folder' | 'page' | 'file'
+  /** Display label (last path segment; a file keeps its extension). */
   name: string
-  /** Folder path (no trailing slash) or full note id for pages. Empty string = workspace root. */
+  /** Folder path (no trailing slash), full note id for pages, vault path for files. */
   path: string
+  /** A file's size in bytes (an attachment, MR2). */
+  size?: number
   noteId?: string
   href: string
   title: string
@@ -20,8 +23,17 @@ interface MutableFolder {
   kind: 'folder'
   name: string
   path: string
-  children: Map<string, MutableFolder | MutablePage>
+  children: Entries
 }
+
+interface MutableFile {
+  kind: 'file'
+  name: string
+  path: string
+  size: number
+}
+
+type Entries = Map<string, MutableFolder | MutablePage | MutableFile>
 
 interface MutablePage {
   kind: 'page'
@@ -39,13 +51,14 @@ function noteHref(note: NoteSummary): string {
 }
 
 function compareNodes(a: VaultTreeNode, b: VaultTreeNode): number {
-  if (a.kind !== b.kind) {
+  // Folders first; notes and files then sort together by name (D3a).
+  if ((a.kind === 'folder') !== (b.kind === 'folder')) {
     return a.kind === 'folder' ? -1 : 1
   }
   return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
 }
 
-function mutableToNodes(map: Map<string, MutableFolder | MutablePage>): VaultTreeNode[] {
+function mutableToNodes(map: Entries): VaultTreeNode[] {
   const nodes: VaultTreeNode[] = []
 
   for (const entry of map.values()) {
@@ -58,6 +71,8 @@ function mutableToNodes(map: Map<string, MutableFolder | MutablePage>): VaultTre
         title: entry.name,
         children: mutableToNodes(entry.children),
       })
+    } else if (entry.kind === 'file') {
+      nodes.push({ kind: 'file', name: entry.name, path: entry.path, size: entry.size, href: '', title: entry.name, children: [] })
     } else {
       nodes.push({
         kind: 'page',
@@ -76,9 +91,9 @@ function mutableToNodes(map: Map<string, MutableFolder | MutablePage>): VaultTre
 }
 
 function getOrCreateFolder(
-  root: Map<string, MutableFolder | MutablePage>,
+  root: Entries,
   segments: string[],
-): Map<string, MutableFolder | MutablePage> {
+): Entries {
   let current = root
 
   for (let index = 0; index < segments.length; index++) {
@@ -104,15 +119,53 @@ function getOrCreateFolder(
   return current
 }
 
-/** Builds a virtual folder tree from flat note summaries and explicit folder paths. */
-export function buildVaultTree(notes: NoteSummary[], folderPaths: string[] = []): VaultTreeNode[] {
-  const root = new Map<string, MutableFolder | MutablePage>()
+/**
+ * A special folder (MR2, ADR-029): any `attachments` folder, or the vault's templates folder
+ * (`templates`; none when undefined). "Show special folders" off hides them and what they
+ * hold; any other folder stays.
+ */
+export function isSpecialFolder(path: string, templates?: string): boolean {
+  if (path.split('/').includes('attachments')) return true
+  return !!templates && (path === templates || path.startsWith(`${templates}/`))
+}
+
+/**
+ * Builds a virtual folder tree from flat note summaries, explicit folder paths and attachment
+ * files (a folder holding only files appears). `special.show` false leaves out the special
+ * folders and what is in them, but never a folder that only holds one.
+ */
+export function buildVaultTree(
+  notes: NoteSummary[],
+  folderPaths: string[] = [],
+  files: AttachmentEntry[] = [],
+  special: { show: boolean, templates?: string } = { show: true },
+): VaultTreeNode[] {
+  const root: Entries = new Map()
+  /**
+   * The folder entries of `folder` a hidden-special-folders tree holds: null when the folder is
+   * (or sits in) a special one. Its ancestors above the first special folder are created
+   * anyway: a parent known only through an `attachments/` folder stays, to take "New note here".
+   */
+  function parentOf(folder: string[]): Entries | null {
+    const first = special.show ? -1 : folder.findIndex((_, n) => isSpecialFolder(folder.slice(0, n + 1).join('/'), special.templates))
+    const shown = first === -1 ? folder : folder.slice(0, first)
+    const entries = shown.length > 0 ? getOrCreateFolder(root, shown) : root
+    return first === -1 ? entries : null
+  }
 
   for (const folderPath of folderPaths) {
     const segments = folderPath.split('/').filter(Boolean)
-    if (segments.length > 0) {
-      getOrCreateFolder(root, segments)
-    }
+    if (segments.length > 0) parentOf(segments)
+  }
+
+  for (const file of files) {
+    const segments = file.path.split('/').filter(Boolean)
+    if (segments.length === 0) continue
+    const parent = parentOf(segments.slice(0, -1))
+    if (!parent) continue
+    const name = segments[segments.length - 1]!
+    // Its own key: a note `a.png` and the file `a.png` are two rows.
+    parent.set(`\0file:${name}`, { kind: 'file', name, path: file.path, size: file.size })
   }
 
   for (const note of notes) {
@@ -120,10 +173,8 @@ export function buildVaultTree(notes: NoteSummary[], folderPaths: string[] = [])
     if (segments.length === 0) continue
 
     const pageName = segments[segments.length - 1]!
-    const folderSegments = segments.slice(0, -1)
-    const parent = folderSegments.length > 0
-      ? getOrCreateFolder(root, folderSegments)
-      : root
+    const parent = parentOf(segments.slice(0, -1))
+    if (!parent) continue
 
     parent.set(pageName, {
       kind: 'page',

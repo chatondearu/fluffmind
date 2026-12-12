@@ -332,6 +332,91 @@ test('drag and drop: a note onto a folder, a folder onto the root, never into it
   }
 })
 
+const FILE_NOTES: Record<string, string> = {
+  'fl/note': '# Note\n\n![](attachments/a.png)\n',
+  'archive/keep': '# Keep\n',
+}
+
+test('attachment files in the tree: open, tooltip, drag, rename (stem only), delete, "Show special folders" (card MR2)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const out = path.join(__dirname, '../../target/parity-tree-files')
+  const { instance } = await start(page.request, out, FILE_NOTES, {
+    'fl/attachments/a.png': PNG,
+    'only/attachments/b.png': PNG,
+    'only/attachments/gone.png': PNG,
+  })
+  const vault = path.join(out, 'vaults/handbook')
+  const row = (p: string) => tree(page).locator(`[data-path="${p}"]`)
+  const open = async (p: string) => {
+    const toggle = row(p).locator('button.sb-row')
+    if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  }
+  const menu = async (p: string, item: RegExp) => {
+    await row(p).hover()
+    await row(p).getByRole('button', { name: /More actions/ }).click()
+    await page.getByRole('menuitem', { name: item }).click()
+  }
+  try {
+    const { url } = instance
+    await page.goto(`${url}/v/handbook/n/archive/keep`)
+    for (const folder of ['fl', 'fl/attachments', 'only', 'only/attachments']) await open(folder)
+
+    // A file row: its full name, a tooltip with name and size, a click opens it in a new tab.
+    await expect(row('fl/attachments/a.png')).toContainText('a.png')
+    await row('fl/attachments/a.png').locator('a').hover()
+    await expect(page.getByRole('tooltip')).toContainText(/a\.png · \d+/)
+    const [popup] = await Promise.all([page.waitForEvent('popup'), row('fl/attachments/a.png').locator('a').click()])
+    expect(popup.url()).toContain('/api/attachments/fl/attachments/a.png')
+    await popup.close()
+
+    // Drag onto a folder: moved on disk, the linking note rewritten, the toast counts it.
+    await row('fl/attachments/a.png').dragTo(row('archive'))
+    await expect(page.getByRole('status').filter({ hasText: 'Moved to archive.' })).toContainText('1 link updated in 1 note.')
+    await expect.poll(() => existsSync(path.join(vault, 'archive/a.png'))).toBe(true)
+    expect(existsSync(path.join(vault, 'fl/attachments/a.png'))).toBe(false)
+    expect(readFileSync(path.join(vault, 'fl/note.md'), 'utf8')).toContain('archive/a.png')
+
+    // Rename edits the stem only: `.png` is shown after the field and stays.
+    await menu('only/attachments/b.png', /^Rename/)
+    const dialog = page.getByRole('dialog', { name: 'Rename file' })
+    await expect(dialog.getByRole('textbox')).toHaveValue('b')
+    await expect(dialog.getByTestId('rename-ext')).toHaveText('.png')
+    await dialog.getByRole('textbox').fill('c')
+    await dialog.getByRole('button', { name: /^Rename/ }).click()
+    await expect.poll(() => existsSync(path.join(vault, 'only/attachments/c.png'))).toBe(true)
+    expect(existsSync(path.join(vault, 'only/attachments/b.png'))).toBe(false)
+
+    // Delete… asks, then removes the file.
+    await menu('only/attachments/gone.png', /^Delete/)
+    await page.getByRole('button', { name: 'Delete file' }).click()
+    await expect.poll(() => existsSync(path.join(vault, 'only/attachments/gone.png'))).toBe(false)
+
+    // "Show special folders" off: no attachments folder, but `only` (holding just one) stays.
+    await page.goto(`${url}/settings/vault`)
+    const show = page.getByRole('checkbox', { name: 'Show special folders' })
+    await expect(show).toBeChecked()
+    await show.click()
+    await page.goto(`${url}/v/handbook/n/archive/keep`)
+    await expect(row('only')).toBeVisible()
+    await expect(row('only/attachments')).toHaveCount(0)
+    await expect(row('fl')).toBeVisible()
+    await expect(tree(page).locator('[data-path$="attachments"]')).toHaveCount(0)
+    // It survives a reload, and checking it again brings the folders back.
+    await page.reload()
+    await expect(row('only/attachments')).toHaveCount(0)
+    await page.goto(`${url}/settings/vault`)
+    await page.getByRole('checkbox', { name: 'Show special folders' }).click()
+    await page.goto(`${url}/v/handbook/n/archive/keep`)
+    await expect(row('only/attachments')).toBeVisible()
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
 test('the tree "+" menu: New folder, then New note, at the vault root; keyboard (#258)', async ({ page }) => {
   const bin = process.env.PARITY_APP_BIN
   test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')

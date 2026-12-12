@@ -117,8 +117,26 @@ in the repository's history**: anyone with access to the repository can still ge
 older commit. Removing it from the history means rewriting it (for example with
 `git filter-repo`) and force-pushing, outside the app.
 
-Renaming or moving a file is not in the app: do it in the file system or Git, then fix the
-lines that point to it.
+## Files in the tree
+
+Files show in the sidebar tree, with the notes of their folder (folders first, then notes and
+files by name). A file row shows its full name (`photo.png`); hover it for its name and size.
+Click it to open the file in a new tab. Its menu (`⋯`, right-click or long press):
+
+- **Open** and **Copy link** for everyone who can read the vault. Copy link copies the Markdown
+  that links the file (`[[photo.png]]`, or `[[assets/photo.png]]` when two files share a name),
+  never its address.
+- **Move to…**, **Rename…** and **Delete…** for people who can write, on a vault of this computer
+  (not a remote server's). Drag a file onto a folder to move it. Notes that link the file are rewritten, as for a
+  note move, and the toast counts them. **Rename** changes the name only: the extension
+  (`.png`) stays and cannot be edited.
+
+On a remote server's vault, file rows show with Open and Copy link only.
+
+**Show special folders** (Settings → Vault, on by default) shows the `attachments/` folders and
+the templates folder in the tree. Off, they and what they hold are hidden; every other folder
+stays, even when it only holds an `attachments/` folder, so you can still add a note to it. Each
+browser keeps its own choice for each vault.
 
 ## GitHub vaults
 

@@ -6,6 +6,7 @@ import { openDailyNote } from '../utils/daily-note'
 import { slugifyNoteId } from '../utils/note-document'
 import { parentFolder, pushRecent } from '../utils/palette'
 import { refusedMessage } from '../utils/remotes'
+import { refreshAttachments } from './useAttachments'
 import { leaveRightPane } from './useLeaveGuard'
 import { flushVault, noteChanged, vaultChanged } from './useOpenNotes'
 import { vaultInfo } from './useVaults'
@@ -17,8 +18,8 @@ import { moveExpanded, notesOf, refreshVaultNotes, setFolderExpanded } from './u
 // App shell state (PRD-044 UI-3): sidebar, drawer, tabs (localStorage per vault, decision 5),
 // the split pane, the last note per vault, and the note and folder dialogs the menus open.
 
-/** A note, or a folder (`folder`, `id` its path), of a vault. */
-interface NoteRef { vault: string, id: string, folder?: boolean }
+/** A note, a folder (`folder`, `id` its path) or an attachment file (`file`, `id` its path), of a vault. */
+interface NoteRef { vault: string, id: string, folder?: boolean, file?: boolean }
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -307,9 +308,10 @@ export function useShell() {
    * Moves or renames a note or folder to `to` (ADR-028): the editors in it save first (a failed
    * save stops it), then tabs, panes and the URL follow, and a toast (a live region) says where
    * it went and the links rewritten. Returns the refusal as a sentence, or null once moved (or
-   * when the user chose not to move past an unsaved edit elsewhere).
+   * when the user chose not to move past an unsaved edit elsewhere). `file`: an attachment, moved
+   * through its own route (MR2); the notes that link it are rewritten and fetched again.
    */
-  async function relocate(vault: string, from: string, to: string, folder: boolean): Promise<string | null> {
+  async function relocate(vault: string, from: string, to: string, folder: boolean, file = false): Promise<string | null> {
     const name = to.slice(to.lastIndexOf('/') + 1)
     const where = folderLabel(vault, parentFolder(to))
     const unsaved = await flushVault(vault, from, folder)
@@ -318,31 +320,38 @@ export function useShell() {
     if (unsaved.others && !await askMove()) return null
     let answer: { id?: string, path?: string, links?: LinksReport }
     try {
-      answer = folder
-        ? await $fetch(folderApi(vault, from), { method: 'PATCH', body: { newPath: to } })
-        : await $fetch(noteApi(vault, from), { method: 'PATCH', body: { newId: to } })
+      answer = file
+        ? await $fetch(attachmentApi(vault, from), { method: 'PATCH', body: { newPath: to } })
+        : folder
+          ? await $fetch(folderApi(vault, from), { method: 'PATCH', body: { newPath: to } })
+          : await $fetch(noteApi(vault, from), { method: 'PATCH', body: { newId: to } })
     }
     catch (error) {
       const data = (error as { data?: { error?: string } }).data
       return refusal(error, t, { name, folder: where }) ?? refusedMessage(error, t) ?? data?.error ?? t('sidebar.actionFailed')
     }
     toast.show(moveSummary(where, answer.links, t))
+    if (file) {
+      // No tab, pin or URL names a file: the tree's list and the notes whose links were rewritten.
+      await Promise.all([refreshAttachments(vault), refreshVaultNotes(vault)])
+      return null
+    }
     await itemMoved(vault, from, (folder ? answer.path : answer.id) ?? to, folder)
     return null
   }
 
-  /** Moves a note or folder into folder `target` ('' = the vault root): Move to… and a tree drop (M3). */
-  async function moveInto(vault: string, from: string, target: string, folder: boolean) {
+  /** Moves a note, folder or file into folder `target` ('' = the vault root): Move to… and a tree drop (M3). */
+  async function moveInto(vault: string, from: string, target: string, folder: boolean, file = false) {
     const name = from.slice(from.lastIndexOf('/') + 1)
-    const refused = await relocate(vault, from, target ? `${target}/${name}` : name, folder)
+    const refused = await relocate(vault, from, target ? `${target}/${name}` : name, folder, file)
     if (refused) toast.show(refused, 'error')
   }
 
   /** "Move to…": the palette's folder mode, then the move; a refusal is an error toast. */
-  function moveTo(vault: string, from: string, folder: boolean) {
+  function moveTo(vault: string, from: string, folder: boolean, file = false) {
     palette.open('folder', {
       moving: { path: from, folder },
-      onPick: target => moveInto(vault, from, target, folder),
+      onPick: target => moveInto(vault, from, target, folder, file),
     })
   }
 

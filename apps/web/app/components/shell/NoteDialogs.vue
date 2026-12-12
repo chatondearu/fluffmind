@@ -14,7 +14,7 @@ import { vaultInfo } from '../../composables/useVaults'
 import { notesOf, refreshVaultNotes, setFolderExpanded } from '../../composables/useVaultTree'
 import { parentFolder } from '../../utils/palette'
 import { refusedMessage } from '../../utils/remotes'
-import { refusal } from '../../utils/tree-menu'
+import { refusal, renamedFilePath, splitFileName } from '../../utils/tree-menu'
 
 // Rename…, Delete… and New folder here of a note or folder, opened from any row menu (the
 // sidebar tree, the top bar). Rename changes the name only, in the same folder (PRD-047 Q3).
@@ -42,8 +42,14 @@ const renameOpen = computed({
 })
 const newName = ref('')
 const nameError = ref('')
+// A file's extension is a fixed suffix after the field (MR2): the field holds the stem only.
+// Kept while the dialog closes, so the suffix does not blink away.
+const fileExt = ref('')
+const renameHelp = computed(() => t('tree.rename.help', { folder: folderText(state.value.renaming?.vault ?? '', parentFolder(state.value.renaming?.id ?? '')) }))
 watch(() => state.value.renaming, (item) => {
-  newName.value = item ? name(item.id) : ''
+  const split = item?.file ? splitFileName(name(item.id)) : null
+  newName.value = item ? (split?.stem ?? name(item.id)) : ''
+  if (item) fileExt.value = split?.ext ?? ''
   nameError.value = ''
 })
 
@@ -51,17 +57,17 @@ async function rename() {
   const item = state.value.renaming
   if (!item) return
   const typed = newName.value.trim()
-  const next = item.folder ? typed : typed.replace(/\.md$/i, '')
+  const next = item.folder || item.file ? typed : typed.replace(/\.md$/i, '')
   if (next.includes('/')) {
     nameError.value = t('tree.rename.noSlash')
     return
   }
-  if (!next || next === name(item.id)) {
+  if (!next || (item.file ? `${next}${fileExt.value}` : next) === name(item.id)) {
     state.value.renaming = null
     return
   }
   const parent = parentFolder(item.id)
-  const refused = await relocate(item.vault, item.id, parent ? `${parent}/${next}` : next, !!item.folder)
+  const refused = await relocate(item.vault, item.id, item.file ? renamedFilePath(item.id, next) : parent ? `${parent}/${next}` : next, !!item.folder, !!item.file)
   if (refused) nameError.value = refused
   else state.value.renaming = null
 }
@@ -82,6 +88,8 @@ watch(() => state.value.deleting?.folder, (folder) => {
 /** A folder delete says what goes with it (PRD-047 § 6). */
 const deleteDescription = computed(() => {
   const item = deleting.value
+  // A file: the confirm the editor's "Delete file" shows.
+  if (item?.file) return t('editor.file.deleteBody', { path: item.id })
   if (!item?.folder) return t('shell.delete.description', { path: `${item?.id ?? ''}.md` })
   const prefix = `${item.id}/`
   const notes = notesOf(item.vault).filter(n => n.id.startsWith(prefix)).length
@@ -96,6 +104,18 @@ const deleteDescription = computed(() => {
 async function remove() {
   const item = deleting.value
   if (!item) return
+  if (item.file) {
+    try {
+      await $fetch(attachmentApi(item.vault, item.id), { method: 'DELETE', body: {} })
+    }
+    catch {
+      toast.show(t('editor.file.deleteFailed'), 'error')
+      return
+    }
+    toast.show(t('editor.file.deleted', { path: item.id }))
+    await refreshFiles()
+    return
+  }
   const folder = !!item.folder
   // An editor still saving would recreate the note (no hash yet) or show a needless conflict.
   if (!await flushNotes(item.vault, item.id, folder)) {
@@ -150,19 +170,26 @@ async function createFolder() {
 <template>
   <FluffmindDialog
     v-model:open="renameOpen"
-    :title="state.renaming?.folder ? t('tree.rename.folderTitle') : t('shell.rename.title')"
+    :title="state.renaming?.file ? t('tree.rename.fileTitle') : state.renaming?.folder ? t('tree.rename.folderTitle') : t('shell.rename.title')"
     :close-label="t('common.close')"
     @submit="rename"
   >
-    <FluffmindTextField
-      v-model="newName"
-      :label="t('tree.rename.name')"
-      :help="t('tree.rename.help', { folder: folderText(state.renaming?.vault ?? '', parentFolder(state.renaming?.id ?? '')) })"
-      :error="nameError"
-      autocomplete="off"
-      spellcheck="false"
-      @input="nameError = ''"
-    />
+    <div class="rename-field">
+      <FluffmindTextField
+        v-model="newName"
+        :label="t('tree.rename.name')"
+        :help="state.renaming?.file ? undefined : renameHelp"
+        :error="nameError"
+        autocomplete="off"
+        spellcheck="false"
+        @input="nameError = ''"
+      />
+      <!-- The extension is fixed: shown after the stem, never part of the field. -->
+      <span v-if="state.renaming?.file && fileExt" class="rename-ext" data-testid="rename-ext">{{ fileExt }}</span>
+    </div>
+    <p v-if="state.renaming?.file" class="rename-help">
+      {{ renameHelp }}
+    </p>
     <template #actions>
       <FluffmindButton variant="secondary" @click="renameOpen = false">
         {{ t('dialog.cancel') }}
@@ -211,9 +238,9 @@ async function createFolder() {
   <FluffmindConfirmDialog
     v-model:open="deleteOpen"
     danger
-    :title="t('shell.delete.title', { title: deleting?.title ?? '' })"
+    :title="deleting?.file ? t('editor.file.deleteTitle') : t('shell.delete.title', { title: deleting?.title ?? '' })"
     :description="deleteDescription"
-    :confirm-label="t('sidebar.delete')"
+    :confirm-label="deleting?.file ? t('editor.file.deleteConfirm') : t('sidebar.delete')"
     :cancel-label="t('dialog.cancel')"
     :close-label="t('common.close')"
     @confirm="remove"
