@@ -1,6 +1,6 @@
 // Epic § Graph (UI-6) and § Boards (UI-7).
 import type { Locator } from '@playwright/test'
-import { effectiveOpacity, expect, expectNearBottom, item, test } from './parity'
+import { effectiveOpacity, expect, expectNearBottom, expectSource, item, test } from './parity'
 
 const PRIMARY = 'rgb(86, 69, 212)'
 const fill = (node: Locator) => node.locator('circle').evaluate(c => getComputedStyle(c).fill)
@@ -117,12 +117,12 @@ test(...item('board.toggle', 'top bar reads "Board | Markdown" (bottom bar on mo
   await page.setViewportSize({ width: 1440, height: 900 })
   await mode.getByRole('button', { name: 'Markdown' }).click()
   const source = page.getByRole('textbox', { name: /Markdown source/ })
-  await expect(source).toHaveValue(/kanban-plugin: basic/)
-  await expect(source).toHaveValue(/## Todo\n- \[ \] Token management UI #ui/)
+  await expectSource(source, /kanban-plugin: basic/)
+  await expectSource(source, /## Todo\n- \[ \] Token management UI #ui/)
   // UI-7 regression: the board's Markdown view used to redirect back to /boards/ and loop.
   await page.reload()
   await expect(page).toHaveURL(/\/n\/sprint-board$/)
-  await expect(source).toHaveValue(/kanban-plugin: basic/)
+  await expectSource(source, /kanban-plugin: basic/)
   await mode.getByRole('button', { name: 'Board' }).click()
   await expect(page.getByRole('region', { name: 'Todo', exact: true }).getByTestId('board-card')).toHaveCount(2)
 })

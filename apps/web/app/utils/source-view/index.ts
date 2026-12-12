@@ -1,0 +1,184 @@
+// The Markdown source view (ADR-030): CodeMirror 6 for the Markdown mode of notes and boards.
+// Loaded by `components/shell/SourceEditor.vue` with a dynamic import(): nothing here is in the
+// entry bundle. Only this folder and SourceEditor.vue may import @codemirror/* (lint rule).
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
+import { yamlFrontmatter } from '@codemirror/lang-yaml'
+import { codeFolding, defineLanguageFacet, Language, LanguageDescription, languageDataProp, ParseContext, syntaxHighlighting, syntaxTree } from '@codemirror/language'
+import { languages } from '@codemirror/language-data'
+import { search, searchKeymap } from '@codemirror/search'
+import { Annotation, Compartment, EditorState } from '@codemirror/state'
+import type { Extension, Range } from '@codemirror/state'
+import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, MatchDecorator, ViewPlugin } from '@codemirror/view'
+import type { DecorationSet, ViewUpdate } from '@codemirror/view'
+import { styleTags, tags } from '@lezer/highlight'
+import { GFM, parseCode, parser } from '@lezer/markdown'
+
+import { frontmatterKeymap, frontmatterMarker } from './frontmatter'
+import { CALLOUT, EMBED, TAG, WIKILINK } from './matchers'
+import { searchPanel } from './search-panel'
+import { highlightStyle, listMark, mobileTheme, sourceTheme } from './theme'
+
+export interface SourceViewOptions {
+  parent: HTMLElement
+  doc: string
+  readonly: boolean
+  /** The text area's accessible name. */
+  label: string
+  /** CodeMirror's `phrases`, from the app's messages. */
+  phrases: Record<string, string>
+  onChange: (text: string) => void
+}
+
+export interface SourceView {
+  /** Replaces the text without calling `onChange` (a reload, not an edit). */
+  setText: (text: string) => void
+  setReadonly: (readonly: boolean) => void
+  setLabel: (label: string) => void
+  focus: () => void
+  destroy: () => void
+}
+
+/** Below 768px (DESIGN.md § Responsive): no gutter, the search panel at the bottom. */
+const MOBILE = '(max-width: 47.99rem)'
+
+const external = Annotation.define<boolean>()
+
+/** A fence's language by its info string; each language-data language is its own lazy chunk. */
+function codeParser(info: string) {
+  const found = LanguageDescription.matchLanguageName(languages, /\S*/.exec(info)![0]!, true)
+  if (!found) return null
+  return found.support ? found.support.language.parser : ParseContext.getSkippingParser(found.load())
+}
+
+// GFM straight from @lezer/markdown, not @codemirror/lang-markdown: language-data loads that
+// package for a `md` fence, and its `markdown()` would then pull the HTML, CSS and JavaScript
+// languages into this chunk (ADR-030 § 4 budget). No heading folds either: only the frontmatter
+// folds. A fence's own text is plain (`code` is inline code only).
+const markdownData = defineLanguageFacet({ commentTokens: { block: { open: '<!--', close: '-->' } } })
+const markdownSource = new Language(
+  markdownData,
+  parser.configure([
+    GFM,
+    parseCode({ codeParser }),
+    { props: [languageDataProp.add({ Document: markdownData }), styleTags({ 'ListMark TaskMarker': listMark, 'CodeText': tags.content })] },
+  ]),
+  [],
+  'markdown',
+)
+
+/** A class on every match of `regexp` (Obsidian syntax the grammar does not know). */
+function marks(regexp: RegExp, cls: string) {
+  const matcher = new MatchDecorator({ regexp, decoration: Decoration.mark({ class: cls }) })
+  return ViewPlugin.fromClass(class {
+    decorations: DecorationSet
+    constructor(view: EditorView) {
+      this.decorations = matcher.createDeco(view)
+    }
+
+    update(update: ViewUpdate) {
+      this.decorations = matcher.updateDeco(update, this.decorations)
+    }
+  }, { decorations: v => v.decorations })
+}
+
+/** A `fence-bg` fill on every line of a fenced code block. */
+const fences = ViewPlugin.fromClass(class {
+  decorations: DecorationSet
+  constructor(view: EditorView) {
+    this.decorations = this.build(view)
+  }
+
+  update(update: ViewUpdate) {
+    if (update.docChanged || update.viewportChanged || syntaxTree(update.startState) !== syntaxTree(update.state))
+      this.decorations = this.build(update.view)
+  }
+
+  build(view: EditorView) {
+    const lines: Range<Decoration>[] = []
+    let last = -1
+    for (const { from, to } of view.visibleRanges) {
+      syntaxTree(view.state).iterate({
+        from,
+        to,
+        enter: (node) => {
+          if (node.name !== 'FencedCode') return
+          for (let pos = node.from; pos <= node.to;) {
+            const line = view.state.doc.lineAt(pos)
+            if (line.from > last) lines.push(Decoration.line({ class: 'cm-fence' }).range(line.from))
+            last = line.from
+            pos = line.to + 1
+          }
+          return false
+        },
+      })
+    }
+    return Decoration.set(lines, true)
+  }
+}, { decorations: v => v.decorations })
+
+const desktop: Extension = [lineNumbers(), highlightActiveLineGutter(), frontmatterMarker('gutter'), search({ createPanel: searchPanel(true) })]
+const mobile: Extension = [frontmatterMarker('inline'), search({ createPanel: searchPanel(false) }), mobileTheme]
+
+function editable(readonly: boolean): Extension {
+  // Read-only: the same view, no current-line fill (DESIGN.md `source-view`).
+  return readonly ? [EditorState.readOnly.of(true)] : [highlightActiveLine()]
+}
+
+function attributes(label: string): Extension {
+  return EditorView.contentAttributes.of({ 'aria-label': label, 'spellcheck': 'false', 'autocapitalize': 'off', 'autocorrect': 'off' })
+}
+
+export function createSourceView(options: SourceViewOptions): SourceView {
+  const media = window.matchMedia(MOBILE)
+  const layout = new Compartment()
+  const access = new Compartment()
+  const label = new Compartment()
+
+  const view = new EditorView({
+    parent: options.parent,
+    state: EditorState.create({
+      doc: options.doc,
+      extensions: [
+        layout.of(media.matches ? mobile : desktop),
+        access.of(editable(options.readonly)),
+        label.of(attributes(options.label)),
+        EditorState.phrases.of(options.phrases),
+        drawSelection(),
+        history(),
+        codeFolding(),
+        // Escape then Tab leaves the editor (CodeMirror's tab focus contract), as `note.editing-keys`.
+        keymap.of([...frontmatterKeymap, ...searchKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
+        yamlFrontmatter({ content: markdownSource }),
+        syntaxHighlighting(highlightStyle),
+        EditorView.lineWrapping,
+        sourceTheme,
+        fences,
+        marks(EMBED, 'cm-embed'),
+        marks(WIKILINK, 'cm-wikilink'),
+        marks(CALLOUT, 'cm-callout'),
+        marks(TAG, 'cm-tag'),
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged && !update.transactions.some(tr => tr.annotation(external)))
+            options.onChange(update.state.doc.toString())
+        }),
+      ],
+    }),
+  })
+
+  const onMedia = () => view.dispatch({ effects: layout.reconfigure(media.matches ? mobile : desktop) })
+  media.addEventListener('change', onMedia)
+
+  return {
+    setText(text) {
+      if (text === view.state.doc.toString()) return
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, annotations: external.of(true) })
+    },
+    setReadonly: readonly => view.dispatch({ effects: access.reconfigure(editable(readonly)) }),
+    setLabel: text => view.dispatch({ effects: label.reconfigure(attributes(text)) }),
+    focus: () => view.focus(),
+    destroy() {
+      media.removeEventListener('change', onMedia)
+      view.destroy()
+    },
+  }
+}

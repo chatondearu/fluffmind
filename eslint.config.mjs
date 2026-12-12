@@ -35,6 +35,16 @@ export default tseslint.config(
       }],
     },
   },
+  // ADR-030 § 1: CodeMirror is the app's Markdown source view only; no package imports it.
+  {
+    files: ['packages/**/*.ts', 'packages/editor-blocks/src/**/*.vue'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [{
+        group: ['@codemirror/*', '@lezer/*'],
+        message: 'CodeMirror is imported only by apps/web SourceEditor.vue and utils/source-view/ (ADR-030 § 1).',
+      }] }],
+    },
+  },
   {
     files: ['packages/{editor-blocks,design-system}/src/**/*.{ts,vue}'],
     ignores: ['**/*.test.ts', 'packages/design-system/src/tokens/**'],

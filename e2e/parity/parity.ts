@@ -184,6 +184,14 @@ export function paste (loc: Locator, text: string, html?: string) {
   }, { text, html })
 }
 
+/**
+ * The Markdown source's text, a textarea's (the prototype, the app before its editor loads) or
+ * the app's source view (ADR-030: CodeMirror's text box, one block per line).
+ */
+export async function expectSource (loc: Locator, text: RegExp) {
+  await expect.poll(() => loc.evaluate(el => el instanceof HTMLTextAreaElement ? el.value : (el as HTMLElement).innerText)).toMatch(text)
+}
+
 export const today = () => new Date().toISOString().slice(0, 10)
 
 /**

@@ -62,7 +62,8 @@ const title = computed(() => data.value ? data.value.note.title : (missing.value
 const folders = computed(() => props.id.split('/').slice(0, -1))
 const crumb = computed(() => missing.value ? props.id.split('/').pop()! : title.value)
 const board = computed(() => !!data.value && isBoard(data.value.note))
-// Markdown mode (per vault, UI-5): the board's page is not wide then.
+// Markdown mode (per vault, UI-5): the source view fills the pane, whatever the note width
+// setting (ADR-030 § 6); a board's page is wide in both modes.
 const mode = useViewMode(() => props.vault)
 
 if (props.pane === 0) {
@@ -132,10 +133,10 @@ function onClick(event: MouseEvent) {
       </div>
     </ShellPage>
     <!-- The board shows its own Markdown mode: the whole file, as it is on disk. -->
-    <ShellPage v-else-if="data && board" :wide="mode === 'rendered'">
+    <ShellPage v-else-if="data && board" wide>
       <ShellNoteBoard :key="editorKey" :vault="vault" :note="data.note" :pane="pane" :read-only="readOnly" />
     </ShellPage>
-    <ShellPage v-else-if="data">
+    <ShellPage v-else-if="data" :wide="mode === 'markdown'">
       <ShellNoteEditor :key="editorKey" :vault="vault" :note="data.note" :pane="pane" :read-only="readOnly" />
     </ShellPage>
   </section>

@@ -314,16 +314,19 @@
 .add-prop { margin: calc(-1 * var(--fm-space-sm)) 0 var(--fm-space-md) calc(-1 * var(--fm-space-xs)); }
 .raw-code { padding: 0.0625rem var(--fm-space-xxs); border-radius: var(--fm-radius-xs); background: var(--fm-surface); color: var(--fm-error); font-family: var(--fm-font-mono); font-size: 0.875em; }
 .raw-code.path { color: var(--fm-slate); }
+/* Markdown mode (ADR-030, DESIGN.md `source-view`): the textarea SourceEditor shows until its
+   CodeMirror view loads (and keeps if it fails to), looking as close to it as a textarea can. */
 .md-source {
+  display: block;
   width: 100%;
   min-height: 60vh;
-  padding: var(--fm-space-md);
-  border: 0.0625rem solid var(--fm-hairline);
-  border-radius: var(--fm-radius-md);
-  background: var(--fm-surface);
-  color: var(--fm-ink);
+  padding: var(--fm-space-xs);
+  border: 0;
+  outline: none;
+  background: var(--fm-canvas);
+  color: var(--fm-charcoal);
   font: 400 var(--fm-text-ui) / 1.6 var(--fm-font-mono);
-  resize: vertical;
+  resize: none;
 }
 .topbar-actions [role="group"] button > span { width: 1rem; height: 1rem; }
 .save-state { display: inline-flex; align-items: center; gap: 0.375rem; padding: 0 0.375rem; font-size: var(--fm-text-caption); color: var(--fm-slate); }

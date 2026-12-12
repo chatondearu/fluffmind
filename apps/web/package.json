@@ -12,6 +12,15 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@codemirror/commands": "6.10.4",
+    "@codemirror/lang-yaml": "6.1.2",
+    "@codemirror/language": "6.12.4",
+    "@codemirror/language-data": "6.5.1",
+    "@codemirror/search": "6.5.11",
+    "@codemirror/state": "6.7.1",
+    "@codemirror/view": "6.43.8",
+    "@lezer/highlight": "1.2.3",
+    "@lezer/markdown": "1.8.3",
     "@fluffmind/design-system": "workspace:*",
     "@fluffmind/editor-blocks": "workspace:*",
     "@fluffmind/kanban": "workspace:*",
@@ -32,7 +41,9 @@
     "@types/d3-force": "^3.0.10",
     "@unocss/nuxt": "^66.7.4",
     "@unocss/reset": "^66.7.4",
+    "@vitejs/plugin-vue": "^6.0.7",
     "eslint": "^10.6.0",
+    "happy-dom": "^20.11.0",
     "radix3": "1.1.2",
     "vitest": "^3.2.4",
     "vue-tsc": "^3.3.6"

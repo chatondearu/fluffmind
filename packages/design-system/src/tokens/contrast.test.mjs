@@ -38,7 +38,19 @@ const PAIRS = [
   ['border-input', 'canvas', UI],
   ['primary', 'canvas', UI],
   ...tags.map(tag => [`tag-${tag}-fg`, `tag-${tag}-bg`, TEXT]),
+  // DESIGN.md `syntax` (ADR-030): every role is `code`-size text on `canvas` and on `surface`
+  // (current line, fences).
+  ...syntaxColours().flatMap(fg => ['canvas', 'surface'].map(bg => [fg, bg, TEXT])),
 ]
+
+/** The colour tokens the DESIGN.md `syntax` table names (`fence-bg`, `current-line`, `selection` are fills). */
+function syntaxColours() {
+  const design = readFileSync(new URL('../../../../DESIGN.md', import.meta.url), 'utf8')
+  const table = design.slice(design.indexOf('\nsyntax:'), design.indexOf('\ntypography:'))
+  const roles = [...table.matchAll(/^ {2}([\w-]+): ([\w-]+)/gm)]
+    .filter(m => !['fence-bg', 'current-line', 'selection'].includes(m[1]))
+  return [...new Set(roles.map(m => m[2]))]
+}
 
 for (const [name, selector] of [['light', ':root'], ['dark', ':root[data-theme="dark"]']]) {
   test(`contrast of the brief pairs, ${name} theme`, () => {
@@ -51,6 +63,10 @@ for (const [name, selector] of [['light', ':root'], ['dark', ':root[data-theme="
     assert.deepEqual(failures, [])
   })
 }
+
+test('the syntax pairs come from DESIGN.md', () => {
+  assert.deepEqual(['charcoal', 'primary', 'slate', 'link-pressed', 'tag-yellow-fg', 'ink'].filter(c => !syntaxColours().includes(c)), [])
+})
 
 test('placeholder is readable on canvas (slate light, steel dark)', () => {
   assert.ok(contrast(theme(':root').slate, theme(':root').canvas) >= TEXT)

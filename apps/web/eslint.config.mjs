@@ -16,6 +16,17 @@ export default withNuxt(
     plugins: { fluffmind },
     rules: { 'fluffmind/no-raw-tokens': 'error' },
   },
+  // ADR-030 § 1: CodeMirror is the Markdown source view's, and only there.
+  {
+    files: ['app/**/*.{ts,vue}'],
+    ignores: ['app/components/shell/SourceEditor.vue', 'app/utils/source-view/**'],
+    rules: {
+      'no-restricted-imports': ['error', { patterns: [{
+        group: ['@codemirror/*', '@lezer/*'],
+        message: 'CodeMirror is imported only by SourceEditor.vue and utils/source-view/ (ADR-030 § 1).',
+      }] }],
+    },
+  },
   // i18n (PRD-044 decision 1): every UI string comes from i18n/<locale>.json.
   ...vueI18n.configs.recommended,
   {
