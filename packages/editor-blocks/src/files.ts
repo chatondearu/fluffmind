@@ -160,6 +160,25 @@ export function fileView(url: string, embed: boolean, files?: EditorFiles): File
   return files ? files.resolve(safe, embed) : null
 }
 
+/** The file picker's `accept` for `/image`: image types only. */
+export const IMAGE_ACCEPT = IMAGE_EXTENSIONS.map(ext => `.${ext}`).join(',')
+
+/** Where a view's "Open" goes (the file in a new tab); undefined when nothing opens. */
+export function fileHref(view: FileView | null): string | undefined {
+  if (!view) return undefined
+  if ('src' in view) return view.src
+  if ('pdf' in view) return view.pdf
+  return view.open
+}
+
+/** The vault attachment an image block or a chip shows, when `files` lets this editor delete it. */
+export function deletableFile(block: BlockNode | undefined, files: EditorFiles | undefined, readonly: boolean): string | undefined {
+  if (!block || block.uploading || readonly || !files?.remove) return undefined
+  if (block.type === 'image') return imageView(block.url ?? '', !!block.embed, files)?.path
+  if (block.type === 'file') return fileView(block.url ?? '', !!block.embed, files)?.path
+  return undefined
+}
+
 /**
  * An image block's view: http(s) URLs as they are, a relative path or an `![[embed]]` through
  * the host; a refused URL (`javascript:`, `data:`, `//host`…) is never bound to `src`.

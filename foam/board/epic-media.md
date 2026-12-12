@@ -34,9 +34,9 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks.
 ## Acceptance
 
 - [ ] MR0–MR4 `done`.
-- [ ] PRD-048 § 10 measured and written in the PRD (MR4; PRD `shipped`).
+- [x] PRD-048 § 10 measured and written in the PRD (MR4; PRD `shipped`).
 - [x] ADR-029 `accepted` (owner requests, 2026-12-10).
-- [ ] Root `AGENTS.md`, `apps/web/AGENTS.md`, user guide, `CHANGELOG.md` updated.
+- [x] Root `AGENTS.md`, `apps/web/AGENTS.md`, user guide, `CHANGELOG.md` updated (MR4).
 
 ## Deferred work
 

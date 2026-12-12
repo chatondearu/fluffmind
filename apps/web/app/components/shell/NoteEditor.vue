@@ -29,6 +29,7 @@ import {
 import { useNoteAutosave } from '../../composables/useNoteAutosave'
 import type { EditorMode } from '../../utils/note-autosave'
 import { buildNoteSourceFile, parseNoteSourceFile } from '../../utils/note-source'
+import { parentFolder } from '../../utils/palette'
 import {
   documentMarkdown,
   frontmatterTitle,
@@ -82,7 +83,7 @@ const blocks = ref<BlockNode[]>([])
 const editorMode = ref<EditorMode>('blocks')
 const sourceText = ref('')
 const sourceError = ref<string | null>(null)
-const prompt = ref<{ request: (p: { kind: 'link' | 'wikilink' | 'reference', confirm: (value: string | null) => void }) => void } | null>(null)
+const prompt = ref<{ request: (p: { kind: 'link' | 'wikilink' | 'reference' | 'embed', confirm: (value: string | null) => void }) => void } | null>(null)
 const editor = ref<InstanceType<typeof BlockEditor> | null>(null)
 const titleEl = ref<HTMLElement | null>(null)
 
@@ -91,8 +92,8 @@ const vaultNotes = computed(() =>
   (vaultData.value?.notes ?? []).map(note => ({ id: note.id, title: note.title })),
 )
 // Vault files in the note (PRD-046 § 6, ADR-026): image and PDF lines and links to files resolve
-// against the vault's attachment list; a writer uploads (paste, drop, "Attach file", "Image or
-// file") and deletes.
+// against the vault's attachment list; a writer uploads (paste, drop, "Attach file", `/image`,
+// `/media`) and deletes; `/embed` picks a vault file (any role that writes, remote vaults too).
 const toast = useToast()
 const { attachments, refresh: refreshFiles } = useAttachments(props.vault)
 
@@ -388,7 +389,11 @@ onBeforeUnmount(() => {
     <p v-if="errorMessage && !remote" class="save-error" role="alert">
       {{ t('notePage.saveError') }}: {{ errorMessage }}
     </p>
-    <ShellInlinePrompt ref="prompt" :file-link="path => attachmentLink(noteId, path, attachments ?? [])" />
+    <ShellInlinePrompt
+      ref="prompt"
+      :file-link="path => attachmentLink(noteId, path, attachments ?? [])"
+      :embed="{ near: parentFolder(noteId), path: path => relativeLink(noteId, path) }"
+    />
     <FluffmindConfirmDialog
       v-model:open="leaving"
       :title="t('note.leaveTitle')"

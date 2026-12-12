@@ -11,9 +11,9 @@ export interface SearchHit { id: string, title: string, snippet?: string }
 /**
  * all: `⌘K` (notes, tags, commands; `>` = commands only) · notes: `⌘O` and "Open a note to
  * the right…" · link: the `[[` picker · vaults: "Switch vault…" · folder: "Move to…" (PRD-047)
- * · template: "New note from template…" (PRD-049).
+ * · template: "New note from template…" (PRD-049) · file: the editor's `/embed` (PRD-048 § 6).
  */
-export type PaletteMode = 'all' | 'notes' | 'link' | 'vaults' | 'folder' | 'template'
+export type PaletteMode = 'all' | 'notes' | 'link' | 'vaults' | 'folder' | 'template' | 'file'
 
 export const COMMAND_IDS = [
   'newNote',
@@ -74,6 +74,8 @@ export interface PaletteInput {
    * only when its requester can link a file (`[[` in a line, not a note link block).
    */
   attachments?: AttachmentEntry[]
+  /** `file` mode: the note's folder ('' = the vault root), whose files come first. */
+  near?: string
   /** `template` mode: the vault's templates (`templatesOf`), once fetched. */
   templates?: Template[]
   /** `folder` mode: the vault's folders (`folderPaths`), the item that moves, and the vault's
@@ -131,6 +133,32 @@ function folderItems(input: PaletteInput, q: string): PaletteItem[] {
   return items.slice(0, 50)
 }
 
+/** `q`'s characters appear in `text` in order (`diag` finds `assets/diagram.png`). */
+export function fuzzyMatch(q: string, text: string): boolean {
+  let at = 0
+  for (const char of text) {
+    if (at < q.length && char === q[at]) at++
+  }
+  return at === q.length
+}
+
+/**
+ * `/embed`'s files (decision 6): those of the note's folder and its `attachments/` first, then
+ * the rest, each by path; fuzzy on the path (the name included).
+ */
+function fileItems(input: PaletteInput, q: string): PaletteItem[] {
+  const near = input.near ?? ''
+  const close = (path: string) => {
+    const dir = parentFolder(path)
+    return dir === near || dir === (near ? `${near}/attachments` : 'attachments')
+  }
+  return (input.attachments ?? [])
+    .filter(a => fuzzyMatch(q, a.path.toLowerCase()))
+    .sort((a, b) => Number(close(b.path)) - Number(close(a.path)) || a.path.localeCompare(b.path))
+    .slice(0, 50)
+    .map((a): PaletteItem => ({ kind: 'attachment', group: 'attachments', path: a.path, label: a.path.slice(a.path.lastIndexOf('/') + 1) }))
+}
+
 /** Rows under one heading: the group, and a vault's server (RS5: one heading per server). */
 export function groupKey(item: PaletteItem): string {
   return item.kind === 'vault' && item.server ? `vaults:${item.server.id}` : item.group
@@ -145,6 +173,7 @@ export function paletteItems(input: PaletteInput): PaletteItem[] {
       .map(v => ({ kind: 'vault', group: 'vaults', vault: v.id, label: v.name, ...(v.server ? { server: v.server, status: v.status } : {}) }))
   }
   if (input.mode === 'folder') return folderItems(input, q)
+  if (input.mode === 'file') return fileItems(input, q)
   if (input.mode === 'template') {
     return (input.templates ?? []).filter(t => t.path.toLowerCase().includes(q))
       .map(t => ({ kind: 'template', group: 'templates', path: t.path, label: t.name }))

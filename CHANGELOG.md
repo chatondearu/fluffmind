@@ -13,6 +13,17 @@ All notable changes to Fluffmind are listed here. The format follows
   like Move to… (links follow). The place that takes it lights up; its own row, its folder and a
   folder inside it do not. Touch and the keyboard keep the row menu. Guide:
   [Organise notes and folders](./apps/docs/guide/organise-notes.md).
+- **Embed or link a file** (PRD-048, card MR4). An image, a PDF or a file chip has a `⋯` and a
+  right-click menu: **Edit**, **Show as embed** / **Show as link** (only the line's leading `!`
+  changes), **Open**, **Delete file**; `⌘/` lists the same switch as **Embed** / **Link**. A
+  chip's **Edit** changes its link text and path in Rendered mode. New slash commands: `/image`
+  (upload, images only), `/media` (was "Image or file") and `/embed` (pick a vault file, or embed
+  the file link on the line). Guide: [Images and PDFs](./apps/docs/guide/attachments.md#embed-or-link).
+
+### Changed
+
+- The slash menu no longer offers the empty URL image block: type `![](https://…)` for a web
+  image, or use `/image` / `/embed`.
 
 ## [2.0.0-beta.5] - 2026-12-09
 

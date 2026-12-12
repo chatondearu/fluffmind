@@ -90,6 +90,8 @@
       "deleteFailed": "The file could not be deleted.",
       "deleteTitle": "Delete this file?",
       "label": "File: {name}",
+      "path": "Path",
+      "text": "Link text",
       "unsafe": "This address cannot be opened"
     },
     "format": {
@@ -120,7 +122,13 @@
       "delete": "Delete block",
       "deleteFile": "Delete file",
       "edit": "Edit",
+      "fileActions": "Actions for {name}",
       "insert": "Insert block",
+      "open": "Open",
+      "showEmbed": "Show as embed",
+      "showLink": "Show as link",
+      "toEmbed": "Embed",
+      "toLink": "Link",
       "turnInto": "Turn into"
     },
     "mermaid": {
@@ -151,12 +159,13 @@
       "code": "Code block",
       "date": "Today’s date",
       "divider": "Divider",
-      "file": "Image or file",
+      "embed": "Embed a file",
       "heading1": "Heading 1",
       "heading2": "Heading 2",
       "heading3": "Heading 3",
       "image": "Image",
       "link": "Link to note",
+      "media": "Image or file",
       "mermaid": "Mermaid diagram",
       "numbered": "Numbered list",
       "quote": "Quote",
@@ -390,6 +399,7 @@
     },
     "title": {
       "all": "Command palette",
+      "file": "Embed which file?",
       "folder": "Move “{name}” to…",
       "link": "Link to which note?",
       "notes": "Jump to a note",

@@ -4,11 +4,16 @@ import { useI18n } from 'vue-i18n'
 
 // The editor's `inline-prompt` (BlockEditor): a note link (the toolbar's wikilink button, a
 // note link block) picks its note in the palette's link mode (UI-4); `[[` in a line picks a
-// note or, with `fileLink`, a vault file (card A3); a web link asks for its URL.
-interface Prompt { kind: 'link' | 'wikilink' | 'reference', confirm: (value: string | null) => void }
+// note or, with `fileLink`, a vault file (card A3); `/embed` picks a vault file in the palette's
+// `file` mode (MR4); a web link asks for its URL.
+interface Prompt { kind: 'link' | 'wikilink' | 'reference' | 'embed', confirm: (value: string | null) => void }
 
-/** A picked vault file → the Markdown to write (`attachmentLink`); absent: notes only. */
-const props = defineProps<{ fileLink?: (path: string) => string }>()
+const props = defineProps<{
+  /** A picked vault file → the Markdown to write (`attachmentLink`); absent: notes only. */
+  fileLink?: (path: string) => string
+  /** `/embed` (PRD-048 § 6): the note's folder (its files first), and a picked file → its note-relative path. */
+  embed?: { near: string, path: (path: string) => string }
+}>()
 
 const { t } = useI18n()
 const palette = usePalette()
@@ -29,6 +34,12 @@ function request(prompt: Prompt) {
       onPickFile: fileLink && (path => prompt.confirm(fileLink(path))),
       onCancel: () => prompt.confirm(null),
     })
+    return
+  }
+  if (prompt.kind === 'embed') {
+    const embed = props.embed
+    if (!embed) return prompt.confirm(null)
+    palette.open('file', { near: embed.near, onPickFile: path => prompt.confirm(embed.path(path)), onCancel: () => prompt.confirm(null) })
     return
   }
   confirm = prompt.confirm

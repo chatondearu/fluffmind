@@ -109,12 +109,24 @@ describe('menus and keys', () => {
     expect(filterSlashCommands('', label, 'block').map(c => c.key)).toEqual(['text', 'heading1', 'heading2', 'heading3', 'bulleted', 'numbered', 'todo', 'quote', 'divider'])
   })
 
-  it('offers "Image or file" only to an editor that can upload', () => {
-    const label = (key: string) => key === 'file' ? 'Image or file' : key
-    expect(filterSlashCommands('ima', label).map(c => c.key)).toEqual(['image'])
-    expect(filterSlashCommands('ima', label, 'slash', true).map(c => c.key)).toEqual(['file', 'image'])
-    expect(filterSlashCommands('upload', label, 'slash', true).map(c => c.key)).toEqual(['file'])
-    expect(filterSlashCommands('', label, 'slash', true).map(c => c.key)).not.toContain('file')
-    expect(filterSlashCommands('file', label, 'block', true)).toEqual([])
+  it('offers /image and /media to an editor that can upload, /embed to one that picks vault files', () => {
+    const label = (key: string) => ({ image: 'Image', media: 'Image or file', embed: 'Embed a file' } as Record<string, string>)[key] ?? key
+    const local = { upload: true, embed: true }
+    const remote = { embed: true }
+    // A writer on a local vault: both uploads and /embed; on a remote vault: /embed only.
+    expect(filterSlashCommands('ima', label, 'slash', local).map(c => c.key)).toEqual(['image', 'media', 'embed'])
+    expect(filterSlashCommands('upload', label, 'slash', local).map(c => c.key)).toEqual(['image', 'media'])
+    expect(filterSlashCommands('embed', label, 'slash', local).map(c => c.key)).toEqual(['embed'])
+    expect(filterSlashCommands('ima', label, 'slash', remote).map(c => c.key)).toEqual(['embed'])
+    expect(filterSlashCommands('emb', label, 'slash', remote).map(c => c.key)).toEqual(['embed'])
+    // No files host: none of them; the empty URL image block is no longer offered.
+    expect(filterSlashCommands('ima', label).map(c => c.key)).toEqual([])
+    expect(filterSlashCommands('emb', label).map(c => c.key)).toEqual([])
+    expect(filterSlashCommands('', label, 'slash', local).map(c => c.key)).not.toContain('media')
+    expect(filterSlashCommands('', label, 'slash', local).map(c => c.key)).not.toContain('embed')
+    // "Turn into" never lists them.
+    expect(filterSlashCommands('ima', label, 'block', local)).toEqual([])
+    expect(filterSlashCommands('emb', label, 'block', local)).toEqual([])
+    expect(filterSlashCommands('image', label, 'slash', local).find(c => c.key === 'image')?.images).toBe(true)
   })
 })

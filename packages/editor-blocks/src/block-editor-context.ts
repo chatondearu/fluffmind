@@ -39,6 +39,8 @@ export interface BlockEditorContext {
   files: Ref<EditorFiles | undefined>
   /** Uploads `files` into lines after this block, in order (paste, drop, picker): images, or chips. */
   insertFiles: (afterBlockId: string, files: File[], pasted?: boolean) => void
+  /** "Show as embed" / "Show as link": the file line as the other kind (`toggleFileBlock`), focused. */
+  toggleFile: (blockId: string) => void
 }
 
 export const blockEditorContextKey: InjectionKey<BlockEditorContext> = Symbol('blockEditorContext')

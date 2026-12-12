@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 
 import { useEditorT } from '../../editor-i18n'
-import { type FileView, fileSize, isImageTarget } from '../../files'
+import { type FileView, fileHref, fileSize, isImageTarget } from '../../files'
 
 // DESIGN.md `attachment-chip` (ADR-029 § 6): type icon, name, size; the whole chip is the link
 // to the file (new tab). Unresolved: the `broken-embed` look, not a link.
@@ -14,13 +14,7 @@ const props = defineProps<{
 
 const t = useEditorT()
 
-const href = computed(() => {
-  const v = props.view
-  if (!v) return undefined
-  if ('src' in v) return v.src
-  if ('pdf' in v) return v.pdf
-  return v.open
-})
+const href = computed(() => fileHref(props.view))
 
 const size = computed(() => {
   const v = props.view

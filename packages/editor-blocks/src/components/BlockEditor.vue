@@ -12,7 +12,8 @@ import {
 } from '../block-text'
 import { blockEditorContextKey, type BlockSurface } from '../block-editor-context'
 import { useEditorT } from '../editor-i18n'
-import { type EditorFiles, fileView, imageView, transferFiles, uploadIntoBlocks } from '../files'
+import { toggleFileBlock } from '../embed'
+import { deletableFile, type EditorFiles, IMAGE_ACCEPT, transferFiles, uploadIntoBlocks } from '../files'
 import { createBlockId } from '../ids'
 import { splitInlinesAt } from '../inline-marks'
 import type { PreviewLinks } from '../inline-dom'
@@ -98,25 +99,24 @@ function today(): string {
   return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-')
 }
 
-/** The vault attachment an image block or a chip shows, when this editor may delete it. */
 function deletablePath(block: BlockNode | undefined): string | undefined {
-  if (!block || block.uploading || isReadonly.value || !files.value?.remove) return undefined
-  if (block.type === 'image') return imageView(block.url ?? '', !!block.embed, files.value)?.path
-  if (block.type === 'file') return fileView(block.url ?? '', !!block.embed, files.value)?.path
-  return undefined
+  return deletableFile(block, files.value, isReadonly.value)
 }
 
 const menuCommands = computed<BlockMenuCommand[]>(() => {
   const m = menu.value
   if (!m) return []
-  const list = filterSlashCommands(m.query, key => t(`slash.${key}`), m.mode, canUpload.value)
+  // `/embed` picks a file through the host (`inline-prompt` kind `embed`), which a files host has.
+  const list = filterSlashCommands(m.query, key => t(`slash.${key}`), m.mode, { upload: canUpload.value, embed: !!files.value })
   if (m.mode !== 'block') return list
   const block = blocks.value[indexOf(m.blockId)]
+  const fileLine = (block?.type === 'image' || block?.type === 'file') && !block.uploading && !isReadonly.value
   return blockMenuCommands(list, {
-    edit: block?.type === 'image' && !block.uploading && !isReadonly.value,
+    edit: fileLine,
     // A callout with a list, code… cannot be turned into a text block without losing them.
     convertible: !block || canConvert(block),
     deleteFile: !!deletablePath(block),
+    toggle: fileLine && toggleFileBlock(block!) ? (block!.type === 'image' ? 'toLink' : 'toEmbed') : undefined,
   })
 })
 
@@ -126,7 +126,9 @@ const menuOptions = computed<MenuOption[]>(() => menuCommands.value.map((command
     ? { id: `${listId}-file`, label: t('menu.deleteFile'), danger: true, separated: i > 0 }
     : command === 'edit'
       ? { id: `${listId}-edit`, label: t('menu.edit') }
-      : { id: `${listId}-${i}`, label: t(`slash.${command.key}`), hint: command.type === 'date' ? today() : command.hint, separated: all[i - 1] === 'edit' }))
+      : command === 'toEmbed' || command === 'toLink'
+        ? { id: `${listId}-toggle`, label: t(`menu.${command}`), hint: command === 'toEmbed' ? '![]()' : '[]()', separated: all[i - 1] === 'edit' }
+        : { id: `${listId}-${i}`, label: t(`slash.${command.key}`), hint: command.type === 'date' ? today() : command.hint, separated: all[i - 1] === 'edit' }))
 
 /** "Edit" and "Delete…" are no "Turn into": a menu that starts with one is the block's actions. */
 const blockMenuTitle = computed(() => typeof menuCommands.value[0] === 'string' ? t('menu.blockActions') : t('menu.turnInto'))
@@ -176,7 +178,17 @@ provide(blockEditorContextKey, {
   },
   files,
   insertFiles,
+  toggleFile,
 })
+
+/** "Show as embed" / "Show as link", "Embed" / "Link": only the leading `!` of the line changes. */
+function toggleFile(blockId: string) {
+  const index = indexOf(blockId)
+  const next = index === -1 || isReadonly.value ? null : toggleFileBlock(blocks.value[index]!)
+  if (!next) return
+  updateBlock(index, next)
+  focusBlockById(blockId)
+}
 
 function indexOf(blockId: string): number {
   return blocks.value.findIndex(block => block.id === blockId)
@@ -221,11 +233,12 @@ const picker = ref<HTMLInputElement | null>(null)
 let pickAfter: string | null = null
 let lastBlockId: string | null = null
 
-/** "Attach file" and the slash menu's "Image or file": the file picker. */
-function pickFiles(afterBlockId: string | null = lastBlockId) {
+/** "Attach file" and the slash menu's `/media` (any vault file type) and `/image` (`images`): the file picker. */
+function pickFiles(afterBlockId: string | null = lastBlockId, images = false) {
   if (!canUpload.value || !picker.value) return
   pickAfter = afterBlockId
   picker.value.value = ''
+  picker.value.accept = images ? IMAGE_ACCEPT : files.value?.accept ?? ''
   picker.value.click()
 }
 
@@ -433,6 +446,7 @@ async function pick(i: number) {
   closeMenu()
   if (!m || !command || !current) return
   if (command === 'edit') return surfaces.get(m.blockId)?.edit?.()
+  if (command === 'toEmbed' || command === 'toLink') return toggleFile(m.blockId)
   if (command === 'delete') return deleteBlockAt(index)
   if (command === 'deleteFile') {
     const path = deletablePath(current)
@@ -448,7 +462,24 @@ async function pick(i: number) {
   }
   else if (command.type === 'file') {
     updateBlock(index, base)
-    pickFiles(base.id)
+    pickFiles(base.id, command.images)
+  }
+  else if (command.type === 'embed') {
+    // `/embed [x.pdf](attachments/x.pdf)`: that link, embedded.
+    const link: BlockNode = { id: base.id, type: 'file', raw: rest.trim() }
+    const embedded = rest.trim().startsWith('!') ? null : toggleFileBlock(link)
+    if (embedded) {
+      updateBlock(index, embedded)
+      return focusBlockById(base.id)
+    }
+    updateBlock(index, base)
+    const target = await requestPrompt('embed')
+    const now = indexOf(base.id)
+    if (!target || now === -1) return focusBlockById(base.id)
+    // An empty line becomes the embed; a line with text keeps it, the embed goes below.
+    const image: BlockNode = { id: rest.trim() ? createBlockId() : base.id, type: 'image', url: target, alt: '', title: '' }
+    if (rest.trim()) return insertBlockAfter(now, image)
+    updateBlock(now, image)
   }
   else if (command.type === 'link') {
     updateBlock(index, base)
@@ -563,7 +594,6 @@ let menuCount = 0
       type="file"
       hidden
       multiple
-      :accept="files?.accept"
       data-testid="file-picker"
       @change="onPicked"
     >
@@ -740,6 +770,11 @@ a.attachment-chip:focus-visible { outline: var(--fm-focus-width) solid var(--fm-
 .attachment-chip .chip-name { min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
 .attachment-chip .chip-dot, .attachment-chip .chip-size { flex: none; font-size: var(--fm-text-caption); color: var(--fm-slate); }
 .attachment-chip.broken { border-style: dashed; color: var(--fm-slate); }
+.file-block .file-fields { display: flex; flex-direction: column; gap: var(--fm-space-xs); margin-top: var(--fm-space-xs); }
+/* DESIGN.md `block-more`: a file line's `⋯`, top right, on hover or focus (always on touch). */
+.file-actions { position: relative; }
+.file-actions .block-more { position: absolute; top: var(--fm-space-xxs); right: var(--fm-space-xxs); background: var(--fm-canvas); opacity: 0; }
+.file-actions:hover .block-more, .file-actions:focus-within .block-more, .file-actions .block-more[aria-expanded="true"] { opacity: 1; }
 .blocks > .add-block { margin-top: var(--fm-space-xs); padding: 0 var(--fm-space-xs); color: var(--fm-slate); }
 .blocks > .add-block .add-block-icon { width: 1rem; height: 1rem; }
 .block-menu {
@@ -776,5 +811,6 @@ a.attachment-chip:focus-visible { outline: var(--fm-focus-width) solid var(--fm-
   .block > .handle { display: none; }
   /* Touch targets ≥ 44px (DESIGN.md § Accessibility). */
   .attachment-chip { min-height: 2.75rem; }
+  .file-actions .block-more { width: 2.75rem; height: 2.75rem; opacity: 1; }
 }
 </style>

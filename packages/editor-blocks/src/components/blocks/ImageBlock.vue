@@ -6,6 +6,7 @@ import { blockEditorContextKey } from '../../block-editor-context'
 import { useEditorT } from '../../editor-i18n'
 import { embedSize, imageView } from '../../files'
 import { imageBlockKey, imageBlockName } from '../../image-block'
+import FileActions from './FileActions.vue'
 import PdfEmbed from './PdfEmbed.vue'
 import type { BlockNode } from '../../types'
 
@@ -143,66 +144,67 @@ function setDecorative(value: boolean) {
   <p v-if="block.uploading" class="upload-placeholder" role="status" data-testid="upload-placeholder">
     <span class="i-lucide-loader-circle upload-icon" aria-hidden="true" />{{ t('image.uploading', { name: block.uploading }) }}
   </p>
-  <div
-    v-else
-    ref="root"
-    class="image-block"
-    :tabindex="readonly ? undefined : 0"
-    :role="readonly ? undefined : 'group'"
-    :aria-label="readonly ? undefined : name"
-    :aria-controls="menu?.listId"
-    :aria-activedescendant="menu?.activeId"
-    data-testid="image-block"
-    @focusin="onFocusIn"
-    @focusout="onFocusOut"
-    @keydown="readonly || onKeydown($event)"
-  >
-    <!-- No referrer: a remote image's host never learns the note's address. -->
-    <img
-      v-if="src"
-      :src="src"
-      :alt="alt"
-      :width="size.width"
-      :height="size.height"
-      referrerpolicy="no-referrer"
-      class="max-h-64 max-w-full rounded object-contain"
-      :class="{ 'self-start': size.width }"
-      @error="failed = true"
+  <FileActions v-else :block="block" :view="view" :name="name" :focus="() => root?.focus()" :edit="edit">
+    <div
+      ref="root"
+      class="image-block"
+      :tabindex="readonly ? undefined : 0"
+      :role="readonly ? undefined : 'group'"
+      :aria-label="readonly ? undefined : name"
+      :aria-controls="menu?.listId"
+      :aria-activedescendant="menu?.activeId"
+      data-testid="image-block"
+      @focusin="onFocusIn"
+      @focusout="onFocusOut"
+      @keydown="readonly || onKeydown($event)"
     >
-    <PdfEmbed v-else-if="pdf" :file="pdf" />
-    <div v-else-if="broken" class="broken-embed" data-testid="broken-embed">
-      <span class="i-lucide-image-off broken-icon" aria-hidden="true" />
-      <code class="broken-target">{{ url }}</code>
-      <span>{{ broken.reason }}</span>
-      <a v-if="broken.open" :href="broken.open" target="_blank" rel="noopener noreferrer">{{ t('image.open') }}</a>
-    </div>
-    <p
-      v-else-if="!hasUrl"
-      class="md3-body-sm"
-    >
-      {{ t('image.empty') }}
-    </p>
-    <template v-if="!readonly && editing">
-      <FluffmindTextField
-        v-model="url"
-        :type="block.embed ? 'text' : 'url'"
-        :label="t('image.url')"
-        :placeholder="t('image.urlPlaceholder')"
-        data-field="url"
-      />
-      <!-- A PDF is named by its frame's title (the file name), not by alt text. -->
-      <template v-if="!pdf">
-        <!-- A missing alt text is a hint while editing, never an error (PRD-048 decision 2). -->
+      <!-- No referrer: a remote image's host never learns the note's address. -->
+      <img
+        v-if="src"
+        :src="src"
+        :alt="alt"
+        :width="size.width"
+        :height="size.height"
+        referrerpolicy="no-referrer"
+        class="max-h-64 max-w-full rounded object-contain"
+        :class="{ 'self-start': size.width }"
+        @error="failed = true"
+      >
+      <PdfEmbed v-else-if="pdf" :file="pdf" />
+      <div v-else-if="broken" class="broken-embed" data-testid="broken-embed">
+        <span class="i-lucide-image-off broken-icon" aria-hidden="true" />
+        <code class="broken-target">{{ url }}</code>
+        <span>{{ broken.reason }}</span>
+        <a v-if="broken.open" :href="broken.open" target="_blank" rel="noopener noreferrer">{{ t('image.open') }}</a>
+      </div>
+      <p
+        v-else-if="!hasUrl"
+        class="md3-body-sm"
+      >
+        {{ t('image.empty') }}
+      </p>
+      <template v-if="!readonly && editing">
         <FluffmindTextField
-          v-model="alt"
-          :label="t('image.alt')"
-          :placeholder="t('image.altPlaceholder')"
-          :disabled="decorative"
-          :help="missingAlt ? t('image.altMissing') : undefined"
-          data-field="alt"
+          v-model="url"
+          :type="block.embed ? 'text' : 'url'"
+          :label="t('image.url')"
+          :placeholder="t('image.urlPlaceholder')"
+          data-field="url"
         />
-        <FluffmindCheckbox :model-value="decorative" :label="t('image.decorative')" @update:model-value="setDecorative(!!$event)" />
+        <!-- A PDF is named by its frame's title (the file name), not by alt text. -->
+        <template v-if="!pdf">
+          <!-- A missing alt text is a hint while editing, never an error (PRD-048 decision 2). -->
+          <FluffmindTextField
+            v-model="alt"
+            :label="t('image.alt')"
+            :placeholder="t('image.altPlaceholder')"
+            :disabled="decorative"
+            :help="missingAlt ? t('image.altMissing') : undefined"
+            data-field="alt"
+          />
+          <FluffmindCheckbox :model-value="decorative" :label="t('image.decorative')" @update:model-value="setDecorative(!!$event)" />
+        </template>
       </template>
-    </template>
-  </div>
+    </div>
+  </FileActions>
 </template>

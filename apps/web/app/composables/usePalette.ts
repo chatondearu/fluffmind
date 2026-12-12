@@ -14,8 +14,10 @@ export interface PaletteRequest {
   onPick?: (id: string) => void
   /** `folder` mode: the note or folder that moves (its folder, itself and inside are left out). */
   moving?: { path: string, folder: boolean }
-  /** The link picker of a line (`[[`): also lists vault files, a picked one's path goes here. */
+  /** The link picker of a line (`[[`) and `file` mode: vault files, a picked one's path goes here. */
   onPickFile?: (path: string) => void
+  /** `file` mode: the note's folder, whose files come first. */
+  near?: string
   /** Closed without a pick (Esc, the scrim, another request). */
   onCancel?: () => void
 }
