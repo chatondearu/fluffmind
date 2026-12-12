@@ -116,6 +116,8 @@ describe('menus and keys', () => {
     // A writer on a local vault: both uploads and /embed; on a remote vault: /embed only.
     expect(filterSlashCommands('ima', label, 'slash', local).map(c => c.key)).toEqual(['image', 'media', 'embed'])
     expect(filterSlashCommands('upload', label, 'slash', local).map(c => c.key)).toEqual(['image', 'media'])
+    // Typed by its command name, whatever its label says.
+    expect(filterSlashCommands('media', label, 'slash', local).map(c => c.key)).toEqual(['media'])
     expect(filterSlashCommands('embed', label, 'slash', local).map(c => c.key)).toEqual(['embed'])
     expect(filterSlashCommands('ima', label, 'slash', remote).map(c => c.key)).toEqual(['embed'])
     expect(filterSlashCommands('emb', label, 'slash', remote).map(c => c.key)).toEqual(['embed'])
