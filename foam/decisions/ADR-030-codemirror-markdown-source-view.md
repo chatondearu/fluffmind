@@ -33,9 +33,13 @@ so its use is bounded here.
    Markdown source view only**: the Markdown mode of notes and of boards, one component
    (`apps/web/app/components/shell/SourceEditor.vue`, owner 8a). It is **never** imported by
    `packages/editor-blocks`, never used for Rendered / Blocks mode, and never grows into a rich-text
-   or block editor. An ESLint `no-restricted-imports` rule enforces it: `@codemirror/*` and
-   `@lezer/*` may be imported only from `SourceEditor.vue` and its own helpers
-   (`apps/web/app/utils/source-view/`).
+   or block editor. An ESLint `no-restricted-imports` rule (patterns `@codemirror/*`, `@lezer/*`)
+   enforces it in **both** configs, since the root one ignores `apps/**` and `apps/web` lints only
+   itself: the root `eslint.config.mjs` bans them in every package (files `packages/**/*.ts` and
+   `packages/editor-blocks/src/**/*.vue`, the `.vue` files it parses as JavaScript), and
+   `apps/web/eslint.config.mjs` bans them in `app/**/*.{ts,vue}` except
+   `app/components/shell/SourceEditor.vue` and `app/utils/source-view/**`, the only places allowed
+   to import them.
    **Optional extension: code blocks in `editor-blocks`** (owner addition and decisions 1c, 2b,
    2026-12-12). A fenced code block in Blocks mode may be **displayed** with the same highlighter,
    **highlight only**: an unfocused code block shows its text highlighted (and line numbers from 2
@@ -67,7 +71,8 @@ so its use is bounded here.
    in the theme (the token lint rule applies).
 6. **Behaviour (owner 2a–5b, 7a, 9a).** Soft wrap always; the view takes the whole pane, not the
    note width setting; line numbers shown at ≥ 768px and hidden below; the frontmatter block is
-   foldable and open by default; no line numbers in Blocks mode; `⌘F` / `Ctrl+F` searches inside
+   foldable and open by default; no line numbers in Blocks mode, except fenced code blocks (owner
+   2b, § 1); `⌘F` / `Ctrl+F` searches inside
    the source (`@codemirror/search`). `[[` autocomplete and `⌘`-click on a wikilink are later cards.
 
 ## Exit plan
