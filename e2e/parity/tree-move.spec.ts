@@ -534,6 +534,39 @@ test('/template inserts the body under the line and merges the frontmatter; Undo
   }
 })
 
+test('New note from template next to a file the app cannot list: the next name, never a 404 (PRD-049)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const out = path.join(__dirname, '../../target/parity-tree-template-taken')
+  // The maintainer's templates; `untitled.md` holds a frontmatter the index refuses, so the
+  // note list lacks it while its name is taken on disk.
+  const names = ['ok-journal', 'ko-idea', 'ko-weekly']
+  const { instance } = await start(page.request, out, { 'notes/index': '# Index\n' }, {
+    ...Object.fromEntries(names.map(n => [`templates/${n}.md`, readFileSync(path.join(__dirname, 'fixtures/templates', `${n}.md`), 'utf8')])),
+    'untitled.md': '---\ndate: {{date}}\n---\n# Unreadable\n',
+  })
+  const vault = path.join(out, 'vaults/handbook')
+  try {
+    const { url } = instance
+    for (const [i, name] of names.entries()) {
+      await page.goto(`${url}/v/handbook/n/notes/index`)
+      await tree(page).getByRole('button', { name: 'Add a note to the root' }).click()
+      await page.getByRole('menuitem', { name: 'From template…' }).click()
+      await page.getByRole('option', { name: new RegExp(`^${name}`) }).click()
+      const id = `untitled-${i + 2}`
+      await expect(page, name).toHaveURL(`${url}/v/handbook/n/${id}`)
+      await expect(page.getByText('This note does not exist')).toHaveCount(0)
+      expect(readFileSync(path.join(vault, `${id}.md`), 'utf8')).toContain('## ')
+    }
+    // The unreadable file is left as it was.
+    expect(readFileSync(path.join(vault, 'untitled.md'), 'utf8')).toBe('---\ndate: {{date}}\n---\n# Unreadable\n')
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
 test('the tree "+" menu: New folder, then New note, at the vault root; keyboard (#258)', async ({ page }) => {
   const bin = process.env.PARITY_APP_BIN
   test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
