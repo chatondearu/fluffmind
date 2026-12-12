@@ -7,6 +7,8 @@ import type { AttachmentEntry } from '../utils/attachments'
 // image lines resolve against it. Fetched again after an own upload or delete and on a vault
 // event `attachment` (`useVaultTree`'s stream).
 const store = reactive<Record<string, AttachmentEntry[]>>({})
+/** The last fetch's refusal per vault (a remote server's 502: RS5), cleared by an answer. */
+const errors = reactive<Record<string, unknown>>({})
 const loading = new Map<string, Promise<void>>()
 
 function load(vault: string, force = false): Promise<void> {
@@ -15,9 +17,11 @@ function load(vault: string, force = false): Promise<void> {
   const next = $fetch<{ attachments: AttachmentEntry[] }>(vaultApi(vault, 'attachments'))
     .then((data) => {
       store[vault] = data.attachments
-    }, () => {
+      errors[vault] = null
+    }, (error: unknown) => {
       // The last list stays; with none, image lines show as not found rather than loading.
       store[vault] ??= []
+      errors[vault] = error
     })
     .finally(() => {
       if (loading.get(vault) === next) loading.delete(vault)
@@ -26,11 +30,12 @@ function load(vault: string, force = false): Promise<void> {
   return next
 }
 
-/** The vault's attachments; undefined until the first answer. */
+/** The vault's attachments (undefined until the first answer), and the last fetch's refusal. */
 export function useAttachments(vault: MaybeRefOrGetter<string>) {
   void load(toValue(vault))
   return {
     attachments: computed(() => store[toValue(vault)]),
+    error: computed(() => errors[toValue(vault)] ?? null),
     refresh: () => load(toValue(vault), true),
   }
 }

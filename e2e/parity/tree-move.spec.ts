@@ -451,10 +451,11 @@ test('media files open in the content view: image zoom, PDF, ⌘/Ctrl-click, ren
     await expect(image).toHaveJSProperty('naturalWidth', 1)
     await expect(image).toHaveAttribute('src', '/api/attachments/mv/attachments/a.png?vault=handbook')
     await expect(row('mv/attachments/a.png').locator('a')).toHaveAttribute('aria-current', 'page')
-    // A click toggles the actual size.
-    const zoom = main.getByRole('button', { name: 'Show at actual size' })
+    // A click toggles the actual size: one name, the state in `aria-pressed`.
+    const zoom = main.getByRole('button', { name: 'Actual size' })
+    await expect(zoom).toHaveAttribute('aria-pressed', 'false')
     await zoom.click()
-    await expect(main.getByRole('button', { name: 'Fit to the page' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(zoom).toHaveAttribute('aria-pressed', 'true')
     // The owner's actions, as the row's.
     await expect(main.getByTestId('media-actions').getByRole('button')).toHaveText(['Copy link', 'Move to…', 'Rename…', 'Delete…'])
     await expect(main.getByRole('link', { name: 'Open in new tab' })).toHaveAttribute('href', '/api/attachments/mv/attachments/a.png?vault=handbook')
@@ -499,6 +500,15 @@ test('media files open in the content view: image zoom, PDF, ⌘/Ctrl-click, ren
     await page.goto(`${url}/v/handbook/f/mv/attachments/b.png`)
     await expect(main.getByTestId('empty-state')).toContainText('File not found')
     await expect(main.getByRole('link', { name: 'Go to the vault home' })).toBeVisible()
+
+    // A dot segment (`x/../y` once decoded) renders no image or frame at all: nothing to resolve
+    // to another path of this origin.
+    const fetched: string[] = []
+    page.on('request', r => fetched.push(r.url()))
+    await page.goto(`${url}/v/handbook/f/mv%2F..%2Fmv/attachments/spec.pdf`)
+    await expect(main.getByTestId('empty-state')).toContainText('File not found')
+    await expect(main.locator('img, iframe')).toHaveCount(0)
+    expect(fetched.filter(u => u.includes('/api/attachments/') && u.includes('spec.pdf'))).toEqual([])
   }
   finally {
     await instance.stop()

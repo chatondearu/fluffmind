@@ -77,6 +77,11 @@ test('remote: add a server, open its vault, see it offline, remove it', async ({
     const offline = page.getByTestId('remote-unavailable')
     await expect(offline).toContainText('Dedibox is offline')
     await expect(offline.getByRole('button', { name: 'Try again' })).toBeVisible()
+    // The media page of that vault (card media-5) says the same, never "File not found".
+    const remoteVault = new URL(page.url()).pathname.split('/')[2]
+    await page.goto(`${local.url}/v/${remoteVault}/f/attachments/photo.png`)
+    await expect(offline).toContainText('Dedibox is offline')
+    await expect(page.getByTestId('empty-state')).toHaveCount(0)
 
     // Removed: its vaults leave the switcher and the last vault falls back to a local one.
     await page.goto(`${local.url}/settings/servers`)

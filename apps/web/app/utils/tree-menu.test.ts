@@ -3,7 +3,7 @@ import { createI18n } from 'vue-i18n'
 
 import en from '../../i18n/en.json'
 import fr from '../../i18n/fr.json'
-import { moveSummary, refusal, REFUSALS, renamedFilePath, rowMenu, SKIP_REASONS, splitFileName, vaultRights } from './tree-menu'
+import { moveSummary, refusal, REFUSALS, renamedFilePath, rightsIn, rowMenu, SKIP_REASONS, splitFileName, vaultRights } from './tree-menu'
 
 // A `t` that shows the key and its parameters, plural count first.
 const t = (key: string, params: Record<string, unknown> = {}, n?: number) =>
@@ -21,6 +21,15 @@ describe('vaultRights', () => {
     expect(vaultRights({ role: 'write', server, status: 'online' })).toEqual({ write: true, move: false, files: false })
     expect(vaultRights({ role: 'owner', server: { ...server, relink: true }, status: 'offline' })).toEqual({ write: false, move: false, files: false })
     expect(vaultRights({ role: 'read', server: { ...server, relink: true }, status: 'online' })).toEqual({ write: false, move: false, files: false })
+  })
+})
+
+describe('rightsIn', () => {
+  it('reads the vault in the list; one missing is read-only once the list is known', () => {
+    const list = [{ id: 'handbook', role: 'owner' as const }]
+    expect(rightsIn(list, 'handbook').files).toBe(true)
+    expect(rightsIn(list, 'other')).toEqual({ write: false, move: false, files: false })
+    expect(rightsIn([], 'handbook').write).toBe(true)
   })
 })
 

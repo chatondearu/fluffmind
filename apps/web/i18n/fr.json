@@ -228,8 +228,7 @@
   },
   "media": {
     "actions": "Actions du fichier",
-    "actualSize": "Afficher en taille réelle",
-    "fit": "Ajuster à la page",
+    "actualSize": "Taille réelle",
     "missing": {
       "body": "{path} n’est pas dans ce vault : il a été déplacé ou supprimé.",
       "heading": "Fichier introuvable",

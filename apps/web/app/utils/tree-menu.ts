@@ -21,6 +21,14 @@ export function vaultRights(vault: { role: 'read' | 'write' | 'owner', server?: 
   return { write, move: write && (!vault.server || vault.server.relink === true), files: write && !vault.server }
 }
 
+/**
+ * The rights on vault `id` of the session's list: a vault not (yet) in it is read-only once the
+ * list is known, writable while it is still empty (as `useVaults().current`).
+ */
+export function rightsIn(vaults: (Parameters<typeof vaultRights>[0] & { id: string })[], id: string): VaultRights {
+  return vaultRights(vaults.find(v => v.id === id) ?? { role: vaults.length ? 'read' : 'write' })
+}
+
 export type RowAction
   = | 'attach' | 'newTab' | 'split' | 'copyLink' | 'markdown' | 'pin' | 'unpin' | 'openFile'
     | 'newNote' | 'newFromTemplate' | 'newFolder' | 'move' | 'rename' | 'delete' | 'separator'

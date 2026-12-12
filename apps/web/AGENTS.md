@@ -96,21 +96,7 @@ a class in `server.rs::need` and a row in its route-table tests.
   `attachmentApi` (`target="_blank"`, `noopener noreferrer`) with its full name and an always-on
   tooltip (`ShellRowName` `tip`: name · size); a plain left click is taken and opens the media
   page instead (card media-5), so ⌘/Ctrl-, Shift- and middle-click keep the browser's handling
-  (the raw file in a new tab or window).
-- Media page (card media-5, DESIGN.md `media-view`): `pages/v/[vault]/f/[...path].vue`,
-  `filePath(vault, path)` (`useVaultRoute`). Its param is `path`, not `slug`: `useShell`
-  `currentNote` stays null there (no rail, tab or note state); `currentFile` gives the shown file
-  (the sidebar's `activeFile`: the row's `aria-current`, its folders opened). The page reads the
-  size from `useAttachments(vault)`; not in the list, or an image failing to load, is the "File
-  not found" empty state. An image is an `<img>` (an SVG too, never inline) in a zoom `button`;
-  a PDF is `PdfEmbed` from `packages/editor-blocks` (its `pdf-frame` / `attachment-card` styles
-  live in that component, so they load without an editor; the page calls
-  `provideEditorTranslate`). `ShellMediaActions` holds the row's actions with the same rights
-  (`rowMenu('file', …)`; below 768px rendered after the file). `useShell().fileMoved(vault, from,
-  to | null, folder)` keeps the URL on the file: called by `relocate` for a file, by `itemMoved`
-  (a folder move, the `moved` event) and by the file delete in `NoteDialogs` (then the vault home,
-  the file's folder open). No right-pane (split) view of a file: card
-  `media-6-split-pane-files`. Browser check: the media-5 test of `e2e/parity/tree-move.spec.ts`. `rowMenu('file', rights)`: Open, Copy link
+  (the raw file in a new tab or window). `rowMenu('file', rights)`: Open, Copy link
   (`attachmentLink('', path, list)`, never a URL), and Move to… / Rename… / Delete… only with
   `VaultRights.files` (a writer on a local vault: the relay refuses attachment writes). The
   file flows through `relocate` / `moveInto` / `moveTo` / `useTreeDrag` as a `file` flag: `PATCH
@@ -122,6 +108,26 @@ a class in `server.rs::need` and a row in its route-table tests.
   `attachments` segment, the vault's templates folder) and their content; their non-special
   ancestors always stay. A new server `reason` for a file move (`extension`) needs its
   `tree.refused.*` sentence. Browser check: the MR2 test of `e2e/parity/tree-move.spec.ts`.
+- Media page (card media-5, DESIGN.md `media-view`): `pages/v/[vault]/f/[...path].vue`,
+  `filePath(vault, path)` (`useVaultRoute`). Its param is `path`, not `slug`: `useShell`
+  `currentNote` stays null there (no rail, tab or note state); `currentFile` gives the shown file
+  (the sidebar's `activeFile`: the row's `aria-current`, its folders opened). A path with an
+  empty, `.` or `..` segment or one starting with a dot (`utils/attachments.ts`
+  `safeVaultPath`) renders nothing but "File not found". The page reads the size from
+  `useAttachments(vault)`, whose `error` keeps the list's last refusal: a relayed `502 { reason,
+  server }` is `ShellRemoteUnavailable` (RS5), never "File not found"; an image failing to load
+  fetches the list again, so a remote server going away reads the same. Otherwise not in the
+  list, or failing to load, is the "File not found" empty state. An image is an `<img>` (an SVG
+  too, never inline) in a zoom `button` (one name, `aria-pressed`); a PDF is `PdfEmbed` from
+  `packages/editor-blocks` (its `pdf-frame` / `attachment-card` styles live in that component, so
+  they load without an editor; the page calls `provideEditorTranslate`). `ShellMediaActions`
+  holds the row's actions with the same rights (`rowMenu('file', …)`, the vault's rights from
+  `tree-menu.ts` `rightsIn`, as `RowMenuItems`; below 768px rendered after the file).
+  `useShell().fileMoved(vault, from, to | null, folder)` keeps the URL on the file: called by
+  `relocate` for a file, by `itemMoved` (a folder move, the `moved` event) and by the file delete
+  in `NoteDialogs` (then the vault home, the file's folder open). No right-pane (split) view of a
+  file: card `media-6-split-pane-files`. Browser check: the media-5 test of
+  `e2e/parity/tree-move.spec.ts`; a remote vault's offline state: `e2e/parity/remote.spec.ts`.
 
 ## Note templates (PRD-049)
 

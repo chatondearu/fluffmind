@@ -30,6 +30,15 @@ export function isPdfAttachment(path: string): boolean {
   return extension(path) === 'pdf'
 }
 
+/**
+ * A vault path the media page may put in a URL (card media-5): no empty, `.` or `..` segment and
+ * none starting with a dot (the index never lists those), so the browser cannot resolve its
+ * `src` to another same-origin path.
+ */
+export function safeVaultPath(path: string): boolean {
+  return path.split('/').every(segment => segment !== '' && !segment.startsWith('.'))
+}
+
 function fileName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1)
 }
