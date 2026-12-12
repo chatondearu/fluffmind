@@ -1,8 +1,8 @@
 ---
 title: "epic: note templates (templates folder, Obsidian and Foam variables, new from template, /template)"
-status: backlog
+status: in-progress
 priority: P2
-updated: 2026-12-11
+updated: 2026-12-12
 ---
 
 PRD: [[../../prd/PRD-049-templates|PRD-049]] · Plan: [[../../plans/PLAN-049-templates|PLAN-049]] ·
@@ -28,15 +28,18 @@ A3, A5, A6 (§ 9) are open to the owner's review and block no card. Dispatched a
 | # | Card | Size | Blocked by | Side |
 | - | ---- | ---- | ---------- | ---- |
 | T1 | [[templates-1-folder-setting]] | M | — | server + Settings → Vault |
-| T2 | [[templates-2-new-from-template]] | M | T1, [[tree-root-new-menu]], [[media-2-tree-files]] | SPA (variables, picker, menus) |
-| T3 | [[templates-3-slash-insert]] | M | T2, [[media-4-embed-link-modes]] | editor (`/template`, frontmatter merge) + metrics + docs |
+| T2 | [[templates-2-new-from-template]] | L | T1, [[tree-root-new-menu]], [[media-2-tree-files]] | SPA (variables, picker, menus) |
+| T2b | [[note-frontmatter-lossless-save]] | M | — | SPA (the save keeps the note's YAML text) |
+| T3 | [[templates-3-slash-insert]] | L | T2, T2b, [[media-4-embed-link-modes]] | editor (`/template`, frontmatter merge) + metrics + docs |
 
 The cross-epic blocks order the work and keep the shared files (`config.rs` / `api.rs`,
-`tree-menu.ts`, `slash-commands.ts`) out of two PRs at once.
+`tree-menu.ts`, `slash-commands.ts`) out of two PRs at once. T2b (found 2026-12-12) is a
+prerequisite of T3's "frontmatter text unchanged" acceptance: today every save rebuilds the YAML.
+T2 and T2b touch different files and can run in parallel.
 
 ## Acceptance
 
-- [ ] T1–T3 `done`.
+- [ ] T1–T3 and T2b `done`.
 - [ ] PRD-049 § 10 measured and written in the PRD (T3; PRD `shipped`).
 - [ ] Root `AGENTS.md`, `apps/web/AGENTS.md`, user guide, `CHANGELOG.md` updated.
 
