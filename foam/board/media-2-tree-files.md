@@ -1,6 +1,6 @@
 ---
 title: "feat(web): attachment files in the tree (open, move, rename, delete, drag) and \"Show special folders\""
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-12
 blocked_by: [media-1-server-folder-uploads-file-moves, tree-long-names, tree-root-new-menu]
