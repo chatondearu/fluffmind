@@ -139,6 +139,40 @@ describe('template mode (PRD-049)', () => {
   })
 })
 
+describe('file mode (/embed, PRD-048 decision 6)', () => {
+  const attachments = [
+    { path: 'assets/diagram.png', size: 1 },
+    { path: 'attachments/root.pdf', size: 1 },
+    { path: 'projects/attachments/plan-diagram.png', size: 1 },
+    { path: 'projects/cover.png', size: 1 },
+    { path: 'projects/deep/attachments/x.png', size: 1 },
+  ]
+  const paths = (over: Partial<PaletteInput>) => items({ mode: 'file', attachments, ...over }).map(i => i.kind === 'attachment' && i.path)
+
+  it('lists the note\'s folder and its attachments/ first, then the rest by path', () => {
+    expect(paths({ near: 'projects' })).toEqual([
+      'projects/attachments/plan-diagram.png',
+      'projects/cover.png',
+      'assets/diagram.png',
+      'attachments/root.pdf',
+      'projects/deep/attachments/x.png',
+    ])
+    // A root note: the vault's `attachments/` first.
+    expect(paths({ near: '' })[0]).toBe('attachments/root.pdf')
+  })
+
+  it('matches fuzzily on the name and the path, as typed in any case', () => {
+    expect(paths({ near: 'projects', query: 'DIAG' })).toEqual(['projects/attachments/plan-diagram.png', 'assets/diagram.png'])
+    expect(paths({ near: 'notes', query: 'diag' })).toEqual(['assets/diagram.png', 'projects/attachments/plan-diagram.png'])
+    expect(paths({ query: 'prjcvr' })).toEqual(['projects/cover.png'])
+    expect(paths({ query: 'zzz' })).toEqual([])
+  })
+
+  it('names a file by its name, with its path', () => {
+    expect(items({ mode: 'file', attachments, query: 'cover' })).toEqual([{ kind: 'attachment', group: 'attachments', path: 'projects/cover.png', label: 'cover.png' }])
+  })
+})
+
 describe('folder mode (Move to…, PRD-047)', () => {
   const folders = folderPaths(['guides/onboarding', 'guides/deep/x', 'roadmap', 'archive/2026/a'], ['empty', 'guides'])
   const paths = (over: Partial<PaletteInput>) => items({ mode: 'folder', folders, rootLabel: 'Vault root', ...over })

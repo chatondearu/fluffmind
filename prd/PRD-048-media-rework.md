@@ -1,6 +1,6 @@
 # PRD-048 — Media rework: files next to their notes, in the tree, embed or link, dropped like an email
 
-- **Status**: approved (owner requests, 2026-12-10: § 2; assumptions in § 9)
+- **Status**: shipped (MR4, 2026-12-12; approved 2026-12-10: owner requests § 2, assumptions § 9)
 - **GitHub**: none (board: [[../foam/board/epic-media|epic-media]])
 - **Date**: 2026-12-10
 - **Tags**: #product #editor #ui #storage
@@ -109,10 +109,10 @@ Attachments shipped (PRD-046, A1a–A4) but feel unfinished:
       in MR4), and hide on blur. The block itself is focusable, so the keyboard reaches its fields,
       menu and "Edit". The A2 rule that an image needs alt text stays as a non-blocking hint in the
       focused form.
-- [ ] **Convert**: "Show as embed" / "Show as link" in the block's context menu, its `⋯` and the
+- [x] **Convert**: "Show as embed" / "Show as link" in the block's context menu, its `⋯` and the
       block handle's "Turn into" (`/embed` there); toggles the leading `!`, and converting to a
       link gives an empty text the file name (`![](p/x.pdf)` → `[x.pdf](p/x.pdf)`).
-- [ ] **Slash**: `/image` (upload, images only, embed), `/media` (upload, any allowed type; image →
+- [x] **Slash**: `/image` (upload, images only, embed), `/media` (upload, any allowed type; image →
       embed, other → link), `/embed` (on a link line: convert; on an empty line: the palette's file
       picker over `GET /api/attachments`, inserts `![](<note-relative path>)`). The old "Image or
       file" entry becomes `/media`; the empty URL image block leaves the slash menu (a remote image
@@ -168,6 +168,16 @@ Attachments shipped (PRD-046, A1a–A4) but feel unfinished:
   note's lines and the file paths on disk match § 3.
 - Moving a file from the tree keeps every link to it resolving (the M3 drag test pattern).
 - No navigation after a file drop on the sidebar, top bar and empty page (Playwright: URL unchanged).
+
+**Measured (MR4, 2026-12-12)**, by the app-only browser tests that CI job `parity-ui` runs on every
+PR (a red run blocks the merge):
+
+| Metric | Measure | Test |
+| ------ | ------- | ---- |
+| Dropped image without a form, dropped PDF as a chip, lines and paths on disk | The image line has no `input`; the PDF is a chip linking `clients/attachments/Quote.pdf`; the note file equals the expected bytes (`![](attachments/photo.png)`, `[Quote.pdf](attachments/Quote.pdf)`) and both files are in `clients/attachments/` | MR3 test of `e2e/parity/attachments.spec.ts` |
+| Embed ↔ link in one action, only the `!` changes | Chip → "Show as embed" → `⌘/` "Link": the note file equals the original bytes after each step, plus the `!` in between | MR4 test of `e2e/parity/attachments.spec.ts` |
+| A moved file keeps its links | Drag a file row onto a folder: the file is there on disk, the note linking it is rewritten to the new path ("1 link updated in 1 note.") | MR2 test of `e2e/parity/tree-move.spec.ts` |
+| No navigation after a file drop | Drop on the sidebar and the top bar: `dropEffect` `none`, URL unchanged | MR0 test of `e2e/parity/attachments.spec.ts` |
 
 ## 11. Implementation pointer
 

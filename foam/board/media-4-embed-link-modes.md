@@ -1,6 +1,6 @@
 ---
 title: "feat(editor): embed or link — convert a file line, /embed vault picker, /image and /media uploads"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-12
 blocked_by: [media-3-drop-and-chips]

@@ -556,10 +556,10 @@ test('attachments: files dropped next to the note, images inline, other files as
     await expect(quoteBlock).toHaveAccessibleName('File: Quote.pdf')
     expect(await quoteBlock.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid')
 
-    // ⌘/: the block menu, "Delete file" and "Delete block" only; Esc closes it.
+    // ⌘/: the block menu, Edit, "Embed" (MR4), "Delete file" and "Delete block"; Esc closes it.
     await page.keyboard.press('ControlOrMeta+/')
     const menu = page.getByRole('listbox', { name: 'Block actions' })
-    await expect(menu.getByRole('option')).toHaveText(['Delete file', 'Delete block'])
+    await expect(menu.getByRole('option')).toHaveText([/^Edit/, /^Embed/, /^Delete file/, /^Delete block/])
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
     await expect(quoteBlock).toBeFocused()
@@ -605,12 +605,144 @@ test('attachments: files dropped next to the note, images inline, other files as
     // "Delete file" asks first, then the file goes and its chips show it missing.
     await main.getByTestId('file-block').first().focus()
     await page.keyboard.press('ControlOrMeta+/')
-    await expect(menu.getByRole('option').first()).toHaveText('Delete file')
+    await expect(menu.getByRole('option').nth(2)).toHaveText('Delete file')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Enter')
     const confirm = page.getByRole('dialog', { name: 'Delete this file?' })
     await confirm.getByRole('button', { name: 'Delete file' }).click()
     await expect(main.getByTestId('attachment-chip').filter({ hasText: 'File not found' })).toHaveCount(2)
     expect((await page.request.get(`${url}${spec}`)).status()).toBe(404)
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
+const EMBED_NOTE = '# Acme\n\nIntro\n\n[x.pdf](attachments/x.pdf)\n\n[[photo.png]]\n\n![[photo.png|300]]\n\nEnd\n'
+
+test('attachments: embed or link, the chip\'s Edit, /embed, /image and /media (card MR4)', async ({ page, browser }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const { startInstance } = await import('./instances.mjs')
+  const out = path.join(__dirname, '../../target/parity-attachments-embed')
+  const instance = await startInstance({ bin, out, port: await freePort(), team: true, only: 'handbook' })
+  try {
+    const { url } = instance
+    const vault = path.join(out, 'vaults/handbook')
+    mkdirSync(path.join(vault, 'clients/attachments'), { recursive: true })
+    mkdirSync(path.join(vault, 'assets'), { recursive: true })
+    writeFileSync(path.join(vault, 'clients/attachments/x.pdf'), PDF)
+    writeFileSync(path.join(vault, 'clients/attachments/photo.png'), PNG)
+    writeFileSync(path.join(vault, 'assets/diagram.png'), PNG)
+    writeFileSync(path.join(vault, 'clients/acme.md'), EMBED_NOTE)
+    await signIn(page.request, url, ADMIN)
+    await addReader(page.request, url)
+    await expect.poll(async () => (await (await page.request.get(`${url}/api/attachments?vault=handbook`)).json()).attachments.length).toBe(3)
+    await expect.poll(async () => (await page.request.get(`${url}/api/notes/clients/acme?vault=handbook`)).status()).toBe(200)
+
+    await page.goto(`${url}/v/handbook/n/clients/acme`)
+    const main = page.getByRole('main')
+    const note = path.join(vault, 'clients/acme.md')
+    const xChip = main.getByTestId('file-block').filter({ hasText: 'x.pdf' })
+    await expect(xChip.getByTestId('attachment-chip')).toHaveAccessibleName(/^x\.pdf, \d+\s?B$/)
+
+    // Keyboard only: the line, its link, then its `⋯`; "Show as embed" adds the `!` and nothing else.
+    await xChip.focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    const more = page.getByRole('button', { name: 'Actions for x.pdf' })
+    await expect(more).toBeFocused()
+    await page.keyboard.press('Enter')
+    const moreMenu = page.getByRole('menu', { name: 'Actions for x.pdf' })
+    await expect(moreMenu.getByRole('menuitem')).toHaveText(['Edit', 'Show as embed', 'Open', 'Delete file'])
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    const embedded = EMBED_NOTE.replace('[x.pdf](', '![x.pdf](')
+    await expect.poll(() => readFileSync(note, 'utf8')).toBe(embedded)
+    // Headless Chromium has no PDF viewer: the attachment card, in an image line that has the focus.
+    const xEmbed = main.getByTestId('image-block').filter({ has: page.locator('.attachment-card') })
+    await expect(xEmbed).toBeFocused()
+    await expect(xChip).toHaveCount(0)
+
+    // ⌘/ on the embed: "Turn into" lists only "Link"; back to the same bytes, the chip focused.
+    await page.keyboard.press('ControlOrMeta+/')
+    const blockMenu = page.getByRole('listbox', { name: 'Block actions' })
+    await expect(blockMenu.getByRole('option')).toHaveText([/^Edit/, /^Link/, /^Delete file/, /^Delete block/])
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => readFileSync(note, 'utf8')).toBe(EMBED_NOTE)
+    await expect(xChip).toBeFocused()
+
+    // A sized embed has no "Show as link" (its right-click menu).
+    const sized = main.getByTestId('image-block').filter({ has: page.locator('img[width="300"]') })
+    await sized.click({ button: 'right' })
+    await expect(page.getByRole('menu', { name: 'Actions for photo.png' }).getByRole('menuitem')).toHaveText(['Edit', 'Open', 'Delete file'])
+    await page.keyboard.press('Escape')
+
+    // The chip's Edit: link text and path, written in its own form (a wikilink); hidden on blur.
+    const photoChip = main.getByTestId('file-block').nth(1)
+    await photoChip.focus()
+    await page.keyboard.press('ControlOrMeta+/')
+    await expect(blockMenu.getByRole('option').first()).toHaveText('Edit')
+    await page.keyboard.press('Enter')
+    const linkText = photoChip.getByRole('textbox', { name: 'Link text' })
+    await expect(linkText).toBeFocused()
+    await linkText.fill('The photo')
+    await photoChip.getByRole('textbox', { name: 'Path' }).fill('attachments/photo.png')
+    await expect.poll(() => readFileSync(note, 'utf8')).toBe(EMBED_NOTE.replace('[[photo.png]]\n', '[[attachments/photo.png|The photo]]\n'))
+    await main.getByTestId('block-text').filter({ hasText: 'Intro' }).click()
+    await expect(photoChip.locator('input')).toHaveCount(0)
+    await expect(photoChip.getByTestId('attachment-chip')).toHaveAccessibleName(/^The photo, \d+\s?B$/)
+
+    // `/embed` on an empty line: the palette's files (the note's folder first), fuzzy; a
+    // note-relative image line, shown.
+    const end = main.getByTestId('block-text').filter({ hasText: 'End' })
+    await end.click()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('/embed')
+    await expect(page.getByRole('listbox', { name: 'Insert block' }).getByRole('option')).toHaveText([/^Embed a file/])
+    await page.keyboard.press('Enter')
+    const picker = page.getByRole('combobox', { name: 'Embed which file?' })
+    await expect(picker).toBeFocused()
+    await expect(page.getByRole('option')).toHaveText([/^photo\.png/, /^x\.pdf/, /^diagram\.png/])
+    await picker.fill('diag')
+    await expect(page.getByRole('option')).toHaveText([/^diagram\.png/])
+    await page.keyboard.press('Enter')
+    await expect(main.locator('img[src*="/api/attachments/assets/diagram.png"]')).toHaveJSProperty('naturalWidth', 1)
+    await expect.poll(() => readFileSync(note, 'utf8')).toContain('End\n\n![](../assets/diagram.png)\n')
+
+    // `/image` asks for images only; `/media` takes a PDF, which becomes a chip line.
+    await end.click()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('/image')
+    let chooser = page.waitForEvent('filechooser')
+    await page.keyboard.press('Enter')
+    expect(await (await chooser).element().getAttribute('accept')).toBe('.png,.jpg,.jpeg,.gif,.webp,.avif,.svg')
+    await page.keyboard.type('/media')
+    chooser = page.waitForEvent('filechooser')
+    await page.keyboard.press('Enter')
+    const media = await chooser
+    expect(await media.element().getAttribute('accept')).toContain('.pdf')
+    await media.setFiles({ name: 'Quote.pdf', mimeType: 'application/pdf', buffer: Buffer.from(PDF) })
+    await expect(main.getByTestId('attachment-chip').filter({ hasText: 'Quote.pdf' })).toHaveAttribute('href', '/api/attachments/clients/attachments/Quote.pdf?vault=handbook')
+    await expect.poll(() => readFileSync(note, 'utf8')).toContain('[Quote.pdf](attachments/Quote.pdf)')
+
+    // A reader: Open only.
+    const reader = await browser.newContext()
+    try {
+      const readerPage = await reader.newPage()
+      await signIn(readerPage.request, url, READER)
+      await readerPage.goto(`${url}/v/handbook/n/clients/acme`)
+      await readerPage.getByTestId('file-block').filter({ hasText: 'x.pdf' }).click({ button: 'right' })
+      await expect(readerPage.getByRole('menu', { name: 'Actions for x.pdf' }).getByRole('menuitem')).toHaveText(['Open'])
+    }
+    finally {
+      await reader.close()
+    }
   }
   finally {
     await instance.stop()

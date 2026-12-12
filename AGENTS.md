@@ -297,7 +297,8 @@ remote vault).
   (`an_attachment_move_*`). The SPA's `/api/events` names an upload or a
   delete `reason: "attachment"` with its `path`; the SPA fetches its file list again on it (not the
   note tree) and on any event but `note-write` (`useVaultTree`). The SPA's upload entry points (paste,
-  drop, "Attach file", slash "Image or file") are in `apps/web/AGENTS.md` § Note page; the SPA
+  drop, "Attach file", slash `/image` and `/media`) and MR4's embed / link switch and `/embed` are
+  in `apps/web/AGENTS.md` § Note page; the SPA
   shell sends `Referrer-Policy: same-origin` and images `referrerpolicy="no-referrer"`. Snapshots' `status` and `add` exclude
   `**/.fluffmind-*.tmp` (`snapshot::EXCLUDE_TEMP`). Files are stored byte for byte (photo metadata
   kept); no quota. Tests: `tests/attachment_upload.rs`; in a browser against the binary

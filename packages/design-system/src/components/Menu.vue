@@ -15,6 +15,11 @@ withDefaults(defineProps<Props>(), {
   align: 'start',
 })
 
+const emit = defineEmits<{
+  /** Prevent it to put the focus elsewhere than the trigger (an item that moved it). */
+  closeAutoFocus: [event: Event]
+}>()
+
 const open = defineModel<boolean>('open', { default: false })
 const labelId = useId()
 
@@ -43,6 +48,7 @@ function focusFirstItem(event: Event) {
         :collision-padding="8"
         class="z-66 max-h-80 min-w-55 overflow-auto p-1 md3-menu font-sans"
         @open-auto-focus="focusFirstItem"
+        @close-auto-focus="emit('closeAutoFocus', $event)"
       >
         <span :id="labelId" class="sr-only">{{ label }}</span>
         <slot />

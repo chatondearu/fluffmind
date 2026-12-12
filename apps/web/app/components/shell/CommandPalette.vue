@@ -92,6 +92,7 @@ const items = computed(() => paletteItems({
   templates: templates.value,
   // Only a requester that can link a file (`[[` in a line) gets them, never a note link block.
   attachments: request.value?.onPickFile ? cachedAttachments(vault.value) : undefined,
+  near: request.value?.near,
   // Move to… (PRD-047): within the content roots when the vault has some; the first is "Vault root" (Q4).
   ...(mode.value === 'folder'
     ? {
@@ -130,6 +131,7 @@ const title = computed(() => ({
   vaults: t('palette.title.vaults'),
   folder: t('palette.title.folder', { name: request.value?.moving?.path.split('/').pop() ?? '' }),
   template: t('palette.title.template'),
+  file: t('palette.title.file'),
 })[mode.value])
 const placeholder = computed(() => mode.value === 'all' ? t('palette.placeholder') : title.value)
 // With remote servers (RS5) the vaults sit under "This computer" and one heading per server.
@@ -189,7 +191,7 @@ watch([query, mode], ([q]) => {
   hits.value = []
   const term = q.trim()
   const n = ++seq
-  if (!request.value || mode.value === 'vaults' || mode.value === 'folder' || mode.value === 'template' || !term || term.startsWith('>')) {
+  if (!request.value || mode.value === 'vaults' || mode.value === 'folder' || mode.value === 'template' || mode.value === 'file' || !term || term.startsWith('>')) {
     searching = null
     return
   }
@@ -254,7 +256,7 @@ async function pick(i: number, split = false) {
     if (onPick) return onPick(item.id)
     return split ? shell.openSplit(v, item.id) : void shell.go(v, item.id)
   }
-  // Only a line's link picker lists files; it writes the link (`attachmentLink`).
+  // Only a line's link picker and `/embed` list files; the requester writes the line.
   if (item.kind === 'attachment') {
     handOff = !!onPickFile
     return onPickFile?.(item.path)

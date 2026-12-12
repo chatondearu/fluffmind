@@ -90,6 +90,8 @@
       "deleteFailed": "Le fichier n’a pas pu être supprimé.",
       "deleteTitle": "Supprimer ce fichier ?",
       "label": "Fichier : {name}",
+      "path": "Chemin",
+      "text": "Texte du lien",
       "unsafe": "Cette adresse ne peut pas être ouverte"
     },
     "format": {
@@ -120,7 +122,13 @@
       "delete": "Supprimer le bloc",
       "deleteFile": "Supprimer le fichier",
       "edit": "Modifier",
+      "fileActions": "Actions pour {name}",
       "insert": "Insérer un bloc",
+      "open": "Ouvrir",
+      "showEmbed": "Afficher intégré",
+      "showLink": "Afficher en lien",
+      "toEmbed": "Intégré",
+      "toLink": "Lien",
       "turnInto": "Transformer en"
     },
     "mermaid": {
@@ -151,12 +159,13 @@
       "code": "Bloc de code",
       "date": "Date du jour",
       "divider": "Séparateur",
-      "file": "Image ou fichier",
+      "embed": "Intégrer un fichier",
       "heading1": "Titre 1",
       "heading2": "Titre 2",
       "heading3": "Titre 3",
       "image": "Image",
       "link": "Lien vers une note",
+      "media": "Image ou fichier",
       "mermaid": "Diagramme Mermaid",
       "numbered": "Liste numérotée",
       "quote": "Citation",
@@ -390,6 +399,7 @@
     },
     "title": {
       "all": "Palette de commandes",
+      "file": "Intégrer quel fichier ?",
       "folder": "Déplacer « {name} » vers…",
       "link": "Lier à quelle note ?",
       "notes": "Aller à une note",

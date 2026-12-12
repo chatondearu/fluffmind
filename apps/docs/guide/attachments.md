@@ -13,7 +13,8 @@ upload control). Four ways, all doing the same thing:
 - **Drop** files from your desktop onto the note's text. A file dropped anywhere else (the
   sidebar, the top bar) is ignored: the browser never opens it in place of the app.
 - **Attach file**: the paperclip in the top bar; on a phone, the `⋯` menu of the bottom bar.
-- The slash command **Image or file** (`/file`).
+- The slash commands **Image** (`/image`: the file picker shows images only) and **Image or
+  file** (`/media`: any allowed file).
 
 Each file gets its own line after the one you were on ("Uploading photo.png…", then the file):
 an image shows in the page, any other file (a PDF) as a **file chip**, its name and size, which
@@ -46,6 +47,27 @@ embedded, any other file is linked:
 
 That form shows the image (and links the PDF) on github.com, in VS Code, in Obsidian (its
 "relative path" setting) and in any Markdown tool.
+
+## Embed or link
+
+A file line is shown in one of two ways, and one action switches between them:
+
+- **Embed** (`![](x)`): the image, or the PDF viewer, in the page.
+- **Link** (`[name](x)`): a file chip, its name and size.
+
+Right-click the line (long press on a phone, or the context-menu key / `Shift+F10` on the focused
+line), or use its `⋯` (top right, on hover; always shown on a phone): **Show as embed** on a chip,
+**Show as link** on an image or a PDF. From the keyboard, `⌘/` (`Ctrl+/`) on the focused line
+lists the same switch as **Embed** or **Link**. Only the leading `!` of the line changes (a link
+whose text was empty gets the file name: `![](a/x.pdf)` → `[x.pdf](a/x.pdf)`). An Obsidian embed
+with a size (`![[photo.png|300]]`) and a web image cannot switch: the size or the address would
+change meaning.
+
+To show a file that is already in the vault, type **`/embed`** (**Embed a file**) on an empty
+line: pick the file (those next to the note first; type a few letters of its name or path), and
+the line `![](../assets/diagram.png)` is written, relative to the note. `/embed` at the start of a
+line holding a file link (`/embed [x.pdf](attachments/x.pdf)`) embeds that link instead.
+`/embed` works on a remote server's vault too (it uploads nothing).
 
 ## Edit an image
 
@@ -93,8 +115,13 @@ photo apps can) if the vault is shared or public.
   else the file name) and its size. Click it (or Tab to it, then `Enter`) to open the file in a
   new tab. With the line itself focused (the arrow keys reach it), `Enter` adds a line below,
   `↑` / `↓` go to the next block, `Backspace` / `Delete` remove the line (the file stays), and
-  `⌘/` (`Ctrl+/`) opens its menu: **Delete file** and **Delete block**. To change the link's
-  text or target, switch to Markdown mode. Showing a chip never changes the line on disk.
+  `⌘/` (`Ctrl+/`) opens its menu: **Edit**, **Embed**, **Delete file** and **Delete block**.
+  **Edit** (also in its `⋯` and right-click menus) shows its **Link text** and **Path** fields;
+  they rewrite the line in its own form (`[[…]]` stays a wikilink while it can hold them) and hide
+  when you leave the line. Showing a chip never changes the line on disk.
+- **Menus**: an image, a PDF or a chip has a `⋯` and a right-click menu: **Edit**, **Show as
+  embed** / **Show as link**, **Open**, **Delete file**. Someone who can only read the vault gets
+  **Open**.
 - **Links in a sentence**: `See [[spec.pdf]] and [the spec](../attachments/spec.pdf).` keeps
   them as links that open the file in a new tab. Typing `[[` suggests files under
   **Attachments**, after the notes.
@@ -108,7 +135,7 @@ none of its files.
 ## Delete a file
 
 Anyone who can write in the vault can delete a file: **Delete file** in an image's or a file
-chip's block menu, or on a PDF's frame or card, then confirm. The file leaves the vault; notes that show it keep their
+chip's menus (`⋯`, right-click, `⌘/`), or on a PDF's frame or card, then confirm. The file leaves the vault; notes that show it keep their
 line, which then says "File not found". The app does not check whether other notes still use
 the file.
 
