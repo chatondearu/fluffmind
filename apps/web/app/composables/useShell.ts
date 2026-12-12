@@ -216,15 +216,29 @@ export function useShell() {
   }
 
   /** "New note" (in `folder`: "New note here"): `untitled`, `untitled-2`, … */
-  function newNote(vault: string, dir = '', content?: string) {
+  async function newNote(vault: string, dir = '', content?: string) {
     // No folder = the vault root: the first content root when the vault has some (PRD-047 Q4).
     const folder = dir || (vaultInfo(vault)?.roots?.[0] ?? '')
     const base = (folder ? `${folder}/` : '') + slugifyNoteId(t('note.untitled'))
     const ids = new Set(notesOf(vault).map(n => n.id))
-    let id = base
-    for (let i = 2; ids.has(id); i++) id = `${base}-${i}`
     if (folder) setFolderExpanded(vault, folder, true)
-    return createNote(vault, id, content ?? `# ${t('note.untitled')}\n\n`)
+    for (let i = 1; i <= 100; i++) {
+      const id = i === 1 ? base : `${base}-${i}`
+      if (ids.has(id)) continue
+      try {
+        await $fetch(vaultApi(vault, 'notes'), { method: 'POST', body: { id, content: content ?? `# ${t('note.untitled')}\n\n` } })
+      }
+      catch (error) {
+        // 409: a file the list lacks holds that name (a note the index cannot read): never open it.
+        if ((error as { statusCode?: number }).statusCode === 409) continue
+        toast.show(refusedMessage(error, t) ?? t('sidebar.actionFailed'), 'error')
+        return
+      }
+      await refreshVaultNotes(vault)
+      await go(vault, id)
+      return
+    }
+    toast.show(t('sidebar.actionFailed'), 'error')
   }
 
   /**

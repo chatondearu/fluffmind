@@ -65,6 +65,19 @@ describe('useShell new note at the root (issue 258)', () => {
     setFolderExpanded('handbook', 'content', false)
   })
 
+  it('takes the next name when the server holds the file (409), never opening a note it lacks', async () => {
+    fetch.mockImplementation(async (url: string, opts?: { method?: string, body?: { id: string } }) => {
+      if (opts?.method === 'POST' && opts.body?.id === 'ideas/note-untitled') throw { statusCode: 409 }
+      return url === '/api/vaults' ? [{ id: 'handbook', name: 'Handbook', role: 'owner' }] : { notes: [] }
+    })
+    await useShell().newNote('handbook', 'ideas', '# From template\n')
+    const posts = fetch.mock.calls.filter(([, opts]) => opts?.method === 'POST').map(([, opts]) => opts.body)
+    expect(posts).toEqual([{ id: 'ideas/note-untitled', content: '# From template\n' }, { id: 'ideas/note-untitled-2', content: '# From template\n' }])
+    expect(navigateTo.mock.calls.at(-1)?.[0]).toBe('/v/handbook/n/ideas/note-untitled-2')
+    expect(toast.show).not.toHaveBeenCalled()
+    setFolderExpanded('handbook', 'ideas', false)
+  })
+
   it('"New folder" with no folder asks for a name in the first content root', async () => {
     const { vaultIds } = await import('./useVaults')
     fetch.mockImplementation(async (url: string) => url === '/api/vaults'
