@@ -25,6 +25,13 @@ Epic: [[epic-templates]] · PRD [[../../prd/PRD-049-templates|PRD-049]] § 6 (SP
 - [[media-2-tree-files]] (PR #268): `useSpecialFolders` already hides the templates folder with
   "Show special folders" off: nothing to add here, only the acceptance check below.
 
+## Decision D12 (2026-12-12)
+
+Templates may hold unquoted variables in frontmatter, which the index refuses, and the notes API
+returns parsed frontmatter: two read routes give the raw files
+(`GET /api/vaults/{vault}/templates/files[/{*path}]`, PRD-049 § 6 and § 9). The picker uses them
+instead of the notes list and `GET /api/notes/{id}` named in § Scope below.
+
 ## Goal
 
 "From template…" in the root "+" menu and "New note from template…" in a folder row's menu create a

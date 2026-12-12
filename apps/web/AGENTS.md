@@ -107,6 +107,18 @@ a class in `server.rs::need` and a row in its route-table tests.
   ancestors always stay. A new server `reason` for a file move (`extension`) needs its
   `tree.refused.*` sentence. Browser check: the MR2 test of `e2e/parity/tree-move.spec.ts`.
 
+## Note templates (PRD-049)
+
+- "New note from template…" (folder row) and "From template…" (root "+") call
+  `useShell().newFromTemplate`: the palette's `template` mode lists `templatesApi(vault)`
+  (`GET /api/vaults/{vault}/templates/files`, not the notes list: a template with `date: {{date}}`
+  is not indexed), a pick reads the raw text, `utils/templates.ts` `expandTemplate` fills the
+  variables, `utils/daily-note.ts` `fromTemplate` drops `foam_template`, and `newNote(vault, dir,
+  content)` writes `untitled`. Rows and variables are pure, with tests. A remote server without
+  the routes (403 / 404) gets "This server is too old for templates". User guide:
+  `apps/docs/guide/templates.md`; browser check: the templates test of
+  `e2e/parity/tree-move.spec.ts`.
+
 ## Command palette (PRD-044 UI-4)
 
 - One palette for `⌘K`, `⌘O`, "Switch vault…", "Open a note to the right…" and the editor's

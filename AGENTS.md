@@ -90,7 +90,12 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   outside the content roots, `config::normalize_templates`; a remote's kept from its probe,
   absent from an older one = `templates`). Admins set it with the rest of the entry, the vault's
   owners alone with `PUT /api/vaults/{vault}/templates` `{ templates }` (empty = the default;
-  answers the resolved folder; never relayed to a remote vault, 403 to a device credential); since UI-4 `GET /api/search?q=` is the palette's title, path and body search,
+  answers the resolved folder; never relayed to a remote vault, 403 to a device credential.
+  PRD-049 D12 (`templates.rs`): `GET /api/vaults/{vault}/templates/files` → `{ templates: [{ path,
+  size }] }`, every `.md` under that folder, indexed or not (≤ 1 000, no symlink, no dot segment),
+  and `…/templates/files/{*path}` → `{ path, text }` as written (≤ 1 MiB, opened `O_NOFOLLOW`);
+  `read` role, and like the pins (`server.rs::path_vault`) open to a device credential and relayed
+  to a remote vault); since UI-4 `GET /api/search?q=` is the palette's title, path and body search,
   `Index::find`); any other `/api/*` is a 404 (403 for a non-admin in team mode; R8
   removed the `FLUFFMIND_LEGACY_URL` proxy). Auth mode `none`: no `FLUFFMIND_CORE_TOKEN` + non-loopback `--host` exits
   with the S0 message unless `FLUFFMIND_ALLOW_OPEN=1`; every write must be JSON (CSRF
@@ -196,7 +201,7 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   Since RS3 (`remote::proxy`, a layer after the gate, only where `remotes_on`) a UI call on vault
   `<server>~<vault>` (`?vault=`, or the `/api/vaults/{v}/prefs/pins` segment) never reaches the
   local handlers: `server.rs::proxied_route` (next to `REMOTE_API`: `Need::Ui` routes plus
-  pins) else 404; both halves pass `is_valid_id`, unknown server 404; the
+  the `path_vault` ones, pins and templates) else 404; both halves pass `is_valid_id`, unknown server 404; the
   `local_only` rules (403) and a device credential of this instance 403; methods other than
   GET, HEAD, POST, PUT, PATCH, DELETE 405. It goes to `<origin><path>?…&vault=<vault>` (query
   keys that decode to `[A-Za-z_]+` only, any `vault` dropped) with the device bearer, the
