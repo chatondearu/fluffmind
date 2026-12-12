@@ -371,7 +371,10 @@ test('attachment files in the tree: open, tooltip, drag, rename (stem only), del
     // A file row: its full name, a tooltip with name and size, a click opens it in a new tab.
     await expect(row('fl/attachments/a.png')).toContainText('a.png')
     await row('fl/attachments/a.png').locator('a').hover()
-    await expect(page.getByRole('tooltip')).toContainText(/a\.png · \d+/)
+    // Reka's `role="tooltip"` node is an `aria-hidden` copy inside the visible bubble.
+    const tip = page.getByRole('tooltip', { includeHidden: true }).filter({ hasText: /a\.png · \d+/ })
+    await expect(tip).toHaveCount(1)
+    await expect(tip.locator('..')).toBeVisible()
     const [popup] = await Promise.all([page.waitForEvent('popup'), row('fl/attachments/a.png').locator('a').click()])
     expect(popup.url()).toContain('/api/attachments/fl/attachments/a.png')
     await popup.close()
