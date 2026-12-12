@@ -1,9 +1,9 @@
 # ADR-030 — CodeMirror 6 for the Markdown source view only (lazy chunk, never in editor-blocks)
 
-- **Status**: accepted (owner decisions 1a–9a, 2026-12-12, on the prototype of PR #270)
+- **Status**: accepted (owner decisions 1a–9a, 2026-12-12, on the prototype of PR #270; code blocks in Blocks mode: owner 1c, 2b, 2026-12-12)
 - **Date**: 2026-12-12
 - **Tags**: #editor #frontend #dependencies
-- **Board**: [[../board/markdown-source-view|markdown-source-view]] · Prototype: `prototypes/markdown-source-view/` (draft PR #270, not merged)
+- **Board**: [[../board/markdown-source-view|markdown-source-view]], [[../board/code-block-highlighting|code-block-highlighting]] · Prototype: `prototypes/markdown-source-view/` (draft PR #270, not merged)
 - **Supersedes**: nothing
 - **Unaffected**: [[ADR-008-inline-rich-contenteditable|ADR-008]] (the block editor stays contenteditable + markdown-as-you-type), [[ADR-022-static-design-tokens|ADR-022]] (the theme reads the same tokens)
 
@@ -36,8 +36,21 @@ so its use is bounded here.
    or block editor. An ESLint `no-restricted-imports` rule enforces it: `@codemirror/*` and
    `@lezer/*` may be imported only from `SourceEditor.vue` and its own helpers
    (`apps/web/app/utils/source-view/`).
+   **Optional extension: code blocks in `editor-blocks`** (owner addition and decisions 1c, 2b,
+   2026-12-12). A fenced code block in Blocks mode may be **displayed** with the same highlighter,
+   **highlight only**: an unfocused code block shows its text highlighted (and line numbers from 2
+   lines up, hidden below 768px); the focused block is edited in today's plain editing surface
+   without highlighting. `editor-blocks` still imports no `@codemirror/*` / `@lezer/*`: the app
+   hands `BlockEditor` an optional host function (like the `files` host) that returns highlighted
+   tokens from `utils/source-view/`, and the block renders them as DOM text (never HTML); without
+   the host, or before it answers, the block looks as today. The block model, parsing and
+   serialising stay unchanged. Card [[../board/code-block-highlighting|code-block-highlighting]].
+   A real CodeMirror editor inside a code block is a later card
+   ([[../board/code-block-editor|code-block-editor]]) and needs an amendment of this ADR first.
 2. **Lazy chunk.** The CodeMirror code is a dynamic `import()` made when a Markdown view first
-   mounts; nothing of it is in the entry bundle or on the Blocks path. Each fence language
+   mounts; nothing of it is in the entry bundle, and a Blocks page loads none of it unless it shows
+   a fenced code block (the extension of § 1: then the highlighter only, no `@codemirror/view`).
+   Each fence language
    (`@codemirror/language-data`) is its own lazy chunk, loaded when a fence names it. Until the chunk
    is ready, and if it fails to load, the view is today's `<textarea>` with the same text (no edit
    lost, no blank pane).
@@ -73,7 +86,7 @@ the file format is untouched, and no CodeMirror state is persisted.
 | B — textarea + regex-highlighted mirror | Owner chose A (1a): approximate fences, full re-render per keystroke, no search or folding; kept as the exit path. |
 | Keep the textarea, full width + mono only | Does not meet the request (highlighting, line numbers, current line). |
 | Monaco | Several MB, built for an IDE; far past the budget. |
-| CodeMirror inside `editor-blocks` (code blocks, live preview) | Out of scope by § 1: the block editor stays ADR-008's contenteditable. |
+| CodeMirror imported by `editor-blocks` (an editor per code block, live preview) | The block editor stays ADR-008's contenteditable; code blocks get highlight only, through a host function (§ 1, owner 1c). A per-block editor is deferred ([[../board/code-block-editor|code-block-editor]]). |
 | Load CodeMirror eagerly | Every note open would pay for a mode most visits never use. |
 
 ## Consequences
