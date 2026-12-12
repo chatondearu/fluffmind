@@ -74,7 +74,8 @@ test('the Markdown mode is a source view: lazy, edits saved, fold, ⌘F, mobile,
 
     // The frontmatter folds by mouse and by keyboard; open on load.
     await expect(page.locator('.cm-foldPlaceholder')).toHaveCount(0)
-    await page.locator('.cm-fold-gutter .cm-fold-marker').click()
+    // The gutter's hidden spacer holds a copy of the marker: click the visible one.
+    await page.locator('.cm-fold-gutter .cm-fold-marker >> visible=true').click()
     await expect(page.locator('.cm-foldPlaceholder')).toBeVisible()
     await expect(source).not.toContainText('tags: [ops]')
     await source.click()
