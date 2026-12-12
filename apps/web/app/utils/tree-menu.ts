@@ -21,7 +21,9 @@ export type RowAction
     | 'newNote' | 'newFolder' | 'move' | 'rename' | 'delete' | 'separator'
 
 /** A row's items in order (D1a); a folder row of a reader has none, so no menu. */
-export function rowMenu(kind: 'note' | 'folder', rights: VaultRights, opts: { pinned?: boolean, attach?: boolean } = {}): RowAction[] {
+export function rowMenu(kind: 'note' | 'folder' | 'root', rights: VaultRights, opts: { pinned?: boolean, attach?: boolean } = {}): RowAction[] {
+  // The tree header's "+": new items at the vault root only.
+  if (kind === 'root') return rights.write ? ['newNote', 'newFolder'] : []
   const writing: RowAction[] = rights.move ? ['move', 'rename', 'delete'] : ['delete']
   if (kind === 'folder') return rights.write ? ['newNote', 'newFolder', 'separator', ...writing] : []
   return [

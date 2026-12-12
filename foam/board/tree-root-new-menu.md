@@ -1,8 +1,8 @@
 ---
 title: "feat(web): the tree root \"+\" opens a menu: New note / New folder at the vault root"
-status: ready
+status: in-review
 priority: P1
-updated: 2026-12-11
+updated: 2026-12-12
 blocked_by: [tree-long-names]
 ---
 

@@ -900,7 +900,9 @@
     "menu": {
       "move": "Déplacer vers…",
       "newFolder": "Nouveau dossier ici",
-      "newNote": "Nouvelle note ici"
+      "newNote": "Nouvelle note ici",
+      "rootNewFolder": "Nouveau dossier",
+      "rootNewNote": "Nouvelle note"
     },
     "more": "{n} de plus",
     "moved": "Déplacé dans {folder}.",
@@ -910,6 +912,8 @@
       "title": "Nouveau dossier"
     },
     "newNote": "Nouvelle note",
+    "addToRoot": "Ajouter une note à la racine",
+    "rootMenu": "Nouveau dans la racine du coffre",
     "notUpdated": "{notes} non mises à jour : {list}.",
     "notes": "aucune note | 1 note | {n} notes",
     "refused": {

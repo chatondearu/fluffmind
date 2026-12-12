@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FluffmindIconButton } from '@fluffmind/design-system/src/components'
+import { FluffmindIconButton, FluffmindMenu } from '@fluffmind/design-system/src/components'
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
@@ -80,9 +80,14 @@ const snapshotDot = computed(() => ({
             @drop="drop($event, ROOT_ZONE)"
           >
             <span>{{ t('sidebar.notes') }}</span>
-            <FluffmindIconButton v-if="!readOnly" :label="t('tree.newNote')" @click="newNote">
-              <span class="i-lucide-plus" aria-hidden="true" />
-            </FluffmindIconButton>
+            <FluffmindMenu v-if="rights.write" :label="t('tree.rootMenu')" align="end">
+              <template #trigger>
+                <FluffmindIconButton :label="t('tree.addToRoot')">
+                  <span class="i-lucide-plus" aria-hidden="true" />
+                </FluffmindIconButton>
+              </template>
+              <ShellRowMenuItems :vault="vault" kind="root" path="" :title="t('sidebar.notes')" />
+            </FluffmindMenu>
           </div>
           <ul class="tree">
             <VaultTreeItem
