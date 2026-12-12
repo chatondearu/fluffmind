@@ -54,8 +54,9 @@ test('the Markdown mode is a source view: lazy, edits saved, fold, ⌘F, mobile,
     await expect(page.locator('.cm-editor')).toBeVisible()
     expect(chunk.editor).toBe(true)
     await expect(page.locator('.cm-lineNumbers')).toBeVisible()
-    await expect(page.locator('.cm-wikilink')).toHaveText('[[guides/onboarding]]')
-    await expect(page.locator('.cm-tag').first()).toHaveText('#ops')
+    // A mark may be cut into several spans by the grammar's own: check the joined text.
+    await expect.poll(() => page.locator('.cm-wikilink').allTextContents().then(t => t.join(''))).toContain('[[guides/onboarding]]')
+    await expect.poll(() => page.locator('.cm-tag').allTextContents().then(t => t.join(''))).toContain('#ops')
     await expect(page.locator('.cm-fence')).toHaveCount(3)
 
     // Type, then ⌘⇧M from inside the editor: Rendered shows the edit, the file holds it.
