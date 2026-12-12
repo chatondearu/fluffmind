@@ -28,6 +28,71 @@ function watchEditorChunk (page: Page) {
   return seen
 }
 
+/** CodeMirror chunks the page fetched: any CodeMirror / Lezer code, and the source view's own. */
+function watchChunks (page: Page) {
+  const seen = { codemirror: false, editor: false }
+  page.on('response', async (res) => {
+    if (!/\/_nuxt\/.+\.js$/.test(res.url())) return
+    const body = await res.text().catch(() => '')
+    // @lezer/common's error text: in every CodeMirror / Lezer chunk the app has.
+    if (body.includes('No such node type')) seen.codemirror = true
+    if (body.includes('cm-search-panel')) seen.editor = true
+  })
+  return seen
+}
+
+test('fenced code blocks in Blocks mode are highlighted, numbered at ≥ 768px, plain while edited (#277)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  const { startInstance } = await import('./instances.mjs')
+  const out = path.join(__dirname, '../../target/parity-code-blocks')
+  const instance = await startInstance({ bin, out, port: await freePort(), only: 'handbook' })
+  try {
+    const dir = path.join(out, 'vaults/handbook/guides')
+    writeFileSync(path.join(dir, 'plain.md'), '# Plain\n\nNo code here.\n')
+    const code = path.join(dir, 'code.md')
+    writeFileSync(code, '# Code\n\nSome code:\n\n```ts\nconst a = 1\nconst b = 2\nconst c = a + b\n```\n')
+    for (const id of ['plain', 'code'])
+      await expect.poll(async () => (await page.request.get(`${instance.url}/api/notes/guides/${id}?vault=handbook`)).status()).toBe(200)
+
+    // A Blocks page without a fence loads no CodeMirror or Lezer code.
+    const chunks = watchChunks(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`${instance.url}/v/handbook/n/guides/plain`)
+    await expect(page.getByRole('main').getByText('No code here.')).toBeVisible()
+    await page.waitForLoadState('load')
+    expect(chunks.codemirror).toBe(false)
+
+    // With a fence: the highlighter, not the source view; coloured, lines 1–3 numbered.
+    await page.goto(`${instance.url}/v/handbook/n/guides/code`)
+    const block = page.getByTestId('code-block')
+    await expect(block.locator('.code-layer')).toBeVisible()
+    await expect(block.locator('.syntax-keyword').first()).toHaveText('const')
+    await expect(block.locator('.code-number')).toHaveText(['1', '2', '3'])
+    expect(chunks.editor).toBe(false)
+
+    // Below 768px: no line numbers.
+    await page.setViewportSize({ width: 375, height: 812 })
+    await expect(block.locator('.code-number').first()).toBeHidden()
+    await expect(block.locator('.syntax-keyword').first()).toBeVisible()
+    await page.setViewportSize({ width: 1440, height: 900 })
+
+    // Focused: today's plain editing; typed text is highlighted once focus leaves, and saved.
+    const text = block.getByRole('textbox')
+    await text.click()
+    await expect(block.locator('.code-layer')).toHaveCount(0)
+    await page.keyboard.press('ControlOrMeta+End')
+    await page.keyboard.type(' // sum')
+    await page.getByRole('main').getByText('Some code:').click()
+    await expect(block.locator('.code-layer')).toContainText('const c = a + b // sum')
+    await expect(block.locator('.syntax-comment')).toHaveText('// sum')
+    await expect.poll(() => readFileSync(code, 'utf8')).toBe('# Code\n\nSome code:\n\n```ts\nconst a = 1\nconst b = 2\nconst c = a + b // sum\n```\n')
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
 test('the Markdown mode is a source view: lazy, edits saved, fold, ⌘F, mobile, boards (#276)', async ({ page }) => {
   const bin = process.env.PARITY_APP_BIN
   test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')

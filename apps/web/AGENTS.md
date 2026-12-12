@@ -161,6 +161,15 @@ a class in `server.rs::need` and a row in its route-table tests.
   `safelist`. Tests: `utils/source-view/*.test.ts` (Vitest, the component on happy-dom with
   `vitest.config.ts`'s Vue plugin), `e2e/parity/source-view.spec.ts` (app only); parity specs read
   the source with `expectSource` (textarea or view).
+- Code blocks in Blocks mode (card `code-block-highlighting`, ADR-030 § 1, DESIGN.md `code-block`):
+  `NoteEditor` gives `BlockEditor` a `highlight` host (`CodeHighlight`, `(code, lang) =>
+  Promise<{ text, role }[][] | null>`), a dynamic `import()` of `utils/source-view/highlight.ts`
+  (`@lezer/highlight` `highlightCode` over the fence's `language-data` grammar; the tag → `syntax`
+  role map is `syntax.ts`, shared with the source view's `theme.ts`). `CodeBlock.vue` asks it while
+  unfocused (latest answer wins, an answer for another text never shows) and draws the tokens as
+  DOM text (`syntax-<role>` classes) in a layer over its editable text, made transparent: clicks,
+  selection and copy go to the editable text, never the line numbers (2+ lines, ≥ 768px). Focused:
+  plain editing, the gutter's width kept as padding. No host or a `null` answer: plain text.
 - View state lives in `composables/useNoteView.ts` (module state, usable from key handlers):
   Rendered / Markdown per vault, note width, the left pane's save state (top bar) and its
   headings (the rail's Outline). `⌘⇧M` and "Show Markdown" change the vault's mode.
