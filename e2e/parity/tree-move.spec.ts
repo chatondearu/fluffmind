@@ -567,6 +567,33 @@ test('New note from template next to a file the app cannot list: the next name, 
   }
 })
 
+test('/template into a note with a title skips the template\'s title heading (PRD-049 D14)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const out = path.join(__dirname, '../../target/parity-tree-template-heading')
+  const { instance } = await start(page.request, out, { 'notes/index': '# Index\n', 'ideas/plan': '# Plan\n\nIntro line.\n' }, {
+    'templates/ko-idea.md': readFileSync(path.join(__dirname, 'fixtures/templates/ko-idea.md'), 'utf8'),
+  })
+  const read = () => readFileSync(path.join(out, 'vaults/handbook/ideas/plan.md'), 'utf8')
+  try {
+    await page.goto(`${instance.url}/v/handbook/n/ideas/plan`)
+    await page.getByRole('main').getByTestId('block-text').filter({ hasText: 'Intro line.' }).click()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('/template')
+    await expect(page.getByRole('listbox', { name: 'Insert block' }).getByRole('option')).toHaveText([/^Template/])
+    await page.keyboard.press('Enter')
+    await page.getByRole('option', { name: /^ko-idea/ }).click()
+    await expect.poll(read).toContain('## Idée principale')
+    expect(read()).toMatch(/\n# Plan\n\nIntro line\.\n\n## Idée principale\n/)
+    expect(read().match(/^# /gm)).toHaveLength(1)
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
 test('the tree "+" menu: New folder, then New note, at the vault root; keyboard (#258)', async ({ page }) => {
   const bin = process.env.PARITY_APP_BIN
   test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')

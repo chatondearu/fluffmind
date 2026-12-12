@@ -687,6 +687,48 @@ async fn a_cloned_repository_becomes_a_synced_vault() {
     );
 }
 
+/// PRD-049 "New note from template" on a GitHub vault: the UI's create writes, lists and
+/// pushes the note; a file of the repository the index cannot read still holds its name (409,
+/// and no note to open: the SPA then takes the next name).
+#[tokio::test]
+async fn a_note_from_a_template_is_created_and_pushed_and_an_unreadable_name_stays_taken() {
+    let f = fixture();
+    f.remote_commit("broken.md", "---\ndate: {{date}}\n---\n# Broken\n");
+    f.clone("notes", "auto").await;
+    let content =
+        "---\ndate: 2026-12-12\ntags: []\n---\n# Untitled\n\n## Idée principale\n\n[[index]]\n";
+    f.ok(
+        Method::POST,
+        "/api/notes?vault=notes",
+        Some(json!({ "id": "untitled", "content": content })),
+    )
+    .await;
+    let note = f
+        .ok(Method::GET, "/api/notes/untitled?vault=notes", None)
+        .await;
+    assert_eq!(note["note"]["title"], "Untitled", "{note}");
+    let checked = f.git_status("notes", "check").await;
+    assert_eq!(checked["snapshot"]["status"], "clean", "{checked}");
+    assert!(git(&f.bare(), &["ls-tree", "--name-only", "main"]).contains("untitled.md"));
+    assert_eq!(
+        std::fs::read_to_string(f.path("vaults/notes/untitled.md")).unwrap(),
+        content
+    );
+
+    let (status, _) = f
+        .send(
+            Method::POST,
+            "/api/notes?vault=notes",
+            Some(json!({ "id": "broken", "content": content })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = f
+        .send(Method::GET, "/api/notes/broken?vault=notes", None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
 #[tokio::test]
 async fn auto_mode_fast_forwards_new_remote_commits() {
     let f = fixture();

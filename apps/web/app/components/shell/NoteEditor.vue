@@ -46,7 +46,7 @@ import {
 } from '../../utils/note-title'
 import { refusedMessage } from '../../utils/remotes'
 import { otherPaneInVault, resolveWikilink, tagColor, type NoteDetail } from '../../utils/shell'
-import { expandTemplate, mergeFrontmatter, undoMerge } from '../../utils/templates'
+import { expandTemplate, mergeFrontmatter, undoMerge, withoutTitleHeading } from '../../utils/templates'
 
 // The note page (PRD-044 UI-5, wireframes 1–2): icon, title, properties, the live-preview
 // block editor (ADR-008), or the whole file in Markdown mode. Mounted once per note: the
@@ -242,7 +242,8 @@ async function pickTemplate(): Promise<string | null> {
   const after = mergeFrontmatter(new Document(before), new Document(parsed.frontmatter)).toJS() as Record<string, unknown>
   frontmatter.value = after
   mergedFrom = { before, after }
-  return parsed.content
+  // D14: a note with a title does not take the template's title heading again.
+  return title.value.trim() ? withoutTitleHeading(parsed.content) : parsed.content
 }
 
 function onTemplateInserted(ids: string[]) {
