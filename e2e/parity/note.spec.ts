@@ -234,6 +234,7 @@ test(...item('note.read-only', 'read-only vault: no editing, no New note, badge'
   await expect(ui.title()).not.toHaveAttribute('contenteditable', 'true')
   await expect(page.locator('main [contenteditable="true"]')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'New note' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Add a note to the root' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Add a block' })).toHaveCount(0)
   await expect(page.getByRole('main').getByText('Read-only', { exact: true })).toBeVisible()
 })

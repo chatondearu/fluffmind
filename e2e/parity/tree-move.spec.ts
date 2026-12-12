@@ -331,3 +331,42 @@ test('drag and drop: a note onto a folder, a folder onto the root, never into it
     await instance.stop()
   }
 })
+
+test('the tree "+" menu: New folder, then New note, at the vault root; keyboard (#258)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const out = path.join(__dirname, '../../target/parity-tree-root-menu')
+  const { instance } = await start(page.request, out)
+  try {
+    const { url } = instance
+    await page.goto(`${url}/v/handbook/n/links`)
+    const plus = tree(page).getByRole('button', { name: 'Add a note to the root' })
+
+    // Keyboard only: focus the "+", Enter opens the menu, Esc gives the focus back.
+    await plus.focus()
+    await page.keyboard.press('Enter')
+    const menu = page.getByRole('menu', { name: 'New in vault root' })
+    await expect(menu.getByRole('menuitem')).toHaveText(['New note', 'New folder'])
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(plus).toBeFocused()
+
+    // New folder at the root.
+    await plus.click()
+    await page.getByRole('menuitem', { name: 'New folder' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New folder' })
+    await dialog.getByRole('textbox').fill('fresh')
+    await dialog.getByRole('button', { name: 'Create' }).click()
+    await expect(tree(page).getByRole('button', { name: 'fresh', exact: true })).toBeVisible()
+
+    // New note at the root: `untitled`, opened.
+    await plus.click()
+    await page.getByRole('menuitem', { name: 'New note' }).click()
+    await expect(page).toHaveURL(/\/n\/untitled$/)
+    expect(await note(page, url, 'untitled')).toContain('# ')
+  }
+  finally {
+    await instance.stop()
+  }
+})

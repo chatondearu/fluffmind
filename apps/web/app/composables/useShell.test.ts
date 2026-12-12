@@ -50,6 +50,21 @@ beforeEach(() => {
   storage.set('fluffmind-recent:handbook', JSON.stringify(['guides/a', 'roadmap']))
 })
 
+describe('useShell new note at the root (issue 258)', () => {
+  it('with no folder, creates in the first content root of the vault', async () => {
+    const { vaultIds } = await import('./useVaults')
+    fetch.mockImplementation(async (url: string) => url === '/api/vaults'
+      ? [{ id: 'handbook', name: 'Handbook', role: 'owner', roots: ['content', 'extra'] }]
+      : url === '/api/session' ? { mode: 'none' } : { notes: [] })
+    await vaultIds()
+    await useShell().newNote('handbook')
+    const created = fetch.mock.calls.find(([, opts]) => opts?.method === 'POST')
+    expect(created?.[1].body.id).toBe('content/note-untitled')
+    // Open folders are module state: leave none behind for the move tests.
+    setFolderExpanded('handbook', 'content', false)
+  })
+})
+
 describe('useShell moves (ADR-028 § 7)', () => {
   it('follows a folder moved in another window: tabs, split, URL, recent, last note, open folders', async () => {
     const shell = useShell()

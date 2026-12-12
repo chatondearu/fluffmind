@@ -59,6 +59,7 @@ test(...item('shell.sidebar-rows', 'Search (⌘K), New note (not on read-only), 
   await ui.go('/v/archive/n/index')
   await expect(ui.title()).toHaveText('Archive')
   await expect(sb.getByRole('button', { name: 'New note' })).toHaveCount(0)
+  await expect(sb.getByRole('button', { name: 'Add a note to the root' })).toHaveCount(0)
 })
 
 test(...item('shell.pinned', 'Pinned section'), async ({ ui }) => {
@@ -72,7 +73,8 @@ test(...item('shell.pinned', 'Pinned section'), async ({ ui }) => {
 test(...item('shell.tree', 'file tree: folders, notes, indentation, expanded state, path auto-expanded'), async ({ page, ui }) => {
   await ui.open('/v/handbook/n/journal/2026-12-06')
   const tree = ui.sidebar().getByTestId('sb-notes')
-  await expect(tree.getByRole('button', { name: 'New note' })).toBeVisible()
+  // The app's "+" is "Add a note to the root" (#258); the prototype's stays "New note".
+  await expect(tree.getByRole('button', { name: /^(New note|Add a note to the root)$/ })).toBeVisible()
   // Exact: on the app a folder row also has its `⋯` "More actions for <folder>" (PRD-047 M2).
   await expect(tree.getByRole('button', { name: 'journal', exact: true })).toHaveAttribute('aria-expanded', 'true')
   const note = tree.getByRole('link', { name: '2026-12-06' })

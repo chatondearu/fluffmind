@@ -270,7 +270,7 @@ App components specific to FluffMind:
 
 | Component | Spec |
 | --------- | ---- |
-| `sidebar` | `sidebar` fill, 260px, right `hairline`. Header = vault switcher; then "Search" (opens palette), "New note", "Today's note", "Graph" rows; sections "Pinned", "Notes" (file explorer), "Tags" (with counts); footer = settings, theme, lock, snapshot status. Collapses to 0 with `⌘\`; on mobile it is a modal drawer. |
+| `sidebar` | `sidebar` fill, 260px, right `hairline`. Header = vault switcher; then "Search" (opens palette), "New note", "Today's note", "Graph" rows; sections "Pinned", "Notes" (file explorer; its header "+", named "Add a note to the root", opens a `context-menu` of New note / New folder at the vault root, hidden when the vault is not writable), "Tags" (with counts); footer = settings, theme, lock, snapshot status. Collapses to 0 with `⌘\`; on mobile it is a modal drawer. |
 | `tab` | Top-bar tab strip (Obsidian): 30px, `sm` radius, `ui`; active = `surface-high` + `ink`; close button 20px with `aria-label`. Links with `aria-current`, not ARIA tabs (each tab is a page). |
 | `pane-head` | Sticky line at the top of each pane: breadcrumb (`caption`, `slate`), read-only badge, close button on the split pane. |
 | `page-icon` | Optional emoji from the `icon:` frontmatter key, 56px, above the title (Notion page header). No cover images. |

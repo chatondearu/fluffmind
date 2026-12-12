@@ -214,7 +214,9 @@ export function useShell() {
   }
 
   /** "New note" (in `folder`: "New note here"): `untitled`, `untitled-2`, … */
-  function newNote(vault: string, folder = '') {
+  function newNote(vault: string, dir = '') {
+    // No folder = the vault root: the first content root when the vault has some (PRD-047 Q4).
+    const folder = dir || (vaultInfo(vault)?.roots?.[0] ?? '')
     const base = (folder ? `${folder}/` : '') + slugifyNoteId(t('note.untitled'))
     const ids = new Set(notesOf(vault).map(n => n.id))
     let id = base

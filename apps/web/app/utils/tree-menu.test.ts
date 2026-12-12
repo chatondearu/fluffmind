@@ -40,6 +40,8 @@ describe('rowMenu', () => {
   it('keeps New here and Delete on a remote that does not rewrite links', () => {
     expect(rowMenu('folder', all)).toEqual(['newNote', 'newFolder', 'separator', 'move', 'rename', 'delete'])
     expect(rowMenu('folder', { write: true, move: false })).toEqual(['newNote', 'newFolder', 'separator', 'delete'])
+    expect(rowMenu('root', all)).toEqual(['newNote', 'newFolder'])
+    expect(rowMenu('root', { write: false, move: false })).toEqual([])
     expect(rowMenu('note', { write: true, move: false }).slice(-2)).toEqual(['separator', 'delete'])
   })
 })

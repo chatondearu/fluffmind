@@ -900,7 +900,9 @@
     "menu": {
       "move": "Move to…",
       "newFolder": "New folder here",
-      "newNote": "New note here"
+      "newNote": "New note here",
+      "rootNewFolder": "New folder",
+      "rootNewNote": "New note"
     },
     "more": "{n} more",
     "moved": "Moved to {folder}.",
@@ -910,6 +912,8 @@
       "title": "New folder"
     },
     "newNote": "New note",
+    "addToRoot": "Add a note to the root",
+    "rootMenu": "New in vault root",
     "notUpdated": "{notes} not updated: {list}.",
     "notes": "no note | 1 note | {n} notes",
     "refused": {
