@@ -2,7 +2,8 @@ import { useToast } from '@fluffmind/design-system/src/components'
 import type { MaybeRefOrGetter } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { openDailyNote } from '../utils/daily-note'
+import { fromTemplate, openDailyNote } from '../utils/daily-note'
+import { expandTemplate } from '../utils/templates'
 import { slugifyNoteId } from '../utils/note-document'
 import { parentFolder, pushRecent } from '../utils/palette'
 import { refusedMessage } from '../utils/remotes'
@@ -73,7 +74,7 @@ export function useViewTitle(title: MaybeRefOrGetter<string>) {
 export const MOD =import.meta.client && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+'
 
 export function useShell() {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const route = useRoute()
   const toast = useToast()
   const state = useState('shell', () => ({
@@ -215,7 +216,7 @@ export function useShell() {
   }
 
   /** "New note" (in `folder`: "New note here"): `untitled`, `untitled-2`, … */
-  function newNote(vault: string, dir = '') {
+  function newNote(vault: string, dir = '', content?: string) {
     // No folder = the vault root: the first content root when the vault has some (PRD-047 Q4).
     const folder = dir || (vaultInfo(vault)?.roots?.[0] ?? '')
     const base = (folder ? `${folder}/` : '') + slugifyNoteId(t('note.untitled'))
@@ -223,7 +224,28 @@ export function useShell() {
     let id = base
     for (let i = 2; ids.has(id); i++) id = `${base}-${i}`
     if (folder) setFolderExpanded(vault, folder, true)
-    return createNote(vault, id, `# ${t('note.untitled')}\n\n`)
+    return createNote(vault, id, content ?? `# ${t('note.untitled')}\n\n`)
+  }
+
+  /**
+   * "New note from template…" (PRD-049): the palette picks one, then `newNote` in `dir` with its
+   * text, variables filled.
+   */
+  function newFromTemplate(vault: string, dir = '') {
+    palette.open('template', { onPick: path => createFromTemplate(vault, dir, path) })
+  }
+
+  async function createFromTemplate(vault: string, dir: string, path: string) {
+    let text: string
+    try {
+      text = (await $fetch<{ text: string }>(templatesApi(vault, path))).text
+    }
+    catch (error) {
+      toast.show(refusedMessage(error, t) ?? t('sidebar.actionFailed'), 'error')
+      return
+    }
+    const filled = expandTemplate(text, { title: t('note.untitled'), now: new Date(), locale: locale.value })
+    await newNote(vault, dir, fromTemplate(filled).content)
   }
 
   /** "New folder" (in `dir`, else the vault root as `newNote`): opens the name dialog. */
@@ -380,6 +402,7 @@ export function useShell() {
     copyLink,
     createNote,
     newNote,
+    newFromTemplate,
     newFolder,
     todaysNote,
     itemMoved,

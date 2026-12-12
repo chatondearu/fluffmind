@@ -52,6 +52,12 @@ export function folderApi(vault: string, path: string) {
   return vaultApi(vault, `folders/${encodeId(path)}`)
 }
 
+/** The templates of a vault (PRD-049 D12), or the text of one; these name it in the path. */
+export function templatesApi(vault: string, path?: string) {
+  const list = `/api/vaults/${encodeURIComponent(vault)}/templates/files`
+  return path === undefined ? list : `${list}/${encodeId(path)}`
+}
+
 /**
  * `vaultApi` for one attachment (ADR-026): `GET` serves it, `DELETE` (with `body: {}`) removes
  * it for a writer. An upload is `POST vaultApi(vault, 'attachments?name=…')` with the raw bytes

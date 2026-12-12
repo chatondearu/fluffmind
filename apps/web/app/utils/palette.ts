@@ -3,15 +3,17 @@
 
 import type { AttachmentEntry } from './attachments'
 import { groupVaults, type RemoteServer, type RemoteStatus } from './remotes'
+import type { Template } from './templates'
 
 /** `GET /api/search` hit: `snippet` when only the body matched. */
 export interface SearchHit { id: string, title: string, snippet?: string }
 
 /**
  * all: `⌘K` (notes, tags, commands; `>` = commands only) · notes: `⌘O` and "Open a note to
- * the right…" · link: the `[[` picker · vaults: "Switch vault…" · folder: "Move to…" (PRD-047).
+ * the right…" · link: the `[[` picker · vaults: "Switch vault…" · folder: "Move to…" (PRD-047)
+ * · template: "New note from template…" (PRD-049).
  */
-export type PaletteMode = 'all' | 'notes' | 'link' | 'vaults' | 'folder'
+export type PaletteMode = 'all' | 'notes' | 'link' | 'vaults' | 'folder' | 'template'
 
 export const COMMAND_IDS = [
   'newNote',
@@ -43,12 +45,13 @@ export function availableCommands(session: { readOnly: boolean, lockable: boolea
   })
 }
 
-export type PaletteGroup = 'recent' | 'notes' | 'attachments' | 'tags' | 'commands' | 'create' | 'vaults' | 'folders'
+export type PaletteGroup = 'recent' | 'notes' | 'attachments' | 'tags' | 'commands' | 'create' | 'vaults' | 'folders' | 'templates'
 
 export type PaletteItem
   = | { kind: 'note', group: 'recent' | 'notes', id: string, label: string, board: boolean, snippet?: string }
     | { kind: 'folder', group: 'folders', path: string, label: string, root: boolean }
     | { kind: 'attachment', group: 'attachments', path: string, label: string }
+    | { kind: 'template', group: 'templates', path: string, label: string }
     | { kind: 'tag', group: 'tags', tag: string, count: number }
     | { kind: 'command', group: 'commands', command: CommandId, label: string, icon: string, hint?: string }
     | { kind: 'create', group: 'create', title: string }
@@ -71,6 +74,8 @@ export interface PaletteInput {
    * only when its requester can link a file (`[[` in a line, not a note link block).
    */
   attachments?: AttachmentEntry[]
+  /** `template` mode: the vault's templates (`templatesOf`), once fetched. */
+  templates?: Template[]
   /** `folder` mode: the vault's folders (`folderPaths`), the item that moves, and the vault's
    * content roots (`roots`: the first is "Vault root", PRD-047 Q4) with that label. */
   folders?: string[]
@@ -140,6 +145,10 @@ export function paletteItems(input: PaletteInput): PaletteItem[] {
       .map(v => ({ kind: 'vault', group: 'vaults', vault: v.id, label: v.name, ...(v.server ? { server: v.server, status: v.status } : {}) }))
   }
   if (input.mode === 'folder') return folderItems(input, q)
+  if (input.mode === 'template') {
+    return (input.templates ?? []).filter(t => t.path.toLowerCase().includes(q))
+      .map(t => ({ kind: 'template', group: 'templates', path: t.path, label: t.name }))
+  }
   const byId = new Map(input.notes.map(n => [n.id, n]))
   const note = (group: 'recent' | 'notes', id: string, snippet?: string): PaletteItem | null => {
     const n = byId.get(id)

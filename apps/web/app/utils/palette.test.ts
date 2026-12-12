@@ -122,6 +122,23 @@ describe('paletteItems', () => {
   })
 })
 
+describe('template mode (PRD-049)', () => {
+  const templates = [{ path: 'templates/Meeting.md', name: 'Meeting' }, { path: 'templates/work/Bug.md', name: 'Bug' }]
+
+  it('lists the templates by file name, filtered on their path as typed', () => {
+    expect(items({ mode: 'template', templates })).toEqual([
+      { kind: 'template', group: 'templates', path: 'templates/Meeting.md', label: 'Meeting' },
+      { kind: 'template', group: 'templates', path: 'templates/work/Bug.md', label: 'Bug' },
+    ])
+    expect(items({ mode: 'template', templates, query: 'WORK/' }).map(i => i.kind === 'template' && i.label)).toEqual(['Bug'])
+  })
+
+  it('has no row without a match or a template, and never a note or a command', () => {
+    expect(items({ mode: 'template', templates, query: 'roadmap' })).toEqual([])
+    expect(items({ mode: 'template' })).toEqual([])
+  })
+})
+
 describe('folder mode (Move to…, PRD-047)', () => {
   const folders = folderPaths(['guides/onboarding', 'guides/deep/x', 'roadmap', 'archive/2026/a'], ['empty', 'guides'])
   const paths = (over: Partial<PaletteInput>) => items({ mode: 'folder', folders, rootLabel: 'Vault root', ...over })
