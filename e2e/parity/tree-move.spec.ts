@@ -572,8 +572,9 @@ test('/template into a note with a title skips the template\'s title heading (PR
   test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
   test.setTimeout(120_000)
   const out = path.join(__dirname, '../../target/parity-tree-template-heading')
-  const { instance } = await start(page.request, out, { 'notes/index': '# Index\n', 'ideas/plan': '# Plan\n\nIntro line.\n' }, {
+  const { instance } = await start(page.request, out, { 'notes/index': '# Index\n', 'ideas/plan': '# Plan\n\nIntro line.\n', 'ideas/blank': 'Intro line.\n' }, {
     'templates/ko-idea.md': readFileSync(path.join(__dirname, 'fixtures/templates/ko-idea.md'), 'utf8'),
+    'templates/Titled.md': '---\ntitle: Weekly\n---\n# Weekly\n\n## Agenda\n',
   })
   const read = () => readFileSync(path.join(out, 'vaults/handbook/ideas/plan.md'), 'utf8')
   try {
@@ -588,6 +589,19 @@ test('/template into a note with a title skips the template\'s title heading (PR
     await expect.poll(read).toContain('## Idée principale')
     expect(read()).toMatch(/\n# Plan\n\nIntro line\.\n\n## Idée principale\n/)
     expect(read().match(/^# /gm)).toHaveLength(1)
+
+    // A note without a title keeps the heading, even when the template's title is copied (D13).
+    await page.goto(`${instance.url}/v/handbook/n/ideas/blank`)
+    await page.getByRole('main').getByTestId('block-text').filter({ hasText: 'Intro line.' }).click()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('/template')
+    await expect(page.getByRole('listbox', { name: 'Insert block' }).getByRole('option')).toHaveText([/^Template/])
+    await page.keyboard.press('Enter')
+    await page.getByRole('option', { name: /^Titled/ }).click()
+    const blank = () => readFileSync(path.join(out, 'vaults/handbook/ideas/blank.md'), 'utf8')
+    await expect.poll(blank).toContain('## Agenda')
+    expect(blank()).toMatch(/^---\ntitle: Weekly\n---\nIntro line\.\n\n# Weekly\n\n## Agenda\n/)
   }
   finally {
     await instance.stop()

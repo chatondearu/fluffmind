@@ -232,7 +232,9 @@ async function pickTemplate(): Promise<string | null> {
     toast.show(refusedMessage(error, t) ?? t('palette.templates.failed'), 'error')
     return null
   }
-  const filled = expandTemplate(text, { title: title.value.trim() || titlePlaceholder.value, now: new Date(), locale: locale.value })
+  // Read before the merge: D13 may copy the template's title into a note that has none.
+  const hadTitle = !!title.value.trim()
+  const filled = expandTemplate(text, { title: title.value.trim() || titlePlaceholder.value,now: new Date(), locale: locale.value })
   const parsed = parseNoteSourceFile(fromTemplate(filled).content)
   if (parsed.error) {
     toast.show(t('editor.template.badFrontmatter', { name: path.slice(path.lastIndexOf('/') + 1) }), 'error')
@@ -243,7 +245,7 @@ async function pickTemplate(): Promise<string | null> {
   frontmatter.value = after
   mergedFrom = { before, after }
   // D14: a note with a title does not take the template's title heading again.
-  return title.value.trim() ? withoutTitleHeading(parsed.content) : parsed.content
+  return hadTitle ? withoutTitleHeading(parsed.content) : parsed.content
 }
 
 function onTemplateInserted(ids: string[]) {
