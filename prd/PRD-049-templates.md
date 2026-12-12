@@ -1,6 +1,6 @@
 # PRD-049 — Note templates (Notion / Obsidian style)
 
-- **Status**: approved (owner requests, 2026-12-10: § 2; owner decisions, 2026-12-11, and assumptions: § 9)
+- **Status**: shipped (T1–T3, 2026-12-12; owner requests, 2026-12-10: § 2; owner decisions, 2026-12-11, and assumptions: § 9)
 - **GitHub**: none (board: [[../foam/board/epic-templates|epic-templates]])
 - **Date**: 2026-12-10
 - **Tags**: #product #editor #ui
@@ -169,6 +169,16 @@ A1 (frontmatter merge) and A4 (merge rule) were replaced by D2 and D3.
 - `/template` into a note with frontmatter: only the inserted blocks, the added keys, replaced
   values and list items differ on disk (e2e reads the file).
 - Every variable form in § 6 covered by `expandTemplate`'s tests.
+
+Measured (T3, 2026-12-12): new note from a template = root "+" → From template… → Enter (two
+clicks and a pick; `e2e/parity/tree-move.spec.ts`, the T2 test). `/template` into
+`projects/plan.md` (a comment line, `tags`, `status`, `title`): the e2e reads the file; the comment
+and `title` lines stay byte for byte, `status` is replaced, `owner: ""` appended, `tags` holds
+`project, risk` and the body gains `## Risks` under the line, nothing else. Known difference
+(D11, [[../foam/board/note-frontmatter-source-fidelity|note-frontmatter-source-fidelity]]): a
+changed list is written in block style (`tags:` + `- item` lines), not `[project, risk]`. Every
+variable form: `apps/web/app/utils/templates.test.ts`. Undo: no editor history, so a toast's
+**Undo** (the card's fallback) removes the inserted blocks and the merged keys.
 
 ## 11. Implementation pointer
 

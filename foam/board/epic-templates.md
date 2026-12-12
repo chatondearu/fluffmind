@@ -40,8 +40,8 @@ turned out done on the server (`patch_note_file`); it closed as a guard test and
 ## Acceptance
 
 - [ ] T1–T3 and T2b `done`.
-- [ ] PRD-049 § 10 measured and written in the PRD (T3; PRD `shipped`).
-- [ ] Root `AGENTS.md`, `apps/web/AGENTS.md`, user guide, `CHANGELOG.md` updated.
+- [x] PRD-049 § 10 measured and written in the PRD (T3; PRD `shipped`).
+- [x] Root `AGENTS.md`, `apps/web/AGENTS.md`, user guide, `CHANGELOG.md` updated.
 
 ## Deferred work
 

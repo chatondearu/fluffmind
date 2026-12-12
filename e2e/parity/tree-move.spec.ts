@@ -464,6 +464,55 @@ test('New note from template…: variables filled, written to disk, listed by fi
   }
 })
 
+test('/template inserts the body under the line and merges the frontmatter; Undo (PRD-049 T3)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const out = path.join(__dirname, '../../target/parity-tree-template-insert')
+  const plan = '---\n# project page\ntags: [project]\nstatus: draft\ntitle: Plan\n---\nIntro line.\n'
+  const { instance } = await start(page.request, out, { 'projects/plan': plan }, {
+    'templates/Risks.md': '---\ntags: [risk]\nowner: ""\nstatus: review\ntitle: Risks\nfoam_template:\n  name: R\n---\n## Risks\n\nFor {{title}}.\n',
+  })
+  const file = path.join(out, 'vaults/handbook/projects/plan.md')
+  const read = () => readFileSync(file, 'utf8')
+  try {
+    const { url } = instance
+    await page.goto(`${url}/v/handbook/n/projects/plan`)
+    const main = page.getByRole('main')
+    await main.getByTestId('block-text').filter({ hasText: 'Intro line.' }).click()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('/template')
+    await expect(page.getByRole('listbox', { name: 'Insert block' }).getByRole('option')).toHaveText([/^Template/])
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('combobox', { name: 'Insert which template?' })).toBeFocused()
+    await expect(page.getByRole('option')).toHaveText([/^Risks\s*templates\/Risks\.md$/])
+    await page.keyboard.press('Enter')
+
+    // The comment and the untouched keys as written; `tags` united, `status` replaced, `owner`
+    // added; `title` stays the note's (D2), `foam_template` never copied; the body under the
+    // line, `{{title}}` = the note's title.
+    await expect.poll(read).toContain('For Plan.')
+    const text = read()
+    expect(text.startsWith('---\n# project page\n')).toBe(true)
+    expect(text).toMatch(/\ntags:(?: \[project, risk\]|\n {2}- project\n {2}- risk)\n/)
+    expect(text).toContain('\nstatus: review\n')
+    expect(text).toContain('\ntitle: Plan\n')
+    expect(text).toContain('\nowner: ""\n')
+    expect(text).not.toContain('foam_template')
+    expect(text).not.toContain('Risks\n---')
+    expect(text).toMatch(/---\nIntro line\.\n\n## Risks\n\nFor Plan\.\n$/)
+
+    // Undo: the inserted blocks and the merged keys go; the file is the note again.
+    await page.getByRole('status').getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(read).not.toContain('Risks')
+    expect(read()).toMatch(/^---\n# project page\ntags:(?: \[project\]|\n {2}- project)\nstatus: draft\ntitle: Plan\n---\nIntro line\.\n$/)
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
 test('the tree "+" menu: New folder, then New note, at the vault root; keyboard (#258)', async ({ page }) => {
   const bin = process.env.PARITY_APP_BIN
   test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')

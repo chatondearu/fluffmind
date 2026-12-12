@@ -170,6 +170,7 @@
       "numbered": "Liste numérotée",
       "quote": "Citation",
       "table": "Tableau",
+      "template": "Modèle",
       "text": "Texte",
       "todo": "À faire"
     },
@@ -179,6 +180,11 @@
       "cell": "Ligne {row}, colonne {column}",
       "removeColumn": "Retirer une colonne",
       "removeRow": "Retirer une ligne"
+    },
+    "template": {
+      "badFrontmatter": "Les propriétés de {name} sont illisibles : rien n’a été inséré.",
+      "inserted": "Modèle inséré",
+      "undo": "Annuler"
     },
     "unsupported": "Bloc non pris en charge",
     "upload": {
@@ -401,6 +407,7 @@
       "all": "Palette de commandes",
       "file": "Intégrer quel fichier ?",
       "folder": "Déplacer « {name} » vers…",
+      "insertTemplate": "Insérer quel modèle ?",
       "link": "Lier à quelle note ?",
       "notes": "Aller à une note",
       "template": "Nouvelle note à partir de quel modèle ?",

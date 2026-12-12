@@ -19,6 +19,11 @@ All notable changes to Fluffmind are listed here. The format follows
   chip's **Edit** changes its link text and path in Rendered mode. New slash commands: `/image`
   (upload, images only), `/media` (was "Image or file") and `/embed` (pick a vault file, or embed
   the file link on the line). Guide: [Images and PDFs](./apps/docs/guide/attachments.md#embed-or-link).
+- **`/template`** (PRD-049, card T3). Type `/template` in a note and pick a template: its body
+  lands under the cursor and its frontmatter merges into the note's (new keys added, the
+  template's value wins on a clash but the note keeps its `title`, lists united). The note's
+  untouched properties stay as written. The "Template inserted" toast has **Undo**. Guide:
+  [Templates](./apps/docs/guide/templates.md#insert-a-template-into-a-note).
 
 ### Changed
 

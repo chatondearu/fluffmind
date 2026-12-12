@@ -18,6 +18,8 @@ export interface PaletteRequest {
   onPickFile?: (path: string) => void
   /** `file` mode: the note's folder, whose files come first. */
   near?: string
+  /** `template` mode: `/template` inserts into the note ("Insert which template?"), no new note. */
+  insert?: boolean
   /** Closed without a pick (Esc, the scrim, another request). */
   onCancel?: () => void
 }

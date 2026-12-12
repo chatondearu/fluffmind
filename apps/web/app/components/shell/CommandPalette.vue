@@ -130,7 +130,7 @@ const title = computed(() => ({
   link: t('palette.title.link'),
   vaults: t('palette.title.vaults'),
   folder: t('palette.title.folder', { name: request.value?.moving?.path.split('/').pop() ?? '' }),
-  template: t('palette.title.template'),
+  template: t(request.value?.insert ? 'palette.title.insertTemplate' : 'palette.title.template'),
   file: t('palette.title.file'),
 })[mode.value])
 const placeholder = computed(() => mode.value === 'all' ? t('palette.placeholder') : title.value)

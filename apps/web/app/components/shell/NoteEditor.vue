@@ -10,6 +10,7 @@ import {
 import type { BlockNode, EditorFiles, PreviewLinks } from '@fluffmind/editor-blocks'
 import { FluffmindConfirmDialog, useToast } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
+import { Document } from 'yaml'
 
 import { useAttachments, useAttachTarget } from '../../composables/useAttachments'
 import { useLeaveGuard } from '../../composables/useLeaveGuard'
@@ -27,6 +28,8 @@ import {
   uploadPrecheck,
 } from '../../utils/attachments'
 import { useNoteAutosave } from '../../composables/useNoteAutosave'
+import { usePalette } from '../../composables/usePalette'
+import { fromTemplate } from '../../utils/daily-note'
 import type { EditorMode } from '../../utils/note-autosave'
 import { buildNoteSourceFile, parseNoteSourceFile } from '../../utils/note-source'
 import { parentFolder } from '../../utils/palette'
@@ -41,7 +44,9 @@ import {
   type TitleHeading,
   type WrittenTitle,
 } from '../../utils/note-title'
+import { refusedMessage } from '../../utils/remotes'
 import { otherPaneInVault, resolveWikilink, tagColor, type NoteDetail } from '../../utils/shell'
+import { expandTemplate, mergeFrontmatter, undoMerge } from '../../utils/templates'
 
 // The note page (PRD-044 UI-5, wireframes 1–2): icon, title, properties, the live-preview
 // block editor (ADR-008), or the whole file in Markdown mode. Mounted once per note: the
@@ -53,7 +58,7 @@ const props = defineProps<{
   readOnly: boolean
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 provideEditorTranslate((key, params) => t(`editor.${key}`, params ?? {}))
 
 const mode = useViewMode(() => props.vault)
@@ -205,6 +210,51 @@ watch(titleFromFrontmatter, (fromFrontmatter) => {
 const titlePlaceholder = computed(() => title.value.trim()
   ? ''
   : noteDisplayTitle({ id: noteId.value, frontmatterTitle: null, content: documentMarkdown(heading.value, headingText.value, blocks.value) }))
+
+// `/template` (PRD-049 § 6): the palette picks a template; its body goes to the editor (blocks
+// under the line) and its frontmatter merges into the note's, both saved by the next autosave.
+// The editor keeps no history: the toast's Undo removes the inserted blocks and the merged keys.
+const palette = usePalette()
+let mergedFrom: { before: Record<string, unknown>, after: Record<string, unknown> } | null = null
+
+async function pickTemplate(): Promise<string | null> {
+  const path = await new Promise<string | null>(resolve =>
+    palette.open('template', { insert: true, onPick: resolve, onCancel: () => resolve(null) }))
+  if (!path) return null
+  let text: string
+  try {
+    text = (await $fetch<{ text: string }>(templatesApi(props.vault, path))).text
+  }
+  catch (error) {
+    toast.show(refusedMessage(error, t) ?? t('palette.templates.failed'), 'error')
+    return null
+  }
+  const filled = expandTemplate(text, { title: title.value.trim() || titlePlaceholder.value, now: new Date(), locale: locale.value })
+  const parsed = parseNoteSourceFile(fromTemplate(filled).content)
+  if (parsed.error) {
+    toast.show(t('editor.template.badFrontmatter', { name: path.slice(path.lastIndexOf('/') + 1) }), 'error')
+    return null
+  }
+  const before = frontmatter.value
+  const after = mergeFrontmatter(new Document(before), new Document(parsed.frontmatter)).toJS() as Record<string, unknown>
+  frontmatter.value = after
+  mergedFrom = { before, after }
+  return parsed.content
+}
+
+function onTemplateInserted(ids: string[]) {
+  const merged = mergedFrom
+  mergedFrom = null
+  const inserted = new Set(ids)
+  toast.show(t('editor.template.inserted'), 'info', {
+    label: t('editor.template.undo'),
+    run: () => {
+      const kept = blocks.value.filter(block => !inserted.has(block.id))
+      blocks.value = kept.length ? kept : [createEmptyBlock('paragraph')]
+      if (merged) frontmatter.value = undoMerge(frontmatter.value, merged.before, merged.after)
+    },
+  })
+}
 
 const { status, errorMessage, remote, dirty, markClean, isClean, flush, saveNow } = useNoteAutosave({
   vault: props.vault,
@@ -364,7 +414,9 @@ onBeforeUnmount(() => {
         :readonly="readOnly"
         :preview="preview"
         :files="files"
+        :template="readOnly ? undefined : pickTemplate"
         @inline-prompt="prompt?.request($event)"
+        @template-inserted="onTemplateInserted"
       />
     </template>
     <template v-else>

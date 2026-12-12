@@ -118,6 +118,18 @@ a class in `server.rs::need` and a row in its route-table tests.
   the routes (403 / 404) gets "This server is too old for templates". User guide:
   `apps/docs/guide/templates.md`; browser check: the templates test of
   `e2e/parity/tree-move.spec.ts`.
+- `/template` (card T3): `BlockEditor`'s `template` prop (given by `NoteEditor` to writers only;
+  top-level editor only, not a callout's) offers the slash entry (`filterSlashCommands`
+  `can.template`). `NoteEditor.pickTemplate` opens the palette's `template` mode with `insert`
+  ("Insert which template?"), reads the raw text, `expandTemplate` with the note's title,
+  `fromTemplate`, merges the frontmatter (`utils/templates.ts` `mergeFrontmatter`, on `yaml`
+  Documents: D2/D3, `title` never copied) into the `frontmatter` ref and answers the body; the
+  editor parses it into blocks after the line (an empty `/template` line is replaced) and emits
+  `template-inserted` with their ids. The editor has no history: the toast's Undo (design
+  system `useToast().show(…, 'info', { label, run })`) removes those blocks and `undoMerge`s the
+  keys. On disk the note's untouched keys stay as written (`parser.rs` `patch_note_file`); a
+  changed list is rewritten in block style (D11). Browser check: the `/template` test of
+  `e2e/parity/tree-move.spec.ts`.
 
 ## Command palette (PRD-044 UI-4)
 
