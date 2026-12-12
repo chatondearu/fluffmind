@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { EditorView } from '@codemirror/view'
+import { EditorView, keymap } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, ref } from 'vue'
 import type { Component } from 'vue'
@@ -66,6 +66,23 @@ describe('SourceEditor', () => {
     await nextTick()
     expect(view.state.doc.toString()).toBe('reloaded')
     expect(updates).toEqual(['one two'])
+  })
+
+  it('binds ⌘F search only: no go-to-line, select-next or select-all-matches keys', async () => {
+    const { el } = mount(SourceEditor, 'text')
+    const view = await loaded(el)
+    const keys = view.state.facet(keymap).flat().flatMap(b => [b.key, b.mac, b.win, b.linux])
+    expect(keys).toContain('Mod-f')
+    for (const banned of ['Mod-Alt-g', 'Mod-d', 'Mod-Shift-l'])
+      expect(keys).not.toContain(banned)
+  })
+
+  it('names the frontmatter fold marker, and colours wikilink brackets apart', async () => {
+    const { el } = mount(SourceEditor, '---\ntitle: A\n---\nsee [[b]]\n')
+    await loaded(el)
+    const marker = el.querySelector<HTMLButtonElement>('button.cm-fold-button, button.cm-fold-inline')!
+    expect(marker.getAttribute('aria-label')).toBe('shell.sourceView.fold') // the i18n key: no messages here
+    expect([...el.querySelectorAll('.cm-wikilink-bracket')].map(n => n.textContent)).toEqual(['[[', ']]'])
   })
 
   it('is read-only when asked, and follows the prop', async () => {
