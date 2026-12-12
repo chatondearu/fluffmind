@@ -2,12 +2,25 @@ import { describe, expect, it } from 'vitest'
 import { parseDocument } from 'yaml'
 
 import { fromTemplate } from './daily-note'
-import { expandTemplate, mergeFrontmatter, templatesOf, undoMerge } from './templates'
+import { expandTemplate, mergeFrontmatter, templatesOf, undoMerge, withoutTitleHeading } from './templates'
 
 // Tuesday 8 December 2026, 09:05:03 local time (ISO week 50).
 const NOW = new Date(2026, 11, 8, 9, 5, 3)
 const en = (text: string, now = NOW) => expandTemplate(text, { title: 'Untitled', now, locale: 'en' })
 const fr = (text: string, now = NOW) => expandTemplate(text, { title: 'Sans titre', now, locale: 'fr' })
+
+describe('withoutTitleHeading (D14)', () => {
+  it('drops a leading `# ` heading and the blank lines after it', () => {
+    expect(withoutTitleHeading('# Plan\n\n## Idée\n\n[[notes/index]]\n')).toBe('## Idée\n\n[[notes/index]]\n')
+    expect(withoutTitleHeading('\n# Plan\r\n\r\nBody\r\n')).toBe('Body\r\n')
+    expect(withoutTitleHeading('# Plan\n')).toBe('')
+  })
+
+  it('keeps a body that does not start with one', () => {
+    for (const body of ['## Risks\n\n# Later\n', 'Intro\n# Plan\n', '#tag\n', '> # quoted\n', ''])
+      expect(withoutTitleHeading(body)).toBe(body)
+  })
+})
 
 describe('templatesOf', () => {
   it('names each file without .md and sorts by that name, then path (D8)', () => {

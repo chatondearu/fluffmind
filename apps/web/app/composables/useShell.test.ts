@@ -78,6 +78,18 @@ describe('useShell new note at the root (issue 258)', () => {
     setFolderExpanded('handbook', 'ideas', false)
   })
 
+  it('a refused create says so and opens nothing', async () => {
+    fetch.mockImplementation(async (_url: string, opts?: { method?: string }) => {
+      if (opts?.method === 'POST') throw { statusCode: 400, data: { error: 'Path "x" is outside configured content roots' } }
+      return { notes: [] }
+    })
+    await useShell().newNote('handbook', 'ideas', '# From template\n')
+    expect(navigateTo).not.toHaveBeenCalled()
+    expect(toast.show).toHaveBeenCalledOnce()
+    expect(toast.show.mock.calls[0]![1]).toBe('error')
+    setFolderExpanded('handbook', 'ideas', false)
+  })
+
   it('"New folder" with no folder asks for a name in the first content root', async () => {
     const { vaultIds } = await import('./useVaults')
     fetch.mockImplementation(async (url: string) => url === '/api/vaults'

@@ -27,7 +27,9 @@ You need write access to the vault.
 
 In a note, type `/template` (or `/snippet`, `/insert`) and press Enter, then pick a template. Its
 text, variables filled, lands under the cursor (in place of the `/template` line), and its
-frontmatter is merged into the note's:
+frontmatter is merged into the note's. When the note already has a title, a `# ` heading on the
+template's first line (such as `# {{title}}`) is left out, so the title is not repeated.
+The merge:
 
 - a property the note does not have is added, after the note's own;
 - on a clash the template's value wins, except `title`: a note keeps its own (a note without

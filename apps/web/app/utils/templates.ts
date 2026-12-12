@@ -83,6 +83,20 @@ export function expandTemplate(text: string, context: TemplateContext): string {
   })
 }
 
+/**
+ * `/template` into a note that has a title (PRD-049 D14): the body without its first line when
+ * that line is a `# ` heading, nor the blank lines after it.
+ */
+export function withoutTitleHeading(body: string): string {
+  const lines = body.split('\n')
+  let i = 0
+  while (i < lines.length && !lines[i]!.trim()) i++
+  if (!lines[i]?.startsWith('# ')) return body
+  i++
+  while (i < lines.length - 1 && !lines[i]!.trim()) i++
+  return lines.slice(i).join('\n')
+}
+
 const sameItem = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /**
