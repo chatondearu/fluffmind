@@ -715,6 +715,7 @@ let menuCount = 0
 .bt .tag { vertical-align: baseline; cursor: pointer; }
 /* DESIGN.md `image-block`: the image at rest; framed, with its fields, while focus is in it. */
 .image-block { display: flex; flex-direction: column; gap: var(--fm-space-xs); border-radius: var(--fm-radius-md); outline: none; }
+.image-block .image-fields { display: flex; flex-direction: column; gap: var(--fm-space-xs); }
 .image-block:focus-within { outline: 0.0625rem solid var(--fm-hairline); outline-offset: var(--fm-space-xxs); }
 .image-block:focus { outline: var(--fm-focus-width) solid var(--fm-primary); }
 /* Attachments (ADR-026, DESIGN.md `upload-placeholder`, `broken-embed`). */

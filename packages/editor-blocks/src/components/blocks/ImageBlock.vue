@@ -183,7 +183,8 @@ function setDecorative(value: boolean) {
       >
         {{ t('image.empty') }}
       </p>
-      <template v-if="!readonly && editing">
+      <!-- The line's file menu stays off the fields: they keep the browser's own (paste, spelling). -->
+      <div v-if="!readonly && editing" class="image-fields" @contextmenu.stop @pointerdown.stop>
         <FluffmindTextField
           v-model="url"
           :type="block.embed ? 'text' : 'url'"
@@ -204,7 +205,7 @@ function setDecorative(value: boolean) {
           />
           <FluffmindCheckbox :model-value="decorative" :label="t('image.decorative')" @update:model-value="setDecorative(!!$event)" />
         </template>
-      </template>
+      </div>
     </div>
   </FileActions>
 </template>

@@ -112,7 +112,8 @@ function onKeydown(event: KeyboardEvent) {
       @keydown="readonly || onKeydown($event)"
     >
       <AttachmentChip :name="name" :view="view" />
-      <div v-if="!readonly && editing" class="file-fields">
+      <!-- The line's file menu stays off the fields: they keep the browser's own (paste, spelling). -->
+      <div v-if="!readonly && editing" class="file-fields" @contextmenu.stop @pointerdown.stop>
         <FluffmindTextField v-model="text" :label="t('file.text')" :placeholder="name" data-field="text" />
         <FluffmindTextField v-model="path" :label="t('file.path')" data-field="path" />
       </div>
