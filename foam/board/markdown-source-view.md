@@ -1,6 +1,6 @@
 ---
 title: "feat(web): Markdown mode is a code-editor source view (CodeMirror 6, notes and boards)"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-12
 blocked_by: []
