@@ -5,7 +5,7 @@
 // On a solo instance of its own, Handbook alone.
 // Not a parity item: the prototype has no row menu (like attachments.spec.ts).
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { APIRequestContext, Page } from '@playwright/test'
 import { expect, freePort, test } from './parity'
@@ -39,7 +39,11 @@ async function start (request: APIRequestContext, out: string, notes = NOTES, fi
       expect(res.ok(), id).toBe(true)
     }
     const vault = path.join(out, 'vaults/handbook')
-    for (const [file, data] of Object.entries(files)) writeFileSync(path.join(vault, file), data)
+    for (const [file, data] of Object.entries(files)) {
+      // A folder only files live in (`only/attachments`) does not exist yet.
+      mkdirSync(path.dirname(path.join(vault, file)), { recursive: true })
+      writeFileSync(path.join(vault, file), data)
+    }
     const photo = Object.keys(files).find(f => f.endsWith('.png'))
     // The watcher indexes the photo; a loaded macOS run may miss it (the delete counts what it has).
     await expect.poll(async () => (await (await request.get(`${instance.url}/api/attachments?vault=handbook`)).json()).attachments
