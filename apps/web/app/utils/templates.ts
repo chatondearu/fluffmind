@@ -60,8 +60,9 @@ function formatDate(format: string, now: Date, locale: string): string {
   return format.replace(FORMAT_RE, (token, literal?: string) => literal ?? String(tokens[token]!()))
 }
 
-// `{{title|date|time[:FORMAT]}}` · `${1}`, `${1:default}`, `$1` · `${NAME}`, `$NAME`.
-const VARIABLE_RE = /\{\{(title|date|time)(?::([^{}\r\n]*))?\}\}|\$\{\d+(?::([^{}]*(?:\{\{[^{}]*\}\}[^{}]*)*))?\}|\$\d+|\$\{([A-Z_]+)\}|\$([A-Z_]+)/g
+// `{{title|date|time[:FORMAT]}}` · `${1}`, `${1:default}` (a default may hold `{{…}}` or
+// `${NAME}`), `$1` · `${NAME}`, `$NAME`.
+const VARIABLE_RE = /\{\{(title|date|time)(?::([^{}\r\n]*))?\}\}|\$\{\d+(?::([^{}]*(?:(?:\{\{[^{}]*\}\}|\$\{[A-Z_]+\})[^{}]*)*))?\}|\$\d+|\$\{([A-Z_]+)\}|\$([A-Z_]+)/g
 
 /**
  * The template's text with its variables filled, frontmatter included; unknown names stay as

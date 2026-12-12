@@ -496,8 +496,8 @@
 .palette-list [role="option"][aria-selected="true"] { background: var(--fm-primary-container); color: var(--fm-on-primary-container); }
 .palette-list .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-list .hint { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.palette-list .group { padding: 0.625rem 0.625rem var(--fm-space-xxs); font-size: var(--fm-text-micro); font-weight: 500; color: var(--fm-slate); }
-.palette-list .palette-empty { padding: 0.625rem; }
+.palette-list .group { padding: var(--fm-space-row) var(--fm-space-row) var(--fm-space-xxs); font-size: var(--fm-text-micro); font-weight: 500; color: var(--fm-slate); }
+.palette-list .palette-empty { padding: var(--fm-space-row); }
 .palette-list .palette-empty p { margin: 0; }
 .palette-foot { display: flex; gap: var(--fm-space-md); padding: var(--fm-space-xs) var(--fm-space-md); border-top: 0.0625rem solid var(--fm-hairline); font-size: var(--fm-text-micro); color: var(--fm-slate); }
 

@@ -114,7 +114,7 @@ typography:
 
 rounded: { xs: 4px, sm: 6px, md: 8px, lg: 12px, full: 9999px }
 
-spacing: { xxs: 4px, xs: 8px, sm: 12px, md: 16px, lg: 20px, xl: 24px, xxl: 32px, xxxl: 40px, page: 96px }
+spacing: { xxs: 4px, xs: 8px, sm: 12px, md: 16px, lg: 20px, xl: 24px, xxl: 32px, xxxl: 40px, page: 96px, row: 10px }   # row: a list row's content inset (palette rows, group labels)
 
 shadow:
   subtle: "rgba(15, 15, 15, 0.04) 0px 1px 2px 0px"        # hover-raised rows, board cards

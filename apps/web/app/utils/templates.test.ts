@@ -51,6 +51,7 @@ describe('expandTemplate', () => {
 
   it('turns a tabstop into its default, or nothing', () => {
     expect(en('a$1b ${2} ${3:later} ${4:$FOAM_TITLE} ${5:{{date}}}')).toBe('ab  later Untitled 2026-12-08')
+    expect(en('${1:${FOAM_TITLE}} ${2:a ${FOAM_DATE_YEAR} b}')).toBe('Untitled a 2026 b')
   })
 
   it('leaves unknown names as written and never expands a value again', () => {
