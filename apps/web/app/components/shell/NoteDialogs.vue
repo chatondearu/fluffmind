@@ -20,7 +20,7 @@ import { refusal, renamedFilePath, splitFileName } from '../../utils/tree-menu'
 // sidebar tree, the top bar). Rename changes the name only, in the same folder (PRD-047 Q3).
 const { t } = useI18n()
 const toast = useToast()
-const { state, itemMoved, relocate, answerMove } = useShell()
+const { state, itemMoved, fileMoved, relocate, answerMove } = useShell()
 const askOpen = computed({
   get: () => state.value.askingMove,
   set: (open) => { if (!open) answerMove(false) },
@@ -114,6 +114,7 @@ async function remove() {
     }
     toast.show(t('editor.file.deleted', { path: item.id }))
     await refreshFiles()
+    await fileMoved(item.vault, item.id, null, false)
     return
   }
   const folder = !!item.folder

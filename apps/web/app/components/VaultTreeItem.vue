@@ -8,13 +8,17 @@ import { rowMenu, type VaultRights } from '../utils/tree-menu'
 import type { VaultTreeNode } from '../utils/vault-tree'
 
 // One file-tree row: a folder is a button (`aria-expanded`), a note a link (`aria-current`), an
-// attachment file (MR2) a link to the file in a new tab. Its menu (PRD-047 D1a) opens three ways
+// attachment file (MR2) a link to the raw file, which a plain click opens in the app instead
+// (card media-5: `/v/<vault>/f/<path>`; ⌘/Ctrl-, Shift- and middle-click keep the raw file in a new
+// tab or window, the browser's own handling of the link). Its menu (PRD-047 D1a) opens three ways
 // with the same items: the `⋯` button (shown on hover and keyboard focus, always on touch), a
 // right-click and a long press. A reader's folder row has no menu.
 const props = defineProps<{
   node: VaultTreeNode
   vault: string
   activeId: string | null
+  /** The attachment the media page shows, for its row's `aria-current`. */
+  activeFile: string | null
   isExpanded: (path: string) => boolean
   rights: VaultRights
 }>()
@@ -36,6 +40,13 @@ const draggable = computed(() => dragOn.value && (!file.value || props.rights.fi
 // Name and size, always (decision 2, MR2): a hover tells what the file is even when its name fits.
 const fileTip = computed(() => file.value ? `${props.node.name} · ${fileSize(props.node.size ?? 0)}` : undefined)
 const label = computed(() => t('tree.actionsFor', { name: props.node.title }))
+
+/** A plain left click shows the file in the content view; any modifier is left to the browser. */
+function openFile(event: MouseEvent) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  void navigateTo(filePath(props.vault, props.node.path))
+}
 
 // Drag and drop (card M3): the row drags (its link does not, so no URL travels with it); a
 // folder row takes a drop (`useTreeDrag`).
@@ -85,7 +96,9 @@ function focusRow(event: Event) {
               target="_blank"
               rel="noopener noreferrer"
               class="sb-row"
+              :aria-current="node.path === activeFile ? 'page' : undefined"
               :draggable="draggable ? 'false' : undefined"
+              @click="openFile"
             >
               <span :class="isPdfAttachment(node.path) ? 'i-lucide-file-text' : 'i-lucide-image'" class="icon" aria-hidden="true" />
               <ShellRowName :text="node.name" :tip="fileTip" />
@@ -126,6 +139,7 @@ function focusRow(event: Event) {
         :node="child"
         :vault="vault"
         :active-id="activeId"
+        :active-file="activeFile"
         :is-expanded="isExpanded"
         :rights="rights"
         @toggle="emit('toggle', $event)"

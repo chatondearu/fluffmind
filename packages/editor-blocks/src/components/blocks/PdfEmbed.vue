@@ -51,3 +51,18 @@ const remove = computed(() => editor?.readonly.value ? undefined : editor?.files
     </FluffmindButton>
   </div>
 </template>
+
+<style>
+/* DESIGN.md `pdf-frame`, `attachment-card` (card A3). Here, not in BlockEditor.vue: the app's
+   media page (card media-5) shows a PDF without an editor. */
+.pdf-frame { overflow: hidden; border: 0.0625rem solid var(--fm-hairline); border-radius: var(--fm-radius-md); }
+.pdf-frame .file-bar { display: flex; align-items: center; gap: var(--fm-space-xs); padding: var(--fm-space-xxs) var(--fm-space-xs); border-bottom: 0.0625rem solid var(--fm-hairline); font-size: var(--fm-text-ui); }
+.pdf-frame .file-icon { width: 1rem; height: 1rem; flex: none; color: var(--fm-slate); }
+.pdf-frame .pdf-view { display: block; width: 100%; aspect-ratio: 4 / 3; max-height: 70vh; border: 0; }
+.attachment-card { display: flex; align-items: center; gap: var(--fm-space-xs); padding: var(--fm-space-sm); border: 0.0625rem solid var(--fm-hairline); border-radius: var(--fm-radius-md); }
+.attachment-card .card-icon { width: 1.25rem; height: 1.25rem; flex: none; color: var(--fm-slate); }
+.attachment-card .file-name { display: flex; flex-direction: column; }
+.attachment-card .card-name { font-size: var(--fm-text-ui); font-weight: 500; color: var(--fm-ink); }
+.attachment-card .card-size { font-size: var(--fm-text-caption); color: var(--fm-slate); }
+.pdf-frame .file-name, .attachment-card .file-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+</style>

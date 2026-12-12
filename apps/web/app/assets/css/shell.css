@@ -267,6 +267,26 @@
 .empty p { margin: 0 0 var(--fm-space-md); }
 .empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--fm-space-sm); }
 
+/* Media page (card media-5, DESIGN.md `media-view`): a vault file in the content view. */
+.media-title { overflow-wrap: anywhere; }
+.media-meta { margin: calc(-1 * var(--fm-space-xxs)) 0 var(--fm-space-sm); color: var(--fm-slate); }
+/* The ghost buttons' text lines up with the title (their 8px padding pulled back). */
+.media-actions { display: flex; flex-wrap: wrap; gap: var(--fm-space-xxs); margin: 0 0 var(--fm-space-md) calc(-1 * var(--fm-space-xs)); }
+.media-actions .icon { width: 1rem; height: 1rem; }
+.media-stage { display: flex; justify-content: center; overflow: auto; margin: 0 0 var(--fm-space-md); }
+.media-zoom { flex: none; padding: 0; border: 0; border-radius: var(--fm-radius-sm); background: none; cursor: zoom-in; }
+.media-zoom:focus-visible { outline: var(--fm-focus-width) solid var(--fm-primary); outline-offset: 0.25rem; }
+.media-zoom img { display: block; max-width: 100%; max-height: 70vh; border-radius: var(--fm-radius-sm); }
+.media-stage:not(.media-zoomed) .media-zoom { max-width: 100%; }
+/* Actual size: from the left edge, scrolling inside the stage when larger than the page. */
+.media-zoomed { justify-content: flex-start; }
+.media-zoomed .media-zoom { cursor: zoom-out; }
+.media-zoomed .media-zoom img { max-width: none; max-height: none; }
+@media (max-width: 47.99rem) {
+  .media-actions { margin: var(--fm-space-md) 0 0 calc(-1 * var(--fm-space-xs)); }
+  .media-actions > * { min-height: 2.75rem; }
+}
+
 /* Note page (UI-5, prototype § Note): icon, title, properties, Markdown mode, save state.
    The blocks' own styles ship with the editor (packages/editor-blocks BlockEditor.vue). */
 .page.page-full { max-width: none; }

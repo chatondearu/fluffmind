@@ -39,7 +39,9 @@ renamed and deleted from there; a vault setting hides the special folders.
 - Row menu `rowMenu('file', rights)` in `utils/tree-menu.ts`: Open (new tab), Copy link, then for
   writers on a local vault Move to…, Rename… (**the field edits the stem only; the extension is a
   fixed suffix, not editable**, owner 2026-12-11), Delete… (A2's confirm, `DELETE attachmentApi`).
-  File row click opens the file in a new tab (`rel="noopener noreferrer"`).
+  File row click opens the file in a new tab (`rel="noopener noreferrer"`). **Since
+  [[media-5-in-app-viewer]] (2026-12-13)** a plain click opens it in the app's content view
+  (`/v/<vault>/f/<path>`); ⌘/Ctrl- and middle-click keep the raw file in a new tab.
 - "Copy link" copies Markdown that links the file, as a note row copies `[[id]]`, never its URL:
   `attachmentLink('', path, attachments)` (`[[name]]`, `[[path]]` when the name is not unique, a
   Markdown link with the encoded vault path when the name holds `# | [ ] ^`).

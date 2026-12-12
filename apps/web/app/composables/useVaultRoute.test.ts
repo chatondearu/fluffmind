@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { attachmentApi, noteApi, notePath, tagPath, vaultApi } from './useVaultRoute'
+import { attachmentApi, filePath, noteApi, notePath, tagPath, vaultApi } from './useVaultRoute'
 
 describe('vaultApi', () => {
   it('names the vault of every UI call', () => {
@@ -20,6 +20,13 @@ describe('tagPath', () => {
   it('names the vault, remote ones too', () => {
     expect(tagPath('handbook', 'to do')).toBe('/v/handbook/tag/to%20do')
     expect(tagPath('dedibox~notes', 'idea')).toBe('/v/dedibox~notes/tag/idea')
+  })
+})
+
+describe('filePath', () => {
+  it('keeps folder slashes and encodes each segment, remote vaults too', () => {
+    expect(filePath('handbook', 'projects/attachments/a b#1.png')).toBe('/v/handbook/f/projects/attachments/a%20b%231.png')
+    expect(filePath('dedibox~notes', 'doc.pdf')).toBe('/v/dedibox~notes/f/doc.pdf')
   })
 })
 

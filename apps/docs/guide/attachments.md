@@ -148,9 +148,17 @@ older commit. Removing it from the history means rewriting it (for example with
 
 Files show in the sidebar tree, with the notes of their folder (folders first, then notes and
 files by name). A file row shows its full name (`photo.png`); hover it for its name and size.
-Click it to open the file in a new tab. Its menu (`⋯`, right-click or long press):
+Click it to open the file in FluffMind, in place of the note: its name, size and folder, the
+actions below, then the image or the PDF. The page has its own address (`/v/<vault>/f/<path>`),
+so you can share it and the browser's Back button returns to where you were. An image fits the
+page; click it to see it at its actual size, and again to fit it. A PDF shows in the same viewer
+as in a note. **Ctrl-click** (**⌘-click** on a Mac) or a middle-click opens the file itself in a
+new browser tab instead. Renaming or moving the file from there keeps you on it; deleting it
+takes you to the vault's home. A file that is no longer there says "File not found".
 
-- **Open** and **Copy link** for everyone who can read the vault. Copy link copies the Markdown
+Its menu (`⋯`, right-click or long press):
+
+- **Open** (the file itself, in a new tab) and **Copy link** for everyone who can read the vault. Copy link copies the Markdown
   that links the file (`[[photo.png]]`, or `[[assets/photo.png]]` when two files share a name),
   never its address.
 - **Move to…**, **Rename…** and **Delete…** for people who can write, on a vault of this computer

@@ -226,6 +226,17 @@
     "welcome": "Bienvenue",
     "workspaceSettings": "paramètres workspace"
   },
+  "media": {
+    "actions": "Actions du fichier",
+    "actualSize": "Afficher en taille réelle",
+    "fit": "Ajuster à la page",
+    "missing": {
+      "body": "{path} n’est pas dans ce vault : il a été déplacé ou supprimé.",
+      "heading": "Fichier introuvable",
+      "home": "Aller à l’accueil du vault"
+    },
+    "openNewTab": "Ouvrir dans un nouvel onglet"
+  },
   "note": {
     "conflict": "Le fichier a changé sur le disque depuis son ouverture : votre modification n’est pas enregistrée. Copiez-la, puis rechargez la page pour voir le fichier.",
     "error": "Erreur",
