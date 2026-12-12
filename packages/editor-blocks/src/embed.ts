@@ -1,6 +1,7 @@
 import { blocksToMarkdown } from './blocks-to-markdown'
 import { parseMarkdownToDocument } from './document'
 import { embedSize } from './files'
+import { markdownProcessor } from './remark'
 import type { BlockNode } from './types'
 
 // Embed or link (PRD-048 § 6, R4): a file line shows the file (`![](x)`, an image block) or a
@@ -74,15 +75,49 @@ export function fileMenuItems(block: BlockNode, opts: { readonly: boolean, open:
   return items
 }
 
+/** A link destination at the start of a string: `<…>`, else up to a space or an unopened `)`. */
+function destinationLength(source: string): number {
+  const angled = /^<(?:\\.|[^\\>])*>/.exec(source)
+  if (angled) return angled[0].length
+  let depth = 0
+  let i = 0
+  for (; i < source.length && !/\s/.test(source[i]!); i++) {
+    if (source[i] === '\\') i++
+    else if (source[i] === '(') depth++
+    else if (source[i] === ')' && depth-- === 0) break
+  }
+  return i
+}
+
+/**
+ * The Markdown link `raw` with a new text and/or destination (null: kept as written); its title,
+ * spacing and a kept text's inline formatting stay byte for byte. Null when `raw` is no link.
+ */
+function spliceLink(raw: string, text: string | null, destination: string | null): string | null {
+  const paragraph = markdownProcessor.parse(raw).children[0]
+  const link = paragraph?.type === 'paragraph' ? paragraph.children[0] : undefined
+  if (link?.type !== 'link' || !raw.startsWith('[')) return null
+  const close = raw.indexOf('](', link.children.at(-1)?.position?.end.offset ?? 1)
+  if (close === -1) return null
+  const start = close + 2 + /^\s*/.exec(raw.slice(close + 2))![0].length
+  const end = start + destinationLength(raw.slice(start))
+  const label = text ?? raw.slice(1, close)
+  return `[${label}${raw.slice(close, start)}${destination ?? raw.slice(start, end)}${raw.slice(end)}`
+}
+
 /**
  * A chip after its Edit form (decision 1): its line in the same form, Markdown link or wikilink,
  * with link text `text` and target `path`; a wikilink that cannot hold them (`[`, `]`, `|` or a
- * line break) becomes a Markdown link.
+ * line break) becomes a Markdown link. In a Markdown link only the changed part is rewritten.
  */
 export function editFileBlock(block: BlockNode, text: string, path: string): BlockNode {
   if (block.embed && !/[[\]|\n]/.test(path) && !/[[\]\n]/.test(text))
     return { ...block, url: path, alt: text, raw: text ? `[[${path}|${text}]]` : `[[${path}]]` }
   const escaped = text.replace(/[\\[\]]/g, '\\$&')
-  const destination = /[\s()]/.test(path) ? `<${path.replace(/[<>]/g, '\\$&')}>` : path
-  return { ...block, embed: false, url: path, alt: text, raw: `[${escaped}](${destination})` }
+  // An empty destination before a title needs `<>`, or the title reads as the destination.
+  const destination = !path || /[\s()]/.test(path) ? `<${path.replace(/[<>]/g, '\\$&')}>` : path
+  const spliced = block.embed
+    ? null
+    : spliceLink(block.raw ?? '', text === block.alt ? null : escaped, path === block.url ? null : destination)
+  return { ...block, embed: false, url: path, alt: text, raw: spliced ?? `[${escaped}](${destination})` }
 }

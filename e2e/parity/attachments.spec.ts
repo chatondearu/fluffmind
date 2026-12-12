@@ -49,7 +49,18 @@ async function addReader (request: APIRequestContext, url: string) {
 }
 
 /** Fires a paste carrying one file (a screenshot has no text) on a line, as the browser does. */
-function pasteFile (loc: Locator, file: { name: string, type: string, bytes?: number[], size?: number }) {
+/** A right-click or a touch long press on `field` is the browser's: the line's file menu stays shut. */
+async function expectNoFileMenu (page: Page, field: Locator) {
+  const native = await field.evaluate(el => el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))
+  expect(native).toBe(true)
+  await field.dispatchEvent('pointerdown', { pointerType: 'touch' })
+  // Longer than the context menu's long-press delay (700 ms).
+  await page.waitForTimeout(1000)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await field.dispatchEvent('pointerup', { pointerType: 'touch' })
+}
+
+function pasteFile (loc: Locator,file: { name: string, type: string, bytes?: number[], size?: number }) {
   return loc.evaluate((el, f) => {
     const dt = new DataTransfer()
     dt.items.add(new File([f.bytes ? new Uint8Array(f.bytes) : new Uint8Array(f.size ?? 0)], f.name, { type: f.type }))
@@ -681,6 +692,10 @@ test('attachments: embed or link, the chip\'s Edit, /embed, /image and /media (c
     await expect(page.getByRole('menu', { name: 'Actions for photo.png' }).getByRole('menuitem')).toHaveText(['Edit', 'Open', 'Delete file'])
     await page.keyboard.press('Escape')
 
+    // The image's fields keep the browser's own menu too.
+    await sized.focus()
+    await expectNoFileMenu(page, sized.locator('input[data-field="url"]'))
+
     // The chip's Edit: link text and path, written in its own form (a wikilink); hidden on blur.
     const photoChip = main.getByTestId('file-block').nth(1)
     await photoChip.focus()
@@ -689,6 +704,7 @@ test('attachments: embed or link, the chip\'s Edit, /embed, /image and /media (c
     await page.keyboard.press('Enter')
     const linkText = photoChip.getByRole('textbox', { name: 'Link text' })
     await expect(linkText).toBeFocused()
+    await expectNoFileMenu(page, linkText)
     await linkText.fill('The photo')
     await photoChip.getByRole('textbox', { name: 'Path' }).fill('attachments/photo.png')
     await expect.poll(() => readFileSync(note, 'utf8')).toBe(EMBED_NOTE.replace('[[photo.png]]\n', '[[attachments/photo.png|The photo]]\n'))

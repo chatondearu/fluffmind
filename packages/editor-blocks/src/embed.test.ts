@@ -72,4 +72,22 @@ describe('editFileBlock', () => {
     const md = editFileBlock(one('[[spec.pdf]]'), 'a [b]', 'spec.pdf')
     expect([md.raw, md.embed]).toEqual(['[a \\[b\\]](spec.pdf)', false])
   })
+
+  const edit = (line: string, text: string | null, path: string | null) => {
+    const block = one(line)
+    return editFileBlock(block, text ?? block.alt!, path ?? block.url!).raw
+  }
+
+  it('keeps the title when the text or the path changes', () => {
+    expect(edit('[x](a.pdf "T")', 'y', null)).toBe('[y](a.pdf "T")')
+    expect(edit('[x](a.pdf "T")', null, 'b c.pdf')).toBe('[x](<b c.pdf> "T")')
+    expect(edit('[x](<a b.pdf> \'T (1)\')', 'y', 'c.pdf')).toBe('[y](c.pdf \'T (1)\')')
+    expect(edit('[x](a(1).pdf (T))', 'y', null)).toBe('[y](a(1).pdf (T))')
+    expect(edit('[x](a.pdf "T")', null, '')).toBe('[x](<> "T")')
+  })
+
+  it('keeps the link text\'s inline formatting when only the path changes', () => {
+    expect(edit('[The **spec**](x.pdf)', null, 'new.pdf')).toBe('[The **spec**](new.pdf)')
+    expect(edit('[`a](b)` \\[c\\]](x.pdf)', null, 'new.pdf')).toBe('[`a](b)` \\[c\\]](new.pdf)')
+  })
 })
