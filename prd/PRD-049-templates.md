@@ -85,7 +85,7 @@ note they are writing. FluffMind only knows Foam's daily-note template (`.foam/t
 - [ ] **New from template** (T2): "From template…" as the third item of the root "+" menu
       ([[../foam/board/tree-root-new-menu|tree-root-new-menu]]) and "New note from template…"
       after "New note here" in a folder row's menu → the palette in a `template` mode (templates by
-      title, filtered as typed; empty state "No templates in <folder>/" with a hint) → creates
+      file name, § 9 D8, filtered as typed; empty state "No templates in <folder>/" with a hint) → creates
       `untitled` (`untitled-2`, …) in that folder with the expanded template as its whole content,
       `foam_template` dropped, and opens it. A `title` in the template's frontmatter is copied: the
       new note has none (§ 9 D7). `{{title}}` / `FOAM_TITLE` = "Untitled" (localised),
@@ -136,6 +136,14 @@ note they are writing. FluffMind only knows Foam's daily-note template (`.foam/t
 | D5 | A templates folder with a leading `/` (`/meta/templates`) is refused as absolute. |
 | D6 | Vault owners (admins and the solo owner included) edit it through a new route, `PUT /api/vaults/{vault}/templates`. The admin route accepts the field too; the admin gate does not change. |
 | D7 | A new note from a template gets the template's `title` when the note has none. |
+
+### Owner decisions (2026-12-12, T2/T3 preparation)
+
+| # | Decision |
+| - | -------- |
+| D8 | The template picker labels each template by its file name without `.md`, its path as caption, sorted by file name (a template's indexed title is often `{{title}}`). |
+| D9 | The tree root "+" keeps its name "Add a note to the root" / "Ajouter une note à la racine" with the third item "From template…". |
+| D10 | A note save keeps its frontmatter text (comments, quoting, list style) in a separate card, [[../foam/board/note-frontmatter-lossless-save|note-frontmatter-lossless-save]], before T3; T3 keeps its "comment kept" acceptance. |
 
 ### Assumptions (planner, 2026-12-10; open to the owner's review, none blocks a card)
 

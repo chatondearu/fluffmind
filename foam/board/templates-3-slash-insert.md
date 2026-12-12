@@ -10,7 +10,7 @@ Epic: [[epic-templates]] · PRD [[../../prd/PRD-049-templates|PRD-049]] § 6 (in
 [[../../plans/PLAN-049-templates|PLAN-049]] (T3). Size L. After T2 (reuses its palette `template`
 mode, `expandTemplate`, `templatesOf`), [[media-4-embed-link-modes]] (both edit
 `slash-commands.ts`) and [[note-frontmatter-lossless-save]] (the save must keep the note's YAML
-text for this card's acceptance).
+text for this card's acceptance; PRD-049 D10, owner 2026-12-12).
 
 ## What main has (checked 2026-12-12)
 

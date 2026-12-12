@@ -36,8 +36,8 @@ note from a picked template, variables filled, and open it.
   in `caption`; empty state) and the two menu items.
 - `utils/templates.ts` (pure, tests):
   - `templatesOf(notes, folder)`: notes whose id is under the folder, labelled and sorted by file
-    name (a template's indexed title is often `{{title}}`: unquoted `{{…}}` is not valid YAML, so
-    the heading wins);
+    name (PRD-049 D8, owner 2026-12-12: a template's indexed title is often `{{title}}`, since
+    unquoted `{{…}}` is not valid YAML and the heading wins);
   - `expandTemplate(text, { title, now, locale })`: Obsidian `{{title}}`, `{{date}}`
     (`YYYY-MM-DD`), `{{time}}` (`HH:mm`), `{{date:FORMAT}}`, `{{time:FORMAT}}` (tokens `YYYY YY
     MMMM MMM MM M DD D Do dddd ddd HH H hh h mm ss A a WW W X`, `[literal]`; month and day names in
@@ -51,7 +51,8 @@ note from a picked template, variables filled, and open it.
   (`VaultInfo.templates`), filtered as typed; empty state "No templates in <folder>/" + "Add notes
   to that folder to use them as templates".
 - Menus: `utils/tree-menu.ts` `RowAction` gains `newFromTemplate`; `rowMenu` puts it after
-  `newNote` for folders and third in the root menu (writers only). `RowMenuItems.vue` runs it:
+  `newNote` for folders and third in the root menu (writers only); the root "+" keeps its name "Add
+  a note to the root" / "Ajouter une note à la racine" (PRD-049 D9, owner 2026-12-12). `RowMenuItems.vue` runs it:
   palette `template` → `GET` the template note → `useShell().newNote(vault, folder, content)` (an
   optional content argument; name `untitled`, `untitled-2`, …), content =
   `fromTemplate(expandTemplate(template, { title: t('note.untitled'), … }))`. A `title` in the

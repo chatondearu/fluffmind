@@ -8,7 +8,7 @@ blocked_by: []
 
 Epic: [[epic-templates]] (prerequisite of [[templates-3-slash-insert]]) · PRD
 [[../../prd/PRD-049-templates|PRD-049]] § 6 ("the note's own frontmatter text stays as written").
-Size M. Found while preparing T3 (2026-12-12).
+Size M. Found while preparing T3; a card of its own before T3 (PRD-049 D10, owner 2026-12-12).
 
 ## Problem
 
