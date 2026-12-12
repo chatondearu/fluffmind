@@ -194,6 +194,12 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
                 "/api/vaults/handbook/prefs/pins".into(),
                 Some(json!({ "pins": ["welcome"] })),
             ),
+            // PRD-049 § 9 D12: reading a vault reads its templates.
+            (
+                Method::GET,
+                "/api/vaults/handbook/templates/files".into(),
+                None,
+            ),
         ],
         Class::VaultWrite => vec![
             (
@@ -2078,6 +2084,7 @@ async fn a_device_credential_gets_the_ui_vault_routes_only() {
             for (method, uri, body) in routes(class, &format!("device-{who}")) {
                 let allowed = matches!(class, UiRead | UiWrite)
                     || uri.ends_with("/prefs/pins")
+                    || uri.ends_with("/templates/files")
                     || uri == "/api/session"
                     || uri == "/api/vaults";
                 let answer = call(app, bearer(&method, &uri, body, &token)).await;

@@ -460,6 +460,40 @@ async fn every_ui_call_on_a_remote_vault_answers_as_the_remote_does() {
     }
 }
 
+/// PRD-049 § 9 D12: the template routes name their vault in the path; relayed with the
+/// remote's id, read with the `read` role.
+#[tokio::test]
+async fn the_templates_of_a_remote_vault_are_read_through_the_proxy() {
+    let remote = team();
+    let templates = remote._dir.path().join("notes/templates");
+    std::fs::create_dir_all(&templates).unwrap();
+    std::fs::write(templates.join("My idea.md"), "date: {{date}}\n").unwrap();
+    let origin = serve(remote.app.clone()).await;
+    let local = local(None, None);
+    add(&local, &origin, "reader@example.org").await;
+    let get = |uri: &str| request(Method::GET, uri, None);
+
+    let base = "/api/vaults/dedibox~notes/templates/files";
+    let list = call(&local.app, get(base)).await;
+    assert_eq!(list.status, StatusCode::OK, "{}", list.text);
+    assert_eq!(
+        list.json()["templates"][0]["path"],
+        "templates/My idea.md",
+        "{}",
+        list.text
+    );
+    let one = call(&local.app, get(&format!("{base}/templates/My%20idea.md"))).await;
+    assert_eq!(one.status, StatusCode::OK, "{}", one.text);
+    assert_eq!(one.json()["text"], "date: {{date}}\n");
+    // A vault the account cannot read: the remote's 403.
+    let refused = call(
+        &local.app,
+        get("/api/vaults/dedibox~private/templates/files"),
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.text);
+}
+
 #[tokio::test]
 async fn only_allowlisted_routes_on_a_valid_registered_vault_leave() {
     let status = Arc::new(Mutex::new(StatusCode::OK));

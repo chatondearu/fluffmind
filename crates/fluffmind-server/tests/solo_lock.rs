@@ -220,6 +220,13 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
             "/api/vaults/default/prefs/pins",
             Some(json!({ "pins": ["secret"] })),
         ),
+        // PRD-049 § 9 D12: the templates of a vault.
+        (get.clone(), "/api/vaults/default/templates/files", None),
+        (
+            get.clone(),
+            "/api/vaults/default/templates/files/templates/a.md",
+            None,
+        ),
         // R6: agent access of a vault (its owner) and the agent routes (a token only).
         (get.clone(), "/api/vaults/default/agent", None),
         (
@@ -1105,6 +1112,8 @@ fn device_allowed(uri: &str) -> bool {
                 | "/api/vaults"
                 | "/api/session"
                 | "/api/vaults/default/prefs/pins"
+                | "/api/vaults/default/templates/files"
+                | "/api/vaults/default/templates/files/templates/a.md"
                 | "/logout"
         )
 }
@@ -1214,6 +1223,7 @@ async fn a_device_credential_opens_the_ui_vault_routes_only() {
         "/api/vaults",
         "/api/session",
         "/api/vaults/default/prefs/pins",
+        "/api/vaults/default/templates/files",
     ] {
         let answer = call(app, bearer(&Method::GET, uri, None, &token)).await;
         assert_eq!(answer.status, StatusCode::OK, "{uri}: {}", answer.text);

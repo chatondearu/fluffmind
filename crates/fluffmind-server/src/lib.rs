@@ -31,6 +31,7 @@ pub mod server;
 pub mod snapshot;
 pub mod spa;
 pub mod team;
+pub mod templates;
 pub mod vault;
 #[cfg(feature = "window")]
 pub mod window;

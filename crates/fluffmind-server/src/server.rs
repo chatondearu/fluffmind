@@ -92,25 +92,29 @@ pub(crate) const BODY_LIMIT: usize = 16 * 1024 * 1024;
 pub(crate) const REMOTE_API: u32 = 1;
 
 /// The routes a device credential (RS1, ADR-025 § 3) opens, in every mode: the UI vault
-/// routes (`Need::Ui`), the caller's pins, `/api/vaults`, `/api/session` and `/logout`.
+/// routes (`Need::Ui`), the `path_vault` routes, `/api/vaults`, `/api/session` and `/logout`.
 /// Everything else (admin, lock, account, sessions, agent tokens, GitHub, `/core/v1`, MCP,
 /// agents, pages) answers 403 to it, whatever the account's role.
 pub(crate) fn device_route(need: &Need, path: &str) -> bool {
     matches!(need, Need::Ui(_))
-        || pins_vault(path).is_some()
+        || path_vault(path).is_some()
         || matches!(path, "/api/vaults" | "/api/session" | "/logout")
 }
 
 /// The routes the local binary relays to a remote vault (RS3, ADR-025 § 1–2): the UI vault
 /// routes a device credential opens there, on one vault; `/api/events` as a stream (RS4).
 pub(crate) fn proxied_route(path: &str) -> bool {
-    pins_vault(path).is_some() || matches!(need(&Method::GET, path), Need::Ui(_))
+    path_vault(path).is_some() || matches!(need(&Method::GET, path), Need::Ui(_))
 }
 
-/// The vault of `/api/vaults/{vault}/prefs/pins` (R5c, the caller's pins).
-pub(crate) fn pins_vault(path: &str) -> Option<&str> {
+/// `(vault, rest)` of the routes that name their vault in the path and only need to read it:
+/// `/api/vaults/{vault}/prefs/pins` (R5c, the caller's pins) and `…/templates/files[/…]`
+/// (PRD-049 § 9 D12).
+pub(crate) fn path_vault(path: &str) -> Option<(&str, &str)> {
     let (vault, rest) = path.strip_prefix("/api/vaults/")?.split_once('/')?;
-    (rest == "prefs/pins").then_some(vault)
+    let ours =
+        rest == "prefs/pins" || rest == "templates/files" || rest.starts_with("templates/files/");
+    ours.then_some((vault, rest))
 }
 
 /// How often open event streams re-check their session when nothing else wakes them: a
@@ -524,6 +528,7 @@ pub fn router(config: Config) -> Result<Router, String> {
     let routes = api::routes()
         .merge(attachments::routes())
         .merge(prefs::routes())
+        .merge(crate::templates::routes())
         .merge(agent::routes())
         .merge(team::vault_routes())
         .merge(github::admin_routes())
@@ -749,7 +754,8 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
     }
     if let Some(rest) = path.strip_prefix("/api/vaults/") {
         // The caller's own pins (R5c): anyone who reads the vault may pin, so a write too.
-        if let Some(vault) = pins_vault(path) {
+        // Templates are read with it as well.
+        if let Some((vault, _)) = path_vault(path) {
             return Need::Vault(vault.to_string(), Role::Read);
         }
         // Grants and invitations of one vault.
