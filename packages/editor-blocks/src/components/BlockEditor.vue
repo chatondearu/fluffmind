@@ -113,8 +113,9 @@ const menuCommands = computed<BlockMenuCommand[]>(() => {
   const fileLine = (block?.type === 'image' || block?.type === 'file') && !block.uploading && !isReadonly.value
   return blockMenuCommands(list, {
     edit: fileLine,
-    // A callout with a list, code… cannot be turned into a text block without losing them.
-    convertible: !block || canConvert(block),
+    // A callout with a list, code… cannot be turned into a text block without losing them; a
+    // file line only turns into its embed or link (decision 5).
+    convertible: !block || (block.type !== 'image' && canConvert(block)),
     deleteFile: !!deletablePath(block),
     toggle: fileLine && toggleFileBlock(block!) ? (block!.type === 'image' ? 'toLink' : 'toEmbed') : undefined,
   })
