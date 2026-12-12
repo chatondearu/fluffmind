@@ -1,5 +1,6 @@
 import type { InjectionKey, Ref } from 'vue'
 
+import type { CodeHighlight } from './code-highlight'
 import type { EditorFiles } from './files'
 import type { PreviewLinks } from './inline-dom'
 import type { InlinePromptKind } from './inline-prompt'
@@ -37,6 +38,8 @@ export interface BlockEditorContext {
   openBlockMenu: (blockId: string, anchor: DOMRect) => void
   /** The host's vault files (image targets, uploads); undefined: none. */
   files: Ref<EditorFiles | undefined>
+  /** The host's code highlighter for unfocused code blocks; undefined: plain text. */
+  highlight: Ref<CodeHighlight | undefined>
   /** Uploads `files` into lines after this block, in order (paste, drop, picker): images, or chips. */
   insertFiles: (afterBlockId: string, files: File[], pasted?: boolean) => void
   /** "Show as embed" / "Show as link": the file line as the other kind (`toggleFileBlock`), focused. */
