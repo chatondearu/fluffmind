@@ -234,6 +234,32 @@ fn open_no_follow(path: &Path) -> Option<(std::fs::File, std::fs::Metadata)> {
     meta.is_file().then_some((file, meta))
 }
 
+/// The most templates `template_files` lists.
+const MAX_TEMPLATES: usize = 1_000;
+/// The largest template `template_file` answers.
+const MAX_TEMPLATE_BYTES: u64 = 1024 * 1024;
+
+/// `template_files`'s walk of `dir` (under `root`); symlinks are never entered nor listed.
+fn walk_templates(root: &Path, dir: &Path, files: &mut Vec<(String, u64)>) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') || IGNORED_DIRS.contains(&name.as_str()) {
+            continue;
+        }
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            walk_templates(root, &entry.path(), files)?;
+        } else if kind.is_file() && name.ends_with(".md") {
+            // Gone since `read_dir` listed it: skip it.
+            if let Ok(meta) = entry.metadata() {
+                files.push((relative(root, &entry.path()), meta.len()));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn not_a_folder() -> VaultError {
     VaultError::Conflict("The attachments folder is a symlink or not a folder".into())
 }
@@ -1247,6 +1273,66 @@ impl Vault {
             .await
             .map_err(std::io::Error::other)?
             .ok_or_else(not_found)
+    }
+
+    /// Every `.md` file under the templates folder `folder` (PRD-049 § 9 D12), indexed or not
+    /// (a template's `date: {{date}}` is no valid YAML): `(vault-relative path, size)` sorted by
+    /// path, at most `MAX_TEMPLATES`. The note walk's rules: content roots, no symlink (the
+    /// folder included), no dot segment. A missing folder is empty.
+    pub async fn template_files(&self, folder: &str) -> Result<Vec<(String, u64)>, VaultError> {
+        let dir = join_relative(&self.root, folder, "Templates folder")?;
+        if !in_content_roots(folder, &self.content_roots) || !self.resolves(&dir).await {
+            return Ok(Vec::new());
+        }
+        // Its case on disk (where case folds), as the index names its files.
+        let dir = tokio::fs::canonicalize(&dir).await?;
+        let root = self.root.clone();
+        let mut files = tokio::task::spawn_blocking(move || {
+            let mut files = Vec::new();
+            walk_templates(&root, &dir, &mut files).map(|()| files)
+        })
+        .await
+        .map_err(std::io::Error::other)??;
+        files.sort();
+        files.truncate(MAX_TEMPLATES);
+        Ok(files)
+    }
+
+    /// The text of one of `template_files`, as written: not found outside the folder, on a dot
+    /// segment or through a symlink (opened without following one); over
+    /// `MAX_TEMPLATE_BYTES` is refused (413).
+    pub async fn template_file(&self, folder: &str, rel: &str) -> Result<String, VaultError> {
+        let path = join_relative(&self.root, rel, "Template path")?;
+        let not_found = || VaultError::NotFound("Template not found".into());
+        let inside = self
+            .fold(rel)
+            .starts_with(&format!("{}/", self.fold(folder)));
+        if !inside
+            || !rel.ends_with(".md")
+            || !in_content_roots(rel, &self.content_roots)
+            || rel
+                .split('/')
+                .any(|s| s.starts_with('.') || IGNORED_DIRS.contains(&s))
+        {
+            return Err(not_found());
+        }
+        let bytes = tokio::task::spawn_blocking(move || {
+            use std::io::Read;
+            let (file, _) = open_no_follow(&path)?;
+            let mut bytes = Vec::new();
+            file.take(MAX_TEMPLATE_BYTES + 1)
+                .read_to_end(&mut bytes)
+                .ok()
+                .map(|_| bytes)
+        })
+        .await
+        .map_err(std::io::Error::other)?
+        .ok_or_else(not_found)?;
+        if bytes.len() as u64 > MAX_TEMPLATE_BYTES {
+            return Err(refused(413, "too-large", "A template is at most 1 MiB"));
+        }
+        // Invalid UTF-8 is replaced, as when a note is read.
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 
     /// The folder an upload goes to: `<folder>/attachments/` when the SPA names the note's

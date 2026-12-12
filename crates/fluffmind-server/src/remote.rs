@@ -46,7 +46,7 @@ use crate::attachments::{sniff, type_of_name};
 use crate::auth::{device_token, unix_now, Store, DEVICE_PREFIX, LOGIN_BODY_LIMIT};
 use crate::config::is_valid_id;
 use crate::server::{
-    delivery, is_loopback_host, json_body, pins_vault, proxied_route, requested_vault, ticks,
+    delivery, is_loopback_host, json_body, path_vault, proxied_route, requested_vault, ticks,
     ApiError, Delivery, Shared, SoloSession, BODY_LIMIT, REMOTE_API,
 };
 
@@ -1225,15 +1225,17 @@ pub(crate) async fn vaults(state: &Shared) -> Vec<Value> {
 }
 
 /// After the gate (local lock, JSON writes): a call on vault `<server>~<vault>` (`?vault=`, or
-/// the pins path's segment) leaves for that server (`relay`), never for the local handlers.
+/// a `path_vault` segment) leaves for that server (`relay`), never for the local handlers.
 pub(crate) async fn proxy(State(state): State<Shared>, request: Request, next: Next) -> Response {
-    let pins = pins_vault(request.uri().path()).map(str::to_string);
-    let vault = match &pins {
-        Some(vault) => Some(vault.clone()),
-        None => requested_vault(request.uri()),
+    // The vault named in the path, with what follows it.
+    let in_path =
+        path_vault(request.uri().path()).map(|(vault, rest)| (vault.to_string(), rest.to_string()));
+    let (vault, rest) = match in_path {
+        Some((vault, rest)) => (Some(vault), Some(rest)),
+        None => (requested_vault(request.uri()), None),
     };
     match vault.filter(|id| id.contains('~')) {
-        Some(id) => relay(&state, request, &id, pins.is_some()).await,
+        Some(id) => relay(&state, request, &id, rest).await,
         None => next.run(request).await,
     }
 }
@@ -1241,7 +1243,7 @@ pub(crate) async fn proxy(State(state): State<Shared>, request: Request, next: N
 /// `<origin><path>?<query, vault=<vault>>` with the device credential, method and body kept
 /// (ADR-025 § 6). The answer's status, `KEPT` headers and body come back, nothing else; a
 /// failure is a 502 (`judge`).
-async fn relay(state: &Shared, request: Request, local: &str, pins: bool) -> Response {
+async fn relay(state: &Shared, request: Request, local: &str, rest: Option<String>) -> Response {
     let refuse = |status, message: &str| ApiError::new(status, message).into_response();
     // As `/api/remotes*` (ADR-025 § 5); and another machine's app (its device credential)
     // never relays through this one.
@@ -1278,10 +1280,10 @@ async fn relay(state: &Shared, request: Request, local: &str, pins: bool) -> Res
     if row.status == "incompatible" {
         return unavailable(&row, "incompatible");
     }
-    let upstream = if pins {
-        format!("/api/vaults/{vault}/prefs/pins")
-    } else {
-        path.to_string()
+    // The path names the vault (then the query does not), else the query does.
+    let upstream = match &rest {
+        Some(rest) => format!("/api/vaults/{vault}/{rest}"),
+        None => path.to_string(),
     };
     let mut query: Vec<String> = request
         .uri()
@@ -1290,7 +1292,7 @@ async fn relay(state: &Shared, request: Request, local: &str, pins: bool) -> Res
         .split('&')
         .filter_map(query_pair)
         .collect();
-    if !pins {
+    if rest.is_none() {
         query.push(format!("vault={vault}"));
     }
     let query = match query.is_empty() {
@@ -1716,6 +1718,8 @@ mod tests {
             "/api/attachments",
             "/api/attachments/img/a.png",
             "/api/vaults/notes/prefs/pins",
+            "/api/vaults/notes/templates/files",
+            "/api/vaults/notes/templates/files/templates/a.md",
             "/api/events",
         ] {
             assert!(proxied_route(path), "{path}");
@@ -1729,6 +1733,8 @@ mod tests {
             "/api/remotes",
             "/api/notesx",
             "/api/vaults/notes/agent",
+            "/api/vaults/notes/templates",
+            "/api/vaults/notes/templates/filesx",
             "/api/admin/vaults",
             "/api/lock",
             "/core/v1/vaults/notes/notes",
