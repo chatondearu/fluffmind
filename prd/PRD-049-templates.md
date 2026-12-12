@@ -71,8 +71,13 @@ note they are writing. FluffMind only knows Foam's daily-note template (`.foam/t
 
 ### SPA (cards [[../foam/board/templates-2-new-from-template|T2]], [[../foam/board/templates-3-slash-insert|T3]])
 
-- [ ] **Templates** = notes whose id is under the vault's `templates` folder (from `useVaultNotes`,
-      no new route); content from `GET /api/notes/{id}`.
+- [ ] **Templates** = the `.md` files under the vault's `templates` folder, indexed or not (§ 9
+      D12): `GET /api/vaults/{vault}/templates/files` → `{ templates: [{ path, size }] }` (the note
+      walk's rules: content roots, no symlink, no dot segment; sorted by path, at most 1 000), and
+      `GET …/templates/files/{*path}` → `{ path, text }` as written (inside the folder only, no
+      symlink followed, over 1 MiB refused). Both need the `read` role, open to a device
+      credential and relayed to a remote vault; an older remote gives the picker "This server is
+      too old for templates".
 - [ ] **Variables** (one pure function `expandTemplate(text, { title, now, locale })`, tests):
       - Obsidian: `{{title}}`, `{{date}}` (`YYYY-MM-DD`), `{{time}}` (`HH:mm`), `{{date:FORMAT}}`,
         `{{time:FORMAT}}` with the moment tokens `YYYY YY MMMM MMM MM M DD D Do dddd ddd HH H hh h
@@ -145,6 +150,7 @@ note they are writing. FluffMind only knows Foam's daily-note template (`.foam/t
 | D9 | The tree root "+" keeps its name "Add a note to the root" / "Ajouter une note à la racine" with the third item "From template…". |
 | D10 | A note save keeps its frontmatter text (comments, quoting, list style) in a separate card, [[../foam/board/note-frontmatter-lossless-save|note-frontmatter-lossless-save]], before T3; T3 keeps its "comment kept" acceptance. |
 | D11 | (2026-12-12, #272 option (c)) The server already keeps a blocks-mode save's frontmatter as written (`parser.rs` `patch_note_file`, unchanged keys byte for byte); `note-frontmatter-lossless-save` closes as an e2e guard test and no longer blocks T3. Markdown mode's rebuilt YAML and a changed key's lost inline comment / list style go to [[../foam/board/note-frontmatter-source-fidelity|note-frontmatter-source-fidelity]] (backlog). |
+| D12 | (2026-12-12) The server gets two read routes for the raw template text (supersedes § 6 "no new route"): a template may hold unquoted variables in its frontmatter (`date: {{date}}`, as in Obsidian), which the YAML parser refuses, so the index skips it, and `GET /api/notes/{id}` returns parsed frontmatter, not the file text. |
 
 ### Assumptions (planner, 2026-12-10; open to the owner's review, none blocks a card)
 
