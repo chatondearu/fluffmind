@@ -16,15 +16,14 @@ guarded by [[note-frontmatter-lossless-save]]).
 
 - `packages/editor-blocks/src/slash-commands.ts`: `filterSlashCommands(query, label, mode,
   canUpload)`; upload entries are offered from a host flag (`canUpload`), the pattern to follow.
-- T2 ([[templates-2-new-from-template]], PR #278, re-checked 2026-12-12 on its branch): the raw
+- T2 ([[templates-2-new-from-template]], #278 merged, checked on main 2026-12-12): the raw
   template routes (PRD-049 D12) `GET /api/vaults/{vault}/templates/files` → `{ templates: [{ path,
   size }] }` and `…/templates/files/{*path}` → `{ path, text }` as written (`read` role, relayed to
   a remote vault), called through `useVaultRoute.ts` `templatesApi(vault, path?)`;
   `utils/templates.ts` `templatesOf(files)` (picker rows) and `expandTemplate(text, { title, now,
   locale })` (Obsidian `{{…}}` and Foam `$FOAM_…`, frontmatter included);
   `utils/daily-note.ts` `fromTemplate(text)` drops `foam_template` (and a frontmatter left
-  empty); `utils/palette.ts` mode `template`, group `templates`. If #278 lands with other names,
-  use what it merged.
+  empty); `utils/palette.ts` mode `template`, group `templates`.
 - `NoteEditor.vue` keeps the frontmatter as a plain object (`frontmatter` ref, edited by
   `ShellNoteProperties` `v-model`) and saves it through `utils/note-source.ts`
   `buildNoteSourceFile`; in blocks mode the binary's `parser.rs` `patch_note_file` keeps unchanged

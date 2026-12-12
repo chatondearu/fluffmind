@@ -174,3 +174,15 @@ Attachments shipped (PRD-046, A1a–A4) but feel unfinished:
 Plan: [[../plans/PLAN-048-media-rework|PLAN-048]]. Cards on [[../foam/board/epic-media|epic-media]]:
 MR0 drop guard and quiet image block (no dependency) · MR1 server → MR2 tree · MR3 note-folder
 uploads and chips (after MR0, MR1) → MR4 embed / link modes and slash.
+
+## 12. Decisions for MR4 (owner, 2026-12-12)
+
+| # | Decision |
+| - | -------- |
+| D1 | A chip's "Edit" opens a focused form like the image's (link text, path), hidden on blur; ends MR3's "Markdown mode only" rule (decision 10a). |
+| D2 | "Show as link" is hidden for a sized Obsidian embed (`![[x.png\|300]]`): a conversion only changes the `!` (plus the file name filled into an empty link text). |
+| D3 | The block `⋯` shows on hover or focus on desktop, always on touch widths. |
+| D4 | The block context menu ships as a floating menu on touch too (long press); `⋯` is the touch path until the menus' bottom sheet. |
+| D5 | "Turn into" on a file line lists only the item that changes it ("Embed" or "Link"). |
+| D6 | `/embed` picker: the note's folder and its `attachments/` first, then by path; fuzzy on name and path. |
+| D7 | MR4 stays one card, size L. |

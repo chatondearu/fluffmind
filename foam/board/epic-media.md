@@ -29,7 +29,7 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks.
 | MR1 | [[media-1-server-folder-uploads-file-moves]] | M | — | server (upload `folder=`, `PATCH /api/attachments`, relink) |
 | MR2 | [[media-2-tree-files]] | L | MR1, [[tree-long-names]], [[tree-root-new-menu]] | SPA (file rows, menu, drag, "Show special folders") |
 | MR3 | [[media-3-drop-and-chips]] | M | MR0, MR1 | editor + SPA (note-folder uploads, chips) |
-| MR4 | [[media-4-embed-link-modes]] | M | MR3 | editor (convert, `/embed`, `/image`, `/media`) + metrics + docs |
+| MR4 | [[media-4-embed-link-modes]] | L | MR3 | editor (convert, `/embed`, `/image`, `/media`) + metrics + docs |
 
 ## Acceptance
 
