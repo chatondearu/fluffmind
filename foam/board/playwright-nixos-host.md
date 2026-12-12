@@ -1,6 +1,6 @@
 ---
 title: "docs(dev): run Playwright (e2e parity, cda-design-loop) on the NixOS dev host"
-status: ready
+status: in-progress
 priority: P2
 updated: 2026-12-12
 ---

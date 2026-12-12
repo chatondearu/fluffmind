@@ -102,6 +102,10 @@ pnpm run test:parity --project=prototype
 pnpm run test:parity --grep @ui-redesign-3-app-shell   # one card's items
 ```
 
+On the NixOS dev host, Chromium needs the host's `browser-qa.nix` (nix-ld libraries and the two
+`PLAYWRIGHT_*` variables, in a login shell started after it: `printenv
+PLAYWRIGHT_HOST_PLATFORM_OVERRIDE` must print `ubuntu24.04-x64`); details in the root `AGENTS.md` § Toolchain.
+
 The app target locally (what CI does); the suite starts and stops its instances itself:
 
 ```sh
@@ -116,7 +120,8 @@ pnpm run test:parity:app:alt-ports                    # the same on 18788–1879
 `fluffmind serve --data-dir target/parity-vault/data`.
 
 Screenshot tests run on Linux only (the baselines are rendered there; fonts differ elsewhere). Set
-`PARITY_SCREENSHOTS=1` to run them anyway. To re-render the baselines after an owner-approved prototype
+`PARITY_SCREENSHOTS=1` to run them anyway. On the NixOS dev host they run but may differ (fonts):
+that is expected, CI's `parity-ui` is the reference, never re-render baselines from there. To re-render the baselines after an owner-approved prototype
 change, run `pnpm run test:parity:update` on Linux (or take the `parity-ui-baselines` artifact of the CI
 job) and commit `__screenshots__/`.
 
