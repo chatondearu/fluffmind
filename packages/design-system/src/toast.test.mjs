@@ -1,7 +1,7 @@
 // useToast: info toasts auto-dismiss, errors stay until closed, copy never claims a failed copy.
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
-import { TOAST_DURATION_MS, useToast } from './toast.ts'
+import { ACTION_TOAST_DURATION_MS, TOAST_DURATION_MS, useToast } from './toast.ts'
 
 test('info toasts leave after the duration, errors stay', () => {
   mock.timers.enable({ apis: ['setTimeout'] })
@@ -24,6 +24,23 @@ test('an action runs once and closes its toast', () => {
   act(id)
   assert.equal(runs, 1)
   assert.equal(toasts.value.length, 0)
+})
+
+test('an action toast lasts 10 s and its time stops while paused', () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const { toasts, show, pause, resume } = useToast()
+  const id = show('Template inserted', 'info', { label: 'Undo', run: () => {} })
+  mock.timers.tick(TOAST_DURATION_MS)
+  assert.equal(toasts.value.length, 1)
+  pause(id)
+  mock.timers.tick(ACTION_TOAST_DURATION_MS)
+  assert.equal(toasts.value.length, 1)
+  resume(id)
+  mock.timers.tick(ACTION_TOAST_DURATION_MS - TOAST_DURATION_MS - 1)
+  assert.equal(toasts.value.length, 1)
+  mock.timers.tick(1)
+  assert.equal(toasts.value.length, 0)
+  mock.timers.reset()
 })
 
 test('copy toasts the failure as an error when the clipboard refuses', async () => {

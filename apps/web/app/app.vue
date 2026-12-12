@@ -15,6 +15,6 @@ const { message: announced } = useRouteAnnouncer()
   <NuxtLayout>
     <NuxtPage />
   </NuxtLayout>
-  <FluffmindToaster :close-label="t('common.close')" />
+  <FluffmindToaster :close-label="t('common.close')" :action-hint="action => t('common.toastActionHint', { action })" />
   <WindowCloseDialog />
 </template>
