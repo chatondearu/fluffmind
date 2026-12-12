@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { cachedAttachments } from '../../composables/useAttachments'
 import { MOD } from '../../composables/useShell'
 import { attachmentLink } from '../../utils/attachments'
-import { rowMenu, vaultRights, type RowAction } from '../../utils/tree-menu'
+import { rightsIn, rowMenu, type RowAction } from '../../utils/tree-menu'
 
 // The items of a note or folder row (PRD-047 D1a), one list for every way its menu opens: the
 // `⋯` button, a right-click and a long press (`VaultTreeItem`), and the top bar's note menu.
@@ -25,8 +25,7 @@ const { state, go, openSplit, copyLink, showMarkdown, newNote, newFromTemplate, 
 const { vaults } = useVaults()
 const { pins, toggle } = usePins(() => props.vault)
 const pinned = computed(() => pins.value.includes(props.path))
-// A vault not (yet) in the list is read-only once the list is known, as `useVaults().current`.
-const items = computed(() => rowMenu(props.kind, vaultRights(vaults.value.find(v => v.id === props.vault) ?? { role: vaults.value.length ? 'read' : 'write' }), {
+const items = computed(() => rowMenu(props.kind, rightsIn(vaults.value, props.vault), {
   pinned: pinned.value,
   attach: !!props.attach,
 }))

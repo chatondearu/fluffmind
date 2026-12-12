@@ -46,7 +46,10 @@ file is a clear "File not found" state; a remote vault (`server~vault`) works re
 - [x] ⌘/Ctrl-click a row: the raw file in a new tab, the app stays where it was.
 - [x] Rename from the page: the URL follows; Delete: the vault home; a missing file: "File not
       found" with "Go to the vault home".
-- [x] Unit tests (`useVaultRoute`, `useShell` follow); Playwright: the media-5 test of
-      `e2e/parity/tree-move.spec.ts` (app target).
+- [x] A remote vault whose server cannot be reached shows the remote-unavailable state (Retry),
+      never "File not found" (`e2e/parity/remote.spec.ts`); a path with a dot segment renders no
+      `src` (`safeVaultPath`).
+- [x] Unit tests (`useVaultRoute`, `useShell` follow, `safeVaultPath`, `rightsIn`); Playwright:
+      the media-5 test of `e2e/parity/tree-move.spec.ts` (app target).
 - [x] `cda-design-loop` 375 / 768 / 1440, both themes (image fit and actual size, PDF card,
       "File not found"; on this host's Chromium, CI `parity-ui` stays the reference).

@@ -228,8 +228,7 @@
   },
   "media": {
     "actions": "File actions",
-    "actualSize": "Show at actual size",
-    "fit": "Fit to the page",
+    "actualSize": "Actual size",
     "missing": {
       "body": "{path} is not in this vault: it was moved or deleted.",
       "heading": "File not found",

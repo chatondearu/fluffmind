@@ -6,8 +6,9 @@ import { fileSize } from '@fluffmind/editor-blocks/src/files'
 import { useI18n } from 'vue-i18n'
 
 import { useAttachments } from '../../../../composables/useAttachments'
-import { isPdfAttachment } from '../../../../utils/attachments'
+import { isPdfAttachment, safeVaultPath } from '../../../../utils/attachments'
 import { parentFolder } from '../../../../utils/palette'
+import { remoteFailure } from '../../../../utils/remotes'
 
 // An attachment shown in the content view, `/v/<vault>/f/<path>` (card media-5): name, size and
 // folder, the tree row's actions, then the image (fit to the page, a click toggles its actual
@@ -27,16 +28,28 @@ const path = computed(() => {
 watch(vault, v => rememberVaultId(v), { immediate: true })
 const mobile = useMobile()
 const { readOnly } = useVaults()
-const { attachments } = useAttachments(vault)
+const { attachments, error, refresh } = useAttachments(vault)
 
 const name = computed(() => path.value.slice(path.value.lastIndexOf('/') + 1))
 const folders = computed(() => parentFolder(path.value).split('/').filter(Boolean))
 const entry = computed(() => attachments.value?.find(a => a.path === path.value))
 const url = computed(() => attachmentApi(vault.value, path.value))
 const pdf = computed(() => isPdfAttachment(path.value))
-/** Not in the vault's list (once known), or the browser could not load it. */
+/** The browser could not load the file: the list is fetched again, to tell "gone" from "offline". */
 const broken = ref(false)
-const missing = computed(() => broken.value || (!!attachments.value && !entry.value))
+function failed() {
+  broken.value = true
+  void refresh()
+}
+// A remote vault's server that could not be reached is not a missing file (RS5).
+const unavailable = computed(() => remoteFailure(error.value))
+// A path the index never lists (a dot segment) renders nothing: no `src` the browser resolves
+// elsewhere on this origin.
+const missing = computed(() => !unavailable.value && (!safeVaultPath(path.value) || broken.value || (!!attachments.value && !entry.value)))
+async function retry() {
+  await refresh()
+  broken.value = false
+}
 const meta = computed(() => [entry.value && fileSize(entry.value.size), parentFolder(path.value) || t('tree.vaultRoot')].filter(Boolean).join(' · '))
 const zoomed = ref(false)
 useViewTitle(() => missing.value ? t('media.missing.heading') : name.value)
@@ -44,9 +57,10 @@ useViewTitle(() => missing.value ? t('media.missing.heading') : name.value)
 
 <template>
   <section class="pane" :aria-label="name">
-    <ShellPaneHeader :folders="folders" :current="name" :read-only="readOnly && !missing" />
+    <ShellPaneHeader :folders="folders" :current="name" :read-only="readOnly && !missing && !unavailable" />
     <ShellPage wide>
-      <div v-if="missing" class="empty" data-testid="empty-state">
+      <ShellRemoteUnavailable v-if="unavailable" :failure="unavailable" @retry="retry" />
+      <div v-else-if="missing" class="empty" data-testid="empty-state">
         <span class="i-lucide-file-x icon" aria-hidden="true" />
         <h2>{{ t('media.missing.heading') }}</h2>
         <i18n-t keypath="media.missing.body" tag="p">
@@ -73,11 +87,11 @@ useViewTitle(() => missing.value ? t('media.missing.heading') : name.value)
             type="button"
             class="media-zoom"
             :aria-pressed="zoomed"
-            :aria-label="zoomed ? t('media.fit') : t('media.actualSize')"
-            :title="zoomed ? t('media.fit') : t('media.actualSize')"
+            :aria-label="t('media.actualSize')"
+            :title="t('media.actualSize')"
             @click="zoomed = !zoomed"
           >
-            <img :src="url" :alt="name" referrerpolicy="no-referrer" data-testid="media-image" @error="broken = true">
+            <img :src="url" :alt="name" referrerpolicy="no-referrer" data-testid="media-image" @error="failed">
           </button>
         </div>
         <ShellMediaActions v-if="mobile" :vault="vault" :path="path" :name="name" />

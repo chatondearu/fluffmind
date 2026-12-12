@@ -9,6 +9,7 @@ import {
   isRemoteVault,
   relativeLink,
   resolveAttachment,
+  safeVaultPath,
   uploadError,
   uploadName,
   uploadPath,
@@ -111,6 +112,17 @@ describe('attachmentLinkText (the `[[` picker, card A3)', () => {
 
   it('tells a PDF from an image', () => {
     expect([isPdfAttachment('a/Doc.PDF'), isPdfAttachment('a.png'), isImageAttachment('a.pdf')]).toEqual([true, false, false])
+  })
+})
+
+describe('safeVaultPath (the media page, card media-5)', () => {
+  it('takes plain vault paths, refuses empty, dot and dot-dot segments', () => {
+    expect(safeVaultPath('a/attachments/b c#1.png')).toBe(true)
+    expect(safeVaultPath('x/../y.png')).toBe(false)
+    expect(safeVaultPath('./y.png')).toBe(false)
+    expect(safeVaultPath('a//y.png')).toBe(false)
+    expect(safeVaultPath('.git/config.png')).toBe(false)
+    expect(safeVaultPath('')).toBe(false)
   })
 })
 

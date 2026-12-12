@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 import { cachedAttachments } from '../../composables/useAttachments'
 import { attachmentLink } from '../../utils/attachments'
-import { rowMenu, vaultRights, type RowAction } from '../../utils/tree-menu'
+import { rightsIn, rowMenu, type RowAction } from '../../utils/tree-menu'
 
 // The media page's actions (card media-5): the tree file row's items, with the same rights
 // (`rowMenu('file', …)`): Open in new tab and Copy link for anyone, Move to…, Rename… and
@@ -15,7 +15,7 @@ const { t } = useI18n()
 const toast = useToast()
 const { state, moveTo } = useShell()
 const { vaults } = useVaults()
-const items = computed(() => rowMenu('file', vaultRights(vaults.value.find(v => v.id === props.vault) ?? { role: 'read' }))
+const items = computed(() => rowMenu('file', rightsIn(vaults.value, props.vault))
   .filter((a): a is Exclude<RowAction, 'separator'> => a !== 'separator'))
 
 function copyLink() {
