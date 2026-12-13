@@ -1,10 +1,12 @@
 ---
 title: "feat(editor): embed or link — convert a file line, /embed vault picker, /image and /media uploads"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-12
+updated: 2026-12-13
 blocked_by: [media-3-drop-and-chips]
 ---
+
+Shipped: PR #285 (merged 2026-12-12). Board status reconciled on 2026-12-13.
 
 Epic: [[epic-media]] · PRD [[../../prd/PRD-048-media-rework|PRD-048]] § 6 (editor), § 10, § 12 ·
 ADR [[../decisions/ADR-029-attachments-next-to-notes|ADR-029]] § 6 · Plan

@@ -1,10 +1,12 @@
 ---
 title: "feat(web): open media files in the content view (media-5)"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-13
 blocked_by: [media-2-tree-files]
 ---
+
+Shipped: PR #290 (merged 2026-12-13). Board status reconciled on 2026-12-13.
 
 Epic: [[epic-media]] · after [[media-2-tree-files]] (MR2), uses MR4's PDF embed
 ([[media-4-embed-link-modes]]). Maintainer request 2026-12-13, ships in 2.0.0-beta.6. Size M.
