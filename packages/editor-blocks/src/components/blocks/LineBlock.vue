@@ -7,7 +7,7 @@ import { useEditorT } from '../../editor-i18n'
 import { pastedFiles } from '../../files'
 import { writeInlinesToDom } from '../../inline-dom'
 import { inlinesToMarkdown, inlinesToPlainText } from '../../inlines'
-import { blockToLine, insertLink, lineInlines, lineToBlock, toggleWrap } from '../../line-block'
+import { blockToLine, insertLink, lineInlines, linePreview, lineToBlock, toggleWrap } from '../../line-block'
 import { isListBlock, orderedListNumber } from '../../list-utils'
 import { matchSlashQuery } from '../../slash-commands'
 import type { BlockNode } from '../../types'
@@ -53,7 +53,7 @@ function domText(): string {
 
 function render() {
   if (!root.value) return
-  writeInlinesToDom(root.value, lineInlines(props.block), editor?.preview.value)
+  writeInlinesToDom(root.value, lineInlines(props.block), linePreview(props.block, editor?.preview.value))
 }
 
 /** Shows the raw line, the caret at `offset` (the end when undefined). */

@@ -102,7 +102,9 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   to a remote vault); since UI-4 `GET /api/search?q=` is the palette's title, path and body search,
   `Index::find`; card `ui-redesign-inline-tags`: `GET /api/notes` gives each note `tags`, the
   `#tags` of its body in reading order, `parser.rs::extract_tags`, the editor chip rule outside code,
-  headings, link text and wikilinks; the SPA's `noteTags` puts them after the frontmatter `tags`; not
+  headings, link text and wikilinks; the editor chips and the source view follow the same rule, on
+  `apps/web/app/utils/fixtures/inline-tags.json`, run by `cargo test` and `vitest`; the SPA's
+  `noteTags` puts them after the frontmatter `tags`; not
   in `/core/v1`, MCP, agent tools or search); any other `/api/*` is a 404 (403 for a non-admin in team mode; R8
   removed the `FLUFFMIND_LEGACY_URL` proxy). Auth mode `none`: no `FLUFFMIND_CORE_TOKEN` + non-loopback `--host` exits
   with the S0 message unless `FLUFFMIND_ALLOW_OPEN=1`; every write must be JSON (CSRF

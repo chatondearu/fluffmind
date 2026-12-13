@@ -107,6 +107,11 @@ frontmatter `title` when the note has one, else the first-line heading (written 
 you edit it); with neither, it shows in grey what the note is called (the file name), and typing
 there adds a `#` heading.
 
+## Tags
+
+A note's tags are its frontmatter `tags` plus every `#tag` written in its text (letters, numbers,
+`_`, `-`, `/`, after a space or at the start of a line; not in code, headings, links or wikilinks).
+
 ## Callouts
 
 Callouts are Obsidian's: a quote whose first line is `[!type]`, then an optional fold marker

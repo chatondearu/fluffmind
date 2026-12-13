@@ -107,6 +107,8 @@ export interface PreviewLinks {
    * matches (`markdown`: a Markdown link's path rules, else a wikilink's). Absent: unresolved.
    */
   attachment?: (target: string, markdown: boolean) => string | null
+  /** No `#tag` chips: headings and link text hold no tag (`linePreview`). */
+  noTags?: boolean
 }
 
 /** A link to a vault file: opens it in a new tab; unresolved, it has no href (no "Create note"). */
@@ -126,11 +128,12 @@ function renderAttachmentLink(link: HTMLAnchorElement, href: string | null | und
   }
 }
 
-// `#tag` after a space or at the start, as the prototype marks tags in text.
-const TAG_RE = /(^|\s)#([\p{L}\p{N}_/-]+)/gu
+// `#tag` after a space or at the start. The same classes as the server's `extract_tags`
+// (Rust `is_whitespace`, `is_alphabetic`, `is_numeric`); table `fixtures/inline-tags.json`.
+const TAG_RE = /(^|\p{White_Space})#([\p{Alphabetic}\p{N}_/-]+)/gu
 
 function renderText(document: Document, value: string, preview?: PreviewLinks): Node[] {
-  if (!preview) return [document.createTextNode(value)]
+  if (!preview || preview.noTags) return [document.createTextNode(value)]
   const nodes: Node[] = []
   let last = 0
   for (const m of value.matchAll(TAG_RE)) {
@@ -206,8 +209,9 @@ function renderInline(document: Document, inline: InlineNode, preview?: PreviewL
   }
 
   const element = document.createElement(inline.type === 'strong' ? 'strong' : inline.type === 'emphasis' ? 'em' : 'a')
+  const inner = inline.type === 'link' && preview ? { ...preview, noTags: true } : preview
   const children = inline.children?.length
-    ? inline.children.flatMap(child => renderInline(document, child, preview))
+    ? inline.children.flatMap(child => renderInline(document, child, inner))
     : [document.createTextNode(inline.value || inline.url || '')]
   element.append(...children)
 

@@ -1,0 +1,21 @@
+[
+  { "name": "latin", "markdown": "#home first, then #UI and #ui", "tags": ["home", "UI", "ui"] },
+  { "name": "accents", "markdown": "#café #Éléphant #naïve", "tags": ["café", "Éléphant", "naïve"] },
+  { "name": "hindi", "markdown": "#हिंदी", "tags": ["हिंदी"] },
+  { "name": "thai", "markdown": "#สวัสดี", "tags": ["สวัสดี"] },
+  { "name": "pointed hebrew", "markdown": "#שָׁלוֹם", "tags": ["שָׁלוֹם"] },
+  { "name": "arabic with harakat", "markdown": "#مَرْحَبًا", "tags": ["مَرْحَبًا"] },
+  { "name": "circled letters", "markdown": "#Ⓐⓑ", "tags": ["Ⓐⓑ"] },
+  { "name": "digits only", "markdown": "#123 and #2024", "tags": ["123", "2024"] },
+  { "name": "language names", "markdown": "C# and F# are languages", "tags": [] },
+  { "name": "hex colour", "markdown": "the colour #fff", "tags": ["fff"] },
+  { "name": "url fragment", "markdown": "see https://example.com/page#part and x#y", "tags": [] },
+  { "name": "anchor link", "markdown": "[x](#h)", "tags": [] },
+  { "name": "link text", "markdown": "[text #link](note.md) then #after", "tags": ["after"] },
+  { "name": "wikilink", "markdown": "[[note #frag]] then #after", "tags": ["after"] },
+  { "name": "heading", "markdown": "# Title #h1\n\n## Part #h2\n\nbody #body", "tags": ["body"] },
+  { "name": "inline code", "markdown": "`a #code` then #after", "tags": ["after"] },
+  { "name": "fence", "markdown": "```\n#fenced\nx #also\n```\n\n#after", "tags": ["after"] },
+  { "name": "nested", "markdown": "#a/b #snake_case #kebab-case", "tags": ["a/b", "snake_case", "kebab-case"] },
+  { "name": "trailing punctuation", "markdown": "#done. #ok, #why? (#no)", "tags": ["done", "ok", "why"] }
+]
