@@ -38,7 +38,7 @@ maintaining two token systems.
 
 ## References
 
-- [[../../prd/PRD-037-agent-access-cli-skill|PRD-037]]
-- [[../../prd/PRD-036-mcp-workspace-tokens|PRD-036]]
+- [[../prd/PRD-037-agent-access-cli-skill|PRD-037]]
+- [[../prd/PRD-036-mcp-workspace-tokens|PRD-036]]
 - [[ADR-010-mcp-workspace-tokens|ADR-010]] (naming superseded; hash-only model kept)
 - `docs/superpowers/specs/2026-07-30-agent-access-cli-skill-design.md`

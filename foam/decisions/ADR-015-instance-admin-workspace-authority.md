@@ -77,7 +77,7 @@ owner, without membership, and without weakening owner isolation for non-admins.
 
 ## References
 
-- [[../../prd/PRD-041-admin-workspace-management|PRD-041]]
+- [[../prd/PRD-041-admin-workspace-management|PRD-041]]
 - Guards: `apps/web/server/utils/admin.ts` (`requireAdminInstance`),
   `apps/web/server/utils/auth.ts`, `apps/web/server/utils/workspace-membership.ts`
 - Duplicated rule: `requireOwnerRole` across `apps/web/server/api/workspaces/**`

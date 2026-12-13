@@ -51,7 +51,7 @@ Proving multi-replica need was deliberately left to P7.
 ### P7a direction (approved — implementing)
 
 See [[../decisions/ADR-007-distributed-workspace-lock|ADR-007]] and
-[[../../prd/PRD-031-p7-distributed-workspace-lock|PRD-031]]:
+[[../prd/PRD-031-p7-distributed-workspace-lock|PRD-031]]:
 
 1. **Postgres session advisory locks** when `DATABASE_URL` is set (dedicated `PoolClient`).
 2. **`flock` fallback** when no database (lockfiles outside the Git work tree when possible).

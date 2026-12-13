@@ -131,7 +131,7 @@ Reka UI (headless components) + UnoCSS (styling) + design tokens, all in
 
 - **Today**: Material Design 3 tokens generated from a seed color into CSS custom
   properties (`--md-<role>`), light and dark variants both emitted.
-- **Proposed** ([PRD-044](../../prd/PRD-044-ui-redesign.md), after Rust-core slice R4a): a
+- **Proposed** ([PRD-044](../prd/PRD-044-ui-redesign.md), after Rust-core slice R4a): a
   Notion-derived static token set (`--fm-*`) with Obsidian-style navigation, specified in
   the root [`DESIGN.md`](../../DESIGN.md). The MD3 role
   names stay as aliases during the migration; the implementation notes below still apply.

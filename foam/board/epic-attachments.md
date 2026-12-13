@@ -5,7 +5,7 @@ priority: P1
 updated: 2026-12-09
 ---
 
-PRD: [[../../prd/PRD-046-attachments|PRD-046]] · ADR: [[../decisions/ADR-026-vault-attachments|ADR-026]] (accepted)
+PRD: [[../prd/PRD-046-attachments|PRD-046]] · ADR: [[../decisions/ADR-026-vault-attachments|ADR-026]] (accepted)
 
 ## Goal
 

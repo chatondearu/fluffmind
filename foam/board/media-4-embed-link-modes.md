@@ -8,9 +8,9 @@ blocked_by: [media-3-drop-and-chips]
 
 Shipped: PR #285 (merged 2026-12-12). Board status reconciled on 2026-12-13.
 
-Epic: [[epic-media]] · PRD [[../../prd/PRD-048-media-rework|PRD-048]] § 6 (editor), § 10, § 12 ·
+Epic: [[epic-media]] · PRD [[../prd/PRD-048-media-rework|PRD-048]] § 6 (editor), § 10, § 12 ·
 ADR [[../decisions/ADR-029-attachments-next-to-notes|ADR-029]] § 6 · Plan
-[[../../plans/PLAN-048-media-rework|PLAN-048]] (MR4). Size L (owner, 2026-12-12: one card).
+[[../plans/PLAN-048-media-rework|PLAN-048]] (MR4). Size L (owner, 2026-12-12: one card).
 Before [[templates-3-slash-insert]] (both edit `slash-commands.ts`).
 
 ## What main has (checked 2026-12-12)

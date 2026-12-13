@@ -93,7 +93,7 @@ and uses **iroh**.
    `FLUFFMIND_MESH_DIRECT=1` disables relays for LAN / tests. One relay deployment may be
    shared with neomind when versions match, but neither project depends on the other.
 9. **Packaging**:
-   - **Portable** ([[../../prd/PRD-032-portable-solo-package|PRD-032]]): the daemon ships
+   - **Portable** ([[../prd/PRD-032-portable-solo-package|PRD-032]]): the daemon ships
      as a **sidecar binary** in each portable archive (same targets: darwin-arm64,
      darwin-x64, linux-x64, win-x64); the launcher starts it, then Nuxt with
      `NUXT_PUBLIC_DAEMON_URL`. Resolves PRD-042 open question 4.
@@ -218,14 +218,14 @@ Decisions taken while packaging §9; they refine, not contradict, the sections a
 
 ## References
 
-- PRD: [[../../prd/PRD-042-sync-rethink|PRD-042]] (OQ2, OQ4) · Explore map
+- PRD: [[../prd/PRD-042-sync-rethink|PRD-042]] (OQ2, OQ4) · Explore map
   [#141](https://github.com/chatondearu/fluffmind/issues/141)
 - Slices: [#150](https://github.com/chatondearu/fluffmind/issues/150) Rust daemon parity
-  ([[../../plans/PLAN-150-rust-daemon-parity|PLAN-150]]) →
+  ([[../plans/PLAN-150-rust-daemon-parity|PLAN-150]]) →
   [#151](https://github.com/chatondearu/fluffmind/issues/151) iroh + relay
-  ([[../../plans/PLAN-151-iroh-transport-relay|PLAN-151]]) →
+  ([[../plans/PLAN-151-iroh-transport-relay|PLAN-151]]) →
   [#152](https://github.com/chatondearu/fluffmind/issues/152) packaging
-  ([[../../plans/PLAN-152-daemon-packaging|PLAN-152]])
+  ([[../plans/PLAN-152-daemon-packaging|PLAN-152]])
 - neomind (read-only prior art): `foam/decisions/ADR-009-mesh-iroh-roster.md`,
   `foam/decisions/ADR-020-android-host-uniffi.md`, `doc/mesh.md` (relay, ALPNs, enrol)
 - Today's code: `scripts/fluffmind-daemon.mjs`, `apps/web/server/daemon/`,

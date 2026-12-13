@@ -5,7 +5,7 @@ priority: P1
 updated: 2026-12-09
 ---
 
-Epic: [[epic-tree-move]] · PRD [[../../prd/PRD-047-tree-move|PRD-047]] § 6 (server) ·
+Epic: [[epic-tree-move]] · PRD [[../prd/PRD-047-tree-move|PRD-047]] § 6 (server) ·
 ADR [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]] § 6, § 7, § 9. ·
 PR [#231](https://github.com/chatondearu/fluffmind/pull/231)
 

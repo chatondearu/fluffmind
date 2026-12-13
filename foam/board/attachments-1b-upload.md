@@ -6,7 +6,7 @@ updated: 2026-12-09
 blocked_by: [attachments-1a-serve-list]
 ---
 
-Epic: [[epic-attachments]] · PRD [[../../prd/PRD-046-attachments|PRD-046]] § 6, § 9 ·
+Epic: [[epic-attachments]] · PRD [[../prd/PRD-046-attachments|PRD-046]] § 6, § 9 ·
 ADR [[../decisions/ADR-026-vault-attachments|ADR-026]] § 1, 3, 4, 6, 7, 8. Server only; the SPA
 gets one URL helper (`attachmentApi` in `composables/useVaultRoute.ts`), the hook A2/A3's upload,
 image and delete button call.

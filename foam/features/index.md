@@ -28,10 +28,10 @@ See [[../architecture/roadmap|Roadmap (P0–P7)]] for milestone descriptions and
 
 | PRD | Phase | Status |
 | --- | ----- | ------ |
-| [[../../prd/PRD-023-p2-auth-workspaces|PRD-023]] | P2 | shipped |
-| [[../../prd/PRD-024-p3-block-editor|PRD-024]] | P3 | shipped |
-| [[../../prd/PRD-028-mvp-ship|PRD-028]] | MVP | shipped |
-| [[../../prd/PRD-029-vault-sidebar-navigation|PRD-029]] | Post-MVP | shipped |
-| [[../../prd/PRD-030-editor-vault-v2|PRD-030]] | Post-MVP | shipped |
-| [[../../prd/PRD-031-p7-distributed-workspace-lock|PRD-031]] | P7a | shipped |
-| [[../../prd/PRD-032-portable-solo-package|PRD-032]] | P8a | shipped |
+| [[../prd/PRD-023-p2-auth-workspaces|PRD-023]] | P2 | shipped |
+| [[../prd/PRD-024-p3-block-editor|PRD-024]] | P3 | shipped |
+| [[../prd/PRD-028-mvp-ship|PRD-028]] | MVP | shipped |
+| [[../prd/PRD-029-vault-sidebar-navigation|PRD-029]] | Post-MVP | shipped |
+| [[../prd/PRD-030-editor-vault-v2|PRD-030]] | Post-MVP | shipped |
+| [[../prd/PRD-031-p7-distributed-workspace-lock|PRD-031]] | P7a | shipped |
+| [[../prd/PRD-032-portable-solo-package|PRD-032]] | P8a | shipped |

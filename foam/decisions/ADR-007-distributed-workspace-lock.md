@@ -51,7 +51,7 @@ This **refines** ADR-002’s consequence (“single instance per workspace”) f
 ## References
 
 - Design: `docs/superpowers/specs/2026-07-20-p7-distributed-workspace-lock-design.md`
-- PRD: [[../../prd/PRD-031-p7-distributed-workspace-lock|PRD-031]]
+- PRD: [[../prd/PRD-031-p7-distributed-workspace-lock|PRD-031]]
 - Code: `apps/web/server/vault/lock.ts`, `write.ts`
 - Epic: [#28](https://github.com/chatondearu/fluffmind/issues/28)
 - Related: [[ADR-002-server-side-git-sync|ADR-002]], [[../architecture/vault-engine|vault-engine]]

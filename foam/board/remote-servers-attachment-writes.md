@@ -10,7 +10,7 @@ Epic: [[epic-remote-servers]] (deferred by RS6) and [[epic-media]] § Deferred w
 [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] § 6 · ADR
 [[../decisions/ADR-026-vault-attachments|ADR-026]] § 8 · ADR
 [[../decisions/ADR-029-attachments-next-to-notes|ADR-029]] · PRD-046 Q5 · PRD
-[[../../prd/PRD-048-media-rework|PRD-048]] § 13 D9. Size L. Release: 2.0.0-beta.7.
+[[../prd/PRD-048-media-rework|PRD-048]] § 13 D9. Size L. Release: 2.0.0-beta.7.
 
 ## Goal
 

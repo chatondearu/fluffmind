@@ -3,8 +3,8 @@
 - **Status**: accepted (owner decision 2026-12-07, D1–D5 on [[../board/refactor-direction|refactor-direction]]; same convention as [[ADR-020-rust-daemon-iroh-transport|ADR-020]])
 - **Date**: 2026-12-07
 - **Tags**: #architecture #deployment #sync #auth
-- **PRD / plan**: [[../../prd/PRD-043-rust-core|PRD-043]], [[../../plans/PLAN-043-rust-core|PLAN-043]]
-- **Supersedes** (their v1 code was deleted in [[../../plans/PLAN-043-rust-core|PLAN-043]] slice R8):
+- **PRD / plan**: [[../prd/PRD-043-rust-core|PRD-043]], [[../plans/PLAN-043-rust-core|PLAN-043]]
+- **Supersedes** (their v1 code was deleted in [[../plans/PLAN-043-rust-core|PLAN-043]] slice R8):
   [[ADR-004-vault-engine-colocated|ADR-004]] (vault engine moves to the Rust crate),
   [[ADR-006-better-auth-workspaces|ADR-006]] (Better Auth orgs and GitHub login),
   [[ADR-007-distributed-workspace-lock|ADR-007]] (PG advisory + file lock),
@@ -35,7 +35,7 @@ The audit recommended option A (lean Node core). The owner chose **option B, in 
 - **D4 = 2.** The Rust daemon and iroh stay in the tree, frozen. Mesh sync is a later optional module.
 - **D5 = 1.** S0 safety fixes shipped first (#162).
 
-The owner then answered the PRD's seven follow-up questions the same day (recorded in [[../../prd/PRD-043-rust-core|PRD-043]] § Decisions). In short: Node feature freeze, a new server crate, no kill criterion, no OIDC, PIN on loopback only, only the owner used mesh-live, and Git from the host only.
+The owner then answered the PRD's seven follow-up questions the same day (recorded in [[../prd/PRD-043-rust-core|PRD-043]] § Decisions). In short: Node feature freeze, a new server crate, no kill criterion, no OIDC, PIN on loopback only, only the owner used mesh-live, and Git from the host only.
 
 ## Decision
 
@@ -58,7 +58,7 @@ The owner then answered the PRD's seven follow-up questions the same day (record
 
    Accounts and teams exist only on a FluffMind server. Without a server, FluffMind is a local app with no accounts (optional PIN or master password). There is no OIDC or other third-party login.
 6. **Storage without Postgres.** The config file holds what an operator edits by hand (vaults, auth mode, solo secret hash, proxy settings). One SQLite file in the data directory holds what the app writes often or must keep consistent: sessions, users, teams, memberships, grants, invitations, agent tokens. The binary creates and migrates it on start; the operator never sets it up.
-7. **Strangler migration.** The Rust core first runs behind the existing Nuxt server (Node authenticates, then forwards to Rust with a bearer token, as it does today with the daemon). It then becomes the front door and Node goes away. Feature work on the Node server is frozen during the port, except for bug and security fixes. The port is not time-boxed (no kill criterion). Slices and order: [[../../plans/PLAN-043-rust-core|PLAN-043]].
+7. **Strangler migration.** The Rust core first runs behind the existing Nuxt server (Node authenticates, then forwards to Rust with a bearer token, as it does today with the daemon). It then becomes the front door and Node goes away. Feature work on the Node server is frozen during the port, except for bug and security fixes. The port is not time-boxed (no kill criterion). Slices and order: [[../plans/PLAN-043-rust-core|PLAN-043]].
 8. **Mesh is frozen.** `crates/fluffmind-daemon` (iroh, signed entries, enrolment, relay) stays in the Cargo workspace and keeps its CI job while that job stays green with no work. If a toolchain or dependency bump breaks it, it moves to the workspace `exclude` list instead of being fixed. The new server lives in its own crate, `crates/fluffmind-server` (binary `fluffmind`). It reuses the daemon's modules (axum skeleton, guards, atomic write) by copying them in, so the frozen crate is not edited and iroh is not linked into the server. Only the owner used mesh-live, so freezing it breaks no other user. Mesh sync comes back only through a new PRD, as an optional module of the core.
 
 ## Alternatives considered

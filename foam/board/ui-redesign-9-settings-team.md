@@ -6,7 +6,7 @@ updated: 2026-12-08
 blocked_by: [rust-core-r4a-spa-front-door, rust-core-r5a-team-mode, rust-core-r6-mcp-agent-api, ui-redesign-0-parity-suite, ui-redesign-3-app-shell]
 ---
 
-Slice UI-9 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **L**). Epic: [[epic-ui-redesign]].
+Slice UI-9 of [[../prd/PRD-044-ui-redesign|PRD-044]] (size **L**). Epic: [[epic-ui-redesign]].
 
 ## Goal
 

@@ -5,8 +5,8 @@ priority: P2
 updated: 2026-12-12
 ---
 
-Epic: [[epic-templates]] · PRD [[../../prd/PRD-049-templates|PRD-049]] § 6 (server) · Plan
-[[../../plans/PLAN-049-templates|PLAN-049]] (T1). Size: M (was S before the vault-owner route).
+Epic: [[epic-templates]] · PRD [[../prd/PRD-049-templates|PRD-049]] § 6 (server) · Plan
+[[../plans/PLAN-049-templates|PLAN-049]] (T1). Size: M (was S before the vault-owner route).
 
 ## Goal
 

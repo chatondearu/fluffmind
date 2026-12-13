@@ -6,9 +6,9 @@ updated: 2026-12-11
 github_issue: 245
 ---
 
-Epic: [[epic-media]] · PRD [[../../prd/PRD-048-media-rework|PRD-048]] § 6 (editor; R5, R6) ·
+Epic: [[epic-media]] · PRD [[../prd/PRD-048-media-rework|PRD-048]] § 6 (editor; R5, R6) ·
 ADR [[../decisions/ADR-029-attachments-next-to-notes|ADR-029]] § 7 · Plan
-[[../../plans/PLAN-048-media-rework|PLAN-048]] (MR0). SPA and editor only: needs no server change.
+[[../plans/PLAN-048-media-rework|PLAN-048]] (MR0). SPA and editor only: needs no server change.
 
 ## Goal
 

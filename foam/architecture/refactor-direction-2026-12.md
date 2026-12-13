@@ -5,7 +5,7 @@
 - **Status**: decided 2026-12-07 — the owner chose **option B (Rust core)**, not the option A recommended below ([[../board/refactor-direction|board card]], answers D1–D5)
 - **Date**: 2026-12-07
 - **Scope**: audit + options only. No code change in this document's PR.
-- **ADR**: [[../decisions/ADR-021-rust-core-single-binary|ADR-021]] (accepted, option B). PRD: [[../../prd/PRD-043-rust-core|PRD-043]]. Plan: [[../../plans/PLAN-043-rust-core|PLAN-043]] (slices R0–R8 replace the S1–S6 slices of § 4, which assumed option A).
+- **ADR**: [[../decisions/ADR-021-rust-core-single-binary|ADR-021]] (accepted, option B). PRD: [[../prd/PRD-043-rust-core|PRD-043]]. Plan: [[../plans/PLAN-043-rust-core|PLAN-043]] (slices R0–R8 replace the S1–S6 slices of § 4, which assumed option A).
 
 ## TL;DR
 
@@ -289,7 +289,7 @@ Order: S0 → S1 → S2 → S3 → S4 → S5a → S5b. S0 is a few hours and is 
 - No new GitHub integration (App, OAuth, webhook). A git remote + credential is enough.
 - No admin console, invitations or roles.
 - No CRDT or same-note collaboration.
-- ~~No porting the server to Rust (option B) while the core UX gaps are open.~~ Overridden 2026-12-07: the owner chose option B; the port follows [[../../plans/PLAN-043-rust-core|PLAN-043]] (strangler, parity gates, Node feature freeze).
+- ~~No porting the server to Rust (option B) while the core UX gaps are open.~~ Overridden 2026-12-07: the owner chose option B; the port follows [[../plans/PLAN-043-rust-core|PLAN-043]] (strangler, parity gates, Node feature freeze).
 - No new sync protocol in S1–S5. The snapshot is `git add -A && commit && pull --rebase && push`, nothing more.
 - No Electron/Tauri shell (vision non-goal stays). Amended 2026-12-09 (owner): a system WebView window inside the binary is allowed, [[../decisions/ADR-027-native-desktop-window|ADR-027]]; Electron and the Tauri framework stay out.
 

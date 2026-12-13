@@ -6,7 +6,7 @@ updated: 2026-12-07
 blocked_by: [rust-core-r8-drop-node]
 ---
 
-Post-R8 slice (R9) of [[../../plans/PLAN-043-rust-core|PLAN-043]] (size **M–L**, depends on the option). Epic: [[epic-rust-core]]. Follows [[rust-core-r3-git-snapshot]]: "option D" of the [PR #173](https://github.com/chatondearu/fluffmind/pull/173) security review (owner, 2026-12-07).
+Post-R8 slice (R9) of [[../plans/PLAN-043-rust-core|PLAN-043]] (size **M–L**, depends on the option). Epic: [[epic-rust-core]]. Follows [[rust-core-r3-git-snapshot]]: "option D" of the [PR #173](https://github.com/chatondearu/fluffmind/pull/173) security review (owner, 2026-12-07).
 
 ## Goal
 

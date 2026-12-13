@@ -5,7 +5,7 @@ priority: P1
 updated: 2026-12-13
 ---
 
-PRD: [[../../prd/PRD-048-media-rework|PRD-048]] · Plan: [[../../plans/PLAN-048-media-rework|PLAN-048]] ·
+PRD: [[../prd/PRD-048-media-rework|PRD-048]] · Plan: [[../plans/PLAN-048-media-rework|PLAN-048]] ·
 ADR: [[../decisions/ADR-029-attachments-next-to-notes|ADR-029]] (accepted; supersedes ADR-026 § 1)
 
 ## Goal

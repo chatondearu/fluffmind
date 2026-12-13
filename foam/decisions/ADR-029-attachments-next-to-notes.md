@@ -1,11 +1,11 @@
 # ADR-029 — Attachments next to their notes (`<folder>/attachments/`), shown and movable in the tree, embed or link
 
-- **Status**: accepted (owner requests, 2026-12-10: [[../../prd/PRD-048-media-rework|PRD-048]] § 2; the points marked *technical choice* are the planner's, open to review)
+- **Status**: accepted (owner requests, 2026-12-10: [[../prd/PRD-048-media-rework|PRD-048]] § 2; the points marked *technical choice* are the planner's, open to review)
 - **Date**: 2026-12-10
 - **Tags**: #architecture #storage #editor #ui
-- **PRD**: [[../../prd/PRD-048-media-rework|PRD-048]] · Plan: [[../../plans/PLAN-048-media-rework|PLAN-048]] · Board: [[../board/epic-media|epic-media]]
+- **PRD**: [[../prd/PRD-048-media-rework|PRD-048]] · Plan: [[../plans/PLAN-048-media-rework|PLAN-048]] · Board: [[../board/epic-media|epic-media]]
 - **Supersedes**: [[ADR-026-vault-attachments|ADR-026]] § 1 (storage: one `attachments/` folder at the vault root; "never … renamed or moved by the app") for **new** uploads and for moves. ADR-026 § 2–9 (note-relative links, routes, the one non-JSON write, serving safely, upload path, Git, remote servers, agents) stay in force.
-- **Amends**: [[ADR-028-link-rewrite-on-move|ADR-028]] (an attachment can be the moved item on its own, through the same job), [[../../prd/PRD-047-tree-move|PRD-047]] § 4 (non-goal "showing attachments as tree rows; moving one attachment alone" lifted)
+- **Amends**: [[ADR-028-link-rewrite-on-move|ADR-028]] (an attachment can be the moved item on its own, through the same job), [[../prd/PRD-047-tree-move|PRD-047]] § 4 (non-goal "showing attachments as tree rows; moving one attachment alone" lifted)
 - **Unaffected**: [[ADR-001-markdown-git-source-of-truth|ADR-001]], [[ADR-012-workspace-content-roots|ADR-012]] (the app still writes only inside the content roots), [[ADR-025-remote-servers-local-proxy|ADR-025]] (attachment writes stay unrelayed: card `remote-servers-attachment-writes`)
 
 ## Context
@@ -53,7 +53,7 @@ editor writes `![](<note-relative path>)` for every upload; a PDF line is always
    tab) and has a row menu (Open, Copy link, Move to…, Rename…, Delete…) and drags like a note
    row (PRD-047 § 6).
 5. **Special folders.** Any folder named `attachments` and the vault's templates folder
-   ([[../../prd/PRD-049-templates|PRD-049]]) are *special folders*. They show by default (so their
+   ([[../prd/PRD-049-templates|PRD-049]]) are *special folders*. They show by default (so their
    files can be moved); a **vault setting "Show special folders"** hides them and their content
    from the tree only (links, palette, search unchanged). *Technical choice:* a per-vault view
    preference kept in the browser (localStorage, like Rendered / Markdown), set in Settings →

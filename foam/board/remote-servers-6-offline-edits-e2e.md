@@ -6,7 +6,7 @@ updated: 2026-12-09
 blocked_by: [remote-servers-5-switcher-ui]
 ---
 
-Epic: [[epic-remote-servers]] · PRD [[../../prd/PRD-045-remote-servers|PRD-045]] § 3, 5, 10 ·
+Epic: [[epic-remote-servers]] · PRD [[../prd/PRD-045-remote-servers|PRD-045]] § 3, 5, 10 ·
 ADR [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] § 7. Closes the epic.
 
 ## Goal

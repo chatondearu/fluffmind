@@ -8,7 +8,7 @@ blocked_by: [rust-core-r4a-spa-front-door, rust-core-r4b-solo-lock, ui-redesign-
 
 PR: https://github.com/chatondearu/fluffmind/pull/193
 
-Slice UI-8 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[epic-ui-redesign]].
+Slice UI-8 of [[../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[epic-ui-redesign]].
 
 ## Goal
 

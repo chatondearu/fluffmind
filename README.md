@@ -398,9 +398,9 @@ version: [CHANGELOG.md](./CHANGELOG.md).
 
 ## Status & docs
 
-The Rust core ([PRD-043](./prd/PRD-043-rust-core.md), [epic](./foam/board/epic-rust-core.md))
+The Rust core ([PRD-043](foam/prd/PRD-043-rust-core.md), [epic](./foam/board/epic-rust-core.md))
 replaced the Node server, Postgres and the daemon sidecar. The UI redesign
-([PRD-044](./prd/PRD-044-ui-redesign.md)) is in progress. `crates/fluffmind-daemon` (iroh
+([PRD-044](foam/prd/PRD-044-ui-redesign.md)) is in progress. `crates/fluffmind-daemon` (iroh
 mesh) is frozen.
 
 | Doc | Purpose |

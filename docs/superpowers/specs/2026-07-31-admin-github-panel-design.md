@@ -1,7 +1,7 @@
 # Admin GitHub App panel — Design
 
 **Date:** 2026-07-31  
-**PRD:** [[../../../prd/PRD-040-admin-github-panel|PRD-040]]  
+**PRD:** [[../../../foam/prd/PRD-040-admin-github-panel|PRD-040]]  
 **ADR:** [[../../../foam/decisions/ADR-014-admin-github-panel|ADR-014]]
 
 ## Problem

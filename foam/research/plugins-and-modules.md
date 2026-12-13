@@ -12,7 +12,7 @@
   host `git` only), [[../decisions/ADR-024-github-vault-deploy-keys|ADR-024]] (GitHub vaults: `github.rs`,
   `snapshot.rs`), [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] (remote servers),
   [[../decisions/ADR-027-native-desktop-window|ADR-027]] (cargo feature `window`), R6 (MCP + agent tokens),
-  [[../../prd/PRD-043-rust-core|PRD-043]] ("mesh comes back as an optional module").
+  [[../prd/PRD-043-rust-core|PRD-043]] ("mesh comes back as an optional module").
 
 ## TL;DR
 

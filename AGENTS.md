@@ -39,7 +39,7 @@ status: `foam/board/` (one card per item, source of truth). GitHub issues stay t
 inbound/discussion surface.
 
 **Direction (ADR-021, 2026-12-07):** one Rust binary, `fluffmind`, replaced the Node server,
-Postgres and the daemon sidecar (`prd/PRD-043-rust-core.md`, `plans/PLAN-043-rust-core.md`,
+Postgres and the daemon sidecar (`foam/prd/PRD-043-rust-core.md`, `foam/plans/PLAN-043-rust-core.md`,
 epic `foam/board/epic-rust-core.md`; slice R8 deleted the Node server). There is no Node at
 runtime: Node and pnpm only build the SPA. `crates/fluffmind-daemon` (mesh, iroh) is
 **frozen**: don't develop it.
@@ -574,14 +574,14 @@ architecture decisions:
 | `foam/index.md` | Map of Content (start here) |
 | `foam/board/` | Kanban cards (execution status, source of truth) |
 | `foam/decisions/` | Architecture Decision Records (ADRs) |
-| `prd/` | Product Requirements Documents |
-| `plans/` | Implementation plans |
+| `foam/prd/` | Product Requirements Documents |
+| `foam/plans/` | Implementation plans |
 
 **Protocol** (see `.cursor/rules/product-memory.mdc` and skill `foam-project-memory`):
 
 1. Search `foam/decisions/` for related ADRs before changing architecture or
    cross-cutting behavior.
-2. For non-trivial features, use or draft a PRD under `prd/`.
+2. For non-trivial features, use or draft a PRD under `foam/prd/`.
 3. If the user requests something that **contradicts an accepted ADR**, cite the
    ADR and ask whether to supersede it (new ADR required).
 4. After a new technical choice, add or update an ADR (template:

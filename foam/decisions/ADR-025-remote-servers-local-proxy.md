@@ -1,9 +1,9 @@
 # ADR-025 — Remote servers through the local binary (proxy + per-device credential)
 
-- **Status**: accepted (owner, 2026-12-08: decisions R1–R4 and Q1–Q8 in [[../../prd/PRD-045-remote-servers|PRD-045]] § 2 and § 9)
+- **Status**: accepted (owner, 2026-12-08: decisions R1–R4 and Q1–Q8 in [[../prd/PRD-045-remote-servers|PRD-045]] § 2 and § 9)
 - **Date**: 2026-12-08
 - **Tags**: #architecture #auth #desktop #security
-- **PRD**: [[../../prd/PRD-045-remote-servers|PRD-045]] · Board: [[../board/epic-remote-servers|epic-remote-servers]]
+- **PRD**: [[../prd/PRD-045-remote-servers|PRD-045]] · Board: [[../board/epic-remote-servers|epic-remote-servers]]
 - **Amends**: [[ADR-021-rust-core-single-binary|ADR-021]] § 5 (a session can also be a per-device bearer credential; a solo instance can hold credentials for other servers)
 - **Unaffected**: [[ADR-011-agent-tokens-and-cli|ADR-011]] (agent tokens and MCP stay per server), [[ADR-024-github-vault-deploy-keys|ADR-024]]
 

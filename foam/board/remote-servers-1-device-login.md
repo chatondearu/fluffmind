@@ -5,7 +5,7 @@ priority: P1
 updated: 2026-12-08
 ---
 
-Epic: [[epic-remote-servers]] · PRD [[../../prd/PRD-045-remote-servers|PRD-045]] § 6–7 ·
+Epic: [[epic-remote-servers]] · PRD [[../prd/PRD-045-remote-servers|PRD-045]] § 6–7 ·
 ADR [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] § 3, 8. Remote side only: no
 local registry, no proxy, no UI except the remote's own device list (Q6). Owner decisions
 Q1–Q8 (2026-12-08) are in PRD-045 § 9; ADR-025 is accepted.

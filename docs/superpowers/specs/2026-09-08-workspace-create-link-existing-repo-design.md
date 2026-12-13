@@ -1,7 +1,7 @@
 # Workspace create: link existing GitHub App repo — Design
 
 **Date:** 2026-09-08  
-**Related:** [[../../../prd/PRD-034-github-repo-on-workspace-create|PRD-034]] (create-repo at create), [[../../../foam/decisions/ADR-009-github-app-installations|ADR-009]]  
+**Related:** [[../../../foam/prd/PRD-034-github-repo-on-workspace-create|PRD-034]] (create-repo at create), [[../../../foam/decisions/ADR-009-github-app-installations|ADR-009]]  
 **Delivery:** UI-first in `WorkspaceCreateDialog`; reuse existing APIs (no new routes)
 
 ## Problem

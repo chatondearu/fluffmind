@@ -6,7 +6,7 @@ updated: 2026-12-09
 blocked_by: [tree-move-1b-relink]
 ---
 
-Epic: [[epic-tree-move]] · PRD [[../../prd/PRD-047-tree-move|PRD-047]] § 6 and § 9 (owner decision
+Epic: [[epic-tree-move]] · PRD [[../prd/PRD-047-tree-move|PRD-047]] § 6 and § 9 (owner decision
 Q2 = B, 2026-12-09) · ADR [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]] § 2–4. Split out of
 [[tree-move-1b-relink]] (orchestrator, 2026-12-09) to keep that PR reviewable. Blocks
 [[tree-move-2-context-menu]]: no UI move ships while frontmatter links are only reported.

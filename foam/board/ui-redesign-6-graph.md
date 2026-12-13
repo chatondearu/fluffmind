@@ -6,7 +6,7 @@ updated: 2026-12-08
 blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-0-parity-suite, ui-redesign-3-app-shell]
 ---
 
-Slice UI-6 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[epic-ui-redesign]]. PR: [#191](https://github.com/chatondearu/fluffmind/pull/191) (ADR-023: plain SVG, `v-network-graph` removed).
+Slice UI-6 of [[../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[epic-ui-redesign]]. PR: [#191](https://github.com/chatondearu/fluffmind/pull/191) (ADR-023: plain SVG, `v-network-graph` removed).
 
 ## Goal
 

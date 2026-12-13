@@ -1,7 +1,7 @@
 # Instance admin dangerous workspace ops — design
 
 **Date:** 2026-07-31  
-**PRD:** [[../../../prd/PRD-039-admin-dangerous-workspace-ops|PRD-039]]  
+**PRD:** [[../../../foam/prd/PRD-039-admin-dangerous-workspace-ops|PRD-039]]  
 **ADR:** [[../../../foam/decisions/ADR-013-admin-dangerous-workspace-ops|ADR-013]]
 
 ## Problem

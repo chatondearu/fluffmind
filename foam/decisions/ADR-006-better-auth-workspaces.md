@@ -35,7 +35,7 @@ auth-off local dev.
 
 ## References
 
-- [[../../prd/PRD-023-p2-auth-workspaces|PRD-023]]
+- [[../prd/PRD-023-p2-auth-workspaces|PRD-023]]
 - `docs/superpowers/specs/2026-07-09-p2-auth-workspaces-design.md`
 - PR [#54](https://github.com/chatondearu/fluffmind/pull/54)
 - Epic [#23](https://github.com/chatondearu/fluffmind/issues/23) (closed)

@@ -7,7 +7,7 @@ blocked_by: []
 ---
 
 Epic: [[epic-media]] § Deferred work · deferred from [[media-5-in-app-viewer]] (shipped, #290;
-maintainer decision 5b, 2026-12-13) · PRD [[../../prd/PRD-048-media-rework|PRD-048]] § 13 D8.
+maintainer decision 5b, 2026-12-13) · PRD [[../prd/PRD-048-media-rework|PRD-048]] § 13 D8.
 Size M. Release: 2.0.0-beta.7.
 
 ## Goal

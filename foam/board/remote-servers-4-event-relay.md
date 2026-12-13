@@ -6,7 +6,7 @@ updated: 2026-12-09
 blocked_by: [remote-servers-3-proxy]
 ---
 
-Epic: [[epic-remote-servers]] · PRD [[../../prd/PRD-045-remote-servers|PRD-045]] § 6 ·
+Epic: [[epic-remote-servers]] · PRD [[../prd/PRD-045-remote-servers|PRD-045]] § 6 ·
 ADR [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] § 2, 6–7. Split out of RS3
 (review of #205).
 

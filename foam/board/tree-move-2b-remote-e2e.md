@@ -6,7 +6,7 @@ updated: 2026-12-13
 blocked_by: [remote-servers-attachment-writes]
 ---
 
-Epic: [[epic-tree-move]] · PRD [[../../prd/PRD-047-tree-move|PRD-047]] § 6, § 9 Q7 · split out of
+Epic: [[epic-tree-move]] · PRD [[../prd/PRD-047-tree-move|PRD-047]] § 6, § 9 Q7 · split out of
 [[tree-move-2-context-menu]] (M2, shipped #234, pinned by vitest only). Size M. Release:
 2.0.0-beta.7.
 

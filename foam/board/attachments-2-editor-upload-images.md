@@ -8,7 +8,7 @@ blocked_by: [attachments-1b-upload]
 
 Shipped: PR #224 (merged 2026-12-09). Board status reconciled on 2026-12-13.
 
-Epic: [[epic-attachments]] · PRD [[../../prd/PRD-046-attachments|PRD-046]] § 6 (editor, resolution) ·
+Epic: [[epic-attachments]] · PRD [[../prd/PRD-046-attachments|PRD-046]] § 6 (editor, resolution) ·
 ADR [[../decisions/ADR-026-vault-attachments|ADR-026]] § 2, 5. PDFs, attachment links and the
 picker are [[attachments-3-pdf-links-picker]]; until then an uploaded PDF inserts its line and shows
 the broken-embed placeholder's "Open" link.

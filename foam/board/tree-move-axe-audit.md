@@ -5,7 +5,7 @@ priority: P2
 updated: 2026-12-13
 ---
 
-Epic: [[epic-tree-move]] · PRD [[../../prd/PRD-047-tree-move|PRD-047]] § 6, § 9 Q7 · split out of
+Epic: [[epic-tree-move]] · PRD [[../prd/PRD-047-tree-move|PRD-047]] § 6, § 9 Q7 · split out of
 [[tree-move-2b-remote-e2e]] (its third acceptance item). Size S.
 
 ## Goal

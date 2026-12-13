@@ -7,9 +7,9 @@ github_issue: 260
 blocked_by: [media-0-drop-guard-quiet-image, media-1-server-folder-uploads-file-moves]
 ---
 
-Epic: [[epic-media]] · PRD [[../../prd/PRD-048-media-rework|PRD-048]] § 6 (editor) ·
+Epic: [[epic-media]] · PRD [[../prd/PRD-048-media-rework|PRD-048]] § 6 (editor) ·
 ADR [[../decisions/ADR-029-attachments-next-to-notes|ADR-029]] § 1, 6 · Plan
-[[../../plans/PLAN-048-media-rework|PLAN-048]] (MR3). Fixes the "unfinished" feel of
+[[../plans/PLAN-048-media-rework|PLAN-048]] (MR3). Fixes the "unfinished" feel of
 [[epic-attachments]] (every file an embed). The quiet image block and the drop guard are
 [[media-0-drop-guard-quiet-image]].
 

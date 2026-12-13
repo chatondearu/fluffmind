@@ -1,7 +1,7 @@
 # UI redesign prototype (temporary)
 
 > **Temporary.** This folder exists only while the UI redesign is designed and built
-> ([PRD-044](../../prd/PRD-044-ui-redesign.md), [epic](../../foam/board/epic-ui-redesign.md)).
+> ([PRD-044](../../foam/prd/PRD-044-ui-redesign.md), [epic](../../foam/board/epic-ui-redesign.md)).
 > It is **deleted in slice UI-10**, once the redesign ships. Do not import from it or
 > link to it from the app. CI only runs the parity suite against it (`e2e/parity/`, job `parity-ui`):
 > every parity test must pass here, and its screens are the screenshot baselines. The `data-testid`

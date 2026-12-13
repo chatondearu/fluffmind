@@ -2,8 +2,8 @@
 
 **Date:** 2026-07-30  
 **Status:** approved  
-**Depends on:** [[../../../prd/PRD-036-mcp-workspace-tokens|PRD-036]] (shipped), [[../../../foam/decisions/ADR-010-mcp-workspace-tokens|ADR-010]]  
-**PRD:** [[../../../prd/PRD-037-agent-access-cli-skill|PRD-037]]  
+**Depends on:** [[../../../foam/prd/PRD-036-mcp-workspace-tokens|PRD-036]] (shipped), [[../../../foam/decisions/ADR-010-mcp-workspace-tokens|ADR-010]]  
+**PRD:** [[../../../foam/prd/PRD-037-agent-access-cli-skill|PRD-037]]  
 **ADR:** [[../../../foam/decisions/ADR-011-agent-tokens-and-cli|ADR-011]]  
 **Plan:** `docs/superpowers/plans/2026-07-30-agent-access-cli-skill.md`
 

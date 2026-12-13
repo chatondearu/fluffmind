@@ -7,7 +7,7 @@ updated: 2026-12-07
 
 PR: https://github.com/chatondearu/fluffmind/pull/164 (docker compose check not run locally; covered by unit tests).
 
-Slice R0 of [[../../plans/PLAN-043-rust-core|PLAN-043]] (size **S**). Epic: [[epic-rust-core]].
+Slice R0 of [[../plans/PLAN-043-rust-core|PLAN-043]] (size **S**). Epic: [[epic-rust-core]].
 Follow-up of [[s0-safety-fixes]] — Node stays live for weeks during the port, so the hazard is fixed there now.
 
 ## Goal

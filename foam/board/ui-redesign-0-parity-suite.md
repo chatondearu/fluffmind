@@ -5,7 +5,7 @@ priority: P1
 updated: 2026-12-07
 ---
 
-Slice UI-0 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[epic-ui-redesign]].
+Slice UI-0 of [[../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[epic-ui-redesign]].
 
 ## Goal
 

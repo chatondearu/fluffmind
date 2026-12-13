@@ -6,7 +6,7 @@ updated: 2026-12-13
 blocked_by: []
 ---
 
-Epic: [[epic-templates]] § Deferred work · PRD [[../../prd/PRD-049-templates|PRD-049]] D11, D17.
+Epic: [[epic-templates]] § Deferred work · PRD [[../prd/PRD-049-templates|PRD-049]] D11, D17.
 Size M. Left over from [[note-frontmatter-lossless-save]] (#272, owner decision (c), 2026-12-12).
 Split on 2026-12-13 (owner, B3.3 (a)): the server patch's comment and list style is
 [[note-frontmatter-patch-style]]. Release: 2.0.0-beta.7.

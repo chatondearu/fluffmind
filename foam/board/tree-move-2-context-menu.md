@@ -8,7 +8,7 @@ blocked_by: [tree-move-1b-relink, tree-move-1c-frontmatter-links]
 
 Shipped: PR #234 (merged 2026-12-09). Board status reconciled on 2026-12-13.
 
-Epic: [[epic-tree-move]] · PRD [[../../prd/PRD-047-tree-move|PRD-047]] § 6 (SPA) ·
+Epic: [[epic-tree-move]] · PRD [[../prd/PRD-047-tree-move|PRD-047]] § 6 (SPA) ·
 ADR [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]] § 7. PR: #234.
 
 ## Goal

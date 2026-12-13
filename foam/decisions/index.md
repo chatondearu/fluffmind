@@ -35,7 +35,7 @@
 | [[ADR-029-attachments-next-to-notes|ADR-029]] | Attachments next to their notes (`<folder>/attachments/`), shown and movable in the tree, embed or link | accepted |
 | [[ADR-030-codemirror-markdown-source-view|ADR-030]] | CodeMirror 6 for the Markdown source view only (lazy chunk, never in editor-blocks) | accepted |
 
-"Superseded" ADRs describe the v1 code that [[../../plans/PLAN-043-rust-core|PLAN-043]] slice R8 deleted (kept for history). "Frozen" ADRs describe code kept in the tree but not developed (owner D4).
+"Superseded" ADRs describe the v1 code that [[../plans/PLAN-043-rust-core|PLAN-043]] slice R8 deleted (kept for history). "Frozen" ADRs describe code kept in the tree but not developed (owner D4).
 
 Template: [[ADR-template|ADR-template]]
 

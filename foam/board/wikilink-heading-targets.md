@@ -7,7 +7,7 @@ blocked_by: []
 ---
 
 Found while planning [[epic-tree-move]] (ADR-028 § 2, orchestrator review of #230). PRD
-[[../../prd/PRD-047-tree-move|PRD-047]] § 9 Q6. Size M. Release: 2.0.0-beta.7.
+[[../prd/PRD-047-tree-move|PRD-047]] § 9 Q6. Size M. Release: 2.0.0-beta.7.
 
 ## Goal
 

@@ -6,7 +6,7 @@ updated: 2026-12-09
 blocked_by: [remote-servers-4-event-relay]
 ---
 
-Epic: [[epic-remote-servers]] · PRD [[../../prd/PRD-045-remote-servers|PRD-045]] § 3, 6 ·
+Epic: [[epic-remote-servers]] · PRD [[../prd/PRD-045-remote-servers|PRD-045]] § 3, 6 ·
 ADR [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]]. UI work: follows root `DESIGN.md`
 (tokens only, mobile primary controls at the bottom), i18n EN/FR, `cda-design-loop` before done.
 
