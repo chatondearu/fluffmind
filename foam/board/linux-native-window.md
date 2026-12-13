@@ -18,7 +18,8 @@ static archive, the image and the Homebrew formula keep the browser.
 ## Acceptance
 
 - [x] Release archive `fluffmind-linux-x64-desktop.tar.gz`: glibc build with feature `window`
-      on `ubuntu-22.04` (glibc 2.35 floor), `bin/fluffmind`, `share/applications/fluffmind.desktop`,
+      on `ubuntu-22.04` (glibc 2.35 floor), `bin/fluffmind`,
+      `share/applications/io.github.chatondearu.fluffmind.desktop`, a window smoke under Xvfb,
       the PWA icon under `share/icons/hicolor/512x512/apps/`, `share/doc/fluffmind/INSTALL`
       naming `libwebkit2gtk-4.1-0` / `webkit2gtk4.1`; smoked (`serve`), packed, in the merged
       `SHA256SUMS`, and checked by the release job before the draft is created.
@@ -34,6 +35,15 @@ static archive, the image and the Homebrew formula keep the browser.
       window on a Linux desktop (owner check).
 
 ## Notes
+
+- Review fix (I1): the GApplication id was `fluffmind`, which GLib refuses (an id needs a dot),
+  so the window could never open; now `io.github.chatondearu.fluffmind`, and the desktop file
+  carries that name. I2: `scripts/window-smoke.mjs` opens a real window under Xvfb in the
+  release entry; a `workflow_dispatch` run with `target=linux-x64-desktop` builds and smokes it
+  without publishing (the image and release jobs need a tag push).
+- `ubuntu-22.04` runners will be retired by GitHub (as 20.04 was): when that is announced, move
+  the entry to the oldest Ubuntu runner left and raise the documented glibc floor with it (or
+  build in a 22.04 container on a newer runner to keep the floor).
 
 - A missing WebKitGTK stops the binary at load (dynamic linking): no fallback can run then;
   documented in the INSTALL file, README and guide.

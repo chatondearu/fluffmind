@@ -71,16 +71,19 @@ reinstall the wrapper into a folder later in `PATH` (`FLUFFMIND_BIN_DIR`), or ca
    | -- | ------- |
    | macOS, Apple silicon | `fluffmind-darwin-arm64.tar.gz` |
    | macOS, Intel | `fluffmind-darwin-x64.tar.gz` |
-   | Linux x86-64, its own window (needs WebKitGTK 4.1, glibc 2.35+) | `fluffmind-linux-x64-desktop.tar.gz` |
+   | Linux x86-64, its own window (needs WebKitGTK 4.1 2.38+, glibc 2.35+; from 2.0.0-beta.7) | `fluffmind-linux-x64-desktop.tar.gz` |
    | Linux x86-64 (static, any distribution, opens the browser) | `fluffmind-linux-x64.tar.gz` |
    | Windows x86-64 | `fluffmind-win-x64.zip` |
 
    The Linux desktop archive is laid out for `~/.local` (`bin/fluffmind`, an app-menu entry
-   and its icon): install WebKitGTK first (`sudo apt install libwebkit2gtk-4.1-0`; Fedora
-   `webkit2gtk4.1`, Arch `webkit2gtk-4.1`), then
-   `tar -xzf fluffmind-linux-x64-desktop.tar.gz -C ~/.local` and start FluffMind from the app
-   menu. Without WebKitGTK it does not start at all ("libwebkit2gtk-4.1.so.0: cannot open
-   shared object file"): take the static archive instead. **NixOS:**
+   and its icon): install WebKitGTK 2.38 or later first (`sudo apt install
+   libwebkit2gtk-4.1-0`; Fedora `webkit2gtk4.1`, Arch `webkit2gtk-4.1`), then
+   `tar -xzf fluffmind-linux-x64-desktop.tar.gz --no-overwrite-dir -C ~/.local`
+   (`--no-overwrite-dir` leaves the modes of your existing folders alone) and start FluffMind
+   from the app menu. The menu entry runs `fluffmind` from `PATH`, so `~/.local/bin` must be on
+   it (most distributions add it at login). Without WebKitGTK it does not start at all
+   ("libwebkit2gtk-4.1.so.0: cannot open shared object file"): take the static archive instead.
+   **NixOS**, from 2.0.0-beta.7:
    `nix profile install github:chatondearu/fluffmind#fluffmind-desktop` (WebKitGTK comes with
    it).
 

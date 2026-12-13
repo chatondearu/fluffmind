@@ -30,12 +30,13 @@
         };
 
         # `cargo build -p fluffmind-server --features window` on NixOS (WebKitGTK headers).
-        devShells.window = pkgs.mkShell {
-          packages = with pkgs; [ cargo rustc clippy rustfmt pkg-config webkitgtk_4_1 gtk3 libsoup_3 ];
-        };
-
+        devShells = pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+          window = pkgs.mkShell {
+            packages = with pkgs; [ cargo rustc clippy rustfmt pkg-config webkitgtk_4_1 gtk3 libsoup_3 ];
+          };
+        } // {
         # Daily Node/pnpm: prefer Mise (mise.toml). This flake remains the hermetic fallback.
-        devShells.default = pkgs.mkShell {
+        default = pkgs.mkShell {
           packages = with pkgs; [
             nodejs_22
             pnpm
@@ -58,6 +59,7 @@
             echo "  pnpm install && pnpm dev"
             echo "  cp .env.example .env  # set VAULT_PATH for apps/web"
           '';
+        };
         };
       });
 }

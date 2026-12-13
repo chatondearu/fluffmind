@@ -10,9 +10,10 @@ All notable changes to Fluffmind are listed here. The format follows
 
 - **The app opens in its own window on Linux too** (ADR-027 § 5, amended). A new archive,
   `fluffmind-linux-x64-desktop.tar.gz`, holds a build with the native window (WebKitGTK 4.1),
-  an app-menu entry and its icon: `tar -xzf fluffmind-linux-x64-desktop.tar.gz -C ~/.local`.
-  It needs WebKitGTK 4.1 (`libwebkit2gtk-4.1-0` on Debian and Ubuntu, `webkit2gtk4.1` on
-  Fedora) and glibc 2.35 or later, and does not start without them; the static
+  an app-menu entry and its icon:
+  `tar -xzf fluffmind-linux-x64-desktop.tar.gz --no-overwrite-dir -C ~/.local` (`~/.local/bin`
+  on `PATH`). It needs WebKitGTK 4.1 at 2.38 or later (`libwebkit2gtk-4.1-0` on Debian and
+  Ubuntu, `webkit2gtk4.1` on Fedora) and glibc 2.35 or later, and does not start without them; the static
   `fluffmind-linux-x64` archive, the Homebrew formula and the image keep opening the browser.
   If GTK cannot start, the window falls back to the browser. On NixOS:
   `nix profile install github:chatondearu/fluffmind#fluffmind-desktop`.

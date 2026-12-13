@@ -47,7 +47,9 @@ pub fn run(
     ))]
     {
         use tao::platform::unix::EventLoopBuilderExtUnix;
-        loop_builder.with_app_id("fluffmind");
+        // A GApplication id needs a dot (`g_application_id_is_valid`); the macOS bundle id. On
+        // Wayland it is the window's app id, matched to `<id>.desktop` (package-portable.mjs).
+        loop_builder.with_app_id("io.github.chatondearu.fluffmind");
     }
     let event_loop = build_loop(loop_builder)?;
     let proxy = event_loop.create_proxy();
