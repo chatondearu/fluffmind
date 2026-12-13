@@ -7,7 +7,7 @@
 - **Resume here** after a long sync session — diagrams + gaps + next moves
 
 Related: [[rethink-sync|Rethink sync]], [[vault-engine|Vault engine]],
-[[../../prd/PRD-042-sync-rethink|PRD-042]], [[../../plans/PLAN-042-sync-rethink|PLAN-042]],
+[[../prd/PRD-042-sync-rethink|PRD-042]], [[../plans/PLAN-042-sync-rethink|PLAN-042]],
 [[../decisions/ADR-016-live-sync-transport|ADR-016]] …
 [[../decisions/ADR-019-hosted-multi-browser-coherence|ADR-019]],
 explore map [#141](https://github.com/chatondearu/fluffmind/issues/141).
@@ -169,9 +169,9 @@ Runtime decided 2026-11-17: **Rust `fluffmind-daemon` + iroh**
 
 | Order | Gap | Issue / plan | Why |
 | ----- | --- | ------------ | --- |
-| ✓ | Rust daemon, HTTP parity; Node daemon retired | [#150](https://github.com/chatondearu/fluffmind/issues/150) · [[../../plans/PLAN-150-rust-daemon-parity|PLAN-150]] | Swap runtime under an unchanged contract |
-| ✓ | Real iroh + relay behind `MeshSyncTransport`; TCP hub deleted | [#151](https://github.com/chatondearu/fluffmind/issues/151) · [[../../plans/PLAN-151-iroh-transport-relay|PLAN-151]] | Multi-device / NAT / offline catch-up (see "Mesh daemon" below) |
-| ✓ | Package: portable sidecar, Coolify `sync` + `relay` services | [#152](https://github.com/chatondearu/fluffmind/issues/152) · [[../../plans/PLAN-152-daemon-packaging|PLAN-152]] | Users get it without dev setup (see "Packaging" below) |
+| ✓ | Rust daemon, HTTP parity; Node daemon retired | [#150](https://github.com/chatondearu/fluffmind/issues/150) · [[../plans/PLAN-150-rust-daemon-parity|PLAN-150]] | Swap runtime under an unchanged contract |
+| ✓ | Real iroh + relay behind `MeshSyncTransport`; TCP hub deleted | [#151](https://github.com/chatondearu/fluffmind/issues/151) · [[../plans/PLAN-151-iroh-transport-relay|PLAN-151]] | Multi-device / NAT / offline catch-up (see "Mesh daemon" below) |
+| ✓ | Package: portable sidecar, Coolify `sync` + `relay` services | [#152](https://github.com/chatondearu/fluffmind/issues/152) · [[../plans/PLAN-152-daemon-packaging|PLAN-152]] | Users get it without dev setup (see "Packaging" below) |
 | ✓ | Operator smoke mesh-live + daemon dogfood | [#155](https://github.com/chatondearu/fluffmind/pull/155) | Done: `pnpm --filter @fluffmind/web run test:mesh-smoke` (now over `InMemoryMeshHub`: apply → WS → publish; rogue canonical rejected; git-live ↔ mesh-live rollback). Real iroh coverage lives in `cargo test` (`tests/mesh.rs`, `tests/mesh_http.rs`) |
 | Later | Same-note CRDT | — | Out of PRD-042 |
 | Later | Supersede ADR-002 after real migrates | — | Per ADR-018 |

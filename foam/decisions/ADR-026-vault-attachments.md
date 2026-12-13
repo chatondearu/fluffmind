@@ -1,9 +1,9 @@
 # ADR-026 — Vault attachments: `attachments/` folder, relative Markdown links, served behind the note gate
 
-- **Status**: accepted (owner, 2026-12-08: decisions M1a, M2a, M3, M4a, M5 in [[../../prd/PRD-046-attachments|PRD-046]] § 2; owner answers to PRD-046 Q1–Q7 on 2026-12-09 in its § 9: § 1 and § 3 amended (content roots, delete); the points marked *technical choice* below are the planner's, open to review)
+- **Status**: accepted (owner, 2026-12-08: decisions M1a, M2a, M3, M4a, M5 in [[../prd/PRD-046-attachments|PRD-046]] § 2; owner answers to PRD-046 Q1–Q7 on 2026-12-09 in its § 9: § 1 and § 3 amended (content roots, delete); the points marked *technical choice* below are the planner's, open to review)
 - **Date**: 2026-12-08
 - **Tags**: #architecture #storage #security #editor
-- **PRD**: [[../../prd/PRD-046-attachments|PRD-046]] · Board: [[../board/epic-attachments|epic-attachments]]
+- **PRD**: [[../prd/PRD-046-attachments|PRD-046]] · Board: [[../board/epic-attachments|epic-attachments]]
 - **Amends**: [[ADR-021-rust-core-single-binary|ADR-021]] (the vault serves non-note files; one non-JSON write), [[ADR-024-github-vault-deploy-keys|ADR-024]] § 3 (its tree caps also gate uploads to a GitHub vault, § 7 below), [[ADR-025-remote-servers-local-proxy|ADR-025]] § 3 and § 6 (device allowlist and proxy allowlist gain `/api/attachments`, with its own body cap)
 - **Amended by**: [[ADR-028-link-rewrite-on-move|ADR-028]] (2026-12-09, PRD-047 D2a): a folder the user moves takes its attachments along and the links to them are rewritten (§ 1 "never … moved by the app" now means "never alone"); the server ports § 2's resolution rule for that rewrite (the rule itself is unchanged); PRD-046 Q2 superseded
 - **§ 1 superseded by**: [[ADR-029-attachments-next-to-notes|ADR-029]] (2026-12-10, PRD-048): new uploads go to `<note's folder>/attachments/` (existing root files not migrated), and an attachment can be moved or renamed alone from the tree with its links rewritten; § 2–9 stay in force

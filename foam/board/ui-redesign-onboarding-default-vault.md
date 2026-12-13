@@ -7,7 +7,7 @@ blocked_by: []
 ---
 
 Follow-up of [[ui-redesign-8-lock-onboarding]] and [[rust-core-default-vault]] (shipped, #194).
-Epic: [[epic-ui-redesign]] · PRD [[../../prd/PRD-044-ui-redesign|PRD-044]] decision 9. Size S.
+Epic: [[epic-ui-redesign]] · PRD [[../prd/PRD-044-ui-redesign|PRD-044]] decision 9. Size S.
 Release: 2.0.0-beta.7.
 
 ## Today

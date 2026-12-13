@@ -6,7 +6,7 @@ updated: 2026-12-07
 blocked_by: [rust-core-r4a-spa-front-door]
 ---
 
-Slice R4b of [[../../plans/PLAN-043-rust-core|PLAN-043]] (size **M**). Epic: [[epic-rust-core]].
+Slice R4b of [[../plans/PLAN-043-rust-core|PLAN-043]] (size **M**). Epic: [[epic-rust-core]].
 
 ## Goal
 

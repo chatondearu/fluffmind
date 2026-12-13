@@ -6,7 +6,7 @@ updated: 2026-12-13
 blocked_by: []
 ---
 
-Epic: [[epic-templates]] § Deferred work · PRD [[../../prd/PRD-049-templates|PRD-049]] D15. Size S.
+Epic: [[epic-templates]] § Deferred work · PRD [[../prd/PRD-049-templates|PRD-049]] D15. Size S.
 Seen while diagnosing the template 404 (PR #289, 2026-12-13); kept out of that PR by the
 maintainer. Release: 2.0.0-beta.7.
 

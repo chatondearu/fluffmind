@@ -6,8 +6,8 @@ updated: 2026-12-12
 blocked_by: [templates-2-new-from-template, media-4-embed-link-modes]
 ---
 
-Epic: [[epic-templates]] · PRD [[../../prd/PRD-049-templates|PRD-049]] § 6 (insert), § 10 · Plan
-[[../../plans/PLAN-049-templates|PLAN-049]] (T3). Size L. After T2 (reuses its palette `template`
+Epic: [[epic-templates]] · PRD [[../prd/PRD-049-templates|PRD-049]] § 6 (insert), § 10 · Plan
+[[../plans/PLAN-049-templates|PLAN-049]] (T3). Size L. After T2 (reuses its palette `template`
 mode, `expandTemplate`, `templatesOf`) and [[media-4-embed-link-modes]] (both edit
 `slash-commands.ts`). The note's YAML text is kept by the server's save patch (PRD-049 D11,
 guarded by [[note-frontmatter-lossless-save]]).

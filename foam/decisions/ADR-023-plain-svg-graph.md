@@ -7,7 +7,7 @@
 ## Context
 
 The graph view used `v-network-graph` (its `ForceLayout` over `d3-force`), with a live,
-animated simulation. Slice UI-6 of [[../../prd/PRD-044-ui-redesign|PRD-044]] must match the
+animated simulation. Slice UI-6 of [[../prd/PRD-044-ui-redesign|PRD-044]] must match the
 validated prototype, checked by the parity suite (`e2e/parity/graph-board.spec.ts`, screen
 `graph`). Its card says: keep `v-network-graph` unless it blocks a requirement. It blocks four:
 

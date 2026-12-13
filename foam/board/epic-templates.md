@@ -5,7 +5,7 @@ priority: P2
 updated: 2026-12-12
 ---
 
-PRD: [[../../prd/PRD-049-templates|PRD-049]] · Plan: [[../../plans/PLAN-049-templates|PLAN-049]] ·
+PRD: [[../prd/PRD-049-templates|PRD-049]] · Plan: [[../plans/PLAN-049-templates|PLAN-049]] ·
 No new ADR (one vault entry field, one vault-owner route to edit it,
 `PUT /api/vaults/{vault}/templates`, client-side templating).
 

@@ -11,7 +11,7 @@ Pick the direction that makes FluffMind simpler to set up and run, both on a VPS
 
 Baseline today: a hosted multi-user install takes about 20 steps, 3–4 containers and 5 secrets. The laptop takes 3 steps, but its edits fork into `writers/device/solo/`.
 
-**Decision taken 2026-12-07 → option B (Rust core).** ADR: [[../decisions/ADR-021-rust-core-single-binary|ADR-021]] (accepted). PRD: [[../../prd/PRD-043-rust-core|PRD-043]]. Plan: [[../../plans/PLAN-043-rust-core|PLAN-043]]. Execution: [[epic-rust-core]].
+**Decision taken 2026-12-07 → option B (Rust core).** ADR: [[../decisions/ADR-021-rust-core-single-binary|ADR-021]] (accepted). PRD: [[../prd/PRD-043-rust-core|PRD-043]]. Plan: [[../plans/PLAN-043-rust-core|PLAN-043]]. Execution: [[epic-rust-core]].
 
 ## Owner decisions 2026-12-07 (paraphrased in English from the owner's chat answers)
 
@@ -22,7 +22,7 @@ Baseline today: a hosted multi-user install takes about 20 steps, 3–4 containe
 - **D4 = 2**: the Rust daemon + iroh stay in the tree, **frozen** (outside CI if needed) for now — not deleted, not parked on a tag only. Under B the Rust crate becomes the server base; mesh sync stays a later optional module.
 - **D5 = 1**: S0 done (#162).
 
-Follow-up answers on the PRD's seven questions (same day) are recorded in [[../../prd/PRD-043-rust-core|PRD-043]] § Decisions: Node feature freeze; new crate `crates/fluffmind-server`; no kill criterion; no OIDC; PIN on loopback only; only the owner used mesh-live; laptop Git from the host only.
+Follow-up answers on the PRD's seven questions (same day) are recorded in [[../prd/PRD-043-rust-core|PRD-043]] § Decisions: Node feature freeze; new crate `crates/fluffmind-server`; no kill criterion; no OIDC; PIN on loopback only; only the owner used mesh-live; laptop Git from the host only.
 
 ## Options that were offered
 

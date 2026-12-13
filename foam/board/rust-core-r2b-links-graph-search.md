@@ -6,7 +6,7 @@ updated: 2026-12-07
 blocked_by: [rust-core-r2a-index-read-api]
 ---
 
-Slice R2b of [[../../plans/PLAN-043-rust-core|PLAN-043]] (size **M**). Epic: [[epic-rust-core]].
+Slice R2b of [[../plans/PLAN-043-rust-core|PLAN-043]] (size **M**). Epic: [[epic-rust-core]].
 
 ## Goal
 

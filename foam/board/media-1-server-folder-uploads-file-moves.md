@@ -9,9 +9,9 @@ github_issue: 246
 Shipped: PR #251 (merged 2026-12-10; root `AGENTS.md` in the same PR, commit `8ab39a6`). Board
 status reconciled on 2026-12-13.
 
-Epic: [[epic-media]] · PRD [[../../prd/PRD-048-media-rework|PRD-048]] § 6 (server) ·
+Epic: [[epic-media]] · PRD [[../prd/PRD-048-media-rework|PRD-048]] § 6 (server) ·
 ADR [[../decisions/ADR-029-attachments-next-to-notes|ADR-029]] § 1–3 · Plan
-[[../../plans/PLAN-048-media-rework|PLAN-048]] (MR1).
+[[../plans/PLAN-048-media-rework|PLAN-048]] (MR1).
 
 ## Goal
 

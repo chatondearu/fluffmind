@@ -37,5 +37,5 @@ installations only surface in owner create/link UI.
 
 - [[ADR-009-github-app-installations|ADR-009]]
 - [[ADR-013-admin-dangerous-workspace-ops|ADR-013]]
-- [[../../prd/PRD-040-admin-github-panel|PRD-040]]
+- [[../prd/PRD-040-admin-github-panel|PRD-040]]
 - `docs/superpowers/specs/2026-07-31-admin-github-panel-design.md`

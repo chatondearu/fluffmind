@@ -8,9 +8,9 @@ blocked_by: [media-1-server-folder-uploads-file-moves, tree-long-names, tree-roo
 
 Shipped: PR #268 (merged 2026-12-12). Board status reconciled on 2026-12-13.
 
-Epic: [[epic-media]] · PRD [[../../prd/PRD-048-media-rework|PRD-048]] § 6 (tree) ·
+Epic: [[epic-media]] · PRD [[../prd/PRD-048-media-rework|PRD-048]] § 6 (tree) ·
 ADR [[../decisions/ADR-029-attachments-next-to-notes|ADR-029]] § 3–5 · Plan
-[[../../plans/PLAN-048-media-rework|PLAN-048]] (MR2). Size L. After [[tree-root-new-menu]]: both
+[[../plans/PLAN-048-media-rework|PLAN-048]] (MR2). Size L. After [[tree-root-new-menu]]: both
 edit `utils/tree-menu.ts` (owner, 2026-12-11: one after the other).
 
 ## Goal

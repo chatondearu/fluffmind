@@ -6,7 +6,7 @@ updated: 2026-12-08
 blocked_by: [rust-core-r5a-team-mode, rust-core-r6-mcp-agent-api]
 ---
 
-Slice R7 of [[../../plans/PLAN-043-rust-core|PLAN-043]] (size **M**). Epic: [[epic-rust-core]]. PR: [#185](https://github.com/chatondearu/fluffmind/pull/185).
+Slice R7 of [[../plans/PLAN-043-rust-core|PLAN-043]] (size **M**). Epic: [[epic-rust-core]]. PR: [#185](https://github.com/chatondearu/fluffmind/pull/185).
 
 ## Goal
 

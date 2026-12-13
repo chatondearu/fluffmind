@@ -6,7 +6,7 @@ updated: 2026-12-13
 blocked_by: []
 ---
 
-Epic: [[epic-templates]] § Deferred work · PRD [[../../prd/PRD-049-templates|PRD-049]] D17.
+Epic: [[epic-templates]] § Deferred work · PRD [[../prd/PRD-049-templates|PRD-049]] D17.
 Size S. Gap found in the review of PR #302 ([[note-frontmatter-source-fidelity]]), maintainer
 request 2026-12-13. Release: 2.0.0-beta.7.
 

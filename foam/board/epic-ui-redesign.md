@@ -6,7 +6,7 @@ updated: 2026-12-07
 blocked_by: [rust-core-r4a-spa-front-door]
 ---
 
-PRD: [[../../prd/PRD-044-ui-redesign|PRD-044]] (§ Decisions, 2026-12-07) · Design system: root `DESIGN.md` · Prototype: `prototypes/ui-redesign/` (temporary) · Parity suite: `e2e/parity/` ([[ui-redesign-0-parity-suite]]) · Sibling epic: [[epic-rust-core]]
+PRD: [[../prd/PRD-044-ui-redesign|PRD-044]] (§ Decisions, 2026-12-07) · Design system: root `DESIGN.md` · Prototype: `prototypes/ui-redesign/` (temporary) · Parity suite: `e2e/parity/` ([[ui-redesign-0-parity-suite]]) · Sibling epic: [[epic-rust-core]]
 
 ## Goal
 

@@ -36,6 +36,6 @@ already have GitHub unlink; they should not get hard-reset/delete powers. Instan
 
 ## References
 
-- [[../../prd/PRD-039-admin-dangerous-workspace-ops|PRD-039]]
+- [[../prd/PRD-039-admin-dangerous-workspace-ops|PRD-039]]
 - `docs/superpowers/specs/2026-07-31-admin-dangerous-workspace-ops-design.md`
 - `apps/web/server/utils/admin.ts`

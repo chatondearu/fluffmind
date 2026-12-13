@@ -5,7 +5,7 @@ priority: P1
 updated: 2026-12-09
 ---
 
-PRD: [[../../prd/PRD-045-remote-servers|PRD-045]] · ADR: [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] (accepted)
+PRD: [[../prd/PRD-045-remote-servers|PRD-045]] · ADR: [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] (accepted)
 
 ## Goal
 

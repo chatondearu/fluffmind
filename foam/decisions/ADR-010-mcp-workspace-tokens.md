@@ -38,7 +38,7 @@ workspace-bound, read/write model from this ADR remains in force.
 
 ## References
 
-- [[../../prd/PRD-036-mcp-workspace-tokens|PRD-036]]
+- [[../prd/PRD-036-mcp-workspace-tokens|PRD-036]]
 - `docs/superpowers/specs/2026-07-30-mcp-workspace-tokens-design.md`
 - [[ADR-006-better-auth-workspaces|ADR-006]]
 - [[ADR-011-agent-tokens-and-cli|ADR-011]]

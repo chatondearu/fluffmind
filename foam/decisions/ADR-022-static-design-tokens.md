@@ -64,5 +64,5 @@ part of its context (MD3 seed tokens) changes here.
 
 - `packages/design-system/src/tokens/fluffmind.css`, `src/uno-preset.ts`, `eslint/no-raw-tokens.mjs`
 - `apps/web/i18n/`, `apps/web/app/composables/useLocale.ts`
-- [[../../prd/PRD-044-ui-redesign|PRD-044]] decisions 1, 2, 6 · [[ADR-005-design-system-dual-entry|ADR-005]] · [[ADR-021-rust-core-single-binary|ADR-021]]
+- [[../prd/PRD-044-ui-redesign|PRD-044]] decisions 1, 2, 6 · [[ADR-005-design-system-dual-entry|ADR-005]] · [[ADR-021-rust-core-single-binary|ADR-021]]
 - Card [[../board/ui-redesign-1-tokens|UI-1]]

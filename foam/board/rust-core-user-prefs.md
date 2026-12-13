@@ -6,11 +6,11 @@ updated: 2026-12-07
 blocked_by: [rust-core-r4b-solo-lock, rust-core-r5a-team-mode]
 ---
 
-Slice R5c of [[../../plans/PLAN-043-rust-core|PLAN-043]] (size **S–M**). Epic: [[epic-rust-core]]. Needed by [[ui-redesign-3-app-shell]] (Pinned section).
+Slice R5c of [[../plans/PLAN-043-rust-core|PLAN-043]] (size **S–M**). Epic: [[epic-rust-core]]. Needed by [[ui-redesign-3-app-shell]] (Pinned section).
 
 ## Goal
 
-Owner decision 2026-12-07 ([[../../prd/PRD-044-ui-redesign|PRD-044]] decision 4): pinned notes are **per user**, not shared through `fluffmind.toml` or the notes. The Rust core stores small per-user preferences, pinned notes first.
+Owner decision 2026-12-07 ([[../prd/PRD-044-ui-redesign|PRD-044]] decision 4): pinned notes are **per user**, not shared through `fluffmind.toml` or the notes. The Rust core stores small per-user preferences, pinned notes first.
 
 ## Acceptance
 

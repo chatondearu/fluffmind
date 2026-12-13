@@ -6,7 +6,7 @@ updated: 2026-12-09
 blocked_by: [tree-move-2-context-menu]
 ---
 
-Epic: [[epic-tree-move]] · PRD [[../../prd/PRD-047-tree-move|PRD-047]] § 6 (drag and drop), § 10.
+Epic: [[epic-tree-move]] · PRD [[../prd/PRD-047-tree-move|PRD-047]] § 6 (drag and drop), § 10.
 PR: #236.
 
 ## Goal

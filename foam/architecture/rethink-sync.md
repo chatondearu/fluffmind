@@ -2,8 +2,8 @@
 
 #architecture #data
 
-- **Status**: implementing — [[../../prd/PRD-042-sync-rethink|PRD-042]] /
-  [[../../plans/PLAN-042-sync-rethink|PLAN-042]] (map [#141](https://github.com/chatondearu/fluffmind/issues/141))
+- **Status**: implementing — [[../prd/PRD-042-sync-rethink|PRD-042]] /
+  [[../plans/PLAN-042-sync-rethink|PLAN-042]] (map [#141](https://github.com/chatondearu/fluffmind/issues/141))
 - **Date**: 2026-10-31 (charted 2026-11-13; implementing 2026-11-14)
 - **Origin**: owner note while designing a decentralized agent with shared memory
 

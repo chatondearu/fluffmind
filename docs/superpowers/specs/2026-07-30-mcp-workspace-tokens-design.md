@@ -1,7 +1,7 @@
 # MCP workspace tokens — design
 
 **Date:** 2026-07-30  
-**PRD:** [[../../../prd/PRD-036-mcp-workspace-tokens|PRD-036]]  
+**PRD:** [[../../../foam/prd/PRD-036-mcp-workspace-tokens|PRD-036]]  
 **ADR:** [[../../../foam/decisions/ADR-010-mcp-workspace-tokens|ADR-010]]
 
 ## Problem

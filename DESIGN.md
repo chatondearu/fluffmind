@@ -142,7 +142,7 @@ This is the visual brief for the FluffMind UI. It is the input for UI work and f
 the `cda-design-loop` visual pass, which reads this root file by default. Product and
 architecture rationale lives in
 [`foam/product/design-rationale.md`](foam/product/design-rationale.md); the redesign
-scope, audit and wireframes live in [PRD-044](prd/PRD-044-ui-redesign.md). The code
+scope, audit and wireframes live in [PRD-044](foam/prd/PRD-044-ui-redesign.md). The code
 lives in [`packages/design-system`](packages/design-system/README.md).
 
 Status: **in use since UI-1** ([ADR-022](foam/decisions/ADR-022-static-design-tokens.md)):

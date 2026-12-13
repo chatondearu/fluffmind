@@ -5,7 +5,7 @@ priority: P1
 updated: 2026-12-07
 ---
 
-Slice R1 of [[../../plans/PLAN-043-rust-core|PLAN-043]] (size **M**). Epic: [[epic-rust-core]]. Carries audit S1 part 1 (Git off the save path).
+Slice R1 of [[../plans/PLAN-043-rust-core|PLAN-043]] (size **M**). Epic: [[epic-rust-core]]. Carries audit S1 part 1 (Git off the save path).
 
 ## Goal
 

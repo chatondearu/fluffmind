@@ -6,7 +6,7 @@ updated: 2026-12-13
 blocked_by: []
 ---
 
-Epic: [[epic-templates]] § Deferred work · PRD [[../../prd/PRD-049-templates|PRD-049]] D16. Size S.
+Epic: [[epic-templates]] § Deferred work · PRD [[../prd/PRD-049-templates|PRD-049]] D16. Size S.
 Left over from PR #289 (the template 404), which fixed `newNote` only. Release: 2.0.0-beta.7.
 
 ## Problem

@@ -425,8 +425,8 @@ The first release of Fluffmind 2. Version 1 (never tagged) was a Node app: a Nux
 Postgres, Better Auth and a sync daemon. Version 2 is **one Rust program, `fluffmind`**, with
 the web UI embedded: one file on a laptop, one container on a server, no Node, Postgres or Git
 needed to run it ([ADR-021](./foam/decisions/ADR-021-rust-core-single-binary.md),
-[PRD-043](./prd/PRD-043-rust-core.md), [PLAN-043](./plans/PLAN-043-rust-core.md)). The UI was
-redesigned at the same time ([PRD-044](./prd/PRD-044-ui-redesign.md)). This is a beta: try it
+[PRD-043](./foam/prd/PRD-043-rust-core.md), [PLAN-043](./foam/plans/PLAN-043-rust-core.md)). The UI was
+redesigned at the same time ([PRD-044](./foam/prd/PRD-044-ui-redesign.md)). This is a beta: try it
 on a copy of your notes first, and report issues on GitHub.
 
 ### Added

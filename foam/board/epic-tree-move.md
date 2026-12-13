@@ -5,7 +5,7 @@ priority: P1
 updated: 2026-12-11
 ---
 
-PRD: [[../../prd/PRD-047-tree-move|PRD-047]] · ADR: [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]] (accepted)
+PRD: [[../prd/PRD-047-tree-move|PRD-047]] · ADR: [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]] (accepted)
 
 ## Goal
 

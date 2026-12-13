@@ -6,7 +6,7 @@ updated: 2026-12-07
 blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-0-parity-suite, ui-redesign-1-tokens, ui-redesign-2-components, ui-redesign-3-app-shell, ui-redesign-4-command-palette, ui-redesign-5-note-page, ui-redesign-6-graph, ui-redesign-7-boards, ui-redesign-8-lock-onboarding, ui-redesign-9-settings-team]
 ---
 
-Slice UI-10 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **S**). Epic: [[epic-ui-redesign]].
+Slice UI-10 of [[../prd/PRD-044-ui-redesign|PRD-044]] (size **S**). Epic: [[epic-ui-redesign]].
 
 ## Goal
 

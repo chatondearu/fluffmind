@@ -39,6 +39,6 @@ Some remotes are application monorepos where only selected directories (`foam/`,
 
 ## References
 
-- [[../../prd/PRD-038-workspace-content-roots|PRD-038]]
+- [[../prd/PRD-038-workspace-content-roots|PRD-038]]
 - `docs/superpowers/specs/2026-07-30-workspace-content-roots-design.md`
 - `apps/web/server/vault/`, `packages/db/src/schema/workspace.ts`

@@ -6,7 +6,7 @@ updated: 2026-12-13
 blocked_by: []
 ---
 
-Epic: [[epic-templates]] § Deferred work · PRD [[../../prd/PRD-049-templates|PRD-049]] D11, D17.
+Epic: [[epic-templates]] § Deferred work · PRD [[../prd/PRD-049-templates|PRD-049]] D11, D17.
 Size S–M. Split out of [[note-frontmatter-source-fidelity]] (owner, B3.3 (a), 2026-12-13).
 Release: 2.0.0-beta.7.
 

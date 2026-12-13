@@ -6,7 +6,7 @@ updated: 2026-12-08
 blocked_by: [rust-core-r3-git-snapshot, rust-core-r5a-team-mode, rust-core-r5b-forward-auth, rust-core-r6-mcp-agent-api, rust-core-r7-migrate-from-v1]
 ---
 
-Slice R8 of [[../../plans/PLAN-043-rust-core|PLAN-043]] (size **M**, mostly deletion). Epic: [[epic-rust-core]].
+Slice R8 of [[../plans/PLAN-043-rust-core|PLAN-043]] (size **M**, mostly deletion). Epic: [[epic-rust-core]].
 
 ## Goal
 

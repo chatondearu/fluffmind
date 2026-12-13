@@ -5,7 +5,7 @@ priority: P1
 updated: 2026-12-09
 ---
 
-Epic: [[epic-attachments]] · PRD [[../../prd/PRD-046-attachments|PRD-046]] § 6 ·
+Epic: [[epic-attachments]] · PRD [[../prd/PRD-046-attachments|PRD-046]] § 6 ·
 ADR [[../decisions/ADR-026-vault-attachments|ADR-026]] § 3, 5, 8, 9. Server only, read side: no
 upload (that is [[attachments-1b-upload]]), no SPA change.
 

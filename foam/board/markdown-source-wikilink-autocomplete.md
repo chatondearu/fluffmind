@@ -9,7 +9,7 @@ blocked_by: []
 Deferred by the owner (decision 9a, 2026-12-12): [[markdown-source-view]] (shipped, #279, #287)
 shipped `⌘F` only. Linked from [[epic-ui-redesign]] § Deferred work. Decision record:
 [[../decisions/ADR-030-codemirror-markdown-source-view|ADR-030]] · PRD
-[[../../prd/PRD-044-ui-redesign|PRD-044]] decision 9. Size S. Release: 2.0.0-beta.7.
+[[../prd/PRD-044-ui-redesign|PRD-044]] decision 9. Size S. Release: 2.0.0-beta.7.
 
 ## Goal
 

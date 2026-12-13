@@ -1,9 +1,9 @@
 # Admin workspace management console — Design
 
 **Date:** 2026-09-08  
-**PRD:** [[../../../prd/PRD-041-admin-workspace-management|PRD-041]]  
+**PRD:** [[../../../foam/prd/PRD-041-admin-workspace-management|PRD-041]]  
 **ADR:** [[../../../foam/decisions/ADR-015-instance-admin-workspace-authority|ADR-015]]  
-**Plan:** [[../../../plans/PLAN-041-admin-workspace-management|PLAN-041]]  
+**Plan:** [[../../../foam/plans/PLAN-041-admin-workspace-management|PLAN-041]]  
 **Delivery:** single PR, backend-first commit order
 
 ## Problem

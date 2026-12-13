@@ -8,7 +8,7 @@ blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-0-parity-suite, ui-redesi
 
 PR: https://github.com/chatondearu/fluffmind/pull/188
 
-Slice UI-3 of [[../../prd/PRD-044-ui-redesign|PRD-044]] (size **L**). Epic: [[epic-ui-redesign]].
+Slice UI-3 of [[../prd/PRD-044-ui-redesign|PRD-044]] (size **L**). Epic: [[epic-ui-redesign]].
 
 ## Goal
 

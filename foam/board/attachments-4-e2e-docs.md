@@ -6,7 +6,7 @@ updated: 2026-12-09
 blocked_by: [attachments-3-pdf-links-picker]
 ---
 
-Epic: [[epic-attachments]] · PRD [[../../prd/PRD-046-attachments|PRD-046]] § 10 ·
+Epic: [[epic-attachments]] · PRD [[../prd/PRD-046-attachments|PRD-046]] § 10 ·
 ADR [[../decisions/ADR-026-vault-attachments|ADR-026]].
 
 ## Goal

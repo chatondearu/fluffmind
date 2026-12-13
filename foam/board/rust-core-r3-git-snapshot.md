@@ -6,7 +6,7 @@ updated: 2026-12-07
 blocked_by: [rust-core-r1-vault-file-api]
 ---
 
-Slice R3 of [[../../plans/PLAN-043-rust-core|PLAN-043]] (size **M**). Epic: [[epic-rust-core]]. Carries audit S1 part 2 and the S0 follow-up rule on the Rust side.
+Slice R3 of [[../plans/PLAN-043-rust-core|PLAN-043]] (size **M**). Epic: [[epic-rust-core]]. Carries audit S1 part 2 and the S0 follow-up rule on the Rust side.
 
 ## Goal
 

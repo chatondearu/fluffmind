@@ -7,7 +7,7 @@ blocked_by: []
 ---
 
 Deferred from [[ui-redesign-6-graph|UI-6]] (epic [[epic-ui-redesign]] § Deferred work). PRD
-[[../../prd/PRD-044-ui-redesign|PRD-044]] decision 9. Size M. Release: 2.0.0-beta.7.
+[[../prd/PRD-044-ui-redesign|PRD-044]] decision 9. Size M. Release: 2.0.0-beta.7.
 
 ## Why deferred
 

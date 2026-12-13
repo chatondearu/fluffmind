@@ -6,7 +6,7 @@ updated: 2026-12-08
 blocked_by: [remote-servers-1-device-login]
 ---
 
-Epic: [[epic-remote-servers]] · PRD [[../../prd/PRD-045-remote-servers|PRD-045]] § 6–7 a–d, g ·
+Epic: [[epic-remote-servers]] · PRD [[../prd/PRD-045-remote-servers|PRD-045]] § 6–7 a–d, g ·
 ADR [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] § 4–6, 8. Local side, no proxy
 of vault routes yet, no UI.
 

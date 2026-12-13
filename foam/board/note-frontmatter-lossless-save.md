@@ -7,7 +7,7 @@ blocked_by: []
 github_issue: 272
 ---
 
-Epic: [[epic-templates]] · PRD [[../../prd/PRD-049-templates|PRD-049]] § 6 ("the note's own
+Epic: [[epic-templates]] · PRD [[../prd/PRD-049-templates|PRD-049]] § 6 ("the note's own
 frontmatter text stays as written"), D10, D11. Closed by owner decision (c), 2026-12-12.
 
 ## What was found

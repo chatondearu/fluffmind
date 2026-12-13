@@ -1,7 +1,7 @@
 # Workspace content roots — design
 
 **Date:** 2026-07-30  
-**PRD:** [[../../../prd/PRD-038-workspace-content-roots|PRD-038]]  
+**PRD:** [[../../../foam/prd/PRD-038-workspace-content-roots|PRD-038]]  
 **ADR:** [[../../../foam/decisions/ADR-012-workspace-content-roots|ADR-012]]
 
 ## Problem

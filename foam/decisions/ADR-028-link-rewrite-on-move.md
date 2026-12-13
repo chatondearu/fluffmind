@@ -1,9 +1,9 @@
 # ADR-028 — A move or rename rewrites the links that pointed to it, vault-wide, losslessly, under one lock
 
-- **Status**: accepted (owner, 2026-12-09: decisions D1a–D5a and answers Q1–Q5 in [[../../prd/PRD-047-tree-move|PRD-047]] § 2 and § 9; Q2 = B brings frontmatter properties into the rewrite, § 2–4; the points marked *technical choice* are the planner's; revised the same day after the orchestrator's review of #230: path-vs-bare oracle, block references, resolver drift, journal, case-folding tests, M1 split, remote capability)
+- **Status**: accepted (owner, 2026-12-09: decisions D1a–D5a and answers Q1–Q5 in [[../prd/PRD-047-tree-move|PRD-047]] § 2 and § 9; Q2 = B brings frontmatter properties into the rewrite, § 2–4; the points marked *technical choice* are the planner's; revised the same day after the orchestrator's review of #230: path-vs-bare oracle, block references, resolver drift, journal, case-folding tests, M1 split, remote capability)
 - **Date**: 2026-12-09
 - **Tags**: #architecture #storage #editor #git
-- **PRD**: [[../../prd/PRD-047-tree-move|PRD-047]] · Board: [[../board/epic-tree-move|epic-tree-move]]
+- **PRD**: [[../prd/PRD-047-tree-move|PRD-047]] · Board: [[../board/epic-tree-move|epic-tree-move]]
 - **Amends**: [[ADR-026-vault-attachments|ADR-026]] § 1 ("never … renamed or moved by the app; a note's rename … leaves them alone") and § 2 ("the server's wikilink resolver … unchanged"): a folder the user moves takes its attachments with it, links to them are rewritten, and the server gets a port of the attachment resolver for that; PRD-046 Q2 ("no link rewrite on move in v1") is superseded by D2a
 - **Amended by**: [[ADR-029-attachments-next-to-notes|ADR-029]] (2026-12-10): an attachment can be the moved item on its own (`PATCH /api/attachments/{*path}`), through the same job and oracle
 - **Builds on**: [[ADR-021-rust-core-single-binary|ADR-021]] (vault write lock, atomic writes, snapshot), [[ADR-025-remote-servers-local-proxy|ADR-025]] (relay), the lossless-save rules of [[../board/lossless-blocks-save|lossless-blocks-save]] (#217, #218) and [[../board/editor-callouts|editor-callouts]] (#222)
@@ -263,7 +263,7 @@ What exists and constrains the design:
 
 ## References
 
-- [[../../prd/PRD-047-tree-move|PRD-047]] · [[../board/epic-tree-move|epic-tree-move]] (M1a, M1b, M2, M3)
+- [[../prd/PRD-047-tree-move|PRD-047]] · [[../board/epic-tree-move|epic-tree-move]] (M1a, M1b, M2, M3)
 - `crates/fluffmind-server/src/vault.rs` (`rename_note`, `rename_folder`, `delete_folder`,
   `save_note`), `index.rs` (`Resolver`), `parser.rs` (`scan_markdown`, `extract_wikilinks`),
   `prefs.rs` (`move_pins`), `snapshot.rs` (`snapshot`, `EXCLUDE_TEMP`), `server.rs`

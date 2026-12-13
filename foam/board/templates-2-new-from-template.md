@@ -6,8 +6,8 @@ updated: 2026-12-12
 blocked_by: [templates-1-folder-setting, tree-root-new-menu, media-2-tree-files]
 ---
 
-Epic: [[epic-templates]] · PRD [[../../prd/PRD-049-templates|PRD-049]] § 6 (SPA) · Plan
-[[../../plans/PLAN-049-templates|PLAN-049]] (T2). Size L. After [[media-2-tree-files]]: both edit
+Epic: [[epic-templates]] · PRD [[../prd/PRD-049-templates|PRD-049]] § 6 (SPA) · Plan
+[[../plans/PLAN-049-templates|PLAN-049]] (T2). Size L. After [[media-2-tree-files]]: both edit
 `utils/tree-menu.ts` and `RowMenuItems.vue` (one after the other).
 
 ## What main has (checked 2026-12-12)

@@ -6,7 +6,7 @@ updated: 2026-12-09
 blocked_by: [remote-servers-2-registry]
 ---
 
-Epic: [[epic-remote-servers]] · PRD [[../../prd/PRD-045-remote-servers|PRD-045]] § 6, 7 c, e ·
+Epic: [[epic-remote-servers]] · PRD [[../prd/PRD-045-remote-servers|PRD-045]] § 6, 7 c, e ·
 ADR [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] § 1–2, 5–7. Server only, plain
 request/response calls; live events are [[remote-servers-4-event-relay]]. The SPA already works
 on any vault id, so remote vaults are usable by URL (without live updates) at the end of this card.
