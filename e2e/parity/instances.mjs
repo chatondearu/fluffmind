@@ -18,7 +18,7 @@
 // stop(), and with the runner's process group on Ctrl+C. Log: <out dir>/fluffmind.log.
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { openSync, readFileSync } from 'node:fs'
+import { mkdirSync, openSync, readFileSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
@@ -42,15 +42,24 @@ const answers = base => fetch(`${base}/health`).then(r => r.ok, () => false)
  * Starts one instance; resolves to `{ url, stop }` once it answers (and, for team, is seeded).
  * `lock`: `pin` or `password` locks a solo instance first. `only`: that vault alone, and a team
  * instance with its first admin only (data.js's people and grants name all three vaults).
- * `env`: more variables for the server (github.spec.ts: `FLUFFMIND_GIT_SSH`).
+ * `env`: more variables for the server (github.spec.ts: `FLUFFMIND_GIT_SSH`). `fresh`: a blank
+ * solo data dir, no test vault and no seed: the binary creates its default vault `notes` in
+ * `<out>/vaults/notes` (welcome.spec.ts).
  */
-export async function startInstance ({ bin, out, port, team = false, lock = 'none', only, env = {} }) {
+export async function startInstance ({ bin, out, port, team = false, lock = 'none', only, env = {}, fresh = false }) {
   const base = `http://127.0.0.1:${port}`
   if (await answers(base))
     throw new Error(`${base} already answers /health: a parity instance left over from another run? Stop it, then run again.`)
-  const vault = spawnSync(process.execPath, [path.join(here, 'test-vault.mjs'), out, ...(only ? [only] : [])], { stdio: 'inherit' })
-  if (vault.status !== 0)
-    throw new Error(`test-vault.mjs ${out}: exit ${vault.status}`)
+  if (fresh) {
+    rmSync(out, { recursive: true, force: true })
+    mkdirSync(out, { recursive: true })
+    env = { ...env, FLUFFMIND_DEFAULT_VAULT: path.resolve(out, 'vaults/notes') }
+  }
+  else {
+    const vault = spawnSync(process.execPath, [path.join(here, 'test-vault.mjs'), out, ...(only ? [only] : [])], { stdio: 'inherit' })
+    if (vault.status !== 0)
+      throw new Error(`test-vault.mjs ${out}: exit ${vault.status}`)
+  }
   if (lock === 'pin' || lock === 'password') {
     const set = spawnSync(path.resolve(bin), [`set-${lock}`, '--data-dir', path.join(out, 'data')], { input: `${SECRETS[lock]}\n`, encoding: 'utf8' })
     if (set.status !== 0)
@@ -84,7 +93,7 @@ export async function startInstance ({ bin, out, port, team = false, lock = 'non
       if (!only)
         await seed(base)
     }
-    else {
+    else if (!fresh) {
       const cookie = SECRETS[lock] ? await unlock(base, SECRETS[lock]) : undefined
       await seedPins(base, cookie)
       await seedTokens(base, cookie)

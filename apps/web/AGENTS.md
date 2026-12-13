@@ -303,6 +303,11 @@ a class in `server.rs::need` and a row in its route-table tests.
   Settings → Vault's `SettingsVaultGithub` and the shell's `ShellGithubBanner` ("New version
   available", `notify` mode) read `GET /api/vaults/{vault}/git` (`useGithubStatus`). Not in the
   prototype: covered by the app-only `e2e/parity/github.spec.ts`, not a checklist item.
+- The vault home's welcome banner (`components/shell/WelcomeBanner.vue`, PRD-044 decision 9):
+  the vault's folder from `GET /api/admin/vaults`, Rename (→ Settings → Vault) and Add vault;
+  `utils/onboarding.ts` `welcomeFolder` decides (`canAddVault`, dismissed in localStorage
+  `fluffmind-welcome-dismissed`, listed entry). App-only `e2e/parity/welcome.spec.ts`
+  (`startInstance({ fresh })`: a blank data dir).
 
 ## Settings (PRD-044 UI-9)
 

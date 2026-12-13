@@ -17,6 +17,9 @@ All notable changes to Fluffmind are listed here. The format follows
   `fluffmind-linux-x64` archive, the Homebrew formula and the image keep opening the browser.
   If GTK cannot start, the window falls back to the browser. On NixOS:
   `nix profile install github:chatondearu/fluffmind#fluffmind-desktop`.
+- **A welcome banner on a new vault** (PRD-044 decision 9). A fresh install's empty vault
+  `notes` now says where its notes live (the folder path), with "Rename" (Settings → Vault) and
+  "Add vault". Shown to the solo owner and team admins; dismissed for good in that browser.
 
 ### Fixed
 

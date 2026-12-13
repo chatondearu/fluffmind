@@ -15,6 +15,16 @@ export function vaultIdFor(name: string, taken: string[]): string {
   return id
 }
 
+/**
+ * The welcome banner's folder (PRD-044 decision 9): the vault's path when the banner shows, else
+ * null. Only for whoever may add vaults (D2.3), until dismissed in this browser (D2.2), and only
+ * for a vault `GET /api/admin/vaults` lists (`entries` null: refused, e.g. an open instance).
+ */
+export function welcomeFolder(o: { canAddVault: boolean, dismissed: boolean, vault: string, entries: { id: string, path: string }[] | null }): string | null {
+  if (!o.canAddVault || o.dismissed) return null
+  return o.entries?.find(e => e.id === o.vault)?.path ?? null
+}
+
 /** A repository URL reached over SSH (a deploy key), not a public `https://` one. */
 export function isSshRepoUrl(url: string): boolean {
   return /^(?:git@|ssh:\/\/)/.test(url.trim())
