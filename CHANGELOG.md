@@ -27,6 +27,9 @@ All notable changes to Fluffmind are listed here. The format follows
   (PRD-049 D16). A link click, the palette's Create, today's note or the missing-note page's
   Create onto a file whose frontmatter does not parse now shows "`<path>` exists but cannot be
   read: fix its frontmatter" and leaves the file untouched.
+- **A changed property keeps how it was written.** Editing a property (or inserting a template
+  that changes it) keeps the comment after it (`status: final # review Friday`), keeps a list
+  written as `[a, b]` on one line, and keeps a `- item` list at its own indentation.
 
 ## [2.0.0-beta.6] - 2026-12-13
 

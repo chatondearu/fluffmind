@@ -39,7 +39,8 @@ The merge:
 - Foam's `foam_template` key is never copied.
 
 The note's other properties stay as written, comments included. A property the template changes
-is written anew, in block style for a list (`tags:` then one `- item` per line).
+is written anew but keeps its comment and its list style: `tags: [project]` stays on one line,
+a `- item` list keeps one item per line.
 
 ::: v-pre
 `{{title}}` is the note's title.
