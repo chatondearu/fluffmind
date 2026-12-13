@@ -18,6 +18,13 @@ All notable changes to Fluffmind are listed here. The format follows
   If GTK cannot start, the window falls back to the browser. On NixOS:
   `nix profile install github:chatondearu/fluffmind#fluffmind-desktop`.
 
+### Fixed
+
+- **Creating a note whose file exists but cannot be read no longer opens a "not found" page**
+  (PRD-049 D16). A link click, the palette's Create, today's note or the missing-note page's
+  Create onto a file whose frontmatter does not parse now shows "`<path>` exists but cannot be
+  read: fix its frontmatter" and leaves the file untouched.
+
 ## [2.0.0-beta.6] - 2026-12-13
 
 Templates, a Markdown source view with syntax highlighting, and files that live next to their

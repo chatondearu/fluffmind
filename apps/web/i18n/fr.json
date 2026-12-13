@@ -914,7 +914,8 @@
     "signingOut": "Déconnexion…",
     "snapshotStatus": "État des instantanés Git",
     "tags": "Tags",
-    "today": "Note du jour"
+    "today": "Note du jour",
+    "unreadableNote": "{path} existe mais ne peut pas être lu : corrigez son frontmatter."
   },
   "sync": {
     "ahead": "{count} en avance",

@@ -220,8 +220,23 @@ export function useShell() {
     void toast.copy(text, t('common.copied', { value: text }), t('common.copyFailed'))
   }
 
+  /**
+   * After a create, opens `id`; when the server held the file (`existed`, a 409) but the index
+   * does not list it (a frontmatter it cannot parse, PRD-049 D16), says so and opens nothing.
+   */
+  async function openCreated(vault: string, id: string, existed: boolean) {
+    // A list that failed to load proves nothing: open as before (the page says why).
+    const listed = await refreshVaultNotes(vault)
+    if (existed && listed && !notesOf(vault).some(n => n.id === id)) {
+      toast.show(t('sidebar.unreadableNote', { path: `${id}.md` }), 'error')
+      return
+    }
+    await go(vault, id)
+  }
+
   /** Creates `id` with a `# heading` (an existing note just opens), then shows it. */
   async function createNote(vault: string, id: string, content = `# ${id.split('/').pop()}\n\n`) {
+    let existed = false
     try {
       await $fetch(vaultApi(vault, 'notes'), { method: 'POST', body: { id, content } })
     }
@@ -230,9 +245,9 @@ export function useShell() {
         toast.show(refusedMessage(error, t) ?? t('sidebar.actionFailed'), 'error')
         return
       }
+      existed = true
     }
-    await refreshVaultNotes(vault)
-    await go(vault, id)
+    await openCreated(vault, id, existed)
   }
 
   /** "New note" (in `folder`: "New note here"): `untitled`, `untitled-2`, … */
@@ -296,15 +311,14 @@ export function useShell() {
    */
   async function todaysNote(vault: string) {
     try {
-      const { id } = await openDailyNote({
+      const { id, created } = await openDailyNote({
         template: () => $fetch<{ template: string | null }>(vaultApi(vault, 'daily-template')).then(r => r.template),
         create: (id, content) => $fetch(vaultApi(vault, 'notes'), { method: 'POST', body: { id, content } }).then(() => true, (error) => {
           if ((error as { statusCode?: number }).statusCode === 409) return false
           throw error
         }),
       }, new Date())
-      await refreshVaultNotes(vault)
-      await go(vault, id)
+      await openCreated(vault, id, !created)
     }
     catch (error) {
       toast.show(refusedMessage(error, t) ?? t('sidebar.actionFailed'), 'error')
