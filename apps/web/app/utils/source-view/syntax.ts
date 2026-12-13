@@ -1,32 +1,14 @@
-// DESIGN.md `syntax`: Lezer highlight tags → role → `--fm-*` colour. Shared by the source view's
-// theme (`theme.ts`) and the Blocks code-block highlighter (`highlight.ts`), so both colour code
-// the same way.
+// DESIGN.md `syntax`: Lezer highlight tags → role. The role → `--fm-*` look is `ROLE_STYLE` of
+// `@fluffmind/editor-blocks` (its code blocks use it too); the rules are shared by the source
+// view's theme (`theme.ts`) and the Blocks code-block highlighter (`highlight.ts`).
+import type { SyntaxRole } from '@fluffmind/editor-blocks/src/code-highlight'
 import { Tag, tags as t } from '@lezer/highlight'
+
+// The plain module, not the package entry: this lazy chunk must not pull the editor's components.
+export { ROLE_STYLE } from '@fluffmind/editor-blocks/src/code-highlight'
 
 /** List and task markers (the grammar tags whole lists as `list`). */
 export const listMark = Tag.define()
-
-export type SyntaxRole = 'heading' | 'link' | 'code' | 'quote' | 'lang' | 'key' | 'string' | 'number' | 'keyword' | 'comment' | 'function' | 'type' | 'url' | 'mark' | 'list'
-
-export interface RoleStyle { color: string, fontWeight?: string, fontStyle?: string }
-
-export const ROLE_STYLE: Record<SyntaxRole, RoleStyle> = {
-  heading: { color: 'var(--fm-primary)', fontWeight: '600' },
-  link: { color: 'var(--fm-link-pressed)' },
-  code: { color: 'var(--fm-tag-red-fg)' },
-  quote: { color: 'var(--fm-slate)' },
-  lang: { color: 'var(--fm-tag-blue-fg)' },
-  key: { color: 'var(--fm-tag-orange-fg)' },
-  string: { color: 'var(--fm-tag-green-fg)' },
-  number: { color: 'var(--fm-tag-orange-fg)' },
-  keyword: { color: 'var(--fm-tag-purple-fg)' },
-  comment: { color: 'var(--fm-slate)', fontStyle: 'italic' },
-  function: { color: 'var(--fm-tag-blue-fg)' },
-  type: { color: 'var(--fm-tag-yellow-fg)' },
-  url: { color: 'var(--fm-slate)' },
-  mark: { color: 'var(--fm-slate)', fontWeight: '400' },
-  list: { color: 'var(--fm-primary)' },
-}
 
 // Later rules win on the same text: marks after headings and links, so `#` and `[ ]` stay `mark`.
 export const SYNTAX_RULES: ReadonlyArray<{ tag: Tag | Tag[], role: SyntaxRole }> = [

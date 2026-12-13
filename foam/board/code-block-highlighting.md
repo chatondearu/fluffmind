@@ -1,8 +1,8 @@
 ---
 title: "feat(editor): fenced code blocks in Blocks mode are highlighted like the source view"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-12
+updated: 2026-12-13
 blocked_by: [markdown-source-view]
 ---
 
@@ -71,20 +71,47 @@ the same highlighter and colours as the Markdown source view, with line numbers 
 
 ## Acceptance
 
-- [ ] A note with a ```` ```ts ```` fence of 3 lines: in Blocks mode, unfocused, the code is
+Ticked 2026-12-13 against main (PR #288 and its follow-up PR, "fix(web): code blocks keep their
+text still while editing").
+
+- [x] A note with a ```` ```ts ```` fence of 3 lines: in Blocks mode, unfocused, the code is
       coloured as in the source view, with line numbers 1–3 at 768 / 1440 and none at 375.
-- [ ] A 1-line fence: coloured, no line numbers. A fence with no or an unknown language: plain text,
-      no error.
-- [ ] Click into the block: today's plain editing, same text position; type, leave: the new text is
+      (Playwright at 1440 and 375; 768 in #288's screenshots.)
+- [x] A 1-line fence: coloured, no line numbers. A fence with no or an unknown language: plain text,
+      no error. (Vitest: `code-block.test.ts`, `highlight.test.ts`.)
+- [x] Click into the block: today's plain editing, same text position; type, leave: the new text is
       highlighted; the saved file is byte-identical to today's output for the same edit.
-- [ ] Selecting and copying the unfocused block copies the code without line numbers.
-- [ ] A Blocks page without a fence requests no CodeMirror / Lezer chunk; with a fence, no
+      (Playwright; "same text position" also while typing a 10th line since the follow-up.)
+- [x] Selecting and copying the unfocused block copies the code without line numbers. (The
+      editable text holds no numbers, Vitest; the layer is `user-select: none`, `pointer-events:
+      none`, `aria-hidden`.)
+- [x] A Blocks page without a fence requests no CodeMirror / Lezer chunk; with a fence, no
       source-view chunk (the shared one with `@codemirror/view` is accepted: § Decisions, Chunk).
-- [ ] `editor-blocks` has no `@codemirror/*` / `@lezer/*` import: the `no-restricted-imports` rule
+      (Playwright.)
+- [x] `editor-blocks` has no `@codemirror/*` / `@lezer/*` import: the `no-restricted-imports` rule
       of the root `eslint.config.mjs` (files `packages/**/*.ts`, `packages/editor-blocks/src/**/*.vue`,
       added by [[markdown-source-view]]) passes in `pnpm lint`.
-- [ ] `cda-design-loop` at 375 / 768 / 1440, light and dark (see § Visual review); `pnpm lint`,
-      `typecheck`, `test`, the SPA build green; parity suite green on `app`.
+- [x] `cda-design-loop` at 375 / 768 / 1440, light and dark (see § Visual review); `pnpm lint`,
+      `typecheck`, `test`, the SPA build green; parity suite green on `app`. (Visual check in #288;
+      CI green on both PRs.)
+
+## Follow-up (review minors of #288, owner decision 2a, 2026-12-13)
+
+- **Gutter while typing:** a focused block keeps the gutter it had at focus time (present or not,
+  its digit count), so typing a 2nd line, or a 10th, never moves the text; the gutter follows the
+  line count when focus leaves (the text may move then, when the colours come back). Chosen over
+  "reserve the gutter from 2 lines while focused" because that is what moved the text: the
+  smallest change is to freeze it. Vitest (`code-block.test.ts`) and Playwright (the text's left
+  edge stays put while a 10th line is typed).
+- **One copy of the role colours:** `ROLE_STYLE` lives in
+  `packages/editor-blocks/src/code-highlight.ts`; the code block styles each token with it (inline
+  style, `--fm-*` variables only) and the app's `utils/source-view/syntax.ts` re-exports it for the
+  source view's theme. The duplicated `.syntax-*` CSS in `CodeBlock.vue` is gone.
+- **Long blocks:** Playwright (`source-view.spec.ts`, app) opens a 2 000-line `ts` fence. On the
+  dev host (debug binary, Chromium): page load → 2 000 lines highlighted and numbered **1.04 s**,
+  3 keys typed in it **48 ms**, focus leaves → highlighted again **0.81 s**. The test bounds typing
+  at 3 s and re-highlighting at 5 s (CI); Vitest renders 2 000 numbered lines. Good enough for
+  now; a virtualised layer is not needed below that size.
 
 ## Tests to add
 
