@@ -4,10 +4,12 @@
 // vaults when the server is removed. Two instances of its own (instances.mjs), both on
 // loopback: the remote's origin is `http://127.0.0.1:<port>`, the SSH-tunnel case. Not a
 // parity item: the prototype has no remote servers (like github.spec.ts).
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { Browser, Locator, Page } from '@playwright/test'
 import { expect, freePort, TEAM_PASSWORD, test } from './parity'
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 
 test('remote: add a server, open its vault, see it offline, remove it', async ({ page }) => {
   const bin = process.env.PARITY_APP_BIN
@@ -192,6 +194,63 @@ test.describe.serial('remote: edits and live updates (RS6)', () => {
     finally {
       await server.close()
     }
+  })
+
+  // Card remote-servers-attachment-writes (ADR-026 § 8, ADR-029): the remote says
+  // `attachmentWrites`, so its files are uploaded, renamed, moved and deleted as a local vault's.
+  test('attachments: upload into the note\'s folder, rename, move and delete on the server', async ({ page, browser }) => {
+    test.setTimeout(90_000)
+    const server = await remoteTab(browser)
+    try {
+      await server.api('POST', '/api/notes?vault=handbook', { id: 'rsa/files', content: '# Remote files\n\nFirst.\n' })
+      await server.api('POST', '/api/notes?vault=handbook', { id: 'rsa/archive/keep', content: '# Keep\n' })
+    }
+    finally {
+      await server.close()
+    }
+    const disk = path.join(remoteDir, 'vaults/handbook')
+    const main = page.getByRole('main')
+    const row = (p: string) => page.getByRole('navigation', { name: 'Vault' }).locator(`[data-path="${p}"]`)
+    await openNote(page, 'rsa/files')
+
+    // Attach file: the remote stores it next to the note, the image shows through the relay.
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Attach file' }).click()
+    await (await chooser).setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: PNG })
+    await expect(main.locator(`img[src="/api/attachments/rsa/attachments/photo.png?vault=${vault}"]`)).toHaveJSProperty('naturalWidth', 1)
+    await expect.poll(() => existsSync(path.join(disk, 'rsa/attachments/photo.png'))).toBe(true)
+    await expect.poll(() => readFileSync(path.join(disk, 'rsa/files.md'), 'utf8')).toContain('![](attachments/photo.png)')
+
+    // Rename from the media page: the writer's actions, as on a local vault.
+    await page.goto(`${local.url}/v/${vault}/f/rsa/attachments/photo.png`)
+    await expect(main.getByTestId('media-actions').getByRole('button')).toHaveText(['Copy link', 'Move to…', 'Rename…', 'Delete…'])
+    await main.getByRole('button', { name: 'Rename…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Rename file' })
+    await dialog.getByRole('textbox').fill('shot')
+    await dialog.getByRole('button', { name: /^Rename/ }).click()
+    await expect(page).toHaveURL(`${local.url}/v/${vault}/f/rsa/attachments/shot.png`)
+    await expect.poll(() => existsSync(path.join(disk, 'rsa/attachments/shot.png'))).toBe(true)
+    await expect.poll(() => readFileSync(path.join(disk, 'rsa/files.md'), 'utf8')).toContain('attachments/shot.png')
+
+    // Move: dragged onto a folder of the tree; the note's link follows on the server.
+    await openNote(page, 'rsa/files')
+    const expand = async (folder: string) => {
+      const toggle = row(folder).locator('button.sb-row')
+      if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    }
+    for (const folder of ['rsa', 'rsa/attachments']) await expand(folder)
+    await row('rsa/attachments/shot.png').dragTo(row('rsa/archive'))
+    await expect.poll(() => existsSync(path.join(disk, 'rsa/archive/shot.png'))).toBe(true)
+    await expect.poll(() => readFileSync(path.join(disk, 'rsa/files.md'), 'utf8')).toContain('archive/shot.png')
+
+    // Delete… from the row menu removes it on the server.
+    await expand('rsa/archive')
+    await row('rsa/archive/shot.png').hover()
+    await row('rsa/archive/shot.png').getByRole('button', { name: /More actions/ }).click()
+    await page.getByRole('menuitem', { name: /^Delete/ }).click()
+    await page.getByRole('button', { name: 'Delete file' }).click()
+    await expect.poll(() => existsSync(path.join(disk, 'rsa/archive/shot.png'))).toBe(false)
   })
 
   test('updates resume after a remote restart, with no reload', async ({ page, browser }) => {

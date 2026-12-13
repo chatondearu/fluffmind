@@ -107,6 +107,9 @@ backup leaves your hands.
   ("Manage on &lt;server&gt;").
 - MCP and the agent API of your computer see its own vaults only. Give an agent a token of the
   server's own `/api/mcp` instead.
-- Attachments are read-only: images and PDFs of a server's vault list and open, but uploading
-  or deleting one is not relayed yet (the binary answers 405). Do it on the server's own web app.
+- Attachments of a server older than 2.0.0-beta.7 are read-only: its images and PDFs list and
+  open, but uploading, renaming, moving or deleting one needs a server that says so (its
+  `/health` gives `attachmentWrites: true`; the binary answers 405 otherwise). Update the server,
+  or do it on its own web app. On a newer server they work as on a local vault (an upload is at
+  most 25 MB and ends after 30 s without progress).
 - Links, search and the graph stay inside one vault: no cross-server links.

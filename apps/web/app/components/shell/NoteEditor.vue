@@ -19,7 +19,6 @@ import {
   attachmentLink,
   isImageAttachment,
   isPdfAttachment,
-  isRemoteVault,
   relativeLink,
   resolveAttachment,
   uploadError,
@@ -47,6 +46,7 @@ import {
 import { refusedMessage } from '../../utils/remotes'
 import { otherPaneInVault, resolveWikilink, tagColor, type NoteDetail } from '../../utils/shell'
 import { expandTemplate, mergeFrontmatter, undoMerge, withoutTitleHeading } from '../../utils/templates'
+import { rightsIn } from '../../utils/tree-menu'
 
 // The note page (PRD-044 UI-5, wireframes 1–2): icon, title, properties, the live-preview
 // block editor (ADR-008), or the whole file in Markdown mode. Mounted once per note: the
@@ -120,8 +120,9 @@ const preview = computed<PreviewLinks>(() => {
 const icon = computed(() => typeof frontmatter.value.icon === 'string' ? frontmatter.value.icon : '')
 
 const deleting = ref<string | null>(null)
-/** A writer on a local vault (a remote one's relay refuses uploads and deletes: card remote-servers-attachment-writes). */
-const canChangeFiles = computed(() => !props.readOnly && !isRemoteVault(props.vault))
+const { vaults } = useVaults()
+/** A writer, on a local vault or a remote one that takes attachment writes (`tree-menu.ts` `vaultRights`). */
+const canChangeFiles = computed(() => !props.readOnly && rightsIn(vaults.value, props.vault).files)
 
 async function upload(file: File, pasted: boolean): Promise<string | null> {
   const name = uploadName(file.name, pasted)
@@ -142,7 +143,7 @@ async function upload(file: File, pasted: boolean): Promise<string | null> {
     return relativeLink(note, path)
   }
   catch (error) {
-    toast.show(t(`editor.upload.${uploadError((error as { statusCode?: number }).statusCode)}`, { name }), 'error')
+    toast.show(refusedMessage(error, t) ?? t(`editor.upload.${uploadError((error as { statusCode?: number }).statusCode)}`, { name }), 'error')
     return null
   }
 }
@@ -154,8 +155,8 @@ async function deleteFile() {
     await $fetch(attachmentApi(props.vault, path), { method: 'DELETE', body: {} })
     toast.show(t('editor.file.deleted', { path }))
   }
-  catch {
-    toast.show(t('editor.file.deleteFailed'), 'error')
+  catch (error) {
+    toast.show(refusedMessage(error, t) ?? t('editor.file.deleteFailed'), 'error')
   }
   void refreshFiles()
 }

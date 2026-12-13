@@ -26,8 +26,9 @@ notify = "9.0.0"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 # Remote servers (RS2, ADR-025 § 6): the OS trust store (`rustls-platform-verifier`) with
 # rustls' ring provider, already built for the daemon (reqwest's default, aws-lc-rs, would add
-# a C build to every release target).
-reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+# a C build to every release target). `stream`: a relayed attachment upload is streamed, never
+# buffered (ADR-026 § 8).
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # MCP (R6): streamable HTTP at /api/mcp and stdio (`fluffmind mcp`); tools are hand-written.
 rmcp = { version = "3.12.1", default-features = false, features = ["server", "transport-io", "transport-streamable-http-server"] }

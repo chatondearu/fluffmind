@@ -2,8 +2,11 @@
 // SPA reads the local binary's answers about a remote (ADR-025 § 7).
 
 export type RemoteStatus = 'online' | 'offline' | 'signed-out' | 'incompatible'
-/** `relink`: its moves rewrite links (its `/health`, PRD-047 Q1). */
-export interface RemoteServer { id: string, name: string, origin?: string, relink?: boolean }
+/**
+ * `relink`: its moves rewrite links (its `/health`, PRD-047 Q1); `attachmentWrites`: it takes
+ * attachment uploads, moves and deletes through this app (ADR-026 § 8).
+ */
+export interface RemoteServer { id: string, name: string, origin?: string, relink?: boolean, attachmentWrites?: boolean }
 
 export interface VaultGroup<V> {
   /** `null`: this computer's vaults. */

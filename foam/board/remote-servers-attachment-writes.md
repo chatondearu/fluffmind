@@ -1,6 +1,6 @@
 ---
 title: "feat(server, web): relay attachment upload, move and delete to a remote server's vault"
-status: ready
+status: in-review
 priority: P2
 updated: 2026-12-13
 blocked_by: []
@@ -54,10 +54,12 @@ the local app, as on a local vault.
 
 - [ ] Upload (into the note's folder), move, rename and delete on a remote vault behave as on a
       local one (e2e in `remote.spec.ts`, app target); hidden on a remote without the flag (unit).
-- [ ] Guard tests in `crates/fluffmind-server/tests/remote_proxy.rs`: a body over 25 MiB is cut at
+- [x] Guard tests in `crates/fluffmind-server/tests/remote_proxy.rs`: a body over 25 MiB is cut at
       25 MiB (413, nothing kept upstream), a stalled upload ends after 30 s idle, a
       non-octet-stream upload is refused, a `..` path is a 400, no flag → 405; route rows kept in
-      `solo_lock.rs` / `team_mode.rs`.
+      `solo_lock.rs` / `team_mode.rs`. (The idle end is the unit test
+      `remote::tests::a_relayed_upload_ends_once_idle`, with a 300 ms `Limits::upload_idle`; no
+      new route, so the route tables are unchanged.)
 - [ ] `cargo fmt`, `clippy -D warnings`, `cargo test`, `pnpm lint`, `typecheck`, `test` green.
 
 ## Overlaps

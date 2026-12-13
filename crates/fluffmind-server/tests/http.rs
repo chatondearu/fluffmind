@@ -448,7 +448,7 @@ async fn guards_token_host_content_type_and_unknown_vault() {
         (status, body),
         (
             StatusCode::OK,
-            json!({ "ok": true, "app": "fluffmind", "api": 1, "signIn": "none", "relink": true })
+            json!({ "ok": true, "app": "fluffmind", "api": 1, "signIn": "none", "relink": true, "attachmentWrites": true })
         )
     );
     let (status, _) = send(&gated, Method::GET, &uri, None, None).await;
