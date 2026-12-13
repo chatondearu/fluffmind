@@ -81,8 +81,9 @@ registry (Q8a).
   WebDAV module and container (after sync-2).
 - **sync-5 (server + SPA)** — `encrypt` field, `age` X25519 identity in `fluffmind.db` (Q5a), clear
   names with `.age` contents (Q4a), encrypt on put / decrypt on get in the engine (not in backends),
-  one-time export / import of the key in the target form, re-upload on toggle with a confirm.
-  Waits for the owner on PRD-050 § Open questions O1–O2.
+  one-time export / import of the key in the target form, re-upload on toggle with a confirm; one
+  identity per vault, kept when a target goes (O1a); a remote file without `.age` on an encrypted
+  `sync` target left in place and listed as an error (O2a).
 - **sync-6 (tests + docs)** — app-only Playwright spec against the WebDAV and MinIO containers;
   `apps/docs/guide/sync.md`, `apps/docs/guide/sync-interop.md` (Syncthing, rclone); root
   `AGENTS.md` and `apps/web/AGENTS.md`; `CHANGELOG.md`; PRD-050 success metrics measured.

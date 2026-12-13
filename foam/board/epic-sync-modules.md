@@ -18,8 +18,7 @@ losing an edit (owner decisions A1a–A7a, B1a–B10d, 2026-12-13).
 ## Gate
 
 Owner decisions recorded in PRD-050 § Decisions (2026-12-13), sub-questions Q1–Q11 included (all
-option a). PRD-050 § Open questions O1–O2 (encryption identity scope, plaintext files on an
-encrypted target) block sync-5 only.
+option a) and O1a–O2a (2026-12-14). No open question blocks a card.
 
 ## Slices, in order
 
