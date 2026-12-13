@@ -1,6 +1,6 @@
 ---
 title: "fix: creating a named note onto a file the index cannot read never opens a 404"
-status: ready
+status: in-review
 priority: P2
 updated: 2026-12-13
 blocked_by: []
@@ -28,11 +28,11 @@ button (`NotePane.vue` `create()`, where a 409 does nothing). `todaysNote` has t
 
 ## Acceptance
 
-- [ ] A 409 on a named create whose note the binary does not serve (not in the vault's notes after
+- [x] A 409 on a named create whose note the binary does not serve (not in the vault's notes after
       `refreshVaultNotes`) shows the toast naming the file; no navigation, the file untouched.
-- [ ] Same for today's note and the missing-note page's Create.
-- [ ] An indexed existing note still opens on a 409 (today's behaviour).
-- [ ] `useShell.test.ts` cases for each; i18n EN + FR; `pnpm lint`, `typecheck`, `test` green.
+- [x] Same for today's note and the missing-note page's Create (it calls `createNote`).
+- [x] An indexed existing note still opens on a 409 (today's behaviour).
+- [x] `useShell.test.ts` cases for each; i18n EN + FR; `pnpm lint`, `typecheck`, `test` green.
 
 ## Overlaps
 

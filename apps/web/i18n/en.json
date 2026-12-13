@@ -914,7 +914,8 @@
     "signingOut": "Signing out…",
     "snapshotStatus": "Git snapshot status",
     "tags": "Tags",
-    "today": "Today’s note"
+    "today": "Today’s note",
+    "unreadableNote": "{path} exists but cannot be read: fix its frontmatter."
   },
   "sync": {
     "ahead": "{count} ahead",

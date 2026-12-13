@@ -64,9 +64,10 @@ export function notesOf(vault: string) {
   return store[vault]?.notes ?? []
 }
 
-/** After a write: a new request, never one that started before the write. */
-export async function refreshVaultNotes(vault: string) {
+/** After a write: a new request, never one that started before the write. False: it failed. */
+export async function refreshVaultNotes(vault: string): Promise<boolean> {
   await load(vault, true)
+  return !failed[vault]
 }
 
 function storageKey(vault: string): string {

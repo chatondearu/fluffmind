@@ -105,6 +105,60 @@ describe('useShell new note at the root (issue 258)', () => {
     setFolderExpanded('handbook', 'ideas', false)
   })
 
+  // PRD-049 D16: a 409 on a named create opens the note only when the index lists it.
+  function serverHolds(listed: string[]) {
+    fetch.mockImplementation(async (url: string, opts?: { method?: string }) => {
+      if (opts?.method === 'POST') throw { statusCode: 409 }
+      if (url.startsWith('/api/daily-template')) return { template: null }
+      return { notes: listed.map(id => ({ id })) }
+    })
+  }
+  const postedId = () => fetch.mock.calls.find(([, opts]) => opts?.method === 'POST')?.[1].body.id as string
+
+  it('a named create onto a file the index lacks says so and opens nothing', async () => {
+    serverHolds([])
+    await useShell().createNote('handbook', 'broken')
+    expect(navigateTo).not.toHaveBeenCalled()
+    expect(toast.show).toHaveBeenCalledWith('sidebar.unreadableNote{"path":"broken.md"}', 'error')
+  })
+
+  it('a named create onto a listed note opens it', async () => {
+    serverHolds(['ideas'])
+    await useShell().createNote('handbook', 'ideas')
+    expect(navigateTo.mock.calls.at(-1)?.[0]).toBe('/v/handbook/n/ideas')
+    expect(toast.show).not.toHaveBeenCalled()
+  })
+
+  it('a named create whose list refresh fails opens as before (no false toast)', async () => {
+    fetch.mockImplementation(async (_url: string, opts?: { method?: string }) => {
+      throw { statusCode: opts?.method === 'POST' ? 409 : 502 }
+    })
+    await useShell().createNote('handbook', 'offline')
+    expect(navigateTo.mock.calls.at(-1)?.[0]).toBe('/v/handbook/n/offline')
+    expect(toast.show).not.toHaveBeenCalled()
+  })
+
+  it('today\'s note onto a file the index lacks says so and opens nothing', async () => {
+    serverHolds([])
+    await useShell().todaysNote('handbook')
+    expect(navigateTo).not.toHaveBeenCalled()
+    expect(toast.show).toHaveBeenCalledWith(`sidebar.unreadableNote{"path":"${postedId()}.md"}`, 'error')
+  })
+
+  it('today\'s note already listed opens it', async () => {
+    serverHolds([])
+    const { todaysNote } = useShell()
+    // List the id the first call posts, then ask again.
+    await todaysNote('handbook')
+    const id = postedId()
+    serverHolds([id])
+    navigateTo.mockReset()
+    toast.show.mockReset()
+    await todaysNote('handbook')
+    expect(navigateTo.mock.calls.at(-1)?.[0]).toBe(`/v/handbook/n/${id}`)
+    expect(toast.show).not.toHaveBeenCalled()
+  })
+
   it('"New folder" with no folder asks for a name in the first content root', async () => {
     const { vaultIds } = await import('./useVaults')
     fetch.mockImplementation(async (url: string) => url === '/api/vaults'
