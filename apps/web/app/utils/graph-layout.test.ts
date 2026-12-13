@@ -53,15 +53,19 @@ describe('layout', () => {
     expect(layoutTicks(5000) * 5000).toBeLessThanOrEqual(300 * SMALL_GRAPH)
   })
 
-  it('lays out 5000 notes with d3-force in under 2 s (10 s on CI)', () => {
+  it('lays out 5000 notes with d3-force in under 3.5 s of CPU time (7 s on CI)', () => {
     const ids = Array.from({ length: 5000 }, (_, i) => `n${String(i).padStart(4, '0')}`)
     // About two links per note, as in a real vault.
     const edges = ids.flatMap((id, i): [string, string][] => [[id, ids[(i * 7 + 1) % ids.length]!], [id, ids[(i * 13 + 5) % ids.length]!]])
-    const start = performance.now()
+    // CPU time (user + system), not wall time: a busy host makes the process wait for a core,
+    // which wall time counts and CPU time does not. In the full suite on the dev host: 1.6–2.2 s,
+    // also under heavy load (wall time up to 18 s there); 5× the steps took 4.3–6.5 s. CI's
+    // runners are slower, so CI only guards against a gross regression; the step count above is
+    // the exact check. The 60 s timeout is only a hang guard.
+    const cpu = process.cpuUsage()
     const P = layout(ids, edges)
-    // Before the step cap this took ~4 s; now ~0.2 s locally. Shared CI runners measured
-    // 2.6 s, so CI only guards against the uncapped run; the step count above is the exact check.
-    expect(performance.now() - start).toBeLessThan(process.env.CI ? 10_000 : 2000)
+    const { user, system } = process.cpuUsage(cpu)
+    expect((user + system) / 1000).toBeLessThan(process.env.CI ? 7000 : 3500)
     expect(Object.keys(P)).toHaveLength(ids.length)
     const points = Object.values(P)
     expect(points.every(p => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true)
@@ -70,7 +74,7 @@ describe('layout', () => {
     const span = (axis: 'x' | 'y') => Math.max(...points.map(p => p[axis])) - Math.min(...points.map(p => p[axis]))
     expect(span('x')).toBeGreaterThan(500)
     expect(span('y')).toBeGreaterThan(500)
-  })
+  }, 60_000)
 })
 
 describe('viewBox and zoom', () => {
