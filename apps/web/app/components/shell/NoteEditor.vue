@@ -122,7 +122,7 @@ const preview = computed<PreviewLinks>(() => {
     tagColor,
     attachment: (target, markdown) => {
       const found = resolveAttachment(noteId.value, target, !markdown, list)
-      return 'path' in found ? attachmentApi(props.vault, found.path) : null
+      return 'path' in found ? { href: attachmentApi(props.vault, found.path), path: found.path } : null
     },
   }
 })

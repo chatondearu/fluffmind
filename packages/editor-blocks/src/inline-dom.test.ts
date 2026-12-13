@@ -173,22 +173,25 @@ describe('inline-dom', () => {
         resolve: (target: string) => target === 'Plan' || target === 'spec' ? target : null,
         attachment: (target: string, markdown: boolean) => {
           asked.push([target, markdown])
-          return target.endsWith('spec.pdf') || target === 'photo.png' ? `/api/attachments/attachments/${target.split('/').pop()}?vault=handbook` : null
+          if (!target.endsWith('spec.pdf') && target !== 'photo.png') return null
+          const path = `attachments/${target.split('/').pop()}`
+          return { href: `/api/attachments/${path}?vault=handbook`, path }
         },
       }
       const root = document.createElement('div')
       writeInlinesToDom(root, parseInlineMarkdown('[[spec.pdf]] [[photo.png|Photo]] [spec](../attachments/spec.pdf) [[Plan]] [[x.html]] [[../../etc/passwd.pdf]] [web](https://example.com/a.pdf)'), files)
-      const links = Array.from(root.querySelectorAll('a')).map(a => [a.textContent, a.getAttribute('href'), a.getAttribute('target'), a.getAttribute('rel'), a.dataset.testid])
+      const links = Array.from(root.querySelectorAll('a')).map(a => [a.textContent, a.getAttribute('href'), a.getAttribute('target'), a.getAttribute('rel'), a.dataset.testid, a.dataset.vaultFile])
       expect(links).toEqual([
-        ['spec.pdf', '/api/attachments/attachments/spec.pdf?vault=handbook', '_blank', 'noopener noreferrer', 'attachment-link'],
-        ['Photo', '/api/attachments/attachments/photo.png?vault=handbook', '_blank', 'noopener noreferrer', 'attachment-link'],
-        ['spec', '/api/attachments/attachments/spec.pdf?vault=handbook', '_blank', 'noopener noreferrer', 'attachment-link'],
-        ['Plan', '/v/handbook/n/Plan', null, null, 'wikilink'],
+        // A resolved file link names its vault file for the host's click handler, as a chip does.
+        ['spec.pdf', '/api/attachments/attachments/spec.pdf?vault=handbook', '_blank', 'noopener noreferrer', 'attachment-link', 'attachments/spec.pdf'],
+        ['Photo', '/api/attachments/attachments/photo.png?vault=handbook', '_blank', 'noopener noreferrer', 'attachment-link', 'attachments/photo.png'],
+        ['spec', '/api/attachments/attachments/spec.pdf?vault=handbook', '_blank', 'noopener noreferrer', 'attachment-link', 'attachments/spec.pdf'],
+        ['Plan', '/v/handbook/n/Plan', null, null, 'wikilink', undefined],
         // Not an allowed type: the note rules (unresolved here: a click creates the note).
-        ['x.html', '#', null, null, 'wikilink-unresolved'],
+        ['x.html', '#', null, null, 'wikilink-unresolved', undefined],
         // Unresolved file: no href, so no route and no "Create note".
-        ['../../etc/passwd.pdf', null, null, null, 'attachment-unresolved'],
-        ['web', 'https://example.com/a.pdf', '_blank', 'noopener noreferrer', undefined],
+        ['../../etc/passwd.pdf', null, null, null, 'attachment-unresolved', undefined],
+        ['web', 'https://example.com/a.pdf', '_blank', 'noopener noreferrer', undefined, undefined],
       ])
       expect(asked).toEqual([['spec.pdf', false], ['photo.png', false], ['../attachments/spec.pdf', true], ['../../etc/passwd.pdf', false]])
       // Without a resolver (a board card), a file link is unresolved, never a note to create.

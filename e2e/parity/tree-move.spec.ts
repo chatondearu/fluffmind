@@ -682,6 +682,54 @@ test('under 768px, Alt-click a file row and "Open to the right" on a note row op
   }
 })
 
+test('inline links to vault files act like file chips: click, Alt-click, Ctrl-click (card inline-file-link-alt-click)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const out = path.join(__dirname, '../../target/parity-inline-file-link')
+  const { instance } = await start(page.request, out, {
+    'il/note': '# Note\n\nSee [[spec.pdf]] and [the photo](attachments/a.png), or [[Other]].\n',
+    'il/Other': '# Other\n',
+  }, {
+    'il/attachments/a.png': PNG,
+    'il/attachments/spec.pdf': PDF,
+  })
+  const left = page.locator('.pane[data-pane="0"]')
+  const right = page.locator('.pane[data-pane="1"]')
+  try {
+    const { url } = instance
+    await page.goto(`${url}/v/handbook/n/il/note`)
+    const pdf = left.getByTestId('attachment-link').filter({ hasText: 'spec.pdf' })
+    const photo = left.getByTestId('attachment-link').filter({ hasText: 'the photo' })
+    await expect(pdf).toHaveAttribute('data-vault-file', 'il/attachments/spec.pdf')
+    await expect(photo).toHaveAttribute('data-vault-file', 'il/attachments/a.png')
+    // A note link is not a file.
+    await expect(left.getByTestId('wikilink').filter({ hasText: 'Other' })).not.toHaveAttribute('data-vault-file')
+
+    // Alt-click: the file in the right pane, the note stays.
+    await pdf.click({ modifiers: ['Alt'] })
+    await expect(right.getByTestId('attachment-card')).toContainText('spec.pdf')
+    await expect(page).toHaveURL(`${url}/v/handbook/n/il/note`)
+    await photo.click({ modifiers: ['Alt'] })
+    await expect(right.getByTestId('media-image')).toHaveJSProperty('naturalWidth', 1)
+    await right.getByRole('button', { name: 'Close right pane' }).click()
+
+    // Ctrl-click: the raw file in a new tab, the app stays.
+    const [tab] = await Promise.all([page.context().waitForEvent('page'), pdf.click({ modifiers: ['ControlOrMeta'] })])
+    await expect.poll(() => tab.url()).toContain('/api/attachments/il/attachments/spec.pdf')
+    await tab.close()
+    await expect(page).toHaveURL(`${url}/v/handbook/n/il/note`)
+
+    // Plain click: the media page.
+    await photo.click()
+    await expect(page).toHaveURL(`${url}/v/handbook/f/il/attachments/a.png`)
+    await expect(page.getByRole('main').getByTestId('media-image')).toHaveJSProperty('naturalWidth', 1)
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
 test('New note from template…: variables filled, written to disk, listed by file name (PRD-049)', async ({ page }) => {
   const bin = process.env.PARITY_APP_BIN
   test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')

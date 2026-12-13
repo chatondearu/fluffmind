@@ -103,24 +103,29 @@ export interface PreviewLinks {
   /** The tag's tint name (`data-c`, the shell's tag colours). */
   tagColor: (tag: string) => string
   /**
-   * A link to a vault file (`attachmentLinkTarget`) → the file's URL, or null when no vault file
-   * matches (`markdown`: a Markdown link's path rules, else a wikilink's). Absent: unresolved.
+   * A link to a vault file (`attachmentLinkTarget`) → the file's URL and vault path, or null when
+   * no vault file matches (`markdown`: a Markdown link's path rules, else a wikilink's). Absent:
+   * unresolved.
    */
-  attachment?: (target: string, markdown: boolean) => string | null
+  attachment?: (target: string, markdown: boolean) => { href: string, path: string } | null
   /** No `#tag` chips: headings and link text hold no tag (`linePreview`). */
   noTags?: boolean
 }
 
-/** A link to a vault file: opens it in a new tab; unresolved, it has no href (no "Create note"). */
-function renderAttachmentLink(link: HTMLAnchorElement, href: string | null | undefined) {
+/**
+ * A link to a vault file: its href is the raw file (new tab), and `data-vault-file` names it for
+ * the host's click handler, as on a file chip; unresolved, it has no href (no "Create note").
+ */
+function renderAttachmentLink(link: HTMLAnchorElement, file: { href: string, path: string } | null | undefined) {
   link.contentEditable = 'false'
   link.dataset.attachment = 'true'
-  if (href) {
-    link.href = href
+  if (file) {
+    link.href = file.href
     link.target = '_blank'
     link.rel = 'noopener noreferrer'
     link.className = 'wikilink'
     link.dataset.testid = 'attachment-link'
+    link.dataset.vaultFile = file.path
   }
   else {
     link.className = 'wikilink unresolved'

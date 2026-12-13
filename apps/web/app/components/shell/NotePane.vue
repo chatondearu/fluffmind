@@ -94,6 +94,16 @@ function onClick(event: MouseEvent) {
     void openSplit(props.vault, embedded.dataset.vaultFile!, true)
     return
   }
+  // An inline link to a vault file, plain click: its media page (the right pane from pane 1, as a
+  // note link). ⌘/Ctrl-, Shift- and middle-click keep its href: the raw file in a new tab.
+  const file = !event.metaKey && !event.ctrlKey && !event.shiftKey
+    && (event.target as HTMLElement).closest<HTMLElement>('a[data-attachment][data-vault-file]')
+  if (file) {
+    event.preventDefault()
+    const path = file.dataset.vaultFile!
+    void (props.pane === 1 ? openSplit(props.vault, path, true) : navigateTo(filePath(props.vault, path)))
+    return
+  }
   // A tag chip in the text or on a board card: the tag view, in the app.
   const tag = (event.target as HTMLElement).closest<HTMLAnchorElement>('.bt a[data-tag], .board a[data-tag]')
   if (tag) {
@@ -102,7 +112,7 @@ function onClick(event: MouseEvent) {
     return
   }
   const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-wikilink]')
-  // A link to a vault file opens it in a new tab (its own href), never a note (ADR-026 § 2).
+  // A link to a vault file (handled above, or its own href) never opens a note (ADR-026 § 2).
   if (!link || link.dataset.attachment) return
   event.preventDefault()
   openLink(link.dataset.target ?? '', event.altKey ? 'right' : event.metaKey || event.ctrlKey ? 'tab' : 'here')
