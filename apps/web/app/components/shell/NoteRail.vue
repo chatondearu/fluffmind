@@ -3,7 +3,7 @@ import { FluffmindTabs } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
 import { backlinkContext, LOCAL_GRAPH, localGraphLayout, uniqueOutgoing } from '../../utils/note-rail'
-import { isBoard, noteTags, resolveWikilink, tagColor, type NoteDetail } from '../../utils/shell'
+import { isBoard, noteTags, resolveWikilink, tagColor, type NoteDetail, wikilinkNote } from '../../utils/shell'
 
 // The right rail "Linked notes" (PRD-044 UI-5, prototype railHtml): Backlinks (with the
 // line that links here), Outgoing (unresolved ones create their note), Outline (the left
@@ -63,7 +63,9 @@ function jump(blockId: string) {
 }
 
 function create(target: string) {
-  if (!readOnly.value) void createNote(props.vault, target.trim())
+  // `[[n#Heading]]` creates `n`; `[[#Heading]]` names no note.
+  const name = wikilinkNote(target)
+  if (name && !readOnly.value) void createNote(props.vault, name)
 }
 </script>
 

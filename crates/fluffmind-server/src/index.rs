@@ -651,7 +651,10 @@ impl<'a> Resolver<'a> {
         self.ids.contains(id)
     }
 
+    /// A wikilink target → note id: cut at the first `#` (`[[n#Heading]]`, `[[n#^block]]` link to
+    /// `n`), then the exact id, else the one note with that basename.
     pub(crate) fn resolve(&self, target: &str) -> Option<&'a str> {
+        let target = target.split('#').next().unwrap_or_default().trim();
         if let Some(id) = self.ids.get(target) {
             return Some(id);
         }

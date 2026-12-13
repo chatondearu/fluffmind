@@ -35,6 +35,9 @@ All notable changes to Fluffmind are listed here. The format follows
 - **A changed property keeps how it was written.** Editing a property (or inserting a template
   that changes it) keeps the comment after it (`status: final # review Friday`), keeps a list
   written as `[a, b]` on one line, and keeps a `- item` list at its own indentation.
+- **Links to a heading or a block point at their note.** `[[note#Heading]]` and
+  `[[note#^block]]` now count as links to `note` in its backlinks, the graph and the note's
+  links, and a click opens `note` (at its top) instead of creating a note named `note#Heading`.
 
 ## [2.0.0-beta.6] - 2026-12-13
 

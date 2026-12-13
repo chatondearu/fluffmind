@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 import { changedNotes, changedVaults, noteKey, openNote } from '../../composables/useOpenNotes'
 import { remoteFailure } from '../../utils/remotes'
-import { isBoard, resolveWikilink, type NoteDetail } from '../../utils/shell'
+import { isBoard, resolveWikilink, type NoteDetail, wikilinkNote } from '../../utils/shell'
 
 // One pane of the note view: a region named after the note, its header, then the note
 // editor, the board (a Kanban note) or the missing-note empty state, in the page container.
@@ -98,7 +98,9 @@ function onClick(event: MouseEvent) {
   const target = link.dataset.target ?? ''
   const id = resolveWikilink(target, vaultData.value?.notes ?? [])
   if (!id) {
-    if (!readOnly.value) void createNote(props.vault, target.trim())
+    // `[[n#Heading]]` to a missing note creates `n`; `[[#Heading]]` names no note.
+    const name = wikilinkNote(target)
+    if (name && !readOnly.value) void createNote(props.vault, name)
     return
   }
   if (props.pane === 1 || event.altKey) return openSplit(props.vault, id)

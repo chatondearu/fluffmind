@@ -13,6 +13,7 @@
     "empty-heading",
     "Foot note",
     "frontmatter-only",
+    "Heading links",
     "heading-mix",
     "Home page",
     "Link edge cases",
@@ -88,6 +89,11 @@
       "frontmatter": {
         "kind": "stub"
       }
+    },
+    "notes/heading-links": {
+      "id": "notes/heading-links",
+      "title": "Heading links",
+      "frontmatter": {}
     },
     "notes/heading-mix": {
       "id": "notes/heading-mix",
@@ -382,24 +388,6 @@
       ]
     }
   },
-  "whole vault: read notes/heading-mix": {
-    "status": 200,
-    "body": {
-      "note": {
-        "id": "notes/heading-mix",
-        "title": "heading-mix",
-        "frontmatter": {},
-        "content": "Intro paragraph with [[index]].\n\n### Deep *emphasis* and [link text](https://example.com) <kbd>K</kbd> ![alt text](i.png) &amp; \\*\n\n# Later heading\n"
-      },
-      "links": [
-        {
-          "target": "index",
-          "resolvedId": "index"
-        }
-      ],
-      "backlinks": []
-    }
-  },
   "whole vault: read notes/élan": {
     "status": 200,
     "body": {
@@ -417,6 +405,32 @@
           "frontmatter": {}
         }
       ]
+    }
+  },
+  "whole vault: read notes/empty": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/empty",
+        "title": "empty",
+        "frontmatter": {},
+        "content": ""
+      },
+      "links": [],
+      "backlinks": []
+    }
+  },
+  "whole vault: read notes/empty-heading": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/empty-heading",
+        "title": "empty-heading",
+        "frontmatter": {},
+        "content": "#\n\n# Real heading comes too late\n"
+      },
+      "links": [],
+      "backlinks": []
     }
   },
   "whole vault: read notes/footnote": {
@@ -454,6 +468,138 @@
             "rating": 4.5,
             "draft": false
           }
+        }
+      ]
+    }
+  },
+  "whole vault: read notes/frontmatter-only": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/frontmatter-only",
+        "title": "frontmatter-only",
+        "frontmatter": {
+          "kind": "stub"
+        },
+        "content": ""
+      },
+      "links": [],
+      "backlinks": []
+    }
+  },
+  "whole vault: read notes/heading-mix": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/heading-mix",
+        "title": "heading-mix",
+        "frontmatter": {},
+        "content": "Intro paragraph with [[index]].\n\n### Deep *emphasis* and [link text](https://example.com) <kbd>K</kbd> ![alt text](i.png) &amp; \\*\n\n# Later heading\n"
+      },
+      "links": [
+        {
+          "target": "index",
+          "resolvedId": "index"
+        }
+      ],
+      "backlinks": []
+    }
+  },
+  "whole vault: read index": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "index",
+        "title": "Home page",
+        "frontmatter": {
+          "title": "Home page",
+          "tags": [
+            "home",
+            "index"
+          ],
+          "date": "2024-03-15T00:00:00.000Z",
+          "updated": "2024-03-15T10:30:00.000Z",
+          "published": true,
+          "rating": 4.5,
+          "draft": false
+        },
+        "content": "\n# Welcome to the vault\n\nStart at [[projets/index]] or [[Roadmap|the roadmap]].\nSee also [[notes/meeting]] and [[missing-note]].\n\n- [ ] a task pointing at [[notes/footnote]]\n"
+      },
+      "links": [
+        {
+          "target": "projets/index",
+          "resolvedId": "projets/index"
+        },
+        {
+          "target": "Roadmap",
+          "alias": "the roadmap",
+          "resolvedId": null
+        },
+        {
+          "target": "notes/meeting",
+          "resolvedId": "notes/meeting"
+        },
+        {
+          "target": "missing-note",
+          "resolvedId": null
+        },
+        {
+          "target": "notes/footnote",
+          "resolvedId": "notes/footnote"
+        }
+      ],
+      "backlinks": [
+        {
+          "id": "notes/backlinks",
+          "title": "Backlinks",
+          "frontmatter": {}
+        },
+        {
+          "id": "notes/backlinks",
+          "title": "Backlinks",
+          "frontmatter": {}
+        },
+        {
+          "id": "notes/footnote",
+          "title": "Foot note",
+          "frontmatter": {}
+        },
+        {
+          "id": "notes/heading-links",
+          "title": "Heading links",
+          "frontmatter": {}
+        },
+        {
+          "id": "notes/heading-mix",
+          "title": "heading-mix",
+          "frontmatter": {}
+        },
+        {
+          "id": "notes/link-in-heading",
+          "title": "link-in-heading",
+          "frontmatter": {}
+        },
+        {
+          "id": "notes/meeting",
+          "title": "meeting",
+          "frontmatter": {
+            "attendees": [
+              "Ada",
+              "Grace"
+            ],
+            "statut": "done",
+            "start": "2024-01-05T08:00:00.000Z"
+          }
+        },
+        {
+          "id": "projets/index",
+          "title": "Projets",
+          "frontmatter": {}
+        },
+        {
+          "id": "notes/spaced name",
+          "title": "spaced name",
+          "frontmatter": {}
         }
       ]
     }
@@ -500,103 +646,70 @@
       "backlinks": []
     }
   },
-  "whole vault: read notes/thematic": {
+  "whole vault: read notes/link-in-heading": {
     "status": 200,
     "body": {
       "note": {
-        "id": "notes/thematic",
-        "title": "thematic",
+        "id": "notes/link-in-heading",
+        "title": "link-in-heading",
         "frontmatter": {},
-        "content": "----\nnot: frontmatter\n----\n\n# Thematic\n"
-      },
-      "links": [],
-      "backlinks": []
-    }
-  },
-  "whole vault: read notes/empty": {
-    "status": 200,
-    "body": {
-      "note": {
-        "id": "notes/empty",
-        "title": "empty",
-        "frontmatter": {},
-        "content": ""
-      },
-      "links": [],
-      "backlinks": []
-    }
-  },
-  "whole vault: read notes/empty-heading": {
-    "status": 200,
-    "body": {
-      "note": {
-        "id": "notes/empty-heading",
-        "title": "empty-heading",
-        "frontmatter": {},
-        "content": "#\n\n# Real heading comes too late\n"
-      },
-      "links": [],
-      "backlinks": []
-    }
-  },
-  "whole vault: read notes/frontmatter-only": {
-    "status": 200,
-    "body": {
-      "note": {
-        "id": "notes/frontmatter-only",
-        "title": "frontmatter-only",
-        "frontmatter": {
-          "kind": "stub"
-        },
-        "content": ""
-      },
-      "links": [],
-      "backlinks": []
-    }
-  },
-  "whole vault: read notes/spaced name": {
-    "status": 200,
-    "body": {
-      "note": {
-        "id": "notes/spaced name",
-        "title": "spaced name",
-        "frontmatter": {},
-        "content": "Text without a heading, back to [[index|home]].\n"
+        "content": "## See [[index]] first\n"
       },
       "links": [
         {
           "target": "index",
-          "alias": "home",
           "resolvedId": "index"
+        }
+      ],
+      "backlinks": []
+    }
+  },
+  "whole vault: read notes/meeting": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/meeting",
+        "title": "meeting",
+        "frontmatter": {
+          "attendees": [
+            "Ada",
+            "Grace"
+          ],
+          "statut": "done",
+          "start": "2024-01-05T08:00:00.000Z"
+        },
+        "content": "Weekly sync\n-----------\n\nDecisions in [[index]], follow-up in [[projets/alpha]].\n"
+      },
+      "links": [
+        {
+          "target": "index",
+          "resolvedId": "index"
+        },
+        {
+          "target": "projets/alpha",
+          "resolvedId": "projets/alpha"
         }
       ],
       "backlinks": [
         {
-          "id": "projets/beta/plan",
-          "title": "plan",
+          "id": "notes/heading-links",
+          "title": "Heading links",
+          "frontmatter": {}
+        },
+        {
+          "id": "index",
+          "title": "Home page",
           "frontmatter": {
-            "owner": {
-              "name": "Ada",
-              "team": "core"
-            },
-            "steps": [
-              {
-                "id": 1,
-                "label": "Kick-off"
-              },
-              {
-                "id": 2,
-                "label": "Review"
-              }
+            "title": "Home page",
+            "tags": [
+              "home",
+              "index"
             ],
-            "deadline": "2024-06-01",
-            "summary": "Line one\nLine two\n",
-            "base": {
-              "lang": "fr"
-            },
-            "copy": {
-              "lang": "fr"
-            }
+            "date": "2024-03-15T00:00:00.000Z",
+            "updated": "2024-03-15T10:30:00.000Z",
+            "published": true,
+            "rating": 4.5,
+            "draft": false
           }
         }
       ]
@@ -659,6 +772,11 @@
         {
           "id": "notes/backlinks",
           "title": "Backlinks",
+          "frontmatter": {}
+        },
+        {
+          "id": "notes/heading-links",
+          "title": "Heading links",
           "frontmatter": {}
         },
         {
@@ -757,21 +875,64 @@
       "backlinks": []
     }
   },
-  "whole vault: read notes/link-in-heading": {
+  "whole vault: read notes/spaced name": {
     "status": 200,
     "body": {
       "note": {
-        "id": "notes/link-in-heading",
-        "title": "link-in-heading",
+        "id": "notes/spaced name",
+        "title": "spaced name",
         "frontmatter": {},
-        "content": "## See [[index]] first\n"
+        "content": "Text without a heading, back to [[index|home]].\n"
       },
       "links": [
         {
           "target": "index",
+          "alias": "home",
           "resolvedId": "index"
         }
       ],
+      "backlinks": [
+        {
+          "id": "projets/beta/plan",
+          "title": "plan",
+          "frontmatter": {
+            "owner": {
+              "name": "Ada",
+              "team": "core"
+            },
+            "steps": [
+              {
+                "id": 1,
+                "label": "Kick-off"
+              },
+              {
+                "id": 2,
+                "label": "Review"
+              }
+            ],
+            "deadline": "2024-06-01",
+            "summary": "Line one\nLine two\n",
+            "base": {
+              "lang": "fr"
+            },
+            "copy": {
+              "lang": "fr"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "whole vault: read notes/thematic": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/thematic",
+        "title": "thematic",
+        "frontmatter": {},
+        "content": "----\nnot: frontmatter\n----\n\n# Thematic\n"
+      },
+      "links": [],
       "backlinks": []
     }
   },
@@ -830,144 +991,39 @@
       ]
     }
   },
-  "whole vault: read notes/meeting": {
+  "whole vault: read notes/heading-links": {
     "status": 200,
     "body": {
       "note": {
-        "id": "notes/meeting",
-        "title": "meeting",
-        "frontmatter": {
-          "attendees": [
-            "Ada",
-            "Grace"
-          ],
-          "statut": "done",
-          "start": "2024-01-05T08:00:00.000Z"
-        },
-        "content": "Weekly sync\n-----------\n\nDecisions in [[index]], follow-up in [[projets/alpha]].\n"
+        "id": "notes/heading-links",
+        "title": "Heading links",
+        "frontmatter": {},
+        "content": "# Heading links\n\nLinks a heading ([[index#Home page]]), a block ([[plan#^step-1|the first step]]), a heading\nunder a path ([[notes/meeting#Agenda]]), a heading of this note ([[#Heading links]]) and a\nbare caret that is no block reference ([[index^nope]]).\n"
       },
       "links": [
         {
-          "target": "index",
+          "target": "index#Home page",
           "resolvedId": "index"
         },
         {
-          "target": "projets/alpha",
-          "resolvedId": "projets/alpha"
-        }
-      ],
-      "backlinks": [
-        {
-          "id": "index",
-          "title": "Home page",
-          "frontmatter": {
-            "title": "Home page",
-            "tags": [
-              "home",
-              "index"
-            ],
-            "date": "2024-03-15T00:00:00.000Z",
-            "updated": "2024-03-15T10:30:00.000Z",
-            "published": true,
-            "rating": 4.5,
-            "draft": false
-          }
-        }
-      ]
-    }
-  },
-  "whole vault: read index": {
-    "status": 200,
-    "body": {
-      "note": {
-        "id": "index",
-        "title": "Home page",
-        "frontmatter": {
-          "title": "Home page",
-          "tags": [
-            "home",
-            "index"
-          ],
-          "date": "2024-03-15T00:00:00.000Z",
-          "updated": "2024-03-15T10:30:00.000Z",
-          "published": true,
-          "rating": 4.5,
-          "draft": false
-        },
-        "content": "\n# Welcome to the vault\n\nStart at [[projets/index]] or [[Roadmap|the roadmap]].\nSee also [[notes/meeting]] and [[missing-note]].\n\n- [ ] a task pointing at [[notes/footnote]]\n"
-      },
-      "links": [
-        {
-          "target": "projets/index",
-          "resolvedId": "projets/index"
+          "target": "plan#^step-1",
+          "alias": "the first step",
+          "resolvedId": "projets/beta/plan"
         },
         {
-          "target": "Roadmap",
-          "alias": "the roadmap",
-          "resolvedId": null
-        },
-        {
-          "target": "notes/meeting",
+          "target": "notes/meeting#Agenda",
           "resolvedId": "notes/meeting"
         },
         {
-          "target": "missing-note",
+          "target": "#Heading links",
           "resolvedId": null
         },
         {
-          "target": "notes/footnote",
-          "resolvedId": "notes/footnote"
+          "target": "index^nope",
+          "resolvedId": null
         }
       ],
-      "backlinks": [
-        {
-          "id": "notes/backlinks",
-          "title": "Backlinks",
-          "frontmatter": {}
-        },
-        {
-          "id": "notes/backlinks",
-          "title": "Backlinks",
-          "frontmatter": {}
-        },
-        {
-          "id": "notes/footnote",
-          "title": "Foot note",
-          "frontmatter": {}
-        },
-        {
-          "id": "notes/heading-mix",
-          "title": "heading-mix",
-          "frontmatter": {}
-        },
-        {
-          "id": "notes/link-in-heading",
-          "title": "link-in-heading",
-          "frontmatter": {}
-        },
-        {
-          "id": "notes/meeting",
-          "title": "meeting",
-          "frontmatter": {
-            "attendees": [
-              "Ada",
-              "Grace"
-            ],
-            "statut": "done",
-            "start": "2024-01-05T08:00:00.000Z"
-          }
-        },
-        {
-          "id": "projets/index",
-          "title": "Projets",
-          "frontmatter": {}
-        },
-        {
-          "id": "notes/spaced name",
-          "title": "spaced name",
-          "frontmatter": {}
-        }
-      ]
+      "backlinks": []
     }
   },
   "whole vault: read notes/does-not-exist": {
@@ -989,6 +1045,7 @@
     "{\"id\":\"notes/empty-heading\",\"title\":\"empty-heading\"}",
     "{\"id\":\"notes/footnote\",\"title\":\"Foot note\"}",
     "{\"id\":\"notes/frontmatter-only\",\"title\":\"frontmatter-only\"}",
+    "{\"id\":\"notes/heading-links\",\"title\":\"Heading links\"}",
     "{\"id\":\"notes/heading-mix\",\"title\":\"heading-mix\"}",
     "{\"id\":\"notes/link-in-heading\",\"title\":\"link-in-heading\"}",
     "{\"id\":\"notes/links-edge\",\"title\":\"Link edge cases\"}",
@@ -1015,6 +1072,9 @@
     "{\"source\":\"notes/café\",\"target\":\"notes/élan\"}",
     "{\"source\":\"notes/footnote\",\"target\":\"index\"}",
     "{\"source\":\"notes/footnote\",\"target\":\"projets/index\"}",
+    "{\"source\":\"notes/heading-links\",\"target\":\"index\"}",
+    "{\"source\":\"notes/heading-links\",\"target\":\"notes/meeting\"}",
+    "{\"source\":\"notes/heading-links\",\"target\":\"projets/beta/plan\"}",
     "{\"source\":\"notes/heading-mix\",\"target\":\"index\"}",
     "{\"source\":\"notes/link-in-heading\",\"target\":\"index\"}",
     "{\"source\":\"notes/links-edge\",\"target\":\"notes/café\"}",
@@ -1074,6 +1134,10 @@
       {
         "id": "notes/frontmatter-only",
         "title": "frontmatter-only"
+      },
+      {
+        "id": "notes/heading-links",
+        "title": "Heading links"
       },
       {
         "id": "notes/heading-mix",
@@ -1249,6 +1313,10 @@
       {
         "id": "notes/frontmatter-only",
         "title": "frontmatter-only"
+      },
+      {
+        "id": "notes/heading-links",
+        "title": "Heading links"
       },
       {
         "id": "notes/heading-mix",

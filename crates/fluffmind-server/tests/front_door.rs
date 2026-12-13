@@ -197,6 +197,48 @@ async fn notes_and_folders_work_like_the_node_api() {
 }
 
 #[tokio::test]
+async fn heading_and_block_links_count_as_links_to_the_note() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("b.md"), "# B\n").unwrap();
+    std::fs::write(
+        dir.path().join("a.md"),
+        "# A\n\n[[b#Heading]] and [[b#^block|the block]]\n",
+    )
+    .unwrap();
+    let app = app(dir.path());
+
+    let (_, body) = send(&app, Method::GET, "/api/notes/a", None).await;
+    let links: Vec<_> = body["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            (
+                l["target"].clone(),
+                l["alias"].clone(),
+                l["resolvedId"].clone(),
+            )
+        })
+        .collect();
+    // The parse keeps the full target and the alias; only the resolution cuts at `#`.
+    assert_eq!(
+        links,
+        [
+            (json!("b#Heading"), Value::Null, json!("b")),
+            (json!("b#^block"), json!("the block"), json!("b")),
+        ]
+    );
+    let (_, body) = send(&app, Method::GET, "/api/notes/b", None).await;
+    assert_eq!(body["backlinks"][0]["id"], "a");
+    assert_eq!(body["backlinks"].as_array().unwrap().len(), 2);
+    let (_, body) = send(&app, Method::GET, "/api/graph", None).await;
+    assert_eq!(
+        body["edges"],
+        json!([{ "source": "a", "target": "b" }, { "source": "a", "target": "b" }])
+    );
+}
+
+#[tokio::test]
 async fn a_search_query_is_cut_to_200_characters() {
     let dir = tempfile::tempdir().unwrap();
     let phrase = "a".repeat(200);

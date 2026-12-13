@@ -25,7 +25,7 @@ job. Add a fixture note for every parser edge case you fix.
 ## Known differences
 
 The recorded answers have 1–2 removed and graph lists stored order-free (3); 4–9 are not exercised by the fixture; 10 is covered by `cargo test`
-(`parser.rs`, `index.rs`); 11 was applied to the recorded answers with `--update`.
+(`parser.rs`, `index.rs`); 11 and 12 were applied to the recorded answers with `--update`.
 
 1. **No `filePath` in list items and backlinks.** It is an absolute server path; the
    core keeps it private. The UI does not read it.
@@ -61,3 +61,10 @@ The recorded answers have 1–2 removed and graph lists stored order-free (3); 4
     name: `index` is "Home page", `projets/alpha` (setext) is "alpha", `notes/meeting`
     (setext after the frontmatter) is "meeting", `notes/empty` is "empty". The case table is
     `apps/web/app/utils/fixtures/note-titles.json`.
+12. **Heading and block links** (owner decision 2026-12-13, `foam/board/wikilink-heading-targets.md`).
+    Node resolved `[[note#Heading]]` and `[[note#^block]]` as a note named `note#Heading`, so
+    never. The binary cuts the target at its first `#` when it resolves it (a bare `^` is not
+    cut); `links[].target` keeps the full text. Fixture `notes/heading-links`: its links resolve
+    to `index`, `projets/beta/plan` and `notes/meeting`, which list it as a backlink and get
+    graph edges; `[[#Heading links]]` (this note's own heading) names no note. The case table is
+    `apps/web/app/utils/fixtures/wikilink-resolution.json`.
