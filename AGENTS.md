@@ -337,7 +337,8 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `/api` only, never `/core/v1` or parity): `GET /api/notes/{id}` adds `note.frontmatterText`, the
   closed frontmatter as written, fences included, up to the body (`parser::frontmatter_text`; no
   byte order mark; `""` without one); `POST|PUT /api/notes` take `frontmatterText` instead of
-  `frontmatter` (both → 400) and write `<text><content>` byte for byte, refused `400
+  `frontmatter` (both → 400) and write `<text><content>` byte for byte (every note write keeps the
+  file's BOM and never adds one: `vault.rs::keep_bom`), refused `400
   bad-frontmatter` (nothing written) unless the file reads back with that text as its block and
   the index's rules parse it to a mapping (`vault.rs::typed_note_file`); every save answers the
   written `frontmatterText` next to `contentHash`. `DELETE /api/folders/{path}?recursive=1`

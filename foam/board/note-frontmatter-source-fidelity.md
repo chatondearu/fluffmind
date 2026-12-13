@@ -45,6 +45,10 @@ the UI route adds `contentHash` (`api.rs`).
       `cargo test`, `pnpm lint`, `typecheck`, `test`, `pnpm run parity` green.
 - [ ] Root `AGENTS.md` (the UI read field and save field) and `apps/web/AGENTS.md` updated.
 
+## Follow-ups
+
+- [[markdown-save-keeps-bom]]: a save from Markdown mode dropped the file's BOM (review of #302).
+
 ## Overlaps
 
 `e2e/parity/frontmatter-save.spec.ts` with [[note-frontmatter-patch-style]] (separate tests:
