@@ -171,6 +171,6 @@ file opens the file in a new browser tab, as in Rendered mode.
 
 Typing `[[` opens the same note picker as in Rendered mode: pick a note to write `[[its/path]]`,
 or a vault file to write its link; the caret lands after the link. `Esc` keeps the `[[` as typed.
-`[[` inside code opens nothing.
+`[[` inside code or the frontmatter opens nothing, and neither does one typed just before a `]]`.
 
 Next: [Self-hosting](./self-hosting) · [MCP](./mcp)
