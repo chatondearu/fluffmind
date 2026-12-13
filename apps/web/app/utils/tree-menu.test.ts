@@ -45,11 +45,11 @@ describe('rowMenu', () => {
   const all = { write: true, move: true, files: true }
   const none = { write: false, move: false, files: false }
 
-  it('gives a file row Open and Copy link, and the writes only to a writer on a local vault', () => {
-    expect(rowMenu('file', all)).toEqual(['openFile', 'copyLink', 'separator', 'move', 'rename', 'delete'])
-    expect(rowMenu('file', none)).toEqual(['openFile', 'copyLink'])
+  it('gives a file row Open, Open to the right and Copy link, and the writes only to a writer on a local vault', () => {
+    expect(rowMenu('file', all)).toEqual(['openFile', 'split', 'copyLink', 'separator', 'move', 'rename', 'delete'])
+    expect(rowMenu('file', none)).toEqual(['openFile', 'split', 'copyLink'])
     // A remote vault that moves notes still cannot move its files.
-    expect(rowMenu('file', { write: true, move: true, files: false })).toEqual(['openFile', 'copyLink'])
+    expect(rowMenu('file', { write: true, move: true, files: false })).toEqual(['openFile', 'split', 'copyLink'])
   })
 
   it('gives a writer\'s note row the D1a items', () => {

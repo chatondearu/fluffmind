@@ -157,9 +157,15 @@ as in a note. **Ctrl-click** (**⌘-click** on a Mac) or a middle-click opens th
 new browser tab instead. Renaming or moving the file from there keeps you on it; deleting it
 takes you to the vault's home. A file that is no longer there says "File not found".
 
+**Alt-click** a file row (or its menu's **Open to the right**) while a note is open to show the
+file in the right pane, next to the note, as a note opens there. Alt-click an image, a file chip
+or a PDF's **Open** in a note does the same. The right pane follows the file when it is renamed or
+moved, and closes when it is deleted; close it with its `×` like a note's. With no note open (on
+a file's own page), Alt-click opens the file in place.
+
 Its menu (`⋯`, right-click or long press):
 
-- **Open** (the file itself, in a new tab) and **Copy link** for everyone who can read the vault. Copy link copies the Markdown
+- **Open** (the file itself, in a new tab), **Open to the right** and **Copy link** for everyone who can read the vault. Copy link copies the Markdown
   that links the file (`[[photo.png]]`, or `[[assets/photo.png]]` when two files share a name),
   never its address.
 - **Move to…**, **Rename…** and **Delete…** for people who can write (on a remote server's vault,

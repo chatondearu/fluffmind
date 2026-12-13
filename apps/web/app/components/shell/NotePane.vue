@@ -87,6 +87,13 @@ async function create() {
  */
 function onClick(event: MouseEvent) {
   if (event.button !== 0) return
+  // An image, file chip or PDF embedded in the note (card media-6): Alt-click, the right pane.
+  const embedded = event.altKey && (event.target as HTMLElement).closest<HTMLElement>('[data-vault-file]')
+  if (embedded) {
+    event.preventDefault()
+    void openSplit(props.vault, embedded.dataset.vaultFile!, true)
+    return
+  }
   // A tag chip in the text or on a board card: the tag view, in the app.
   const tag = (event.target as HTMLElement).closest<HTMLAnchorElement>('.bt a[data-tag], .board a[data-tag]')
   if (tag) {

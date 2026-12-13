@@ -515,6 +515,85 @@ test('media files open in the content view: image zoom, PDF, ⌘/Ctrl-click, ren
   }
 })
 
+test('media files open in the right pane: Alt-click a row or an embed, "Open to the right", follow a rename, move and delete (card media-6)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const out = path.join(__dirname, '../../target/parity-media-split')
+  const { instance } = await start(page.request, out, {
+    'sp/note': '# Note\n\n![](attachments/a.png)\n\n[spec.pdf](attachments/spec.pdf)\n',
+  }, {
+    'sp/attachments/a.png': PNG,
+    'sp/attachments/c.png': PNG,
+    'sp/attachments/spec.pdf': PDF,
+  })
+  const vault = path.join(out, 'vaults/handbook')
+  const row = (p: string) => tree(page).locator(`[data-path="${p}"]`)
+  const left = page.locator('.pane[data-pane="0"]')
+  const right = page.locator('.pane[data-pane="1"]')
+  const menu = async (p: string, item: RegExp) => {
+    await row(p).hover()
+    await row(p).getByRole('button', { name: /More actions/ }).click()
+    await page.getByRole('menuitem', { name: item }).click()
+  }
+  try {
+    const { url } = instance
+    await page.goto(`${url}/v/handbook/n/sp/note`)
+    await expand(page, 'sp')
+    await expand(page, 'attachments')
+
+    // Alt-click a file row: the image on the right, the note still on the left and in the URL.
+    await row('sp/attachments/a.png').locator('a').click({ modifiers: ['Alt'] })
+    await expect(right.getByTestId('media-image')).toHaveJSProperty('naturalWidth', 1)
+    await expect(right.getByRole('heading', { level: 1 })).toHaveText('a.png')
+    await expect(page).toHaveURL(`${url}/v/handbook/n/sp/note`)
+    await expect(left.getByRole('heading', { level: 1 })).toHaveText('Note')
+    await right.getByRole('button', { name: 'Close right pane' }).click()
+    await expect(right).toHaveCount(0)
+
+    // The row menu's "Open to the right": a PDF (headless Chromium has no viewer: the card).
+    await menu('sp/attachments/spec.pdf', /^Open to the right/)
+    await expect(right.getByTestId('attachment-card')).toContainText('spec.pdf')
+
+    // Alt-click on the note's embedded image, then on its file chip.
+    await left.getByTestId('image-block').locator('img').click({ modifiers: ['Alt'] })
+    await expect(right.getByTestId('media-image')).toHaveJSProperty('naturalWidth', 1)
+    await left.getByTestId('attachment-chip').click({ modifiers: ['Alt'] })
+    await expect(right.getByTestId('attachment-card')).toContainText('spec.pdf')
+    await expect(page).toHaveURL(`${url}/v/handbook/n/sp/note`)
+
+    // The pane follows its file: renamed, moved, then deleted (the pane closes).
+    await row('sp/attachments/a.png').locator('a').click({ modifiers: ['Alt'] })
+    await menu('sp/attachments/a.png', /^Rename/)
+    const dialog = page.getByRole('dialog', { name: 'Rename file' })
+    await dialog.getByRole('textbox').fill('b')
+    await dialog.getByRole('button', { name: /^Rename/ }).click()
+    await expect(right.getByRole('heading', { level: 1 })).toHaveText('b.png')
+    await expect(right.getByTestId('media-image')).toHaveJSProperty('naturalWidth', 1)
+
+    await row('sp/attachments/b.png').dragTo(row('sp'))
+    await expect.poll(() => existsSync(path.join(vault, 'sp/b.png'))).toBe(true)
+    await expect(right.getByTestId('media-meta')).toHaveText(/ · sp$/)
+    await expect(right.getByTestId('media-image')).toHaveJSProperty('naturalWidth', 1)
+
+    await menu('sp/b.png', /^Delete/)
+    await page.getByRole('button', { name: 'Delete file' }).click()
+    await expect(right).toHaveCount(0)
+    await expect(page).toHaveURL(`${url}/v/handbook/n/sp/note`)
+
+    // From the media page (no note on the left), Alt-click opens the file in place (C1.1).
+    await row('sp/attachments/spec.pdf').locator('a').click()
+    await expect(page).toHaveURL(`${url}/v/handbook/f/sp/attachments/spec.pdf`)
+    await row('sp/attachments/c.png').locator('a').click({ modifiers: ['Alt'] })
+    await expect(page).toHaveURL(`${url}/v/handbook/f/sp/attachments/c.png`)
+    await expect(page.getByRole('main').getByTestId('media-image')).toHaveJSProperty('naturalWidth', 1)
+    await expect(right).toHaveCount(0)
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
 test('New note from template…: variables filled, written to disk, listed by file name (PRD-049)', async ({ page }) => {
   const bin = process.env.PARITY_APP_BIN
   test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')

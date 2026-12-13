@@ -166,6 +166,7 @@ function setDecorative(value: boolean) {
         :width="size.width"
         :height="size.height"
         referrerpolicy="no-referrer"
+        :data-vault-file="view && 'path' in view ? view.path : undefined"
         class="max-h-64 max-w-full rounded object-contain"
         :class="{ 'self-start': size.width }"
         @error="failed = true"

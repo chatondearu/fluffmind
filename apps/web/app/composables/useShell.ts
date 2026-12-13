@@ -80,9 +80,11 @@ export function useShell() {
   const state = useState('shell', () => ({
     sidebarHidden: false,
     drawerOpen: false,
-    /** The note in the right pane, in `splitVault`. */
+    /** The note id or attachment path (`splitKind`) in the right pane, in `splitVault`. */
     split: null as string | null,
     splitVault: null as string | null,
+    /** What the right pane shows: a note, or an attachment file in the media viewer (media-6). */
+    splitKind: 'note' as 'note' | 'file',
     /** The next note shown opens a new tab (⌘/Ctrl-click, "Open in new tab"). */
     newTab: false,
     /** The "Linked notes" rail is hidden ("Toggle linked notes panel"). */
@@ -117,6 +119,7 @@ export function useShell() {
    * follows to the new path, or goes to the vault home with the file's folder open.
    */
   function fileMoved(vault: string, from: string, to: string | null, folder: boolean) {
+    void splitMoved(vault, from, to, folder, 'file')
     const shown = currentFile.value
     if (shown?.vault !== vault || !movesWith(shown.id, from, folder)) return
     if (to !== null) return navigateTo(filePath(vault, movedTo(shown.id, from, to)), { replace: true })
@@ -142,7 +145,11 @@ export function useShell() {
     write(lastNoteKey(vault), id)
     write(recentKey(vault), pushRecent(recentNotes(vault), id))
     write(LAST_VAULT_KEY, vault)
-    if (state.value.split === id && state.value.splitVault === vault) void closeSplit()
+    if (splitShows(vault, id, 'note')) void closeSplit()
+  }
+
+  function splitShows(vault: string, id: string, kind: 'note' | 'file') {
+    return state.value.split === id && state.value.splitVault === vault && state.value.splitKind === kind
   }
 
   function go(vault: string, id: string, newTab = false) {
@@ -159,24 +166,39 @@ export function useShell() {
     await navigateTo(id ? notePath(vault, id) : `/v/${encodeURIComponent(vault)}`)
   }
 
-  async function openSplit(vault: string, id: string) {
+  /** Opens note `id`, or attachment `id` (`file`), in the right pane next to the left pane's note. */
+  async function openSplit(vault: string, id: string, file = false) {
     const left = currentNote.value
     // Two editors on one file would overwrite each other.
-    if (left && left.vault === vault && left.id === id) {
+    if (!file && left && left.vault === vault && left.id === id) {
       toast.show(t('shell.alreadyOpen'))
       return
     }
-    if (!left) return go(vault, id)
-    if (state.value.split === id && state.value.splitVault === vault) return
+    // The split is a note-page feature (media-6 C1.1): with no note on the left, it opens in place.
+    if (!left) return file ? navigateTo(filePath(vault, id)) : go(vault, id)
+    const kind = file ? 'file' : 'note'
+    if (splitShows(vault, id, kind)) return
     // The note it replaces may hold edits not on disk (a refused save): its editor asks first.
     if (!await leaveRightPane()) return
     state.value.split = id
     state.value.splitVault = vault
+    state.value.splitKind = kind
   }
 
   function dropSplit() {
     state.value.split = null
     state.value.splitVault = null
+    state.value.splitKind = 'note'
+  }
+
+  /** The right pane's `kind` item moved to `to` or went away (`null`): it follows, or closes. */
+  async function splitMoved(vault: string, from: string, to: string | null, folder: boolean, kind: 'note' | 'file') {
+    const split = state.value.splitVault === vault && state.value.splitKind === kind ? state.value.split : null
+    if (!split || !movesWith(split, from, folder)) return
+    // Deleted: nothing left to save. Moved elsewhere with an unsaved edit: its editor asks
+    // first; staying keeps the text, whose save then says the note moved (409 `gone`).
+    if (to === null) dropSplit()
+    else if (await leaveRightPane()) state.value.split = movedTo(split, from, to)
   }
 
   async function closeSplit() {
@@ -203,7 +225,7 @@ export function useShell() {
   function showMarkdown(vault: string, id: string) {
     viewMode(vault).value = 'markdown'
     const onScreen = (currentNote.value?.vault === vault && currentNote.value.id === id)
-      || (state.value.splitVault === vault && state.value.split === id)
+      || splitShows(vault, id, 'note')
     if (!onScreen) void go(vault, id)
   }
 
@@ -340,14 +362,7 @@ export function useShell() {
       write(recentKey(vault), recent.map(follow).filter((id): id is string => id !== null))
     if (folder) moveExpanded(vault, from, to)
     void fileMoved(vault, from, to, folder)
-    const split = state.value.splitVault === vault ? state.value.split : null
-    if (split && follow(split) !== split) {
-      const next = follow(split)
-      // Deleted: nothing left to save. Moved elsewhere with an unsaved edit: its editor asks
-      // first; staying keeps the text, whose save then says the note moved (409 `gone`).
-      if (!next) dropSplit()
-      else if (await leaveRightPane()) state.value.split = next
-    }
+    await splitMoved(vault, from, to, folder, 'note')
     await refreshVaultNotes(vault)
     const left = currentNote.value
     if (left?.vault !== vault || follow(left.id) === left.id) return

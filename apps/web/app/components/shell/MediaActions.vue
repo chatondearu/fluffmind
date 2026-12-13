@@ -8,7 +8,8 @@ import { rightsIn, rowMenu, type RowAction } from '../../utils/tree-menu'
 
 // The media page's actions (card media-5): the tree file row's items, with the same rights
 // (`rowMenu('file', …)`): Open in new tab and Copy link for anyone, Move to…, Rename… and
-// Delete… for a writer on a local vault. Rename and Delete open the shell's dialogs.
+// Delete… for a writer on a local vault. Rename and Delete open the shell's dialogs. No
+// "Open to the right": the split is a note-page feature (media-6 C1.1), so `split` has no action.
 const props = defineProps<{ vault: string, path: string, name: string }>()
 
 const { t } = useI18n()

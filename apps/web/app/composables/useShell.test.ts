@@ -272,6 +272,51 @@ describe('useShell moves (ADR-028 § 7)', () => {
     }
   })
 
+  it('opens a file in the right pane next to a note, and follows it: renamed, its folder moved, deleted (media-6)', async () => {
+    const shell = useShell()
+    await shell.openSplit('handbook', 'guides/attachments/a.png', true)
+    expect(shell.state.value).toMatchObject({ split: 'guides/attachments/a.png', splitVault: 'handbook', splitKind: 'file' })
+    // The left pane is left alone.
+    expect(navigateTo).not.toHaveBeenCalled()
+
+    fetch.mockImplementation(async (_url: string, opts?: { method?: string }) => opts?.method === 'PATCH'
+      ? { path: 'guides/attachments/b.png', links: { notes: 0, links: 0, skipped: [] } }
+      : { notes: [] })
+    await shell.relocate('handbook', 'guides/attachments/a.png', 'guides/attachments/b.png', false, true)
+    await vi.waitFor(() => expect(shell.state.value.split).toBe('guides/attachments/b.png'))
+
+    await shell.itemMoved('handbook', 'guides', 'archive/guides', true)
+    await vi.waitFor(() => expect(shell.state.value.split).toBe('archive/guides/attachments/b.png'))
+
+    // Moved in another window: the `moved` event.
+    shell.vaultEvent('handbook', { type: 'vault-invalidate', workspaceId: 'handbook', reason: 'moved', path: 'archive/guides/attachments/b.png', to: 'c.png', folder: false })
+    await vi.waitFor(() => expect(shell.state.value.split).toBe('c.png'))
+
+    await shell.fileMoved('handbook', 'c.png', null, false)
+    await vi.waitFor(() => expect(shell.state.value.split).toBeNull())
+    expect(shell.state.value.splitKind).toBe('note')
+  })
+
+  it('a note split ignores a file of the same path; with no note on the left a file opens in place', async () => {
+    const shell = useShell()
+    await shell.openSplit('handbook', 'roadmap')
+    await shell.fileMoved('handbook', 'roadmap', null, false)
+    expect(shell.state.value).toMatchObject({ split: 'roadmap', splitKind: 'note' })
+    // A file split is never "already open" against the left note.
+    await shell.openSplit('handbook', 'guides/a', true)
+    expect(toast.show).not.toHaveBeenCalled()
+    expect(shell.state.value).toMatchObject({ split: 'guides/a', splitKind: 'file' })
+
+    Object.assign(route, { path: '/v/handbook/f/x.png', params: { vault: 'handbook', path: ['x.png'] } })
+    try {
+      await shell.openSplit('handbook', 'y.png', true)
+      expect(navigateTo).toHaveBeenCalledWith('/v/handbook/f/y.png')
+    }
+    finally {
+      Object.assign(route, { path: '/v/handbook/n/guides/a', params: { vault: 'handbook', slug: ['guides', 'a'] } })
+    }
+  })
+
   it('saves every editor of the vault first, and asks when one elsewhere still holds edits', async () => {
     const shell = useShell()
     let dirty = true

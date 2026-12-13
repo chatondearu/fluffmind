@@ -366,7 +366,7 @@ const { state: shell, currentNote } = useShell()
 watch(mode, (next) => {
   if (next === 'markdown' && editorMode.value === 'blocks') switchToSource()
   else if (next === 'rendered' && editorMode.value === 'source' && !switchToBlocks()
-    && !otherPaneInVault(props.vault, props.pane, currentNote.value?.vault ?? null, shell.value.splitVault, shell.value.split)) {
+    && !otherPaneInVault(props.vault, props.pane, currentNote.value?.vault ?? null, shell.value.splitVault, shell.value.splitKind === 'note' ? shell.value.split : null)) {
     mode.value = 'markdown'
   }
 }, { immediate: true })

@@ -103,7 +103,7 @@ const { state: shell, currentNote } = useShell()
 watch(mode, (next) => {
   if (next === 'markdown' && !markdown.value) showMarkdown()
   else if (next === 'rendered' && markdown.value && !showBoard()
-    && !otherPaneInVault(props.vault, props.pane, currentNote.value?.vault ?? null, shell.value.splitVault, shell.value.split)) {
+    && !otherPaneInVault(props.vault, props.pane, currentNote.value?.vault ?? null, shell.value.splitVault, shell.value.splitKind === 'note' ? shell.value.split : null)) {
     mode.value = 'markdown'
   }
 }, { immediate: true })
