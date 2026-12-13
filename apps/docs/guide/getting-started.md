@@ -48,6 +48,12 @@ opens; `fluffmind` then just opens it): `brew services start fluffmind`, and
 
 There is no account. An unlocked instance listens on loopback only.
 
+**Where your notes live.** Without `--vault` or a `fluffmind.toml` vault, the first start
+creates the vault `notes` in `~/Documents/FluffMind/notes` (`/vaults/notes` in the image;
+`FLUFFMIND_DEFAULT_VAULT` picks another folder). While it is empty, its home page shows a
+welcome banner with that folder, "Rename" (Settings → Vault, where you change its name) and
+"Add vault". Close it with its × or `Esc`: it stays hidden in that browser.
+
 - **Lock it** against other users of the machine: `fluffmind set-pin` (6+ digits) or
   `fluffmind set-password` (8+ characters), then restart `serve`.
 - **Git snapshots**: `--git commit` (local commits) or `--git sync` (commit, pull and push)

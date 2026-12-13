@@ -1,6 +1,6 @@
 ---
 title: "feat(web): a welcome banner shows the default vault and how to rename it or add another"
-status: ready
+status: in-progress
 priority: P2
 updated: 2026-12-13
 blocked_by: []
@@ -31,12 +31,12 @@ The prototype has no such state.
 
 ## Acceptance
 
-- [ ] On a fresh data dir, the vault home shows the banner with `notes` and its folder; Rename and
+- [x] On a fresh data dir, the vault home shows the banner with `notes` and its folder; Rename and
       Add vault lead where decided; dismissing hides it for good in that browser; `/` keeps opening
       the vault.
-- [ ] Never shown to a team non-admin or an open instance that cannot edit vaults.
-- [ ] The empty-state onboarding stays for an instance with no vault.
-- [ ] i18n EN + FR, a11y as UI-8 (keyboard dismiss, labelled region), `DESIGN.md` tokens; a unit
+- [x] Never shown to a team non-admin or an open instance that cannot edit vaults.
+- [x] The empty-state onboarding stays for an instance with no vault.
+- [x] i18n EN + FR, a11y as UI-8 (keyboard dismiss, labelled region), `DESIGN.md` tokens; a unit
       test for the show / hide predicate; an app-only `e2e/parity` test (no prototype state, listed
       as app-only); `cda-design-loop` at 375 / 768 / 1440.
 

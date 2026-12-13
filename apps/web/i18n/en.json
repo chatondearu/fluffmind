@@ -889,6 +889,12 @@
       },
       "settings": "Vault settings"
     },
+    "welcome": {
+      "addVault": "Add vault",
+      "body": "Your notes are Markdown files in this folder:",
+      "rename": "Rename",
+      "title": "Welcome to your vault “{name}”"
+    },
     "workspace": "Workspace",
     "workspaceCreatedGithubWarning": "Workspace created, but the GitHub repository could not be created or linked: {warning}"
   },
