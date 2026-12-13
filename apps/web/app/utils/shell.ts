@@ -5,8 +5,12 @@ import type { NoteSummary, ResolvedLink } from './vault-types'
 
 /** `GET /api/notes/<id>`: the note, its links and its backlinks. */
 export interface NoteDetail {
-  /** `contentHash`: sha256 of the file as read, named by the editor's first save. */
-  note: { id: string, title: string, frontmatter: Record<string, unknown>, content: string, contentHash?: string }
+  /**
+   * `contentHash`: sha256 of the file as read, named by the editor's first save.
+   * `frontmatterText`: the frontmatter as written, fences included (`''`: none); absent from
+   * an older remote server, whose Markdown mode then saves the properties.
+   */
+  note: { id: string, title: string, frontmatter: Record<string, unknown>, content: string, contentHash?: string, frontmatterText?: string }
   links: ResolvedLink[]
   backlinks: NoteSummary[]
 }

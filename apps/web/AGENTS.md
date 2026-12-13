@@ -186,6 +186,15 @@ a class in `server.rs::need` and a row in its route-table tests.
   `safelist`. Tests: `utils/source-view/*.test.ts` (Vitest, the component on happy-dom with
   `vitest.config.ts`'s Vue plugin), `e2e/parity/source-view.spec.ts` (app only); parity specs read
   the source with `expectSource` (textarea or view).
+- Markdown mode's frontmatter (PRD-049 D17, card `note-frontmatter-source-fidelity`): `NoteEditor`
+  keeps `writtenFrontmatter` (`utils/note-source.ts` `WrittenFrontmatter`: the read's
+  `frontmatterText` and the properties it read as, set again by each save's answer and by
+  `switchToBlocks`); `switchToSource` shows that text byte for byte while the properties still
+  equal its `data`, else rebuilds the YAML (`noteSourceText`). A save from Markdown mode sends
+  `frontmatterText` (`splitNoteSource`; `utils/note-autosave.ts` `saveFields`), not the parsed
+  object; the binary writes it as typed or refuses it (`bad-frontmatter`: `note.frontmatterRefused`,
+  the text stays in the editor). A read without the field (an older remote server) keeps the
+  old path: the properties. Browser check: `e2e/parity/frontmatter-save.spec.ts` (app only).
 - Code blocks in Blocks mode (card `code-block-highlighting`, ADR-030 § 1, DESIGN.md `code-block`):
   `NoteEditor` gives `BlockEditor` a `highlight` host (`CodeHighlight`, `(code, lang) =>
   Promise<{ text, role }[][] | null>`), a dynamic `import()` of `utils/source-view/highlight.ts`

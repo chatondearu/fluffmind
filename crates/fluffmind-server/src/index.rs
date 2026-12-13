@@ -19,7 +19,7 @@ use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::attachments::{is_attachment, type_of_name};
-use crate::parser::{parse_note, title_or_file_name, WikiLink};
+use crate::parser::{frontmatter_text, parse_note, title_or_file_name, WikiLink};
 use crate::relink::Files;
 use crate::vault::{content_hash, FOLDER_MARKER};
 
@@ -63,6 +63,9 @@ pub struct NoteRead {
     /// the UI route answers it (`api.rs`); the core's read keeps Node's shape.
     #[serde(skip)]
     pub content_hash: String,
+    /// The frontmatter as written (`parser::frontmatter_text`), UI route only like the hash.
+    #[serde(skip)]
+    pub frontmatter_text: String,
 }
 
 /// `GET /api/graph` node; also a search hit (same `{ id, title }` shape).
@@ -483,6 +486,7 @@ impl Index {
             links,
             backlinks,
             content_hash: content_hash(&raw),
+            frontmatter_text: frontmatter_text(&raw).to_string(),
         }))
     }
 

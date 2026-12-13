@@ -242,6 +242,7 @@
     "folderPrefix": "Folder: {folder}",
     "frontmatterInvalid": "Invalid YAML frontmatter",
     "frontmatterNotMapping": "Frontmatter must be a YAML mapping",
+    "frontmatterRefused": "the frontmatter does not read as properties. Fix it and the note saves again. ({detail})",
     "gone": "This note was moved or deleted elsewhere, so your edit is not saved. Copy it, then open the note where it is now.",
     "leave": "Leave",
     "leaveBody": "Your last edits to this note are not saved. Leave and lose them? Stay to copy them first.",

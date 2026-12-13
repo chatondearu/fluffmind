@@ -333,7 +333,14 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `Vault::open` finishes after a crash (`recover_renames`: back to its target when free, else
   left and logged). `PUT /api/notes/{id}` with
   `expectedContentHash` on a missing note is `409 gone` (an editor open on a moved note never
-  recreates it); without a hash it still creates. `DELETE /api/folders/{path}?recursive=1`
+  recreates it); without a hash it still creates. Markdown mode's frontmatter (PRD-049 D17,
+  `/api` only, never `/core/v1` or parity): `GET /api/notes/{id}` adds `note.frontmatterText`, the
+  closed frontmatter as written, fences included, up to the body (`parser::frontmatter_text`; no
+  byte order mark; `""` without one); `POST|PUT /api/notes` take `frontmatterText` instead of
+  `frontmatter` (both → 400) and write `<text><content>` byte for byte, refused `400
+  bad-frontmatter` (nothing written) unless the file reads back with that text as its block and
+  the index's rules parse it to a mapping (`vault.rs::typed_note_file`); every save answers the
+  written `frontmatterText` next to `contentHash`. `DELETE /api/folders/{path}?recursive=1`
   refuses a folder holding anything the app does not show (a file neither note nor attachment
   nor folder marker, a symlink, a dot entry; or the folder itself a symlink): `409
   unknown-files`; file-manager leftovers (`vault::OS_JUNK`: `.DS_Store`, `Thumbs.db`,

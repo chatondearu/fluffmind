@@ -22,7 +22,9 @@ use crate::index::{
     in_content_roots, read_lossy, real_parent, Graph, GraphNode, Index, NoteRead, NoteSummary,
     SearchHit, IGNORED_DIRS, MAX_NOTE_BYTES,
 };
-use crate::parser::{parse_note, patch_note_file, serialize_note_file, title_or_file_name};
+use crate::parser::{
+    frontmatter_text, parse_note, patch_note_file, serialize_note_file, title_or_file_name,
+};
 use crate::relink::{Kind, Move, Plan, Relink};
 
 /// Marks an explicit (possibly empty) folder; same name as the Node server's.
@@ -155,12 +157,38 @@ pub fn content_hash(raw: &str) -> String {
     format!("{:x}", Sha256::digest(raw.as_bytes()))
 }
 
+/// A file from a frontmatter typed in Markdown mode and a body, refused (`400 bad-frontmatter`,
+/// nothing written) unless it reads back as that block (the index's rules) holding a mapping.
+fn typed_note_file(text: &str, body: &str) -> Result<String, VaultError> {
+    let raw = format!("{text}{body}");
+    let bad = |why: &str| {
+        refused(
+            400,
+            "bad-frontmatter",
+            &format!("The frontmatter does not parse: {why}"),
+        )
+    };
+    if frontmatter_text(&raw) != text {
+        return Err(bad(
+            "it must be one block, from `---` to `---`, at the start of the note",
+        ));
+    }
+    match parse_note(&raw) {
+        Ok(note) if note.frontmatter.is_object() => Ok(raw),
+        Ok(_) => Err(bad("it is not a list of properties")),
+        Err(why) => Err(bad(&why)),
+    }
+}
+
 /// The UI's note save (`POST|PUT /api/notes`), as Node's `writeToWorkspace`.
 pub struct Save<'a> {
     /// Markdown body, without frontmatter.
     pub body: &'a str,
     /// `None` keeps the frontmatter already in the file.
     pub frontmatter: Option<&'a Map<String, Value>>,
+    /// Markdown mode (PRD-049 D17): the frontmatter as typed, fences included (`""`: none),
+    /// written byte for byte once the file reads back with it; wins over `frontmatter`.
+    pub frontmatter_text: Option<&'a str>,
     /// sha256 of the file the client last saw: a different file on disk is a conflict.
     pub expected_hash: Option<&'a str>,
     /// Refuse an existing note (`POST`).
@@ -1666,7 +1694,7 @@ impl Vault {
     }
 
     /// Body + frontmatter into one file, checked and written under the vault lock.
-    /// Returns whether the note was created and the hash of the file written.
+    /// Returns whether the note was created and the file written.
     pub async fn save_note(&self, id: &str, save: Save<'_>) -> Result<(bool, String), VaultError> {
         self.writable(id)?;
         let _guard = self.lock.lock().await;
@@ -1690,6 +1718,12 @@ impl Vault {
             {
                 return Err(VaultError::Conflict("Content hash mismatch".into()));
             }
+        }
+        if let Some(text) = save.frontmatter_text {
+            let raw = typed_note_file(text, save.body)?;
+            write_atomic(&path, raw.as_bytes()).await?;
+            self.index.note_changed(&path);
+            return Ok((existing.is_none(), raw));
         }
         // The frontmatter block as written, but for the keys the save changes.
         let patched = match existing.as_deref() {
@@ -1723,7 +1757,7 @@ impl Vault {
         };
         write_atomic(&path, raw.as_bytes()).await?;
         self.index.note_changed(&path);
-        Ok((existing.is_none(), content_hash(&raw)))
+        Ok((existing.is_none(), raw))
     }
 
     /// Returns whether a file was removed (a missing note is not an error).

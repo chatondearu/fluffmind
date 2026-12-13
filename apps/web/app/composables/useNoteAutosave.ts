@@ -11,8 +11,10 @@ import {
   type EditorMode,
   frontmatterEqual,
   resolvePayload,
+  saveFields,
   shouldAutosave,
 } from '../utils/note-autosave'
+import type { WrittenFrontmatter } from '../utils/note-source'
 import { remoteFailure, type RemoteFailure } from '../utils/remotes'
 import { onWindowClose } from '../utils/window-close'
 import { i18n } from './useLocale'
@@ -22,6 +24,9 @@ import { noteApi, vaultApi } from './useVaultRoute'
 import { refreshVaultNotes } from './useVaultTree'
 
 export type AutosaveStatus = 'idle' | 'saving' | 'saved' | 'error'
+
+/** `frontmatterText`: the frontmatter written, from a binary that reads Markdown mode's. */
+type SaveAnswer = { contentHash: string, frontmatterText?: string }
 
 const AUTOSAVE_DEBOUNCE_MS = 1500
 const AUTOSAVE_MAX_WAIT_MS = 8000
@@ -36,6 +41,9 @@ function extractErrorMessage(err: unknown): string {
   // The file changed on disk since it was read or last saved: never overwritten. Moved or
   // deleted meanwhile (`gone`, ADR-028 § 7): never recreated at its old path.
   if (asRecord?.statusCode === 409) return i18n.global.t((asRecord.data as { reason?: string } | undefined)?.reason === 'gone' ? 'note.gone' : 'note.conflict')
+  // Markdown mode's frontmatter the binary would not read (PRD-049 D17): nothing written.
+  if ((asRecord?.data as { reason?: string } | undefined)?.reason === 'bad-frontmatter')
+    return i18n.global.t('note.frontmatterRefused', { detail: asRecord.data?.error ?? '' })
   return asRecord?.data?.error
     ?? asRecord?.data?.statusMessage
     ?? asRecord?.data?.message
@@ -56,6 +64,11 @@ export function useNoteAutosave(options: {
   frontmatter?: Ref<Record<string, unknown>>
   editorMode?: Ref<EditorMode>
   sourceText?: Ref<string>
+  /**
+   * The frontmatter as last read or written, set again by each save: given only when the read
+   * had one (`frontmatterText`), Markdown mode then saves its frontmatter as typed.
+   */
+  writtenFrontmatter?: Ref<WrittenFrontmatter | null>
   folderPrefix?: Ref<string | null>
   /** sha256 of the file as read (`GET /api/notes/:id`): the first save names it too. */
   contentHash?: string | null
@@ -119,17 +132,12 @@ export function useNoteAutosave(options: {
       options.frontmatter.value = payload.frontmatter
     }
 
-    const saveBody: {
-      content: string
-      frontmatter?: Record<string, unknown>
-      expectedContentHash?: string
-    } = {
-      content: payload.content,
-    }
-    if (options.frontmatter) {
-      saveBody.frontmatter = options.editorMode?.value === 'source' && payload.frontmatter
-        ? payload.frontmatter
-        : options.frontmatter.value
+    const saveBody = saveFields(payload, { ...options, typed: !!options.writtenFrontmatter })
+    // The properties this save writes, for Markdown mode's next view of the frontmatter.
+    const data = JSON.parse(JSON.stringify(saveBody.frontmatter ?? payload.frontmatter ?? {})) as Record<string, unknown>
+    const written = (answer: { frontmatterText?: string }) => {
+      if (options.writtenFrontmatter)
+        options.writtenFrontmatter.value = typeof answer.frontmatterText === 'string' ? { text: answer.frontmatterText, data } : null
     }
 
     if (saveInFlight) {
@@ -146,14 +154,14 @@ export function useNoteAutosave(options: {
         const folder = options.folderPrefix?.value ?? null
         const documentBlocks = blocksWithTitle(options.title.value, options.blocks.value)
         let id = noteIdFromBlocks(documentBlocks, folder)
-        let created: { contentHash: string }
+        let created: SaveAnswer
         try {
-          created = await $fetch<{ contentHash: string }>(vaultApi(options.vault, 'notes'), { method: 'POST', body: { id, ...saveBody } })
+          created = await $fetch<SaveAnswer>(vaultApi(options.vault, 'notes'), { method: 'POST', body: { id, ...saveBody } })
         } catch (error) {
           const asRecord = error as { statusCode?: number }
           if (asRecord.statusCode === 409) {
             id = `${id}-${Date.now().toString(36).slice(-4)}`
-            created = await $fetch<{ contentHash: string }>(vaultApi(options.vault, 'notes'), { method: 'POST', body: { id, ...saveBody } })
+            created = await $fetch<SaveAnswer>(vaultApi(options.vault, 'notes'), { method: 'POST', body: { id, ...saveBody } })
           } else {
             throw error
           }
@@ -162,18 +170,20 @@ export function useNoteAutosave(options: {
         options.noteId.value = id
         lastSavedSnapshot.value = snapshot
         lastSavedContentHash.value = created.contentHash
+        written(created)
         await refreshVaultNotes(options.vault)
         await options.onCreated(id)
       } else {
         if (lastSavedContentHash.value) {
           saveBody.expectedContentHash = lastSavedContentHash.value
         }
-        const updated = await $fetch<{ contentHash: string }>(
+        const updated = await $fetch<SaveAnswer>(
           noteApi(options.vault, options.noteId.value),
           { method: 'PUT', body: saveBody },
         )
         lastSavedSnapshot.value = snapshot
         lastSavedContentHash.value = updated.contentHash
+        written(updated)
         await refreshVaultNotes(options.vault)
       }
 
