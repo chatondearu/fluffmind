@@ -1,10 +1,12 @@
 ---
 title: "feat(web): attachment files in the tree (open, move, rename, delete, drag) and \"Show special folders\""
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-12
+updated: 2026-12-13
 blocked_by: [media-1-server-folder-uploads-file-moves, tree-long-names, tree-root-new-menu]
 ---
+
+Shipped: PR #268 (merged 2026-12-12). Board status reconciled on 2026-12-13.
 
 Epic: [[epic-media]] · PRD [[../../prd/PRD-048-media-rework|PRD-048]] § 6 (tree) ·
 ADR [[../decisions/ADR-029-attachments-next-to-notes|ADR-029]] § 3–5 · Plan

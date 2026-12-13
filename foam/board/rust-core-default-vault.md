@@ -1,9 +1,11 @@
 ---
 title: "feat(core): create a default vault on a fresh install"
-status: review
+status: done
 priority: P1
-updated: 2026-12-08
+updated: 2026-12-13
 ---
+
+Shipped: PR #194 (merged 2026-12-08). Board status reconciled on 2026-12-13.
 
 Follow-up of [[rust-core-r8-drop-node]] (size **S**). Epic: [[epic-rust-core]].
 

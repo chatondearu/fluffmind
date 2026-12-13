@@ -1,10 +1,12 @@
 ---
 title: "feat(web): Markdown mode is a code-editor source view (CodeMirror 6, notes and boards)"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-12
+updated: 2026-12-13
 blocked_by: []
 ---
+
+Shipped: PR #279 (merged 2026-12-12), follow-up PR #287. Board status reconciled on 2026-12-13.
 
 Fast lane (owner request and decisions 1a–9a, 2026-12-12, on the prototype of draft PR #270,
 `prototypes/markdown-source-view/`): no PRD, this card is the brief. Decision record:

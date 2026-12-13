@@ -1,10 +1,12 @@
 ---
 title: "feat(editor): upload by paste, drop and button; render vault images and ![[…]] embeds"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-09
+updated: 2026-12-13
 blocked_by: [attachments-1b-upload]
 ---
+
+Shipped: PR #224 (merged 2026-12-09). Board status reconciled on 2026-12-13.
 
 Epic: [[epic-attachments]] · PRD [[../../prd/PRD-046-attachments|PRD-046]] § 6 (editor, resolution) ·
 ADR [[../decisions/ADR-026-vault-attachments|ADR-026]] § 2, 5. PDFs, attachment links and the

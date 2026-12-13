@@ -1,6 +1,6 @@
 ---
 title: "epic: media rework (files next to notes, in the tree, embed or link, dropped like an email)"
-status: backlog
+status: done
 priority: P1
 updated: 2026-12-13
 ---
@@ -34,7 +34,8 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks.
 
 ## Acceptance
 
-- [ ] MR0–MR4 `done`.
+- [x] MR0–MR4 `done` (MR0 #248, MR1 #251, MR2 #268, MR3 #263, MR4 #285; media-5 #290; board
+      reconciled 2026-12-13).
 - [x] PRD-048 § 10 measured and written in the PRD (MR4; PRD `shipped`).
 - [x] ADR-029 `accepted` (owner requests, 2026-12-10).
 - [x] Root `AGENTS.md`, `apps/web/AGENTS.md`, user guide, `CHANGELOG.md` updated (MR4).
