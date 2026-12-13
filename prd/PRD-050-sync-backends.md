@@ -419,8 +419,8 @@ Settings                          Vault "Notes"
   is a 404, as `remotes_on` does for RS2.
 - Modules routes (sketch, ADR-031): `GET /api/modules` (every module, its scope, schema, instance
   and vault state), `PUT /api/admin/modules/{id}` `{ enabled }` (admins; solo owner),
-  `PUT /api/vaults/{vault}/modules/{id}` `{ enabled }` (vault owner, A7a; admin only for a module
-  marked network/host).
+  `PUT /api/vaults/{vault}/modules/{id}` `{ enabled }` (vault owner, `network` modules included,
+  once the instance allows them: A7a, Q10a).
 - The parity epic's prototype has no sync tab: this is app-only UI (like the GitHub onboarding),
   covered by an app-only e2e spec, not a checklist item; it still follows DESIGN.md and runs
   `cda-design-loop`.
