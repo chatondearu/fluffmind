@@ -20,6 +20,11 @@ All notable changes to Fluffmind are listed here. The format follows
 - **A welcome banner on a new vault** (PRD-044 decision 9). A fresh install's empty vault
   `notes` now says where its notes live (the folder path), with "Rename" (Settings → Vault) and
   "Add vault". Shown to the solo owner and team admins; dismissed for good in that browser.
+- **Attachments of a server's vault can be uploaded, renamed, moved and deleted** from your
+  computer's app (ADR-026 § 8), as on a local vault: paste, drop, Attach file, `/image`,
+  `/media`, the file rows' menu and drag, the media page. The upload is streamed to the server
+  (25 MB at most, ended after 30 s without a byte). It needs a server on this version or later:
+  its `/health` says `attachmentWrites: true`; an older server's files stay read-only.
 
 ### Fixed
 

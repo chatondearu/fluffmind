@@ -20,6 +20,7 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -42,12 +43,12 @@ use tokio_stream::{Stream, StreamExt};
 use tokio_util::sync::CancellationToken;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::attachments::{sniff, type_of_name};
+use crate::attachments::{sniff, type_of_name, MAX_UPLOAD};
 use crate::auth::{device_token, unix_now, Store, DEVICE_PREFIX, LOGIN_BODY_LIMIT};
 use crate::config::is_valid_id;
 use crate::server::{
-    delivery, is_loopback_host, json_body, path_vault, proxied_route, requested_vault, ticks,
-    ApiError, Delivery, Shared, SoloSession, BODY_LIMIT, REMOTE_API,
+    content_type_is, delivery, is_loopback_host, json_body, path_vault, proxied_route,
+    requested_vault, ticks, ApiError, Delivery, Shared, SoloSession, BODY_LIMIT, REMOTE_API,
 };
 
 /// What one call to a remote may take (ADR-025 § 6). A relayed request body is the server's
@@ -69,6 +70,9 @@ pub(crate) struct Limits {
     pub(crate) event_idle: Duration,
     /// The largest event relayed: a larger one closes the stream.
     pub(crate) event_size: usize,
+    /// A relayed upload during which no byte moves this long ends (C2.3, as A1b's): it has no
+    /// total deadline.
+    pub(crate) upload_idle: Duration,
 }
 
 pub(crate) const LIMITS: Limits = Limits {
@@ -81,6 +85,7 @@ pub(crate) const LIMITS: Limits = Limits {
     streams: 16,
     event_idle: Duration::from_secs(90),
     event_size: 64 * 1024,
+    upload_idle: Duration::from_secs(30),
 };
 
 /// Every call to a remote says what it comes from.
@@ -233,6 +238,32 @@ impl From<reqwest::Error> for Failure {
     }
 }
 
+/// Why a relayed upload ended on the app's side: answered here as the local upload (A1b) would,
+/// the remote's request cut.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Cut {
+    TooLarge,
+    Stalled,
+    Interrupted,
+}
+
+impl Cut {
+    fn response(self) -> Response {
+        let (status, message) = match self {
+            Self::TooLarge => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "The file is larger than 25 MB",
+            ),
+            Self::Stalled => (
+                StatusCode::REQUEST_TIMEOUT,
+                "The upload stalled: nothing received for 30 s",
+            ),
+            Self::Interrupted => (StatusCode::BAD_REQUEST, "The upload was interrupted"),
+        };
+        ApiError::new(status, message).into_response()
+    }
+}
+
 /// A remote's answer, read in full.
 pub(crate) struct Answer {
     status: u16,
@@ -359,6 +390,102 @@ impl Client {
         self.read(request.send().await?).await
     }
 
+    /// A relayed attachment upload (ADR-026 § 8): the app's `body` streamed to `url` as it comes,
+    /// never buffered. Past `MAX_UPLOAD` bytes, or once the app's body fails, the upstream
+    /// request is dropped mid-body, so the remote keeps nothing (its own upload removes its temp
+    /// file). No total deadline: it ends after `Limits::upload_idle` without a byte moving
+    /// (C2.3), a `Cut::Stalled` while the app sends nothing, a `Failure::Timeout` while the
+    /// remote reads or answers nothing. The wait for a call slot keeps `Limits::call`.
+    async fn upload(
+        &self,
+        url: Url,
+        token: &str,
+        body: Body,
+    ) -> Result<Result<Answer, Failure>, Cut> {
+        let idle = self.limits.upload_idle;
+        let _slot = match tokio::time::timeout(self.limits.call, self.slots.acquire()).await {
+            Ok(Ok(slot)) => slot,
+            Ok(Err(_)) => return Ok(Err(Failure::Offline)),
+            Err(_) => return Ok(Err(Failure::Timeout)),
+        };
+        let (chunks, outgoing) = mpsc::channel::<Result<Bytes, std::io::Error>>(1);
+        // When a byte last moved; whether the app's next bytes are awaited; why the app's side
+        // ended the upload.
+        let progress = Mutex::new(Instant::now());
+        let waiting = AtomicBool::new(false);
+        let cut = Mutex::new(None);
+        let (moved, waiting_ref, cut_ref) = (&progress, &waiting, &cut);
+        let mark = move || *moved.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+        // Owns `chunks`: the upstream body ends (cleanly) only when this ends without a cut.
+        let feed = async move {
+            let mut stream = body.into_data_stream();
+            let mut size = 0u64;
+            let reason = loop {
+                waiting_ref.store(true, Ordering::Relaxed);
+                let next = stream.next().await;
+                waiting_ref.store(false, Ordering::Relaxed);
+                mark();
+                let chunk = match next {
+                    None => return,
+                    Some(Ok(chunk)) => chunk,
+                    Some(Err(_)) => break Cut::Interrupted,
+                };
+                size += chunk.len() as u64;
+                if size > MAX_UPLOAD {
+                    break Cut::TooLarge;
+                }
+                if chunks.send(Ok(chunk)).await.is_err() {
+                    return;
+                }
+                mark();
+            };
+            *cut_ref.lock().unwrap_or_else(|e| e.into_inner()) = Some(reason);
+            let _ = chunks.try_send(Err(std::io::Error::other("upload cut")));
+        };
+        let cut_now = || *cut.lock().unwrap_or_else(|e| e.into_inner());
+        let send = self
+            .http
+            .post(url)
+            .bearer_auth(token)
+            .header(header::CONTENT_TYPE, "application/octet-stream")
+            .header(header::ACCEPT, "application/json")
+            .timeout(Duration::MAX)
+            .body(reqwest::Body::wrap_stream(ReceiverStream::new(outgoing)))
+            .send();
+        tokio::pin!(send, feed);
+        let mut fed = false;
+        let sent = loop {
+            let deadline = *progress.lock().unwrap_or_else(|e| e.into_inner()) + idle;
+            tokio::select! {
+                sent = &mut send => break sent,
+                () = &mut feed, if !fed => fed = true,
+                () = tokio::time::sleep_until(deadline) => {
+                    let last = *progress.lock().unwrap_or_else(|e| e.into_inner());
+                    if last.elapsed() >= idle {
+                        return match waiting.load(Ordering::Relaxed) {
+                            true => Err(Cut::Stalled),
+                            false => Ok(Err(Failure::Timeout)),
+                        };
+                    }
+                }
+            }
+            // Returning drops `send`: the remote sees its body cut, never a short file.
+            if let Some(reason) = cut_now() {
+                return Err(reason);
+            }
+        };
+        if let Some(reason) = cut_now() {
+            return Err(reason);
+        }
+        let response = match sent {
+            Ok(response) => response,
+            Err(error) => return Ok(Err(error.into())),
+        };
+        Ok(tokio::time::timeout(self.limits.call, self.read(response))
+            .await
+            .unwrap_or(Err(Failure::Timeout)))
+    }
+
     /// The remote's event stream at `url` (RS4) with the device credential, outside the call
     /// slots: its head within `Limits::call`; its body has no deadline (`pump` closes it once
     /// idle).
@@ -423,14 +550,24 @@ impl Client {
 /// A remote's state (ADR-025 § 7), stored with it.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Probe {
-    /// Its vault list: `[{ id, name, role, roots?, templates? }]`, and whether its moves rewrite links (`relink` of
-    /// its `/health`, ADR-028 § 9).
-    Online(Vec<Value>, bool),
+    /// Its vault list: `[{ id, name, role, roots?, templates? }]`, and what its `/health` says it
+    /// does.
+    Online(Vec<Value>, Features),
     Offline,
     /// The remote answered 401: the credential is dropped, never retried.
     SignedOut,
     /// Another `api` (ADR-025 § 8).
     Incompatible,
+}
+
+/// What a remote's `/health` says it does; an older remote leaves a flag out (`false`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Features {
+    /// Its moves rewrite links (`relink`, ADR-028 § 9).
+    pub(crate) relink: bool,
+    /// It takes relayed attachment uploads (with `folder=`), moves and deletes
+    /// (`attachmentWrites`, ADR-026 § 8, ADR-029).
+    pub(crate) attachment_writes: bool,
 }
 
 impl Probe {
@@ -480,7 +617,10 @@ pub(crate) async fn probe(client: &Client, token: &str) -> Probe {
         if health["api"] != json!(REMOTE_API) {
             return Probe::Incompatible;
         }
-        let relink = health["relink"] == json!(true);
+        let features = Features {
+            relink: health["relink"] == json!(true),
+            attachment_writes: health["attachmentWrites"] == json!(true),
+        };
         let vaults = client
             .call(Method::GET, "/api/vaults", Some(token), None, timeout)
             .await;
@@ -502,7 +642,7 @@ pub(crate) async fn probe(client: &Client, token: &str) -> Probe {
                             vault
                         })
                         .collect(),
-                    relink,
+                    features,
                 ),
                 _ => Probe::Offline,
             },
@@ -777,6 +917,8 @@ struct Row {
     vaults: String,
     /// Its last probe said its moves rewrite links (`relink`).
     relink: bool,
+    /// Its last probe said it takes relayed attachment writes (`attachmentWrites`).
+    attachment_writes: bool,
 }
 
 impl Row {
@@ -793,7 +935,8 @@ impl Row {
     }
 }
 
-const COLUMNS: &str = "id, name, origin, account, token, api, status, vaults, relink";
+const COLUMNS: &str =
+    "id, name, origin, account, token, api, status, vaults, relink, attachment_writes";
 
 fn read_row(row: &rusqlite::Row) -> rusqlite::Result<Row> {
     Ok(Row {
@@ -806,6 +949,7 @@ fn read_row(row: &rusqlite::Row) -> rusqlite::Result<Row> {
         status: row.get(6)?,
         vaults: row.get(7)?,
         relink: row.get(8)?,
+        attachment_writes: row.get(9)?,
     })
 }
 
@@ -873,16 +1017,26 @@ fn new_id(conn: &rusqlite::Connection, name: &str) -> rusqlite::Result<String> {
 
 /// Stores a probe's outcome, unless the credential changed meanwhile (a new sign-in).
 fn save_probe(store: &Store, id: &str, token: &str, probe: &Probe) {
-    let (vaults, relink) = match probe {
-        Probe::Online(list, relink) => (Some(Value::Array(list.clone()).to_string()), Some(relink)),
+    let (vaults, features) = match probe {
+        Probe::Online(list, features) => {
+            (Some(Value::Array(list.clone()).to_string()), Some(features))
+        }
         _ => (None, None),
     };
     let _ = store.conn().execute(
         "UPDATE remote SET status = ?3, checked_at = ?4, vaults = COALESCE(?5, vaults), \
-         relink = COALESCE(?6, relink), \
+         relink = COALESCE(?6, relink), attachment_writes = COALESCE(?7, attachment_writes), \
          token = CASE WHEN ?3 = 'signed-out' THEN NULL ELSE token END \
          WHERE id = ?1 AND token = ?2",
-        params![id, token, probe.status(), unix_now(), vaults, relink],
+        params![
+            id,
+            token,
+            probe.status(),
+            unix_now(),
+            vaults,
+            features.map(|f| f.relink),
+            features.map(|f| f.attachment_writes),
+        ],
     );
 }
 
@@ -1156,9 +1310,10 @@ async fn remove(
 // --- Remote vaults (RS3) ---------------------------------------------------------------------
 
 /// Each remote's last vault list for the local `GET /api/vaults` (PRD-045 § 6, Q1): `{ id:
-/// "<server>~<vault>", name, role, roots?, server: { id, name, origin, relink }, status }`
-/// (`roots`: its content roots, where the app moves items, PRD-047 Q4; `relink`: its
-/// moves rewrite links, PRD-047 Q1; `origin`: the SPA's
+/// "<server>~<vault>", name, role, roots?, server: { id, name, origin, relink, attachmentWrites
+/// }, status }` (`roots`: its content roots, where the app moves items, PRD-047 Q4; `relink`: its
+/// moves rewrite links, PRD-047 Q1; `attachmentWrites`: it takes relayed attachment writes,
+/// ADR-026 § 8; `origin`: the SPA's
 /// "Manage on <server>" link, RS5), a remote's vaults kept whatever its status. Remotes probed `STATUS_TTL` ago or more are probed again (once at a
 /// time each), in parallel; the list waits `LIST_WAIT` for them at most, then answers what is
 /// stored.
@@ -1209,7 +1364,10 @@ pub(crate) async fn vaults(state: &Shared) -> Vec<Value> {
                 "id": format!("{}~{id}", row.id),
                 "name": vault["name"],
                 "role": vault["role"],
-                "server": { "id": row.id, "name": row.name, "origin": row.origin, "relink": row.relink },
+                "server": {
+                    "id": row.id, "name": row.name, "origin": row.origin, "relink": row.relink,
+                    "attachmentWrites": row.attachment_writes,
+                },
                 "status": row.status,
             });
             if let Some(roots) = content_roots(&vault) {
@@ -1254,16 +1412,23 @@ async fn relay(state: &Shared, request: Request, local: &str, rest: Option<Strin
     if !proxied_route(path) {
         return refuse(StatusCode::NOT_FOUND, "Not found");
     }
-    // Attachments are read-only here: relaying A1b's upload and delete (ADR-026 § 8) is
-    // card RS6's.
     let attachment = path == "/api/attachments" || path.starts_with("/api/attachments/");
+    let file = attachment && path != "/api/attachments";
     let events = path == "/api/events";
-    let read = matches!(*request.method(), Method::GET | Method::HEAD);
-    let refused_method = (attachment && !read) || (events && request.method() != Method::GET);
-    if !RELAYED_METHODS.contains(request.method()) || refused_method {
+    let method = request.method().clone();
+    let read = method == Method::GET || method == Method::HEAD;
+    // An attachment write is an upload (POST on the list), a move (PATCH) or a delete of a file.
+    let attachment_write = attachment
+        && !read
+        && match file {
+            false => method == Method::POST,
+            true => method == Method::PATCH || method == Method::DELETE,
+        };
+    let refused_method =
+        (attachment && !read && !attachment_write) || (events && method != Method::GET);
+    if !RELAYED_METHODS.contains(&method) || refused_method {
         return refuse(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed");
     }
-    let file = attachment && path != "/api/attachments";
     let Some((server, vault)) = local
         .split_once('~')
         .filter(|(server, vault)| is_valid_id(server) && is_valid_id(vault))
@@ -1274,6 +1439,11 @@ async fn relay(state: &Shared, request: Request, local: &str, rest: Option<Strin
         Ok(row) => row,
         Err(error) => return error.into_response(),
     };
+    // ADR-026 § 8 (C2.2): only to a remote whose last probe said it takes them; an older one
+    // may ignore `folder=` or have no move.
+    if attachment_write && !row.attachment_writes {
+        return refuse(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed");
+    }
     let Some(token) = row.token.clone() else {
         return unavailable(&row, "signed-out");
     };
@@ -1311,6 +1481,9 @@ async fn relay(state: &Shared, request: Request, local: &str, rest: Option<Strin
         let session = request.extensions().get::<SoloSession>().cloned();
         return stream(state, &row, token, url, local, session).await;
     }
+    if attachment_write && !file {
+        return upload(state, &row, &token, url, request).await;
+    }
     // The type an attachment file's name promises (`None`: no allowed extension).
     let promised = path.rsplit('/').next().and_then(type_of_name);
     let (parts, body) = request.into_parts();
@@ -1329,7 +1502,7 @@ async fn relay(state: &Shared, request: Request, local: &str, rest: Option<Strin
     match (outcome, refused) {
         // A file is what its name promises and its first bytes show, as the local serve checks
         // (ADR-026 § 3), never what the remote says it is.
-        (Ok(mut answer), None) if file && answer.status == 200 => {
+        (Ok(mut answer), None) if file && read && answer.status == 200 => {
             match promised.filter(|mime| head || sniff(&answer.body) == Some(*mime)) {
                 Some(mime) => {
                     answer
@@ -1340,8 +1513,40 @@ async fn relay(state: &Shared, request: Request, local: &str, rest: Option<Strin
                 None => unavailable(&row, "bad-attachment"),
             }
         }
-        (Ok(answer), None) => relayed(answer, file),
+        // A move's or a delete's answer is JSON, not the file.
+        (Ok(answer), None) => relayed(answer, file && read),
         (_, reason) => unavailable(&row, reason.unwrap_or("offline")),
+    }
+}
+
+/// `POST /api/attachments` on a remote vault (ADR-026 § 8): the raw file streamed to the remote
+/// (`Client::upload`), refused here first as the local upload would refuse it (another type,
+/// a `Content-Length` over 25 MiB). The remote's answer (201, 400, 404, 409, 413, 415, 503,
+/// 507…) comes back as any relayed call's.
+async fn upload(state: &Shared, row: &Row, token: &str, url: Url, request: Request) -> Response {
+    let headers = request.headers();
+    if !content_type_is(headers, "application/octet-stream") {
+        let message = "Content-Type must be application/octet-stream";
+        return ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, message).into_response();
+    }
+    let length = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    if length.is_some_and(|length| length > MAX_UPLOAD) {
+        return Cut::TooLarge.response();
+    }
+    let client = match state.remotes.client(&row.origin) {
+        Ok(client) => client,
+        Err(error) => return error.into_response(),
+    };
+    let outcome = match client.upload(url, token, request.into_body()).await {
+        Ok(outcome) => outcome,
+        Err(cut) => return cut.response(),
+    };
+    match (settle(state, row, token, &outcome), outcome) {
+        (None, Ok(answer)) => relayed(answer, false),
+        (reason, _) => unavailable(row, reason.unwrap_or("offline")),
     }
 }
 
@@ -1780,6 +1985,54 @@ mod tests {
         }
     }
 
+    /// A relayed upload has no total deadline but ends once nothing moves for `upload_idle`
+    /// (C2.3): a 408 when the app stops sending, a timeout when the remote stops answering.
+    #[tokio::test]
+    async fn a_relayed_upload_ends_once_idle() {
+        let limits = Limits {
+            upload_idle: Duration::from_millis(300),
+            ..quick()
+        };
+        let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+        // A remote that reads the whole body, then answers.
+        let reading = serve(Router::new().fallback(|request: Request| async move {
+            let body = axum::body::to_bytes(request.into_body(), usize::MAX).await;
+            (
+                StatusCode::CREATED,
+                format!("{}", body.map_or(0, |b| b.len())),
+            )
+        }))
+        .await;
+        let client = Client::new(&reading, limits).unwrap();
+        let url = Url::parse(&format!("{reading}/api/attachments")).unwrap();
+        // Slow but steady (a chunk every 200 ms, 1 s in all): never idle, so never cut.
+        let steady = tokio_stream::iter(0..5)
+            .throttle(Duration::from_millis(200))
+            .map(|_| Ok::<_, Infallible>(Bytes::from_static(png)));
+        let answer = client
+            .upload(url.clone(), "fm_device_x", Body::from_stream(steady))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((answer.status, answer.body), (201, b"80".to_vec()));
+        // The app sends a first chunk, then nothing.
+        let stalled = tokio_stream::iter([Ok::<_, Infallible>(Bytes::from_static(png))])
+            .chain(tokio_stream::pending());
+        let ended = client
+            .upload(url, "fm_device_x", Body::from_stream(stalled))
+            .await;
+        assert_eq!(ended.err(), Some(Cut::Stalled));
+
+        // A remote that never answers.
+        let silent = serve(Router::new().fallback(std::future::pending::<()>)).await;
+        let client = Client::new(&silent, limits).unwrap();
+        let url = Url::parse(&format!("{silent}/api/attachments")).unwrap();
+        let ended = client
+            .upload(url, "fm_device_x", Body::from(&png[..]))
+            .await;
+        assert!(matches!(ended, Ok(Err(Failure::Timeout))));
+    }
+
     /// A remote that keeps its stream open but sends nothing, not even a keep-alive, is let go.
     #[tokio::test]
     async fn an_idle_stream_closes() {
@@ -2131,7 +2384,7 @@ mod tests {
                     json!({ "id": "odd", "name": "Odd", "role": "read" }),
                     json!({ "id": "none", "name": "None", "role": "read" }),
                 ],
-                false
+                Features::default()
             )
         );
         assert_eq!(

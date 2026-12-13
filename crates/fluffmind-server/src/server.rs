@@ -996,7 +996,9 @@ const PWA_FILES: [&str; 4] = [
 
 /// `app` tells a second `fluffmind` run that this port is already its app (`desktop.rs`);
 /// `api` and `signIn` tell another machine's app whether and how it can sign in here
-/// (ADR-025 § 8); `relink` that a move here rewrites links (ADR-028 § 9, PRD-047 Q1).
+/// (ADR-025 § 8); `relink` that a move here rewrites links (ADR-028 § 9, PRD-047 Q1);
+/// `attachmentWrites` that attachment uploads (with `folder=`), moves and deletes may be relayed
+/// here (ADR-026 § 8, ADR-029).
 async fn health(State(state): State<Shared>) -> Json<Value> {
     let sign_in = match (state.solo_secret(), &state.team) {
         (Some(secret), _) => secret.name(),
@@ -1005,6 +1007,7 @@ async fn health(State(state): State<Shared>) -> Json<Value> {
     };
     Json(json!({
         "ok": true, "app": "fluffmind", "api": REMOTE_API, "signIn": sign_in, "relink": true,
+        "attachmentWrites": true,
     }))
 }
 

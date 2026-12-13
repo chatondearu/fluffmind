@@ -281,14 +281,15 @@ async fn every_ui_call_on_a_remote_vault_answers_as_the_remote_does() {
     let app = &local.app;
 
     // The switcher lists the local vault, then the remote's readable ones; that remote's moves
-    // rewrite links (`relink` of its `/health`, PRD-047 Q1).
+    // rewrite links (`relink` of its `/health`, PRD-047 Q1) and it takes attachment writes.
     let vaults = call(app, request(Method::GET, "/api/vaults", None)).await;
     assert_eq!(
         vaults.json(),
         json!([
             { "id": "notes", "name": "notes", "role": "owner", "templates": "templates" },
             { "id": "dedibox~notes", "name": "notes", "role": "write",
-              "server": { "id": "dedibox", "name": "Dedibox", "origin": origin, "relink": true },
+              "server": { "id": "dedibox", "name": "Dedibox", "origin": origin, "relink": true,
+                          "attachmentWrites": true },
               "status": "online", "templates": "templates" },
         ])
     );
@@ -788,7 +789,8 @@ async fn attachments_of_a_remote_vault_carry_this_binarys_headers() {
         );
     }
 
-    // Read-only: relaying upload and delete is RS6's.
+    // A remote whose `/health` never said `attachmentWrites` (here: registered without a probe)
+    // gets no upload, move or delete (C2.2).
     let status = Arc::new(Mutex::new(StatusCode::OK));
     let (fake_origin, seen) = fake(status).await;
     register(&local, "fake", &fake_origin);
@@ -817,6 +819,225 @@ async fn attachments_of_a_remote_vault_carry_this_binarys_headers() {
         StatusCode::METHOD_NOT_ALLOWED
     );
     assert!(seen.lock().unwrap().is_empty());
+}
+
+/// An upload of the raw `bytes` as A1b's, through the local app.
+fn upload(uri: &str, body: Body) -> Request<Body> {
+    Request::post(uri)
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .body(body)
+        .unwrap()
+}
+
+/// The files of `folder`, sorted.
+fn files(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// ADR-026 § 8, ADR-029 (card remote-servers-attachment-writes): on a remote that says
+/// `attachmentWrites`, an upload (into a note's folder), a move and a delete behave as on the
+/// remote itself.
+#[tokio::test]
+async fn attachment_writes_on_a_remote_vault_reach_the_remote() {
+    let remote = team();
+    let notes = remote._dir.path().join("notes");
+    std::fs::create_dir_all(notes.join("journal")).unwrap();
+    let origin = serve(remote.app.clone()).await;
+    let local = local(None, None);
+    add(&local, &origin, "writer@example.org").await;
+    let app = &local.app;
+    let vaults = call(app, request(Method::GET, "/api/vaults", None)).await;
+    assert_eq!(
+        vaults.json()[1]["server"]["attachmentWrites"],
+        true,
+        "{}",
+        vaults.text
+    );
+
+    let uploaded = call(
+        app,
+        upload(
+            "/api/attachments?vault=dedibox~notes&name=shot.png&folder=journal",
+            Body::from(PNG),
+        ),
+    )
+    .await;
+    assert_eq!(uploaded.status, StatusCode::CREATED, "{}", uploaded.text);
+    assert_eq!(uploaded.json()["path"], "journal/attachments/shot.png");
+    assert_eq!(
+        std::fs::read(notes.join("journal/attachments/shot.png")).unwrap(),
+        PNG
+    );
+
+    let moved = call(
+        app,
+        request(
+            Method::PATCH,
+            "/api/attachments/journal/attachments/shot.png?vault=dedibox~notes",
+            Some(json!({ "newPath": "attachments/renamed.png" })),
+        ),
+    )
+    .await;
+    assert_eq!(moved.status, StatusCode::OK, "{}", moved.text);
+    assert_eq!(moved.json()["path"], "attachments/renamed.png");
+    assert!(notes.join("attachments/renamed.png").is_file());
+
+    // The remote's refusals pass through: a taken name (409), a wrong extension (400).
+    let taken = call(
+        app,
+        request(
+            Method::PATCH,
+            "/api/attachments/attachments/renamed.png?vault=dedibox~notes",
+            Some(json!({ "newPath": "attachments/pic.png" })),
+        ),
+    )
+    .await;
+    assert_eq!(taken.status, StatusCode::CONFLICT, "{}", taken.text);
+    let fake_png = call(
+        app,
+        upload(
+            "/api/attachments?vault=dedibox~notes&name=x.png",
+            Body::from("not a png"),
+        ),
+    )
+    .await;
+    assert_eq!(
+        fake_png.status,
+        StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        "{}",
+        fake_png.text
+    );
+
+    let deleted = call(
+        app,
+        request(
+            Method::DELETE,
+            "/api/attachments/attachments/renamed.png?vault=dedibox~notes",
+            Some(json!({})),
+        ),
+    )
+    .await;
+    assert_eq!(deleted.status, StatusCode::OK, "{}", deleted.text);
+    assert_eq!(files(&notes.join("attachments")), ["doc.pdf", "pic.png"]);
+}
+
+/// The guards of a relayed upload: over 25 MiB it is cut (413) and the remote keeps nothing;
+/// only raw bytes leave; a `..` path never does; a remote without the flag gets nothing (405).
+#[tokio::test]
+async fn a_relayed_upload_is_capped_and_guarded() {
+    let remote = team();
+    let attachments = remote._dir.path().join("notes/attachments");
+    let origin = serve(remote.app.clone()).await;
+    let local = local(None, None);
+    add(&local, &origin, "writer@example.org").await;
+    let app = &local.app;
+
+    // Streamed without a length: counted, and cut once past 25 MiB.
+    let mut first = PNG.to_vec();
+    first.resize(1024 * 1024, 0);
+    let chunks = (0..26).map(move |i| match i {
+        0 => Ok::<_, std::io::Error>(axum::body::Bytes::from(first.clone())),
+        _ => Ok(axum::body::Bytes::from(vec![0u8; 1024 * 1024])),
+    });
+    let huge = call(
+        app,
+        upload(
+            "/api/attachments?vault=dedibox~notes&name=huge.png",
+            Body::from_stream(tokio_stream::iter(chunks)),
+        ),
+    )
+    .await;
+    assert_eq!(huge.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", huge.text);
+    // The remote drops its temp file once its body is cut.
+    for _ in 0..50 {
+        if files(&attachments) == ["doc.pdf", "pic.png"] {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(files(&attachments), ["doc.pdf", "pic.png"]);
+
+    // A declared length over the cap is refused before anything leaves.
+    let status = Arc::new(Mutex::new(StatusCode::CREATED));
+    let (fake_origin, seen) = fake(status).await;
+    register(&local, "fake", &fake_origin);
+    let conn = rusqlite::Connection::open(local.data.join("fluffmind.db")).unwrap();
+    conn.execute(
+        "UPDATE remote SET attachment_writes = 1 WHERE id = 'fake'",
+        [],
+    )
+    .unwrap();
+    let declared = with(
+        upload(
+            "/api/attachments?vault=fake~notes&name=a.png",
+            Body::from(PNG),
+        ),
+        &[("content-length", "26214401")],
+    );
+    assert_eq!(
+        call(app, declared).await.status,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+    // Only raw bytes are an upload.
+    let json_upload = call(
+        app,
+        request(
+            Method::POST,
+            "/api/attachments?vault=fake~notes&name=a.png",
+            Some(json!({})),
+        ),
+    )
+    .await;
+    assert_eq!(json_upload.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    // A path the URL parser would change never leaves.
+    for (method, uri) in [
+        (
+            Method::PATCH,
+            "/api/attachments/../notes/a.png?vault=fake~notes",
+        ),
+        (
+            Method::DELETE,
+            "/api/attachments/a/%2e%2e/b.png?vault=fake~notes",
+        ),
+    ] {
+        let answer = call(app, request(method.clone(), uri, Some(json!({})))).await;
+        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{method} {uri}");
+    }
+    // A cross-site page never uploads through this one.
+    let cross = with(
+        upload(
+            "/api/attachments?vault=fake~notes&name=a.png",
+            Body::from(PNG),
+        ),
+        &[("sec-fetch-site", "cross-site")],
+    );
+    assert_eq!(call(app, cross).await.status, StatusCode::FORBIDDEN);
+    assert!(seen.lock().unwrap().is_empty());
+
+    // With the flag, a well-formed upload reaches the fake as raw bytes with the credential.
+    let sent = call(
+        app,
+        upload(
+            "/api/attachments?vault=fake~notes&name=a.png&folder=journal",
+            Body::from(PNG),
+        ),
+    )
+    .await;
+    assert_eq!(sent.status, StatusCode::CREATED, "{}", sent.text);
+    let seen = seen.lock().unwrap();
+    let (method, uri, headers) = &seen[0];
+    assert_eq!(method, Method::POST);
+    assert_eq!(
+        uri,
+        "/api/attachments?name=a.png&folder=journal&vault=notes"
+    );
+    assert_eq!(headers["content-type"], "application/octet-stream");
+    assert_eq!(headers["authorization"], format!("Bearer {DEVICE}"));
 }
 
 /// The remote's own security headers never replace this binary's.

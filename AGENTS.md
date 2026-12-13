@@ -211,9 +211,15 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   sandbox CSP, or for an attachment file (ADR-026 § 8) the local ones
   (`attachments::safe_headers`: CSP `sandbox` but for a PDF, CORP `same-origin`, `private,
   no-cache`); a file's 200 must `sniff` as its name's type (`Content-Type` set to it), else
-  `502 bad-attachment`. Attachments are relayed read-only (GET/HEAD; A1b's upload and delete answer
-405: RS6 recorded the gap, card `remote-servers-attachment-writes`, and A2 hides those controls on a
-remote vault).
+  `502 bad-attachment`. Attachment writes (card `remote-servers-attachment-writes`, ADR-026 § 8)
+  are relayed only to a remote whose last probe said `attachmentWrites: true` (its `/health`; table
+  `remote` column `attachment_writes`; `/api/vaults` `server.attachmentWrites`), else 405 and the
+  SPA hides them (`tree-menu.ts` `vaultRights().files`): `PATCH` / `DELETE` of a file as a JSON
+  call, and `POST /api/attachments` (`name`, `folder`) **streamed** (`Client::upload`: octet-stream
+  only, else 415; a `Content-Length` or a count over 25 MiB is a 413 and the upstream request is
+  dropped mid-body, so the remote keeps nothing; no total deadline: `Limits::upload_idle` 30 s
+  without a byte moving, a 408 when the app stalls, `502 timeout` when the remote does); the
+  remote's statuses pass through.
   One deadline covers the wait for one of the 8 call slots
   and the call. Remote 401 → `502 { reason: "signed-out", server: { id, name } }` and the
   credential dropped; no connection or 502–504 → `502 offline` (stored); too slow, over 32 MiB

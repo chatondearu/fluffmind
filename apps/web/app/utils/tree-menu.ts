@@ -10,15 +10,20 @@ export interface VaultRights {
   /** Move to…, Rename (and M3's drag): also a remote whose moves rewrite links (owner Q1). */
   move: boolean
   /**
-   * Move, rename, delete and drag of an attachment file (MR2): a writer on a local vault only,
-   * since a remote server's relay answers attachment writes with 405.
+   * Upload, move, rename, delete and drag of an attachment file (MR2): a writer, on a local vault
+   * or a remote one whose server takes attachment writes (`attachmentWrites`, else its relay
+   * answers 405: C2.2).
    */
   files: boolean
 }
 
 export function vaultRights(vault: { role: 'read' | 'write' | 'owner', server?: RemoteServer, status?: RemoteStatus }): VaultRights {
   const write = vault.role !== 'read' && (!vault.server || vault.status === 'online')
-  return { write, move: write && (!vault.server || vault.server.relink === true), files: write && !vault.server }
+  return {
+    write,
+    move: write && (!vault.server || vault.server.relink === true),
+    files: write && (!vault.server || vault.server.attachmentWrites === true),
+  }
 }
 
 /**

@@ -16,11 +16,19 @@ describe('vaultRights', () => {
     expect(vaultRights({ role: 'owner' })).toEqual({ write: true, move: true, files: true })
     expect(vaultRights({ role: 'write' })).toEqual({ write: true, move: true, files: true })
     expect(vaultRights({ role: 'read' })).toEqual({ write: false, move: false, files: false })
-    // A remote vault's attachment writes are refused by the relay (405): never `files`.
+    // A remote vault's attachment writes need its server's `attachmentWrites` (else the relay's 405).
     expect(vaultRights({ role: 'write', server: { ...server, relink: true }, status: 'online' })).toEqual({ write: true, move: true, files: false })
     expect(vaultRights({ role: 'write', server, status: 'online' })).toEqual({ write: true, move: false, files: false })
     expect(vaultRights({ role: 'owner', server: { ...server, relink: true }, status: 'offline' })).toEqual({ write: false, move: false, files: false })
     expect(vaultRights({ role: 'read', server: { ...server, relink: true }, status: 'online' })).toEqual({ write: false, move: false, files: false })
+  })
+
+  it('lets writers change a remote vault\'s files where its server takes them (C2.2)', () => {
+    const writes = { ...server, relink: true, attachmentWrites: true }
+    expect(vaultRights({ role: 'write', server: writes, status: 'online' })).toEqual({ write: true, move: true, files: true })
+    expect(vaultRights({ role: 'owner', server: writes, status: 'offline' }).files).toBe(false)
+    expect(vaultRights({ role: 'read', server: writes, status: 'online' }).files).toBe(false)
+    expect(vaultRights({ role: 'write', server: { ...writes, attachmentWrites: false }, status: 'online' }).files).toBe(false)
   })
 })
 
