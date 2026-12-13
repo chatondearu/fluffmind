@@ -154,6 +154,10 @@ on a wide screen, long lines wrapped. Edits save as in Rendered mode. The frontm
 the arrow next to its first line, or `Ctrl+Shift+[` / `]` (`⌘⌥[` / `]` on a Mac); `⌘F` /
 `Ctrl+F` searches the file, `Esc` closes the search. A board has the same Markdown mode.
 
+The frontmatter shows as written, comments, quotes and list style included, and saves as you type
+it. One that does not read as properties (a broken line, an unknown `!tag`) is not saved: the
+editor says why and keeps your text until you fix it.
+
 A click places the caret, even on a link. To follow a `[[wikilink]]` or an `![[embed]]`:
 
 | Opens | Mouse | Keyboard (caret on the link) |

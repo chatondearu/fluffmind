@@ -47,6 +47,8 @@ turned out done on the server (`patch_note_file`); it closed as a guard test and
 
 - [[note-frontmatter-source-fidelity]] (ready, P2, beta.7): Markdown mode shows and saves the
   file's real YAML. Left over from T2b, which closed as a guard test (PRD-049 D11, 2026-12-12; D17).
+  - Follow-up [[board-markdown-source-fidelity]] (review, P2, beta.7): the same for a board's
+    Markdown mode (review of PR #302).
 - [[note-frontmatter-patch-style]] (ready, P2, beta.7): a changed key keeps its inline comment and
   list style (split from the card above, PRD-049 D17, 2026-12-13).
 - [[note-property-date-display]] (ready, P2, beta.7): an unquoted `date:` shows as an ISO timestamp

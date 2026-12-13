@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 
+import type { BoardFile } from './useBoardAutosave'
+
 // Nuxt auto-imports, stubbed before the module loads.
 const fetch = vi.fn()
 vi.stubGlobal('$fetch', fetch)
@@ -175,6 +177,33 @@ describe('useBoardAutosave', () => {
     await Promise.all([first, flush])
     expect(puts().map(([, init]) => init.body.content)).toEqual(['a', 'b'])
     expect(saver.dirty.value).toBe(false)
+  })
+
+  it('sends Markdown mode\'s frontmatter as typed, never with the properties; a refusal keeps it (PRD-049 D17)', async () => {
+    const typed = '---\nkanban-plugin: basic # c\ntags: [a]\n---\n'
+    let refuse = true
+    fetch.mockImplementation(async (_url, init) => {
+      if (init?.method !== 'PUT') return { notes: [] }
+      if (refuse) throw Object.assign(new Error('bad'), { statusCode: 400, data: { reason: 'bad-frontmatter', error: 'The frontmatter does not parse: x' } })
+      return { contentHash: HASH_1, frontmatterText: init.body.frontmatterText }
+    })
+    const onSaved = vi.fn()
+    const file = ref<BoardFile | null>({ content: '## Todo\n', frontmatter: { 'kanban-plugin': 'basic' } })
+    const saver = useBoardAutosave({ vault: 'v', id: 'b', file, onSaved })
+    file.value = { content: '## Todo\n', frontmatter: { 'kanban-plugin': 'basic', 'tags': ['a'] }, frontmatterText: typed }
+    await saver.saveNow()
+    expect(puts()[0]![1].body).toEqual({ content: '## Todo\n', frontmatterText: typed })
+    expect(saver.errorMessage.value).toMatch(/does not read as properties.*does not parse: x/)
+    expect(saver.dirty.value).toBe(true)
+    expect(onSaved).not.toHaveBeenCalled()
+
+    refuse = false
+    await saver.saveNow()
+    expect(saver.status.value).toBe('saved')
+    expect(onSaved).toHaveBeenCalledWith(file.value, typed)
+    // A comment typed there is an edit to save.
+    file.value = { ...file.value!, frontmatterText: typed.replace('tags', '# new\ntags') }
+    expect(saver.dirty.value).toBe(true)
   })
 
   it('a lossless mode switch marks the new form clean', async () => {
