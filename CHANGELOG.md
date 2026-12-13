@@ -6,29 +6,98 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0-beta.6] - 2026-12-13
+
+Templates, a Markdown source view with syntax highlighting, and files that live next to their
+notes and show in the tree.
+
+### Upgrade notes
+
+- **New uploads go next to the note**, into the `attachments/` folder of the note's folder,
+  instead of the vault's root `attachments/` folder. Files added earlier stay where they are:
+  nothing is moved for you.
+
 ### Added
 
-- **Drag and drop in the file tree** (PRD-047, card M3). On a computer, drag a note or folder
-  row onto a folder row, the "Notes" header or the "Vault root" zone under the tree: it moves
-  like Move to… (links follow). The place that takes it lights up; its own row, its folder and a
+- **Templates** (PRD-049). Every `.md` file in a vault's templates folder is a template:
+  `templates/` by default (inside the first content root when the vault has some); the vault
+  owner changes it in Settings → Vault, or with `templates = "…"` in the vault's entry of
+  `fluffmind.toml` (#261, #262). Guide: [Templates](./apps/docs/guide/templates.md).
+  - **New note from template…** in a folder's menu, and **From template…** under the `+` next
+    to "Notes": FluffMind creates `untitled.md` (then `untitled-2.md`, …) with the template's
+    text and opens it. Obsidian (`{{title}}`, `{{date}}`, `{{date:FORMAT}}`, `{{time}}`) and
+    Foam (`$FOAM_TITLE`, `$FOAM_DATE_*`, tabstops) variables are filled in (#278, #280).
+  - **`/template`** in a note (also `/snippet`, `/insert`): the template's text lands under the
+    cursor and its properties merge into the note's (new keys added, the template's value wins
+    on a clash but the note keeps its `title`, lists united; the note's other properties stay as
+    written). The "Template inserted" message has **Undo** (#286). A note without a title takes
+    the template's; a note with one skips the template's `# ` title heading (#289).
+  - Works on a remote server's vault you can write to. API: `PUT
+    /api/vaults/{vault}/templates`, `GET /api/vaults/{vault}/templates/files[/{path}]`, and
+    `/api/vaults` gives each vault's `templates` folder.
+- **Markdown mode is a source view** (#279, #287). Rendered | Markdown (or `⌘⇧M` /
+  `Ctrl+Shift+M`) now shows the whole file in a code editor that fills the pane: highlighted
+  Markdown, frontmatter, wikilinks, embeds, tags, callouts and code fences in their language,
+  line numbers on a wide screen, long lines wrapped. The frontmatter folds; `⌘F` / `Ctrl+F`
+  searches the file. Boards have the same Markdown mode. Guide:
+  [Getting started](./apps/docs/guide/getting-started.md#markdown-mode).
+- **Highlighted code blocks in Rendered mode** (#288). A fenced code block shows with the same
+  syntax colours as the source view while the cursor is elsewhere.
+- **Files in the tree** (#268). Images and PDFs show in the sidebar with the notes of their
+  folder. Their menu (`⋯`, right-click, long press) has **Open**, **Copy link** (the Markdown
+  link, never the address), and for writers **Move to…**, **Rename…** (the extension stays) and
+  **Delete…**; drag a file onto a folder to move it. Notes that link a moved file are rewritten,
+  as for a note move (#251). **Show special folders** (Settings → Vault) hides the
+  `attachments/` folders and the templates folder from the tree.
+- **Open a file in the app** (#290). Clicking a file in the tree opens it in place of the note:
+  its name, size and folder, its actions, then the image (fit to the page, click for its actual
+  size) or the PDF. It has its own address (`/v/<vault>/f/<path>`) for sharing and the Back
+  button. Ctrl-click (⌘-click) or a middle-click opens the file itself in a new tab.
+- **Drop files like on an email** (#263). A dropped or pasted file goes to the `attachments/`
+  folder next to the note. A PDF or any other file that is not an image shows as a **file
+  chip**: its icon, name and size, which opens it; `[[spec.pdf]]` alone on a line does too.
+- **Embed or link a file** (#285). An image, a PDF or a file chip has a `⋯` and a right-click
+  menu: **Edit**, **Show as embed** / **Show as link** (only the line's leading `!` changes),
+  **Open**, **Delete file**; `⌘/` lists the same switch as **Embed** / **Link**. A chip's
+  **Edit** changes its link text and path. New slash commands: `/image` (upload, images only),
+  `/media` (was "Image or file") and `/embed` (pick a file already in the vault, or embed the
+  file link on the line). Guide: [Images and PDFs](./apps/docs/guide/attachments.md#embed-or-link).
+- **Drag and drop in the file tree** (PRD-047, #236). On a computer, drag a note or folder row
+  onto a folder row, the "Notes" header or the "Vault root" zone under the tree: it moves like
+  Move to… (links follow). The place that takes it lights up; its own row, its folder and a
   folder inside it do not. Touch and the keyboard keep the row menu. Guide:
   [Organise notes and folders](./apps/docs/guide/organise-notes.md).
-- **Embed or link a file** (PRD-048, card MR4). An image, a PDF or a file chip has a `⋯` and a
-  right-click menu: **Edit**, **Show as embed** / **Show as link** (only the line's leading `!`
-  changes), **Open**, **Delete file**; `⌘/` lists the same switch as **Embed** / **Link**. A
-  chip's **Edit** changes its link text and path in Rendered mode. New slash commands: `/image`
-  (upload, images only), `/media` (was "Image or file") and `/embed` (pick a vault file, or embed
-  the file link on the line). Guide: [Images and PDFs](./apps/docs/guide/attachments.md#embed-or-link).
-- **`/template`** (PRD-049, card T3). Type `/template` in a note and pick a template: its body
-  lands under the cursor and its frontmatter merges into the note's (new keys added, the
-  template's value wins on a clash but a note keeps its `title`, lists united). The note's
-  untouched properties stay as written. The "Template inserted" toast has **Undo**. Guide:
-  [Templates](./apps/docs/guide/templates.md#insert-a-template-into-a-note).
+- **New note or folder at the vault root** (#266, #267). The `+` next to "Notes" opens a menu:
+  **New note**, **New folder**, **From template…**.
+- API: `POST /api/attachments` takes `&folder=` to upload into that folder's `attachments/`,
+  and `PATCH /api/attachments/{path}` `{ newPath }` moves or renames a file and rewrites the
+  links to it (#251).
 
 ### Changed
 
+- **Long names in the tree** fade out at the edge instead of pushing the row's `⋯` button out of
+  reach; the full name shows on hover (#250).
+- An image shows as the image only; its URL and alt text fields appear when you click it or
+  reach it with the keyboard (#248).
+- Messages with an action (such as **Undo**) stay 10 seconds, pause while hovered or focused,
+  and `F8` moves the focus to their action (#286).
 - The slash menu no longer offers the empty URL image block: type `![](https://…)` for a web
-  image, or use `/image` / `/embed`.
+  image, or use `/image` / `/embed` (#285).
+
+### Fixed
+
+- A file dropped outside a note's text (the sidebar, the top bar) no longer makes the browser
+  leave the app to open it (#248).
+- Wikilink chips show Markdown in their alias, and work on a callout's first line (#263).
+- New note never opens a name the server already holds but the app cannot list; it picks the
+  next free one (#289).
+- A templates folder the server cannot read is skipped instead of failing the whole list, and a
+  braced Foam variable inside a tabstop default is filled in (#280).
+
+### Development
+
+- Running the Playwright browser tests on a NixOS dev host is documented in `AGENTS.md` (#284).
+- Local secrets are kept in encrypted dotenvx profiles (#238).
 
 ## [2.0.0-beta.5] - 2026-12-09
 
@@ -379,7 +448,8 @@ on a copy of your notes first, and report issues on GitHub.
 - **macOS binaries are not signed** yet: the first run needs
   `xattr -d com.apple.quarantine fluffmind` (README § Laptop).
 
-[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.5...HEAD
+[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.6...HEAD
+[2.0.0-beta.6]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.5...v2.0.0-beta.6
 [2.0.0-beta.5]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.4...v2.0.0-beta.5
 [2.0.0-beta.4]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.3...v2.0.0-beta.4
 [2.0.0-beta.3]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.2...v2.0.0-beta.3
