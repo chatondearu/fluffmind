@@ -134,7 +134,10 @@ a class in `server.rs::need` and a row in its route-table tests.
   `ShellMediaPane` for a file split. Ways in: a file row's Alt-click (`VaultTreeItem`), its menu's
   `split` item (`rowMenu('file')`; `ShellMediaActions` has no action for it), and Alt-click on an
   editor element carrying `data-vault-file` (the image block's `<img>`, the attachment chip, the
-  PDF's "Open" link; `NotePane`'s capture click). `splitMoved` follows the split by kind:
+  PDF's "Open" link, an inline link to a vault file; `NotePane`'s capture click). An inline file
+  link (`inline-dom.ts` `renderAttachmentLink`, card `inline-file-link-alt-click`) opens the media
+  page on a plain click (the right pane from pane 1); ⌘/Ctrl-, Shift- and middle-click keep its
+  href, the raw file in a new tab. `splitMoved` follows the split by kind:
   `itemMoved` for a note, `fileMoved` for a file (a rename, a folder move, the `moved` event, a
   delete closes it). A file split holds no view mode (`otherPaneInVault` gets no split then).
   Like a note split it is session state, not kept across a reload. Browser check: the media-5
