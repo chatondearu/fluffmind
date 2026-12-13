@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
-import { EditorView, keymap } from '@codemirror/view'
+import { EditorView, keymap, runScopeHandlers } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, ref } from 'vue'
 import type { Component } from 'vue'
 import { createI18n } from 'vue-i18n'
 
 import SourceEditor from '../../components/shell/SourceEditor.vue'
+import { openSourceLink } from './matchers'
+import type { LinkOpen } from './matchers'
 
 const unmounts: (() => void)[] = []
 afterEach(() => {
@@ -13,7 +15,7 @@ afterEach(() => {
   vi.doUnmock('./index')
 })
 
-function mount(component: Component, text: string, readonly = false) {
+function mount(component: Component, text: string, readonly = false, opener?: (target: string, how: LinkOpen) => void) {
   const el = document.createElement('div')
   document.body.append(el)
   const value = ref(text)
@@ -31,6 +33,7 @@ function mount(component: Component, text: string, readonly = false) {
     }),
   })
   app.use(createI18n({ legacy: false, locale: 'en', missingWarn: false, fallbackWarn: false }))
+  if (opener) app.provide(openSourceLink, opener)
   app.mount(el)
   unmounts.push(() => {
     app.unmount()
@@ -83,6 +86,33 @@ describe('SourceEditor', () => {
     const marker = el.querySelector<HTMLButtonElement>('button.cm-fold-button, button.cm-fold-inline')!
     expect(marker.getAttribute('aria-label')).toBe('shell.sourceView.fold') // the i18n key: no messages here
     expect([...el.querySelectorAll('.cm-wikilink-bracket')].map(n => n.textContent)).toEqual(['[[', ']]'])
+  })
+
+  it('opens a wikilink or embed on a modifier click, never on a plain one', async () => {
+    const opened: [string, LinkOpen][] = []
+    const { el } = mount(SourceEditor, 'see [[b|Bee]] and ![[c.png]]\n', true, (target, how) => opened.push([target, how]))
+    await loaded(el)
+    const click = (selector: string, init: MouseEventInit) =>
+      el.querySelector(selector)!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, ...init }))
+    click('.cm-wikilink:not(.cm-wikilink-bracket)', {})
+    click('.cm-wikilink:not(.cm-wikilink-bracket)', { metaKey: true })
+    click('.cm-wikilink-bracket', { ctrlKey: true, shiftKey: true })
+    click('.cm-embed', { altKey: true })
+    expect(opened).toEqual([['b', 'here'], ['b', 'tab'], ['c.png', 'right']])
+  })
+
+  it('opens the link under the caret on ⌘/Ctrl+Enter, and keeps the key elsewhere', async () => {
+    const opened: [string, LinkOpen][] = []
+    const { el } = mount(SourceEditor, 'one [[b]]\ntwo', false, (target, how) => opened.push([target, how]))
+    const view = await loaded(el)
+    const mod = /Mac/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true }
+    const press = (init: KeyboardEventInit) => runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'Enter', ...mod, ...init }), 'editor')
+    view.dispatch({ selection: { anchor: 6 } })
+    expect([press({}), press({ shiftKey: true }), press({ altKey: true })]).toEqual([true, true, true])
+    expect(opened).toEqual([['b', 'here'], ['b', 'tab'], ['b', 'right']])
+    view.dispatch({ selection: { anchor: 12 } })
+    press({})
+    expect(opened).toHaveLength(3)
   })
 
   it('is read-only when asked, and follows the prop', async () => {

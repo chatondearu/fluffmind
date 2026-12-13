@@ -25,6 +25,11 @@ All notable changes to Fluffmind are listed here. The format follows
   `/media`, the file rows' menu and drag, the media page. The upload is streamed to the server
   (25 MB at most, ended after 30 s without a byte). It needs a server on this version or later:
   its `/health` says `attachmentWrites: true`; an older server's files stay read-only.
+- **Wikilinks open from the Markdown source view**, in notes and boards: `⌘`/`Ctrl`-click a
+  `[[link]]` or `![[embed]]` to open it, add `⇧` for a new tab, or `Alt`-click for the right pane;
+  `⌘`/`Ctrl`+`Enter` (with the same extra keys) opens the link under the caret. A plain click
+  still places the caret. A link to a missing note creates it (writers only); a link to a vault
+  file opens the file in a new tab.
 
 ### Fixed
 

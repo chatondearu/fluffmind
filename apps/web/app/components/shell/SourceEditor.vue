@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { inject, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import type { SourceView } from '../../utils/source-view'
+import { openSourceLink } from '../../utils/source-view/matchers'
 
 // The Markdown source view of a note or a board (ADR-030, DESIGN.md `source-view`): today's
 // textarea, swapped for CodeMirror once its lazy chunk loads; a failed load keeps the textarea,
@@ -20,6 +21,8 @@ const { t } = useI18n()
 const host = ref<HTMLElement | null>(null)
 const textarea = ref<HTMLTextAreaElement | null>(null)
 const view = shallowRef<SourceView | null>(null)
+// The note pane's link opener (wikilinks and embeds open as in Rendered mode).
+const openLink = inject(openSourceLink, undefined)
 
 /** CodeMirror's phrases (its search, fold and announcements) in the app's language. */
 function phrases(): Record<string, string> {
@@ -58,6 +61,7 @@ onMounted(async () => {
     label: props.label,
     phrases: phrases(),
     onChange: text => emit('update:modelValue', text),
+    onOpenLink: openLink,
   })
   if (hadFocus) view.value.focus()
 })

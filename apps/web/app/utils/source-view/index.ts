@@ -14,7 +14,8 @@ import { styleTags, tags } from '@lezer/highlight'
 import { GFM, parseCode, parser } from '@lezer/markdown'
 
 import { frontmatterKeymap, frontmatterMarker } from './frontmatter'
-import { CALLOUT, EMBED, TAG, WIKILINK } from './matchers'
+import { CALLOUT, EMBED, linkAt, TAG, WIKILINK } from './matchers'
+import type { LinkOpen } from './matchers'
 import { searchKeys, searchPanel } from './search-panel'
 import { listMark } from './syntax'
 import { highlightStyle, mobileTheme, sourceTheme } from './theme'
@@ -28,6 +29,8 @@ export interface SourceViewOptions {
   /** CodeMirror's `phrases`, from the app's messages. */
   phrases: Record<string, string>
   onChange: (text: string) => void
+  /** Opens a wikilink's or embed's target (⌘/Ctrl-click, ⌘Enter); absent: links stay text. */
+  onOpenLink?: (target: string, how: LinkOpen) => void
 }
 
 export interface SourceView {
@@ -144,6 +147,43 @@ function attributes(label: string): Extension {
   return EditorView.contentAttributes.of({ 'aria-label': label, 'spellcheck': 'false', 'autocapitalize': 'off', 'autocorrect': 'off' })
 }
 
+/** Opens the link at `pos` with `open`; false when no wikilink or embed is there. */
+function openAt(view: EditorView, pos: number, how: LinkOpen, open: (target: string, how: LinkOpen) => void): boolean {
+  const line = view.state.doc.lineAt(pos)
+  const target = linkAt(line.text, pos - line.from)
+  if (target === null) return false
+  open(target, how)
+  return true
+}
+
+/**
+ * Links open from the source view (card markdown-source-wikilink-click): ⌘/Ctrl-click in place,
+ * with ⇧ in a new tab, Alt-click in the right pane; ⌘/Ctrl+Enter (+ ⇧ / Alt) on the link under the
+ * caret. A plain click only places the caret; ⌘Enter off a link keeps its default (a new line).
+ */
+function linkOpening(open: (target: string, how: LinkOpen) => void): Extension {
+  const caret = (how: LinkOpen) => (view: EditorView) => openAt(view, view.state.selection.main.head, how, open)
+  return [
+    EditorView.domEventHandlers({
+      mousedown(event, view) {
+        if (event.button !== 0 || !(event.metaKey || event.ctrlKey || event.altKey)) return false
+        // The mark's own element: a click past the end of a line never reads as on its last link.
+        const mark = (event.target as Element).closest('.cm-wikilink, .cm-embed')
+        if (!mark) return false
+        const how: LinkOpen = event.altKey ? 'right' : event.shiftKey ? 'tab' : 'here'
+        if (!openAt(view, view.posAtDOM(mark), how, open)) return false
+        event.preventDefault()
+        return true
+      },
+    }),
+    keymap.of([
+      { key: 'Mod-Enter', run: caret('here') },
+      { key: 'Mod-Shift-Enter', run: caret('tab') },
+      { key: 'Mod-Alt-Enter', run: caret('right') },
+    ]),
+  ]
+}
+
 export function createSourceView(options: SourceViewOptions): SourceView {
   const media = window.matchMedia(MOBILE)
   const layout = new Compartment()
@@ -162,6 +202,7 @@ export function createSourceView(options: SourceViewOptions): SourceView {
         drawSelection(),
         history(),
         codeFolding(),
+        options.onOpenLink ? linkOpening(options.onOpenLink) : [],
         // Escape then Tab leaves the editor (CodeMirror's tab focus contract), as `note.editing-keys`.
         keymap.of([...frontmatterKeymap, ...searchKeys, ...defaultKeymap, ...historyKeymap, indentWithTab]),
         yamlFrontmatter({ content: markdownSource }),

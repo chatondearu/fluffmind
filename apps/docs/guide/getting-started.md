@@ -149,4 +149,15 @@ on a wide screen, long lines wrapped. Edits save as in Rendered mode. The frontm
 the arrow next to its first line, or `Ctrl+Shift+[` / `]` (`⌘⌥[` / `]` on a Mac); `⌘F` /
 `Ctrl+F` searches the file, `Esc` closes the search. A board has the same Markdown mode.
 
+A click places the caret, even on a link. To follow a `[[wikilink]]` or an `![[embed]]`:
+
+| Opens | Mouse | Keyboard (caret on the link) |
+| ----- | ----- | ---------------------------- |
+| here | `⌘`-click / `Ctrl`-click | `⌘Enter` / `Ctrl+Enter` |
+| in a new tab | `⌘⇧`-click / `Ctrl+Shift`-click | `⌘⇧Enter` / `Ctrl+Shift+Enter` |
+| in the right pane | `Alt`-click | `⌘⌥Enter` / `Ctrl+Alt+Enter` |
+
+A link to a note that does not exist yet creates it (if you can write in the vault); a link to a
+file opens the file in a new browser tab, as in Rendered mode.
+
 Next: [Self-hosting](./self-hosting) · [MCP](./mcp)

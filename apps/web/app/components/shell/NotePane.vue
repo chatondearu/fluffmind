@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { FluffmindButton } from '@fluffmind/design-system/src/components'
+import { attachmentLinkTarget } from '@fluffmind/editor-blocks/src/files'
 import { useI18n } from 'vue-i18n'
 
 import { changedNotes, changedVaults, noteKey, openNote } from '../../composables/useOpenNotes'
+import { resolveAttachment } from '../../utils/attachments'
 import { remoteFailure } from '../../utils/remotes'
 import { isBoard, resolveWikilink, type NoteDetail, wikilinkNote } from '../../utils/shell'
+import { openSourceLink, type LinkOpen } from '../../utils/source-view/matchers'
 
 // One pane of the note view: a region named after the note, its header, then the note
 // editor, the board (a Kanban note) or the missing-note empty state, in the page container.
@@ -95,7 +98,11 @@ function onClick(event: MouseEvent) {
   // A link to a vault file opens it in a new tab (its own href), never a note (ADR-026 § 2).
   if (!link || link.dataset.attachment) return
   event.preventDefault()
-  const target = link.dataset.target ?? ''
+  openLink(link.dataset.target ?? '', event.altKey ? 'right' : event.metaKey || event.ctrlKey ? 'tab' : 'here')
+}
+
+/** A wikilink target opens its note (right pane: always from pane 1); unresolved, a writer creates it. */
+function openLink(target: string, how: LinkOpen) {
   const id = resolveWikilink(target, vaultData.value?.notes ?? [])
   if (!id) {
     // `[[n#Heading]]` to a missing note creates `n`; `[[#Heading]]` names no note.
@@ -103,9 +110,18 @@ function onClick(event: MouseEvent) {
     if (name && !readOnly.value) void createNote(props.vault, name)
     return
   }
-  if (props.pane === 1 || event.altKey) return openSplit(props.vault, id)
-  void go(props.vault, id, event.metaKey || event.ctrlKey)
+  if (props.pane === 1 || how === 'right') return openSplit(props.vault, id)
+  void go(props.vault, id, how === 'tab')
 }
+
+// The source view's links (card markdown-source-wikilink-click): a vault file opens in a new tab
+// as its Rendered link does (nothing when no file matches), anything else as a wikilink.
+const { attachments } = useAttachments(() => props.vault)
+provide(openSourceLink, (target, how) => {
+  if (!attachmentLinkTarget(target, false)) return openLink(target, how)
+  const found = resolveAttachment(props.id, target, true, attachments.value ?? [])
+  if ('path' in found) window.open(attachmentApi(props.vault, found.path), '_blank', 'noopener,noreferrer')
+})
 </script>
 
 <template>
