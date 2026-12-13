@@ -5,9 +5,11 @@
  * SHA256SUMS line. No Node runtime, no launcher: the binary is the whole app. On macOS the
  * archive also holds Fluffmind.app (ADR-027): the same binary, hard-linked (no extra size in
  * the archive), which opens its window when started from Finder. Needs `sips` and `iconutil`
- * (macOS) for the icon.
+ * (macOS) for the icon. linux-x64-desktop (the glibc build with the window, ADR-027 § 5) is laid
+ * out like a prefix: bin/fluffmind, a .desktop entry and the icon under share/, so
+ * `tar -xzf … -C ~/.local` installs it.
  *
- * Usage: node scripts/package-portable.mjs --target <darwin-arm64|darwin-x64|linux-x64|win-x64> --bin <path>
+ * Usage: node scripts/package-portable.mjs --target <darwin-arm64|darwin-x64|linux-x64|linux-x64-desktop|win-x64> --bin <path>
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -17,7 +19,38 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const TARGETS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'win-x64']
+// `Exec` names the binary on PATH (~/.local/bin, or the Nix package's bin/); the window's app
+// id is `fluffmind` (window.rs), hence StartupWMClass.
+const DESKTOP_ENTRY = `[Desktop Entry]
+Type=Application
+Name=FluffMind
+GenericName=Notes
+Comment=Your notes, as plain Markdown files
+Exec=fluffmind
+Icon=fluffmind
+StartupWMClass=fluffmind
+Terminal=false
+Categories=Office;Utility;
+`
+const DESKTOP_INSTALL = `FluffMind for Linux, desktop build (a native window, WebKitGTK).
+
+Needs WebKitGTK 4.1 and glibc 2.35 or later:
+  Debian/Ubuntu: sudo apt install libwebkit2gtk-4.1-0
+  Fedora:        sudo dnf install webkit2gtk4.1
+  Arch:          sudo pacman -S webkit2gtk-4.1
+Without it the binary does not start ("libwebkit2gtk-4.1.so.0: cannot open shared object
+file"): use the fluffmind-linux-x64 archive (static, opens the browser) instead.
+
+Install for this user:
+  tar -xzf fluffmind-linux-x64-desktop.tar.gz -C ~/.local
+then start FluffMind from the app menu, or run \`fluffmind\` (~/.local/bin on PATH).
+NixOS: nix profile install github:chatondearu/fluffmind#fluffmind-desktop
+`
+const TARGETS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-x64-desktop', 'win-x64']
+// Self-check of the desktop entry: the binary on PATH, the icon and window class it installs.
+assert.match(DESKTOP_ENTRY, /^\[Desktop Entry\]\n/)
+for (const line of ['Type=Application', 'Exec=fluffmind', 'Icon=fluffmind', 'StartupWMClass=fluffmind', 'Terminal=false'])
+  assert.ok(DESKTOP_ENTRY.split('\n').includes(line), line)
 // Self-check of the Info.plist versions (bundleVersions).
 assert.deepEqual(bundleVersions('2.0.0-beta.3'), ['2.0.0', '2000023'])
 assert.deepEqual(bundleVersions('2.0.0'), ['2.0.0', '2000099'])
@@ -38,13 +71,25 @@ if (!TARGETS.includes(target) || !bin || !existsSync(bin))
   throw new Error(`Usage: --target <${TARGETS.join('|')}> --bin <built fluffmind binary>`)
 
 const windows = target === 'win-x64'
+const desktop = target === 'linux-x64-desktop'
 const stage = mkdtempSync(join(tmpdir(), 'fluffmind-pack-'))
-const name = windows ? 'fluffmind.exe' : 'fluffmind'
+const name = windows ? 'fluffmind.exe' : desktop ? 'bin/fluffmind' : 'fluffmind'
+mkdirSync(dirname(join(stage, name)), { recursive: true })
 copyFileSync(bin, join(stage, name))
 if (!windows)
   chmodSync(join(stage, name), 0o755)
 
-const entries = [name]
+const entries = [desktop ? 'bin' : name]
+if (desktop) {
+  const put = (path, data) => {
+    mkdirSync(dirname(join(stage, path)), { recursive: true })
+    writeFileSync(join(stage, path), data)
+  }
+  put('share/applications/fluffmind.desktop', DESKTOP_ENTRY)
+  put('share/icons/hicolor/512x512/apps/fluffmind.png', readFileSync(join(root, 'apps/web/public/icon-512.png')))
+  put('share/doc/fluffmind/INSTALL', DESKTOP_INSTALL)
+  entries.push('share')
+}
 if (target.startsWith('darwin-')) {
   macApp(join(stage, 'Fluffmind.app'))
   entries.push('Fluffmind.app')

@@ -472,8 +472,12 @@ loopback, in a container, without a display (Linux) or with `--no-open`. When a 
 already answers `/health` (`"app": "fluffmind"`) on the port, it opens that one and exits 0.
 Tests inject the opener (`reuse_running`): never launch a real browser from a test.
 Native window (ADR-027, `window.rs`): cargo feature `window` (wry + tao, muda on macOS), on in
-the macOS and Windows release builds only (never the musl build or the image: WebKitGTK is
-dynamic); the no-command run then opens a system WebView window instead of the browser
+the macOS and Windows release builds and the glibc `linux-x64-desktop` archive (ADR-027 § 5
+amended 2026-12-13: `ubuntu-22.04`, WebKitGTK 4.1 at run time, `bin/` + `share/` layout; never
+the musl build, the image or the Homebrew formula: WebKitGTK is dynamic; NixOS:
+`packages.x86_64-linux.fluffmind-desktop`, `nix/fluffmind-desktop.{nix,json}`, bumped by
+`scripts/bump-formula.sh`; build it on NixOS in `nix develop .#window`). GTK failing to start
+(tao panics) falls back to the browser (`window::build_loop`); the no-command run then opens a system WebView window instead of the browser
 (`--browser` keeps the browser; `desktop::Launch::show`). Closing it asks the page first
 (`window.__fluffmindClose`, `apps/web/app/utils/window-close.ts`: an editor registers
 `onWindowClose({ flush, unsaved })`; edits still unsaved after the flush ask "Close anyway /

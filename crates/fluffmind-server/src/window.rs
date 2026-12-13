@@ -49,7 +49,7 @@ pub fn run(
         use tao::platform::unix::EventLoopBuilderExtUnix;
         loop_builder.with_app_id("fluffmind");
     }
-    let event_loop = loop_builder.build();
+    let event_loop = build_loop(loop_builder)?;
     let proxy = event_loop.create_proxy();
     // A missing menu only costs shortcuts; keep the window.
     #[cfg(target_os = "macos")]
@@ -151,6 +151,23 @@ pub fn run(
             None => ControlFlow::Wait,
         };
     })
+}
+
+/// tao panics when GTK cannot start (a display it cannot open, a broken session): an error
+/// instead (its panic message, logged above, says why), so the caller opens the browser.
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn build_loop(
+    mut builder: EventLoopBuilder<UserEvent>,
+) -> Result<tao::event_loop::EventLoop<UserEvent>, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| builder.build()))
+        .map_err(|_| "GTK could not start".to_string())
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn build_loop(
+    mut builder: EventLoopBuilder<UserEvent>,
+) -> Result<tao::event_loop::EventLoop<UserEvent>, String> {
+    Ok(builder.build())
 }
 
 /// Evaluates `js` in the page; its answer comes back as a [`UserEvent::Answer`] (an empty

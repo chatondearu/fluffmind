@@ -23,8 +23,18 @@ opens; `fluffmind` then just opens it): `brew services start fluffmind`, and
    (`fluffmind.exe` on Windows). `SHA256SUMS` lists each archive's checksum. The macOS
    binary is not signed: if macOS refuses to run it, run
    `xattr -dr com.apple.quarantine fluffmind` once.
-2. Run it (or double-click it) on a folder of notes: it opens http://127.0.0.1:8788 in your
-   browser. Ctrl+C stops it; running it again while it runs just opens the browser.
+
+   **Linux, in its own window:** take `fluffmind-linux-x64-desktop` instead. It needs
+   WebKitGTK 4.1 and glibc 2.35 or later (`sudo apt install libwebkit2gtk-4.1-0`; Fedora
+   `webkit2gtk4.1`, Arch `webkit2gtk-4.1`); without them it does not start at all ("cannot open
+   shared object file"), so the static `linux-x64` archive is the one that runs anywhere.
+   Install it for your user with `tar -xzf fluffmind-linux-x64-desktop.tar.gz -C ~/.local`
+   (`bin/fluffmind`, an app-menu entry and its icon). On NixOS:
+   `nix profile install github:chatondearu/fluffmind#fluffmind-desktop`.
+2. Run it (or double-click it) on a folder of notes: it opens http://127.0.0.1:8788 in its
+   own window (macOS, Windows, the Linux desktop archive) or in your browser (the static Linux
+   archive, `--browser`; also when GTK cannot start). Ctrl+C stops it; running it again while
+   it runs just opens the app on it.
 
    ```sh
    ./fluffmind --vault ~/notes

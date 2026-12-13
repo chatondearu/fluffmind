@@ -35,31 +35,35 @@ daemon crate keeps its own version.
    git push origin v<version>
    ```
 
-5. Once the GitHub Release is published, point the Homebrew formula at it (the tap is this
-   repository, `Formula/fluffmind.rb`), on a branch, and merge the PR when CI is green:
+5. Once the GitHub Release is published, point the Homebrew formula (the tap is this
+   repository, `Formula/fluffmind.rb`) and the Nix package (`nix/fluffmind-desktop.json`, the
+   flake's `fluffmind-desktop`) at it, on a branch, and merge the PR when CI is green:
 
    ```sh
    git switch -c chore/brew-<version> origin/main
-   scripts/bump-formula.sh <version>   # downloads the 3 archives, hashes them, checks SHA256SUMS
+   scripts/bump-formula.sh <version>   # downloads the 3 formula archives + linux-x64-desktop, hashes them, checks SHA256SUMS
    git commit -am "chore(brew): fluffmind <version>"
    ```
 
    The script stops if a hash disagrees with `SHA256SUMS`. Never push it to `main` directly.
+   On a NixOS machine, `nix build .#fluffmind-desktop` then checks the Nix package builds.
 
 ## What CI does on the tag
 
 1. **version**: the tag, `Cargo.toml` and `package.json` agree, and `CHANGELOG.md` has a
    `## [<version>]` section. Otherwise the run stops before building anything.
-2. **package** (4 runners): builds the SPA and `fluffmind` for `darwin-arm64`, `darwin-x64`,
-   `linux-x64` (static musl) and `win-x64`, checks `fluffmind --version`, smokes the binary
-   (`scripts/portable-smoke.mjs`: start → save → snapshot → MCP → stop) and packs
-   `fluffmind-<target>.tar.gz` (`.zip` on Windows) with its `SHA256SUMS` line.
+2. **package** (5 runners): builds the SPA and `fluffmind` for `darwin-arm64`, `darwin-x64`,
+   `linux-x64` (static musl), `linux-x64-desktop` (glibc on `ubuntu-22.04`, the native window,
+   WebKitGTK 4.1) and `win-x64`, checks `fluffmind --version`, smokes the binary
+   (`scripts/portable-smoke.mjs`: start → save → snapshot → MCP → stop; `serve`, never a
+   window) and packs `fluffmind-<target>.tar.gz` (`.zip` on Windows) with its `SHA256SUMS` line.
 3. **image**: `docker compose up --build`, the team-mode smoke (`scripts/image-smoke.mjs`),
    then pushes `ghcr.io/chatondearu/fluffmind:<version>` and `:beta` (pre-release) or
    `:latest` (stable). linux/amd64 only.
 4. **release**: creates the GitHub Release `Fluffmind <version>` as a **draft** (a
    pre-release when the version has a `-` suffix) with the CHANGELOG section as notes, uploads
-   the four archives and one merged `SHA256SUMS` to it, then publishes it. It refuses a tag
+   the five archives and one merged `SHA256SUMS` to it (it stops if one is missing), then
+   publishes it. It refuses a tag
    whose release is already published, and replaces a draft left by an earlier attempt.
 
 The repository has [immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases)
@@ -75,7 +79,7 @@ image is pushed.
 
 ## Verify
 
-- The release page lists 4 archives and `SHA256SUMS`, and is marked pre-release when it
+- The release page lists 5 archives and `SHA256SUMS`, and is marked pre-release when it
   should be.
 - Download one archive: `shasum -a 256 -c SHA256SUMS --ignore-missing`, then
   `./fluffmind --version` prints `fluffmind <version>`.

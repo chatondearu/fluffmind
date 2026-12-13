@@ -30,7 +30,7 @@ bridge for AI agents, and accounts when you want them ([ADR-021](./foam/decision
 ```sh
 brew tap chatondearu/fluffmind https://github.com/chatondearu/fluffmind
 brew install fluffmind
-fluffmind              # opens the app on http://127.0.0.1:8788: its own window on macOS, your browser on Linux (see § Laptop)
+fluffmind              # opens the app on http://127.0.0.1:8788: its own window on macOS, your browser on Linux (window: § Laptop, desktop archive)
 ```
 
 The tap is this repository (`Formula/fluffmind.rb`); it installs the binary of the newest
@@ -71,8 +71,18 @@ reinstall the wrapper into a folder later in `PATH` (`FLUFFMIND_BIN_DIR`), or ca
    | -- | ------- |
    | macOS, Apple silicon | `fluffmind-darwin-arm64.tar.gz` |
    | macOS, Intel | `fluffmind-darwin-x64.tar.gz` |
-   | Linux x86-64 (static, any distribution) | `fluffmind-linux-x64.tar.gz` |
+   | Linux x86-64, its own window (needs WebKitGTK 4.1, glibc 2.35+) | `fluffmind-linux-x64-desktop.tar.gz` |
+   | Linux x86-64 (static, any distribution, opens the browser) | `fluffmind-linux-x64.tar.gz` |
    | Windows x86-64 | `fluffmind-win-x64.zip` |
+
+   The Linux desktop archive is laid out for `~/.local` (`bin/fluffmind`, an app-menu entry
+   and its icon): install WebKitGTK first (`sudo apt install libwebkit2gtk-4.1-0`; Fedora
+   `webkit2gtk4.1`, Arch `webkit2gtk-4.1`), then
+   `tar -xzf fluffmind-linux-x64-desktop.tar.gz -C ~/.local` and start FluffMind from the app
+   menu. Without WebKitGTK it does not start at all ("libwebkit2gtk-4.1.so.0: cannot open
+   shared object file"): take the static archive instead. **NixOS:**
+   `nix profile install github:chatondearu/fluffmind#fluffmind-desktop` (WebKitGTK comes with
+   it).
 
    ```sh
    # <tag>: the release's tag, e.g. v2.0.0-beta.5. Once a stable release exists,
@@ -95,13 +105,14 @@ reinstall the wrapper into a folder later in `PATH` (`FLUFFMIND_BIN_DIR`), or ca
    ./fluffmind --vault ~/notes   # or a folder of notes you already have
    ```
 
-   **macOS and Windows:** the app opens in its own window (the system WebView: WebKit on macOS,
-   WebView2 on Windows; no browser needed). Closing the window (or Cmd-Q) saves your open notes,
+   **macOS, Windows and the Linux desktop archive:** the app opens in its own window (the
+   system WebView: WebKit on macOS, WebView2 on Windows, WebKitGTK on Linux; no browser needed). Closing the window (or Cmd-Q) saves your open notes,
    then stops Fluffmind; if an edit cannot be saved, it asks first ("Close anyway" or "Stay"). Links to other
    sites, mail links and files to download open in your browser (a locked instance asks the
    browser to sign in once). `--browser` opens your browser instead of the window.
-   **Linux:** the app opens in your browser (the Linux binary is static and has no window);
-   keep the terminal open while you use it, Ctrl+C stops it.
+   On Linux, if GTK cannot start it opens the browser instead (logged); with no graphical
+   session (no `DISPLAY` or `WAYLAND_DISPLAY`) it opens nothing and just serves. **Linux, static archive:** the app opens in your browser (that binary has no
+   window); keep the terminal open while you use it, Ctrl+C stops it.
 
    Running it again while it runs just opens the app on it (a window on a running `fluffmind`,
    a Homebrew service for instance, closes without stopping it). `--no-open` (or
