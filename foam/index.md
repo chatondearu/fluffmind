@@ -58,6 +58,7 @@ Index: [[decisions/index|All ADRs]]
 | [[../prd/PRD-047-tree-move|PRD-047 Reorganise the file tree]] | _(slices on the epic card)_ | approved (owner D1a–D5a and Q1–Q5, 2026-12-09); M1a, M1b, M2, M3 on [[board/epic-tree-move|epic card]]; ADR-028 accepted |
 | [[../prd/PRD-048-media-rework|PRD-048 Media rework]] | [[../plans/PLAN-048-media-rework|PLAN-048]] | approved (owner 2026-12-10); MR0…MR4 on [[board/epic-media|epic card]]; ADR-029 accepted |
 | [[../prd/PRD-049-templates|PRD-049 Note templates]] | [[../plans/PLAN-049-templates|PLAN-049]] | approved (owner 2026-12-10); T1…T3 on [[board/epic-templates|epic card]] |
+| [[../prd/PRD-050-sync-backends|PRD-050 Sync backends (WebDAV, S3)]] | _(not yet)_ | draft (research 2026-12-13); decisions D1–D11 open for the owner |
 
 **Next / resume (2026-12-07):** direction B decided — [[board/epic-rust-core|epic Rust core]], first slice [[board/rust-core-r0-no-nested-git-init|R0]] is ready. Mesh (daemon + iroh) is frozen.
 
