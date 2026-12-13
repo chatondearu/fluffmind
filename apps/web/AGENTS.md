@@ -129,7 +129,8 @@ a class in `server.rs::need` and a row in its route-table tests.
   `components/shell/MediaPane.vue` (`pane` 0: the media page, 1: the split's right pane).
 - Split kinds (card media-6): `useShell` `state.splitKind` is `note` or `file` (`split` then holds
   an attachment path). `openSplit(vault, id, file)` opens a file on the right only next to a note
-  (C1.1); with no note on the left it opens in place (the media page). The note page renders
+  (C1.1); with no note on the left, or below 768px where the split is hidden (`tree-menu.ts`
+  `splitOpens`, card `split-narrow-open-in-place`), it opens in place (the note or media page). The note page renders
   `ShellMediaPane` for a file split. Ways in: a file row's Alt-click (`VaultTreeItem`), its menu's
   `split` item (`rowMenu('file')`; `ShellMediaActions` has no action for it), and Alt-click on an
   editor element carrying `data-vault-file` (the image block's `<img>`, the attachment chip, the

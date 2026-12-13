@@ -3,7 +3,7 @@ import { createI18n } from 'vue-i18n'
 
 import en from '../../i18n/en.json'
 import fr from '../../i18n/fr.json'
-import { moveSummary, refusal, REFUSALS, renamedFilePath, rightsIn, rowMenu, SKIP_REASONS, splitFileName, vaultRights } from './tree-menu'
+import { moveSummary, NARROW_QUERY, refusal, REFUSALS, renamedFilePath, rightsIn, rowMenu, SKIP_REASONS, splitFileName, splitOpens, vaultRights } from './tree-menu'
 
 // A `t` that shows the key and its parameters, plural count first.
 const t = (key: string, params: Record<string, unknown> = {}, n?: number) =>
@@ -70,6 +70,16 @@ describe('rowMenu', () => {
     expect(rowMenu('root', all)).toEqual(['newNote', 'newFolder', 'newFromTemplate'])
     expect(rowMenu('root', none)).toEqual([])
     expect(rowMenu('note', noMove).slice(-2)).toEqual(['separator', 'delete'])
+  })
+})
+
+describe('splitOpens', () => {
+  it('opens in place under 768px or with no note on the left, else on the right', () => {
+    expect(splitOpens(true, true)).toBe('here')
+    expect(splitOpens(true, false)).toBe('here')
+    expect(splitOpens(false, false)).toBe('here')
+    expect(splitOpens(false, true)).toBe('right')
+    expect(NARROW_QUERY).toBe('(max-width: 47.99rem)')
   })
 })
 
