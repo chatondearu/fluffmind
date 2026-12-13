@@ -109,12 +109,12 @@ photo apps can) if the vault is shared or public.
   `![[photo.png|alt]]`. A web image (`https://…`) shows too; its host then sees your IP address,
   as anywhere else on the web.
 - **PDFs**: the same two forms with a `.pdf`. On a computer, the browser's own PDF viewer shows it
-  in the page, with **Open** for the full viewer in a new tab. On a phone, or in a browser without
+  in the page, with **Open** to see it on its own. On a phone, or in a browser without
   an inline viewer, a file card shows its name and size, with **Open**.
 - **File chips**: a line that is only a link to a file, `[[spec.pdf]]`, `[[spec.pdf|The spec]]`
   or `[the spec](../files/spec.pdf)`, shows as a chip: the file's icon, its name (the link text,
-  else the file name) and its size. Click it (or Tab to it, then `Enter`) to open the file in a
-  new tab. With the line itself focused (the arrow keys reach it), `Enter` adds a line below,
+  else the file name) and its size. Click it (or Tab to it, then `Enter`) to open the file in
+  FluffMind (see [Open a file from a note](#open-a-file-from-a-note)). With the line itself focused (the arrow keys reach it), `Enter` adds a line below,
   `↑` / `↓` go to the next block, `Backspace` / `Delete` remove the line (the file stays), and
   `⌘/` (`Ctrl+/`) opens its menu: **Edit**, **Embed**, **Delete file** and **Delete block**.
   **Edit** (also in its `⋯` and right-click menus) shows its **Link text** and **Path** fields;
@@ -124,10 +124,19 @@ photo apps can) if the vault is shared or public.
   embed** / **Show as link**, **Open**, **Delete file**. Someone who can only read the vault gets
   **Open**.
 - **Links in a sentence**: `See [[spec.pdf]] and [the spec](../attachments/spec.pdf).` keeps
-  them as links that open the file in a new tab. Typing `[[` suggests files under
-  **Attachments**, after the notes.
+  them as links to the file. Typing `[[` suggests files under **Attachments**, after the notes.
 - A file that cannot be found shows its line and "File not found"; two files with the same name
   anywhere in the vault show "2 files named photo.png" (write the path, `![[assets/photo.png]]`).
+
+### Open a file from a note
+
+An image, a PDF's **Open**, a file chip and a link to a file in a sentence all open the same way:
+
+- **Click**: the file's own page in FluffMind (see [Files in the tree](#files-in-the-tree)); the
+  browser's Back button returns to the note. To edit an image's fields, reach it with the arrow
+  keys or use **Edit** in its menus.
+- **Alt-click**: the file in the right pane, next to the note.
+- **Ctrl-click** (**⌘-click** on a Mac) or a middle-click: the file itself in a new browser tab.
 
 An **Obsidian vault** works as it is: `![[diagram.png]]` finds the file in any folder (Obsidian's
 rule: the exact path, else the only file with that name), and opening or showing a note changes

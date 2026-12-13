@@ -682,13 +682,13 @@ test('under 768px, Alt-click a file row and "Open to the right" on a note row op
   }
 })
 
-test('inline links to vault files act like file chips: click, Alt-click, Ctrl-click (card inline-file-link-alt-click)', async ({ page }) => {
+test('vault files in a note: a click opens the media page, Alt-click the right pane, Ctrl-click the raw file (card inline-file-link-alt-click)', async ({ page }) => {
   const bin = process.env.PARITY_APP_BIN
   test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
   test.setTimeout(120_000)
   const out = path.join(__dirname, '../../target/parity-inline-file-link')
   const { instance } = await start(page.request, out, {
-    'il/note': '# Note\n\nSee [[spec.pdf]] and [the photo](attachments/a.png), or [[Other]].\n',
+    'il/note': '# Note\n\nSee [[spec.pdf]] and [the photo](attachments/a.png), or [[Other]].\n\n![](attachments/a.png)\n\n[spec.pdf](attachments/spec.pdf)\n',
     'il/Other': '# Other\n',
   }, {
     'il/attachments/a.png': PNG,
@@ -720,10 +720,19 @@ test('inline links to vault files act like file chips: click, Alt-click, Ctrl-cl
     await tab.close()
     await expect(page).toHaveURL(`${url}/v/handbook/n/il/note`)
 
-    // Plain click: the media page.
+    // Plain click, an inline link, the file chip, the embedded image: the media page.
+    const media = page.getByRole('main').getByTestId('media-image')
     await photo.click()
     await expect(page).toHaveURL(`${url}/v/handbook/f/il/attachments/a.png`)
-    await expect(page.getByRole('main').getByTestId('media-image')).toHaveJSProperty('naturalWidth', 1)
+    await expect(media).toHaveJSProperty('naturalWidth', 1)
+    await page.goBack()
+    await left.getByTestId('attachment-chip').click()
+    await expect(page).toHaveURL(`${url}/v/handbook/f/il/attachments/spec.pdf`)
+    await expect(page.getByRole('main').getByTestId('attachment-card')).toContainText('spec.pdf')
+    await page.goBack()
+    await left.getByTestId('image-block').locator('img').click()
+    await expect(page).toHaveURL(`${url}/v/handbook/f/il/attachments/a.png`)
+    await expect(media).toHaveJSProperty('naturalWidth', 1)
   }
   finally {
     await instance.stop()

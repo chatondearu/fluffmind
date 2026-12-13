@@ -10,7 +10,7 @@ import { fileSize, pdfLayout } from '../../files'
 // A vault PDF on its own line (ADR-026 § 5, DESIGN.md `pdf-frame` / `attachment-card`): the
 // browser's viewer in a frame with no `sandbox` (it breaks the viewers; the response's CSP and
 // `nosniff` are the safety), or a card. `file.pdf` is only ever the host's attachment URL.
-// `data-vault-file` names the vault file for the host (the app's Alt-click: the right pane).
+// `data-vault-file` names the vault file for the host (the app: a click the media page, Alt-click the right pane).
 const props = defineProps<{
   file: { pdf: string, path: string, size: number }
 }>()
