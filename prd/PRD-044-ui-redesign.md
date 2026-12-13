@@ -531,6 +531,22 @@ orchestrator on the owner's request: "what is best so agents always respect the 
    Open in split, Copy link, Delete (confirmed; a folder delete says how many notes go with it).
    Not in the prototype: specified in [[PRD-047-tree-move|PRD-047]] (with drag and drop and links
    rewritten on move, ADR-028) and shipped by [[../foam/board/epic-tree-move|epic-tree-move]].
+9. **2.0.0-beta.7 deferred cards (owner, 2026-12-13).**
+   - Source view `⌘`-click ([[../foam/board/markdown-source-wikilink-click|card]]): a plain click
+     places the caret; `⌘`/`Ctrl`-click opens in place, `⌘⇧`-click in a new tab, `Alt`-click in the
+     right pane; `⌘Enter` (same modifiers + `Enter`) opens the link under the caret; an unresolved
+     link is created as in Rendered mode; wikilinks and `![[embeds]]` only (no relative Markdown
+     links); boards' Markdown mode too.
+   - Source view `[[` autocomplete ([[../foam/board/markdown-source-wikilink-autocomplete|card]]):
+     the palette's link mode, as Blocks (no new direct dependency); writes the bare target as Blocks
+     (`[[id]]`, `attachmentLink`), no alias; boards' Markdown mode too.
+   - Inline `#tags` ([[../foam/board/ui-redesign-inline-tags|card]]): the editor chip rule
+     (`[\p{L}\p{N}_/-]+`) outside code, inline code, links, URLs and headings; a `tags` field on the
+     UI `GET /api/notes` only (`/core/v1` and parity untouched); not for MCP, agent tools or search;
+     case kept, exact duplicates dropped, frontmatter tags first.
+   - Default vault onboarding ([[../foam/board/ui-redesign-onboarding-default-vault|card]]): a
+     dismissible welcome banner on the vault home (name, path, Rename → Settings → Vault, Add vault)
+     for the owner / an admin, dismissal remembered per browser, nothing for a team non-admin.
 
 ## Slices
 

@@ -191,6 +191,8 @@ None is open any more: the cards follow these answers unconditionally.
 | Q3 | "Rename…" takes a full path today (so it also moves). Keep that, or name only with "Move to…" for the folder? | Name only (Obsidian, Notion); a `/` typed says "Use Move to…". | **Yes.** |
 | Q4 | In a vault with `content_roots` (e.g. only `docs/`), what is "Vault root" in Move to… and the root drop zone? | The first content root (as PRD-046 Q1 did for `attachments/`): the vault root itself is outside the writable area (ADR-012). | **Yes.** |
 | Q5 | The result toast: "N links updated in M notes", collateral rewrites (bare links to another note made ambiguous) included? | Yes: every link the move changed is counted. | **Yes.** |
+| Q6 | (2026-12-13, beta.7) `[[note#Heading]]` / `[[note#^block]]` resolve? | Keep the full target in the parse, cut at the first `#` at resolve (index `Resolver` and the SPA's `resolveWikilink`); a click opens the note at its top (scrolling to the heading is a later card); the difference with the recorded Node answers is listed in the parity README. | **Yes** ([[../foam/board/wikilink-heading-targets\|card]]). |
+| Q7 | (2026-12-13, beta.7) The M2 browser checks left ([[../foam/board/tree-move-2b-remote-e2e\|card]])? | The no-`relink` case stays unit-tested only; an exact-pinned `@axe-core/playwright` scans the row menu, Move to…, Rename…, Delete… at 375 / 1440 in both themes; the card runs after the remote attachment writes and checks remote file rows' write items. | **Yes.** |
 
 ## 10. Success metrics
 
