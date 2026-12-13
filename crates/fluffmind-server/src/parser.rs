@@ -1362,7 +1362,7 @@ mod tests {
     #[test]
     fn title_corners_of_the_binary() {
         let title = |md: &str| parse_note(md).unwrap().title;
-        // As written, where the JSON value differs (js-yaml 3 reads a float, a timestamp).
+        // As written, even where the JSON value differs (a float).
         assert_eq!(title("---\ntitle: 1.0\n---\n"), Some("1.0".into()));
         assert_eq!(
             title("---\ntitle: 2024-01-02 10:11:12\n---\n"),
