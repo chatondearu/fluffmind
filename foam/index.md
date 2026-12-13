@@ -73,6 +73,6 @@ Index: [[decisions/index|All ADRs]]
 - [GitHub Project #3 — Fluffmind](https://github.com/users/chatondearu/projects/3) (legacy; status lives in `foam/board/`)
 - [Milestones](https://github.com/chatondearu/fluffmind/milestones)
 
-a967f2f4-cd0b-49bf-8a43-5ba3456c94d7## Tags
+## Tags
 
 `#product` `#architecture` `#deployment` `#data` `#auth`
