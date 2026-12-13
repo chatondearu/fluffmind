@@ -1,0 +1,55 @@
+---
+title: "feat(server,web): built-in module registry, [modules] allowlist, per-vault switch and Modules pages"
+status: backlog
+priority: P1
+updated: 2026-12-13
+blocked_by: [sync-0-settings-tab]
+---
+
+Epic: [[epic-sync-modules]] · PRD [[../../prd/PRD-050-sync-backends|PRD-050]] (A1a, A2a, A7a) ·
+ADR [[../decisions/ADR-031-modules-and-sync-engine|ADR-031]] § 1 · Plan
+[[../../plans/PLAN-050-sync-backends|PLAN-050]] (modules-0). Size M. Also blocked by PRD-050 Q8
+(which features move behind the registry), Q9 (default state), Q10 (network modules and owners).
+
+## Goal
+
+Features compiled into the binary can be turned on for the instance by an admin and for a vault by
+its owner, and the SPA renders their settings from a schema.
+
+## Scope
+
+- Server `modules.rs`: `ModuleSpec { id, scope, network, schema, i18n_prefix }`, a static list (a
+  test-only module until sync-2/3 add `webdav` / `s3`); `AppState::module_on(id, vault)`.
+- `config.rs`: `[modules] enabled = [...]`, vault entry `modules = [...]`; `toml_edit` keeps
+  comments; unknown or instance-disabled ids kept and inactive.
+- Routes (each with a `server.rs::need` class, rows in `tests/solo_lock.rs` and
+  `tests/team_mode.rs`, device credential 403, not in `proxied_route`): `GET /api/modules`,
+  `PUT /api/admin/modules/{id}` (admins / solo owner), `PUT /api/vaults/{vault}/modules/{id}`
+  (vault owner; a `network` module per Q10).
+- SPA: `pages/settings/modules.vue` (instance-wide, admins and the solo owner; hidden for others),
+  a Modules tab in Settings → Vault (owners: switch; others: read only), `components/settings/
+  SchemaForm.vue` rendering a schema with design-system components (`string`, `url`, `int`, `enum`,
+  `bool`, `secret` as `(set)` + Change), every label through i18n (EN/FR).
+- `DESIGN.md` first for the module row and the schema form if no existing component fits.
+- Root `AGENTS.md`: a short "Modules" paragraph (where enablement lives, the 404 rule).
+
+## Acceptance
+
+- [ ] With `[modules] enabled = []` the test module's settings and routes are absent (404); an admin
+      enables it on Settings → Modules, `fluffmind.toml` gains it with comments kept; a vault owner
+      switches it on in Settings → Vault → Modules and the vault entry gains `modules = ["…"]`.
+- [ ] A writer, a reader and a device credential cannot switch anything (403); a non-admin owner
+      cannot change the instance list.
+- [ ] Turning the instance switch off hides the module for every vault without deleting the vault
+      switches; turning it on restores them.
+- [ ] `SchemaForm` never shows a secret value, only `(set)`.
+- [ ] `cargo test`, `cargo clippy -D warnings`, `pnpm lint`, `typecheck`, `test` green;
+      `cda-design-loop` 375 / 768 / 1440, both themes.
+
+## Guard tests
+
+- `cargo test`: config parse and edit (comments kept), `module_on`, routes per role and mode,
+  404 when off, route tables.
+- Vitest: `SchemaForm` per field type, secret handling, i18n keys present in EN and FR.
+- Playwright (app-only spec): enable a module for the instance then the vault, its settings show;
+  turn it off, they disappear.

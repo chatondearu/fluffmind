@@ -1,0 +1,158 @@
+# ADR-031 — Built-in modules (registry, enablement, schema settings) and one sync engine for WebDAV and S3
+
+- **Status**: proposed (owner decisions 2026-12-13: [[../../prd/PRD-050-sync-backends|PRD-050]] § Decisions; the points marked *technical choice* are the planner's, open to review; sub-questions Q1–Q10 in PRD-050 § Open questions)
+- **Date**: 2026-12-13
+- **Tags**: #architecture #modules #sync #storage #security
+- **PRD**: [[../../prd/PRD-050-sync-backends|PRD-050]] · Plan: [[../../plans/PLAN-050-sync-backends|PLAN-050]] · Board: [[../board/epic-sync-modules|epic-sync-modules]] · Research: [[../research/plugins-and-modules|plugins and modules]]
+- **Builds on**: [[ADR-021-rust-core-single-binary|ADR-021]] (one binary, config in `fluffmind.toml`), [[ADR-024-github-vault-deploy-keys|ADR-024]] (secrets never answered, backoff), [[ADR-025-remote-servers-local-proxy|ADR-025]] (credentials in `fluffmind.db`, one `reqwest` client with the OS trust store), [[ADR-028-link-rewrite-on-move|ADR-028]] (vault lock, moves)
+- **Unaffected**: [[ADR-001-markdown-git-source-of-truth|ADR-001]] (Markdown files in a local folder stay the truth; a sync target is a copy), [[ADR-020-rust-daemon-iroh-transport|ADR-020]] (frozen mesh)
+
+## Context
+
+The owner wants each feature that not everyone uses to be turned on one by one, so nobody sees
+settings they do not need, and wants vaults backed up to or synced with WebDAV and S3 stores
+(2026-12-13). Today every feature is always on: Git snapshots and GitHub vaults are fields of the
+vault entry, remote servers turn on by bind mode (`AppState::remotes_on`), agents by a per-vault
+switch. There is no generic place to declare a feature's settings.
+
+Sync today is Git only (`snapshot.rs`, `github.rs`): commits and a rebase. WebDAV and S3 have no
+history and no merge: a file-level engine must detect changes on both sides and never lose an edit.
+
+## Decision
+
+### 1. Built-in modules (A1a, A2a, A7a)
+
+1. **Registry.** A *module* is a feature compiled into the binary that can be turned on per
+   instance and per vault. *Technical choice:* a `static` list in a new `modules.rs`, each entry a
+   `ModuleSpec { id, scope, network, schema, i18n_prefix }`: `scope` is `instance` or `vault`,
+   `network` marks a module that reaches the network or the host (A7a), `schema` is the settings
+   schema (fields: `name`, `type` (`string`, `url`, `int`, `enum`, `bool`, `secret`), `required`,
+   `default`, label and help i18n keys). No dynamic loading, no third-party code (A3 is undecided;
+   any later plugin host plugs into this registry).
+2. **Enablement lives in `fluffmind.toml`** (operator-editable, `toml_edit` keeps comments):
+   ```toml
+   [modules]
+   enabled = ["webdav", "s3"]        # instance allowlist (admin; the solo owner)
+
+   [[vaults]]
+   id = "notes"
+   modules = ["webdav"]              # per-vault switch, a subset of [modules].enabled
+   ```
+   A vault switch naming a module the instance does not allow is kept and inactive (an admin can
+   turn the instance switch back on without losing it). A new module is **off** until enabled
+   (PRD-050 Q9 may change the solo default).
+3. **Who.** Instance switch: admins (the solo owner): `PUT /api/admin/modules/{id}`. Vault switch:
+   the vault's owners (`PUT /api/vaults/{vault}/modules/{id}`, `Need::Ui(Owner)`), except a
+   `network` module, where the instance switch is the admin's gate and the vault owner switches it
+   on afterwards (PRD-050 Q10, recommendation a; if the owner picks b, the vault switch of a
+   `network` module becomes admin-only). Device credentials: 403 (not in `device_route`); never
+   relayed to a remote vault (a remote's modules are configured there).
+4. **Off means absent.** A module that is off for the instance, or for the vault a route names,
+   registers no setting in `GET /api/modules`' active list and answers its routes with 404 (the
+   `remotes_on` pattern); its scheduler tasks stop at the next tick; its stored settings and
+   credentials are kept (turning it on again restores them).
+5. **UI.** `GET /api/modules` → `[{ id, scope, network, schema, instance: bool, vaults: { <id>: bool } }]`
+   (vaults filtered to what the caller can read). Settings gains a **Modules** page (instance-wide,
+   admins) and Settings → Vault a **Modules** tab (per vault, owners). Forms are rendered from the
+   schema with design-system components and i18n keys (research level f1); a `secret` field shows
+   `(set)` and a Change button, never a value. Hand-written panels stay allowed for complex modules.
+6. **First modules:** `webdav` and `s3` (both `scope = vault`, `network = true`). Existing features
+   (Git, GitHub, agents, remote servers) stay always on until moved one by one (PRD-050 Q8).
+
+### 2. Sync engine (B1a–B6a, B10d)
+
+1. **Trait.** `trait SyncBackend` (`list`, `get`, `put` with optional `If-Match`, `delete`,
+   `rename` or `Unsupported`, `probe`, `caps`) in `sync/mod.rs`; one implementation per module
+   (`sync/webdav.rs`, `sync/s3.rs`) plus a `folder` backend compiled for tests only. A target is a
+   `[[vaults.sync]]` entry (`id`, `kind`, `mode = "backup" | "sync"`, `interval` minutes,
+   `encrypt`, plus the schema's non-secret fields) in the vault entry.
+2. **Libraries (B4a).** Hand-rolled on the existing `reqwest` client (rustls ring, OS trust store,
+   no redirect, no proxy, `remote::LIMITS`-style limits): WebDAV `PROPFIND`/`GET`/`PUT`/`DELETE`/
+   `MOVE`/`MKCOL` with an XML parser (*technical choice:* `quick-xml`); S3 SigV4 with `sha2` + an
+   HMAC crate, `ListObjectsV2`, multipart above 16 MiB. No C dependency. OpenDAL is re-evaluated
+   when a third backend is chosen (after B10d: none planned).
+3. **State.** Table `sync_state` in `fluffmind.db` (`schema_version` migration): `vault`, `target`,
+   `path` (key; NFC, case-folded where the vault folds case), `local_hash` (SHA-256), `local_size`,
+   `local_mtime`, `remote_tag` (ETag, else `Last-Modified` + size; opaque, only compared for
+   equality), `synced_at`. Plus `sync_run` (last run per target: status, counts, error, next run)
+   for the status UI.
+4. **Planner.** A pure function from (local listing, remote listing, `sync_state`) to a list of
+   actions, by PRD-050's three-way table: an edit always wins over a delete; both sides changed
+   with different bytes → **conflict copy** (B2a) `name.conflict-<target>-<YYYYMMDD-HHMMSS>.<ext>`
+   written next to the file, both pushed, listed; `mode = "backup"` never reads remote content and
+   never writes locally. Table-driven tests cover every row.
+5. **Scope (B5a).** The whole vault folder minus fixed exclusions: `.git/`, `.fluffmind-*.tmp`,
+   the move/rename journals, dot entries, `vault::OS_JUNK`.
+6. **Writes.** Pulled files go through the vault's write path (no symlink, no dot segment, `fsio`
+   atomic write, index update, SSE event, snapshot debounce); the engine records the new hash in
+   `sync_state` in the same batch so the watcher does not see it as an edit. The vault lock is held
+   per local batch, never across a network call; a move job (ADR-028) holding it makes the batch
+   wait.
+7. **Safety.** The mass-delete guard pauses a target before a run that would delete beyond the
+   threshold (default: PRD-050 Q2) until someone confirms. The first run of a non-empty remote into
+   a non-empty vault is a dry run that needs a confirm. Pulled files over 25 MiB are skipped and
+   listed.
+8. **Scheduling (B6a).** One task per enabled target: after local writes (debounced 2 min), every
+   `interval` minutes (default 5), on start, and on Sync now (at most once per 10 s). One run at a
+   time per target. Failures back off doubling to 6 h; 401/403 stops the target as `signed-out` /
+   `forbidden` until its credentials change (never retried in a loop).
+9. **One two-way source (B3a).** A vault has at most one two-way source: Git `sync` / a GitHub
+   vault, or one target with `mode = "sync"`; any number of `backup` targets. Checked at start and
+   on every edit of the entry (`config.rs`, like `check_roots`): a second two-way source is refused
+   with a message naming the first.
+
+### 3. Credentials (B7b)
+
+Secret schema fields are stored in a table `sync_credential` (`vault`, `target`, `field`, `value`)
+of `fluffmind.db`, **in plain**, like table `remote` (ADR-025): the file is 0600 and the data dir
+0700; values are never answered (`"set": true` only), never logged, zeroized after use where the
+crate allows, write-only in the UI. Non-secret settings stay in `fluffmind.toml`. Removing a target
+deletes its credentials and its `sync_state` rows. In team mode the vault's owners configure
+targets (A7a); writers and up see status and conflicts unless PRD-050 Q6 says owners only.
+
+### 4. Encryption (B8c)
+
+A target may set `encrypt = true` (backup and sync modes). Each file is encrypted with `age`
+(crate `age`, pure Rust, MIT/Apache) before upload and decrypted after download; the three-way
+compare keeps using the local plain hash and the remote's opaque tag, so the planner is unchanged.
+*Technical choice, pending PRD-050 Q4–Q5:* names in clear with a `.age` suffix, and an X25519
+identity generated by the binary and kept in `fluffmind.db` like a credential, shown once to export.
+Turning encryption on or off on an existing target re-uploads everything (confirmed in the UI).
+Losing the identity loses the remote copy, never the local vault.
+
+## Alternatives considered
+
+| Alternative | Why rejected |
+| ----------- | ------------ |
+| WebDAV / S3 as plain settings, no registry (research D1 b) | Owner A1a: settings grow for everyone. |
+| Enablement in SQLite (research D2 c) | Not operator-editable; ADR-021 keeps config in `fluffmind.toml`. |
+| Shell out to host `rclone bisync` (research D3 a) | Owner B4a; a host program and rclone's conflict rules; documented as interop only (B10d). |
+| OpenDAL now / `reqwest_dav` + `rust-s3` / `aws-sdk-s3` | Owner B4a: a second reqwest build, pre-1.0 churn, or a C crypto build; re-evaluated at the third backend. |
+| Credentials in a 0600 file per target, or the OS keychain | Owner B7b: one place, like remote credentials; no second code path. |
+| Last writer wins, or ask per file | Owner B2a: the first loses edits silently, the second stalls a sync. |
+| Several two-way sources per vault | Owner B3a: ping-pong between sources. |
+| No encryption, or backup-only encryption | Owner B8c. |
+| Third-party plugins first | Owner A3: technology undecided, study runs; built-in modules first. |
+
+## Consequences
+
+- **Positive**: one binary still; features hidden until enabled; WebDAV and S3 share one engine,
+  one status UI and one conflict model; the registry is where later modules (and any plugin host)
+  plug in.
+- **Negative**: we own SigV4, PROPFIND parsing and provider quirks; credentials sit in plain in
+  `fluffmind.db` (a stolen data dir leaks them, as remote credentials today); encrypted targets are
+  unreadable by other tools and lost with the key; file-level sync produces conflict copies the user
+  merges by hand.
+- **Constraint**: every new route gets a `server.rs::need` class, rows in `tests/solo_lock.rs` and
+  `tests/team_mode.rs` (device 403), and is not in `proxied_route`; a module's routes answer 404
+  when it is off; pulled files never bypass the vault's guards; every module string goes through
+  i18n (EN + FR); `fluffmind.toml` keys stay backward compatible; the release binary grows by less
+  than 2 MB (measured in sync-2 and sync-3) and the image stays under 40 MB.
+
+## References
+
+- `crates/fluffmind-server/src/config.rs` (vault entries, `check_roots`), `server.rs` (`need`,
+  `device_route`, `proxied_route`), `remote.rs` (`remote` table, `reqwest` client, `LIMITS`),
+  `snapshot.rs` (debounce, backoff), `vault.rs` (write path, lock, `OS_JUNK`), `fsio.rs`
+- `apps/web/app/pages/settings/vault.vue`, `components/settings/VaultGithub.vue`
+- [[../research/plugins-and-modules|plugins and modules]], `foam/research/plugin-tech-comparison.md` (A3)

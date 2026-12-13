@@ -30,7 +30,7 @@ Map of Content (MOC). Start here before product or architecture decisions.
 - [[architecture/dotenvx-env|Dotenvx env profiles]] — solo / team local / Motoko
 - [[architecture/rethink-sync|Rethink: simplify sync (Rust + mesh)]] — PLAN-042 T1–T10 shipped; ADR-016…019; map [#141](https://github.com/chatondearu/fluffmind/issues/141)
 - [[architecture/refactor-direction-2026-12|Refactor direction 2026-12]] — setup-cost audit + options A/B/C; owner chose **B (Rust core)** on [[board/refactor-direction|board card]] → [[decisions/ADR-021-rust-core-single-binary|ADR-021]]
-- [[research/plugins-and-modules|Plugins and modules (research 2026-12)]] — module registry, recipes, WASM plugins; owner decisions D1–D10 open
+- [[research/plugins-and-modules|Plugins and modules (research 2026-12)]] — decided 2026-12-13 (A1a built-in modules … A7a); plugin technology (A3) waits for `research/plugin-tech-comparison.md`
 - Design system for UI work: root `DESIGN.md` (link, do not duplicate); the architecture rationale that used to live there is [[product/design-rationale|Design rationale]]
 
 ## Decisions (ADRs)
@@ -58,7 +58,7 @@ Index: [[decisions/index|All ADRs]]
 | [[../prd/PRD-047-tree-move|PRD-047 Reorganise the file tree]] | _(slices on the epic card)_ | approved (owner D1a–D5a and Q1–Q5, 2026-12-09); M1a, M1b, M2, M3 on [[board/epic-tree-move|epic card]]; ADR-028 accepted |
 | [[../prd/PRD-048-media-rework|PRD-048 Media rework]] | [[../plans/PLAN-048-media-rework|PLAN-048]] | approved (owner 2026-12-10); MR0…MR4 on [[board/epic-media|epic card]]; ADR-029 accepted |
 | [[../prd/PRD-049-templates|PRD-049 Note templates]] | [[../plans/PLAN-049-templates|PLAN-049]] | approved (owner 2026-12-10); T1…T3 on [[board/epic-templates|epic card]] |
-| [[../prd/PRD-050-sync-backends|PRD-050 Sync backends (WebDAV, S3)]] | _(not yet)_ | draft (research 2026-12-13); decisions D1–D11 open for the owner |
+| [[../prd/PRD-050-sync-backends|PRD-050 Sync backends (WebDAV, S3)]] | [[../plans/PLAN-050-sync-backends|PLAN-050]] | approved-draft (owner decisions 2026-12-13; open Q1–Q10); modules-0, sync-0…sync-6 on [[board/epic-sync-modules|epic card]]; ADR-031 proposed |
 
 **Next / resume (2026-12-07):** direction B decided — [[board/epic-rust-core|epic Rust core]], first slice [[board/rust-core-r0-no-nested-git-init|R0]] is ready. Mesh (daemon + iroh) is frozen.
 
