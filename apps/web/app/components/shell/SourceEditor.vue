@@ -14,6 +14,8 @@ const props = defineProps<{
   readonly?: boolean
   /** The text area's accessible name ("Markdown source of <title>"). */
   label: string
+  /** `[[` typed asks for a link (the palette's link mode): the text to write, or null. */
+  pickLink?: () => Promise<string | null> | null
 }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
@@ -62,6 +64,7 @@ onMounted(async () => {
     phrases: phrases(),
     onChange: text => emit('update:modelValue', text),
     onOpenLink: openLink,
+    onPickLink: () => props.pickLink?.() ?? null,
   })
   if (hadFocus) view.value.focus()
 })

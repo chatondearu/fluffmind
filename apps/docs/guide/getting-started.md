@@ -169,4 +169,8 @@ A click places the caret, even on a link. To follow a `[[wikilink]]` or an `![[e
 A link to a note that does not exist yet creates it (if you can write in the vault); a link to a
 file opens the file in a new browser tab, as in Rendered mode.
 
+Typing `[[` opens the same note picker as in Rendered mode: pick a note to write `[[its/path]]`,
+or a vault file to write its link; the caret lands after the link. `Esc` keeps the `[[` as typed.
+`[[` inside code opens nothing.
+
 Next: [Self-hosting](./self-hosting) · [MCP](./mcp)

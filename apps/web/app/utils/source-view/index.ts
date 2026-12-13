@@ -31,6 +31,11 @@ export interface SourceViewOptions {
   onChange: (text: string) => void
   /** Opens a wikilink's or embed's target (⌘/Ctrl-click, ⌘Enter); absent: links stay text. */
   onOpenLink?: (target: string, how: LinkOpen) => void
+  /**
+   * Typing `[[` asks for a link (the palette's link mode): the text to write in place of the
+   * `[[`, or null to keep it as typed. Answering null synchronously (no picker) never opens one.
+   */
+  onPickLink?: () => Promise<string | null> | null
 }
 
 export interface SourceView {
@@ -213,7 +218,32 @@ function linkOpening(open: (target: string, how: LinkOpen) => void): Extension {
   ]
 }
 
+/**
+ * `[[` typed outside code opens the link picker (card markdown-source-wikilink-autocomplete): its
+ * answer replaces the `[[` and the caret lands after it; no answer (Escape) leaves `[[` as typed.
+ * A third `[` (`[[[`) does not open it again.
+ */
+function linkPicking(pick: () => Promise<string | null> | null, alive: () => boolean): Extension {
+  return EditorView.inputHandler.of((view, from, to, text, insert) => {
+    const { doc } = view.state
+    if (text !== '[' || from !== to || doc.sliceString(from - 1, from) !== '[' || doc.sliceString(from - 2, from - 1) === '[' || inCode(view.state, from)) return false
+    const picked = pick()
+    if (!picked) return false
+    view.dispatch(insert())
+    const start = from - 1
+    void picked.then((link) => {
+      if (!alive()) return
+      // Only while the `[[` is still where it was typed (a reload may have replaced the text).
+      if (link && view.state.doc.sliceString(start, start + 2) === '[[')
+        view.dispatch({ changes: { from: start, to: start + 2, insert: link }, selection: { anchor: start + link.length }, userEvent: 'input' })
+      view.focus()
+    })
+    return true
+  })
+}
+
 export function createSourceView(options: SourceViewOptions): SourceView {
+  let alive = true
   const media = window.matchMedia(MOBILE)
   const layout = new Compartment()
   const access = new Compartment()
@@ -232,6 +262,7 @@ export function createSourceView(options: SourceViewOptions): SourceView {
         history(),
         codeFolding(),
         options.onOpenLink ? linkOpening(options.onOpenLink) : [],
+        options.onPickLink ? linkPicking(options.onPickLink, () => alive) : [],
         // Escape then Tab leaves the editor (CodeMirror's tab focus contract), as `note.editing-keys`.
         keymap.of([...frontmatterKeymap, ...searchKeys, ...defaultKeymap, ...historyKeymap, indentWithTab]),
         yamlFrontmatter({ content: markdownSource }),
@@ -263,6 +294,7 @@ export function createSourceView(options: SourceViewOptions): SourceView {
     setLabel: text => view.dispatch({ effects: label.reconfigure(attributes(text)) }),
     focus: () => view.focus(),
     destroy() {
+      alive = false
       media.removeEventListener('change', onMedia)
       view.destroy()
     },

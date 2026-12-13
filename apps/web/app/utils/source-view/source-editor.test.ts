@@ -15,7 +15,7 @@ afterEach(() => {
   vi.doUnmock('./index')
 })
 
-function mount(component: Component, text: string, readonly = false, opener?: (target: string, how: LinkOpen) => void) {
+function mount(component: Component, text: string, readonly = false, opener?: (target: string, how: LinkOpen) => void, extra: Record<string, unknown> = {}) {
   const el = document.createElement('div')
   document.body.append(el)
   const value = ref(text)
@@ -26,6 +26,7 @@ function mount(component: Component, text: string, readonly = false, opener?: (t
       'modelValue': value.value,
       'readonly': locked.value,
       'label': 'Markdown source of Test',
+      ...extra,
       'onUpdate:modelValue': (next: string) => {
         updates.push(next)
         value.value = next
@@ -45,6 +46,13 @@ function mount(component: Component, text: string, readonly = false, opener?: (t
 async function loaded(el: HTMLElement): Promise<EditorView> {
   await vi.waitFor(() => expect(el.querySelector('.cm-editor')).not.toBeNull())
   return EditorView.findFromDOM(el.querySelector<HTMLElement>('.cm-editor')!)!
+}
+
+/** Types `text` at `pos` as the browser would: through the input handlers, else inserted. */
+function type(view: EditorView, pos: number, text: string) {
+  const insert = () => view.state.update({ changes: { from: pos, insert: text }, selection: { anchor: pos + text.length }, userEvent: 'input.type' })
+  if (!view.state.facet(EditorView.inputHandler).some(handler => handler(view, pos, pos, text, insert)))
+    view.dispatch(insert())
 }
 
 describe('SourceEditor', () => {
@@ -139,6 +147,40 @@ describe('SourceEditor', () => {
     // A click goes through the same check (`openAt`); its fallback, CodeMirror's own selection,
     // does not run in happy-dom: the e2e clicks one in a fence.
     expect(opened).toEqual([])
+  })
+
+  it('asks for a link on `[[` typed, writes the answer in its place with the caret after it', async () => {
+    const answers: ((link: string | null) => void)[] = []
+    const pickLink = () => new Promise<string | null>(resolve => answers.push(resolve))
+    const { el, updates } = mount(SourceEditor, 'see ', false, undefined, { pickLink })
+    const view = await loaded(el)
+    type(view, 4, '[')
+    expect(answers).toHaveLength(0)
+    type(view, 5, '[')
+    expect(answers).toHaveLength(1)
+    expect(view.state.doc.toString()).toBe('see [[')
+    answers[0]!('[[notes/b]]')
+    await vi.waitFor(() => expect(view.state.doc.toString()).toBe('see [[notes/b]]'))
+    expect(view.state.selection.main.head).toBe(15)
+    expect(updates.at(-1)).toBe('see [[notes/b]]')
+  })
+
+  it('keeps `[[` as typed on no answer, and never asks in code or on a third `[`', async () => {
+    const answers: ((link: string | null) => void)[] = []
+    const pickLink = () => new Promise<string | null>(resolve => answers.push(resolve))
+    const { el } = mount(SourceEditor, '`code [` and ', false, undefined, { pickLink })
+    const view = await loaded(el)
+    type(view, 7, '[') // inside inline code
+    expect(answers).toHaveLength(0)
+    const end = view.state.doc.length
+    type(view, end, '[')
+    type(view, end + 1, '[')
+    expect(answers).toHaveLength(1)
+    answers[0]!(null)
+    await Promise.resolve()
+    expect(view.state.doc.toString().endsWith(' and [[')).toBe(true)
+    type(view, end + 2, '[') // `[[[`
+    expect(answers).toHaveLength(1)
   })
 
   it('is read-only when asked, and follows the prop', async () => {

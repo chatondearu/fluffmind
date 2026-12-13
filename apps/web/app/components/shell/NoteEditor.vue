@@ -94,6 +94,11 @@ const writtenFrontmatter = ref<WrittenFrontmatter | null>(
 )
 const prompt = ref<{ request: (p: { kind: 'link' | 'wikilink' | 'reference' | 'embed', confirm: (value: string | null) => void }) => void } | null>(null)
 const editor = ref<InstanceType<typeof BlockEditor> | null>(null)
+// `[[` in the source view: the same picker and link text as Blocks' `[[` (card markdown-source-wikilink-autocomplete).
+function pickLink() {
+  const picker = prompt.value
+  return picker && new Promise<string | null>(confirm => picker.request({ kind: 'reference', confirm }))
+}
 const titleEl = ref<HTMLElement | null>(null)
 
 const { data: vaultData } = useVaultNotes(props.vault)
@@ -437,7 +442,7 @@ onBeforeUnmount(() => {
       />
     </template>
     <template v-else>
-      <ShellSourceEditor v-model="sourceText" :readonly="readOnly" :label="t('shell.markdownSource', { title })" />
+      <ShellSourceEditor v-model="sourceText" :readonly="readOnly" :label="t('shell.markdownSource', { title })" :pick-link="readOnly ? undefined : pickLink" />
       <i18n-t keypath="notePage.source" tag="p" class="caption">
         <template #path>
           <code class="raw-code">{{ `${noteId}.md` }}</code>

@@ -15,7 +15,9 @@ import type { ComponentPublicInstance, Directive } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { useBoardAutosave, type BoardFile } from '../../composables/useBoardAutosave'
+import { cachedAttachments } from '../../composables/useAttachments'
 import { useLeaveGuard } from '../../composables/useLeaveGuard'
+import { attachmentLink } from '../../utils/attachments'
 import { addCard, addColumn, boardBody, boardFromBody, deleteColumn, editCard, moveCard, moveColumn, renameColumn } from '../../utils/board'
 import { noteSourceText, parseNoteSourceFile, splitNoteSource, writtenAfterSave, type WrittenFrontmatter } from '../../utils/note-source'
 import { otherPaneInVault, resolveWikilink, tagColor, type NoteDetail } from '../../utils/shell'
@@ -108,6 +110,13 @@ const { leaving, settle } = useLeaveGuard({
 })
 // The desktop window has no beforeunload (ADR-027): its close asks in the app (WindowCloseDialog).
 onWindowClose({ unsaved: () => yamlUnsaved.value })
+
+// `[[` in the Markdown mode: the note editor's picker and link text (card markdown-source-wikilink-autocomplete).
+const prompt = ref<{ request: (p: { kind: 'reference', confirm: (value: string | null) => void }) => void } | null>(null)
+function pickLink() {
+  const picker = prompt.value
+  return picker && new Promise<string | null>(confirm => picker.request({ kind: 'reference', confirm }))
+}
 
 /** Back to the board; a file whose YAML does not parse stays in Markdown, with the error. */
 function showBoard(): boolean {
@@ -273,7 +282,8 @@ function moveCardTo(col: number, card: number, to: number, before?: number, refo
 <template>
   <article v-if="markdown" class="note" :data-pane="pane">
     <ShellRemoteUnsaved v-if="remote" :failure="remote" @retry="saveNow" />
-    <ShellSourceEditor v-model="source" :readonly="readOnly" :label="t('shell.markdownSource', { title: note.title })" />
+    <ShellSourceEditor v-model="source" :readonly="readOnly" :label="t('shell.markdownSource', { title: note.title })" :pick-link="readOnly ? undefined : pickLink" />
+    <ShellInlinePrompt ref="prompt" :file-link="path => attachmentLink(note.id, path, cachedAttachments(vault) ?? [])" />
     <i18n-t keypath="notePage.source" tag="p" class="caption">
       <template #path>
         <code class="raw-code">{{ `${note.id}.md` }}</code>
