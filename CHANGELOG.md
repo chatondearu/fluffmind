@@ -47,8 +47,9 @@ notes and show in the tree.
   folder. Their menu (`⋯`, right-click, long press) has **Open**, **Copy link** (the Markdown
   link, never the address), and for writers **Move to…**, **Rename…** (the extension stays) and
   **Delete…**; drag a file onto a folder to move it. Notes that link a moved file are rewritten,
-  as for a note move (#251). **Show special folders** (Settings → Vault) hides the
-  `attachments/` folders and the templates folder from the tree.
+  as for a note move (#251). The `attachments/` folders and the templates folder are hidden
+  from the tree; **Show special folders** (Settings → Vault, off by default) shows them. Every
+  other folder always shows, even empty.
 - **Open a file in the app** (#290). Clicking a file in the tree opens it in place of the note:
   its name, size and folder, its actions, then the image (fit to the page, click for its actual
   size) or the PDF. It has its own address (`/v/<vault>/f/<path>`) for sharing and the Back
