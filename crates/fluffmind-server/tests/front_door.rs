@@ -301,7 +301,7 @@ async fn a_save_sending_back_the_read_frontmatter_keeps_it_as_written() {
     assert_eq!(
         read(&path),
         written
-            .replace("tags: [a]\n", "tags:\n  - a\n  - b\n")
+            .replace("tags: [a]\n", "tags: [a, b]\n")
             .replace(" <!-- c -->", "")
     );
 }

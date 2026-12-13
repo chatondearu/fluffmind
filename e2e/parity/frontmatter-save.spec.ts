@@ -61,3 +61,41 @@ test('a save keeps the frontmatter text: comments, quoting, block list (#272)', 
     await instance.stop()
   }
 })
+
+const STYLED = `---
+status: draft  # review Friday
+aliases: [one, two]
+tags:
+    - a
+---
+`
+
+test('a changed key keeps its comment and its list style (note-frontmatter-patch-style)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  const { startInstance } = await import('./instances.mjs')
+  const out = path.join(__dirname, '../../target/parity-frontmatter-style')
+  const instance = await startInstance({ bin, out, port: await freePort(), only: 'handbook' })
+  try {
+    const file = path.join(out, 'vaults/handbook/guides/styled.md')
+    writeFileSync(file, `${STYLED}\nBody.\n`)
+    const read = () => readFileSync(file, 'utf8')
+    await expect.poll(async () => (await page.request.get(`${instance.url}/api/notes/guides/styled?vault=handbook`)).status()).toBe(200)
+    await page.goto(`${instance.url}/v/handbook/n/guides/styled`)
+
+    const edit = async (key: string, value: string) => {
+      await page.getByRole('button', { name: `Edit ${key}` }).click()
+      await page.getByRole('textbox', { name: `Edit ${key}` }).fill(value)
+      await page.keyboard.press('Enter')
+    }
+    await edit('status', 'final')
+    await expect.poll(read).toContain('status: final  # review Friday\n')
+    await edit('aliases', 'one, two, three')
+    await expect.poll(read).toContain('aliases: [one, two, three]\n')
+    await edit('tags', 'a, b')
+    await expect.poll(read).toContain('tags:\n    - a\n    - b\n---\n')
+  }
+  finally {
+    await instance.stop()
+  }
+})

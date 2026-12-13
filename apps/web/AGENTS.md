@@ -151,7 +151,7 @@ a class in `server.rs::need` and a row in its route-table tests.
   `template-inserted` with their ids. The editor has no history: the toast's Undo (design
   system `useToast().show(…, 'info', { label, run })`) removes those blocks and `undoMerge`s the
   keys. On disk the note's untouched keys stay as written (`parser.rs` `patch_note_file`); a
-  changed list is rewritten in block style (D11). Browser check: the `/template` test of
+  changed key keeps its trailing comment and its list's flow / block style (D17). Browser check: the `/template` test of
   `e2e/parity/tree-move.spec.ts`.
 
 ## Command palette (PRD-044 UI-4)

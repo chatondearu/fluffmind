@@ -787,24 +787,42 @@ fn patch_yaml_block(
 ) -> Result<String, &'static str> {
     let not_patchable = "its frontmatter is not a block mapping with its keys at column 0";
     let keys = top_level_keys(block).ok_or(not_patchable)?;
-    if keys.len() != old.len() || keys.iter().any(|(key, _)| !old.contains_key(key)) {
+    if keys.len() != old.len() || keys.iter().any(|(key, ..)| !old.contains_key(key)) {
         return Err(not_patchable);
     }
     // Untouched lines keep their `\r`; written ones get it in a CRLF block.
     let lines: Vec<&str> = block.split('\n').collect();
     let cr = if block.contains("\r\n") { "\r" } else { "" };
-    let render = |key: &str, value: &Value| -> Vec<String> {
-        format!("{}:{}", yaml_scalar(key, true), yaml_node(value, 2))
+    // A changed key keeps its list's style and its trailing comment (card
+    // note-frontmatter-patch-style); a new key has neither.
+    let render = |key: &str, value: &Value, seq: Option<&Seq>, comment: &str| -> Vec<String> {
+        let node = match (value, seq) {
+            (Value::Array(items), Some(Seq::Flow))
+                if items
+                    .iter()
+                    .all(|item| !item.is_array() && !item.is_object()) =>
+            {
+                let items: Vec<String> = items.iter().map(flow_scalar).collect();
+                format!(" [{}]", items.join(", "))
+            }
+            (Value::Array(_), Some(Seq::Block(indent))) => yaml_node(value, *indent),
+            _ => yaml_node(value, 2),
+        };
+        format!("{}:{node}", yaml_scalar(key, true))
             .split('\n')
-            .map(|line| format!("{line}{cr}"))
+            .enumerate()
+            .map(|(i, line)| match i {
+                0 => format!("{line}{comment}{cr}"),
+                _ => format!("{line}{cr}"),
+            })
             .collect()
     };
     let mut out: Vec<String> = Vec::new();
     let mut next = 0;
-    for (i, (key, start)) in keys.iter().enumerate() {
+    for (i, (key, start, seq)) in keys.iter().enumerate() {
         // A key's lines run to the next key, less the blank and comment lines (indented or
         // not) before it: an edit of the key keeps them.
-        let mut end = keys.get(i + 1).map_or(lines.len(), |(_, line)| *line);
+        let mut end = keys.get(i + 1).map_or(lines.len(), |(_, line, _)| *line);
         while end > start + 1 && {
             let line = lines[end - 1].trim();
             line.is_empty() || line.starts_with('#')
@@ -817,7 +835,10 @@ fn patch_yaml_block(
             Some(value) if old.get(key) == Some(value) => {
                 out.extend(lines[*start..end].iter().map(|line| line.to_string()))
             }
-            Some(value) => out.extend(render(key, value)),
+            Some(value) => {
+                let comment = trailing_comment(&lines[*start..end]).unwrap_or_default();
+                out.extend(render(key, value, seq.as_ref(), comment))
+            }
         }
         next = end;
     }
@@ -826,7 +847,7 @@ fn patch_yaml_block(
         next = lines.len();
     }
     for (key, value) in target.iter().filter(|(key, _)| !old.contains_key(*key)) {
-        out.extend(render(key, value));
+        out.extend(render(key, value, None, ""));
     }
     out.extend(lines[next..].iter().map(|line| line.to_string()));
     let patched = out.join("\n");
@@ -836,9 +857,48 @@ fn patch_yaml_block(
     Ok(patched)
 }
 
-/// The top-level keys of a block mapping and the line each starts on (0-based in `block`);
-/// `None` for anything else (a list, a flow mapping, a complex key) or a key not at column 0.
-fn top_level_keys(block: &str) -> Option<Vec<(String, usize)>> {
+/// How a key's list value is written: `[a, b]`, or one `-` per line at this column.
+#[derive(Debug, PartialEq)]
+enum Seq {
+    Flow,
+    Block(usize),
+}
+
+/// The `# …` after the first line of a key's `lines` (with the spaces before it, without a
+/// `\r`): the first `#` after a space whose removal leaves the value as it reads.
+fn trailing_comment<'a>(lines: &[&'a str]) -> Option<&'a str> {
+    let first = lines.first()?.trim_end_matches('\r');
+    let rest = lines[1..].join("\n");
+    let whole = yaml_to_json(&lines.join("\n")).ok()?;
+    first
+        .match_indices('#')
+        .map(|(at, _)| at)
+        .filter(|at| first[..*at].ends_with([' ', '\t']))
+        .find(|at| yaml_to_json(&format!("{}\n{rest}", &first[..*at])).ok() == Some(whole.clone()))
+        .map(|at| &first[first[..at].trim_end().len()..])
+}
+
+/// A scalar inside `[…]`: plain when it reads back there as the same value, else JSON text.
+fn flow_scalar(item: &Value) -> String {
+    let Value::String(text) = item else {
+        return item.to_string();
+    };
+    let expected = Value::Object(Map::from_iter([(
+        "k".into(),
+        Value::from(vec![text.clone()]),
+    )]));
+    if yaml_scalar(text, false) == *text && yaml_to_json(&format!("k: [{text}]")) == Ok(expected) {
+        text.clone()
+    } else {
+        item.to_string()
+    }
+}
+
+/// The top-level keys of a block mapping, the line each starts on (0-based in `block`) and
+/// the style of its value when a list; `None` for anything else (a list, a flow mapping, a
+/// complex key) or a key not at column 0.
+fn top_level_keys(block: &str) -> Option<Vec<(String, usize, Option<Seq>)>> {
+    let lines: Vec<&str> = block.split('\n').collect();
     let mut parser = YamlParser::new_from_str(block);
     let mut keys = Vec::new();
     let (mut depth, mut is_key) = (0usize, true);
@@ -850,6 +910,16 @@ fn top_level_keys(block: &str) -> Option<Vec<(String, usize)>> {
             YamlEvent::MappingStart(..) | YamlEvent::SequenceStart(..) => {
                 if depth == 0 || (depth == 1 && is_key) {
                     return None;
+                }
+                if depth == 1 && matches!(event, YamlEvent::SequenceStart(..)) {
+                    // A block list's mark is on its first `-` line, not always at the dash.
+                    let line = lines.get(mark.line().checked_sub(1)?)?;
+                    let dash = line.len() - line.trim_start_matches(' ').len();
+                    keys.last_mut()?.2 = match line.chars().nth(mark.col()) {
+                        Some('[') => Some(Seq::Flow),
+                        _ if line[dash..].starts_with('-') => Some(Seq::Block(dash)),
+                        _ => None,
+                    };
                 }
                 depth += 1;
             }
@@ -863,7 +933,7 @@ fn top_level_keys(block: &str) -> Option<Vec<(String, usize)>> {
                         return None;
                     }
                     let key = key_string(resolve_scalar(text, style, tag.as_ref()).ok()?)?;
-                    keys.push((key, mark.line().checked_sub(1)?));
+                    keys.push((key, mark.line().checked_sub(1)?, None));
                 }
                 is_key = !is_key;
             }
@@ -1447,10 +1517,64 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_key_keeps_its_comment_and_list_style() {
+        let edit = |raw: &str, fm: Value| patched(raw, &fm, "").unwrap();
+        // The trailing comment stays, its spacing too; a `#` in a value is no comment.
+        assert_eq!(
+            edit(
+                "---\nstatus: draft  # review Friday\n---\n",
+                json!({ "status": "final" })
+            ),
+            "---\nstatus: final  # review Friday\n---\n"
+        );
+        assert_eq!(
+            edit(
+                "---\nq: \"a # b\" # c\nn: x#y\n---\n",
+                json!({ "q": "z", "n": "w" })
+            ),
+            "---\nq: z # c\nn: w\n---\n"
+        );
+        // A flow list stays flow, quoting what plain would misread there.
+        assert_eq!(
+            edit(
+                "---\ntags: [a, b]\n---\n",
+                json!({ "tags": ["a", "b, c", 1, true] })
+            ),
+            "---\ntags: [a, \"b, c\", 1, true]\n---\n"
+        );
+        // A block list stays block, at its own indentation, with its key's comment.
+        assert_eq!(
+            edit("---\ntags: # t\n- a\n---\n", json!({ "tags": ["a", "b"] })),
+            "---\ntags: # t\n- a\n- b\n---\n"
+        );
+        assert_eq!(
+            edit(
+                "---\ntags:\n    - a\n---\n",
+                json!({ "tags": ["a", { "k": 1 }] })
+            ),
+            "---\ntags:\n    - a\n    - k: 1\n---\n"
+        );
+        // A flow list given nested items, or a list becoming a scalar: written as before.
+        assert_eq!(
+            edit("---\ntags: [a]\n---\n", json!({ "tags": [["x"]] })),
+            "---\ntags:\n  - - x\n---\n"
+        );
+        assert_eq!(
+            edit("---\ntags: [a] # c\n---\n", json!({ "tags": "a" })),
+            "---\ntags: a # c\n---\n"
+        );
+        // CRLF: the comment goes before the `\r`.
+        assert_eq!(
+            edit("---\r\na: 1 # c\r\n---\r\n", json!({ "a": 2 })),
+            "---\r\na: 2 # c\r\n---\r\n"
+        );
+    }
+
+    #[test]
     fn a_property_edit_rewrites_only_its_lines() {
         let mut fm = parse_note(WRITTEN).unwrap().frontmatter;
         fm["tags"] = json!(["a", "b", "c"]);
-        let tags = "tags:\n  - a\n  - b\n  - c\n";
+        let tags = "tags: [a, b, c]   # flow\n";
         let expected = WRITTEN.replace("tags: [a, b]   # flow\n", tags);
         assert_eq!(patched(WRITTEN, &fm, "Body\n"), Ok(expected.clone()));
         let crlf = WRITTEN.replace('\n', "\r\n");

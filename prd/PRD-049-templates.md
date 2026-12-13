@@ -180,9 +180,9 @@ Measured (T3, 2026-12-12): new note from a template = root "+" → From template
 clicks and a pick; `e2e/parity/tree-move.spec.ts`, the T2 test). `/template` into
 `projects/plan.md` (a comment line, `tags`, `status`, `title`): the e2e reads the file; the comment
 and `title` lines stay byte for byte, `status` is replaced, `owner: ""` appended, `tags` holds
-`project, risk` and the body gains `## Risks` under the line, nothing else. Known difference
-(D11, [[../foam/board/note-frontmatter-source-fidelity|note-frontmatter-source-fidelity]]): a
-changed list is written in block style (`tags:` + `- item` lines), not `[project, risk]`. Every
+`project, risk` and the body gains `## Risks` under the line, nothing else. Since D17
+([[../foam/board/note-frontmatter-patch-style|note-frontmatter-patch-style]]) a changed list keeps
+its flow or block style and a changed key its trailing comment. Every
 variable form: `apps/web/app/utils/templates.test.ts`. Undo: no editor history, so a toast's
 **Undo** (the card's fallback) removes the inserted blocks and the merged keys.
 

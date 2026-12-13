@@ -1,6 +1,6 @@
 ---
 title: "fix(server): a changed frontmatter key keeps its inline comment and list style"
-status: ready
+status: review
 priority: P2
 updated: 2026-12-13
 blocked_by: []
@@ -30,9 +30,9 @@ A changed key keeps its trailing comment and the flow or block style of the sequ
 
 ## Acceptance
 
-- [ ] Changing a commented key keeps its comment; changing a flow list keeps it flow; a block list
+- [x] Changing a commented key keeps its comment; changing a flow list keeps it flow; a block list
       stays block with its indentation.
-- [ ] Unit tests next to `a_save_keeps_the_frontmatter_as_written`; a case in
+- [x] Unit tests next to `a_save_keeps_the_frontmatter_as_written`; a case in
       `e2e/parity/frontmatter-save.spec.ts` (app target); `cargo fmt`, `clippy -D warnings`,
       `cargo test`, `pnpm run parity` green.
 
