@@ -80,6 +80,18 @@ warm-up).
       every round; numbers above).
 - [x] It still fails on a **5× slowdown**: proved in a local run with a deliberate slowdown (5× the
       ticks), not committed; the run's output pasted in the PR.
-- [ ] `pnpm test`, `pnpm lint`, `pnpm typecheck` green; CI green. (Local: lint, typecheck and the web
-      tests green; `pnpm test` under load also fails on an unrelated timing test,
-      `editor-blocks` `code-block.test.ts` "renders a 2 000-line block", out of this card's scope.)
+- [ ] `pnpm test`, `pnpm lint`, `pnpm typecheck` green; CI green.
+
+## Same decision for the editor-blocks 2 000-line test (orchestrator, 2026-12-13)
+
+`packages/editor-blocks/src/code-block.test.ts` "renders a 2 000-line block, every line numbered"
+(from #292) had no explicit bound, only wall-clock limits: `vi.waitFor`'s default 1 s and the 5 s
+test timeout, which a loaded host exceeded ("Test timed out in 5000ms"). It now measures CPU time
+from mount until the highlight layer shows: bound **4 s** locally, **8 s** with `CI`; the wait is
+30 s and the timeout 60 s, hang guards only. Measured on the dev host (26 runs, quiet and next to
+3–5 parallel `pnpm test --force`): **1.4–2.5 s** CPU while wall time reached **15.6 s**. A
+deliberate **5× the lines** (10 000, not committed): **5.7–10.0 s** CPU (5 runs), fails.
+
+Seen under the same load, not fixed here: `apps/web` `utils/source-view/source-editor.test.ts`
+"shows the text, then the editor…" fails on `vi.waitFor`'s default 1 s while the CodeMirror chunk
+loads (2 of ~15 loaded `pnpm test` runs).

@@ -137,9 +137,16 @@ describe('CodeBlock highlighting', () => {
 
   it('renders a 2 000-line block, every line numbered', async () => {
     const code = Array.from({ length: 2000 }, (_, i) => `const n${i} = ${i}`).join('\n')
+    // CPU time (user + system), not wall time: a busy host makes the process wait for a core
+    // (wall time reached 15 s there). On the dev host: 1.4–2.5 s, loaded or not; 5× the lines
+    // took 5.7–10 s. CI's runners are slower, so CI only guards against a gross regression.
+    // The 30 s wait and 60 s timeout are only hang guards.
+    const cpu = process.cpuUsage()
     const { el } = mount(code, async text => tokens(text))
-    await vi.waitFor(() => expect(layer(el)).not.toBeNull())
+    await vi.waitFor(() => expect(layer(el)).not.toBeNull(), { timeout: 30_000 })
+    const { user, system } = process.cpuUsage(cpu)
+    expect((user + system) / 1000).toBeLessThan(process.env.CI ? 8000 : 4000)
     expect(el.querySelectorAll('.code-number')).toHaveLength(2000)
     expect(layer(el)!.textContent).toContain('const n1999 = 1999')
-  })
+  }, 60_000)
 })
