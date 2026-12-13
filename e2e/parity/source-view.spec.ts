@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
-import { expect, freePort, test } from './parity'
+import { expect, freePort, TEAM_PASSWORD, test } from './parity'
 
 const NOTE = `---
 title: Source view
@@ -144,7 +144,7 @@ test('wikilinks open from the source view: modifier clicks and ⌘Enter, notes a
   const instance = await startInstance({ bin, out, port: await freePort(), only: 'handbook' })
   try {
     const vault = path.join(out, 'vaults/handbook')
-    writeFileSync(path.join(vault, 'guides/links.md'), '# Links\n\nSee [[guides/onboarding|the guide]] and [[guides/fresh-note]].\n')
+    writeFileSync(path.join(vault, 'guides/links.md'), '# Links\n\nSee [[guides/onboarding|the guide]] and [[guides/fresh-note]].\n\n```bash\nif [[ fenced ]]; then :; fi\n```\n')
     writeFileSync(path.join(vault, 'links-board.md'), '---\nkanban-plugin: basic\n---\n\n## To do\n\n- [ ] Read [[guides/onboarding]]\n')
     for (const id of ['guides/links', 'links-board'])
       await expect.poll(async () => (await page.request.get(`${instance.url}/api/notes/${id}?vault=handbook`)).status()).toBe(200)
@@ -158,10 +158,15 @@ test('wikilinks open from the source view: modifier clicks and ⌘Enter, notes a
     const guide = page.locator('.cm-wikilink', { hasText: 'onboarding' }).first()
     await expect(guide).toBeVisible()
 
-    // A plain click places the caret, nothing opens.
+    // A plain click places the caret, nothing opens; a `[[…]]` in code is never a link.
     await guide.click()
     await expect(source).toBeFocused()
     await expect(page).toHaveURL(home)
+    await page.locator('.cm-wikilink', { hasText: 'fenced' }).first().click({ modifiers: ['ControlOrMeta'] })
+    await page.waitForTimeout(500)
+    await expect(page).toHaveURL(home)
+    expect((await page.request.get(`${instance.url}/api/notes/fenced?vault=handbook`)).status()).toBe(404)
+    await guide.click()
 
     // ⌘Enter on the link under the caret opens it in place.
     await page.keyboard.press('ControlOrMeta+Enter')
@@ -192,6 +197,48 @@ test('wikilinks open from the source view: modifier clicks and ⌘Enter, notes a
     await page.goto(`${instance.url}/v/handbook/n/links-board`)
     await page.locator('.cm-wikilink', { hasText: 'onboarding' }).first().click({ modifiers: ['ControlOrMeta'] })
     await expect(page).toHaveURL(`${instance.url}/v/handbook/n/guides/onboarding`)
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
+test('a read member opens a source-view link but never creates its note', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  const { startInstance } = await import('./instances.mjs')
+  const out = path.join(__dirname, '../../target/parity-source-links-reader')
+  const instance = await startInstance({ bin, out, port: await freePort(), team: true, only: 'handbook' })
+  try {
+    const { url } = instance
+    writeFileSync(path.join(out, 'vaults/handbook/guides/links.md'), '# Links\n\nSee [[guides/onboarding]] and [[guides/never-made]].\n')
+    // An admin invites a `read` member of Handbook (R5a), accepted outside the page's context.
+    const admin = await page.request.post(`${url}/login`, { data: { email: 'ada@example.org', password: TEAM_PASSWORD } })
+    expect(admin.status()).toBe(200)
+    await expect.poll(async () => (await page.request.get(`${url}/api/notes/guides/links?vault=handbook`)).status()).toBe(200)
+    const invite = await page.request.post(`${url}/api/admin/invitations`, { data: { vault: 'handbook', role: 'read' } })
+    const { path: link } = await invite.json()
+    const accepted = await fetch(`${url}${link}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Reader', email: 'reader@example.org', password: TEAM_PASSWORD }),
+    })
+    expect(accepted.ok).toBe(true)
+    await page.context().clearCookies()
+    expect((await page.request.post(`${url}/login`, { data: { email: 'reader@example.org', password: TEAM_PASSWORD } })).status()).toBe(200)
+
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const home = `${url}/v/handbook/n/guides/links`
+    await page.goto(home)
+    await expect(page.getByRole('main').getByText('See')).toBeVisible()
+    await page.keyboard.press('ControlOrMeta+Shift+M')
+    await expect(page.locator('.cm-editor')).toBeVisible()
+    await page.locator('.cm-wikilink', { hasText: 'never-made' }).first().click({ modifiers: ['ControlOrMeta'] })
+    await page.waitForTimeout(500)
+    await expect(page).toHaveURL(home)
+    expect((await page.request.get(`${url}/api/notes/guides/never-made?vault=handbook`)).status()).toBe(404)
+    await page.locator('.cm-wikilink', { hasText: 'onboarding' }).first().click({ modifiers: ['ControlOrMeta'] })
+    await expect(page).toHaveURL(`${url}/v/handbook/n/guides/onboarding`)
   }
   finally {
     await instance.stop()
