@@ -147,8 +147,20 @@ function attributes(label: string): Extension {
   return EditorView.contentAttributes.of({ 'aria-label': label, 'spellcheck': 'false', 'autocapitalize': 'off', 'autocorrect': 'off' })
 }
 
-/** Opens the link at `pos` with `open`; false when no wikilink or embed is there. */
+const CODE = new Set(['InlineCode', 'FencedCode', 'CodeBlock', 'CodeText'])
+
+/** Whether `pos` is in code (a fence, an indented block, inline code): `[[ -f x ]]` there is no link. */
+function inCode(state: EditorState, pos: number): boolean {
+  const inner = syntaxTree(state).resolveInner(pos, 1)
+  for (let node: typeof inner | null = inner; node; node = node.parent) {
+    if (CODE.has(node.name)) return true
+  }
+  return false
+}
+
+/** Opens the link at `pos` with `open`; false when no wikilink or embed is there (or it is code). */
 function openAt(view: EditorView, pos: number, how: LinkOpen, open: (target: string, how: LinkOpen) => void): boolean {
+  if (inCode(view.state, pos)) return false
   const line = view.state.doc.lineAt(pos)
   const target = linkAt(line.text, pos - line.from)
   if (target === null) return false
@@ -171,7 +183,8 @@ function linkOpening(open: (target: string, how: LinkOpen) => void): Extension {
         const mark = (event.target as Element).closest('.cm-wikilink, .cm-embed')
         if (!mark) return false
         const how: LinkOpen = event.altKey ? 'right' : event.shiftKey ? 'tab' : 'here'
-        if (!openAt(view, view.posAtDOM(mark), how, open)) return false
+        // One character into the mark: its start is also the end of a link right before it (`[[a]][[b]]`).
+        if (!openAt(view, view.posAtDOM(mark) + 1, how, open)) return false
         event.preventDefault()
         return true
       },

@@ -115,6 +115,32 @@ describe('SourceEditor', () => {
     expect(opened).toHaveLength(3)
   })
 
+  it('opens the clicked one of two adjacent links, by either bracket', async () => {
+    const opened: string[] = []
+    const { el } = mount(SourceEditor, '[[a]][[b]]\n', true, target => opened.push(target))
+    await loaded(el)
+    const brackets = el.querySelectorAll('.cm-wikilink-bracket')
+    for (const i of [1, 2]) // a's `]]`, then b's `[[`
+      brackets[i]!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, ctrlKey: true }))
+    expect(opened).toEqual(['a', 'b'])
+  })
+
+  it('never opens a `[[…]]` in code: a fence, an indented block, inline code', async () => {
+    const opened: string[] = []
+    const text = '```bash\nif [[ -f x ]]; then :; fi\n```\n\n    [[indented]]\n\nUse `[[inline]]` here.\n'
+    // Read-only: ⌘Enter's fallback (a new line) changes nothing.
+    const { el } = mount(SourceEditor, text, true, target => opened.push(target))
+    const view = await loaded(el)
+    const mod = /Mac/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true }
+    for (const word of ['-f x', 'indented', 'inline']) {
+      view.dispatch({ selection: { anchor: text.indexOf(word) + 1 } })
+      runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'Enter', ...mod }), 'editor')
+    }
+    // A click goes through the same check (`openAt`); its fallback, CodeMirror's own selection,
+    // does not run in happy-dom: the e2e clicks one in a fence.
+    expect(opened).toEqual([])
+  })
+
   it('is read-only when asked, and follows the prop', async () => {
     const { el, locked } = mount(SourceEditor, 'text', true)
     const view = await loaded(el)
