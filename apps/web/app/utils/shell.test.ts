@@ -22,6 +22,12 @@ describe('tags', () => {
     expect(vaultTags(notes)).toEqual([['process', 2], ['decision', 1], ['people', 1]])
   })
 
+  it('adds the body tags after the frontmatter ones, case kept, once each', () => {
+    expect(noteTags({ frontmatter: { tags: ['b', 'a'] }, tags: ['home', 'a', 'Home'] })).toEqual(['b', 'a', 'home', 'Home'])
+    expect(noteTags({ frontmatter: {}, tags: ['ui'] })).toEqual(['ui'])
+    expect(vaultTags([{ frontmatter: { tags: 'x' }, tags: ['x', 'y'] }, { frontmatter: {}, tags: ['y'] }])).toEqual([['y', 2], ['x', 1]])
+  })
+
   it('gives a name the same colour every time (the prototype hash)', () => {
     expect(tagColor('process')).toBe(tagColor('process'))
     expect(['gray', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red']).toContain(tagColor('handbook'))

@@ -29,12 +29,14 @@ pub struct ParsedNote {
     /// `None` when neither names the note (`title_or_file_name` adds the file name).
     pub title: Option<String>,
     pub links: Vec<WikiLink>,
+    /// `#tags` of the body (PRD-044 decision 9), without `#`, in reading order, no repeat.
+    pub tags: Vec<String>,
 }
 
 /// Parse one note file. An error means "skip this note", as the Node index does.
 pub fn parse_note(raw: &str) -> Result<ParsedNote, String> {
     let (frontmatter, content, frontmatter_title) = split_frontmatter(raw)?;
-    let (heading, links) = scan_markdown(&content);
+    let (heading, links, tags) = scan_markdown(&content);
     // A first line that is a `# ` heading is the first heading: its text, with the whole
     // note as context (a footnote reference resolves).
     let title = frontmatter_title.or(heading.filter(|_| opens_with_h1(&content)));
@@ -43,6 +45,7 @@ pub fn parse_note(raw: &str) -> Result<ParsedNote, String> {
         content,
         title,
         links,
+        tags,
     })
 }
 
@@ -529,20 +532,27 @@ pub(crate) fn markdown_options() -> Options {
         | Options::ENABLE_FOOTNOTES
 }
 
-/// First heading text (mdast `toString`: text, code, inline HTML, image alt) and the
-/// wikilinks found in text runs (an mdast `text` node = adjacent text + soft breaks).
-fn scan_markdown(content: &str) -> (Option<String>, Vec<WikiLink>) {
+/// First heading text (mdast `toString`: text, code, inline HTML, image alt), the
+/// wikilinks found in text runs (an mdast `text` node = adjacent text + soft breaks), and
+/// the body `#tags` of those runs outside headings and link text (`extract_tags`).
+fn scan_markdown(content: &str) -> (Option<String>, Vec<WikiLink>, Vec<String>) {
     let mut title: Option<String> = None;
     let mut heading: Option<String> = None;
     let mut links = Vec::new();
+    let mut tags = Vec::new();
     let mut run = String::new();
     // Code blocks and image alts are not mdast text nodes.
     let mut skip_depth = 0usize;
+    // A heading or a link's text holds no tag (card ui-redesign-inline-tags, D1.1).
+    let mut no_tags_depth = 0usize;
 
     for event in Markdown::new_ext(content, markdown_options()) {
         let in_text = matches!(event, Event::Text(_) | Event::SoftBreak);
         if !in_text || skip_depth > 0 {
             extract_wikilinks(&run, &mut links);
+            if no_tags_depth == 0 {
+                extract_tags(&run, &mut tags);
+            }
             run.clear();
         }
         match &event {
@@ -556,6 +566,11 @@ fn scan_markdown(content: &str) -> (Option<String>, Vec<WikiLink>) {
             }
             Event::Start(Tag::CodeBlock(_) | Tag::Image { .. }) => skip_depth += 1,
             Event::End(TagEnd::CodeBlock | TagEnd::Image) => skip_depth -= 1,
+            _ => {}
+        }
+        match &event {
+            Event::Start(Tag::Heading { .. } | Tag::Link { .. }) => no_tags_depth += 1,
+            Event::End(TagEnd::Heading(_) | TagEnd::Link) => no_tags_depth -= 1,
             _ => {}
         }
         if let Some(text) = heading.as_mut() {
@@ -576,10 +591,36 @@ fn scan_markdown(content: &str) -> (Option<String>, Vec<WikiLink>) {
         }
     }
     extract_wikilinks(&run, &mut links);
+    extract_tags(&run, &mut tags);
     let title = title
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty());
-    (title, links)
+    (title, links, tags)
+}
+
+/// The editor chips' rule (`packages/editor-blocks/src/inline-dom.ts` `TAG_RE`,
+/// `/(^|\s)#([\p{L}\p{N}_/-]+)/gu`) over one text run, outside its wikilinks; new tags only.
+fn extract_tags(text: &str, out: &mut Vec<String>) {
+    // shortcut: `is_alphabetic` / `is_whitespace` stand for JS `\p{L}` / `\s` (they differ on
+    // a few marks and U+0085 / U+FEFF); add a Unicode category crate if that ever matters.
+    let tag_char = |c: char| c.is_alphabetic() || c.is_numeric() || matches!(c, '_' | '/' | '-');
+    let wikilinks: Vec<(usize, usize)> = wikilink_spans(text)
+        .into_iter()
+        .map(|(start, target_end, alias_end)| (start, alias_end.unwrap_or(target_end) + 2))
+        .collect();
+    let mut prev: Option<char> = None;
+    for (i, c) in text.char_indices() {
+        let starts = prev.is_none_or(char::is_whitespace);
+        prev = Some(c);
+        if c != '#' || !starts || wikilinks.iter().any(|&(s, e)| (s..e).contains(&i)) {
+            continue;
+        }
+        let rest = &text[i + 1..];
+        let tag = &rest[..rest.find(|c| !tag_char(c)).unwrap_or(rest.len())];
+        if !tag.is_empty() && !out.iter().any(|t| t == tag) {
+            out.push(tag.to_string());
+        }
+    }
 }
 
 /// `/\[\[([^[\]|]+)(?:\|([^[\]]+))?\]\]/g` over one text run.
@@ -1405,6 +1446,42 @@ mod tests {
             links("[[a]][[b|B]]"),
             vec![link("a", None), link("b", Some("B"))]
         );
+    }
+
+    #[test]
+    fn body_tags_follow_the_editor_chip_rule() {
+        let tags = |md: &str| parse_note(md).unwrap().tags;
+        assert_eq!(
+            tags("#home first\n\nThen #ui and #team, #ui again, #UI kept."),
+            vec!["home", "ui", "team", "UI"]
+        );
+        // Code, headings, URLs and link text hold no tag.
+        assert_eq!(tags("```\n#fenced\n```\n\n`#inline`"), Vec::<String>::new());
+        assert_eq!(
+            tags("# Title #h1\n\n## Part #h2\nbody"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            tags("See https://x.org/a#y and x#y, [text #link](n.md), <https://a.b/#c>"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            tags("[[note #frag]] [[n|alias #x]] then #after"),
+            vec!["after"]
+        );
+        assert_eq!(tags("![alt #img](x.png)"), Vec::<String>::new());
+        // Nested, digits, Unicode, and where the name ends.
+        assert_eq!(
+            tags("#a/b #2024 #café #日本 #x_y-z. #end! # #"),
+            vec!["a/b", "2024", "café", "日本", "x_y-z", "end"]
+        );
+        assert_eq!(
+            tags("- item #list\n> quote #quote\n\n| #cell |\n|-|\n"),
+            vec!["list", "quote", "cell"]
+        );
+        assert_eq!(tags("a#b *em* #c"), vec!["c"]);
+        // Frontmatter tags are not the body's.
+        assert_eq!(tags("---\ntags: [fm]\n---\n#body"), vec!["body"]);
     }
 
     /// Frontmatter written the ways a save used to rewrite (`foam/board/lossless-blocks-save.md`).

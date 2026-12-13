@@ -36,6 +36,11 @@ test(...item('graph.filters', 'filters: dim non-matches, tag, show orphans, help
   expect(await effectiveOpacity(nodes.filter({ hasText: 'ADR-001' }))).toBe(1)
   await form.getByLabel('Filter notes').fill('')
 
+  // The 12 Handbook tags: frontmatter ones plus those written in bodies (#home, #ui, #team, #security).
+  const tagOptions = form.getByRole('combobox', { name: 'Tag' }).locator('option:not([value=""])')
+  await expect(tagOptions).toHaveCount(12)
+  for (const name of ['home', 'ui', 'team', 'security'])
+    await expect(tagOptions.filter({ hasText: new RegExp(`^\\s*${name}\\s*$`) })).toHaveCount(1)
   await form.getByRole('combobox', { name: 'Tag' }).selectOption('decision')
   await expect(nodes).toHaveCount(2)
   await form.getByRole('combobox', { name: 'Tag' }).selectOption('')

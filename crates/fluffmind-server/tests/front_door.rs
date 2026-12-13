@@ -175,6 +175,13 @@ async fn notes_and_folders_work_like_the_node_api() {
     let (_, body) = send(&app, Method::GET, "/api/notes", None).await;
     assert_eq!(body["notes"][0]["id"], "work/ideas");
     assert_eq!(body["folders"], json!(["work"]));
+    // The UI list adds the body's `#tags` (PRD-044 decision 9); none in this body.
+    assert_eq!(body["notes"][0]["tags"], json!([]));
+    let tagged = json!({ "content": "Body #home and `#code`\n", "expectedContentHash": sha256("# Ideas v3\n") });
+    let (status, _) = send(&app, Method::PUT, "/api/notes/work/ideas", Some(tagged)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, body) = send(&app, Method::GET, "/api/notes", None).await;
+    assert_eq!(body["notes"][0]["tags"], json!(["home"]));
     let (status, _) = send(&app, Method::GET, "/api/graph", None).await;
     assert_eq!(status, StatusCode::OK);
     // The command palette searches bodies too (UI-4); `snippet` only for a body match.

@@ -100,7 +100,10 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   and `…/templates/files/{*path}` → `{ path, text }` as written (≤ 1 MiB, opened `O_NOFOLLOW`);
   `read` role, and like the pins (`server.rs::path_vault`) open to a device credential and relayed
   to a remote vault); since UI-4 `GET /api/search?q=` is the palette's title, path and body search,
-  `Index::find`); any other `/api/*` is a 404 (403 for a non-admin in team mode; R8
+  `Index::find`; card `ui-redesign-inline-tags`: `GET /api/notes` gives each note `tags`, the
+  `#tags` of its body in reading order, `parser.rs::extract_tags`, the editor chip rule outside code,
+  headings, link text and wikilinks; the SPA's `noteTags` puts them after the frontmatter `tags`; not
+  in `/core/v1`, MCP, agent tools or search); any other `/api/*` is a 404 (403 for a non-admin in team mode; R8
   removed the `FLUFFMIND_LEGACY_URL` proxy). Auth mode `none`: no `FLUFFMIND_CORE_TOKEN` + non-loopback `--host` exits
   with the S0 message unless `FLUFFMIND_ALLOW_OPEN=1`; every write must be JSON (CSRF
   guard), so UI calls without a body send `body: {}`. Since R4b (`auth.rs`) a solo instance
