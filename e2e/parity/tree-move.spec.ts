@@ -212,7 +212,7 @@ test('a read member: no writing item, no folder menu, no root "+" (card tree-mov
     // A file row: Open and Copy link.
     await row('2025/attachments/pic.png').hover()
     await row('2025/attachments/pic.png').getByRole('button', { name: /More actions/ }).click()
-    await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText(['Open', 'Copy link'])
+    await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText(['Open', /^Open to the right/, 'Copy link'])
     await page.keyboard.press('Escape')
 
     // A folder row: no `⋯`, and a right-click opens nothing.
