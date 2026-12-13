@@ -1,6 +1,6 @@
 ---
 title: "feat(web): `⌘`-click a wikilink in the Markdown source view opens it"
-status: ready
+status: in-review
 priority: P2
 updated: 2026-12-13
 blocked_by: []
@@ -34,13 +34,22 @@ PRD [[../../prd/PRD-044-ui-redesign|PRD-044]] decision 9. Size S. Release: 2.0.0
 
 ## Acceptance
 
-- [ ] Each modifier opens the target as decided, in notes and boards; a plain click only moves the
+- [x] Each modifier opens the target as decided, in notes and boards; a plain click only moves the
       caret; `⌘Enter` variants work on the link under the caret.
-- [ ] Resolution through the app's `resolveWikilink` (same as Rendered); unresolved → created for a
+- [x] Resolution through the app's `resolveWikilink` (same as Rendered); unresolved → created for a
       writer, nothing for a reader.
-- [ ] Unit tests (`source-editor.test.ts` / `matchers.test.ts`) and `e2e/parity/source-view.spec.ts`
+- [x] Unit tests (`source-editor.test.ts` / `matchers.test.ts`) and `e2e/parity/source-view.spec.ts`
       on the `app` target; shortcuts listed where the app lists keyboard shortcuts (if any) and in
       the user guide; i18n EN + FR for any new string; `pnpm lint`, `typecheck`, `test` green.
+
+## Shipped
+
+`NotePane` provides its link opener (`openSourceLink`, the Rendered click's logic, plus a vault
+file opened in a new tab); `SourceEditor` injects it; `utils/source-view/index.ts` `linkOpening`
+(mousedown on a `.cm-wikilink` / `.cm-embed` mark, `Mod-Enter` / `Mod-Shift-Enter` /
+`Mod-Alt-Enter`, which fall back to a new line off a link) and `matchers.ts` `linkAt`. No new
+string (the app has no shortcut list); user guide `apps/docs/guide/getting-started.md` § Markdown
+mode. Not done: a pointer cursor while a modifier is held (optional), touch (no modifiers).
 
 ## Overlaps
 

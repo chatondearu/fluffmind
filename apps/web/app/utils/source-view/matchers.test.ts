@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { CALLOUT, EMBED, frontmatterEnd, TAG, WIKILINK } from './matchers'
+import { CALLOUT, EMBED, frontmatterEnd, linkAt, TAG, WIKILINK } from './matchers'
 
 // The prototype's sample note (prototypes/markdown-source-view/sample.js, PR #270).
 const SAMPLE = `---
@@ -57,6 +57,24 @@ describe('source view matchers', () => {
     // A tag stops at a character a tag cannot hold (`.`).
     expect(all(TAG)).toEqual(['#ops', '#release/1'])
     expect(all(TAG, '#start and # heading and #42 and a#b')).toEqual(['#start'])
+  })
+})
+
+describe('linkAt', () => {
+  const line = 'See [[Runbooks/Release|the runbook]] and ![[a/flow.png]] or [[ b ]].'
+  it('gives the target of the wikilink or embed under the offset, both ends included', () => {
+    expect(linkAt(line, 4)).toBe('Runbooks/Release')
+    expect(linkAt(line, 20)).toBe('Runbooks/Release')
+    expect(linkAt(line, 36)).toBe('Runbooks/Release')
+    expect(linkAt(line, 41)).toBe('a/flow.png')
+    expect(linkAt(line, line.indexOf(' b '))).toBe('b')
+  })
+
+  it('is null between links and for an empty target', () => {
+    expect(linkAt(line, 2)).toBeNull()
+    expect(linkAt(line, 38)).toBeNull()
+    expect(linkAt('[[ |x]]', 2)).toBeNull()
+    expect(linkAt('[[open', 2)).toBeNull()
   })
 })
 

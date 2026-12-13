@@ -176,7 +176,9 @@ a class in `server.rs::need` and a row in its route-table tests.
   CodeMirror 6 (GFM from `@lezer/markdown`, YAML frontmatter, fence languages from
   `language-data`, each its own chunk; wikilink / embed / callout / tag marks, `matchers.ts`; the
   frontmatter fold `frontmatter.ts`; the ⌘F panel `search-panel.ts`; the theme from DESIGN.md
-  `syntax`, `theme.ts`). A text set from outside (a reload) does not emit; edits emit on every
+  `syntax`, `theme.ts`; link opening: ⌘/Ctrl-click, ⇧ new tab, Alt-click right pane, ⌘Enter on
+  the caret's link, `matchers.ts` `linkAt`, through the `openSourceLink` opener `NotePane`
+  provides, the Rendered mode's rules). A text set from outside (a reload) does not emit; edits emit on every
   change. Only those two places may import `@codemirror/*` / `@lezer/*` (ESLint, both configs);
   not `@codemirror/lang-markdown`: language-data loads it for a `md` fence, and its `markdown()`
   would pull HTML, CSS and JavaScript into the chunk (budget ≤ 150 KB gzip, ADR-030 § 4). The

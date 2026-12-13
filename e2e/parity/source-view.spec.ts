@@ -136,6 +136,66 @@ test('fenced code blocks in Blocks mode are highlighted, numbered at ≥ 768px, 
   }
 })
 
+test('wikilinks open from the source view: modifier clicks and ⌘Enter, notes and boards', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  const { startInstance } = await import('./instances.mjs')
+  const out = path.join(__dirname, '../../target/parity-source-links')
+  const instance = await startInstance({ bin, out, port: await freePort(), only: 'handbook' })
+  try {
+    const vault = path.join(out, 'vaults/handbook')
+    writeFileSync(path.join(vault, 'guides/links.md'), '# Links\n\nSee [[guides/onboarding|the guide]] and [[guides/fresh-note]].\n')
+    writeFileSync(path.join(vault, 'links-board.md'), '---\nkanban-plugin: basic\n---\n\n## To do\n\n- [ ] Read [[guides/onboarding]]\n')
+    for (const id of ['guides/links', 'links-board'])
+      await expect.poll(async () => (await page.request.get(`${instance.url}/api/notes/${id}?vault=handbook`)).status()).toBe(200)
+
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const home = `${instance.url}/v/handbook/n/guides/links`
+    await page.goto(home)
+    await expect(page.getByRole('main').getByText('See')).toBeVisible()
+    await page.keyboard.press('ControlOrMeta+Shift+M')
+    const source = page.getByRole('textbox', { name: 'Markdown source of Links' })
+    const guide = page.locator('.cm-wikilink', { hasText: 'onboarding' }).first()
+    await expect(guide).toBeVisible()
+
+    // A plain click places the caret, nothing opens.
+    await guide.click()
+    await expect(source).toBeFocused()
+    await expect(page).toHaveURL(home)
+
+    // ⌘Enter on the link under the caret opens it in place.
+    await page.keyboard.press('ControlOrMeta+Enter')
+    await expect(page).toHaveURL(`${instance.url}/v/handbook/n/guides/onboarding`)
+    await page.goto(home)
+
+    // ⌘-click: in place; ⌘⇧-click: a new tab; Alt-click: the right pane.
+    await guide.click({ modifiers: ['ControlOrMeta'] })
+    await expect(page).toHaveURL(`${instance.url}/v/handbook/n/guides/onboarding`)
+    await page.goto(home)
+    const tabs = page.getByRole('navigation', { name: 'Open notes' })
+    const before = await tabs.getByRole('link').count()
+    await guide.click({ modifiers: ['ControlOrMeta', 'Shift'] })
+    await expect(page).toHaveURL(`${instance.url}/v/handbook/n/guides/onboarding`)
+    await expect(tabs.getByRole('link')).toHaveCount(before + 1)
+    await page.goto(home)
+    await guide.click({ modifiers: ['Alt'] })
+    await expect(page.locator('section[data-pane="1"]')).toBeVisible()
+    await expect(page).toHaveURL(new RegExp(`^${home}`))
+
+    // An unresolved link is created for a writer.
+    await page.locator('.cm-wikilink', { hasText: 'fresh-note' }).first().click({ modifiers: ['ControlOrMeta'] })
+    await expect.poll(async () => (await page.request.get(`${instance.url}/api/notes/guides/fresh-note?vault=handbook`)).status()).toBe(200)
+
+    // A board's Markdown mode too.
+    await page.goto(`${instance.url}/v/handbook/n/links-board`)
+    await page.locator('.cm-wikilink', { hasText: 'onboarding' }).first().click({ modifiers: ['ControlOrMeta'] })
+    await expect(page).toHaveURL(`${instance.url}/v/handbook/n/guides/onboarding`)
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
 test('the Markdown mode is a source view: lazy, edits saved, fold, ⌘F, mobile, boards (#276)', async ({ page }) => {
   const bin = process.env.PARITY_APP_BIN
   test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
