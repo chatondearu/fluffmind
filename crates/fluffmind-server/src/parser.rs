@@ -1,6 +1,7 @@
 //! Note parsing (PLAN-043 R2a), ported from `apps/web/server/vault/{parser,wikilinks,index}.ts`:
-//! gray-matter frontmatter (js-yaml 3 scalar rules), the note title, `[[wikilinks]]`.
-//! `scripts/parity/` diffs the result against the Node server.
+//! gray-matter frontmatter (js-yaml 3 scalar rules, except that a plain timestamp stays as
+//! written: PRD-049 D15, `scripts/parity/README.md` difference 6), the note title,
+//! `[[wikilinks]]`. `scripts/parity/` diffs the result against the Node server.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -1329,6 +1330,14 @@ mod tests {
         assert_eq!(
             patched(raw, &data, "").unwrap(),
             raw.replace("draft\n---", "final\nadded: 2026-12-14\n---")
+        );
+    }
+
+    #[test]
+    fn an_explicit_timestamp_tag_reads_as_a_plain_string() {
+        assert_eq!(
+            fm("---\na: !!timestamp 2026-12-12\nb: !!timestamp '2026-12-12 10:00:00'\n---\n"),
+            json!({ "a": "2026-12-12", "b": "2026-12-12 10:00:00" })
         );
     }
 

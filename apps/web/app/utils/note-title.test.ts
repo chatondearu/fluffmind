@@ -71,7 +71,7 @@ describe('page title', () => {
   })
 
   it('shows a loaded `title` as written, a typed one as typed, else the heading', () => {
-    const fm = { title: '2024-01-02T00:00:00.000Z' }
+    const fm = { title: '2024-01-02' }
     expect(pageTitle(fm, { value: fm.title, text: '2024-01-02' }, '')).toBe('2024-01-02')
     expect(pageTitle({ title: 1000 }, { value: 1000, text: '1e3' }, '')).toBe('1e3')
     expect(pageTitle({ title: 'Typed' }, { value: fm.title, text: '2024-01-02' }, '')).toBe('Typed')

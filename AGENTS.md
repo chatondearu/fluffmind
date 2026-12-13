@@ -68,7 +68,9 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   atomic write are **copies** of the daemon's (the daemon stays frozen); no iroh here.
   `FLUFFMIND_CORE_TOKEN` (bearer for scripts on `/core/v1`) also lets an unlocked instance
   bind off-loopback. Since R2a it also indexes
-  (`parser.rs`, `index.rs`: gray-matter/js-yaml 3 frontmatter rules, the title rule —
+  (`parser.rs`, `index.rs`: gray-matter/js-yaml 3 frontmatter rules, except that a plain YAML
+  timestamp is answered as written (PRD-049 D15, decision A1.1a; `scripts/parity/README.md`
+  difference 6), the title rule —
   frontmatter `title`, else a first-line `# ` heading, else the file name, mirrored by
   `apps/web/app/utils/note-title.ts` on one case table, `utils/fixtures/note-titles.json` —
   wikilinks (the parse keeps `#Heading` / `#^block`; `Resolver::resolve` and the SPA's
