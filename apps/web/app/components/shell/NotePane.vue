@@ -87,21 +87,16 @@ async function create() {
  */
 function onClick(event: MouseEvent) {
   if (event.button !== 0) return
-  // An image, file chip or PDF embedded in the note (card media-6): Alt-click, the right pane.
-  const embedded = event.altKey && (event.target as HTMLElement).closest<HTMLElement>('[data-vault-file]')
-  if (embedded) {
-    event.preventDefault()
-    void openSplit(props.vault, embedded.dataset.vaultFile!, true)
-    return
-  }
-  // An inline link to a vault file, plain click: its media page (the right pane from pane 1, as a
-  // note link). ⌘/Ctrl-, Shift- and middle-click keep its href: the raw file in a new tab.
+  // A vault file in the note (an image, a file chip, a PDF's Open, an inline file link; cards
+  // media-6, inline-file-link-alt-click): Alt-click the right pane, a plain click its media page
+  // (the right pane from pane 1, as a note link). ⌘/Ctrl-, Shift- and middle-click keep the
+  // link's href: the raw file in a new tab.
   const file = !event.metaKey && !event.ctrlKey && !event.shiftKey
-    && (event.target as HTMLElement).closest<HTMLElement>('a[data-attachment][data-vault-file]')
+    && (event.target as HTMLElement).closest<HTMLElement>('[data-vault-file]')
   if (file) {
     event.preventDefault()
     const path = file.dataset.vaultFile!
-    void (props.pane === 1 ? openSplit(props.vault, path, true) : navigateTo(filePath(props.vault, path)))
+    void (event.altKey || props.pane === 1 ? openSplit(props.vault, path, true) : navigateTo(filePath(props.vault, path)))
     return
   }
   // A tag chip in the text or on a board card: the tag view, in the app.

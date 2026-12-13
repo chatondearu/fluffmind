@@ -6,7 +6,7 @@ import { type FileView, fileHref, fileSize, isImageTarget } from '../../files'
 
 // DESIGN.md `attachment-chip` (ADR-029 § 6): type icon, name, size; the whole chip is the link
 // to the file (new tab). Unresolved: the `broken-embed` look, not a link. `data-vault-file` names
-// the vault file for the host (the app's Alt-click: the right pane).
+// the vault file for the host (the app: a click the media page, Alt-click the right pane).
 const props = defineProps<{
   name: string
   /** What the link resolves to; null while the vault's file list loads. */

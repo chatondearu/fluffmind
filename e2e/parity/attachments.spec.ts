@@ -108,7 +108,8 @@ test('attachments: PDF line, links to files, the [[ picker, Delete file (card A3
     await expect(card.getByRole('button', { name: 'Delete file' })).toBeVisible()
     await expect(page.getByTestId('pdf-frame')).toHaveCount(0)
 
-    // Links: files open in a new tab by the attachment rules, a note link still opens the note.
+    // Links: files resolve by the attachment rules and open in a new tab with ⌘/Ctrl (a plain
+    // click is the media page: tree-move.spec.ts), a note link still opens the note.
     const line = page.getByTestId('block-text').filter({ hasText: 'Links:' })
     await expect(line.getByTestId('attachment-link')).toHaveText(['spec.pdf', 'photo.png', 'spec', 'evil.svg'])
     await expect(line.getByTestId('attachment-link').nth(1)).toHaveAttribute('href', '/api/attachments/attachments/photo.png?vault=handbook')
@@ -116,7 +117,7 @@ test('attachments: PDF line, links to files, the [[ picker, Delete file (card A3
     await expect(line.getByTestId('attachment-unresolved')).toHaveText('../../etc/passwd.pdf')
     await expect(line.getByTestId('attachment-unresolved')).not.toHaveAttribute('href', /./)
     const photo = page.waitForEvent('popup')
-    await line.getByTestId('attachment-link').nth(1).click()
+    await line.getByTestId('attachment-link').nth(1).click({ modifiers: ['ControlOrMeta'] })
     const photoTab = await photo
     await expect(photoTab).toHaveURL(`${url}/api/attachments/attachments/photo.png?vault=handbook`)
     await photoTab.close()
@@ -128,7 +129,7 @@ test('attachments: PDF line, links to files, the [[ picker, Delete file (card A3
       void d.dismiss()
     })
     const svg = page.waitForEvent('popup')
-    await line.getByTestId('attachment-link').nth(3).click()
+    await line.getByTestId('attachment-link').nth(3).click({ modifiers: ['ControlOrMeta'] })
     const svgTab = await svg
     await svgTab.waitForLoadState('load')
     await expect(svgTab).toHaveURL(`${url}/api/attachments/docs/evil.svg?vault=handbook`)
@@ -409,10 +410,11 @@ test('attachments: a file dropped outside the editor stays out; the image block 
     await expect(main.getByTestId('upload-placeholder')).toHaveCount(0)
     expect(page.url()).toBe(at)
 
-    // At rest: the image only. A click on it: the fields; a click elsewhere: gone.
+    // At rest: the image only. Focus in it: the fields (a click on the image opens its media
+    // page, card inline-file-link-alt-click); a click elsewhere: gone.
     const fields = block.locator('input')
     await expect(fields).toHaveCount(0)
-    await block.locator('img').click()
+    await block.focus()
     await expect(block).toBeFocused()
     await expect(block.getByRole('textbox', { name: 'URL' })).toHaveValue('../attachments/photo.png')
     await expect(block.getByRole('textbox', { name: 'Alt text' })).toHaveValue('A cat')
@@ -447,7 +449,7 @@ test('attachments: a file dropped outside the editor stays out; the image block 
     await altText.fill('A cat')
 
     // Enter on the focused root: an empty line below, the alt text kept.
-    await block.locator('img').click()
+    await block.focus()
     await page.keyboard.press('Enter')
     const below = main.locator('.block:has([data-testid="image-block"]) + .block [contenteditable]')
     await expect(below).toBeFocused()
@@ -593,13 +595,14 @@ test('attachments: files dropped next to the note, images inline, other files as
     await page.keyboard.press('ArrowUp')
     await expect(quoteBlock).toBeFocused()
 
-    // Tab then Enter on the link: the file in a new tab. Headless Chromium has no PDF viewer (a
-    // download, the tab may stay `about:blank`): the new tab's request is the check.
+    // Tab then ⌘/Ctrl+Enter on the link: the file in a new tab (Enter alone is the media page).
+    // Headless Chromium has no PDF viewer (a download, the tab may stay `about:blank`): the new
+    // tab's request is the check.
     await page.keyboard.press('Tab')
     await expect(quote).toBeFocused()
     const popup = page.waitForEvent('popup')
     const opened = page.context().waitForEvent('request', r => r.url() === `${url}/api/attachments/clients/attachments/Quote.pdf?vault=handbook`)
-    await page.keyboard.press('Enter')
+    await page.keyboard.press('ControlOrMeta+Enter')
     const tab = await popup
     await opened
     await tab.close()
