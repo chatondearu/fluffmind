@@ -1488,8 +1488,8 @@ mod tests {
         for case in table["cases"].as_array().unwrap() {
             let target = case["target"].as_str().unwrap();
             let index = world.index.resolve(target.trim());
-            // `resolveWikilink`: trimmed, `.md` dropped, exact id, else the first match.
-            let t = strip_md(target.trim());
+            // `resolveWikilink`: cut at `#`, trimmed, `.md` dropped, exact id, else the first match.
+            let t = oracle_target(target);
             let spa = match world.index.has(t) {
                 true => Some(t.to_string()),
                 false => world

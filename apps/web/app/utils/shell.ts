@@ -50,9 +50,15 @@ export function defaultNoteId(ids: string[], last?: string | null): string | nul
   return index ?? [...ids].sort()[0] ?? null
 }
 
+/** The note a wikilink target names: cut at the first `#` (`n#Heading`, `n#^block` name `n`), trimmed. */
+export function wikilinkNote(target: string): string {
+  return target.split('#')[0]!.trim()
+}
+
 /** A wikilink target → note id: the id, else a note whose file name or title matches (any case). */
 export function resolveWikilink(target: string, notes: Pick<NoteSummary, 'id' | 'title'>[]): string | null {
-  const t = target.trim().replace(/\.md$/i, '')
+  const t = wikilinkNote(target).replace(/\.md$/i, '')
+  if (!t) return null
   if (notes.some(n => n.id === t)) return t
   const lower = t.toLowerCase()
   return notes.find(n => n.id.split('/').pop()!.toLowerCase() === lower || n.title.toLowerCase() === lower)?.id ?? null

@@ -71,7 +71,9 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   (`parser.rs`, `index.rs`: gray-matter/js-yaml 3 frontmatter rules, the title rule —
   frontmatter `title`, else a first-line `# ` heading, else the file name, mirrored by
   `apps/web/app/utils/note-title.ts` on one case table, `utils/fixtures/note-titles.json` —
-  wikilinks, `content_roots`, a `notify` watcher) and serves list + read. Since R2b it
+  wikilinks (the parse keeps `#Heading` / `#^block`; `Resolver::resolve` and the SPA's
+  `resolveWikilink` cut the target at its first `#`, never at a bare `^`), `content_roots`, a
+  `notify` watcher) and serves list + read. Since R2b it
   serves backlinks (on read), `…/graph`, `…/search` and an SSE stream `GET /core/v1/events`
   (one event per change made through its API). Since R3 a vault entry may set
   `git = "commit" | "sync"` (and `git_init = true`; `--git` with `--vault`): a debounced

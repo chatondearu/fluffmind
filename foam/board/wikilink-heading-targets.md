@@ -1,6 +1,6 @@
 ---
 title: "fix: wikilinks with #heading or #^block resolve in the index and the app"
-status: ready
+status: in-review
 priority: P2
 updated: 2026-12-13
 blocked_by: []
@@ -37,15 +37,21 @@ search, and a click opens `note`, as in Obsidian and Foam.
 
 ## Acceptance
 
-- [ ] `[[b#H]]` and `[[b#^id]]` resolve to `b` on the server (backlinks, graph, outgoing links) and
+- [x] `[[b#H]]` and `[[b#^id]]` resolve to `b` on the server (backlinks, graph, outgoing links) and
       in the SPA (click opens `b`, no note `b#H` created); the alias and the cut part kept for display.
-- [ ] `wikilink-resolution.json` rows updated (both resolvers), `relink.rs` and `shell.test.ts`
+- [x] `wikilink-resolution.json` rows updated (both resolvers), `relink.rs` and `shell.test.ts`
       still read the one table; ADR-028's rewrite of such links unchanged (`tests/move_links.rs`).
-- [ ] Parity: a new fixture note with heading and block links, `node scripts/parity/run.mjs
+- [x] Parity: a new fixture note with heading and block links, `node scripts/parity/run.mjs
       --update` reviewed by hand, the difference listed in `scripts/parity/README.md`.
-- [ ] `tests/front_door.rs`: backlinks and graph include such links; `cargo test`, `pnpm lint`,
+- [x] `tests/front_door.rs`: backlinks and graph include such links; `cargo test`, `pnpm lint`,
       `typecheck`, `test`, `pnpm run parity` green.
-- [ ] Follow-up card for scroll-to-heading created and linked.
+- [x] Follow-up card for scroll-to-heading created and linked ([[wikilink-scroll-to-heading]]).
+
+## Notes
+
+- A click on an unresolved `[[m#H]]` creates `m` (the cut target), never `m#H`; `[[#H]]` (a
+  heading of the same note) names no note and does nothing until [[wikilink-scroll-to-heading]].
+- Browser check: `e2e/parity/wikilinks.spec.ts` (app target).
 
 ## Overlaps
 
