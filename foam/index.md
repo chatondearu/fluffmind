@@ -31,6 +31,7 @@ Map of Content (MOC). Start here before product or architecture decisions.
 - [[architecture/rethink-sync|Rethink: simplify sync (Rust + mesh)]] — PLAN-042 T1–T10 shipped; ADR-016…019; map [#141](https://github.com/chatondearu/fluffmind/issues/141)
 - [[architecture/refactor-direction-2026-12|Refactor direction 2026-12]] — setup-cost audit + options A/B/C; owner chose **B (Rust core)** on [[board/refactor-direction|board card]] → [[decisions/ADR-021-rust-core-single-binary|ADR-021]]
 - [[research/plugins-and-modules|Plugins and modules (research 2026-12)]] — module registry, recipes, WASM plugins; owner decisions D1–D10 open
+- [[research/plugin-tech-comparison|Plugin technology comparison (spike 2026-12)]] — WASM components vs Extism vs stdio vs Rhai, measured; iframe UI bridge; decisions T1–T7 open
 - Design system for UI work: root `DESIGN.md` (link, do not duplicate); the architecture rationale that used to live there is [[product/design-rationale|Design rationale]]
 
 ## Decisions (ADRs)

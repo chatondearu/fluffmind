@@ -1,0 +1,32 @@
+package fluffmind:sync@0.1.0;
+
+/// What the host gives a plugin. Nothing else is linked (no WASI http, no preopened folder).
+interface host {
+  record http-response {
+    status: u16,
+    body: list<u8>,
+  }
+  /// Refused unless the URL's host is in the plugin's grant.
+  http-fetch: func(method: string, url: string, headers: list<tuple<string, string>>, body: list<u8>) -> result<http-response, string>;
+  /// Only the plugin's own settings and secrets.
+  config: func(key: string) -> option<string>;
+  secret: func(name: string) -> option<string>;
+}
+
+interface backend {
+  record entry {
+    path: string,
+    size: u64,
+    etag: string,
+  }
+  version: func() -> string;
+  %list: func(prefix: string) -> result<list<entry>, string>;
+  put: func(path: string, bytes: list<u8>) -> result<string, string>;
+  /// Spike only: tries to escape (fs, env, net, socket, loop) and says what happened.
+  probe: func(kind: string) -> string;
+}
+
+world sync-plugin {
+  import host;
+  export backend;
+}

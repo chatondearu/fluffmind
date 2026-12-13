@@ -1,0 +1,16 @@
+[package]
+name = "host-wasmtime"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+# `full` = wasmtime's default features (what a naive `wasmtime = "51"` pulls in).
+full = ["wasmtime/default"]
+
+[dependencies]
+common.workspace = true
+serde_json.workspace = true
+# Trimmed: compiler + runtime + component model only.
+wasmtime = { version = "51", default-features = false, features = ["runtime", "cranelift", "component-model", "std", "anyhow"] }
+wasmtime-wasi = { version = "51", default-features = false, features = ["p2"] }

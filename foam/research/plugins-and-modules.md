@@ -407,7 +407,8 @@ Recommendation first in each list. Nothing here is decided.
 
 ## Limits of this research
 
-- No prototype or benchmark (binary size with wasmtime, rclone bisync behaviour on a vault) was run.
+- No prototype or benchmark (binary size with wasmtime, rclone bisync behaviour on a vault) was run. The plugin
+  technologies (D5) were since measured in a spike: [[plugin-tech-comparison|Plugin technology comparison]].
 - Prior-art links are the projects' own docs as known on 2026-12-13; their models change (Zed and WASI move fast).
 - Conflict handling for file-level sync backends (WebDAV/S3) deserves its own analysis before D3 is final:
   two devices editing the same note is the case Git's `sync` mode handles with `diverged`.

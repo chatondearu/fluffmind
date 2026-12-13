@@ -8,8 +8,8 @@ import fluffmind, { rawParser } from './packages/design-system/eslint/no-raw-tok
 
 export default tseslint.config(
   {
-    // prototypes/: throwaway UI prototypes (PRD-044), not linted, deleted after the redesign ships.
-    ignores: ['**/dist/**', '**/.nuxt/**', '**/.output/**', 'apps/**', 'prototypes/**']
+    // prototypes/, spikes/: throwaway code, not linted, deleted once its decision is taken.
+    ignores: ['**/dist/**', '**/.nuxt/**', '**/.output/**', 'apps/**', 'prototypes/**', 'spikes/**']
   },
   ...tseslint.configs.recommended,
   {

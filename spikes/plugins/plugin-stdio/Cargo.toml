@@ -1,0 +1,10 @@
+[package]
+name = "plugin-stdio"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde_json.workspace = true
+ureq.workspace = true
+base64 = "0.22"
