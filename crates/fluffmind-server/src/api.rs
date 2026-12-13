@@ -87,7 +87,16 @@ fn folder_path(raw: &str) -> &str {
 }
 
 async fn list_notes(Ui(_, vault): Ui) -> Result<Json<Value>, ApiError> {
-    let (notes, folders) = vault.list_notes().await?;
+    let (notes, folders) = vault.list_tagged().await?;
+    // `tags`: the body's `#tags` (PRD-044 decision 9), UI only; the core list keeps Node's shape.
+    let notes: Vec<Value> = notes
+        .into_iter()
+        .map(|(note, tags)| {
+            let mut item = json!(note);
+            item["tags"] = json!(tags);
+            item
+        })
+        .collect();
     Ok(Json(json!({ "notes": notes, "folders": folders })))
 }
 

@@ -1,6 +1,6 @@
 ---
 title: "feat(web): inline #tags from the note body in tag lists, the tag view and the graph"
-status: ready
+status: review
 priority: P2
 updated: 2026-12-13
 blocked_by: []
@@ -36,10 +36,11 @@ Three `#tag` rules exist today: the prototype's (`(^|\s)#([\w-]+)`), the editor 
 
 ## Acceptance
 
-- [ ] The UI notes list gives each note's body tags (unit tests in `parser.rs`: code fence, inline
+- [x] The UI notes list gives each note's body tags (unit tests in `parser.rs`: code fence, inline
       code, heading, URL `x#y`, link text, nested `a/b`, digits-only, Unicode).
-- [ ] `noteTags` merges them (frontmatter first), so the sidebar, palette, tag view, rail and graph
-      (Tag filter, colour by tag) show the prototype's 12 Handbook tags; `shell.test.ts` for the merge.
+- [x] `noteTags` merges them (frontmatter first), so the sidebar, palette, tag view, rail and graph
+      (Tag filter, colour by tag) show the prototype's 12 Handbook tags; `shell.test.ts` for the merge
+      (`graph.filters` now checks the 12 options on both targets).
 - [ ] `pnpm run parity` clean; `e2e/parity` items `shell.tags`, `palette.tag-view`, screen `tag`
       and the graph Tag filter pass on the `app` target; `cargo test`, `pnpm lint`, `typecheck`,
       `test` green; `cda-design-loop` run.

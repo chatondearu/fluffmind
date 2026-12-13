@@ -5,6 +5,8 @@ export interface NoteSummary {
   id: string
   title: string
   frontmatter: Record<string, unknown>
+  /** `#tags` written in the body, in reading order (`GET /api/notes` only; absent from an older server). */
+  tags?: string[]
 }
 
 export interface ResolvedLink {

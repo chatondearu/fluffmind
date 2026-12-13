@@ -25,15 +25,17 @@ export function tagColor(name: string): TagColor {
   return TAG_COLORS[h % TAG_COLORS.length]!
 }
 
-/** Frontmatter `tags` (a list or one value). */
-export function noteTags(note: Pick<NoteSummary, 'frontmatter'>): string[] {
+type Tagged = Pick<NoteSummary, 'frontmatter' | 'tags'>
+
+/** Frontmatter `tags` (a list or one value), then the body's `#tags`; case kept, no repeat. */
+export function noteTags(note: Tagged): string[] {
   const tags = (note.frontmatter as { tags?: unknown } | null)?.tags
   const list = Array.isArray(tags) ? tags : tags == null ? [] : [tags]
-  return [...new Set(list.map(t => String(t).trim()).filter(Boolean))]
+  return [...new Set([...list, ...(note.tags ?? [])].map(t => String(t).trim()).filter(Boolean))]
 }
 
 /** `[tag, count]`, most used first, then by name. */
-export function vaultTags(notes: Pick<NoteSummary, 'frontmatter'>[]): [string, number][] {
+export function vaultTags(notes: Tagged[]): [string, number][] {
   const count = new Map<string, number>()
   for (const note of notes) {
     for (const tag of noteTags(note)) count.set(tag, (count.get(tag) ?? 0) + 1)

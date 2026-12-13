@@ -35,6 +35,9 @@ pub struct NoteSummary {
     pub frontmatter: Value,
 }
 
+/// Notes with their body tags, sorted by title, and explicit folders (`Index::list_tagged`).
+pub type TaggedList = (Vec<(NoteSummary, Vec<String>)>, Vec<String>);
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ResolvedLink {
     pub target: String,
@@ -99,6 +102,8 @@ pub struct SearchHit {
 struct Entry {
     summary: NoteSummary,
     links: Vec<WikiLink>,
+    /// Body `#tags` (`ParsedNote::tags`): the UI list only, never the core's.
+    tags: Vec<String>,
     // shortcut: the body is kept twice (as written, and lowercased for the palette search);
     // move to an on-disk full-text index if large vaults use too much memory.
     body: String,
@@ -282,6 +287,7 @@ impl Index {
                     frontmatter: note.frontmatter,
                 },
                 links: note.links,
+                tags: note.tags,
                 body_lower: note.content.to_lowercase(),
                 body: note.content,
             }),
@@ -399,10 +405,20 @@ impl Index {
 
     /// Notes sorted by title and explicit folders, as `GET /api/notes` returns them.
     pub fn list(&self) -> io::Result<(Vec<NoteSummary>, Vec<String>)> {
+        let (notes, folders) = self.list_tagged()?;
+        Ok((notes.into_iter().map(|(n, _)| n).collect(), folders))
+    }
+
+    /// `list` with each note's body tags (the UI's `GET /api/notes`, PRD-044 decision 9).
+    pub fn list_tagged(&self) -> io::Result<TaggedList> {
         let mut state = lock(&self.state);
         self.refresh(&mut state)?;
-        let mut notes: Vec<NoteSummary> = state.notes.values().map(|e| e.summary.clone()).collect();
-        notes.sort_by(|a, b| collate(&a.title, &b.title));
+        let mut notes: Vec<(NoteSummary, Vec<String>)> = state
+            .notes
+            .values()
+            .map(|e| (e.summary.clone(), e.tags.clone()))
+            .collect();
+        notes.sort_by(|a, b| collate(&a.0.title, &b.0.title));
         let mut folders: Vec<String> = state.folders.iter().cloned().collect();
         folders.sort_by(|a, b| collate(a, b));
         Ok((notes, folders))

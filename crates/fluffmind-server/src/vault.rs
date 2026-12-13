@@ -20,7 +20,7 @@ use crate::attachments::{is_attachment, sanitize_name};
 use crate::fsio::write_atomic;
 use crate::index::{
     in_content_roots, read_lossy, real_parent, Graph, GraphNode, Index, NoteRead, NoteSummary,
-    SearchHit, IGNORED_DIRS, MAX_NOTE_BYTES,
+    SearchHit, TaggedList, IGNORED_DIRS, MAX_NOTE_BYTES,
 };
 use crate::parser::{
     frontmatter_text, parse_note, patch_note_file, serialize_note_file, title_or_file_name,
@@ -1285,6 +1285,11 @@ impl Vault {
     /// Notes sorted by title, and explicit folders.
     pub async fn list_notes(&self) -> Result<(Vec<NoteSummary>, Vec<String>), VaultError> {
         self.with_index(Index::list).await
+    }
+
+    /// `list_notes` with each note's body tags (the UI list only).
+    pub async fn list_tagged(&self) -> Result<TaggedList, VaultError> {
+        self.with_index(Index::list_tagged).await
     }
 
     /// An indexed note with its body and resolved links.
