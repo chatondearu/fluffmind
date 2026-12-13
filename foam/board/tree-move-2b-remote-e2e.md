@@ -1,6 +1,6 @@
 ---
 title: "test(e2e): tree row menu on a remote vault, a read member, and an axe pass"
-status: ready
+status: in-review
 priority: P2
 updated: 2026-12-13
 blocked_by: [remote-servers-attachment-writes]
@@ -38,7 +38,8 @@ accessibility scan of the menus and dialogs.
       instance (`server~vault`), links rewritten there, tabs and URL follow; a file row's Move,
       Rename and Delete on the remote; an offline remote's write shows the RS6 sentence.
 - [ ] A `read` member (team instance) sees no writing item and no folder menu.
-- [ ] Axe: no violation on the scanned menus and dialogs at 375 / 1440, light and dark.
+- [ ] Axe: no violation on the scanned menus and dialogs at 375 / 1440, light and dark. Moved to
+      [[tree-move-axe-audit]] (maintainer, 2026-12-13: the dependency needs a maintainer `pnpm add`).
 - [ ] `pnpm run test:parity -- --project=app` (and `app-team`) green on the host and in CI
       `parity-ui`; `e2e/parity/status.json` untouched unless an item is ticked.
 

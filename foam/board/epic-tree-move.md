@@ -58,5 +58,7 @@ Supersedes [[ui-redesign-tree-folder-actions]] (D1a).
   patches them in place (owner Q2 = B). Blocks M2. Shipped in #233.
 - [[tree-move-2b-remote-e2e]]: split out of M2 (PR size): the row menu on a remote vault and for a
   `read` member in a browser, and an axe pass (the behaviour shipped in M2, pinned by vitest).
+- [[tree-move-axe-audit]]: the axe pass, split out of [[tree-move-2b-remote-e2e]] (its dependency
+  needs a maintainer `pnpm add`; maintainer, 2026-12-13).
 - [[menus-mobile-bottom-sheet]]: the tree root "+" menu ([[tree-root-new-menu]]) ships as the same
   dropdown as the other menus; menus as a bottom sheet below 768px come later (owner, 2026-12-11).
