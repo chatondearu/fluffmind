@@ -3,7 +3,7 @@ import { computed, inject, onMounted, onUnmounted, ref, shallowRef, watch } from
 
 import { blockPlainText, setBlockPlainText } from '../../block-text'
 import { blockEditorContextKey } from '../../block-editor-context'
-import type { HighlightToken } from '../../code-highlight'
+import { type HighlightToken, ROLE_STYLE, type SyntaxRole } from '../../code-highlight'
 import { useEditorT } from '../../editor-i18n'
 import type { BlockNode } from '../../types'
 import EditableSurface from '../EditableSurface.vue'
@@ -51,15 +51,23 @@ watch([text, () => props.block.lang ?? null, focused, () => editor?.highlight.va
 // for an older text never shows); the editable text stays the one that is selected and copied.
 const highlighted = computed(() => !focused.value && !!lines.value && lines.value.map(line => line.map(token => token.text).join('')).join('\n') === text.value)
 const lineCount = computed(() => text.value.split('\n').length)
-// The gutter's room is kept while focused, so the text does not move when focus enters.
-const numbered = computed(() => !!lines.value && lineCount.value > 1)
+const liveGutter = computed(() => ({ numbered: !!lines.value && lineCount.value > 1, digits: String(lineCount.value).length }))
+// While focused the gutter stays as it was at focus time, so the text never moves while typing
+// (a 2nd line, or a 10th, would add or widen it); it catches up when focus leaves.
+const focusGutter = ref<{ numbered: boolean, digits: number } | null>(null)
+const gutter = computed(() => focusGutter.value ?? liveGutter.value)
+const numbered = computed(() => gutter.value.numbered)
+
+const roleStyle = (role: string) => ROLE_STYLE[role as SyntaxRole]
 
 function onFocus() {
+  focusGutter.value = liveGutter.value
   focused.value = true
   emit('focus')
 }
 
 function onBlur() {
+  focusGutter.value = null
   focused.value = false
   emit('blur')
 }
@@ -80,7 +88,7 @@ onUnmounted(() => {
   <div
     class="code-block"
     :class="{ 'is-highlighted': highlighted, 'is-numbered': numbered }"
-    :style="numbered ? { '--code-digits': String(lineCount).length } : undefined"
+    :style="numbered ? { '--code-digits': gutter.digits } : undefined"
     data-testid="code-block"
   >
     <EditableSurface
@@ -100,14 +108,14 @@ onUnmounted(() => {
     <div v-if="highlighted" class="code-layer" aria-hidden="true">
       <div v-for="(line, i) in lines" :key="i" class="code-line">
         <span v-if="numbered" class="code-number">{{ i + 1 }}</span>
-        <span class="code-text"><span v-for="(token, j) in line" :key="j" :class="token.role ? `syntax-${token.role}` : undefined">{{ token.text }}</span></span>
+        <span class="code-text"><span v-for="(token, j) in line" :key="j" :class="token.role ? `syntax-${token.role}` : undefined" :style="roleStyle(token.role)">{{ token.text }}</span></span>
       </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-/* DESIGN.md `code-block`, colours from the `syntax` roles. Tokens only. */
+/* DESIGN.md `code-block`; token colours: `ROLE_STYLE` (`syntax` roles). Tokens only. */
 .code-block {
   --code-gutter: calc(var(--code-digits, 1) * 1ch + 2 * var(--fm-space-xs));
   position: relative;
@@ -126,18 +134,6 @@ onUnmounted(() => {
 .code-line { display: flex; min-height: 1.6em; }
 .code-line > .code-text { flex: 1; min-width: 0; }
 .code-number { flex: none; width: var(--code-gutter); padding: 0 var(--fm-space-xs); text-align: right; color: var(--fm-slate); }
-.syntax-heading { color: var(--fm-primary); font-weight: 600; }
-.syntax-link { color: var(--fm-link-pressed); }
-.syntax-code { color: var(--fm-tag-red-fg); }
-.syntax-quote, .syntax-url { color: var(--fm-slate); }
-.syntax-mark { color: var(--fm-slate); font-weight: 400; }
-.syntax-comment { color: var(--fm-slate); font-style: italic; }
-.syntax-lang, .syntax-function { color: var(--fm-tag-blue-fg); }
-.syntax-key, .syntax-number { color: var(--fm-tag-orange-fg); }
-.syntax-string { color: var(--fm-tag-green-fg); }
-.syntax-keyword { color: var(--fm-tag-purple-fg); }
-.syntax-type { color: var(--fm-tag-yellow-fg); }
-.syntax-list { color: var(--fm-primary); }
 @media (max-width: 47.99rem) {
   /* DESIGN.md § Responsive: no line numbers below 768px. */
   .code-block.is-numbered :deep(.editable-surface) { padding-left: 0; }

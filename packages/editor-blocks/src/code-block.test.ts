@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { computed, createApp, defineComponent, h, nextTick, provide, ref } from 'vue'
 
 import { type BlockEditorContext, blockEditorContextKey } from './block-editor-context'
-import type { CodeHighlight, HighlightToken } from './code-highlight'
+import { type CodeHighlight, type HighlightToken, ROLE_STYLE } from './code-highlight'
 import CodeBlock from './components/blocks/CodeBlock.vue'
 import type { BlockNode } from './types'
 
@@ -95,5 +95,51 @@ describe('CodeBlock highlighting', () => {
     el.querySelector<HTMLElement>('[role="textbox"]')!.dispatchEvent(new FocusEvent('focus'))
     await nextTick()
     expect(layer(el)).toBeNull()
+  })
+
+  it('colours a token from ROLE_STYLE', async () => {
+    const { el } = mount('const a = 1', async code => tokens(code))
+    await vi.waitFor(() => expect(layer(el)).not.toBeNull())
+    expect(el.querySelector<HTMLElement>('.syntax-keyword')!.style.color).toBe(ROLE_STYLE.keyword.color)
+  })
+
+  it('keeps the gutter of focus time while typing, so the text does not move', async () => {
+    const box = (el: HTMLElement) => el.querySelector<HTMLElement>('.code-block')!
+    const textbox = (el: HTMLElement) => el.querySelector<HTMLElement>('[role="textbox"]')!
+    // Typing: the editable text changes, then its `input` (blur reads the text back from it).
+    // happy-dom's `innerText` drops line breaks: the browser's is stubbed.
+    const type = async (el: HTMLElement, text: string) => {
+      Object.defineProperty(textbox(el), 'innerText', { configurable: true, get: () => text, set: () => {} })
+      textbox(el).dispatchEvent(new Event('input'))
+      await nextTick()
+    }
+
+    // 1 line → 2 lines while focused: no gutter appears until focus leaves.
+    const one = mount('const a = 1', async code => tokens(code))
+    await vi.waitFor(() => expect(layer(one.el)).not.toBeNull())
+    textbox(one.el).dispatchEvent(new FocusEvent('focus'))
+    await type(one.el, 'const a = 1\nconst b = 2')
+    expect(one.block.value.text).toBe('const a = 1\nconst b = 2')
+    expect(box(one.el).classList.contains('is-numbered')).toBe(false)
+    textbox(one.el).dispatchEvent(new FocusEvent('blur'))
+    await vi.waitFor(() => expect(box(one.el).classList.contains('is-numbered')).toBe(true))
+
+    // 9 → 10 lines while focused: the gutter keeps one digit's width.
+    const nine = Array.from({ length: 9 }, (_, i) => `const n${i} = ${i}`).join('\n')
+    const wide = mount(nine, async code => tokens(code))
+    await vi.waitFor(() => expect(layer(wide.el)).not.toBeNull())
+    textbox(wide.el).dispatchEvent(new FocusEvent('focus'))
+    await type(wide.el, `${nine}\nconst n9 = 9`)
+    expect(box(wide.el).style.getPropertyValue('--code-digits')).toBe('1')
+    textbox(wide.el).dispatchEvent(new FocusEvent('blur'))
+    await vi.waitFor(() => expect(box(wide.el).style.getPropertyValue('--code-digits')).toBe('2'))
+  })
+
+  it('renders a 2 000-line block, every line numbered', async () => {
+    const code = Array.from({ length: 2000 }, (_, i) => `const n${i} = ${i}`).join('\n')
+    const { el } = mount(code, async text => tokens(text))
+    await vi.waitFor(() => expect(layer(el)).not.toBeNull())
+    expect(el.querySelectorAll('.code-number')).toHaveLength(2000)
+    expect(layer(el)!.textContent).toContain('const n1999 = 1999')
   })
 })

@@ -44,6 +44,7 @@ function watchChunks (page: Page) {
 test('fenced code blocks in Blocks mode are highlighted, numbered at ≥ 768px, plain while edited (#277)', async ({ page }) => {
   const bin = process.env.PARITY_APP_BIN
   test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.slow() // four notes, a 2 000-line one among them
   const { startInstance } = await import('./instances.mjs')
   const out = path.join(__dirname, '../../target/parity-code-blocks')
   const instance = await startInstance({ bin, out, port: await freePort(), only: 'handbook' })
@@ -87,6 +88,48 @@ test('fenced code blocks in Blocks mode are highlighted, numbered at ≥ 768px, 
     await expect(block.locator('.code-layer')).toContainText('const c = a + b // sum')
     await expect(block.locator('.syntax-comment')).toHaveText('// sum')
     await expect.poll(() => readFileSync(code, 'utf8')).toBe('# Code\n\nSome code:\n\n```ts\nconst a = 1\nconst b = 2\nconst c = a + b // sum\n```\n')
+
+    // Typing a 10th line keeps the text where it was (the gutter keeps its focus-time width).
+    const textLeft = () => text.evaluate((el) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return range.getClientRects()[0]!.left
+    })
+    const nine = Array.from({ length: 9 }, (_, i) => `const n${i} = ${i}`).join('\n')
+    writeFileSync(path.join(dir, 'nine.md'), `# Nine\n\nNine lines:\n\n\`\`\`ts\n${nine}\n\`\`\`\n`)
+    await expect.poll(async () => (await page.request.get(`${instance.url}/api/notes/guides/nine?vault=handbook`)).status()).toBe(200)
+    await page.goto(`${instance.url}/v/handbook/n/guides/nine`)
+    await expect(block.locator('.code-number')).toHaveCount(9)
+    await text.click()
+    const before = await textLeft()
+    await page.keyboard.press('ControlOrMeta+End')
+    await page.keyboard.press('Shift+Enter')
+    await page.keyboard.type('const n9 = 9')
+    expect(await textLeft()).toBe(before)
+    await page.getByRole('main').getByText('Nine lines:').click()
+    await expect(block.locator('.code-number')).toHaveCount(10)
+
+    // A 2 000-line fence: highlighted and numbered, and typing in it stays responsive.
+    const long = Array.from({ length: 2000 }, (_, i) => `const n${i}: number = ${i} // line ${i}`).join('\n')
+    writeFileSync(path.join(dir, 'long.md'), `# Long\n\nLong code:\n\n\`\`\`ts\n${long}\n\`\`\`\n`)
+    await expect.poll(async () => (await page.request.get(`${instance.url}/api/notes/guides/long?vault=handbook`)).status()).toBe(200)
+    let start = Date.now()
+    await page.goto(`${instance.url}/v/handbook/n/guides/long`)
+    await expect(block.locator('.code-number')).toHaveCount(2000, { timeout: 15_000 })
+    const shown = Date.now() - start
+    await text.click()
+    await page.keyboard.press('ControlOrMeta+End')
+    start = Date.now()
+    await page.keyboard.type(' ok')
+    const typed = Date.now() - start
+    start = Date.now()
+    await page.getByRole('main').getByText('Long code:').click()
+    await expect(block.locator('.code-layer')).toContainText('// line 1999 ok')
+    const rehighlighted = Date.now() - start
+    test.info().annotations.push({ type: 'code-block-2000-lines', description: `load→highlighted ${shown} ms, 3 keys ${typed} ms, blur→highlighted ${rehighlighted} ms` })
+    // Generous bounds (CI machines are slow); the measured values go in the card.
+    expect(typed).toBeLessThan(3000)
+    expect(rehighlighted).toBeLessThan(5000)
   }
   finally {
     await instance.stop()
