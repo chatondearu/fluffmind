@@ -17,7 +17,8 @@ how Syncthing and rclone work alongside FluffMind.
 ## Scope
 
 - Playwright app-only spec `e2e/parity/sync.spec.ts` (not a parity checklist item: the prototype has
-  no sync tab; target guard as AGENTS.md describes): enable the module, add a WebDAV target, two
+  no sync tab; target guard as AGENTS.md describes): enable the module for the instance then the
+  vault (its settings show; turned off, they disappear), add a WebDAV target, two
   instances edit the same note offline then sync (one original + one conflict copy, bytes read from
   disk), a delete, Sync now, an S3 backup target, an encrypted target, a `read` member (no status or
   conflicts, Q6a).

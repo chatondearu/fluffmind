@@ -24,6 +24,9 @@ MinIO, Garage, Hetzner).
 - Module `s3` (`scope = vault`, `network = true`) with its schema: `endpoint`, `region`, `bucket`,
   `prefix`, `access_key_id`, `secret_access_key` (secret), `path_style`, `mode`, `interval`; i18n
   EN/FR keys.
+- Origins: the by-mode rule of PRD-050 Q11a (ADR-031 § 3), applied to the host actually requested
+  (virtual-hosted addressing included); `endpoint`, `bucket` and `prefix` are `location` fields, and
+  the secret key is bound to the endpoint's origin (ADR-031 § 2.3, § 3).
 - SigV4 checked against AWS's published test vectors.
 - Binary size measured before/after (release musl build).
 - CI: a MinIO container; integration tests behind an env var.
@@ -36,6 +39,12 @@ MinIO, Garage, Hetzner).
 - [ ] Without conditional writes (forced off in a test), a race becomes a conflict copy, never a
       lost byte.
 - [ ] Secret key never answered or logged; 403 stops the target as `forbidden`.
+- [ ] Solo: `endpoint` accepts `https` to any host (a LAN MinIO or NAS included) and `http` to a
+      literal loopback IP; any other `http` is refused.
+- [ ] Team mode, non-admin owner: `https` only; a host resolving to a loopback, private or
+      link-local address is refused, checked on the address actually connected to; an internal origin
+      an admin listed in `fluffmind.toml` is accepted.
+- [ ] A changed origin needs the secret key again.
 - [ ] `cargo fmt --check`, `clippy -D warnings`, `cargo test` green.
 
 ## Guard tests

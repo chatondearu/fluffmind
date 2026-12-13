@@ -1,6 +1,6 @@
 # PRD-050 — Sync backends beyond GitHub (WebDAV, S3, more later)
 
-- **Status**: approved-draft (owner decisions 2026-12-13, sub-questions Q1–Q10 included: § Decisions)
+- **Status**: approved-draft (owner decisions 2026-12-13, sub-questions Q1–Q11 included: § Decisions)
 - **GitHub**: none yet
 - **Date**: 2026-12-13
 - **Tags**: #product #architecture #sync #storage #settings #modules
@@ -38,8 +38,9 @@ with one sub-section per technology.
       types, which are secret). WebDAV and S3 are **built-in modules** (A1a): an admin enables them
       for the instance in Settings → Modules, a vault owner for a vault in Settings → Vault →
       Modules; nobody sees the settings of a module that is off.
-- [ ] **No silent data loss**: a file changed on both sides is never overwritten; a delete never
-      wins over an edit; every conflict is listed in the UI.
+- [ ] **No silent data loss** (two-way sync): a file changed on both sides is never overwritten; a
+      delete never wins over an edit; every conflict is listed in the UI. (A backup is a one-way
+      copy of the local vault: § Change detection.)
 - [ ] Credentials are stored like remote-server credentials (B7b): in `fluffmind.db` (file 0600),
       never answered by a route, never logged, write-only in the UI.
 - [ ] Optional client-side encryption (`age`, B8c) for backup **and** sync targets.
@@ -57,7 +58,8 @@ with one sub-section per technology.
 - Google Drive, Dropbox, OneDrive, SFTP (evaluated in § Other backends). After WebDAV and S3 the
   plan only documents Syncthing / rclone interop (B10d).
 - Third-party code plugins: the technology is undecided (A3, comparison study in
-  `foam/research/plugin-tech-comparison.md`); modules here are built in, compiled into the binary.
+  `foam/research/plugin-tech-comparison.md`, pending: not written yet); modules here are built in,
+  compiled into the binary.
 - Mirror-in (one-way pull) mode.
 - Version history / point-in-time restore on the remote (S3 versioning can be turned on by the
   user on the bucket; FluffMind does not read it in v1).
@@ -100,19 +102,29 @@ remotes; `schema_version` migration):
 | `remote_tag` | ETag (WebDAV `getetag`, S3 `ETag`), else `Last-Modified` + size when the server gives no ETag |
 | `synced_at` | when |
 
-Per file, with *L* = local now vs `local_hash`, *R* = remote now vs `remote_tag`:
+Per file, with *L* = local now vs `local_hash`, *R* = remote now vs `remote_tag` (`—`: the file is
+not there and has no state). In backup mode the local folder is the only truth (B1a, Q1a): nothing
+is read from the remote's files and nothing is written locally.
 
-| L | R | Action |
-| - | - | ------ |
-| same | same | nothing |
-| changed | same | push (upload, store new tag) |
-| same | changed | pull (download, atomic write through the vault's write path) |
-| changed | changed | if the new bytes are equal: record; else **conflict** (D2) |
-| deleted | same | delete remote (sync and backup, under the mass-delete guard) |
-| same | deleted | delete local (sync only) |
-| deleted | changed | **edit wins**: pull it back, never lose the edit |
-| changed | deleted | **edit wins**: push it back |
-| new | new | conflict unless bytes are equal |
+| L | R | sync (two-way) | backup |
+| - | - | -------------- | ------ |
+| same | same | nothing | nothing |
+| changed | same | push (upload, store new tag) | push |
+| same | changed | pull (download, sync write path) | push: the local file overwrites the remote edit |
+| changed | changed | if the new bytes are equal: record; else **conflict** (D2) | push, no conflict copy |
+| deleted | same | delete remote (mass-delete guard) | delete remote (mass-delete guard) |
+| same | deleted | delete local (mass-delete guard) | push it again |
+| deleted | changed | **edit wins**: pull it back, never lose the edit | delete remote (Q1a, mass-delete guard) |
+| changed | deleted | **edit wins**: push it back | push |
+| deleted | deleted | drop the state row | drop the state row |
+| new | — | push | push |
+| — | new | pull | nothing: left on the remote, never read or deleted |
+| new | new | conflict unless bytes are equal | push |
+
+**A change of location resets the state.** When a target's location (WebDAV `url`, `folder`,
+`user`; S3 `endpoint`, `bucket`, `prefix`) changes, through the UI or by hand in `fluffmind.toml`,
+its `sync_state` rows are dropped before any run and the first-run dry run is repeated. A file
+missing from the new location is therefore never read as "deleted on the remote".
 
 Notes:
 - **ETags are not content hashes.** S3 multipart ETags and most WebDAV ETags are opaque; only
@@ -126,8 +138,12 @@ Notes:
   Garage varies — **unverified, check per provider at pickup**). Without them a write can race
   another device between list and put; the next run sees the tag change and turns it into a
   conflict copy, so the race loses no bytes but can produce a spurious conflict.
-- **Pulled files go through the vault's guards** (no symlink, no dot segment, content roots,
-  `fsio` atomic write, index update, SSE event, snapshot debounce), never a raw write.
+- **Pulled files go through a sync write path of their own**, never a raw write. The note write
+  path cannot do it: it writes notes and refuses anything outside the content roots, while B5a
+  syncs the whole vault folder. The sync path (writes, deletes, moves) keeps these guards: inside
+  the vault root, no symlink (file or parent folder), no dot segment, the fixed exclusions, `fsio`
+  atomic write, the vault lock, index update, SSE event, snapshot debounce. **Content roots do not
+  apply** to it (they still limit what the index shows and what the UI and agents write).
 
 ### Conflicts (D2)
 
@@ -221,6 +237,10 @@ interval) stay in the vault entry of `fluffmind.toml`. Team mode: vault owners c
 In every option: secret fields are write-only in the API (answered as `"set": true`), never
 logged, zeroized after use where the crate allows, and the settings schema marks them `secret`.
 
+**A secret is bound to the origin it was typed for** (scheme, host, port of `url` / `endpoint`).
+Changing the origin needs the secret again; a stored secret is never sent to another origin, "Test
+connection" included. Which origins a target may name depends on the mode: § Decisions, Q11a.
+
 ### Several backends on one vault (D3)
 
 **Decided (B3a, 2026-12-13):** at most one two-way source per vault (Git `sync` / GitHub, or one
@@ -236,7 +256,7 @@ to WebDAV, WebDAV's other client changes it, …). Proposed matrix:
 | Git `sync` / GitHub + **backup** to WebDAV or S3 | yes | the backup only pushes |
 | Any number of **backup** targets | yes | all one-way |
 | One **sync** target (WebDAV or S3) + backups | yes | one two-way truth |
-| Git `sync` / GitHub + WebDAV/S3 **sync** | **no** (recommended) / or yes with a warning | two two-way truths; a GitHub rebase becomes local edits pushed to WebDAV and back |
+| Git `sync` / GitHub + WebDAV/S3 **sync** | **no** | two two-way truths; a GitHub rebase becomes local edits pushed to WebDAV and back |
 | Two **sync** targets | **no** | same reason |
 | A remote-server vault (`<server>~<vault>`) | nothing | configured on that server (as Settings → Vault today) |
 
@@ -288,8 +308,9 @@ pub struct BackendSpec {                             // the registry entry
 }
 ```
 
-- The UI renders each sub-section **from the schema** (`GET /api/sync/backends`), so a new
-  backend needs no SPA change for its form; status, conflicts and Sync now are shared.
+- The UI renders each sub-section **from the module's schema** (`GET /api/modules`, ADR-031
+  § 1), so a new backend needs no SPA change for its form; status, conflicts and Sync now are
+  shared.
 - A test backend over a local folder (`kind = "folder"`, tests only) drives the engine tests
   without a network.
 - If third-party plugins come later (A3, undecided), the same trait is what a plugin backend
@@ -411,7 +432,7 @@ Settings                          Vault "Notes"
   move unchanged into the Git sub-section; the General tab keeps name, folder, content roots,
   templates, special folders, remove. Routes (`/api/sync-status`, `/api/sync/snapshot`,
   `/api/vaults/{vault}/git…`, `/api/admin/vaults/{id}/clone|key|branches`) do not change.
-- New routes (sketch): `GET /api/sync/backends` (kinds + schemas), `GET|POST
+- New routes (sketch; kinds and schemas come from `GET /api/modules`): `GET|POST
   /api/vaults/{vault}/sync/targets`, `PATCH|DELETE …/targets/{id}`, `POST …/targets/{id}/run`,
   `POST …/targets/{id}/probe`, `GET …/targets/{id}/conflicts`. Each needs a class in
   `server.rs::need`, rows in `tests/solo_lock.rs` / `tests/team_mode.rs` (device: 403), and is
@@ -440,7 +461,7 @@ pages.
   fluffmind.toml; PLUS a "Modules" page in the admin settings (instance-wide enable) and a
   "Modules" page in each vault's settings (per-vault enable).
 - **A3**: technology for third-party code plugins undecided — a comparison study runs
-  (foam/research/plugin-tech-comparison.md).
+  (foam/research/plugin-tech-comparison.md, pending).
 - **A4b** probably (schema-driven + sandboxed iframe views), depends on A3.
 - **A5c**: agent-written plugins are not a goal.
 - **A6 a, b and c**: local install (file/URL, hash-pinned), then a curated GitHub list, then an
@@ -495,9 +516,25 @@ WebDAV and S3 are built-in modules (A1a), enabled through the Modules pages.
   vault owner then switches the module on for their vault and configures targets. (b: an admin for
   the per-vault switch too.)
 
+**Raised in review** (owner, 2026-12-13, second round)
+
+- **Q11a — Which URL / endpoint a target may name, by mode**: a solo instance allows `https`
+  anywhere (a LAN NAS included) and `http` to a literal loopback IP (so no plain `http` to a LAN
+  address). In team mode, for a non-admin owner: `https` only, and the host must not resolve to a
+  loopback, private or link-local address (checked on the address actually connected to); an admin
+  may list allowed internal origins in `fluffmind.toml`. (b: only admins set `url` / `endpoint` in
+  team mode; c: every origin on an admin allowlist; d: vault owners trusted, the remote-server rule
+  in every mode.)
+- **Backup mode semantics accepted as written** (§ Change detection): backup never reads remote
+  content; a remote edit or delete of a synced file is overwritten by the next push; a local delete
+  deletes the remote copy even if it was edited there (Q1a, under the mass-delete guard); a
+  remote-only file is left alone.
+- **Accepted**: a secret is bound to the origin it was typed for (changing the origin asks for it
+  again); changing a target's location resets its sync state.
+
 ## Open questions
 
-None: Q1–Q10 were answered on 2026-12-13 (§ Decisions).
+None: Q1–Q11 were answered on 2026-12-13 (§ Decisions).
 
 ## Previous options (for the record)
 

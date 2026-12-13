@@ -48,14 +48,16 @@ registry (Q8a).
   Q9a, then switched per vault by its owner, Q10a; a test-only module drives the tests), `[modules] enabled` and the vault
   entry's `modules` in `config.rs` (parse, keep comments on edit, unknown ids kept and inactive),
   `AppState::module_on(id, vault)`; routes `GET /api/modules`, `PUT /api/admin/modules/{id}`,
-  `PUT /api/vaults/{vault}/modules/{id}` with `need` classes and route-table rows; SPA
+  `PUT /api/vaults/{vault}/modules/{id}` with `need` classes (`GET`: `Need::Signed`; the vault switch:
+  `Need::Vault(vault, Owner)`, never `Need::Ui`) and route-table rows; SPA
   `pages/settings/modules.vue` (admins / solo owner), a Modules tab in Settings → Vault (owners),
   and a schema form renderer `components/settings/SchemaForm.vue` (fields by type, `secret` as
   `(set)` + Change, i18n keys) with Vitest tests.
 - **sync-1 (server)** — `sync/mod.rs` (trait, `Caps`, `RemoteEntry`, registry by `kind` from the
   module list), `sync/plan.rs` (pure three-way planner), `sync/engine.rs` (run: list both sides,
-  plan, apply batches under the vault lock, record `sync_state`, conflict copies, deletes mirrored
-  in backup mode (Q1a), mass-delete guard at > 50 % or > 500 files (Q2a), hash-based move detection
+  plan, apply batches under the vault lock through a sync write path in `vault.rs` (guards of
+  ADR-031 § 2.6, no content roots), record `sync_state` (reset when the target's location changes),
+  conflict copies, secrets bound to their origin, deletes mirrored in backup mode (Q1a), mass-delete guard at > 50 % or > 500 files (Q2a), hash-based move detection
   (Q3a), first-run dry run), `sync/schedule.rs` (debounce 2 min, interval, start, Sync now ≤ 1 per 10 s,
   backoff, `signed-out` / `forbidden`), migrations for `sync_state`, `sync_run`, `sync_credential`;
   `config.rs` `[[vaults.sync]]` + the one-two-way-source check (Git `sync` / GitHub count);
@@ -66,7 +68,8 @@ registry (Q8a).
   fallback, If-Match, MKCOL, MOVE; `quick-xml`), `sync/s3.rs` (SigV4, `ListObjectsV2`, multipart
   above 16 MiB, conditional writes where the provider answers them, copy + delete for moves); each
   registers its `ModuleSpec` and schema; CI service containers (a WebDAV server, MinIO); binary size
-  measured before/after (`cargo bloat`, release musl build).
+  measured before/after (`cargo bloat`, release musl build). Both apply the by-mode origin rule
+  (PRD-050 Q11a, ADR-031 § 3).
 - **sync-4 (SPA)** — Synchronisation overview (Git + targets: status dot, last run, counts),
   "+ Add a target" (kinds of the vault's enabled modules; disabled with the B3a reason), target
   sub-sections rendered by `SchemaForm`, Test connection, Sync now, Conflicts list (open the note
@@ -97,7 +100,8 @@ Order: sync-0 → modules-0 → sync-1 → (sync-2 ∥ sync-3 ∥ sync-4) → sy
 | Risk | Mitigation |
 | ---- | ---------- |
 | An edit lost in a two-way run | Pure planner with a test per row of PRD-050's table; edit always beats delete; conflict copies; a two-device e2e (sync-6). |
-| Remote folder came back empty → vault wiped | Mass-delete guard (> 50 % or > 500 files, Q2a) and first-run dry run; pulls go through the vault write path (snapshot keeps history where Git is on). |
+| Remote folder came back empty → vault wiped | Mass-delete guard (> 50 % or > 500 files, Q2a) and first-run dry run; a location change resets the state; pulls go through the sync write path (snapshot keeps history where Git is on). |
+| The server is pointed at internal services, or a stored secret at another host | By-mode origin rule, checked on the connected address (Q11a); a secret is bound to its origin. |
 | Engine writes seen as user edits → ping-pong | Record the new hash in the same batch before the watcher event; one two-way source per vault (B3a). |
 | `PROPFIND Depth: infinity` refused (Apache, some Nextcloud) | `Depth: 1` per folder fallback; both servers in CI. |
 | S3 provider without conditional writes | Detect in `probe`/`caps`; race becomes a conflict copy at the next run, never a lost byte. |
@@ -116,7 +120,7 @@ Order: sync-0 → modules-0 → sync-1 → (sync-2 ∥ sync-3 ∥ sync-4) → sy
       `tests/team_mode.rs` (device 403); WebDAV and S3 against containers; `age` round trip.
 - [ ] Vitest: `SchemaForm` (each field type, secret, i18n keys), module and target state helpers.
 - [ ] Playwright (app-only, not a parity checklist item: the prototype has no sync tab): tabs and
-      moved Git block (sync-0), Modules pages (modules-0), add a WebDAV target, sync, conflict copy,
+      moved Git block (sync-0), Modules pages (sync-6: needs a shipped module), add a WebDAV target, sync, conflict copy,
       Sync now, a `read` member (sync-6).
 - [ ] `pnpm run parity` unchanged (no parser or index change).
 

@@ -24,11 +24,15 @@ edit, driven by a test `folder` backend.
   sync-5, schema fields); the one-two-way-source check (Git `sync` / GitHub vault / one `mode =
   "sync"` target) at start and on every edit.
 - Migrations: `sync_state`, `sync_run`, `sync_credential` (ADR-031 § 2.3, § 3).
-- `sync/plan.rs`: pure planner over (local, remote, state) per PRD-050's table; backup mode never
-  pulls but mirrors local deletes (Q1a); moves detected by hash only (Q3a).
+- `sync/plan.rs`: pure planner over (local, remote, state) per PRD-050's table, one column per
+  mode; backup mode never pulls but mirrors local deletes (Q1a); moves detected by hash only (Q3a).
+- `vault.rs`: a sync write path (write, delete, move) with containment, no symlink, no dot segment,
+  fixed exclusions, `fsio` atomic write, index, SSE and snapshot debounce; content roots do not
+  apply (ADR-031 § 2.6).
+- State reset on a location change (fingerprint of the `location` schema fields, ADR-031 § 2.3);
+  secrets bound to the origin they were typed for (ADR-031 § 3).
 - `sync/engine.rs`: list, plan, apply in batches under the vault lock (never across network calls;
-  waits for a move job), pulls through the vault write path (guards, atomic write, index, SSE,
-  snapshot debounce), hash recorded before the watcher sees it, conflict copies
+  waits for a move job), pulls through the sync write path, hash recorded before the watcher sees it, conflict copies
   `name.conflict-<target>-<YYYYMMDD-HHMMSS>.<ext>`, mass-delete guard (Q2a), first-run dry run,
   25 MiB pull cap (skipped and listed), GitHub tree limits.
 - `sync/schedule.rs`: debounce 2 min after local writes, `interval` (default 5 min), on start, Sync
@@ -42,8 +46,15 @@ edit, driven by a test `folder` backend.
 
 ## Acceptance
 
-- [ ] Every row of PRD-050's three-way table has a planner test; edit beats delete both ways; both
-      sides changed with different bytes gives one original + one conflict copy, nothing lost.
+- [ ] Every row of PRD-050's three-way table has a planner test in both modes. In `sync`: edit
+      beats delete both ways; both sides changed with different bytes gives one original + one
+      conflict copy, nothing lost. In `backup`: nothing is pulled or written locally.
+- [ ] With content roots set, a file outside them and a non-note, non-attachment file (`.canvas`)
+      are pushed, pulled and deleted by a sync; a symlink, a dot segment or a `..` path from the
+      remote is refused.
+- [ ] Changing `folder`, `prefix`, `url` or `bucket` (API or `fluffmind.toml`) to a place missing
+      most files drops the target's state, deletes nothing locally and asks for the dry-run confirm.
+- [ ] A stored secret is never sent to another origin; changing the origin needs it again.
 - [ ] A second two-way source on a vault is refused with a message naming the first; any number of
       backups are accepted.
 - [ ] A local delete is mirrored to the remote, in backup mode too, under the mass-delete guard

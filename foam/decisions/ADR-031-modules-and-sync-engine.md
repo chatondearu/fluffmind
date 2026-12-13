@@ -1,6 +1,6 @@
 # ADR-031 — Built-in modules (registry, enablement, schema settings) and one sync engine for WebDAV and S3
 
-- **Status**: proposed (owner decisions 2026-12-13: [[../../prd/PRD-050-sync-backends|PRD-050]] § Decisions; sub-questions Q1–Q10 answered the same day, all option a; the points marked *technical choice* are the planner's, open to review)
+- **Status**: proposed (owner decisions 2026-12-13: [[../../prd/PRD-050-sync-backends|PRD-050]] § Decisions; sub-questions Q1–Q11 answered the same day, all option a; the points marked *technical choice* are the planner's, open to review)
 - **Date**: 2026-12-13
 - **Tags**: #architecture #modules #sync #storage #security
 - **PRD**: [[../../prd/PRD-050-sync-backends|PRD-050]] · Plan: [[../../plans/PLAN-050-sync-backends|PLAN-050]] · Board: [[../board/epic-sync-modules|epic-sync-modules]] · Research: [[../research/plugins-and-modules|plugins and modules]]
@@ -42,7 +42,9 @@ history and no merge: a file-level engine must detect changes on both sides and 
    turn the instance switch back on without losing it). A new module is **off** for the instance
    until an admin (the solo owner) enables it, in solo and team mode alike (Q9a, 2026-12-13).
 3. **Who.** Instance switch: admins (the solo owner): `PUT /api/admin/modules/{id}`. Vault switch:
-   the vault's owners (`PUT /api/vaults/{vault}/modules/{id}`, `Need::Ui(Owner)`), `network`
+   the vault's owners (`PUT /api/vaults/{vault}/modules/{id}`, `Need::Vault(vault, Role::Owner)`,
+   the default under `/api/vaults/`: the role is checked on the vault in the path. Never
+   `Need::Ui`, which checks the `?vault=` vault and which device credentials pass), `network`
    modules included: the admin's instance enable is the network gate, then the owner switches the
    module on per vault (Q10a, 2026-12-13). Device credentials: 403 (not in `device_route`); never
    relayed to a remote vault (a remote's modules are configured there).
@@ -75,22 +77,31 @@ history and no merge: a file-level engine must detect changes on both sides and 
    `path` (key; NFC, case-folded where the vault folds case), `local_hash` (SHA-256), `local_size`,
    `local_mtime`, `remote_tag` (ETag, else `Last-Modified` + size; opaque, only compared for
    equality), `synced_at`. Plus `sync_run` (last run per target: status, counts, error, next run)
-   for the status UI.
+   for the status UI. **State is valid for one location only.** *Technical choice:* schema fields
+   carry a `location` flag (WebDAV `url`, `folder`, `user`; S3 `endpoint`, `bucket`, `prefix`); the
+   engine stores a fingerprint of them with the state and compares it before each run, so a hand
+   edit of `fluffmind.toml` is caught too. A different fingerprint drops the target's `sync_state`
+   rows and repeats the first-run dry run: nothing is read as "deleted on the remote".
 4. **Planner.** A pure function from (local listing, remote listing, `sync_state`) to a list of
-   actions, by PRD-050's three-way table: an edit always wins over a delete; both sides changed
-   with different bytes → **conflict copy** (B2a) `name.conflict-<target>-<YYYYMMDD-HHMMSS>.<ext>`
-   written next to the file, both pushed, listed; `mode = "backup"` never reads remote content and
-   never writes locally, but mirrors local deletes to the remote under the mass-delete guard (Q1a,
-   2026-12-13). Moves are detected by hash only: a new path whose `local_hash` matches a deleted one
+   actions, by PRD-050's three-way table, one column per mode. In `sync`: an edit always wins over
+   a delete; both sides changed with different bytes → **conflict copy** (B2a)
+   `name.conflict-<target>-<YYYYMMDD-HHMMSS>.<ext>` written next to the file, both pushed, listed.
+   `mode = "backup"` never reads remote content and never writes locally: a remote edit or delete
+   of a synced file is overwritten by a push, a local delete deletes the remote copy even if that
+   copy was edited (Q1a, 2026-12-13; mass-delete guard), and a file that exists only on the remote
+   is left alone. Moves are detected by hash only: a new path whose `local_hash` matches a deleted one
    is a move, with no hint from the `moved` event (Q3a, 2026-12-13). Table-driven tests cover every
    row.
 5. **Scope (B5a).** The whole vault folder minus fixed exclusions: `.git/`, `.fluffmind-*.tmp`,
    the move/rename journals, dot entries, `vault::OS_JUNK`.
-6. **Writes.** Pulled files go through the vault's write path (no symlink, no dot segment, `fsio`
-   atomic write, index update, SSE event, snapshot debounce); the engine records the new hash in
-   `sync_state` in the same batch so the watcher does not see it as an edit. The vault lock is held
-   per local batch, never across a network call; a move job (ADR-028) holding it makes the batch
-   wait.
+6. **Writes.** Pulled files, and remote deletes and moves applied locally, go through a **sync
+   write path** in `vault.rs`, separate from the note and attachment writes: those refuse anything
+   outside the content roots (`Vault::writable`) and cannot write every file type B5a syncs.
+   *Technical choice:* it keeps containment in the vault root, no symlink (file or parent folder),
+   no dot segment, the fixed exclusions, `fsio` atomic write, index update, SSE event and snapshot
+   debounce; **content roots do not apply**. The engine records the new hash in `sync_state` in the
+   same batch so the watcher does not see it as an edit. The vault lock is held per local batch,
+   never across a network call; a move job (ADR-028) holding it makes the batch wait.
 7. **Safety.** The mass-delete guard pauses a target before a run that would delete more than 50 %
    of the synced files or more than 500 files (whichever comes first), in either direction, until
    someone confirms (Q2a, 2026-12-13). The first run of a non-empty remote into
@@ -113,6 +124,25 @@ of `fluffmind.db`, **in plain**, like table `remote` (ADR-025): the file is 0600
 crate allows, write-only in the UI. Non-secret settings stay in `fluffmind.toml`. Removing a target
 deletes its credentials and its `sync_state` rows. In team mode the vault's owners configure
 targets (A7a); writers and up see status and conflicts (Q6a, 2026-12-13).
+
+**Origins.** *Technical choice:* `sync_credential` also records the origin (scheme, host, port of
+`url` / `endpoint`) the secret was typed for. A secret is never sent to another origin (run or
+`probe`, after an API edit or a hand edit): changing the origin needs the secret again. So another
+owner or admin cannot point a stored password at their own host.
+
+**Allowed origins, by mode** (Q11a, 2026-12-13). A non-admin vault owner in team mode chooses the
+URL, so the server could be pointed at its own loopback or internal services; the remote-server rule
+of ADR-025 is not enough there (remote servers exist on a solo loopback instance only).
+
+- Solo: `https` to any host (a LAN NAS included), `http` to a literal loopback IP only.
+- Team, non-admin owner: `https` only, and the host must not resolve to a loopback, private or
+  link-local address, checked on the address actually connected to (not on an earlier lookup). An
+  admin may list allowed internal origins in `fluffmind.toml`.
+
+*Technical choices:* an admin in team mode follows the solo rule; a listed origin lifts the address
+check, not the `https` requirement; the rule of the account that last saved the origin applies, and
+is recorded with it (none recorded, after a hand edit: the non-admin rule in team mode). The rule
+covers every request, `probe` included.
 
 ### 4. Encryption (B8c)
 
@@ -137,6 +167,7 @@ Losing the identity loses the remote copy, never the local vault.
 | Last writer wins, or ask per file | Owner B2a: the first loses edits silently, the second stalls a sync. |
 | Several two-way sources per vault | Owner B3a: ping-pong between sources. |
 | No encryption, or backup-only encryption | Owner B8c. |
+| Admin-only URLs, an allowlist for every origin, or trusted vault owners (team mode) | Owner Q11a: by mode. |
 | Third-party plugins first | Owner A3: technology undecided, study runs; built-in modules first. |
 
 ## Consequences
@@ -160,4 +191,4 @@ Losing the identity loses the remote copy, never the local vault.
   `device_route`, `proxied_route`), `remote.rs` (`remote` table, `reqwest` client, `LIMITS`),
   `snapshot.rs` (debounce, backoff), `vault.rs` (write path, lock, `OS_JUNK`), `fsio.rs`
 - `apps/web/app/pages/settings/vault.vue`, `components/settings/VaultGithub.vue`
-- [[../research/plugins-and-modules|plugins and modules]], `foam/research/plugin-tech-comparison.md` (A3)
+- [[../research/plugins-and-modules|plugins and modules]], `foam/research/plugin-tech-comparison.md` (A3; pending, not written yet)

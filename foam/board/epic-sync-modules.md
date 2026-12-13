@@ -17,7 +17,7 @@ losing an edit (owner decisions A1a–A7a, B1a–B10d, 2026-12-13).
 
 ## Gate
 
-Owner decisions recorded in PRD-050 § Decisions (2026-12-13), sub-questions Q1–Q10 included (all
+Owner decisions recorded in PRD-050 § Decisions (2026-12-13), sub-questions Q1–Q11 included (all
 option a). No open question blocks a card.
 
 ## Slices, in order
@@ -48,5 +48,6 @@ sync-2, sync-3 and sync-4 can run in parallel after sync-1.
 
 - Moving Git, GitHub, agents and remote servers behind the registry (PRD-050 Q8 a): one card each
   when picked.
-- Third-party plugin technology (A3): `foam/research/plugin-tech-comparison.md`, then its own PRD.
+- Third-party plugin technology (A3): `foam/research/plugin-tech-comparison.md` (pending, not written yet), then
+  its own PRD.
 - OpenDAL re-evaluation at a third backend (B4a); none planned (B10d).

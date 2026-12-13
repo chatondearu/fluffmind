@@ -26,7 +26,10 @@ its owner, and the SPA renders their settings from a schema.
 - Routes (each with a `server.rs::need` class, rows in `tests/solo_lock.rs` and
   `tests/team_mode.rs`, device credential 403, not in `proxied_route`): `GET /api/modules`,
   `PUT /api/admin/modules/{id}` (admins / solo owner), `PUT /api/vaults/{vault}/modules/{id}`
-  (vault owner, `network` modules included, once the instance allows them).
+  (vault owner, `network` modules included, once the instance allows them). Classes: `GET` is
+  `Need::Signed` (an unlisted `/api` route would be admin only); the vault switch is
+  `Need::Vault(vault, Role::Owner)`, never `Need::Ui` (it checks the `?vault=` vault, not the one in
+  the path, and device credentials pass it).
 - SPA: `pages/settings/modules.vue` (instance-wide, admins and the solo owner; hidden for others),
   a Modules tab in Settings → Vault (owners: switch; others: read only), `components/settings/
   SchemaForm.vue` rendering a schema with design-system components (`string`, `url`, `int`, `enum`,
@@ -47,6 +50,7 @@ its owner, and the SPA renders their settings from a schema.
       on (Q8a).
 - [ ] A writer, a reader and a device credential cannot switch anything (403); a non-admin owner
       cannot change the instance list.
+- [ ] An owner of vault A cannot switch a module on vault B, `?vault=A` included (403).
 - [ ] Turning the instance switch off hides the module for every vault without deleting the vault
       switches; turning it on restores them.
 - [ ] `SchemaForm` never shows a secret value, only `(set)`.
@@ -58,5 +62,5 @@ its owner, and the SPA renders their settings from a schema.
 - `cargo test`: config parse and edit (comments kept), `module_on`, routes per role and mode,
   404 when off, route tables.
 - Vitest: `SchemaForm` per field type, secret handling, i18n keys present in EN and FR.
-- Playwright (app-only spec): enable a module for the instance then the vault, its settings show;
-  turn it off, they disappear.
+- No e2e here: the test module is not in the shipped binary; the Modules pages are covered in the
+  browser by sync-6 with a real module.
