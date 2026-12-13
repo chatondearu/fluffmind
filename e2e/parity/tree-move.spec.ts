@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { APIRequestContext, Page } from '@playwright/test'
-import { expect, freePort, test } from './parity'
+import { expect, freePort, TEAM_PASSWORD, test } from './parity'
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 
@@ -176,6 +176,52 @@ test('tree row menu: right-click, keyboard, Move to…, Rename…, folder Delete
     await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
     await expect(page.getByRole('alert').filter({ hasText: 'This folder holds files FluffMind does not show. Remove them outside the app first.' })).toBeVisible()
     expect(await note(page, url, 'moves/other/n')).not.toBeNull()
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
+test('a read member: no writing item, no folder menu, no root "+" (card tree-move-2b-remote-e2e)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const out = path.join(__dirname, '../../target/parity-tree-read')
+  const { startInstance } = await import('./instances.mjs')
+  // Team: Linus reads Archive (instances.mjs seed); a file there gives the tree a file row.
+  const instance = await startInstance({ bin, out, port: await freePort(), team: true })
+  try {
+    const { url } = instance
+    mkdirSync(path.join(out, 'vaults/archive/2025/attachments'), { recursive: true })
+    writeFileSync(path.join(out, 'vaults/archive/2025/attachments/pic.png'), PNG)
+    const res = await page.request.post(`${url}/login`, { data: { email: 'linus@example.org', password: TEAM_PASSWORD } })
+    expect(res.ok()).toBe(true)
+    await expect.poll(async () => (await (await page.request.get(`${url}/api/attachments?vault=archive`)).json()).attachments
+      .some((a: { path: string }) => a.path === '2025/attachments/pic.png'), { timeout: 10_000 }).toBe(true)
+    await page.goto(`${url}/v/archive/n/index`)
+    const row = (p: string) => tree(page).locator(`[data-path="${p}"]`)
+    await expand(page, '2025')
+    await expand(page, 'attachments')
+
+    // A note row: the reading items only.
+    await row('2025/retro').locator('a').click({ button: 'right' })
+    await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText([/^Open in new tab/, /^Open to the right/, 'Copy link', 'Show Markdown', /^(Un)?[Pp]in/])
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+
+    // A file row: Open and Copy link.
+    await row('2025/attachments/pic.png').hover()
+    await row('2025/attachments/pic.png').getByRole('button', { name: /More actions/ }).click()
+    await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText(['Open', 'Copy link'])
+    await page.keyboard.press('Escape')
+
+    // A folder row: no `⋯`, and a right-click opens nothing.
+    await expect(row('2025').getByRole('button', { name: /More actions/ })).toHaveCount(0)
+    await row('2025').locator('button.sb-row').click({ button: 'right' })
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    // No "+" to add at the root, and no row drags.
+    await expect(tree(page).getByRole('button', { name: 'Add a note to the root' })).toHaveCount(0)
+    await expect(tree(page).locator('[draggable="true"]')).toHaveCount(0)
   }
   finally {
     await instance.stop()

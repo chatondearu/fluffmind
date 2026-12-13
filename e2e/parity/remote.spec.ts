@@ -253,6 +253,99 @@ test.describe.serial('remote: edits and live updates (RS6)', () => {
     await expect.poll(() => existsSync(path.join(disk, 'rsa/archive/shot.png'))).toBe(false)
   })
 
+  // Card tree-move-2b-remote-e2e (PRD-047 § 6): the tree row menu on a remote vault whose
+  // server rewrites links (`relink`) and takes attachment writes, then a write refused because
+  // the server went away meanwhile.
+  test('tree row menu: Move to… a note and a folder, a file\'s Move, Rename and Delete, offline refusal', async ({ page, browser }) => {
+    test.setTimeout(120_000)
+    const server = await remoteTab(browser)
+    try {
+      await server.api('POST', '/api/notes?vault=handbook', { id: 'rt/a', content: '# Alpha\n\nSee [[rt/b]].\n' })
+      await server.api('POST', '/api/notes?vault=handbook', { id: 'rt/b', content: '# Beta\n' })
+      await server.api('POST', '/api/notes?vault=handbook', { id: 'rt/dir/c', content: '# Gamma\n' })
+      await server.api('POST', '/api/notes?vault=handbook', { id: 'rt/dest/keep', content: '# Keep\n' })
+      await server.api('POST', '/api/notes?vault=handbook', { id: 'rt/links', content: '# Remote links\n\n[[rt/dir/c]]\n' })
+      const upload = await server.tab.request.post(`${remote.url}/api/attachments?vault=handbook&name=p.png&folder=rt`, {
+        headers: { 'content-type': 'application/octet-stream' },
+        data: PNG,
+      })
+      expect(upload.status(), await upload.text()).toBe(201)
+    }
+    finally {
+      await server.close()
+    }
+    const disk = path.join(remoteDir, 'vaults/handbook')
+    const read = (file: string) => readFileSync(path.join(disk, file), 'utf8')
+    const tree = page.getByRole('navigation', { name: 'Vault' })
+    const row = (p: string) => tree.locator(`[data-path="${p}"]`)
+    const expand = async (folder: string) => {
+      const toggle = row(folder).locator('button.sb-row')
+      if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    }
+    const menu = async (p: string, item: RegExp) => {
+      await row(p).hover()
+      await row(p).getByRole('button', { name: /More actions/ }).click()
+      await page.getByRole('menuitem', { name: item }).click()
+    }
+    await openNote(page, 'rt/b')
+    await expand('rt')
+
+    // A note's Move to…: moved on the server, its link rewritten there, tab and URL follow.
+    await row('rt/b').locator('a').click({ button: 'right' })
+    await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText([/^Open in new tab/, /^Open to the right/, 'Copy link', 'Show Markdown', /^(Un)?[Pp]in/, 'Move to…', 'Rename…', 'Delete…'])
+    await page.getByRole('menuitem', { name: 'Move to…' }).click()
+    await page.getByRole('option', { name: 'rt/dest', exact: true }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Moved to rt/dest.' })).toContainText('1 link updated in 1 note.')
+    await expect(page).toHaveURL(new RegExp(`/v/${vault}/n/rt/dest/b$`))
+    await expect(page.getByRole('navigation', { name: 'Open notes' }).getByRole('link', { name: 'Beta' })).toHaveAttribute('href', /\/n\/rt\/dest\/b$/)
+    await expect.poll(() => existsSync(path.join(disk, 'rt/dest/b.md'))).toBe(true)
+    expect(existsSync(path.join(disk, 'rt/b.md'))).toBe(false)
+    expect(read('rt/a.md')).toBe('# Alpha\n\nSee [[rt/dest/b]].\n')
+
+    // A folder's Move to…: its note and the links to it follow.
+    await row('rt/dir').locator('button.sb-row').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Move to…' }).click()
+    await page.getByRole('option', { name: 'rt/dest', exact: true }).click()
+    await expect.poll(() => existsSync(path.join(disk, 'rt/dest/dir/c.md'))).toBe(true)
+    await expect.poll(() => read('rt/links.md')).toBe('# Remote links\n\n[[rt/dest/dir/c]]\n')
+
+    // A file row: the write items, then Rename (stem only), Move to… and Delete… on the server.
+    await expand('rt/attachments')
+    await row('rt/attachments/p.png').hover()
+    await row('rt/attachments/p.png').getByRole('button', { name: /More actions/ }).click()
+    await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText(['Open', 'Copy link', 'Move to…', 'Rename…', 'Delete…'])
+    await page.getByRole('menuitem', { name: 'Rename…' }).click()
+    const renameFile = page.getByRole('dialog', { name: 'Rename file' })
+    await renameFile.getByRole('textbox').fill('q')
+    await renameFile.getByRole('button', { name: /^Rename/ }).click()
+    await expect.poll(() => existsSync(path.join(disk, 'rt/attachments/q.png'))).toBe(true)
+    expect(existsSync(path.join(disk, 'rt/attachments/p.png'))).toBe(false)
+    await menu('rt/attachments/q.png', /^Move to/)
+    await page.getByRole('option', { name: 'rt/dest', exact: true }).click()
+    await expect.poll(() => existsSync(path.join(disk, 'rt/dest/q.png'))).toBe(true)
+    await expand('rt/dest')
+    await menu('rt/dest/q.png', /^Delete/)
+    await page.getByRole('button', { name: 'Delete file' }).click()
+    await expect.poll(() => existsSync(path.join(disk, 'rt/dest/q.png'))).toBe(false)
+
+    // The server stops while Rename… is open: the RS6 sentence, nothing changed.
+    await row('rt/a').locator('a').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Rename…' }).click()
+    const renameNote = page.getByRole('dialog', { name: 'Rename note' })
+    await renameNote.getByRole('textbox', { name: 'Name' }).fill('a2')
+    await remote.stop()
+    try {
+      await renameNote.getByRole('button', { name: 'Rename' }).click()
+      await expect(renameNote).toContainText('Dedibox is offline: nothing changed.')
+      expect(existsSync(path.join(disk, 'rt/a.md'))).toBe(true)
+      expect(existsSync(path.join(disk, 'rt/a2.md'))).toBe(false)
+    }
+    finally {
+      await remote.restart()
+    }
+  })
+
   test('updates resume after a remote restart, with no reload', async ({ page, browser }) => {
     test.setTimeout(120_000)
     const server = await remoteTab(browser)
