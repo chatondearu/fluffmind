@@ -319,8 +319,9 @@ a class in `server.rs::need` and a row in its route-table tests.
   `useBoardAutosave`'s `onSaved` and by `showBoard`), shows it with `noteSourceText`, and its
   `BoardFile` carries `frontmatterText` (Markdown mode's as typed; the board's own edits send the
   written text back while the properties still equal its `data`), which `useBoardAutosave` sends
-  instead of `frontmatter`. A refusal (`bad-frontmatter`) shows `note.frontmatterRefused`, the text
-  kept. A read without the field keeps the properties path. Browser check: the board test of
+  instead of `frontmatter`. A save's answer never replaces a newer text typed since it was sent
+  (`utils/note-source.ts` `writtenAfterSave`). A refusal (`bad-frontmatter`) shows
+  `board.frontmatterRefused`, the text kept. A read without the field keeps the properties path. Browser check: the board test of
   `e2e/parity/frontmatter-save.spec.ts` (app only).
 
 ## Onboarding (PRD-044 UI-8)

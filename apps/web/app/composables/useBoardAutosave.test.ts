@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 
+import { writtenAfterSave, type WrittenFrontmatter } from '../utils/note-source'
 import type { BoardFile } from './useBoardAutosave'
 
 // Nuxt auto-imports, stubbed before the module loads.
@@ -204,6 +205,42 @@ describe('useBoardAutosave', () => {
     // A comment typed there is an edit to save.
     file.value = { ...file.value!, frontmatterText: typed.replace('tags', '# new\ntags') }
     expect(saver.dirty.value).toBe(true)
+  })
+
+  it('a slow write\'s answer never replaces a newer frontmatter typed meanwhile (NoteBoard\'s onSaved)', async () => {
+    const T1 = '---\nkanban-plugin: basic # one\n---\n'
+    const T2 = '---\nkanban-plugin: basic # two\n---\n'
+    const data = { 'kanban-plugin': 'basic' }
+    let release = () => {}
+    fetch.mockImplementation(async (_url, init) => {
+      if (init?.method !== 'PUT') return { notes: [] }
+      if (puts().length === 1) await new Promise<void>((resolve) => { release = resolve })
+      return { contentHash: HASH_1, frontmatterText: init.body.frontmatterText }
+    })
+    // NoteBoard's board-mode file: the written text goes back while the properties match it.
+    const markdown = ref(true)
+    const written = ref<WrittenFrontmatter | null>({ text: T1, data })
+    const content = ref('## Todo\n')
+    const file = computed<BoardFile | null>(() => ({ content: content.value, frontmatter: data, frontmatterText: written.value?.text }))
+    const saver = useBoardAutosave({
+      vault: 'v',
+      id: 'b',
+      file,
+      contentHash: HASH_1,
+      onSaved: (saved, text) => { written.value = writtenAfterSave(written.value, saved, text, markdown.value) },
+    })
+    content.value = '## Doing\n'
+    const first = saver.saveNow()
+    // T2 typed, then back to the board (showBoard) while T1's write is in flight.
+    written.value = { text: T2, data }
+    markdown.value = false
+    release()
+    await first
+    expect(written.value).toEqual({ text: T2, data })
+    expect(saver.dirty.value).toBe(true)
+    await saver.flush()
+    expect(puts().map(([, init]) => init.body.frontmatterText)).toEqual([T1, T2])
+    expect(saver.dirty.value).toBe(false)
   })
 
   it('a lossless mode switch marks the new form clean', async () => {

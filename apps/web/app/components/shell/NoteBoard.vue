@@ -17,7 +17,7 @@ import { useI18n } from 'vue-i18n'
 import { useBoardAutosave, type BoardFile } from '../../composables/useBoardAutosave'
 import { useLeaveGuard } from '../../composables/useLeaveGuard'
 import { addCard, addColumn, boardBody, boardFromBody, deleteColumn, editCard, moveCard, moveColumn, renameColumn } from '../../utils/board'
-import { noteSourceText, parseNoteSourceFile, splitNoteSource, type WrittenFrontmatter } from '../../utils/note-source'
+import { noteSourceText, parseNoteSourceFile, splitNoteSource, writtenAfterSave, type WrittenFrontmatter } from '../../utils/note-source'
 import { otherPaneInVault, resolveWikilink, tagColor, type NoteDetail } from '../../utils/shell'
 import { onWindowClose } from '../../utils/window-close'
 
@@ -64,7 +64,7 @@ const { status, errorMessage, remote, dirty, markClean, flush, saveNow } = useBo
   file,
   contentHash: props.note.contentHash,
   onSaved(saved, text) {
-    if (typed) written.value = typeof text === 'string' ? { text, data: JSON.parse(JSON.stringify(saved.frontmatter)) } : null
+    if (typed) written.value = writtenAfterSave(written.value, saved, text, markdown.value)
   },
 })
 

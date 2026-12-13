@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { buildNoteSourceFile, noteSourceText, parseNoteSourceFile, splitNoteSource } from './note-source'
+import { buildNoteSourceFile, noteSourceText, parseNoteSourceFile, splitNoteSource, writtenAfterSave } from './note-source'
 
 describe('Markdown mode frontmatter as written (PRD-049 D17)', () => {
   const text = '---\n# props\ntitle: \'Quoted\' # c\ntags: [a, b]\nlist:\n  - x\n---\n'
@@ -20,6 +20,20 @@ describe('Markdown mode frontmatter as written (PRD-049 D17)', () => {
     expect(splitNoteSource('﻿---json\n{"a": 1}\n---\r\n\nB')).toEqual({ frontmatterText: '---json\n{"a": 1}\n---\r\n', content: '\nB' })
     expect(splitNoteSource('Body')).toEqual({ frontmatterText: '', content: 'Body' })
     expect(splitNoteSource('---\na: 1\nnot closed')).toEqual({ frontmatterText: '', content: '---\na: 1\nnot closed' })
+  })
+
+  it('a board keeps a newer text over an older save\'s answer (writtenAfterSave)', () => {
+    const t2 = { text: '---\na: 2 # two\n---\n', data: { a: 2 } }
+    const sent = { frontmatter: { a: 1 }, frontmatterText: '---\na: 1 # one\n---\n' }
+    // On the board, T2 typed since T1 was sent: kept, whatever T1 read as.
+    expect(writtenAfterSave(t2, sent, sent.frontmatterText, false)).toBe(t2)
+    // The answer of the text still shown, or any answer in Markdown mode (showBoard sets it next).
+    expect(writtenAfterSave({ text: sent.frontmatterText, data: { a: 1 } }, sent, sent.frontmatterText, false))
+      .toEqual({ text: sent.frontmatterText, data: { a: 1 } })
+    expect(writtenAfterSave(t2, sent, sent.frontmatterText, true)).toEqual({ text: sent.frontmatterText, data: { a: 1 } })
+    // A properties save (no text sent) takes the answer; none from an older server: null.
+    expect(writtenAfterSave(t2, { frontmatter: { a: 3 } }, 'a: 3\n', false)).toEqual({ text: 'a: 3\n', data: { a: 3 } })
+    expect(writtenAfterSave(null, sent, undefined, true)).toBeNull()
   })
 
   it('leaves the binary to refuse what only js-yaml 3 refuses (an unknown tag): the e2e relies on it', () => {
