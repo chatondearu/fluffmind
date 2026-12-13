@@ -1,6 +1,6 @@
 ---
 title: "feat(web): `[[` autocomplete in the Markdown source view"
-status: ready
+status: in-review
 priority: P2
 updated: 2026-12-13
 blocked_by: []
@@ -33,10 +33,10 @@ is in the lockfile (via `@codemirror/lang-yaml`) but not a direct dependency.
 
 ## Acceptance
 
-- [ ] Typing `[[` opens the palette in link mode; picking a note writes `[[<id>]]` in place of the
+- [x] Typing `[[` opens the palette in link mode; picking a note writes `[[<id>]]` in place of the
       `[[`, picking a file writes `attachmentLink`'s text; Escape leaves `[[` as typed; the caret
       lands after the link; works in notes and boards.
-- [ ] Unit tests (the trigger and the insert) and `e2e/parity/source-view.spec.ts` on the `app`
+- [x] Unit tests (the trigger and the insert) and `e2e/parity/source-view.spec.ts` on the `app`
       target; `pnpm lint`, `typecheck`, `test` green; the entry bundle unchanged (ADR-030 § 4).
 
 ## Overlaps

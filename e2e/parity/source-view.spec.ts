@@ -203,6 +203,75 @@ test('wikilinks open from the source view: modifier clicks and ⌘Enter, notes a
   }
 })
 
+test('`[[` in the source view picks a note or a file in the palette, notes and boards', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  const { startInstance } = await import('./instances.mjs')
+  const out = path.join(__dirname, '../../target/parity-source-pick')
+  const instance = await startInstance({ bin, out, port: await freePort(), only: 'handbook' })
+  try {
+    const vault = path.join(out, 'vaults/handbook')
+    const note = path.join(vault, 'guides/pick.md')
+    const boardFile = path.join(vault, 'pick-board.md')
+    writeFileSync(note, '# Pick\n\nStart\n')
+    writeFileSync(boardFile, '---\nkanban-plugin: basic\n---\n\n## To do\n\n- [ ] Card\n')
+    writeFileSync(path.join(vault, 'guides/pic.png'), Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'))
+    for (const id of ['guides/pick', 'pick-board'])
+      await expect.poll(async () => (await page.request.get(`${instance.url}/api/notes/${id}?vault=handbook`)).status()).toBe(200)
+    await expect.poll(async () => (await page.request.get(`${instance.url}/api/attachments?vault=handbook`)).text()).toContain('guides/pic.png')
+
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`${instance.url}/v/handbook/n/guides/pick`)
+    await expect(page.getByRole('main').getByText('Start')).toBeVisible()
+    await page.keyboard.press('ControlOrMeta+Shift+M')
+    const source = page.getByRole('textbox', { name: 'Markdown source of Pick' })
+    await expect(page.locator('.cm-editor')).toBeVisible()
+    await source.click()
+    // The end of the last line (the file ends with a newline).
+    await page.keyboard.press('ControlOrMeta+End')
+    await page.keyboard.press('ArrowLeft')
+
+    // A note: `[[<id>]]` in place of the `[[`, the caret after it, the focus back in the view.
+    const picker = page.getByRole('dialog', { name: 'Link to which note?' })
+    await page.keyboard.type(' [[')
+    await picker.getByRole('combobox').fill('guides/onboarding')
+    await picker.getByRole('option').first().click()
+    await expect(source).toBeFocused()
+    await page.keyboard.type('!')
+    await expect.poll(() => readFileSync(note, 'utf8')).toContain('Start [[guides/onboarding]]!\n')
+
+    // Escape keeps `[[` as typed.
+    await page.keyboard.type(' [[')
+    await expect(picker).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(picker).toBeHidden()
+    await expect(source).toBeFocused()
+    await page.keyboard.type('x]]')
+    await expect.poll(() => readFileSync(note, 'utf8')).toContain('Start [[guides/onboarding]]! [[x]]\n')
+
+    // A file: `attachmentLink`'s text.
+    await page.keyboard.type(' [[')
+    await picker.getByRole('combobox').fill('pic')
+    await picker.getByRole('option', { name: /^pic\.png/ }).click()
+    await expect.poll(() => readFileSync(note, 'utf8')).toContain('Start [[guides/onboarding]]! [[x]] [[pic.png]]\n')
+
+    // A board's Markdown mode too (the mode is the vault's: still Markdown).
+    await page.goto(`${instance.url}/v/handbook/n/pick-board`)
+    const boardSource = page.getByRole('textbox', { name: /^Markdown source of / })
+    await expect(page.locator('.cm-editor')).toBeVisible()
+    await boardSource.click()
+    await page.keyboard.press('ControlOrMeta+End')
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.type(' [[')
+    await picker.getByRole('combobox').fill('guides/onboarding')
+    await picker.getByRole('option').first().click()
+    await expect.poll(() => readFileSync(boardFile, 'utf8')).toContain('- [ ] Card [[guides/onboarding]]')
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
 test('a read member opens a source-view link but never creates its note', async ({ page }) => {
   const bin = process.env.PARITY_APP_BIN
   test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
