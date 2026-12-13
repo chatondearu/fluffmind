@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Point Formula/fluffmind.rb at a published release: rewrites `version` and the three sha256
 # values from the release's own archives (hashed here, then cross-checked with its SHA256SUMS).
+# Also points the Nix package (nix/fluffmind-desktop.json) at its linux-x64-desktop archive.
 #
 # Usage: scripts/bump-formula.sh <version>   (e.g. 2.0.0-beta.3, no leading "v")
 # Needs: gh (signed in), shasum or sha256sum. Commit the result on a branch and open a PR.
@@ -15,7 +16,9 @@ fi
 root="$(cd "$(dirname "$0")/.." && pwd)"
 formula="$root/Formula/fluffmind.rb"
 repo="chatondearu/fluffmind"
-targets=(darwin-arm64 darwin-x64 linux-x64)
+nixjson="$root/nix/fluffmind-desktop.json"
+# The formula's three, then the Nix package's (sums[3]).
+targets=(darwin-arm64 darwin-x64 linux-x64 linux-x64-desktop)
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -53,10 +56,11 @@ awk -v ver="$version" -v a="${sums[0]}" -v x="${sums[1]}" -v l="${sums[2]}" '
 
 # Self-check: the version and every hash landed exactly once.
 grep -qx "  version \"$version\"" "$tmp/fluffmind.rb" || { echo "version line not rewritten" >&2; exit 1; }
-for i in "${!targets[@]}"; do
+for i in 0 1 2; do
   [[ "$(grep -c "sha256 \"${sums[$i]}\"" "$tmp/fluffmind.rb")" == 1 ]] || { echo "${targets[$i]} sha256 not rewritten" >&2; exit 1; }
 done
 
 cp "$tmp/fluffmind.rb" "$formula"
-echo "Formula/fluffmind.rb -> $version"
+printf '{\n  "version": "%s",\n  "sha256": "%s"\n}\n' "$version" "${sums[3]}" >"$nixjson"
+echo "Formula/fluffmind.rb, nix/fluffmind-desktop.json -> $version"
 for i in "${!targets[@]}"; do echo "  ${targets[$i]} ${sums[$i]}"; done

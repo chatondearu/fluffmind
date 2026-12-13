@@ -56,6 +56,20 @@ binary and no JavaScript runtime.
    x64 build stays static musl and the Docker image builds without it: WebKitGTK is a dynamic
    library. CI's `rust` job clippies the feature on Linux (with WebKitGTK installed) so its code
    stays checked; the macOS and Windows builds of it run in `release-portable.yml`.
+   **Amended 2026-12-13 (owner, ships in 2.0.0-beta.7):** Linux gets the window too, as a
+   **second** archive, `fluffmind-linux-x64-desktop.tar.gz`: a glibc, dynamically linked build
+   with `window` (wry/tao on WebKitGTK 4.1), built on `ubuntu-22.04` (glibc 2.35 is its floor),
+   laid out as a prefix (`bin/fluffmind`, `share/applications/fluffmind.desktop`, the PWA icon
+   under `share/icons/hicolor/512x512/apps/`, `share/doc/fluffmind/INSTALL` naming the runtime
+   dependency `libwebkit2gtk-4.1-0` / `webkit2gtk4.1`), so `tar -xzf … -C ~/.local` installs it.
+   The static musl `fluffmind-linux-x64` archive, the image and the Homebrew formula stay
+   without the window. NixOS gets it from the flake: `packages.x86_64-linux.fluffmind-desktop`
+   (`nix/fluffmind-desktop.nix`) fetches that archive and patches it against nixpkgs' WebKitGTK
+   (`autoPatchelfHook`, `wrapGAppsHook3`); its version and hash (`nix/fluffmind-desktop.json`)
+   are bumped with the formula after each release (`scripts/bump-formula.sh`). On Linux every
+   refusal of § 2 stays (no `DISPLAY` / `WAYLAND_DISPLAY`, a container, `--no-open`,
+   `--browser`); GTK failing to start at run time (tao panics there) is caught and the browser
+   opens instead, logged.
 6. **`Fluffmind.app`.** The macOS archives also hold `Fluffmind.app`: `Info.plist` (bundle id
    `io.github.chatondearu.fluffmind`; `CFBundleShortVersionString` the Cargo version's `x.y.z`,
    `CFBundleVersion` one build number growing with every version: major·1000000 + minor·10000 +
@@ -82,7 +96,14 @@ binary and no JavaScript runtime.
   tao 0.34: the process ends without the page's saves (the last 1.5 s of edits, the autosave
   debounce). Same card.
 - The window is not signed or notarized, like the binary ([[../board/release-macos-signing|release-macos-signing]]).
-- Linux users keep the browser unless they build with `--features window` and WebKitGTK.
+- ~~Linux users keep the browser unless they build with `--features window` and WebKitGTK.~~
+  Amended 2026-12-13: Linux users choose the archive. `fluffmind-linux-x64-desktop` opens the
+  window but needs WebKitGTK 4.1 and glibc ≥ 2.35 installed: it is dynamically linked, so a
+  missing library stops it at load ("cannot open shared object file") before any fallback can
+  run; `fluffmind-linux-x64` (static) keeps the browser and needs nothing. One more release
+  matrix entry (about the time of the macOS ones) and one more bump in the formula PR. The Nix
+  package repackages the release binary rather than building from source (no Cargo/pnpm build
+  in Nix to maintain); it cannot build before the first release that has the archive.
 
 ## Alternatives considered
 

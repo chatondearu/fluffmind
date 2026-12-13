@@ -24,6 +24,14 @@
         packages = {
           default = fluffmind-cli;
           inherit fluffmind-cli;
+        } // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          # The release's Linux desktop build (native window), WebKitGTK from nixpkgs.
+          fluffmind-desktop = pkgs.callPackage ./nix/fluffmind-desktop.nix { };
+        };
+
+        # `cargo build -p fluffmind-server --features window` on NixOS (WebKitGTK headers).
+        devShells.window = pkgs.mkShell {
+          packages = with pkgs; [ cargo rustc clippy rustfmt pkg-config webkitgtk_4_1 gtk3 libsoup_3 ];
         };
 
         # Daily Node/pnpm: prefer Mise (mise.toml). This flake remains the hermetic fallback.
