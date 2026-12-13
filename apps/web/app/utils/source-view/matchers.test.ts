@@ -53,10 +53,10 @@ describe('source view matchers', () => {
     expect(all(CALLOUT, '> [!note]- Folded')).toEqual(['[!note]-'])
   })
 
-  it('finds tags after a space or at a line start, never a heading or a bare number', () => {
+  it('finds tags after a space or at a line start, a bare number included', () => {
     // A tag stops at a character a tag cannot hold (`.`).
     expect(all(TAG)).toEqual(['#ops', '#release/1'])
-    expect(all(TAG, '#start and # heading and #42 and a#b')).toEqual(['#start'])
+    expect(all(TAG, '#start and # heading and #42 and a#b')).toEqual(['#start', '#42'])
   })
 })
 

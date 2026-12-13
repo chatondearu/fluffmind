@@ -75,19 +75,19 @@ const markdownSource = new Language(
  * the match's two first and two last characters (`[[` `]]`) also get `<cls>-bracket` (DESIGN.md
  * `syntax.mark`); three ranges side by side, never nested.
  */
-function marks(regexp: RegExp, cls: string, brackets = false) {
+function marks(regexp: RegExp, cls: string, brackets = false, skip?: (state: EditorState, from: number) => boolean) {
   const decoration = Decoration.mark({ class: cls })
   const bracket = Decoration.mark({ class: `${cls} ${cls}-bracket` })
-  const matcher = new MatchDecorator(brackets
-    ? {
-        regexp,
-        decorate: (add, from, to) => {
-          add(from, from + 2, bracket)
-          add(from + 2, to - 2, decoration)
-          add(to - 2, to, bracket)
-        },
-      }
-    : { regexp, decoration })
+  const matcher = new MatchDecorator({
+    regexp,
+    decorate: (add, from, to, _match, view) => {
+      if (skip?.(view.state, from)) return
+      if (!brackets) return add(from, to, decoration)
+      add(from, from + 2, bracket)
+      add(from + 2, to - 2, decoration)
+      add(to - 2, to, bracket)
+    },
+  })
   return ViewPlugin.fromClass(class {
     decorations: DecorationSet
     constructor(view: EditorView) {
@@ -95,9 +95,25 @@ function marks(regexp: RegExp, cls: string, brackets = false) {
     }
 
     update(update: ViewUpdate) {
-      this.decorations = matcher.updateDeco(update, this.decorations)
+      // `skip` reads the syntax tree, which may finish parsing after the text change.
+      this.decorations = skip && syntaxTree(update.startState) !== syntaxTree(update.state)
+        ? matcher.createDeco(update.view)
+        : matcher.updateDeco(update, this.decorations)
     }
   }, { decorations: v => v.decorations })
+}
+
+/** A `#` in code, a heading, a link, an image or a wikilink is no tag (the server's rule). */
+function untagged(state: EditorState, from: number): boolean {
+  const line = state.doc.lineAt(from)
+  const at = from - line.from
+  if ([WIKILINK, EMBED].some(re => [...line.text.matchAll(re)].some(m => at > m.index && at < m.index + m[0].length))) return true
+  for (let node: ReturnType<typeof syntaxTree>['topNode'] | null = syntaxTree(state).resolveInner(from, 1); node; node = node.parent) {
+    if (/^(?:FencedCode|CodeBlock|InlineCode|ATXHeading\d|SetextHeading\d|Image)$/.test(node.name)) return true
+    // Brackets alone (`[see #x]`) are text, not a link.
+    if (node.name === 'Link' && (node.getChild('URL') || node.getChild('LinkLabel'))) return true
+  }
+  return false
 }
 
 /** A `fence-bg` fill on every line of a fenced code block. */
@@ -226,7 +242,7 @@ export function createSourceView(options: SourceViewOptions): SourceView {
         marks(EMBED, 'cm-embed'),
         marks(WIKILINK, 'cm-wikilink', true),
         marks(CALLOUT, 'cm-callout'),
-        marks(TAG, 'cm-tag'),
+        marks(TAG, 'cm-tag', false, untagged),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !update.transactions.some(tr => tr.annotation(external)))
             options.onChange(update.state.doc.toString())

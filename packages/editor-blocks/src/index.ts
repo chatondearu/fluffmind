@@ -10,7 +10,7 @@ export type { CodeHighlight, HighlightToken, RoleStyle, SyntaxRole } from './cod
 export type { EditorFiles, FileView } from './files'
 export type { PreviewLinks } from './inline-dom'
 export { writeInlinesToDom } from './inline-dom'
-export { blockKind, blockToLine, convertBlock, isLineBlock, lineToBlock, splitLine } from './line-block'
+export { blockKind, blockToLine, convertBlock, isLineBlock, lineInlines, linePreview, lineToBlock, splitLine } from './line-block'
 export {
   assignBlockIds,
   ensureTrailingSentinel,

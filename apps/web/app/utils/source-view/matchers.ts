@@ -8,8 +8,11 @@ export const EMBED = /!\[\[[^\]\n]+\]\]/g
 export const WIKILINK = /(?<!!)\[\[[^\]\n]+\]\]/g
 /** `[!note]`, `[!warning]-`: a callout's marker. */
 export const CALLOUT = /\[![\w-]+\][+-]?/g
-/** `#tag`, `#area/sub` after a space or at a line start, with at least one letter. */
-export const TAG = /(?<=^|\s)#[\p{L}\d_/-]*\p{L}[\p{L}\d_/-]*/gmu
+/**
+ * `#tag`, `#area/sub`, `#2024` after a space or at a line start: the server's `extract_tags`
+ * classes. Code, headings, links and wikilinks are left out by the view (`index.ts`).
+ */
+export const TAG = /(?<=^|\p{White_Space})#[\p{Alphabetic}\p{N}_/-]+/gmu
 
 /** Where a link opened from the source view goes (card markdown-source-wikilink-click). */
 export type LinkOpen = 'here' | 'tab' | 'right'

@@ -599,10 +599,9 @@ fn scan_markdown(content: &str) -> (Option<String>, Vec<WikiLink>, Vec<String>) 
 }
 
 /// The editor chips' rule (`packages/editor-blocks/src/inline-dom.ts` `TAG_RE`,
-/// `/(^|\s)#([\p{L}\p{N}_/-]+)/gu`) over one text run, outside its wikilinks; new tags only.
+/// `/(^|\p{White_Space})#([\p{Alphabetic}\p{N}_/-]+)/gu`) over one text run, outside its
+/// wikilinks; new tags only. Shared cases: `apps/web/app/utils/fixtures/inline-tags.json`.
 fn extract_tags(text: &str, out: &mut Vec<String>) {
-    // shortcut: `is_alphabetic` / `is_whitespace` stand for JS `\p{L}` / `\s` (they differ on
-    // a few marks and U+0085 / U+FEFF); add a Unicode category crate if that ever matters.
     let tag_char = |c: char| c.is_alphabetic() || c.is_numeric() || matches!(c, '_' | '/' | '-');
     let wikilinks: Vec<(usize, usize)> = wikilink_spans(text)
         .into_iter()
@@ -1446,6 +1445,18 @@ mod tests {
             links("[[a]][[b|B]]"),
             vec![link("a", None), link("b", Some("B"))]
         );
+    }
+
+    #[test]
+    fn body_tags_match_the_shared_table() {
+        let table: Value = serde_json::from_str(include_str!(
+            "../../../apps/web/app/utils/fixtures/inline-tags.json"
+        ))
+        .unwrap();
+        for case in table.as_array().unwrap() {
+            let tags = parse_note(case["markdown"].as_str().unwrap()).unwrap().tags;
+            assert_eq!(serde_json::json!(tags), case["tags"], "{}", case["name"]);
+        }
     }
 
     #[test]

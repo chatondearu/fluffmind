@@ -3,6 +3,7 @@
 // sets its type. Offsets here are offsets in that raw line.
 import { blockPlainText, createEmptyBlock } from './block-text'
 import { parseCalloutHead } from './callouts'
+import type { PreviewLinks } from './inline-dom'
 import { inlinesToMarkdown, parseInlineMarkdown } from './inlines'
 import { isListBlock, listIndent } from './list-utils'
 import type { EditorMutation } from './list-behavior'
@@ -32,6 +33,11 @@ export function blockKind(block: BlockNode): string {
 export function lineInlines(block: BlockNode): InlineNode[] {
   const inlines = isListBlock(block) ? block.children?.[0]?.children?.[0]?.inlines : block.inlines
   return inlines?.length ? inlines : [{ type: 'text', value: '' }]
+}
+
+/** A heading holds no tag (card ui-redesign-inline-tags, D1.1): no chips in it. */
+export function linePreview(block: BlockNode, preview?: PreviewLinks): PreviewLinks | undefined {
+  return preview && block.type === 'heading' ? { ...preview, noTags: true } : preview
 }
 
 function withInlines(block: BlockNode, inlines: InlineNode[]): BlockNode {

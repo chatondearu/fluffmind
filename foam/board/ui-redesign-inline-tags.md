@@ -41,9 +41,13 @@ Three `#tag` rules exist today: the prototype's (`(^|\s)#([\w-]+)`), the editor 
 - [x] `noteTags` merges them (frontmatter first), so the sidebar, palette, tag view, rail and graph
       (Tag filter, colour by tag) show the prototype's 12 Handbook tags; `shell.test.ts` for the merge
       (`graph.filters` now checks the 12 options on both targets).
-- [ ] `pnpm run parity` clean; `e2e/parity` items `shell.tags`, `palette.tag-view`, screen `tag`
+- [x] `pnpm run parity` clean; `e2e/parity` items `shell.tags`, `palette.tag-view`, screen `tag`
       and the graph Tag filter pass on the `app` target; `cargo test`, `pnpm lint`, `typecheck`,
-      `test` green; `cda-design-loop` run.
+      `test` green.
+- [ ] `cda-design-loop` run.
+- [x] Review 2026-12-13 (decisions 1a, 2a): the server, the editor chips and the source view give
+      the same tags on one table (`utils/fixtures/inline-tags.json`); no chip or colour for a `#`
+      in a heading or link text.
 
 ## Overlaps
 
