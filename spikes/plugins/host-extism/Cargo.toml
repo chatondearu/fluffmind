@@ -1,0 +1,13 @@
+[package]
+name = "host-extism"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+full = ["extism/default"]
+
+[dependencies]
+common.workspace = true
+serde_json.workspace = true
+extism = { version = "1.42", default-features = false, features = ["http"] }

@@ -1,0 +1,16 @@
+# Throwaway spike (foam/research/plugin-tech-comparison.md). Its own workspace:
+# never a member of the root workspace, never a dependency of crates/*.
+[workspace]
+resolver = "2"
+members = ["common", "host-baseline", "host-wasmtime", "host-extism", "host-stdio", "host-rhai", "plugin-stdio"]
+
+[workspace.dependencies]
+common = { path = "common" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "2", default-features = false }
+
+# Same as the product's release profile (root Cargo.toml).
+[profile.release]
+strip = true
+lto = "thin"
