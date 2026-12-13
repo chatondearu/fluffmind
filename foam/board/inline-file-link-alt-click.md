@@ -1,6 +1,6 @@
 ---
 title: "feat(web): inline [[file]] links act like file chips"
-status: in-progress
+status: review
 priority: P2
 updated: 2026-12-13
 blocked_by: []
