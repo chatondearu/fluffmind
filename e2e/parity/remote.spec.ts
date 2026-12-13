@@ -314,7 +314,7 @@ test.describe.serial('remote: edits and live updates (RS6)', () => {
     await expand('rt/attachments')
     await row('rt/attachments/p.png').hover()
     await row('rt/attachments/p.png').getByRole('button', { name: /More actions/ }).click()
-    await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText(['Open', 'Copy link', 'Move to…', 'Rename…', 'Delete…'])
+    await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText(['Open', /^Open to the right/, 'Copy link', 'Move to…', 'Rename…', 'Delete…'])
     await page.getByRole('menuitem', { name: 'Rename…' }).click()
     const renameFile = page.getByRole('dialog', { name: 'Rename file' })
     await renameFile.getByRole('textbox').fill('q')
