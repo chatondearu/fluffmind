@@ -5,17 +5,17 @@
 class Fluffmind < Formula
   desc "Self-hostable, Git-backed notes app in one binary"
   homepage "https://github.com/chatondearu/fluffmind"
-  version "2.0.0-beta.6"
+  version "2.0.0-beta.7"
   license "MIT"
 
   on_macos do
     on_arm do
       url "https://github.com/chatondearu/fluffmind/releases/download/v#{version}/fluffmind-darwin-arm64.tar.gz"
-      sha256 "1f220fcc502a6608762999ecbfdd94b0aac8d9fb8fa196198514b257e8e5e514"
+      sha256 "577430cc4818d547280ddd100a61c8bb28eb6d1ef41a15b12f3edd48710e7550"
     end
     on_intel do
       url "https://github.com/chatondearu/fluffmind/releases/download/v#{version}/fluffmind-darwin-x64.tar.gz"
-      sha256 "9b1325228613157df20e719c355811060ca33bc1a35e8f3cce693342c1b8c382"
+      sha256 "4da903f48c9e36da33c968e744c21855a5afb87d1d5c04e949887b482cb0ece0"
     end
   end
 
@@ -23,7 +23,7 @@ class Fluffmind < Formula
   on_linux do
     on_intel do
       url "https://github.com/chatondearu/fluffmind/releases/download/v#{version}/fluffmind-linux-x64.tar.gz"
-      sha256 "1c31b543c00277974f6da16a697c45e0ca0fdb37eb717718a0885e4bdf347d3d"
+      sha256 "fe87c24efe44b669e9c95a9355a34026a94acc278986e43b71e06fed126324c6"
     end
   end
 
