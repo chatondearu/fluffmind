@@ -29,6 +29,29 @@ function splitFence(raw: string): { block: string, language: string, content: st
   return { block: body.slice(0, close).replace(/\r(?=\n|$)/g, ''), language: language.trim().toLowerCase(), content: after }
 }
 
+/** A note's frontmatter as written (fences included, `''`: none) and the properties it read as. */
+export interface WrittenFrontmatter {
+  text: string
+  data: Record<string, unknown>
+}
+
+/** The frontmatter as typed, fences included, and the body, cut where `splitFence` cuts. */
+export function splitNoteSource(raw: string): { frontmatterText: string, content: string } {
+  if (raw.charCodeAt(0) === 0xFEFF) raw = raw.slice(1)
+  const fence = splitFence(raw)
+  if (!fence) return { frontmatterText: '', content: raw }
+  return { frontmatterText: raw.slice(0, raw.length - fence.content.length), content: fence.content }
+}
+
+/**
+ * Markdown mode's file (PRD-049 D17): the frontmatter as last read or saved, byte for byte,
+ * while the properties are still what it read as; else rebuilt from them.
+ */
+export function noteSourceText(frontmatter: Record<string, unknown>, content: string, written: WrittenFrontmatter | null): string {
+  if (written && JSON.stringify(written.data) === JSON.stringify(frontmatter)) return written.text + content
+  return buildNoteSourceFile(frontmatter, content)
+}
+
 /**
  * Build a note file with optional YAML frontmatter.
  * Browser-safe (no gray-matter / Node Buffer).

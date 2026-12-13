@@ -93,7 +93,7 @@ async fn notes_and_folders_work_like_the_node_api() {
     assert_eq!(file, "---\ntags:\n  - a\n---\n# Ideas\n");
     assert_eq!(
         body,
-        json!({ "committed": false, "pushed": false, "contentHash": sha256(&file) })
+        json!({ "committed": false, "pushed": false, "contentHash": sha256(&file), "frontmatterText": "---\ntags:\n  - a\n---\n" })
     );
     let (status, _) = send(&app, Method::POST, "/api/notes", Some(note)).await;
     assert_eq!(status, StatusCode::CONFLICT, "POST never overwrites");
@@ -104,7 +104,7 @@ async fn notes_and_folders_work_like_the_node_api() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         body["note"],
-        json!({ "id": "ideas", "title": "Ideas", "frontmatter": { "tags": ["a"] }, "content": "# Ideas\n", "contentHash": sha256(&file) })
+        json!({ "id": "ideas", "title": "Ideas", "frontmatter": { "tags": ["a"] }, "content": "# Ideas\n", "contentHash": sha256(&file), "frontmatterText": "---\ntags:\n  - a\n---\n" })
     );
     assert_eq!(body["backlinks"], json!([]));
 
@@ -135,6 +135,8 @@ async fn notes_and_folders_work_like_the_node_api() {
         json!({}),
         json!({ "content": "x", "frontmatter": ["a"] }),
         json!({ "content": "x", "expectedContentHash": "abc" }),
+        json!({ "content": "x", "frontmatterText": 1 }),
+        json!({ "content": "x", "frontmatter": {}, "frontmatterText": "" }),
     ] {
         let (status, _) = send(&app, Method::PUT, "/api/notes/ideas", Some(bad.clone())).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
@@ -346,6 +348,67 @@ async fn a_save_sending_back_the_read_frontmatter_keeps_it_as_written() {
             .replace("tags: [a]\n", "tags: [a, b]\n")
             .replace(" <!-- c -->", "")
     );
+}
+
+#[tokio::test]
+async fn markdown_mode_reads_and_writes_the_frontmatter_as_typed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("n.md");
+    let block = "---\n# props\ntitle: 'Quoted' # c\ntags: [a, b]\nlist:\n  - x\n---\n";
+    std::fs::write(&path, format!("\u{feff}{block}Body\n")).unwrap();
+    let app = app(dir.path());
+    let (_, body) = send(&app, Method::GET, "/api/notes/n", None).await;
+    assert_eq!(
+        body["note"]["frontmatterText"], block,
+        "byte for byte, no BOM"
+    );
+    let hash = body["note"]["contentHash"].clone();
+
+    // An edit typed there is written as typed: comments, quotes and list styles kept.
+    let typed = block.replace("list:", "# new\nlist:");
+    let save =
+        json!({ "content": "Body\n", "frontmatterText": typed, "expectedContentHash": hash });
+    let (status, answer) = send(&app, Method::PUT, "/api/notes/n", Some(save)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let file = format!("{typed}Body\n");
+    assert_eq!(read(&path), file);
+    assert_eq!(answer["contentHash"], sha256(&file));
+    assert_eq!(answer["frontmatterText"], typed);
+
+    // A block the index would not read is refused with its reason; nothing written.
+    for bad in [
+        "---\na: [\n---\n",
+        "---\na: 1\na: 2\n---\n",
+        "---\n- a\n---\n",
+        "---js\n({ a: 1 })\n---\n",
+        "---\na: 1\n",
+        "---\na: 1\n---\nmore\n",
+    ] {
+        let save = json!({ "content": "Body\n", "frontmatterText": bad, "expectedContentHash": sha256(&file) });
+        let (status, answer) = send(&app, Method::PUT, "/api/notes/n", Some(save)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad:?}");
+        assert_eq!(answer["reason"], "bad-frontmatter", "{answer}");
+        assert_eq!(read(&path), file, "{bad:?}");
+    }
+
+    // The conflict rule is the same: a stale hash is a 409.
+    let stale =
+        json!({ "content": "x", "frontmatterText": "", "expectedContentHash": sha256("old") });
+    let (status, _) = send(&app, Method::PUT, "/api/notes/n", Some(stale)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(read(&path), file);
+
+    // An empty text removes the block; the read then answers "".
+    let none =
+        json!({ "content": "Body\n", "frontmatterText": "", "expectedContentHash": sha256(&file) });
+    let (status, answer) = send(&app, Method::PUT, "/api/notes/n", Some(none)).await;
+    assert_eq!(
+        (status, &answer["frontmatterText"]),
+        (StatusCode::OK, &json!(""))
+    );
+    assert_eq!(read(&path), "Body\n");
+    let (_, body) = send(&app, Method::GET, "/api/notes/n", None).await;
+    assert_eq!(body["note"]["frontmatterText"], "");
 }
 
 #[tokio::test]

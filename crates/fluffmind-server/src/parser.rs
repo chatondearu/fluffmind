@@ -138,6 +138,18 @@ pub(crate) fn frontmatter_block(raw: &str) -> Option<Range<usize>> {
     fence(raw).map(|fence| fence.block)
 }
 
+/// A note's closed frontmatter as written, fences included, up to where the body starts (the
+/// byte order mark left out); `""` without one. Markdown mode shows it (PRD-049 D17).
+pub fn frontmatter_text(raw: &str) -> &str {
+    match fence(raw) {
+        Some(fence) if fence.closed => {
+            let start = if raw.starts_with('\u{feff}') { 3 } else { 0 };
+            &raw[start..fence.body]
+        }
+        _ => "",
+    }
+}
+
 /// gray-matter's split (`fence`). Also the frontmatter title: an unclosed block has none
 /// (gray-matter still reads it as frontmatter).
 fn split_frontmatter(raw: &str) -> Result<(Value, String, Option<String>), String> {

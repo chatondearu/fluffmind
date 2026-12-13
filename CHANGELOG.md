@@ -43,6 +43,11 @@ All notable changes to Fluffmind are listed here. The format follows
 - **Links to a heading or a block point at their note.** `[[note#Heading]]` and
   `[[note#^block]]` now count as links to `note` in its backlinks, the graph and the note's
   links, and a click opens `note` (at its top) instead of creating a note named `note#Heading`.
+- **Markdown mode shows and saves a note's frontmatter as written** (PRD-049 D17). Comments,
+  quotes and list styles appear byte for byte, and what you type there is saved as typed. A
+  frontmatter that does not read as properties is not saved: the editor says why and keeps
+  your text. With a remote server on an older version, Markdown mode saves the properties as
+  before.
 
 ## [2.0.0-beta.6] - 2026-12-13
 

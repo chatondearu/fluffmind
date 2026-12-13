@@ -3,7 +3,7 @@
 // item: the prototype writes no file.
 import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { expect, freePort, test } from './parity'
+import { expect, expectSource, freePort, test } from './parity'
 
 const HEAD = `---
 # owner
@@ -94,6 +94,79 @@ test('a changed key keeps its comment and its list style (note-frontmatter-patch
     await expect.poll(read).toContain('aliases: [one, two, three]\n')
     await edit('tags', 'a, b')
     await expect.poll(read).toContain('tags:\n    - a\n    - b\n---\n')
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
+// PRD-049 D17 (card note-frontmatter-source-fidelity): Markdown mode shows the frontmatter as
+// written and saves it as typed; a block the binary would not read is refused, nothing written.
+const TYPED = `---
+# owner
+title: Typed   # shown in the header
+status: 'draft'
+tags: [one, two]
+list:
+  - x
+kind: plain
+---
+`
+
+test('Markdown mode shows and saves the frontmatter text as typed (PRD-049 D17)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  const { startInstance } = await import('./instances.mjs')
+  const out = path.join(__dirname, '../../target/parity-frontmatter-source')
+  const instance = await startInstance({ bin, out, port: await freePort(), only: 'handbook' })
+  try {
+    const file = path.join(out, 'vaults/handbook/guides/typed.md')
+    writeFileSync(file, TYPED + BODY)
+    const read = () => readFileSync(file, 'utf8')
+    const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    await expect.poll(async () => (await page.request.get(`${instance.url}/api/notes/guides/typed?vault=handbook`)).status()).toBe(200)
+    await page.goto(`${instance.url}/v/handbook/n/guides/typed`)
+    await expect(page.getByRole('main').getByText('First paragraph.')).toBeVisible()
+
+    // Byte for byte: the comments, the quotes, the flow and the block list.
+    await page.keyboard.press('ControlOrMeta+Shift+M')
+    const source = page.getByRole('textbox', { name: 'Markdown source of Typed' })
+    await expect(page.locator('.cm-editor')).toBeVisible()
+    await expectSource(source, new RegExp(`^${escape(TYPED)}`))
+
+    // A comment typed there is saved as typed.
+    const line = async (index: number) => {
+      await source.click()
+      await page.keyboard.press('ControlOrMeta+Home')
+      for (let i = 0; i < index; i++) await page.keyboard.press('ArrowDown')
+      await page.keyboard.press('Home')
+    }
+    await line(3)
+    await page.keyboard.press('End')
+    await page.keyboard.type(' # typed')
+    const typed = TYPED.replace('status: \'draft\'', 'status: \'draft\' # typed')
+    await expect.poll(read).toMatch(new RegExp(`^${escape(typed)}`))
+    const saved = read()
+
+    // A tag js-yaml 3 does not know: refused with its reason, the file untouched, the text kept.
+    await line(7)
+    await page.keyboard.press('Shift+End')
+    await page.keyboard.type('kind: !custom x')
+    const refusal = page.getByRole('alert').filter({ hasText: 'the frontmatter does not read as properties' })
+    await expect(refusal).toBeVisible()
+    expect(read()).toBe(saved)
+    await expectSource(source, /kind: !custom x/)
+
+    // Fixed: saved again; Rendered reads the saved property, Markdown still shows the comment.
+    await line(7)
+    await page.keyboard.press('Shift+End')
+    await page.keyboard.type('kind: fixed')
+    await expect.poll(read).toMatch(new RegExp(`^${escape(typed.replace('kind: plain', 'kind: fixed'))}`))
+    await expect(refusal).toHaveCount(0)
+    await page.keyboard.press('ControlOrMeta+Shift+M')
+    await expect(page.getByRole('main').getByText('fixed', { exact: true })).toBeVisible()
+    await page.keyboard.press('ControlOrMeta+Shift+M')
+    await expectSource(source, /status: 'draft' # typed\n/)
   }
   finally {
     await instance.stop()

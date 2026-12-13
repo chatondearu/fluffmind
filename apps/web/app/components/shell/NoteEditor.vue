@@ -30,7 +30,7 @@ import { useNoteAutosave } from '../../composables/useNoteAutosave'
 import { usePalette } from '../../composables/usePalette'
 import { fromTemplate } from '../../utils/daily-note'
 import type { EditorMode } from '../../utils/note-autosave'
-import { buildNoteSourceFile, parseNoteSourceFile } from '../../utils/note-source'
+import { noteSourceText, parseNoteSourceFile, splitNoteSource, type WrittenFrontmatter } from '../../utils/note-source'
 import { parentFolder } from '../../utils/palette'
 import {
   documentMarkdown,
@@ -88,6 +88,10 @@ const blocks = ref<BlockNode[]>([])
 const editorMode = ref<EditorMode>('blocks')
 const sourceText = ref('')
 const sourceError = ref<string | null>(null)
+// Markdown mode shows the frontmatter as written while the properties still read as it.
+const writtenFrontmatter = ref<WrittenFrontmatter | null>(
+  typeof props.note.frontmatterText === 'string' ? { text: props.note.frontmatterText, data: { ...props.note.frontmatter } } : null,
+)
 const prompt = ref<{ request: (p: { kind: 'link' | 'wikilink' | 'reference' | 'embed', confirm: (value: string | null) => void }) => void } | null>(null)
 const editor = ref<InstanceType<typeof BlockEditor> | null>(null)
 const titleEl = ref<HTMLElement | null>(null)
@@ -272,6 +276,7 @@ const { status, errorMessage, remote, dirty, markClean, isClean, flush, saveNow 
   frontmatter,
   editorMode,
   sourceText,
+  ...(writtenFrontmatter.value ? { writtenFrontmatter } : {}),
   isNew,
   contentHash: props.note.contentHash,
   async onCreated(createdId) {
@@ -325,9 +330,10 @@ if (props.pane === 0) {
 function switchToSource() {
   const wasClean = isClean()
   sourceError.value = null
-  sourceText.value = buildNoteSourceFile(
+  sourceText.value = noteSourceText(
     frontmatter.value,
     documentMarkdown(heading.value, headingText.value, blocks.value),
+    writtenFrontmatter.value,
   )
   editorMode.value = 'source'
   // Re-baseline after a lossless mode switch so round-trip noise does not save.
@@ -345,6 +351,9 @@ function switchToBlocks(): boolean {
   sourceError.value = null
   written.value = { value: parsed.frontmatter.title, text: frontmatterTitle(parsed.frontmatter, parsed.titleText) }
   frontmatter.value = { ...parsed.frontmatter }
+  // Back to Markdown shows the text typed (saved or not) while no property changes.
+  if (writtenFrontmatter.value)
+    writtenFrontmatter.value = { text: splitNoteSource(sourceText.value).frontmatterText, data: { ...parsed.frontmatter } }
   loadBody(parsed.content)
   editorMode.value = 'blocks'
   if (wasClean) markClean()

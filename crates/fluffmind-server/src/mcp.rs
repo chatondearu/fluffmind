@@ -165,6 +165,7 @@ pub(crate) async fn create_task(
     let save = Save {
         body: &body,
         frontmatter: None,
+        frontmatter_text: None,
         expected_hash: None,
         create_only: false,
     };

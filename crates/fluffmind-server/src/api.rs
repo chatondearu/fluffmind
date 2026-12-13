@@ -20,12 +20,13 @@ use serde_json::{json, Value};
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 use tokio_stream::{Stream, StreamExt};
 
+use crate::parser::frontmatter_text;
 use crate::server::{
     delivery, json_body, move_item, required_str, ticks, ApiError, AppState, Delivery, Shared,
     SoloSession, UiVault,
 };
 use crate::team::Member;
-use crate::vault::{Save, Vault};
+use crate::vault::{content_hash, Save, Vault};
 
 pub(crate) fn routes() -> Router<Shared> {
     Router::new()
@@ -96,13 +97,17 @@ async fn read_note(
 ) -> Result<Json<Value>, ApiError> {
     let read = vault.read_note(&id).await?;
     let hash = read.content_hash.clone();
+    let text = read.frontmatter_text.clone();
     let mut body = json!(read);
     // The editor names it on its first save: a change made on disk since is a 409.
     body["note"]["contentHash"] = json!(hash);
+    // Markdown mode shows the frontmatter as written (PRD-049 D17).
+    body["note"]["frontmatterText"] = json!(text);
     Ok(Json(body))
 }
 
-/// `{ content, frontmatter?, expectedContentHash? }`, checked as Node checks it.
+/// `{ content, frontmatter?, frontmatterText?, expectedContentHash? }`, checked as Node checks
+/// it; `frontmatterText` (Markdown mode) excludes `frontmatter`.
 fn save_fields(body: &Value, create_only: bool) -> Result<Save<'_>, ApiError> {
     let content = body
         .get("content")
@@ -114,6 +119,15 @@ fn save_fields(body: &Value, create_only: bool) -> Result<Save<'_>, ApiError> {
         Some(_) => {
             return Err(ApiError::bad_request(
                 "\"frontmatter\" must be a plain object",
+            ))
+        }
+    };
+    let frontmatter_text = match body.get("frontmatterText") {
+        None => None,
+        Some(Value::String(text)) if frontmatter.is_none() => Some(text.as_str()),
+        Some(_) => {
+            return Err(ApiError::bad_request(
+                "\"frontmatterText\" must be a string, without \"frontmatter\"",
             ))
         }
     };
@@ -131,6 +145,7 @@ fn save_fields(body: &Value, create_only: bool) -> Result<Save<'_>, ApiError> {
     Ok(Save {
         body: content,
         frontmatter,
+        frontmatter_text,
         expected_hash: expected,
         create_only,
     })
@@ -144,13 +159,17 @@ async fn save(
     create_only: bool,
 ) -> Result<Json<Value>, ApiError> {
     let Ui(vault_id, vault) = ui;
-    let (created, hash) = vault.save_note(id, save_fields(body, create_only)?).await?;
+    let (created, raw) = vault.save_note(id, save_fields(body, create_only)?).await?;
     state.emit(
         &vault_id,
         if created { "created" } else { "changed" },
         Some(id),
     );
-    Ok(written(json!({ "contentHash": hash })))
+    // The frontmatter written (a property edit patches it): Markdown mode shows it next.
+    Ok(written(json!({
+        "contentHash": content_hash(&raw),
+        "frontmatterText": frontmatter_text(&raw),
+    })))
 }
 
 /// Creates a note; an existing id is a 409 (updates go through `PUT`).
