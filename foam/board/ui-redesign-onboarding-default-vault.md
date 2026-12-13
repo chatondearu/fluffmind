@@ -1,6 +1,6 @@
 ---
 title: "feat(web): a welcome banner shows the default vault and how to rename it or add another"
-status: in-progress
+status: review
 priority: P2
 updated: 2026-12-13
 blocked_by: []
