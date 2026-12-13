@@ -44,5 +44,9 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks.
 
 - [[remote-servers-attachment-writes]]: upload, move and delete on a remote vault (still hidden).
 - [[media-6-split-pane-files]]: a media file in the right pane (split), deferred by media-5 (decision 5b).
+- [[split-narrow-open-in-place]]: under 768px, Alt-click / "Open to the right" open in place (media-6
+  review, 2026-12-13).
+- [[inline-file-link-alt-click]]: inline `[[file]]` / `[x](file)` links act like file chips (media-6
+  review, 2026-12-13).
 - [[editor-blocks-sfc-tests]]: Vue SFC tests for `packages/editor-blocks` (MR0's component behaviour is
   only checked by Playwright).

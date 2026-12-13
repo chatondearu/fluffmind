@@ -34,6 +34,13 @@ the file row's menu, and Alt-click on an image or file embedded in a note.
   this card.
 - **C1.3 (a)** Priority P2.
 
+## Decisions (owner, review of PR #311, 2026-12-13)
+
+- **1a** A file deleted from another window shows "File not found" in the right pane, as the media
+  page does; kept.
+- Follow-ups: [[split-narrow-open-in-place]] (under 768px Alt-click / "Open to the right" open in
+  place) and [[inline-file-link-alt-click]] (inline file links act like chips).
+
 ## Acceptance
 
 - [x] Alt-click a file row, its menu's "Open to the right", or Alt-click an embedded image / file
