@@ -264,6 +264,18 @@ impl Cut {
     }
 }
 
+/// A relayed upload's body as it goes upstream: the chunks `received`, then an error unless
+/// `completed` was set before the sender went away (`Client::upload`).
+fn upload_body(
+    received: mpsc::Receiver<Result<Bytes, std::io::Error>>,
+    completed: Arc<AtomicBool>,
+) -> impl Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static {
+    let end = std::iter::once_with(move || {
+        (!completed.load(Ordering::Acquire)).then(|| Err(std::io::Error::other("upload cut")))
+    });
+    ReceiverStream::new(received).chain(tokio_stream::iter(end.flatten()))
+}
+
 /// A remote's answer, read in full.
 pub(crate) struct Answer {
     status: u16,
@@ -416,7 +428,12 @@ impl Client {
         let cut = Mutex::new(None);
         let (moved, waiting_ref, cut_ref) = (&progress, &waiting, &cut);
         let mark = move || *moved.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
-        // Owns `chunks`: the upstream body ends (cleanly) only when this ends without a cut.
+        // Set once the app's whole body went into `chunks`. The upstream body is sent by the
+        // connection's own task, which outlives this call (a cut, a timeout, the app going
+        // away): `chunks` closed without it ends that body with an error, never cleanly, so the
+        // remote never keeps a short file.
+        let completed = Arc::new(AtomicBool::new(false));
+        let outgoing = upload_body(outgoing, completed.clone());
         let feed = async move {
             let mut stream = body.into_data_stream();
             let mut size = 0u64;
@@ -426,7 +443,10 @@ impl Client {
                 waiting_ref.store(false, Ordering::Relaxed);
                 mark();
                 let chunk = match next {
-                    None => return,
+                    None => {
+                        completed.store(true, Ordering::Release);
+                        return;
+                    }
                     Some(Ok(chunk)) => chunk,
                     Some(Err(_)) => break Cut::Interrupted,
                 };
@@ -439,8 +459,8 @@ impl Client {
                 }
                 mark();
             };
+            // Dropping `chunks` without `completed` ends the upstream body with an error.
             *cut_ref.lock().unwrap_or_else(|e| e.into_inner()) = Some(reason);
-            let _ = chunks.try_send(Err(std::io::Error::other("upload cut")));
         };
         let cut_now = || *cut.lock().unwrap_or_else(|e| e.into_inner());
         let send = self
@@ -450,7 +470,7 @@ impl Client {
             .header(header::CONTENT_TYPE, "application/octet-stream")
             .header(header::ACCEPT, "application/json")
             .timeout(Duration::MAX)
-            .body(reqwest::Body::wrap_stream(ReceiverStream::new(outgoing)))
+            .body(reqwest::Body::wrap_stream(outgoing))
             .send();
         tokio::pin!(send, feed);
         let mut fed = false;
@@ -469,7 +489,7 @@ impl Client {
                     }
                 }
             }
-            // Returning drops `send`: the remote sees its body cut, never a short file.
+            // The feed dropped `chunks` without `completed`: the remote sees its body cut.
             if let Some(reason) = cut_now() {
                 return Err(reason);
             }
@@ -1982,6 +2002,25 @@ mod tests {
             response: 1024,
             in_flight: 8,
             ..LIMITS
+        }
+    }
+
+    /// The upstream body of an upload ends cleanly only once the app's whole body went in: a
+    /// sender gone without it (a cut, a timeout, the app away) ends it with an error, so the
+    /// remote's upload fails and keeps no short file.
+    #[tokio::test]
+    async fn an_upload_body_ends_cleanly_only_when_complete() {
+        for complete in [false, true] {
+            let (chunks, received) = mpsc::channel(1);
+            let completed = Arc::new(AtomicBool::new(false));
+            let body = upload_body(received, completed.clone());
+            chunks.send(Ok(Bytes::from_static(b"part"))).await.unwrap();
+            completed.store(complete, Ordering::Release);
+            drop(chunks);
+            let items: Vec<_> = body.collect().await;
+            assert!(matches!(items[0], Ok(ref b) if b == "part"), "{complete}");
+            assert_eq!(items.len(), if complete { 1 } else { 2 }, "{complete}");
+            assert_eq!(items.last().unwrap().is_err(), !complete, "{complete}");
         }
     }
 

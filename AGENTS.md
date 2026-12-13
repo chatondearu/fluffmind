@@ -216,8 +216,9 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `remote` column `attachment_writes`; `/api/vaults` `server.attachmentWrites`), else 405 and the
   SPA hides them (`tree-menu.ts` `vaultRights().files`): `PATCH` / `DELETE` of a file as a JSON
   call, and `POST /api/attachments` (`name`, `folder`) **streamed** (`Client::upload`: octet-stream
-  only, else 415; a `Content-Length` or a count over 25 MiB is a 413 and the upstream request is
-  dropped mid-body, so the remote keeps nothing; no total deadline: `Limits::upload_idle` 30 s
+  only, else 415; a `Content-Length` or a count over 25 MiB is a 413; the upstream body ends
+  cleanly only once the app's whole body went in (`remote::upload_body`), else with an error (a
+  cut, a timeout, the app gone), so the remote keeps nothing; no total deadline: `Limits::upload_idle` 30 s
   without a byte moving, a 408 when the app stalls, `502 timeout` when the remote does); the
   remote's statuses pass through.
   One deadline covers the wait for one of the 8 call slots

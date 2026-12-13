@@ -6,8 +6,9 @@ vault (ADR-026).
 
 ## Add a file
 
-You need write access to the vault (a `read` grant, or a vault of a remote server, shows no
-upload control). Four ways, all doing the same thing:
+You need write access to the vault (a `read` grant, or a vault of a remote server older than
+2.0.0-beta.7, shows no upload control: see [Remote servers](#remote-servers)). Four ways, all
+doing the same thing:
 
 - **Paste** a screenshot or a copied image into a line.
 - **Drop** files from your desktop onto the note's text. A file dropped anywhere else (the
@@ -161,12 +162,11 @@ Its menu (`⋯`, right-click or long press):
 - **Open** (the file itself, in a new tab) and **Copy link** for everyone who can read the vault. Copy link copies the Markdown
   that links the file (`[[photo.png]]`, or `[[assets/photo.png]]` when two files share a name),
   never its address.
-- **Move to…**, **Rename…** and **Delete…** for people who can write, on a vault of this computer
-  (not a remote server's). Drag a file onto a folder to move it. Notes that link the file are rewritten, as for a
-  note move, and the toast counts them. **Rename** changes the name only: the extension
-  (`.png`) stays and cannot be edited.
-
-On a remote server's vault, file rows show with Open and Copy link only.
+- **Move to…**, **Rename…** and **Delete…** for people who can write (on a remote server's vault,
+  only when that server takes file changes: see [Remote servers](#remote-servers)). Drag a file
+  onto a folder to move it. Notes that link the file are rewritten, as for a note move, and the
+  toast counts them. **Rename** changes the name only: the extension (`.png`) stays and cannot be
+  edited.
 
 **Show special folders** (Settings → Vault, on by default) shows the `attachments/` folders and
 the templates folder in the tree. Off, they and what they hold are hidden; every other folder
@@ -182,9 +182,13 @@ the repository must stay small.
 
 ## Remote servers
 
-On a vault of a [remote server](./remote-servers.md), images, PDFs and file chips show and open, but you
-cannot upload or delete a file yet: those controls are hidden there. Open the server's own address
-to add files to it.
+On a vault of a [remote server](./remote-servers.md), images, PDFs and file chips show and open.
+Uploading, moving, renaming and deleting a file work as on a vault of this computer when the
+server runs FluffMind 2.0.0-beta.7 or later (its `/health` says `attachmentWrites: true`): the
+upload goes through your computer's app to the server, at most 25 MB, and stops after 30 s
+without progress. If the server goes offline meanwhile, the change is refused and says so;
+nothing is kept half-written there. On an older server those controls stay hidden: update it,
+or open its own address to change its files.
 
 ## Safety
 
