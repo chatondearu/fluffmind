@@ -73,7 +73,7 @@ export interface WrittenTitle { value: unknown, text: string | null }
 
 /**
  * What the page title shows: the frontmatter `title` as written while it is the loaded value
- * (the binary's text, not the JSON `2024-01-02T00:00:00.000Z`), else as typed; or the heading.
+ * (the binary's text `1e3`, not the JSON `1000`), else as typed; or the heading.
  */
 export function pageTitle(frontmatter: Record<string, unknown>, written: WrittenTitle, headingText: string): string {
   if (!titleInFrontmatter(frontmatter)) return headingText

@@ -41,9 +41,10 @@ The recorded answers have 1–2 removed and graph lists stored order-free (3); 4
 5. **`---js` frontmatter.** gray-matter `eval`s a `---js` / `---javascript` block on the
    Node server; Rust never runs note content and skips the note. Other languages than
    YAML and JSON are skipped by both.
-6. **YAML corners.** Rust does not apply merge keys (`<<`), returns `null` for timestamps
-   outside years 0–9999, skips a note with a non-scalar mapping key, and writes a
-   timestamp key as an ISO string (Node: `Date#toString`).
+6. **YAML corners.** Rust does not apply merge keys (`<<`) and skips a note with a
+   non-scalar mapping key. A plain YAML timestamp (`2026-12-12`, `2026-12-12 10:00:00`),
+   as a value or a key, reads as written, where Node gives a `Date` (an ISO string as a
+   value, `Date#toString` as a key): PRD-049 D15, so a date property shows as typed.
 7. **GFM autolink literals.** remark splits text at a bare URL, pulldown-cmark does not:
    a wikilink whose target is a bare URL can differ.
 8. **gray-matter cache.** gray-matter caches results by file content: in one Node process,
