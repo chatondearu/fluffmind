@@ -48,6 +48,8 @@ the UI route adds `contentHash` (`api.rs`).
 ## Follow-ups
 
 - [[markdown-save-keeps-bom]]: a save from Markdown mode dropped the file's BOM (review of #302).
+- [[board-markdown-source-fidelity]]: a board's Markdown mode still rebuilt the YAML (review of
+  PR #302).
 
 ## Overlaps
 

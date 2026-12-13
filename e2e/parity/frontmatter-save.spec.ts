@@ -172,3 +172,84 @@ test('Markdown mode shows and saves the frontmatter text as typed (PRD-049 D17)'
     await instance.stop()
   }
 })
+
+// Card board-markdown-source-fidelity: a board's Markdown mode is the note's (PRD-049 D17).
+const BOARD_HEAD = `---
+# board settings
+title: Typed board
+kanban-plugin: basic   # Obsidian
+tags: [plan, q1]
+kind: plain
+---
+`
+const BOARD_BODY = `
+## To do
+
+- [ ] One
+`
+const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+test('a board\'s Markdown mode shows and saves its frontmatter as typed (PRD-049 D17)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  const { startInstance } = await import('./instances.mjs')
+  const out = path.join(__dirname, '../../target/parity-frontmatter-board')
+  const instance = await startInstance({ bin, out, port: await freePort(), only: 'handbook' })
+  try {
+    const file = path.join(out, 'vaults/handbook/typed-board.md')
+    writeFileSync(file, BOARD_HEAD + BOARD_BODY)
+    const read = () => readFileSync(file, 'utf8')
+    await expect.poll(async () => (await page.request.get(`${instance.url}/api/notes/typed-board?vault=handbook`)).status()).toBe(200)
+    await page.goto(`${instance.url}/v/handbook/n/typed-board`)
+    await expect(page.getByTestId('board-card')).toHaveText('One')
+
+    // Byte for byte: the comments and the flow list.
+    await page.keyboard.press('ControlOrMeta+Shift+M')
+    const source = page.getByRole('textbox', { name: 'Markdown source of Typed board' })
+    await expect(page.locator('.cm-editor')).toBeVisible()
+    await expectSource(source, new RegExp(`^${literal(BOARD_HEAD)}`))
+
+    const line = async (index: number) => {
+      await source.click()
+      await page.keyboard.press('ControlOrMeta+Home')
+      for (let i = 0; i < index; i++) await page.keyboard.press('ArrowDown')
+      await page.keyboard.press('Home')
+    }
+    // A comment typed there is saved as typed; the rest of the file is the same bytes.
+    await line(4)
+    await page.keyboard.press('End')
+    await page.keyboard.type(' # typed')
+    const typed = BOARD_HEAD.replace('tags: [plan, q1]', 'tags: [plan, q1] # typed')
+    await expect.poll(read).toBe(typed + BOARD_BODY)
+
+    // A tag js-yaml 3 does not know: refused with its reason, the file untouched, the text kept.
+    await line(5)
+    await page.keyboard.press('Shift+End')
+    await page.keyboard.type('kind: !custom x')
+    const refusal = page.getByRole('alert').filter({ hasText: 'the frontmatter does not read as properties' })
+    await expect(refusal).toBeVisible()
+    expect(read()).toBe(typed + BOARD_BODY)
+    await expectSource(source, /kind: !custom x/)
+
+    // Fixed: saved again.
+    await line(5)
+    await page.keyboard.press('Shift+End')
+    await page.keyboard.type('kind: fixed')
+    const fixed = typed.replace('kind: plain', 'kind: fixed')
+    await expect.poll(read).toBe(fixed + BOARD_BODY)
+    await expect(refusal).toHaveCount(0)
+
+    // Back to the board: a card added there keeps the frontmatter as typed.
+    await page.keyboard.press('ControlOrMeta+Shift+M')
+    await page.getByRole('button', { name: 'Add card' }).click()
+    await page.getByRole('textbox', { name: 'New card text' }).fill('Two')
+    await page.keyboard.press('Enter')
+    await expect.poll(read).toContain('- [ ] Two')
+    expect(read().startsWith(fixed)).toBe(true)
+    await page.keyboard.press('ControlOrMeta+Shift+M')
+    await expectSource(source, new RegExp(`^${literal(fixed)}`))
+  }
+  finally {
+    await instance.stop()
+  }
+})

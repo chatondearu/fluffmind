@@ -314,6 +314,14 @@ a class in `server.rs::need` and a row in its route-table tests.
   wikilinks are opened by `NotePane`. Moving a card from the keyboard: its `⋯` menu,
   "Move to <column>" (said in a live region, the focus stays on the card's `⋯`). Leaving a
   board whose Markdown YAML does not parse asks first (nothing saves it meanwhile).
+- Markdown mode's frontmatter is the note's (PRD-049 D17, card `board-markdown-source-fidelity`):
+  `NoteBoard` keeps `written` (`WrittenFrontmatter`, set by each save's answer through
+  `useBoardAutosave`'s `onSaved` and by `showBoard`), shows it with `noteSourceText`, and its
+  `BoardFile` carries `frontmatterText` (Markdown mode's as typed; the board's own edits send the
+  written text back while the properties still equal its `data`), which `useBoardAutosave` sends
+  instead of `frontmatter`. A refusal (`bad-frontmatter`) shows `note.frontmatterRefused`, the text
+  kept. A read without the field keeps the properties path. Browser check: the board test of
+  `e2e/parity/frontmatter-save.spec.ts` (app only).
 
 ## Onboarding (PRD-044 UI-8)
 

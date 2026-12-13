@@ -17,7 +17,7 @@ import { useI18n } from 'vue-i18n'
 import { useBoardAutosave, type BoardFile } from '../../composables/useBoardAutosave'
 import { useLeaveGuard } from '../../composables/useLeaveGuard'
 import { addCard, addColumn, boardBody, boardFromBody, deleteColumn, editCard, moveCard, moveColumn, renameColumn } from '../../utils/board'
-import { buildNoteSourceFile, parseNoteSourceFile } from '../../utils/note-source'
+import { noteSourceText, parseNoteSourceFile, splitNoteSource, type WrittenFrontmatter } from '../../utils/note-source'
 import { otherPaneInVault, resolveWikilink, tagColor, type NoteDetail } from '../../utils/shell'
 import { onWindowClose } from '../../utils/window-close'
 
@@ -38,14 +38,35 @@ const board = shallowRef<KanbanBoard>(boardFromBody(body.value))
 const markdown = ref(false)
 const source = ref('')
 const parsedSource = computed(() => markdown.value ? parseNoteSourceFile(source.value) : null)
+// Markdown mode shows and saves the frontmatter as written (PRD-049 D17), as a note's does;
+// a read without `frontmatterText` (an older remote server) keeps the properties path.
+const typed = typeof props.note.frontmatterText === 'string'
+const written = ref<WrittenFrontmatter | null>(typed ? { text: props.note.frontmatterText!, data: { ...props.note.frontmatter } } : null)
 
 // What the file holds; nothing to save while the Markdown's YAML does not parse.
 const file = computed<BoardFile | null>(() => {
   const parsed = parsedSource.value
-  if (!parsed) return { content: body.value, frontmatter: frontmatter.value }
-  return parsed.error ? null : { content: parsed.content, frontmatter: parsed.frontmatter }
+  if (!parsed) {
+    // The board edits the body only: the frontmatter goes back as written (a text typed in
+    // Markdown mode and not saved yet included).
+    const w = written.value
+    const same = w && JSON.stringify(w.data) === JSON.stringify(frontmatter.value)
+    return same ? { content: body.value, frontmatter: frontmatter.value, frontmatterText: w.text } : { content: body.value, frontmatter: frontmatter.value }
+  }
+  if (parsed.error) return null
+  if (!typed) return { content: parsed.content, frontmatter: parsed.frontmatter }
+  const split = splitNoteSource(source.value)
+  return { content: split.content, frontmatter: parsed.frontmatter, frontmatterText: split.frontmatterText }
 })
-const { status, errorMessage, remote, dirty, markClean, flush, saveNow } = useBoardAutosave({ vault: props.vault, id: props.note.id, file, contentHash: props.note.contentHash })
+const { status, errorMessage, remote, dirty, markClean, flush, saveNow } = useBoardAutosave({
+  vault: props.vault,
+  id: props.note.id,
+  file,
+  contentHash: props.note.contentHash,
+  onSaved(saved, text) {
+    if (typed) written.value = typeof text === 'string' ? { text, data: JSON.parse(JSON.stringify(saved.frontmatter)) } : null
+  },
+})
 
 if (props.pane === 0) {
   watchEffect(() => {
@@ -68,7 +89,7 @@ function update(next: KanbanBoard) {
 
 function showMarkdown() {
   const clean = !dirty.value
-  source.value = buildNoteSourceFile(frontmatter.value, body.value)
+  source.value = noteSourceText(frontmatter.value, body.value, written.value)
   sourceAtOpen.value = source.value
   markdown.value = true
   // The same file written another way (YAML style) is not an edit.
@@ -95,6 +116,8 @@ function showBoard(): boolean {
   frontmatter.value = parsed.frontmatter
   body.value = parsed.content
   board.value = boardFromBody(parsed.content)
+  // The text typed (saved or not) stays the board's frontmatter, and Markdown mode's next view.
+  if (written.value) written.value = { text: splitNoteSource(source.value).frontmatterText, data: { ...parsed.frontmatter } }
   markdown.value = false
   return true
 }

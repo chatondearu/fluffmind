@@ -14,7 +14,11 @@ import { refreshVaultNotes } from './useVaultTree'
 // a time, each write naming the hash of the file as read, then as last written
 // (`expectedContentHash`), so a change made elsewhere meanwhile is a 409, never overwritten.
 
-export interface BoardFile { content: string, frontmatter: Record<string, unknown> }
+/**
+ * `frontmatterText`: Markdown mode's frontmatter as typed, fences included (PRD-049 D17): sent
+ * instead of `frontmatter`, which still holds the properties it reads as.
+ */
+export interface BoardFile { content: string, frontmatter: Record<string, unknown>, frontmatterText?: string }
 
 const DEBOUNCE_MS = 1500
 const MAX_WAIT_MS = 8000
@@ -27,6 +31,8 @@ export function useBoardAutosave(options: {
   file: Ref<BoardFile | null>
   /** sha256 of the file as read (`GET /api/notes/:id`): the first save names it too. */
   contentHash?: string | null
+  /** After each write: the file written and the frontmatter text the binary answered. */
+  onSaved?: (file: BoardFile, frontmatterText: string | undefined) => void
 }) {
   const status = ref<'saved' | 'saving' | 'error'>('saved')
   const errorMessage = ref<string | null>(null)
@@ -64,9 +70,14 @@ export function useBoardAutosave(options: {
     inFlight = true
     status.value = 'saving'
     try {
-      const body = hash ? { ...file, expectedContentHash: hash } : file
-      const res = await $fetch<{ contentHash: string }>(noteApi(options.vault, options.id), { method: 'PUT', body })
+      // The binary takes one of the two (`frontmatterText` wins: Markdown mode, PRD-049 D17).
+      const fields = file.frontmatterText === undefined
+        ? { content: file.content, frontmatter: file.frontmatter }
+        : { content: file.content, frontmatterText: file.frontmatterText }
+      const body = hash ? { ...fields, expectedContentHash: hash } : fields
+      const res = await $fetch<{ contentHash: string, frontmatterText?: string }>(noteApi(options.vault, options.id), { method: 'PUT', body })
       hash = res.contentHash
+      options.onSaved?.(file, res.frontmatterText)
       saved.value = now
       status.value = 'saved'
       errorMessage.value = null
@@ -80,7 +91,10 @@ export function useBoardAutosave(options: {
       remote.value = remoteFailure(err)
       errorMessage.value = e.statusCode === 409
         ? i18n.global.t(e.data?.reason === 'gone' ? 'note.gone' : 'board.conflict')
-        : e.data?.error ?? e.data?.message ?? i18n.global.t('board.saveFailed')
+        : e.data?.reason === 'bad-frontmatter'
+          // Markdown mode's frontmatter the binary would not read: nothing written, text kept.
+          ? i18n.global.t('note.frontmatterRefused', { detail: e.data.error ?? '' })
+          : e.data?.error ?? e.data?.message ?? i18n.global.t('board.saveFailed')
     }
     finally {
       inFlight = false
