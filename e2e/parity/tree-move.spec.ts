@@ -714,9 +714,11 @@ test('vault files in a note: a click opens the media page, Alt-click the right p
     await expect(right.getByTestId('media-image')).toHaveJSProperty('naturalWidth', 1)
     await right.getByRole('button', { name: 'Close right pane' }).click()
 
-    // Ctrl-click: the raw file in a new tab, the app stays.
+    // Ctrl-click: the raw file in a new tab, the app stays. Headless Chromium downloads a PDF (the
+    // tab may stay `about:blank`): the new tab's request is the check.
+    const opened = page.context().waitForEvent('request', r => r.url() === `${url}/api/attachments/il/attachments/spec.pdf?vault=handbook`)
     const [tab] = await Promise.all([page.context().waitForEvent('page'), pdf.click({ modifiers: ['ControlOrMeta'] })])
-    await expect.poll(() => tab.url()).toContain('/api/attachments/il/attachments/spec.pdf')
+    await opened
     await tab.close()
     await expect(page).toHaveURL(`${url}/v/handbook/n/il/note`)
 
