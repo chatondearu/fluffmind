@@ -173,6 +173,8 @@ test('wikilinks open from the source view: modifier clicks and ⌘Enter, notes a
     await expect(page).toHaveURL(`${instance.url}/v/handbook/n/guides/onboarding`)
     await page.goto(home)
     const tabs = page.getByRole('navigation', { name: 'Open notes' })
+    // Count once the strip shows this note's tab (it renders after the page).
+    await expect(tabs.getByRole('link', { name: 'Links' })).toBeVisible()
     const before = await tabs.getByRole('link').count()
     await guide.click({ modifiers: ['ControlOrMeta', 'Shift'] })
     await expect(page).toHaveURL(`${instance.url}/v/handbook/n/guides/onboarding`)
