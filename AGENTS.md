@@ -24,7 +24,9 @@ responsive rules); `cda-design-loop`, `cda-design-md` and `cda-design-audit` rea
   CI job `parity-ui`). A UI card ticks a checklist item only when it sets the item `done: true` in
   `e2e/parity/status.json` and the item's parity test (named by the id on the checklist line) passes on
   the `app` target in the same PR (a done item that cannot run on the app instance fails, it never
-  skips). On mobile, primary controls go at the bottom (`DESIGN.md` § Responsive). **No silent deferral:** anything a UI card does not ship gets a new
+  skips). A test that only runs against the binary guards itself with
+  `test.skip(test.info().project.name !== 'app' || !bin, '…')`: a target guard, not a disabled test
+  (maintainer, 2026-12-13). On mobile, primary controls go at the bottom (`DESIGN.md` § Responsive). **No silent deferral:** anything a UI card does not ship gets a new
   card linked from the epic's § Deferred work in the same PR, otherwise review blocks. Owner checkpoints
   (demo + OK) after UI-3 and after UI-6 gate the next cards.
 
