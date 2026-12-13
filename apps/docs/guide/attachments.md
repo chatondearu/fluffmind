@@ -138,6 +138,9 @@ An image, a PDF's **Open**, a file chip and a link to a file in a sentence all o
 - **Alt-click**: the file in the right pane, next to the note.
 - **Ctrl-click** (**⌘-click** on a Mac) or a middle-click: the file itself in a new browser tab.
 
+In Markdown mode a click places the caret; follow a link to a file the way you follow a wikilink
+there ([Markdown mode](./getting-started#markdown-mode)): it opens the same three ways.
+
 An **Obsidian vault** works as it is: `![[diagram.png]]` finds the file in any folder (Obsidian's
 rule: the exact path, else the only file with that name), and opening or showing a note changes
 none of its files.

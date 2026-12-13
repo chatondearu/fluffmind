@@ -471,6 +471,19 @@ test('attachments: a file dropped outside the editor stays out; the image block 
     await page.keyboard.press('Backspace')
     await expect(main.getByTestId('image-block')).toHaveCount(0)
     await expect.poll(() => readFileSync(path.join(vault, 'guides/image.md'), 'utf8')).not.toContain('A cat')
+
+    // A web image (no vault file) is still focused by a click: its fields, the page stays.
+    const webSrc = `${url}/api/attachments/attachments/photo.png?vault=handbook`
+    writeFileSync(path.join(vault, 'guides/web.md'), `# Web\n\n![A web cat](${webSrc})\n`)
+    await expect.poll(async () => (await page.request.get(`${url}/api/notes/guides/web?vault=handbook`)).status()).toBe(200)
+    await page.goto(`${url}/v/handbook/n/guides/web`)
+    const web = main.getByTestId('image-block')
+    await expect(web.locator('img')).toHaveJSProperty('naturalWidth', 1)
+    await expect(web.locator('img')).not.toHaveAttribute('data-vault-file')
+    await web.locator('img').click()
+    await expect(web).toBeFocused()
+    await expect(web.getByRole('textbox', { name: 'Alt text' })).toHaveValue('A web cat')
+    await expect(page).toHaveURL(`${url}/v/handbook/n/guides/web`)
   }
   finally {
     await instance.stop()

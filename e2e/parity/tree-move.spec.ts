@@ -722,6 +722,22 @@ test('vault files in a note: a click opens the media page, Alt-click the right p
     await tab.close()
     await expect(page).toHaveURL(`${url}/v/handbook/n/il/note`)
 
+    // The embedded image is no link: Ctrl-click and middle-click open the raw file all the same.
+    const image = left.getByTestId('image-block').locator('img')
+    const rawPng = `${url}/api/attachments/il/attachments/a.png?vault=handbook`
+    for (const click of [() => image.click({ modifiers: ['ControlOrMeta'] }), () => image.click({ button: 'middle' })]) {
+      const [imageTab] = await Promise.all([page.context().waitForEvent('page'), click()])
+      await expect(imageTab).toHaveURL(rawPng)
+      await imageTab.close()
+      await expect(page).toHaveURL(`${url}/v/handbook/n/il/note`)
+    }
+
+    // Enter on the focused chip link: the media page.
+    await left.getByTestId('attachment-chip').focus()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(`${url}/v/handbook/f/il/attachments/spec.pdf`)
+    await page.goBack()
+
     // Plain click, an inline link, the file chip, the embedded image: the media page.
     const media = page.getByRole('main').getByTestId('media-image')
     await photo.click()
@@ -732,7 +748,7 @@ test('vault files in a note: a click opens the media page, Alt-click the right p
     await expect(page).toHaveURL(`${url}/v/handbook/f/il/attachments/spec.pdf`)
     await expect(page.getByRole('main').getByTestId('attachment-card')).toContainText('spec.pdf')
     await page.goBack()
-    await left.getByTestId('image-block').locator('img').click()
+    await image.click()
     await expect(page).toHaveURL(`${url}/v/handbook/f/il/attachments/a.png`)
     await expect(media).toHaveJSProperty('naturalWidth', 1)
   }

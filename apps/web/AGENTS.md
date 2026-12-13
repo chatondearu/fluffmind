@@ -137,7 +137,9 @@ a class in `server.rs::need` and a row in its route-table tests.
   PDF's "Open" link, an inline file link: `inline-dom.ts` `renderAttachmentLink`; `NotePane`'s
   capture click). The same handler gives every such element a plain click → the media page (the
   right pane from pane 1; card `inline-file-link-alt-click`, owner decision 2026-12-13); ⌘/Ctrl-,
-  Shift- and middle-click keep the link's href, the raw file in a new tab. `splitMoved` follows the split by kind:
+  Shift- and middle-click open the raw file in a new tab (a link's own href; the image, no link,
+  through `window.open`, middle-click on `auxclick`). The rule is `utils/attachments.ts` `fileOpen`,
+  shared with Markdown mode's `openSourceLink`. `splitMoved` follows the split by kind:
   `itemMoved` for a note, `fileMoved` for a file (a rename, a folder move, the `moved` event, a
   delete closes it). A file split holds no view mode (`otherPaneInVault` gets no split then).
   Like a note split it is session state, not kept across a reload. Browser check: the media-5
