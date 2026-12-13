@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { undo } from '@codemirror/commands'
 import { EditorView, keymap, runScopeHandlers } from '@codemirror/view'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, ref } from 'vue'
@@ -181,6 +182,41 @@ describe('SourceEditor', () => {
     expect(view.state.doc.toString().endsWith(' and [[')).toBe(true)
     type(view, end + 2, '[') // `[[[`
     expect(answers).toHaveLength(1)
+  })
+
+  it('never asks during a composition, in the frontmatter, or before a `]]`', async () => {
+    const pickLink = vi.fn(() => new Promise<string | null>(() => {}))
+    const text = '---\nup: [\nalias: x\n---\n\n[]]\n\n['
+    const { el } = mount(SourceEditor, text, false, undefined, { pickLink })
+    const view = await loaded(el)
+    type(view, text.indexOf('up: [') + 5, '[') // frontmatter value
+    type(view, view.state.doc.toString().indexOf('[]]') + 1, '[') // `]]` follows
+    Object.defineProperty(view, 'composing', { configurable: true, get: () => true })
+    type(view, view.state.doc.length, '[')
+    expect(pickLink).not.toHaveBeenCalled()
+    Object.defineProperty(view, 'composing', { configurable: true, get: () => false })
+    type(view, view.state.doc.length, ' [')
+    type(view, view.state.doc.length, '[')
+    expect(pickLink).toHaveBeenCalledOnce()
+  })
+
+  it('follows the `[[` through later changes, and undoes the link with it in one step', async () => {
+    const answers: ((link: string | null) => void)[] = []
+    const pickLink = () => new Promise<string | null>(resolve => answers.push(resolve))
+    const { el } = mount(SourceEditor, 'see ', false, undefined, { pickLink })
+    const view = await loaded(el)
+    type(view, 4, '[')
+    type(view, 5, '[')
+    answers[0]!('[[b]]')
+    await vi.waitFor(() => expect(view.state.doc.toString()).toBe('see [[b]]'))
+    undo(view)
+    expect(view.state.doc.toString()).toBe('see ')
+
+    type(view, 4, '[')
+    type(view, 5, '[')
+    view.dispatch({ changes: { from: 0, insert: '> ' } })
+    answers[1]!('[[b]]')
+    await vi.waitFor(() => expect(view.state.doc.toString()).toBe('> see [[b]]'))
   })
 
   it('is read-only when asked, and follows the prop', async () => {

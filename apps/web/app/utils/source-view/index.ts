@@ -6,7 +6,7 @@ import { yamlFrontmatter } from '@codemirror/lang-yaml'
 import { codeFolding, defineLanguageFacet, Language, LanguageDescription, languageDataProp, ParseContext, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { search } from '@codemirror/search'
-import { Annotation, Compartment, EditorState } from '@codemirror/state'
+import { Annotation, Compartment, EditorState, MapMode, Transaction } from '@codemirror/state'
 import type { Extension, Range } from '@codemirror/state'
 import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, MatchDecorator, ViewPlugin } from '@codemirror/view'
 import type { DecorationSet, ViewUpdate } from '@codemirror/view'
@@ -218,28 +218,56 @@ function linkOpening(open: (target: string, how: LinkOpen) => void): Extension {
   ]
 }
 
+/** Whether `pos` is in the YAML frontmatter (Blocks never offers the picker in properties). */
+function inFrontmatter(state: EditorState, pos: number): boolean {
+  for (let node: ReturnType<ReturnType<typeof syntaxTree>['resolveInner']> | null = syntaxTree(state).resolveInner(pos, 1); node; node = node.parent) {
+    if (node.name === 'Frontmatter' || node.name === 'FrontmatterContent') return true
+  }
+  return false
+}
+
 /**
- * `[[` typed outside code opens the link picker (card markdown-source-wikilink-autocomplete): its
- * answer replaces the `[[` and the caret lands after it; no answer (Escape) leaves `[[` as typed.
- * A third `[` (`[[[`) does not open it again.
+ * `[[` typed outside code and frontmatter opens the link picker (card
+ * markdown-source-wikilink-autocomplete): its answer replaces the `[[` and the caret lands after
+ * it, one undo step with the `[[`; no answer (Escape) leaves `[[` as typed. Not on a third `[`
+ * (`[[[`), before a `]]`, or during an IME composition.
  */
 function linkPicking(pick: () => Promise<string | null> | null, alive: () => boolean): Extension {
-  return EditorView.inputHandler.of((view, from, to, text, insert) => {
-    const { doc } = view.state
-    if (text !== '[' || from !== to || doc.sliceString(from - 1, from) !== '[' || doc.sliceString(from - 2, from - 1) === '[' || inCode(view.state, from)) return false
-    const picked = pick()
-    if (!picked) return false
-    view.dispatch(insert())
-    const start = from - 1
-    void picked.then((link) => {
-      if (!alive()) return
-      // Only while the `[[` is still where it was typed (a reload may have replaced the text).
-      if (link && view.state.doc.sliceString(start, start + 2) === '[[')
-        view.dispatch({ changes: { from: start, to: start + 2, insert: link }, selection: { anchor: start + link.length }, userEvent: 'input' })
-      view.focus()
-    })
-    return true
-  })
+  /** The `[[` of each open picker, followed through later changes; `null` once deleted. */
+  const waiting = new Set<{ start: number | null }>()
+  return [
+    EditorView.updateListener.of((update) => {
+      for (const entry of waiting) {
+        if (entry.start !== null) entry.start = update.changes.mapPos(entry.start, 1, MapMode.TrackAfter)
+      }
+    }),
+    EditorView.inputHandler.of((view, from, to, text, insert) => {
+      const { doc } = view.state
+      if (view.composing || text !== '[' || from !== to || doc.sliceString(from - 1, from) !== '[' || doc.sliceString(from - 2, from - 1) === '[' || doc.sliceString(from, from + 2) === ']]' || inCode(view.state, from) || inFrontmatter(view.state, from)) return false
+      const picked = pick()
+      if (!picked) return false
+      const typed = insert()
+      view.dispatch(typed)
+      const entry: { start: number | null } = { start: from - 1 }
+      waiting.add(entry)
+      void picked.then((link) => {
+        waiting.delete(entry)
+        if (!alive()) return
+        const { start } = entry
+        if (link && start !== null && view.state.doc.sliceString(start, start + 2) === '[[') {
+          view.dispatch({
+            changes: { from: start, to: start + 2, insert: link },
+            selection: { anchor: start + link.length },
+            // The `[[`'s own time and a typing event: the history joins both into one undo step.
+            annotations: Transaction.time.of(typed.annotation(Transaction.time)!),
+            userEvent: 'input.type',
+          })
+        }
+        view.focus()
+      })
+      return true
+    }),
+  ]
 }
 
 export function createSourceView(options: SourceViewOptions): SourceView {
