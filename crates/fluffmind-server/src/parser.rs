@@ -865,8 +865,14 @@ enum Seq {
 }
 
 /// The `# …` after the first line of a key's `lines` (with the spaces before it, without a
-/// `\r`): the first `#` after a space whose removal leaves the value as it reads.
+/// `\r`): the first `#` after a space whose removal leaves the value as it reads. Each candidate
+/// is a re-parse under the vault lock, so a long key or one with many ` #` keeps no comment.
 fn trailing_comment<'a>(lines: &[&'a str]) -> Option<&'a str> {
+    const MAX_BYTES: usize = 16 * 1024;
+    const MAX_TRIES: usize = 8;
+    if lines.iter().map(|line| line.len() + 1).sum::<usize>() > MAX_BYTES {
+        return None;
+    }
     let first = lines.first()?.trim_end_matches('\r');
     let rest = lines[1..].join("\n");
     let whole = yaml_to_json(&lines.join("\n")).ok()?;
@@ -874,6 +880,7 @@ fn trailing_comment<'a>(lines: &[&'a str]) -> Option<&'a str> {
         .match_indices('#')
         .map(|(at, _)| at)
         .filter(|at| first[..*at].ends_with([' ', '\t']))
+        .take(MAX_TRIES)
         .find(|at| yaml_to_json(&format!("{}\n{rest}", &first[..*at])).ok() == Some(whole.clone()))
         .map(|at| &first[first[..at].trim_end().len()..])
 }
@@ -1568,6 +1575,13 @@ mod tests {
             edit("---\r\na: 1 # c\r\n---\r\n", json!({ "a": 2 })),
             "---\r\na: 2 # c\r\n---\r\n"
         );
+        // Many ` #` in a value: the search is bounded, the patch still lands (no comment kept).
+        for value in [" #".repeat(500_000), " #".repeat(4_000)] {
+            let raw = format!("---\nq: \"{value}\" # c\n---\n");
+            let started = std::time::Instant::now();
+            assert_eq!(edit(&raw, json!({ "q": "z" })), "---\nq: z\n---\n");
+            assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        }
     }
 
     #[test]
