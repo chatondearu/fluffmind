@@ -6,9 +6,24 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0-beta.7] - 2026-12-13
+
+The app in its own window on Linux, files that open in the app from a note, and a Markdown mode
+that keeps the frontmatter as written.
+
+### Upgrade notes
+
+- **Dates are written and read as plain dates** (#306). A date property FluffMind writes is now
+  plain (unquoted): `added: 2026-12-12`, so other YAML tools read it as a date. A date written
+  unquoted is now shown, and answered to agents and MCP, as written (`2026-12-12`), no longer as
+  an ISO timestamp (`2026-12-12T00:00:00.000Z`).
+- **Changing a server's files from your computer needs that server on 2.0.0-beta.7 too** (#300).
+  Until it is updated (its `/health` says `attachmentWrites: true`), the upload, rename, move
+  and delete controls of its vaults stay hidden and its files stay read-only.
+
 ### Added
 
-- **The app opens in its own window on Linux too** (ADR-027 § 5, amended). A new archive,
+- **The app opens in its own window on Linux too** (ADR-027 § 5, amended; #294). A new archive,
   `fluffmind-linux-x64-desktop.tar.gz`, holds a build with the native window (WebKitGTK 4.1),
   an app-menu entry and its icon:
   `tar -xzf fluffmind-linux-x64-desktop.tar.gz --no-overwrite-dir -C ~/.local` (`~/.local/bin`
@@ -17,37 +32,61 @@ All notable changes to Fluffmind are listed here. The format follows
   `fluffmind-linux-x64` archive, the Homebrew formula and the image keep opening the browser.
   If GTK cannot start, the window falls back to the browser. On NixOS:
   `nix profile install github:chatondearu/fluffmind#fluffmind-desktop`.
-- **A welcome banner on a new vault** (PRD-044 decision 9). A fresh install's empty vault
+- **A click on a file in a note opens it in the app** (#315). A file chip, an embedded image, a
+  PDF's **Open** or a link to a file in a sentence opens the file's page in FluffMind;
+  `Alt`-click opens it in the right pane, `Ctrl`/`⌘`-click (or a middle-click) opens the file
+  itself in a new tab.
+- **Open an image or PDF in the right pane next to a note** (#311): `Alt`-click its row in the
+  tree, **Open to the right** in its menu, or `Alt`-click it in the note. The pane follows the
+  file when it is renamed or moved, and closes when it is deleted.
+- **Tags written in a note's body** (`#tag`) now show with its frontmatter tags in the sidebar,
+  the command palette, the tag view, the linked-notes rail and the graph (#307).
+- **A welcome banner on a new vault** (PRD-044 decision 9; #298). A fresh install's empty vault
   `notes` now says where its notes live (the folder path), with "Rename" (Settings → Vault) and
   "Add vault". Shown to the solo owner and team admins; dismissed for good in that browser.
 - **Attachments of a server's vault can be uploaded, renamed, moved and deleted** from your
-  computer's app (ADR-026 § 8), as on a local vault: paste, drop, Attach file, `/image`,
+  computer's app (ADR-026 § 8; #300), as on a local vault: paste, drop, Attach file, `/image`,
   `/media`, the file rows' menu and drag, the media page. The upload is streamed to the server
-  (25 MB at most, ended after 30 s without a byte). It needs a server on this version or later:
-  its `/health` says `attachmentWrites: true`; an older server's files stay read-only.
-- **Wikilinks open from the Markdown source view**, in notes and boards: `⌘`/`Ctrl`-click a
-  `[[link]]` or `![[embed]]` to open it, add `⇧` for a new tab, or `Alt`-click for the right pane;
-  `⌘`/`Ctrl`+`Enter` (with the same extra keys) opens the link under the caret. A plain click
-  still places the caret. A link to a missing note creates it (writers only); a link to a vault
-  file opens the file in a new tab.
+  (25 MB at most, ended after 30 s without a byte). It needs a server on this version or later
+  (see Upgrade notes).
+- **Wikilinks open from the Markdown source view**, in notes and boards (#297, #315):
+  `⌘`/`Ctrl`-click a `[[link]]` or `![[embed]]` to open it, add `⇧` for a new tab, or
+  `Alt`-click for the right pane; `⌘`/`Ctrl`+`Enter` (with the same extra keys) opens the link
+  under the caret. A plain click still places the caret. A link to a missing note creates it
+  (writers only); a link to a vault file opens the file's page, `⌘`/`Ctrl`+`⇧`-click the file
+  itself.
+- **The note picker in the Markdown source view** (#308). Typing `[[` opens it, as in the
+  Rendered editor: pick a note or a vault file to write its link; `Esc` keeps the `[[`.
 
 ### Fixed
 
 - **Creating a note whose file exists but cannot be read no longer opens a "not found" page**
-  (PRD-049 D16). A link click, the palette's Create, today's note or the missing-note page's
-  Create onto a file whose frontmatter does not parse now shows "`<path>` exists but cannot be
-  read: fix its frontmatter" and leaves the file untouched.
-- **A changed property keeps how it was written.** Editing a property (or inserting a template
-  that changes it) keeps the comment after it (`status: final # review Friday`), keeps a list
-  written as `[a, b]` on one line, and keeps a `- item` list at its own indentation.
-- **Links to a heading or a block point at their note.** `[[note#Heading]]` and
+  (PRD-049 D16; #296). A link click, the palette's Create, today's note or the missing-note
+  page's Create onto a file whose frontmatter does not parse now shows "`<path>` exists but
+  cannot be read: fix its frontmatter" and leaves the file untouched.
+- **A changed property keeps how it was written** (#299). Editing a property (or inserting a
+  template that changes it) keeps the comment after it (`status: final # review Friday`), keeps
+  a list written as `[a, b]` on one line, and keeps a `- item` list at its own indentation.
+- **Links to a heading or a block point at their note** (#301). `[[note#Heading]]` and
   `[[note#^block]]` now count as links to `note` in its backlinks, the graph and the note's
   links, and a click opens `note` (at its top) instead of creating a note named `note#Heading`.
-- **Markdown mode shows and saves a note's frontmatter as written** (PRD-049 D17). Comments,
-  quotes and list styles appear byte for byte, and what you type there is saved as typed. A
-  frontmatter that does not read as properties is not saved: the editor says why and keeps
-  your text. With a remote server on an older version, Markdown mode saves the properties as
-  before.
+- **Markdown mode shows and saves the frontmatter as written**, in notes and boards (PRD-049
+  D17; #302, #310). Comments, quotes and list styles appear byte for byte, and what you type
+  there is saved as typed. A frontmatter that does not read as properties is not saved: the
+  editor says why and keeps your text. With a remote server on an older version, Markdown mode
+  saves the properties as before.
+- Saving a note (Markdown mode, Rendered, boards, agents) no longer removes a UTF-8 byte order
+  mark at the start of the file, and never adds one (#309).
+- On a narrow screen (under 768 px), **Open to the right** and `Alt`-click open the note or file
+  in place instead of doing nothing (#314).
+- A code block's text no longer shifts while you type its 2nd or 10th line; its line numbers
+  catch up when you leave it (#292).
+
+### Development
+
+- Timing tests measure CPU time, so a busy machine no longer fails them (#305).
+- An end-to-end test that only runs against the binary skips the other targets with
+  `test.skip(test.info().project.name !== 'app' || !bin, '…')`, documented in `AGENTS.md`.
 
 ## [2.0.0-beta.6] - 2026-12-13
 
@@ -492,7 +531,8 @@ on a copy of your notes first, and report issues on GitHub.
 - **macOS binaries are not signed** yet: the first run needs
   `xattr -d com.apple.quarantine fluffmind` (README § Laptop).
 
-[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.6...HEAD
+[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.7...HEAD
+[2.0.0-beta.7]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.6...v2.0.0-beta.7
 [2.0.0-beta.6]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.5...v2.0.0-beta.6
 [2.0.0-beta.5]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.4...v2.0.0-beta.5
 [2.0.0-beta.4]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.3...v2.0.0-beta.4
