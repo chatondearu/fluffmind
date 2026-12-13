@@ -1,6 +1,6 @@
 ---
 title: "fix: a date property shows as written, not as an ISO timestamp"
-status: ready
+status: review
 priority: P2
 updated: 2026-12-13
 blocked_by: []
@@ -28,10 +28,10 @@ another key already keeps the date line as written (`patch_note_file`).
 
 ## Acceptance
 
-- [ ] A note with an unquoted `date: 2026-12-12` shows `2026-12-12` in its properties; a
+- [x] A note with an unquoted `date: 2026-12-12` shows `2026-12-12` in its properties; a
       `2026-12-12 10:00` shows as written.
-- [ ] Editing another property leaves the date written as it was (unchanged today; keep a test).
-- [ ] `parser.rs` unit tests (date, date-time, quoted, a timestamp in a list); `pnpm run parity`
+- [x] Editing another property leaves the date written as it was (unchanged today; keep a test).
+- [x] `parser.rs` unit tests (date, date-time, quoted, a timestamp in a list); `pnpm run parity`
       clean after `--update`, README known difference 6 rewritten; `cargo test`, `pnpm lint`,
       `typecheck`, `test` green.
 

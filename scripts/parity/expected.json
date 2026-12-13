@@ -109,8 +109,8 @@
           "home",
           "index"
         ],
-        "date": "2024-03-15T00:00:00.000Z",
-        "updated": "2024-03-15T10:30:00.000Z",
+        "date": "2024-03-15",
+        "updated": "2024-03-15 10:30:00",
         "published": true,
         "rating": 4.5,
         "draft": false
@@ -135,7 +135,7 @@
           "Grace"
         ],
         "statut": "done",
-        "start": "2024-01-05T08:00:00.000Z"
+        "start": "2024-1-5 9:00:00 +01:00"
       }
     },
     "projets/beta/plan": {
@@ -295,7 +295,7 @@
               "Grace"
             ],
             "statut": "done",
-            "start": "2024-01-05T08:00:00.000Z"
+            "start": "2024-1-5 9:00:00 +01:00"
           }
         },
         {
@@ -462,8 +462,8 @@
               "home",
               "index"
             ],
-            "date": "2024-03-15T00:00:00.000Z",
-            "updated": "2024-03-15T10:30:00.000Z",
+            "date": "2024-03-15",
+            "updated": "2024-03-15 10:30:00",
             "published": true,
             "rating": 4.5,
             "draft": false
@@ -484,6 +484,41 @@
         "content": ""
       },
       "links": [],
+      "backlinks": []
+    }
+  },
+  "whole vault: read notes/heading-links": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/heading-links",
+        "title": "Heading links",
+        "frontmatter": {},
+        "content": "# Heading links\n\nLinks a heading ([[index#Home page]]), a block ([[plan#^step-1|the first step]]), a heading\nunder a path ([[notes/meeting#Agenda]]), a heading of this note ([[#Heading links]]) and a\nbare caret that is no block reference ([[index^nope]]).\n"
+      },
+      "links": [
+        {
+          "target": "index#Home page",
+          "resolvedId": "index"
+        },
+        {
+          "target": "plan#^step-1",
+          "alias": "the first step",
+          "resolvedId": "projets/beta/plan"
+        },
+        {
+          "target": "notes/meeting#Agenda",
+          "resolvedId": "notes/meeting"
+        },
+        {
+          "target": "#Heading links",
+          "resolvedId": null
+        },
+        {
+          "target": "index^nope",
+          "resolvedId": null
+        }
+      ],
       "backlinks": []
     }
   },
@@ -517,8 +552,8 @@
             "home",
             "index"
           ],
-          "date": "2024-03-15T00:00:00.000Z",
-          "updated": "2024-03-15T10:30:00.000Z",
+          "date": "2024-03-15",
+          "updated": "2024-03-15 10:30:00",
           "published": true,
           "rating": 4.5,
           "draft": false
@@ -588,7 +623,7 @@
               "Grace"
             ],
             "statut": "done",
-            "start": "2024-01-05T08:00:00.000Z"
+            "start": "2024-1-5 9:00:00 +01:00"
           }
         },
         {
@@ -676,7 +711,7 @@
             "Grace"
           ],
           "statut": "done",
-          "start": "2024-01-05T08:00:00.000Z"
+          "start": "2024-1-5 9:00:00 +01:00"
         },
         "content": "Weekly sync\n-----------\n\nDecisions in [[index]], follow-up in [[projets/alpha]].\n"
       },
@@ -705,8 +740,8 @@
               "home",
               "index"
             ],
-            "date": "2024-03-15T00:00:00.000Z",
-            "updated": "2024-03-15T10:30:00.000Z",
+            "date": "2024-03-15",
+            "updated": "2024-03-15 10:30:00",
             "published": true,
             "rating": 4.5,
             "draft": false
@@ -826,8 +861,8 @@
               "home",
               "index"
             ],
-            "date": "2024-03-15T00:00:00.000Z",
-            "updated": "2024-03-15T10:30:00.000Z",
+            "date": "2024-03-15",
+            "updated": "2024-03-15 10:30:00",
             "published": true,
             "rating": 4.5,
             "draft": false
@@ -989,41 +1024,6 @@
           }
         }
       ]
-    }
-  },
-  "whole vault: read notes/heading-links": {
-    "status": 200,
-    "body": {
-      "note": {
-        "id": "notes/heading-links",
-        "title": "Heading links",
-        "frontmatter": {},
-        "content": "# Heading links\n\nLinks a heading ([[index#Home page]]), a block ([[plan#^step-1|the first step]]), a heading\nunder a path ([[notes/meeting#Agenda]]), a heading of this note ([[#Heading links]]) and a\nbare caret that is no block reference ([[index^nope]]).\n"
-      },
-      "links": [
-        {
-          "target": "index#Home page",
-          "resolvedId": "index"
-        },
-        {
-          "target": "plan#^step-1",
-          "alias": "the first step",
-          "resolvedId": "projets/beta/plan"
-        },
-        {
-          "target": "notes/meeting#Agenda",
-          "resolvedId": "notes/meeting"
-        },
-        {
-          "target": "#Heading links",
-          "resolvedId": null
-        },
-        {
-          "target": "index^nope",
-          "resolvedId": null
-        }
-      ],
-      "backlinks": []
     }
   },
   "whole vault: read notes/does-not-exist": {

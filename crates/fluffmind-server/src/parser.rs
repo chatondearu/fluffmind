@@ -196,8 +196,8 @@ struct Frame {
 }
 
 /// Builds JSON from parser events, iteratively and within `MAX_DEPTH` / `MAX_NODES`. Unlike
-/// a loaded tree, events keep the scalar style, so a quoted `"2024-01-01"` stays a string
-/// while a plain one becomes a timestamp.
+/// a loaded tree, events keep the scalar style, so a quoted `"12"` stays a string while a
+/// plain one becomes a number.
 #[derive(Default)]
 struct JsonBuilder {
     stack: Vec<Frame>,
@@ -354,7 +354,8 @@ fn resolve_scalar(
     Ok(resolve_plain(text))
 }
 
-/// js-yaml 3 implicit types, first match wins: null, bool, int, float, timestamp.
+/// js-yaml 3 implicit types, first match wins: null, bool, int, float. A timestamp stays its
+/// source text (PRD-049 D15), where js-yaml 3 gives a `Date`'s ISO string.
 fn resolve_plain(text: String) -> Value {
     match text.as_str() {
         "" | "~" | "null" | "Null" | "NULL" => return Value::Null,
@@ -364,9 +365,6 @@ fn resolve_plain(text: String) -> Value {
     }
     if let Some(n) = yaml_int(&text).or_else(|| yaml_float(&text)) {
         return number(n);
-    }
-    if let Some(ms) = yaml_timestamp(&text) {
-        return iso_string(ms).map_or(Value::Null, Value::String);
     }
     Value::String(text)
 }
@@ -518,116 +516,6 @@ fn yaml_float(text: &str) -> Option<f64> {
         None => cleaned.parse().ok()?,
     };
     Some(sign * value)
-}
-
-/// Days since 1970-01-01 of a proleptic Gregorian date (month 1-12).
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (month + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-fn civil_from_days(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + i64::from(month <= 2), month, day)
-}
-
-/// `Date.prototype.toISOString` (years 0-9999 only; others are rare enough to return null).
-fn iso_string(ms: i64) -> Option<String> {
-    let days = ms.div_euclid(86_400_000);
-    let rem = ms.rem_euclid(86_400_000);
-    let (year, month, day) = civil_from_days(days);
-    if !(0..=9999).contains(&year) {
-        return None;
-    }
-    Some(format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
-        rem / 3_600_000,
-        rem / 60_000 % 60,
-        rem / 1000 % 60,
-        rem % 1000
-    ))
-}
-
-/// js-yaml 3 timestamp → epoch milliseconds, with `Date.UTC` overflow (Feb 30 → Mar 1).
-fn yaml_timestamp(text: &str) -> Option<i64> {
-    let num = |s: &str, min: usize, max: usize| -> Option<i64> {
-        (s.len() >= min && s.len() <= max && is_digits(s, false))
-            .then(|| s.parse().ok())
-            .flatten()
-    };
-    let (date, time) = match text.find(['T', 't', ' ', '\t']) {
-        Some(i) => (&text[..i], Some(text[i..].trim_start_matches([' ', '\t']))),
-        None => (text, None),
-    };
-    let time = match time {
-        Some(t) if text[date.len()..].starts_with(['T', 't']) => Some(&t[1..]),
-        other => other,
-    };
-    let mut parts = date.splitn(3, '-');
-    let year = num(parts.next()?, 4, 4)?;
-    // Date-only form needs two-digit month and day; with a time, one digit is enough.
-    let min = if time.is_some() { 1 } else { 2 };
-    let month = num(parts.next()?, min, 2)?;
-    let day = num(parts.next()?, min, 2)?;
-    let date_ms = |month: i64| {
-        let (y, m) = (
-            year + (month - 1).div_euclid(12),
-            (month - 1).rem_euclid(12) + 1,
-        );
-        (days_from_civil(y, m, 1) + day - 1) * 86_400_000
-    };
-    let Some(time) = time else {
-        return Some(date_ms(month));
-    };
-    // H?H:MM:SS(.fraction)?([ \t]*(Z|[-+]H?H(:MM)?))?
-    let zone_at = time.find(['Z', '+', '-', ' ', '\t']).unwrap_or(time.len());
-    let (clock, zone) = time.split_at(zone_at);
-    let (hms, fraction) = match clock.split_once('.') {
-        Some((hms, f)) => (hms, Some(f)),
-        None => (clock, None),
-    };
-    let mut hms = hms.split(':');
-    let hour = num(hms.next()?, 1, 2)?;
-    let minute = num(hms.next()?, 2, 2)?;
-    let second = num(hms.next()?, 2, 2)?;
-    if hms.next().is_some() || fraction.is_some_and(|f| !is_digits(f, false)) {
-        return None;
-    }
-    let millis = fraction.map_or(0, |f| {
-        let f = format!("{:0<3}", &f[..f.len().min(3)]);
-        f.parse().unwrap_or(0)
-    });
-    let zone = zone.trim_start_matches([' ', '\t']);
-    let offset_minutes = match zone {
-        "" | "Z" => 0,
-        _ => {
-            let negative = zone.starts_with('-');
-            let body = zone.strip_prefix(['-', '+'])?;
-            let (h, m) = body.split_once(':').unwrap_or((body, "0"));
-            let minutes = num(h, 1, 2)? * 60 + num(m, 1, 2)?;
-            if body.contains(':') && m.len() != 2 {
-                return None;
-            }
-            if negative {
-                -minutes
-            } else {
-                minutes
-            }
-        }
-    };
-    Some(date_ms(month) + ((hour * 60 + minute - offset_minutes) * 60 + second) * 1000 + millis)
 }
 
 // --- Markdown ---------------------------------------------------------------------------
@@ -1405,14 +1293,42 @@ mod tests {
         assert_eq!(
             data,
             json!({
-                "a": 493, "b": 10, "c": 90, "d": "2024-01-02T00:00:00.000Z",
-                "e": "2024-01-02T10:11:12.000Z", "f": "2024-01-02", "g": 1000, "h": 0.5,
+                // Timestamps (d, e, n, x) keep their text (PRD-049 D15), unlike js-yaml 3.
+                "a": 493, "b": 10, "c": 90, "d": "2024-01-02",
+                "e": "2024-01-02 10:11:12", "f": "2024-01-02", "g": 1000, "h": 0.5,
                 "i": "yes", "j": 31, "k": 12, "l": 1000, "m": 1,
-                "n": "2024-01-02T01:04:05.600Z", "o": null, "p": "0o17", "q": "08",
+                "n": "2024-1-2 3:04:05.6 +02", "o": null, "p": "0o17", "q": "08",
                 "r": 685_230.15, "s": null, "t": true, "u": "12", "v": "x", "w": 0,
-                "x": "2024-03-01T00:00:00.000Z", "y": 0.0015,
+                "x": "2024-02-30", "y": 0.0015,
                 "anchor": [1, "two"], "alias": [1, "two"], "empty": null
             })
+        );
+    }
+
+    #[test]
+    fn timestamps_read_as_written() {
+        let raw = concat!(
+            "---\n",
+            "date: 2026-12-12\nat: 2026-12-12 10:00\niso: 2026-12-12T10:00:00Z\n",
+            "quoted: \"2026-12-12\"\nnested:\n  due: 2026-01-02 03:04:05\n",
+            "list: [2026-12-12, 2026-12-13t01:02:03.5 -01:00]\nstatus: draft\n",
+            "---\n"
+        );
+        assert_eq!(
+            fm(raw),
+            json!({
+                "date": "2026-12-12", "at": "2026-12-12 10:00", "iso": "2026-12-12T10:00:00Z",
+                "quoted": "2026-12-12", "nested": { "due": "2026-01-02 03:04:05" },
+                "list": ["2026-12-12", "2026-12-13t01:02:03.5 -01:00"], "status": "draft"
+            })
+        );
+        // Editing another key keeps the date lines as written; a new date is written plain.
+        let mut data = fm(raw);
+        data["status"] = json!("final");
+        data["added"] = json!("2026-12-14");
+        assert_eq!(
+            patched(raw, &data, "").unwrap(),
+            raw.replace("draft\n---", "final\nadded: 2026-12-14\n---")
         );
     }
 
