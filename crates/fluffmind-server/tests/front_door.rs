@@ -370,8 +370,8 @@ async fn markdown_mode_reads_and_writes_the_frontmatter_as_typed() {
         json!({ "content": "Body\n", "frontmatterText": typed, "expectedContentHash": hash });
     let (status, answer) = send(&app, Method::PUT, "/api/notes/n", Some(save)).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
-    let file = format!("{typed}Body\n");
-    assert_eq!(read(&path), file);
+    let file = format!("\u{feff}{typed}Body\n");
+    assert_eq!(read(&path), file, "the file's BOM kept");
     assert_eq!(answer["contentHash"], sha256(&file));
     assert_eq!(answer["frontmatterText"], typed);
 
@@ -406,9 +406,60 @@ async fn markdown_mode_reads_and_writes_the_frontmatter_as_typed() {
         (status, &answer["frontmatterText"]),
         (StatusCode::OK, &json!(""))
     );
-    assert_eq!(read(&path), "Body\n");
+    assert_eq!(read(&path), "\u{feff}Body\n");
     let (_, body) = send(&app, Method::GET, "/api/notes/n", None).await;
     assert_eq!(body["note"]["frontmatterText"], "");
+}
+
+#[tokio::test]
+async fn every_save_keeps_the_files_bom_and_never_adds_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path());
+    let bom = "\u{feff}";
+    let typed = "---\r\na: 1\r\n---\r\n";
+    // (file on disk, save, file after): a typed frontmatter (CRLF), a property edit, a body
+    // save with and without a frontmatter, a body that starts with a BOM.
+    let cases = [
+        (
+            format!("{bom}{typed}Old\r\n"),
+            json!({ "content": "New\r\n", "frontmatterText": typed }),
+            format!("{bom}{typed}New\r\n"),
+        ),
+        (
+            format!("{typed}Old\r\n"),
+            json!({ "content": "New\r\n", "frontmatterText": typed }),
+            format!("{typed}New\r\n"),
+        ),
+        (
+            format!("{bom}---\na: 1\n---\nOld\n"),
+            json!({ "content": "New\n", "frontmatter": { "a": 2 } }),
+            format!("{bom}---\na: 2\n---\nNew\n"),
+        ),
+        (
+            format!("{bom}---\na: 1\n---\nOld\n"),
+            json!({ "content": "New\n", "frontmatter": {} }),
+            format!("{bom}New\n"),
+        ),
+        (
+            format!("{bom}Old\n"),
+            json!({ "content": "New\n" }),
+            format!("{bom}New\n"),
+        ),
+        (
+            "Old\n".to_string(),
+            json!({ "content": format!("{bom}New\n") }),
+            "New\n".to_string(),
+        ),
+    ];
+    for (i, (before, save, after)) in cases.into_iter().enumerate() {
+        let path = dir.path().join(format!("n{i}.md"));
+        std::fs::write(&path, &before).unwrap();
+        let url = format!("/api/notes/n{i}");
+        let (status, answer) = send(&app, Method::PUT, &url, Some(save)).await;
+        assert_eq!(status, StatusCode::OK, "case {i}: {answer}");
+        assert_eq!(read(&path), after, "case {i}");
+        assert_eq!(answer["contentHash"], sha256(&after), "case {i}");
+    }
 }
 
 #[tokio::test]

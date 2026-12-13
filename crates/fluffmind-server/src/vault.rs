@@ -157,6 +157,18 @@ pub fn content_hash(raw: &str) -> String {
     format!("{:x}", Sha256::digest(raw.as_bytes()))
 }
 
+/// The text to write over a file that `had_bom` (a UTF-8 byte order mark) or not: a save keeps
+/// the file's mark and never adds one; `None` (a new file) writes `new` as given.
+fn keep_bom(had_bom: Option<bool>, new: String) -> String {
+    let Some(had) = had_bom else { return new };
+    let bare = new.strip_prefix('\u{feff}').unwrap_or(&new);
+    if had {
+        format!("\u{feff}{bare}")
+    } else {
+        bare.to_string()
+    }
+}
+
 /// A file from a frontmatter typed in Markdown mode and a body, refused (`400 bad-frontmatter`,
 /// nothing written) unless it reads back as that block (the index's rules) holding a mapping.
 fn typed_note_file(text: &str, body: &str) -> Result<String, VaultError> {
@@ -1687,7 +1699,13 @@ impl Vault {
         self.writable(id)?;
         let _guard = self.lock.lock().await;
         let path = self.note_path(id).await?;
+        let had_bom = match tokio::fs::read(&path).await {
+            Ok(raw) => Some(raw.starts_with("\u{feff}".as_bytes())),
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
         let created = !exists(&path).await?;
+        let content = keep_bom(had_bom, content.to_string());
         write_atomic(&path, content.as_bytes()).await?;
         self.index.note_changed(&path);
         Ok(created)
@@ -1719,8 +1737,9 @@ impl Vault {
                 return Err(VaultError::Conflict("Content hash mismatch".into()));
             }
         }
+        let had_bom = existing.as_deref().map(|raw| raw.starts_with('\u{feff}'));
         if let Some(text) = save.frontmatter_text {
-            let raw = typed_note_file(text, save.body)?;
+            let raw = keep_bom(had_bom, typed_note_file(text, save.body)?);
             write_atomic(&path, raw.as_bytes()).await?;
             self.index.note_changed(&path);
             return Ok((existing.is_none(), raw));
@@ -1755,6 +1774,7 @@ impl Vault {
                 serialize_note_file(save.body, save.frontmatter.unwrap_or(&kept))
             }
         };
+        let raw = keep_bom(had_bom, raw);
         write_atomic(&path, raw.as_bytes()).await?;
         self.index.note_changed(&path);
         Ok((existing.is_none(), raw))
@@ -1964,5 +1984,25 @@ mod tests {
             .filter(|name| name.starts_with(".fluffmind-"))
             .collect();
         assert!(left.is_empty(), "{left:?}");
+    }
+
+    #[tokio::test]
+    async fn a_raw_write_keeps_the_files_bom_and_never_adds_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let vault = Vault::open(&root, Vec::new(), MoveOptions::default()).unwrap();
+        let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+        std::fs::write(root.join("bom.md"), "\u{feff}---\r\na: 1\r\n---\r\nOld\r\n").unwrap();
+        std::fs::write(root.join("plain.md"), "Old\n").unwrap();
+        vault
+            .write_note("bom", "---\r\na: 2\r\n---\r\nNew\r\n")
+            .await
+            .unwrap();
+        assert_eq!(read("bom.md"), "\u{feff}---\r\na: 2\r\n---\r\nNew\r\n");
+        vault.write_note("plain", "\u{feff}New\n").await.unwrap();
+        assert_eq!(read("plain.md"), "New\n");
+        // A new file is written as given.
+        vault.write_note("new", "\u{feff}New\n").await.unwrap();
+        assert_eq!(read("new.md"), "\u{feff}New\n");
     }
 }
