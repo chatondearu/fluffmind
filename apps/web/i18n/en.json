@@ -32,6 +32,7 @@
     "dragCard": "Drag to move card",
     "dragColumn": "Drag to move column",
     "editCard": "Edit card",
+    "frontmatterRefused": "the frontmatter does not read as properties. Fix it and the board saves again. ({detail})",
     "leave": "Leave",
     "leaveBody": "The YAML at the top of this file does not parse, so your edits are not saved. Leave and lose them?",
     "leaveTitle": "Leave without saving?",

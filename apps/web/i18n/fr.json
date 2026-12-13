@@ -32,6 +32,7 @@
     "dragCard": "Glisser pour déplacer la carte",
     "dragColumn": "Glisser pour déplacer la colonne",
     "editCard": "Modifier la carte",
+    "frontmatterRefused": "le frontmatter ne se lit pas comme des propriétés. Corrigez-le et le tableau s'enregistrera de nouveau. ({detail})",
     "leave": "Quitter",
     "leaveBody": "Le YAML en tête de ce fichier n’est pas valide : vos modifications ne sont pas enregistrées. Quitter et les perdre ?",
     "leaveTitle": "Quitter sans enregistrer ?",

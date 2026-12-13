@@ -44,6 +44,21 @@ export function splitNoteSource(raw: string): { frontmatterText: string, content
 }
 
 /**
+ * A board's written frontmatter once a save answers (`answered`: the text the binary wrote).
+ * On the board, a newer text typed in Markdown mode since that save was sent (a slow write, a
+ * remote relay) stays: the answer of the older one never replaces it, so it is still saved.
+ */
+export function writtenAfterSave(
+  current: WrittenFrontmatter | null,
+  sent: { frontmatter: Record<string, unknown>, frontmatterText?: string },
+  answered: string | undefined,
+  markdown: boolean,
+): WrittenFrontmatter | null {
+  if (!markdown && current && sent.frontmatterText !== undefined && current.text !== sent.frontmatterText) return current
+  return typeof answered === 'string' ? { text: answered, data: JSON.parse(JSON.stringify(sent.frontmatter)) } : null
+}
+
+/**
  * Markdown mode's file (PRD-049 D17): the frontmatter as last read or saved, byte for byte,
  * while the properties are still what it read as; else rebuilt from them.
  */

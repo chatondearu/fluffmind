@@ -93,7 +93,7 @@ export function useBoardAutosave(options: {
         ? i18n.global.t(e.data?.reason === 'gone' ? 'note.gone' : 'board.conflict')
         : e.data?.reason === 'bad-frontmatter'
           // Markdown mode's frontmatter the binary would not read: nothing written, text kept.
-          ? i18n.global.t('note.frontmatterRefused', { detail: e.data.error ?? '' })
+          ? i18n.global.t('board.frontmatterRefused', { detail: e.data.error ?? '' })
           : e.data?.error ?? e.data?.message ?? i18n.global.t('board.saveFailed')
     }
     finally {
