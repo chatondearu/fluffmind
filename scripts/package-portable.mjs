@@ -19,8 +19,10 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// `Exec` names the binary on PATH (~/.local/bin, or the Nix package's bin/); the window's app
-// id is `fluffmind` (window.rs), hence StartupWMClass.
+// The window's GApplication id (window.rs): on Wayland its app id, which the desktop matches to
+// `<APP_ID>.desktop`; on X11 the window class is the program name, hence StartupWMClass.
+// `Exec` names the binary on PATH (~/.local/bin; the Nix package makes it absolute).
+const APP_ID = 'io.github.chatondearu.fluffmind'
 const DESKTOP_ENTRY = `[Desktop Entry]
 Type=Application
 Name=FluffMind
@@ -34,23 +36,26 @@ Categories=Office;Utility;
 `
 const DESKTOP_INSTALL = `FluffMind for Linux, desktop build (a native window, WebKitGTK).
 
-Needs WebKitGTK 4.1 and glibc 2.35 or later:
+Needs WebKitGTK 4.1 (2.38 or later) and glibc 2.35 or later:
   Debian/Ubuntu: sudo apt install libwebkit2gtk-4.1-0
   Fedora:        sudo dnf install webkit2gtk4.1
   Arch:          sudo pacman -S webkit2gtk-4.1
 Without it the binary does not start ("libwebkit2gtk-4.1.so.0: cannot open shared object
 file"): use the fluffmind-linux-x64 archive (static, opens the browser) instead.
 
-Install for this user:
-  tar -xzf fluffmind-linux-x64-desktop.tar.gz -C ~/.local
-then start FluffMind from the app menu, or run \`fluffmind\` (~/.local/bin on PATH).
-NixOS: nix profile install github:chatondearu/fluffmind#fluffmind-desktop
+Install for this user (--no-overwrite-dir keeps the modes of folders you already have):
+  tar -xzf fluffmind-linux-x64-desktop.tar.gz --no-overwrite-dir -C ~/.local
+then start FluffMind from the app menu, or run \`fluffmind\`. The menu entry runs
+\`fluffmind\` from PATH: ~/.local/bin must be on it (most distributions add it at login).
+NixOS, from 2.0.0-beta.7: nix profile install github:chatondearu/fluffmind#fluffmind-desktop
 `
 const TARGETS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-x64-desktop', 'win-x64']
 // Self-check of the desktop entry: the binary on PATH, the icon and window class it installs.
 assert.match(DESKTOP_ENTRY, /^\[Desktop Entry\]\n/)
 for (const line of ['Type=Application', 'Exec=fluffmind', 'Icon=fluffmind', 'StartupWMClass=fluffmind', 'Terminal=false'])
   assert.ok(DESKTOP_ENTRY.split('\n').includes(line), line)
+// The desktop file is named after the id the window really uses.
+assert.ok(readFileSync(new URL('../crates/fluffmind-server/src/window.rs', import.meta.url), 'utf8').includes(`with_app_id("${APP_ID}")`), 'window.rs app id')
 // Self-check of the Info.plist versions (bundleVersions).
 assert.deepEqual(bundleVersions('2.0.0-beta.3'), ['2.0.0', '2000023'])
 assert.deepEqual(bundleVersions('2.0.0'), ['2.0.0', '2000099'])
@@ -85,7 +90,7 @@ if (desktop) {
     mkdirSync(dirname(join(stage, path)), { recursive: true })
     writeFileSync(join(stage, path), data)
   }
-  put('share/applications/fluffmind.desktop', DESKTOP_ENTRY)
+  put(`share/applications/${APP_ID}.desktop`, DESKTOP_ENTRY)
   put('share/icons/hicolor/512x512/apps/fluffmind.png', readFileSync(join(root, 'apps/web/public/icon-512.png')))
   put('share/doc/fluffmind/INSTALL', DESKTOP_INSTALL)
   entries.push('share')

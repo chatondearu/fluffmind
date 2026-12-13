@@ -24,6 +24,9 @@ stdenv.mkDerivation {
     runHook preInstall
     mkdir -p $out
     cp -r bin share $out/
+    # The archive's entry runs `fluffmind` from PATH; here it is this package's.
+    substituteInPlace $out/share/applications/io.github.chatondearu.fluffmind.desktop \
+      --replace-fail "Exec=fluffmind" "Exec=$out/bin/fluffmind"
     runHook postInstall
   '';
 

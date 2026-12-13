@@ -92,7 +92,9 @@ jobs:
           - os: ubuntu-22.04
             target: linux-x64-desktop
             features: window
-            apt: libwebkit2gtk-4.1-dev libgtk-3-dev
+            # xvfb + x11-utils: the window smoke below (a real window on a virtual display).
+            apt: libwebkit2gtk-4.1-dev libgtk-3-dev xvfb x11-utils
+            window_smoke: true
             bin: target/release/fluffmind
           - os: windows-2022
             target: win-x64
@@ -177,6 +179,12 @@ jobs:
       - name: Smoke
         if: env.RUN == 'true'
         run: node scripts/portable-smoke.mjs "${{ matrix.bin }}"
+
+      # The no-command run opens its window (WebKitGTK under Xvfb) and closes on Ctrl+C: the
+      # only run of a Linux window before the tag is published.
+      - name: Window smoke
+        if: env.RUN == 'true' && matrix.window_smoke
+        run: dbus-run-session -- xvfb-run -a node scripts/window-smoke.mjs "${{ matrix.bin }}"
 
       - name: Pack
         if: env.RUN == 'true'

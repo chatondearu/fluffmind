@@ -59,9 +59,13 @@ binary and no JavaScript runtime.
    **Amended 2026-12-13 (owner, ships in 2.0.0-beta.7):** Linux gets the window too, as a
    **second** archive, `fluffmind-linux-x64-desktop.tar.gz`: a glibc, dynamically linked build
    with `window` (wry/tao on WebKitGTK 4.1), built on `ubuntu-22.04` (glibc 2.35 is its floor),
-   laid out as a prefix (`bin/fluffmind`, `share/applications/fluffmind.desktop`, the PWA icon
-   under `share/icons/hicolor/512x512/apps/`, `share/doc/fluffmind/INSTALL` naming the runtime
-   dependency `libwebkit2gtk-4.1-0` / `webkit2gtk4.1`), so `tar -xzf … -C ~/.local` installs it.
+   laid out as a prefix (`bin/fluffmind`, `share/applications/io.github.chatondearu.fluffmind.desktop`,
+   the PWA icon under `share/icons/hicolor/512x512/apps/`, `share/doc/fluffmind/INSTALL` naming
+   the runtime dependency `libwebkit2gtk-4.1-0` / `webkit2gtk4.1`, 2.38+), so
+   `tar -xzf … --no-overwrite-dir -C ~/.local` installs it. The window's GApplication id is
+   `io.github.chatondearu.fluffmind` (the macOS bundle id; GLib refuses an id without a dot),
+   which Wayland uses to match the desktop file. Before a tag publishes, the release entry runs
+   a real window under Xvfb (`scripts/window-smoke.mjs`: opens, then closes on Ctrl+C).
    The static musl `fluffmind-linux-x64` archive, the image and the Homebrew formula stay
    without the window. NixOS gets it from the flake: `packages.x86_64-linux.fluffmind-desktop`
    (`nix/fluffmind-desktop.nix`) fetches that archive and patches it against nixpkgs' WebKitGTK
