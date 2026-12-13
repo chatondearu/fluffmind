@@ -31,6 +31,17 @@ export function isPdfAttachment(path: string): boolean {
 }
 
 /**
+ * Where a vault file opens from a note, Rendered or Markdown mode alike (card
+ * inline-file-link-alt-click, owner decision 2026-12-13): a plain open is its media page (the right
+ * pane from pane 1, as a note link), Alt the right pane, ⌘/Ctrl, Shift or middle-click the raw file
+ * in a new tab.
+ */
+export function fileOpen(how: 'here' | 'tab' | 'right', pane: 0 | 1): 'page' | 'right' | 'raw' {
+  if (how === 'tab') return 'raw'
+  return how === 'right' || pane === 1 ? 'right' : 'page'
+}
+
+/**
  * A vault path the media page may put in a URL (card media-5): no empty, `.` or `..` segment and
  * none starting with a dot (the index never lists those), so the browser cannot resolve its
  * `src` to another same-origin path.

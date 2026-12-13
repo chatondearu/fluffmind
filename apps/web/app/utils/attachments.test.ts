@@ -4,6 +4,7 @@ import {
   attachmentLink,
   attachmentLinkText,
   encodeLinkPath,
+  fileOpen,
   isImageAttachment,
   isPdfAttachment,
   relativeLink,
@@ -122,6 +123,17 @@ describe('safeVaultPath (the media page, card media-5)', () => {
     expect(safeVaultPath('a//y.png')).toBe(false)
     expect(safeVaultPath('.git/config.png')).toBe(false)
     expect(safeVaultPath('')).toBe(false)
+  })
+})
+
+describe('fileOpen (card inline-file-link-alt-click)', () => {
+  it('opens the media page, the right pane or the raw file', () => {
+    expect(fileOpen('here', 0)).toBe('page')
+    expect(fileOpen('right', 0)).toBe('right')
+    expect(fileOpen('tab', 0)).toBe('raw')
+    // From the right pane, a plain open stays there; a new tab is still the raw file.
+    expect(fileOpen('here', 1)).toBe('right')
+    expect(fileOpen('tab', 1)).toBe('raw')
   })
 })
 

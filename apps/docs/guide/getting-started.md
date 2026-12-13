@@ -167,7 +167,8 @@ A click places the caret, even on a link. To follow a `[[wikilink]]` or an `![[e
 | in the right pane | `Alt`-click | `⌘⌥Enter` / `Ctrl+Alt+Enter` |
 
 A link to a note that does not exist yet creates it (if you can write in the vault); a link to a
-file opens the file in a new browser tab, as in Rendered mode.
+file opens as in Rendered mode: "here" is the file's own page in FluffMind, "in the right pane"
+next to the note, "in a new tab" the file itself in a new browser tab.
 
 Typing `[[` opens the same note picker as in Rendered mode: pick a note to write `[[its/path]]`,
 or a vault file to write its link; the caret lands after the link. `Esc` keeps the `[[` as typed.

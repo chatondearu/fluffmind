@@ -4,7 +4,7 @@ import { attachmentLinkTarget } from '@fluffmind/editor-blocks/src/files'
 import { useI18n } from 'vue-i18n'
 
 import { changedNotes, changedVaults, noteKey, openNote } from '../../composables/useOpenNotes'
-import { resolveAttachment } from '../../utils/attachments'
+import { fileOpen, resolveAttachment } from '../../utils/attachments'
 import { remoteFailure } from '../../utils/remotes'
 import { isBoard, resolveWikilink, type NoteDetail, wikilinkNote } from '../../utils/shell'
 import { openSourceLink, type LinkOpen } from '../../utils/source-view/matchers'
@@ -88,15 +88,14 @@ async function create() {
 function onClick(event: MouseEvent) {
   if (event.button !== 0) return
   // A vault file in the note (an image, a file chip, a PDF's Open, an inline file link; cards
-  // media-6, inline-file-link-alt-click): Alt-click the right pane, a plain click its media page
-  // (the right pane from pane 1, as a note link). ⌘/Ctrl-, Shift- and middle-click keep the
-  // link's href: the raw file in a new tab.
-  const file = !event.metaKey && !event.ctrlKey && !event.shiftKey
-    && (event.target as HTMLElement).closest<HTMLElement>('[data-vault-file]')
+  // media-6, inline-file-link-alt-click): `fileOpen`. A link's own href opens the raw file
+  // (⌘/Ctrl, Shift: the browser's tab or window).
+  const file = (event.target as HTMLElement).closest<HTMLElement>('[data-vault-file]')
   if (file) {
+    const how = event.metaKey || event.ctrlKey || event.shiftKey ? 'tab' : event.altKey ? 'right' : 'here'
+    if (how === 'tab' && file.closest('a[href]')) return
     event.preventDefault()
-    const path = file.dataset.vaultFile!
-    void (event.altKey || props.pane === 1 ? openSplit(props.vault, path, true) : navigateTo(filePath(props.vault, path)))
+    openFile(file.dataset.vaultFile!, how)
     return
   }
   // A tag chip in the text or on a board card: the tag view, in the app.
@@ -113,6 +112,22 @@ function onClick(event: MouseEvent) {
   openLink(link.dataset.target ?? '', event.altKey ? 'right' : event.metaKey || event.ctrlKey ? 'tab' : 'here')
 }
 
+/** A middle-click on a vault file that is no link (an embedded image): the raw file in a new tab. */
+function onAuxClick(event: MouseEvent) {
+  if (event.button !== 1) return
+  const file = (event.target as HTMLElement).closest<HTMLElement>('[data-vault-file]')
+  if (!file || file.closest('a[href]')) return
+  event.preventDefault()
+  openFile(file.dataset.vaultFile!, 'tab')
+}
+
+function openFile(path: string, how: LinkOpen) {
+  const to = fileOpen(how, props.pane)
+  if (to === 'raw') window.open(attachmentApi(props.vault, path), '_blank', 'noopener,noreferrer')
+  else if (to === 'right') void openSplit(props.vault, path, true)
+  else void navigateTo(filePath(props.vault, path))
+}
+
 /** A wikilink target opens its note (right pane: always from pane 1); unresolved, a writer creates it. */
 function openLink(target: string, how: LinkOpen) {
   const id = resolveWikilink(target, vaultData.value?.notes ?? [])
@@ -126,18 +141,18 @@ function openLink(target: string, how: LinkOpen) {
   void go(props.vault, id, how === 'tab')
 }
 
-// The source view's links (card markdown-source-wikilink-click): a vault file opens in a new tab
-// as its Rendered link does (nothing when no file matches), anything else as a wikilink.
+// The source view's links (card markdown-source-wikilink-click): a vault file opens as its
+// Rendered link does (`fileOpen`; nothing when no file matches), anything else as a wikilink.
 const { attachments } = useAttachments(() => props.vault)
 provide(openSourceLink, (target, how) => {
   if (!attachmentLinkTarget(target, false)) return openLink(target, how)
   const found = resolveAttachment(props.id, target, true, attachments.value ?? [])
-  if ('path' in found) window.open(attachmentApi(props.vault, found.path), '_blank', 'noopener,noreferrer')
+  if ('path' in found) openFile(found.path, how)
 })
 </script>
 
 <template>
-  <section class="pane" :aria-label="title" :data-pane="pane" @click.capture="onClick">
+  <section class="pane" :aria-label="title" :data-pane="pane" @click.capture="onClick" @auxclick.capture="onAuxClick">
     <ShellPaneHeader
       :folders="folders"
       :current="crumb"
