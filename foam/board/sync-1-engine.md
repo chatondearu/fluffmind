@@ -8,8 +8,8 @@ blocked_by: [modules-0-registry]
 
 Epic: [[epic-sync-modules]] · PRD [[../../prd/PRD-050-sync-backends|PRD-050]] § Sync model (B1a, B2a,
 B3a, B5a, B6a, B7b) · ADR [[../decisions/ADR-031-modules-and-sync-engine|ADR-031]] § 2–3 · Plan
-[[../../plans/PLAN-050-sync-backends|PLAN-050]] (sync-1). Size L. Also blocked by PRD-050 Q1 (backup
-deletes), Q2 (mass-delete guard default), Q3 (move detection).
+[[../../plans/PLAN-050-sync-backends|PLAN-050]] (sync-1). Size L. PRD-050 Q1a–Q3a (2026-12-13):
+backup mirrors deletes, guard at > 50 % or > 500 files, hash-based move detection.
 
 ## Goal
 
@@ -25,11 +25,11 @@ edit, driven by a test `folder` backend.
   "sync"` target) at start and on every edit.
 - Migrations: `sync_state`, `sync_run`, `sync_credential` (ADR-031 § 2.3, § 3).
 - `sync/plan.rs`: pure planner over (local, remote, state) per PRD-050's table; backup mode never
-  pulls; Q1's delete rule; Q3's move detection.
+  pulls but mirrors local deletes (Q1a); moves detected by hash only (Q3a).
 - `sync/engine.rs`: list, plan, apply in batches under the vault lock (never across network calls;
   waits for a move job), pulls through the vault write path (guards, atomic write, index, SSE,
   snapshot debounce), hash recorded before the watcher sees it, conflict copies
-  `name.conflict-<target>-<YYYYMMDD-HHMMSS>.<ext>`, mass-delete guard (Q2), first-run dry run,
+  `name.conflict-<target>-<YYYYMMDD-HHMMSS>.<ext>`, mass-delete guard (Q2a), first-run dry run,
   25 MiB pull cap (skipped and listed), GitHub tree limits.
 - `sync/schedule.rs`: debounce 2 min after local writes, `interval` (default 5 min), on start, Sync
   now ≤ 1 per 10 s, one run per target, backoff doubling to 6 h, `signed-out` / `forbidden` stop.
@@ -37,7 +37,8 @@ edit, driven by a test `folder` backend.
 - Routes (need class, route-table rows, device 403, not relayed, 404 when the module is off):
   `GET|POST /api/vaults/{vault}/sync/targets`, `PATCH|DELETE …/targets/{id}`,
   `POST …/targets/{id}/run|probe|confirm`, `GET …/targets/{id}/conflicts`; SSE event `sync`.
-  Secrets accepted on write only, answered as `"set": true`.
+  Secrets accepted on write only, answered as `"set": true`. Status and conflict reads need
+  `write` (Q6a); target configuration needs `owner`.
 
 ## Acceptance
 
@@ -45,8 +46,13 @@ edit, driven by a test `folder` backend.
       sides changed with different bytes gives one original + one conflict copy, nothing lost.
 - [ ] A second two-way source on a vault is refused with a message naming the first; any number of
       backups are accepted.
-- [ ] A run that would delete beyond the guard pauses the target until `confirm`; a first run into a
-      non-empty vault answers a dry-run summary and waits.
+- [ ] A local delete is mirrored to the remote, in backup mode too, under the mass-delete guard
+      (Q1a).
+- [ ] A run that would delete more than 50 % of the synced files or more than 500 files pauses the
+      target until `confirm`, in both directions (Q2a); a first run into a non-empty vault answers a
+      dry-run summary and waits.
+- [ ] A new path whose `local_hash` matches a deleted one is handled as a move, including a move
+      made outside the app (Q3a).
 - [ ] Engine writes do not trigger a new run; a move job holding the lock makes the batch wait.
 - [ ] No secret in any answer or log line (test); removing a target deletes its credentials and state.
 - [ ] `cargo fmt --check`, `clippy -D warnings`, `cargo test` green; `pnpm run parity` unchanged.

@@ -1,6 +1,6 @@
 # PRD-050 — Sync backends beyond GitHub (WebDAV, S3, more later)
 
-- **Status**: approved-draft (owner decisions 2026-12-13: § Decisions; the sub-questions in § Open questions stay open and block only the cards that name them)
+- **Status**: approved-draft (owner decisions 2026-12-13, sub-questions Q1–Q10 included: § Decisions)
 - **GitHub**: none yet
 - **Date**: 2026-12-13
 - **Tags**: #product #architecture #sync #storage #settings #modules
@@ -78,13 +78,13 @@ with one sub-section per technology.
 
 | Mode | What happens | Remote deletes / edits made elsewhere | Risk |
 | ---- | ------------ | -------------------------------------- | ---- |
-| **backup** (one-way push) | Local → remote. Changed files uploaded, local deletes mirrored (or kept, D1 sub-option). Remote is never read except to compare. | Overwritten by the next push. | Lowest: the local folder is the only truth. |
+| **backup** (one-way push) | Local → remote. Changed files uploaded, local deletes mirrored under the mass-delete guard (Q1a). Remote is never read except to compare. | Overwritten by the next push. | Lowest: the local folder is the only truth. |
 | **sync** (two-way) | Three-way compare per file against the last synced state; pull and push. | Pulled into the vault (index, SSE, links follow). | Conflicts, deletes, loops with another two-way source. |
 | **mirror-in** (one-way pull) | Remote → local, read-only vault feeding. | Applied locally. | Edits in the app are lost or refused. Listed for completeness; **not recommended**. |
 
-**Decided (B1a, 2026-12-13):** v1 ships **backup** and **sync**; no mirror-in. Whether a local
-delete in backup mode deletes the remote copy, and the mass-delete guard's default, are open
-(§ Open questions Q1, Q2).
+**Decided (B1a, 2026-12-13):** v1 ships **backup** and **sync**; no mirror-in. A local delete in
+backup mode deletes the remote copy too (Q1a), under the mass-delete guard (Q2a, § Deletes and
+moves).
 
 ### Change detection
 
@@ -108,7 +108,7 @@ Per file, with *L* = local now vs `local_hash`, *R* = remote now vs `remote_tag`
 | changed | same | push (upload, store new tag) |
 | same | changed | pull (download, atomic write through the vault's write path) |
 | changed | changed | if the new bytes are equal: record; else **conflict** (D2) |
-| deleted | same | delete remote (sync) / keep or delete (backup, D1) |
+| deleted | same | delete remote (sync and backup, under the mass-delete guard) |
 | same | deleted | delete local (sync only) |
 | deleted | changed | **edit wins**: pull it back, never lose the edit |
 | changed | deleted | **edit wins**: push it back |
@@ -147,17 +147,17 @@ A conflict copy is a real note: indexed, searchable, shows in the tree (a later 
 
 - WebDAV has `MOVE`; S3 has no rename (copy + delete, per object).
 - A move in the app (ADR-028) renames the item **and rewrites links in many notes**. To the
-  engine it is N deletes + N creates + M edits. Option (D4): a **move journal hint** — the
-  app's `moved` event is recorded so the next run sends one `MOVE` (WebDAV) or server-side
-  copies (S3) instead of a re-upload; otherwise detect a move by a matching `local_hash` on a
-  new path. Either way the rewritten notes upload as edits.
+  engine it is N deletes + N creates + M edits. **Decided (Q3a, 2026-12-13):** hash-based move
+  detection only: a new path whose `local_hash` matches a deleted one is a move, sent as one
+  `MOVE` (WebDAV) or a server-side copy + delete (S3) instead of a re-upload. No hint from the
+  app's `moved` event, so moves made outside the app count too. The rewritten notes upload as
+  edits.
 - A folder move on the *remote* side (by another device) shows up as deletes + creates: the
   engine applies them as such and **does not** re-run the link rewrite (the other device already
   did, and its rewritten notes arrive as edits).
-- Sync never deletes more than a safety ratio in one run (e.g. > 50 % of the files, or > 500)
-  without a confirmation in the UI: the classic "the remote folder came back empty" accident. The
-  thresholds are open (Q2).
-- Move hint from the app's `moved` event vs hash-based move detection only: open (Q3).
+- **Decided (Q2a, 2026-12-13):** a run that would delete more than 50 % of the synced files or
+  more than 500 files (whichever comes first) pauses the target until someone confirms in the UI,
+  in both directions and in both modes: the classic "the remote folder came back empty" accident.
 
 ### Scope of what is synced (D5)
 
@@ -194,9 +194,11 @@ A conflict copy is a real note: indexed, searchable, shows in the tree (a later 
 
 **Decided (B8c, 2026-12-13):** optional client-side encryption with `age`, for backup **and**
 sync targets (off by default, per target). What it costs, from the option table below: the remote
-copy is unreadable by other tools, ETag comparisons stay opaque (the engine already treats tags as
-opaque), and names need a decision (Q4: clear or encrypted + manifest); the key's form is Q5.
-Losing the key loses the remote copy (the local vault stays plain).
+copy is unreadable by other tools and ETag comparisons stay opaque (the engine already treats tags
+as opaque). Names stay clear and contents are encrypted, `note.md.age` (Q4a). The key is an X25519
+identity generated by the binary, kept in `fluffmind.db` like a credential, shown once to export
+and pasted on a second device (Q5a). Losing the key loses the remote copy (the local vault stays
+plain).
 
 | Option | Notes |
 | ------ | ----- |
@@ -255,7 +257,7 @@ to WebDAV, WebDAV's other client changes it, …). Proposed matrix:
 | Question | Options |
 | -------- | ------- |
 | Who configures a target | **Decided: vault owners** (B7b + A7a, 2026-12-13), once an admin enabled the module for the instance |
-| Who sees status and conflicts | open (Q6): **writers and up** (they resolve conflicts) / owners only |
+| Who sees status and conflicts | **Decided (Q6a, 2026-12-13): writers and up** (they resolve conflicts) |
 | Who sees credentials | nobody, ever (write-only) |
 | Device credentials (RS1) | no access to sync routes (403), like every non-UI route |
 
@@ -330,16 +332,17 @@ OpenDAL evaluated when a third backend is picked (measure its size then).
 ## UI sketch — Settings → Vault → Synchronisation
 
 **Decided (B9a, 2026-12-13):** a "Synchronisation" tab in Settings → Vault; Git and GitHub move
-there unchanged. The tab strip also gets a **Modules** tab (A2a). Whether it absorbs the vault's
-Agents block is open (Q7); the sketch below shows it as a tab. Settings also gains an instance-wide
-**Modules** page (admins; the solo owner), next to Servers / Security.
+there unchanged. The tab strip also gets a **Modules** tab (A2a). It does not absorb the vault's
+Agents block, which stays on the Vault page as today (Q7a): the strip is General · Synchronisation ·
+Modules. Settings also gains an instance-wide **Modules** page (admins; the solo owner), next to
+Servers / Security.
 
 ### Desktop (≥ 768 px)
 
 ```
 Settings                          Vault "Notes"
 ┌──────────────┐   ┌──────────────────────────────────────────────────────────────┐
-│ Appearance   │   │ [ General ] [ Synchronisation ] [ Modules ] [ Agents ]        │
+│ Appearance   │   │ [ General ] [ Synchronisation ] [ Modules ]                   │
 │ Vault      ◀ │   │──────────────────────────────────────────────────────────────│
 │ Agents       │   │ Overview                                                     │
 │ Servers      │   │  ● Git (GitHub)     sync · up to date · 2 min ago            │
@@ -447,7 +450,7 @@ pages.
 
 **Sync**
 
-- **B1a** backup + two-way sync (the mass-delete guard default is an open sub-question: Q2).
+- **B1a** backup + two-way sync (mass-delete guard: Q2a below).
 - **B2a** conflict copies `name.conflict-<target>-<date>.md` + Conflicts list.
 - **B3a** at most one two-way source per vault (Git sync/GitHub or one WebDAV/S3 sync) + any
   number of backups.
@@ -463,46 +466,38 @@ pages.
 
 WebDAV and S3 are built-in modules (A1a), enabled through the Modules pages.
 
+**Sub-questions** (owner, 2026-12-13: all **a**; the rejected options are kept in brackets)
+
+- **Q1a — Backup mode, local delete**: mirrored: the remote copy is deleted too, under the
+  mass-delete guard. (b: never delete, the backup only grows.)
+- **Q2a — Mass-delete guard**: a run that would delete more than 50 % of the synced files or more
+  than 500 files (whichever comes first) pauses the target until someone confirms in the UI, both
+  directions. (b: a fixed count only; c: thresholds per target.)
+- **Q3a — Move detection**: hash-based only: a new path whose `local_hash` matches a deleted one is
+  a move; no extra state, works for moves made outside the app. (b: a hint from the app's `moved`
+  event, hash as fallback.)
+- **Q4a — Encrypted file names**: names in clear, contents encrypted (`note.md.age`): listing and
+  three-way compare unchanged, folder structure and names visible to the provider. (b: encrypted
+  names + a manifest object.)
+- **Q5a — Encryption key**: an X25519 identity generated by the binary, kept in `fluffmind.db`
+  like credentials, shown once to export ("save this key") and pasted on a second device. (b: a
+  passphrase per target, about a second of scrypt per file; c: both.)
+- **Q6a — Status and conflicts in team mode**: writers and up see them; they resolve conflicts.
+  (b: vault owners only.)
+- **Q7a — Agents in the vault tab strip**: no: the Vault page keeps its Agents block as today, the
+  strip is General · Synchronisation · Modules. (b: an Agents tab.)
+- **Q8a — Modules in modules-0**: only the new WebDAV and S3 modules go behind the registry; Git,
+  GitHub, agents and remote servers stay always on and move later, one card each. (b: Git and
+  GitHub now too.)
+- **Q9a — A new module's default**: off for the instance until an admin (the solo owner) enables it
+  on Settings → Modules. (b: on for a solo instance.)
+- **Q10a — Network modules and vault owners**: the admin's instance enable is the network gate; a
+  vault owner then switches the module on for their vault and configures targets. (b: an admin for
+  the per-vault switch too.)
+
 ## Open questions
 
-Sub-questions the decisions leave open. Recommendation first; none is answered here. Each blocks
-only the card named.
-
-1. **Q1 — Backup mode, local delete** (B1a; blocks sync-1). a. mirrored: the remote copy is
-   deleted too, under the mass-delete guard (recommended: a backup that matches the vault);
-   b. never: the backup only grows (safer against a local accident, the bucket grows forever).
-2. **Q2 — Mass-delete guard default** (B1a; blocks sync-1). a. a run that would delete more than
-   50 % of the synced files or more than 500 files (whichever comes first) pauses the target until
-   someone confirms in the UI, both directions (recommended); b. a fixed count only (e.g. 100);
-   c. thresholds per target, default a.
-3. **Q3 — Move detection** (blocks sync-1). a. hash-based only: a new path whose `local_hash`
-   matches a deleted one is a move (recommended: no extra state, works for moves made outside the
-   app); b. a hint from the app's `moved` event, hash as fallback (fewer remote calls on a folder
-   move).
-4. **Q4 — Encrypted file names** (B8c; blocks sync-5). a. names in clear, contents encrypted
-   (`note.md.age`): listing and three-way compare unchanged, folder structure and names visible to
-   the provider (recommended); b. encrypted names + a manifest object: nothing leaks but the size,
-   one more object to keep consistent (a race between two devices on the manifest).
-5. **Q5 — Encryption key** (B8c; blocks sync-5). a. an X25519 identity generated by the binary,
-   kept in `fluffmind.db` like credentials, shown once to export ("save this key") and pasted on a
-   second device (recommended: age's scrypt passphrase mode costs about a second per file, too slow
-   for thousands of files); b. a passphrase (scrypt) per target; c. both.
-6. **Q6 — Who sees sync status and conflicts in team mode** (blocks sync-4). a. writers and up:
-   they resolve conflicts (recommended); b. vault owners only.
-7. **Q7 — Agents in the vault tab strip** (B9a; blocks sync-0). a. no: the Vault page keeps its
-   Agents block as today, the strip is General · Synchronisation · Modules (recommended: smallest
-   change); b. yes: an Agents tab in the strip (Settings → Agents stays the cross-vault list).
-8. **Q8 — Which existing features become modules in modules-0** (A1a; blocks modules-0). a. only
-   the new WebDAV and S3 modules; Git, GitHub, agents and remote servers stay always-on and move
-   behind the registry later, one card each (recommended); b. Git and GitHub behind the registry
-   now too.
-9. **Q9 — A new module's default state** (A2a; blocks modules-0). a. off for the instance until an
-   admin (the solo owner) enables it on Settings → Modules (recommended); b. on for a solo
-   instance, off in team mode.
-10. **Q10 — Network modules and vault owners** (A7a + B7b; blocks modules-0). WebDAV and S3 touch
-    the network. a. the admin's instance enable is the network gate; a vault owner then switches
-    the module on for their vault and configures targets (recommended: what B7b says); b. a
-    network module needs an admin for the per-vault switch too, owners only configure targets.
+None: Q1–Q10 were answered on 2026-12-13 (§ Decisions).
 
 ## Previous options (for the record)
 
@@ -550,13 +545,13 @@ On the epic [[../foam/board/epic-sync-modules|epic-sync-modules]]; detail in
 
 | Card | Content | Size | Blocked by |
 | ---- | ------- | ---- | ---------- |
-| [[../foam/board/sync-0-settings-tab|sync-0]] | Settings → Vault tab strip; Git snapshots + `SettingsVaultGithub` moved unchanged into Synchronisation | S | Q7 |
-| [[../foam/board/modules-0-registry|modules-0]] | module registry, `[modules]` + vault switch in `fluffmind.toml`, `/api/modules`, Settings → Modules, Settings → Vault → Modules, schema renderer | M | sync-0, Q8–Q10 |
-| [[../foam/board/sync-1-engine|sync-1]] | `SyncBackend` trait, `sync_state` + `sync_credential` tables, three-way planner, conflict copies, mass-delete guard, scheduler, one-source rule, `folder` test backend, routes | L | modules-0, Q1–Q3 |
+| [[../foam/board/sync-0-settings-tab|sync-0]] | Settings → Vault tab strip; Git snapshots + `SettingsVaultGithub` moved unchanged into Synchronisation | S | — |
+| [[../foam/board/modules-0-registry|modules-0]] | module registry, `[modules]` + vault switch in `fluffmind.toml`, `/api/modules`, Settings → Modules, Settings → Vault → Modules, schema renderer | M | sync-0 |
+| [[../foam/board/sync-1-engine|sync-1]] | `SyncBackend` trait, `sync_state` + `sync_credential` tables, three-way planner, conflict copies, mass-delete guard, scheduler, one-source rule, `folder` test backend, routes | L | modules-0 |
 | [[../foam/board/sync-2-webdav|sync-2]] | WebDAV module | M | sync-1 |
 | [[../foam/board/sync-3-s3|sync-3]] | S3 module (SigV4) | M | sync-1 |
-| [[../foam/board/sync-4-ui|sync-4]] | Synchronisation overview, target forms, status, Conflicts, Sync now, first-run confirm | M | sync-0, sync-1, Q6 |
-| [[../foam/board/sync-5-age-encryption|sync-5]] | optional `age` encryption for backup and sync targets | M | sync-1, sync-4, Q4, Q5 |
+| [[../foam/board/sync-4-ui|sync-4]] | Synchronisation overview, target forms, status, Conflicts, Sync now, first-run confirm | M | sync-0, sync-1 |
+| [[../foam/board/sync-5-age-encryption|sync-5]] | optional `age` encryption for backup and sync targets | M | sync-1, sync-4 |
 | [[../foam/board/sync-6-e2e-docs|sync-6]] | e2e against WebDAV + S3 containers, user guide, Syncthing/rclone page, AGENTS.md | M | sync-2, sync-3, sync-4, sync-5 |
 
 ## ADR

@@ -19,7 +19,8 @@ how Syncthing and rclone work alongside FluffMind.
 - Playwright app-only spec `e2e/parity/sync.spec.ts` (not a parity checklist item: the prototype has
   no sync tab; target guard as AGENTS.md describes): enable the module, add a WebDAV target, two
   instances edit the same note offline then sync (one original + one conflict copy, bytes read from
-  disk), a delete, Sync now, an S3 backup target, an encrypted target, a `read` member.
+  disk), a delete, Sync now, an S3 backup target, an encrypted target, a `read` member (no status or
+  conflicts, Q6a).
 - CI: the WebDAV and MinIO containers for the `parity-ui` (or a new) job.
 - Measure PRD-050 § Success metrics (5 000-note first sync, idle run under 10 s with no write,
   binary growth, image size) and write them in the PRD.

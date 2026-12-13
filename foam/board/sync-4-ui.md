@@ -7,13 +7,13 @@ blocked_by: [sync-0-settings-tab, sync-1-engine]
 ---
 
 Epic: [[epic-sync-modules]] · PRD [[../../prd/PRD-050-sync-backends|PRD-050]] § UI sketch (B2a, B3a,
-B6a, B9a) · Plan [[../../plans/PLAN-050-sync-backends|PLAN-050]] (sync-4). Size M. Also blocked by
-PRD-050 Q6 (who sees status and conflicts).
+B6a, B9a) · Plan [[../../plans/PLAN-050-sync-backends|PLAN-050]] (sync-4). Size M. PRD-050 Q6a
+(2026-12-13): writers and up see status and conflicts.
 
 ## Goal
 
 From Settings → Vault → Synchronisation a vault owner adds a WebDAV or S3 target, tests it, runs it,
-and anyone allowed sees its status and resolves its conflicts.
+and writers and up see its status and resolve its conflicts.
 
 ## Scope
 
@@ -26,7 +26,8 @@ and anyone allowed sees its status and resolves its conflicts.
 - Conflicts list: original and copy, Open each; first-run dry-run summary and mass-delete confirm
   dialogs; `signed-out` / `forbidden` with a Fix link to the form.
 - Shell status dot summarises Git and targets and links to the tab; live updates from SSE `sync`.
-- Roles: owners configure; status and conflicts per Q6; remote vaults show nothing here.
+- Roles: owners configure; writers and up see status and conflicts (Q6a); remote vaults show
+  nothing here.
 - Mobile: Sync now and Add a target at the bottom (`DESIGN.md` § Responsive). i18n EN/FR.
 
 ## Acceptance
@@ -34,7 +35,8 @@ and anyone allowed sees its status and resolves its conflicts.
 - [ ] Add a target with the `folder` test backend (or the WebDAV container), Test connection, save,
       Sync now: status updates live; a conflict shows in the list and opens both notes.
 - [ ] A second two-way target is offered disabled with the reason; a backup target is allowed.
-- [ ] A reader sees status per Q6 and no form; a secret is never shown.
+- [ ] A writer sees status and conflicts and no form; a reader sees neither (Q6a); a secret is never
+      shown.
 - [ ] `cda-design-loop` 375 / 768 / 1440, both themes; `pnpm lint`, `typecheck`, `test` green.
 
 ## Guard tests

@@ -17,8 +17,8 @@ losing an edit (owner decisions A1a–A7a, B1a–B10d, 2026-12-13).
 
 ## Gate
 
-Owner decisions recorded in PRD-050 § Decisions (2026-12-13). Open sub-questions Q1–Q10 (PRD-050
-§ Open questions) block only the cards that name them.
+Owner decisions recorded in PRD-050 § Decisions (2026-12-13), sub-questions Q1–Q10 included (all
+option a). No open question blocks a card.
 
 ## Slices, in order
 
@@ -26,13 +26,13 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks.
 
 | # | Card | Size | Blocked by | Side |
 | - | ---- | ---- | ---------- | ---- |
-| sync-0 | [[sync-0-settings-tab]] | S | Q7 | SPA (vault tab strip, Git + GitHub moved) |
-| modules-0 | [[modules-0-registry]] | M | sync-0, Q8–Q10 | server + SPA (registry, `[modules]`, Modules pages, schema forms) |
-| sync-1 | [[sync-1-engine]] | L | modules-0, Q1–Q3 | server (trait, tables, planner, conflicts, scheduler, one-source rule) |
+| sync-0 | [[sync-0-settings-tab]] | S | — | SPA (vault tab strip, Git + GitHub moved) |
+| modules-0 | [[modules-0-registry]] | M | sync-0 | server + SPA (registry, `[modules]`, Modules pages, schema forms) |
+| sync-1 | [[sync-1-engine]] | L | modules-0 | server (trait, tables, planner, conflicts, scheduler, one-source rule) |
 | sync-2 | [[sync-2-webdav]] | M | sync-1 | server (WebDAV module) |
 | sync-3 | [[sync-3-s3]] | M | sync-1 | server (S3 module, SigV4) |
-| sync-4 | [[sync-4-ui]] | M | sync-0, sync-1, Q6 | SPA (status, Conflicts, Sync now, forms) |
-| sync-5 | [[sync-5-age-encryption]] | M | sync-1, sync-4, Q4, Q5 | server + SPA (`age`) |
+| sync-4 | [[sync-4-ui]] | M | sync-0, sync-1 | SPA (status, Conflicts, Sync now, forms) |
+| sync-5 | [[sync-5-age-encryption]] | M | sync-1, sync-4 | server + SPA (`age`) |
 | sync-6 | [[sync-6-e2e-docs]] | M | sync-2, sync-3, sync-4, sync-5 | e2e + docs (guide, Syncthing / rclone) |
 
 sync-2, sync-3 and sync-4 can run in parallel after sync-1.

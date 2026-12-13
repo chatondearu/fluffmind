@@ -34,17 +34,18 @@ PRD-050 § Goals, in eight cards (table below).
 
 PRD-050 § Non-goals: third-party plugins (A3), recipes and agent-written plugins (A5c), mirror-in,
 SFTP / Drive / Dropbox / OneDrive (B10d), moving Git / GitHub / agents / remote servers behind the
-registry (unless Q8 says b).
+registry (Q8a).
 
 ## Technical approach
 
-- **sync-0 (SPA)** — `pages/settings/vault.vue` gets a tab strip (General · Synchronisation, plus
-  Agents per Q7); the "Git snapshots" block and `SettingsVaultGithub` move into Synchronisation
+- **sync-0 (SPA)** — `pages/settings/vault.vue` gets a tab strip (General · Synchronisation; the
+  Agents block stays on the Vault page as today, Q7a); the "Git snapshots" block and `SettingsVaultGithub` move into Synchronisation
   unchanged (same components, same routes); a remote vault keeps `SettingsRemoteVault` only. Mobile:
   tabs scroll, primary controls at the bottom (`DESIGN.md` § Responsive). Update the existing
   e2e selectors that reach the Git block.
 - **modules-0 (server + SPA)** — `modules.rs`: `ModuleSpec` list (empty of behaviour until sync-2/3
-  add `webdav` / `s3`; a test-only module drives the tests), `[modules] enabled` and the vault
+  add `webdav` / `s3`, the only modules behind the registry, Q8a; off until an admin enables them,
+  Q9a, then switched per vault by its owner, Q10a; a test-only module drives the tests), `[modules] enabled` and the vault
   entry's `modules` in `config.rs` (parse, keep comments on edit, unknown ids kept and inactive),
   `AppState::module_on(id, vault)`; routes `GET /api/modules`, `PUT /api/admin/modules/{id}`,
   `PUT /api/vaults/{vault}/modules/{id}` with `need` classes and route-table rows; SPA
@@ -53,8 +54,9 @@ registry (unless Q8 says b).
   `(set)` + Change, i18n keys) with Vitest tests.
 - **sync-1 (server)** — `sync/mod.rs` (trait, `Caps`, `RemoteEntry`, registry by `kind` from the
   module list), `sync/plan.rs` (pure three-way planner), `sync/engine.rs` (run: list both sides,
-  plan, apply batches under the vault lock, record `sync_state`, conflict copies, mass-delete guard,
-  first-run dry run), `sync/schedule.rs` (debounce 2 min, interval, start, Sync now ≤ 1 per 10 s,
+  plan, apply batches under the vault lock, record `sync_state`, conflict copies, deletes mirrored
+  in backup mode (Q1a), mass-delete guard at > 50 % or > 500 files (Q2a), hash-based move detection
+  (Q3a), first-run dry run), `sync/schedule.rs` (debounce 2 min, interval, start, Sync now ≤ 1 per 10 s,
   backoff, `signed-out` / `forbidden`), migrations for `sync_state`, `sync_run`, `sync_credential`;
   `config.rs` `[[vaults.sync]]` + the one-two-way-source check (Git `sync` / GitHub count);
   `sync/folder.rs` test backend; routes `GET|POST /api/vaults/{vault}/sync/targets`,
@@ -69,10 +71,10 @@ registry (unless Q8 says b).
   "+ Add a target" (kinds of the vault's enabled modules; disabled with the B3a reason), target
   sub-sections rendered by `SchemaForm`, Test connection, Sync now, Conflicts list (open the note
   and its copy), first-run dry-run confirm, mass-delete confirm, the shell status dot summarising
-  all targets; i18n EN/FR.
-- **sync-5 (server + SPA)** — `encrypt` field, `age` X25519 identity in `fluffmind.db`, encrypt on
-  put / decrypt on get in the engine (not in backends), export / import of the key in the target
-  form, re-upload on toggle with a confirm.
+  all targets; status and conflicts for writers and up (Q6a); i18n EN/FR.
+- **sync-5 (server + SPA)** — `encrypt` field, `age` X25519 identity in `fluffmind.db` (Q5a), clear
+  names with `.age` contents (Q4a), encrypt on put / decrypt on get in the engine (not in backends),
+  one-time export / import of the key in the target form, re-upload on toggle with a confirm.
 - **sync-6 (tests + docs)** — app-only Playwright spec against the WebDAV and MinIO containers;
   `apps/docs/guide/sync.md`, `apps/docs/guide/sync-interop.md` (Syncthing, rclone); root
   `AGENTS.md` and `apps/web/AGENTS.md`; `CHANGELOG.md`; PRD-050 success metrics measured.
@@ -95,7 +97,7 @@ Order: sync-0 → modules-0 → sync-1 → (sync-2 ∥ sync-3 ∥ sync-4) → sy
 | Risk | Mitigation |
 | ---- | ---------- |
 | An edit lost in a two-way run | Pure planner with a test per row of PRD-050's table; edit always beats delete; conflict copies; a two-device e2e (sync-6). |
-| Remote folder came back empty → vault wiped | Mass-delete guard (Q2) and first-run dry run; pulls go through the vault write path (snapshot keeps history where Git is on). |
+| Remote folder came back empty → vault wiped | Mass-delete guard (> 50 % or > 500 files, Q2a) and first-run dry run; pulls go through the vault write path (snapshot keeps history where Git is on). |
 | Engine writes seen as user edits → ping-pong | Record the new hash in the same batch before the watcher event; one two-way source per vault (B3a). |
 | `PROPFIND Depth: infinity` refused (Apache, some Nextcloud) | `Depth: 1` per folder fallback; both servers in CI. |
 | S3 provider without conditional writes | Detect in `probe`/`caps`; race becomes a conflict copy at the next run, never a lost byte. |

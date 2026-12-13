@@ -8,8 +8,9 @@ blocked_by: [sync-0-settings-tab]
 
 Epic: [[epic-sync-modules]] · PRD [[../../prd/PRD-050-sync-backends|PRD-050]] (A1a, A2a, A7a) ·
 ADR [[../decisions/ADR-031-modules-and-sync-engine|ADR-031]] § 1 · Plan
-[[../../plans/PLAN-050-sync-backends|PLAN-050]] (modules-0). Size M. Also blocked by PRD-050 Q8
-(which features move behind the registry), Q9 (default state), Q10 (network modules and owners).
+[[../../plans/PLAN-050-sync-backends|PLAN-050]] (modules-0). Size M. PRD-050 Q8a–Q10a (2026-12-13):
+only WebDAV and S3 behind the registry, a new module off by default, the admin's instance enable is
+the network gate.
 
 ## Goal
 
@@ -25,7 +26,7 @@ its owner, and the SPA renders their settings from a schema.
 - Routes (each with a `server.rs::need` class, rows in `tests/solo_lock.rs` and
   `tests/team_mode.rs`, device credential 403, not in `proxied_route`): `GET /api/modules`,
   `PUT /api/admin/modules/{id}` (admins / solo owner), `PUT /api/vaults/{vault}/modules/{id}`
-  (vault owner; a `network` module per Q10).
+  (vault owner, `network` modules included, once the instance allows them).
 - SPA: `pages/settings/modules.vue` (instance-wide, admins and the solo owner; hidden for others),
   a Modules tab in Settings → Vault (owners: switch; others: read only), `components/settings/
   SchemaForm.vue` rendering a schema with design-system components (`string`, `url`, `int`, `enum`,
@@ -38,6 +39,12 @@ its owner, and the SPA renders their settings from a schema.
 - [ ] With `[modules] enabled = []` the test module's settings and routes are absent (404); an admin
       enables it on Settings → Modules, `fluffmind.toml` gains it with comments kept; a vault owner
       switches it on in Settings → Vault → Modules and the vault entry gains `modules = ["…"]`.
+- [ ] A new module is off for the instance until an admin (the solo owner) enables it, in solo and
+      team mode (Q9a).
+- [ ] For a `network` module the admin's instance enable is the gate; the vault owner then switches
+      it on per vault without an admin (Q10a).
+- [ ] Only WebDAV and S3 go behind the registry: Git, GitHub, agents and remote servers stay always
+      on (Q8a).
 - [ ] A writer, a reader and a device credential cannot switch anything (403); a non-admin owner
       cannot change the instance list.
 - [ ] Turning the instance switch off hides the module for every vault without deleting the vault

@@ -374,9 +374,10 @@ Synchronisation tab in Settings → Vault; B10d then document Syncthing / rclone
 are built-in modules (A1a), enabled through the Modules pages.
 
 Consequences for this research: recipes (§ 5 tier 1, step 2) and agent-written code plugins
-(tier 2) are not planned (A5c); step 3's technology is open (A3). Sub-questions left open (which
-existing features move behind the registry, a new module's default, network modules and vault
-owners) are PRD-050 § Open questions Q8–Q10.
+(tier 2) are not planned (A5c); step 3's technology is open (A3). The sub-questions were answered
+the same day (PRD-050 § Decisions): only WebDAV and S3 go behind the registry (Q8a), a new module is
+off until an admin enables it (Q9a), and that instance enable is the network gate before a vault
+owner switches it per vault (Q10a).
 
 ## 7. Decisions for the owner (options as drafted)
 

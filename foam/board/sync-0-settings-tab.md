@@ -6,13 +6,13 @@ updated: 2026-12-13
 ---
 
 Epic: [[epic-sync-modules]] · PRD [[../../prd/PRD-050-sync-backends|PRD-050]] § UI sketch (B9a) ·
-Plan [[../../plans/PLAN-050-sync-backends|PLAN-050]] (sync-0). Size S. Blocked by PRD-050 Q7 (Agents
-tab or not).
+Plan [[../../plans/PLAN-050-sync-backends|PLAN-050]] (sync-0). Size S. PRD-050 Q7a (2026-12-13): no
+Agents tab, the Vault page keeps its Agents block.
 
 ## Goal
 
-Settings → Vault becomes a tab strip (General · Synchronisation, + Agents per Q7); the Git snapshots
-block and `SettingsVaultGithub` move into Synchronisation unchanged.
+Settings → Vault becomes a tab strip (General · Synchronisation); the Git snapshots block and
+`SettingsVaultGithub` move into Synchronisation unchanged.
 
 ## Scope
 
@@ -31,6 +31,7 @@ block and `SettingsVaultGithub` move into Synchronisation unchanged.
 - [ ] Settings → Vault shows General and Synchronisation tabs; General has every field it had except
       the Git block; Synchronisation has the Git block and the GitHub panel, behaving as before
       (Snapshot now, clone, deploy key, Check now).
+- [ ] The Agents block stays on the Vault page as today; the strip has no Agents tab (Q7a).
 - [ ] A link to the Synchronisation tab opens it after a reload.
 - [ ] No server change; no route changes.
 - [ ] `cda-design-loop` 375 / 768 / 1440, both themes; `pnpm lint`, `typecheck`, `test` green.

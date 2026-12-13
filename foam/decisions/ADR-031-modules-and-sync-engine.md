@@ -1,6 +1,6 @@
 # ADR-031 — Built-in modules (registry, enablement, schema settings) and one sync engine for WebDAV and S3
 
-- **Status**: proposed (owner decisions 2026-12-13: [[../../prd/PRD-050-sync-backends|PRD-050]] § Decisions; the points marked *technical choice* are the planner's, open to review; sub-questions Q1–Q10 in PRD-050 § Open questions)
+- **Status**: proposed (owner decisions 2026-12-13: [[../../prd/PRD-050-sync-backends|PRD-050]] § Decisions; sub-questions Q1–Q10 answered the same day, all option a; the points marked *technical choice* are the planner's, open to review)
 - **Date**: 2026-12-13
 - **Tags**: #architecture #modules #sync #storage #security
 - **PRD**: [[../../prd/PRD-050-sync-backends|PRD-050]] · Plan: [[../../plans/PLAN-050-sync-backends|PLAN-050]] · Board: [[../board/epic-sync-modules|epic-sync-modules]] · Research: [[../research/plugins-and-modules|plugins and modules]]
@@ -39,13 +39,12 @@ history and no merge: a file-level engine must detect changes on both sides and 
    modules = ["webdav"]              # per-vault switch, a subset of [modules].enabled
    ```
    A vault switch naming a module the instance does not allow is kept and inactive (an admin can
-   turn the instance switch back on without losing it). A new module is **off** until enabled
-   (PRD-050 Q9 may change the solo default).
+   turn the instance switch back on without losing it). A new module is **off** for the instance
+   until an admin (the solo owner) enables it, in solo and team mode alike (Q9a, 2026-12-13).
 3. **Who.** Instance switch: admins (the solo owner): `PUT /api/admin/modules/{id}`. Vault switch:
-   the vault's owners (`PUT /api/vaults/{vault}/modules/{id}`, `Need::Ui(Owner)`), except a
-   `network` module, where the instance switch is the admin's gate and the vault owner switches it
-   on afterwards (PRD-050 Q10, recommendation a; if the owner picks b, the vault switch of a
-   `network` module becomes admin-only). Device credentials: 403 (not in `device_route`); never
+   the vault's owners (`PUT /api/vaults/{vault}/modules/{id}`, `Need::Ui(Owner)`), `network`
+   modules included: the admin's instance enable is the network gate, then the owner switches the
+   module on per vault (Q10a, 2026-12-13). Device credentials: 403 (not in `device_route`); never
    relayed to a remote vault (a remote's modules are configured there).
 4. **Off means absent.** A module that is off for the instance, or for the vault a route names,
    registers no setting in `GET /api/modules`' active list and answers its routes with 404 (the
@@ -56,8 +55,9 @@ history and no merge: a file-level engine must detect changes on both sides and 
    admins) and Settings → Vault a **Modules** tab (per vault, owners). Forms are rendered from the
    schema with design-system components and i18n keys (research level f1); a `secret` field shows
    `(set)` and a Change button, never a value. Hand-written panels stay allowed for complex modules.
-6. **First modules:** `webdav` and `s3` (both `scope = vault`, `network = true`). Existing features
-   (Git, GitHub, agents, remote servers) stay always on until moved one by one (PRD-050 Q8).
+6. **First modules:** only `webdav` and `s3` (both `scope = vault`, `network = true`) go behind the
+   registry. Existing features (Git, GitHub, agents, remote servers) stay always on until moved one
+   by one (Q8a, 2026-12-13).
 
 ### 2. Sync engine (B1a–B6a, B10d)
 
@@ -80,7 +80,10 @@ history and no merge: a file-level engine must detect changes on both sides and 
    actions, by PRD-050's three-way table: an edit always wins over a delete; both sides changed
    with different bytes → **conflict copy** (B2a) `name.conflict-<target>-<YYYYMMDD-HHMMSS>.<ext>`
    written next to the file, both pushed, listed; `mode = "backup"` never reads remote content and
-   never writes locally. Table-driven tests cover every row.
+   never writes locally, but mirrors local deletes to the remote under the mass-delete guard (Q1a,
+   2026-12-13). Moves are detected by hash only: a new path whose `local_hash` matches a deleted one
+   is a move, with no hint from the `moved` event (Q3a, 2026-12-13). Table-driven tests cover every
+   row.
 5. **Scope (B5a).** The whole vault folder minus fixed exclusions: `.git/`, `.fluffmind-*.tmp`,
    the move/rename journals, dot entries, `vault::OS_JUNK`.
 6. **Writes.** Pulled files go through the vault's write path (no symlink, no dot segment, `fsio`
@@ -88,8 +91,9 @@ history and no merge: a file-level engine must detect changes on both sides and 
    `sync_state` in the same batch so the watcher does not see it as an edit. The vault lock is held
    per local batch, never across a network call; a move job (ADR-028) holding it makes the batch
    wait.
-7. **Safety.** The mass-delete guard pauses a target before a run that would delete beyond the
-   threshold (default: PRD-050 Q2) until someone confirms. The first run of a non-empty remote into
+7. **Safety.** The mass-delete guard pauses a target before a run that would delete more than 50 %
+   of the synced files or more than 500 files (whichever comes first), in either direction, until
+   someone confirms (Q2a, 2026-12-13). The first run of a non-empty remote into
    a non-empty vault is a dry run that needs a confirm. Pulled files over 25 MiB are skipped and
    listed.
 8. **Scheduling (B6a).** One task per enabled target: after local writes (debounced 2 min), every
@@ -108,15 +112,16 @@ of `fluffmind.db`, **in plain**, like table `remote` (ADR-025): the file is 0600
 0700; values are never answered (`"set": true` only), never logged, zeroized after use where the
 crate allows, write-only in the UI. Non-secret settings stay in `fluffmind.toml`. Removing a target
 deletes its credentials and its `sync_state` rows. In team mode the vault's owners configure
-targets (A7a); writers and up see status and conflicts unless PRD-050 Q6 says owners only.
+targets (A7a); writers and up see status and conflicts (Q6a, 2026-12-13).
 
 ### 4. Encryption (B8c)
 
 A target may set `encrypt = true` (backup and sync modes). Each file is encrypted with `age`
 (crate `age`, pure Rust, MIT/Apache) before upload and decrypted after download; the three-way
 compare keeps using the local plain hash and the remote's opaque tag, so the planner is unchanged.
-*Technical choice, pending PRD-050 Q4–Q5:* names in clear with a `.age` suffix, and an X25519
-identity generated by the binary and kept in `fluffmind.db` like a credential, shown once to export.
+Names stay in clear and contents are encrypted, with a `.age` suffix (`note.md.age`; Q4a,
+2026-12-13). The key is an X25519 identity generated by the binary and kept in `fluffmind.db` like a
+credential, shown once to export and pasted on a second device (Q5a, 2026-12-13).
 Turning encryption on or off on an existing target re-uploads everything (confirmed in the UI).
 Losing the identity loses the remote copy, never the local vault.
 
