@@ -926,6 +926,41 @@ async fn attachment_writes_on_a_remote_vault_reach_the_remote() {
     assert_eq!(files(&notes.join("attachments")), ["doc.pdf", "pic.png"]);
 }
 
+/// The app going away mid-upload (its request dropped while the remote still reads) never
+/// leaves a short file on the remote: the upstream body ends with an error, not cleanly.
+#[tokio::test]
+async fn an_upload_the_app_abandons_leaves_nothing_on_the_remote() {
+    use tokio_stream::StreamExt;
+    let remote = team();
+    let attachments = remote._dir.path().join("notes/attachments");
+    let origin = serve(remote.app.clone()).await;
+    let local = local(None, None);
+    add(&local, &origin, "writer@example.org").await;
+    // A valid PNG start, then nothing more.
+    let first = tokio_stream::iter([Ok::<_, std::io::Error>(axum::body::Bytes::from_static(PNG))]);
+    let body = Body::from_stream(first.chain(tokio_stream::pending()));
+    let app = local.app.clone();
+    let call = tokio::spawn(async move {
+        app.oneshot(upload(
+            "/api/attachments?vault=dedibox~notes&name=gone.png",
+            body,
+        ))
+        .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    call.abort();
+    let _ = call.await;
+    // The remote drops its temp file once its body is cut; a clean end would keep `gone.png`.
+    for _ in 0..50 {
+        if files(&attachments) == ["doc.pdf", "pic.png"] {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(files(&attachments), ["doc.pdf", "pic.png"]);
+}
+
 /// The guards of a relayed upload: over 25 MiB it is cut (413) and the remote keeps nothing;
 /// only raw bytes leave; a `..` path never does; a remote without the flag gets nothing (405).
 #[tokio::test]
