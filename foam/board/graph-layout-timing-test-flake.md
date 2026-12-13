@@ -1,13 +1,14 @@
 ---
 title: "test(web): graph-layout 5 000-note timing test is reliable under load"
-status: ready
+status: review
 priority: P2
 updated: 2026-12-13
 blocked_by: []
 ---
 
 From [[ui-redesign-6-graph|UI-6]] (epic [[epic-ui-redesign]] § Deferred work). Size S. Maintainer
-request, 2026-12-13. Test code only; `utils/graph-layout.ts` unchanged.
+request, 2026-12-13. Test code only; `utils/graph-layout.ts` unchanged. PR: "test(web): graph-layout
+timing test measures CPU time".
 
 ## Goal
 
@@ -54,11 +55,31 @@ outside the ticks).
 1.5 s locally: it removes the waiting-for-a-core cause with the smallest diff and keeps the test where
 it is. If 20 loaded runs still flake, add (b)'s calibration on top. Owner decides.
 
+## Decision (maintainer, 2026-12-13)
+
+**(a)**: measure the process's CPU time (`process.cpuUsage()` delta, user + system) instead of wall
+time. Shipped as: bound **3.5 s** of CPU time locally, **7 s** when `CI` is set (CI runners are
+slower; there it only guards against a gross regression, the step count stays the exact check); the
+test's timeout raised to 60 s as a hang guard only.
+
+Measured on the dev host (16 cores), in the full `@fluffmind/web` suite: the call costs **1.6–2.2 s**
+of CPU time, not the 0.2 s quoted above (that was wall time of an earlier, lighter run). Under load
+(load average ~11–20, 5 parallel `pnpm test --force` plus `cargo test --no-run`, `pnpm lint` and
+`pnpm typecheck` at the start): 20 runs in a row at **1817–2099 ms** CPU while wall time ranged
+**3.2–18.4 s** (the old 2 s wall bound would have failed all 20); the loaders' own runs of the same
+test (~100 more samples) stayed at 1765–2168 ms. A deliberate **5× the steps** (`layoutTicks(n) * 5`
+in `largeLayout`, not committed) took **4.3–6.5 s** and fails the bound. Repeating the call 5 times
+is not a fair proof: later calls are JIT-warm and cost less (5 calls: 4.9 s cold, 3.3 s after a
+warm-up).
+
 ## Acceptance
 
-- [ ] Owner picked an option (noted here with the date).
-- [ ] The test passes **20 runs in a row** on this host while **6 `pnpm test`** run in parallel.
-- [ ] It still fails on a **5× slowdown**: proved in a local run with a deliberate slowdown (e.g. a
-      busy loop in the test's layout call or 5× the ticks), not committed; the run's output pasted
-      in the PR.
-- [ ] `pnpm test`, `pnpm lint`, `pnpm typecheck` green; CI green.
+- [x] Owner picked an option (noted here with the date).
+- [x] The test passes **20 runs in a row** on this host while **6 `pnpm test`** run in parallel
+      (closest under the worker guard: each run next to 3–5 background `pnpm test --force`, re-launched
+      every round; numbers above).
+- [x] It still fails on a **5× slowdown**: proved in a local run with a deliberate slowdown (5× the
+      ticks), not committed; the run's output pasted in the PR.
+- [ ] `pnpm test`, `pnpm lint`, `pnpm typecheck` green; CI green. (Local: lint, typecheck and the web
+      tests green; `pnpm test` under load also fails on an unrelated timing test,
+      `editor-blocks` `code-block.test.ts` "renders a 2 000-line block", out of this card's scope.)
