@@ -50,6 +50,17 @@ export function renamedFilePath(path: string, stem: string): string {
   return `${path.slice(0, slash + 1)}${stem}${splitFileName(path.slice(slash + 1)).ext}`
 }
 
+/** The width under which the shell hides the split (768px, DESIGN.md § Responsive). */
+export const NARROW_QUERY = '(max-width: 47.99rem)'
+
+/**
+ * Where "Open to the right" and Alt-click open: in place (as a plain click) when the split would
+ * be hidden (`narrow`) or there is no note on the left (media-6 C1.1), else the right pane.
+ */
+export function splitOpens(narrow: boolean, noteOnLeft: boolean): 'here' | 'right' {
+  return narrow || !noteOnLeft ? 'here' : 'right'
+}
+
 /** A row's items in order (D1a); a folder row of a reader has none, so no menu. */
 export function rowMenu(kind: 'note' | 'folder' | 'root' | 'file', rights: VaultRights, opts: { pinned?: boolean, attach?: boolean } = {}): RowAction[] {
   // The tree header's "+": new items at the vault root only.

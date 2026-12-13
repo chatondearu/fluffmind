@@ -13,7 +13,7 @@ import { flushVault, noteChanged, vaultChanged } from './useOpenNotes'
 import { vaultInfo } from './useVaults'
 import type { VaultInvalidateClientEvent } from './useVaultInvalidate'
 import { closeTab, movedTo, moveTabs, movesWith, openTab, type Tabs } from '../utils/shell'
-import { moveSummary, refusal, type LinksReport } from '../utils/tree-menu'
+import { moveSummary, NARROW_QUERY, refusal, splitOpens, type LinksReport } from '../utils/tree-menu'
 import { moveExpanded, notesOf, refreshVaultNotes, setFolderExpanded } from './useVaultTree'
 
 // App shell state (PRD-044 UI-3): sidebar, drawer, tabs (localStorage per vault, decision 5),
@@ -169,13 +169,14 @@ export function useShell() {
   /** Opens note `id`, or attachment `id` (`file`), in the right pane next to the left pane's note. */
   async function openSplit(vault: string, id: string, file = false) {
     const left = currentNote.value
+    // Below 768px the split is hidden, and it is a note-page feature (media-6 C1.1): in place then.
+    if (splitOpens(!!globalThis.matchMedia?.(NARROW_QUERY).matches, !!left) === 'here')
+      return file ? navigateTo(filePath(vault, id)) : go(vault, id)
     // Two editors on one file would overwrite each other.
-    if (!file && left && left.vault === vault && left.id === id) {
+    if (!file && left?.vault === vault && left.id === id) {
       toast.show(t('shell.alreadyOpen'))
       return
     }
-    // The split is a note-page feature (media-6 C1.1): with no note on the left, it opens in place.
-    if (!left) return file ? navigateTo(filePath(vault, id)) : go(vault, id)
     const kind = file ? 'file' : 'note'
     if (splitShows(vault, id, kind)) return
     // The note it replaces may hold edits not on disk (a refused save): its editor asks first.

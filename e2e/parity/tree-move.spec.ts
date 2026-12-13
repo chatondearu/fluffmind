@@ -594,6 +594,48 @@ test('media files open in the right pane: Alt-click a row or an embed, "Open to 
   }
 })
 
+test('under 768px, Alt-click a file row and "Open to the right" on a note row open in place (card split-narrow-open-in-place)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(90_000)
+  const out = path.join(__dirname, '../../target/parity-split-narrow')
+  const { instance } = await start(page.request, out, {
+    'sn/note': '# Note\n',
+    'sn/other': '# Other\n',
+  }, { 'sn/attachments/a.png': PNG })
+  const row = (p: string) => tree(page).locator(`[data-path="${p}"]`)
+  const right = page.locator('.pane[data-pane="1"]')
+  const drawer = async () => {
+    await page.getByRole('button', { name: 'Open sidebar' }).click()
+    await expand(page, 'sn')
+  }
+  try {
+    const { url } = instance
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.goto(`${url}/v/handbook/n/sn/note`)
+
+    // Alt-click a file row: the media page, no hidden split.
+    await drawer()
+    await expand(page, 'attachments')
+    await row('sn/attachments/a.png').locator('a').click({ modifiers: ['Alt'] })
+    await expect(page).toHaveURL(`${url}/v/handbook/f/sn/attachments/a.png`)
+    await expect(page.getByRole('main').getByTestId('media-image')).toHaveJSProperty('naturalWidth', 1)
+    await expect(right).toHaveCount(0)
+
+    // "Open to the right" in a note row's menu, from a note page: that note, in place.
+    await page.goto(`${url}/v/handbook/n/sn/note`)
+    await drawer()
+    await row('sn/other').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: /^Open to the right/ }).click()
+    await expect(page).toHaveURL(`${url}/v/handbook/n/sn/other`)
+    await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('Other')
+    await expect(right).toHaveCount(0)
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
 test('New note from template…: variables filled, written to disk, listed by file name (PRD-049)', async ({ page }) => {
   const bin = process.env.PARITY_APP_BIN
   test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')

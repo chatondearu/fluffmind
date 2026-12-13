@@ -2,12 +2,13 @@ import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
 import { pickVault } from '../utils/settings'
+import { NARROW_QUERY } from '../utils/tree-menu'
 import { lastVault } from './useShell'
 import { loadVaults } from './useVaults'
 
 /** Below 768px (shell.css): the app's mobile layout. */
 export function useMobile() {
-  return useMediaQuery('(max-width: 47.99rem)')
+  return useMediaQuery(NARROW_QUERY)
 }
 
 export type SettingsSection = 'appearance' | 'vault' | 'agents' | 'security' | 'servers' | 'team'
