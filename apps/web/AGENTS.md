@@ -125,9 +125,20 @@ a class in `server.rs::need` and a row in its route-table tests.
   `tree-menu.ts` `rightsIn`, as `RowMenuItems`; below 768px rendered after the file).
   `useShell().fileMoved(vault, from, to | null, folder)` keeps the URL on the file: called by
   `relocate` for a file, by `itemMoved` (a folder move, the `moved` event) and by the file delete
-  in `NoteDialogs` (then the vault home, the file's folder open). No right-pane (split) view of a
-  file: card `media-6-split-pane-files`. Browser check: the media-5 test of
-  `e2e/parity/tree-move.spec.ts`; a remote vault's offline state: `e2e/parity/remote.spec.ts`.
+  in `NoteDialogs` (then the vault home, the file's folder open). The viewer is
+  `components/shell/MediaPane.vue` (`pane` 0: the media page, 1: the split's right pane).
+- Split kinds (card media-6): `useShell` `state.splitKind` is `note` or `file` (`split` then holds
+  an attachment path). `openSplit(vault, id, file)` opens a file on the right only next to a note
+  (C1.1); with no note on the left it opens in place (the media page). The note page renders
+  `ShellMediaPane` for a file split. Ways in: a file row's Alt-click (`VaultTreeItem`), its menu's
+  `split` item (`rowMenu('file')`; `ShellMediaActions` has no action for it), and Alt-click on an
+  editor element carrying `data-vault-file` (the image block's `<img>`, the attachment chip, the
+  PDF's "Open" link; `NotePane`'s capture click). `splitMoved` follows the split by kind:
+  `itemMoved` for a note, `fileMoved` for a file (a rename, a folder move, the `moved` event, a
+  delete closes it). A file split holds no view mode (`otherPaneInVault` gets no split then).
+  Like a note split it is session state, not kept across a reload. Browser check: the media-5
+  and media-6 tests of `e2e/parity/tree-move.spec.ts`; a remote vault's offline state:
+  `e2e/parity/remote.spec.ts`.
 
 ## Note templates (PRD-049)
 

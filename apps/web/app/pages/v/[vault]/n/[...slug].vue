@@ -19,6 +19,10 @@ const split = computed(() => state.value.splitVault === vault.value ? state.valu
 <template>
   <div class="panes">
     <ShellNotePane :id="id" :key="`${vault}:${id}`" :vault="vault" :pane="0" />
-    <ShellNotePane v-if="split" :id="split" :key="`split:${vault}:${split}`" :vault="vault" :pane="1" />
+    <!-- The right pane: a note, or an attachment in the media viewer (card media-6). -->
+    <template v-if="split">
+      <ShellMediaPane v-if="state.splitKind === 'file'" :key="`split-file:${vault}:${split}`" :vault="vault" :path="split" :pane="1" />
+      <ShellNotePane v-else :id="split" :key="`split:${vault}:${split}`" :vault="vault" :pane="1" />
+    </template>
   </div>
 </template>

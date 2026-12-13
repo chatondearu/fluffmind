@@ -54,8 +54,9 @@ export function renamedFilePath(path: string, stem: string): string {
 export function rowMenu(kind: 'note' | 'folder' | 'root' | 'file', rights: VaultRights, opts: { pinned?: boolean, attach?: boolean } = {}): RowAction[] {
   // The tree header's "+": new items at the vault root only.
   if (kind === 'root') return rights.write ? ['newNote', 'newFolder', 'newFromTemplate'] : []
-  // An attachment file: Open and Copy link for anyone, the writes where the relay allows them.
-  if (kind === 'file') return ['openFile', 'copyLink', ...(rights.files ? ['separator' as const, 'move' as const, 'rename' as const, 'delete' as const] : [])]
+  // An attachment file: Open, Open to the right (media-6) and Copy link for anyone, the writes
+  // where the relay allows them.
+  if (kind === 'file') return ['openFile', 'split', 'copyLink', ...(rights.files ? ['separator' as const, 'move' as const, 'rename' as const, 'delete' as const] : [])]
   const writing: RowAction[] = rights.move ? ['move', 'rename', 'delete'] : ['delete']
   if (kind === 'folder') return rights.write ? ['newNote', 'newFromTemplate', 'newFolder', 'separator', ...writing] : []
   return [

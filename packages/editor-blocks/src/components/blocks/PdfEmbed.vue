@@ -10,6 +10,7 @@ import { fileSize, pdfLayout } from '../../files'
 // A vault PDF on its own line (ADR-026 § 5, DESIGN.md `pdf-frame` / `attachment-card`): the
 // browser's viewer in a frame with no `sandbox` (it breaks the viewers; the response's CSP and
 // `nosniff` are the safety), or a card. `file.pdf` is only ever the host's attachment URL.
+// `data-vault-file` names the vault file for the host (the app's Alt-click: the right pane).
 const props = defineProps<{
   file: { pdf: string, path: string, size: number }
 }>()
@@ -32,7 +33,7 @@ const remove = computed(() => editor?.readonly.value ? undefined : editor?.files
         {{ t('menu.deleteFile') }}
       </FluffmindButton>
       <FluffmindButton variant="ghost" size="sm" as-child>
-        <a :href="file.pdf" target="_blank" rel="noopener noreferrer">{{ t('image.open') }}</a>
+        <a :href="file.pdf" target="_blank" rel="noopener noreferrer" :data-vault-file="file.path">{{ t('image.open') }}</a>
       </FluffmindButton>
     </div>
     <iframe :src="file.pdf" :title="name" class="pdf-view" />
@@ -47,7 +48,7 @@ const remove = computed(() => editor?.readonly.value ? undefined : editor?.files
       {{ t('menu.deleteFile') }}
     </FluffmindButton>
     <FluffmindButton variant="ghost" size="sm" as-child>
-      <a :href="file.pdf" target="_blank" rel="noopener noreferrer">{{ t('image.open') }}</a>
+      <a :href="file.pdf" target="_blank" rel="noopener noreferrer" :data-vault-file="file.path">{{ t('image.open') }}</a>
     </FluffmindButton>
   </div>
 </template>

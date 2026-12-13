@@ -44,7 +44,7 @@ const ITEMS = computed<Record<Exclude<RowAction, 'separator'>, { icon: string, l
   return {
     attach: { icon: 'i-lucide-paperclip', label: t('shell.attachFile'), run: () => props.attach?.() },
     newTab: { icon: 'i-lucide-plus', label: t('shell.menu.newTab'), hint: t('shell.hint.newTab', { mod: MOD }), run: () => go(vault, path, true) },
-    split: { icon: 'i-lucide-columns-2', label: t('shell.menu.openRight'), hint: t('shell.hint.split'), run: () => openSplit(vault, path) },
+    split: { icon: 'i-lucide-columns-2', label: t('shell.menu.openRight'), hint: t('shell.hint.split'), run: () => openSplit(vault, path, file.value) },
     openFile: { icon: 'i-lucide-external-link', label: t('tree.menu.openFile'), run: () => { window.open(attachmentApi(vault, path), '_blank', 'noopener,noreferrer') } },
     copyLink: { icon: 'i-lucide-link', label: t('shell.menu.copyLink'), run: () => file.value ? copyFileLink(path) : copyLink(path) },
     markdown: { icon: 'i-lucide-code', label: t('shell.menu.showMarkdown'), run: () => showMarkdown(vault, path) },

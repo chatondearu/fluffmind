@@ -9,8 +9,8 @@ import type { VaultTreeNode } from '../utils/vault-tree'
 
 // One file-tree row: a folder is a button (`aria-expanded`), a note a link (`aria-current`), an
 // attachment file (MR2) a link to the raw file, which a plain click opens in the app instead
-// (card media-5: `/v/<vault>/f/<path>`; ⌘/Ctrl-, Shift- and middle-click keep the raw file in a new
-// tab or window, the browser's own handling of the link). Its menu (PRD-047 D1a) opens three ways
+// (card media-5: `/v/<vault>/f/<path>`; Alt-click the right pane, media-6; ⌘/Ctrl-, Shift- and
+// middle-click keep the raw file in a new tab or window, the browser's own handling). Its menu (PRD-047 D1a) opens three ways
 // with the same items: the `⋯` button (shown on hover and keyboard focus, always on touch), a
 // right-click and a long press. A reader's folder row has no menu.
 const props = defineProps<{
@@ -28,7 +28,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const { onNoteClick } = useShell()
+const { onNoteClick, openSplit } = useShell()
 const folder = computed(() => props.node.kind === 'folder')
 const file = computed(() => props.node.kind === 'file')
 const kind = computed(() => folder.value ? 'folder' : file.value ? 'file' : 'note')
@@ -41,11 +41,15 @@ const draggable = computed(() => dragOn.value && (!file.value || props.rights.fi
 const fileTip = computed(() => file.value ? `${props.node.name} · ${fileSize(props.node.size ?? 0)}` : undefined)
 const label = computed(() => t('tree.actionsFor', { name: props.node.title }))
 
-/** A plain left click shows the file in the content view; any modifier is left to the browser. */
+/**
+ * A plain left click shows the file in the content view, Alt-click in the right pane next to the
+ * note (card media-6; in place without one); ⌘/Ctrl and Shift are left to the browser.
+ */
 function openFile(event: MouseEvent) {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
   event.preventDefault()
-  void navigateTo(filePath(props.vault, props.node.path))
+  if (event.altKey) void openSplit(props.vault, props.node.path, true)
+  else void navigateTo(filePath(props.vault, props.node.path))
 }
 
 // Drag and drop (card M3): the row drags (its link does not, so no URL travels with it); a

@@ -1,6 +1,6 @@
 ---
 title: "feat(web): open a media file in the right pane (split)"
-status: ready
+status: review
 priority: P2
 updated: 2026-12-13
 blocked_by: []
@@ -36,12 +36,13 @@ the file row's menu, and Alt-click on an image or file embedded in a note.
 
 ## Acceptance
 
-- [ ] Alt-click a file row, its menu's "Open to the right", or Alt-click an embedded image / file
+- [x] Alt-click a file row, its menu's "Open to the right", or Alt-click an embedded image / file
       chip in a note: the file in the right pane (the shared viewer component), the left pane
-      unchanged; closing the pane as for a note; the split survives a reload as a note split does.
-- [ ] A rename, move or delete of that file follows in the right pane (`fileMoved` / `itemMoved`
+      unchanged; closing the pane as for a note; the split survives a reload as a note split does
+      (a note split is session state, not kept across a reload: the file split behaves the same).
+- [x] A rename, move or delete of that file follows in the right pane (`fileMoved` / `itemMoved`
       know the split's kind).
-- [ ] `shell.test.ts` / `useShell.test.ts` for the split kind and follow; `tree-menu.test.ts`;
+- [x] `shell.test.ts` / `useShell.test.ts` for the split kind and follow; `tree-menu.test.ts`;
       `e2e/parity/tree-move.spec.ts` (or `media.spec.ts`) on the `app` target: Alt-click, then
       move, rename, delete while open on the right; i18n EN + FR; `cda-design-loop` at 375 / 768 /
       1440 (on mobile the split rules of `DESIGN.md` § Responsive apply).
