@@ -116,7 +116,8 @@ test('attachments: PDF line, links to files, the [[ picker, Delete file (card A3
     await expect(line.getByTestId('attachment-link').nth(2)).toHaveAttribute('href', SPEC)
     await expect(line.getByTestId('attachment-unresolved')).toHaveText('../../etc/passwd.pdf')
     await expect(line.getByTestId('attachment-unresolved')).not.toHaveAttribute('href', /./)
-    const photo = page.waitForEvent('popup')
+    // A ⌘/Ctrl-click opens a background tab: a context `page`, not this page's `popup`.
+    const photo = page.context().waitForEvent('page')
     await line.getByTestId('attachment-link').nth(1).click({ modifiers: ['ControlOrMeta'] })
     const photoTab = await photo
     await expect(photoTab).toHaveURL(`${url}/api/attachments/attachments/photo.png?vault=handbook`)
@@ -128,7 +129,7 @@ test('attachments: PDF line, links to files, the [[ picker, Delete file (card A3
       dialogs.push(d.message())
       void d.dismiss()
     })
-    const svg = page.waitForEvent('popup')
+    const svg = page.context().waitForEvent('page')
     await line.getByTestId('attachment-link').nth(3).click({ modifiers: ['ControlOrMeta'] })
     const svgTab = await svg
     await svgTab.waitForLoadState('load')
@@ -600,7 +601,7 @@ test('attachments: files dropped next to the note, images inline, other files as
     // tab's request is the check.
     await page.keyboard.press('Tab')
     await expect(quote).toBeFocused()
-    const popup = page.waitForEvent('popup')
+    const popup = page.context().waitForEvent('page')
     const opened = page.context().waitForEvent('request', r => r.url() === `${url}/api/attachments/clients/attachments/Quote.pdf?vault=handbook`)
     await page.keyboard.press('ControlOrMeta+Enter')
     const tab = await popup
