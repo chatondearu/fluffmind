@@ -196,3 +196,10 @@ uploads and chips (after MR0, MR1) → MR4 embed / link modes and slash.
 | D5 | "Turn into" on a file line lists only the item that changes it ("Embed" or "Link"). |
 | D6 | `/embed` picker: the note's folder and its `attachments/` first, then by path; fuzzy on name and path. |
 | D7 | MR4 stays one card, size L. |
+
+## 13. Decisions for the deferred cards (owner, 2026-12-13, beta.7)
+
+| # | Decision |
+| - | -------- |
+| D8 | [[../foam/board/media-6-split-pane-files\|media-6]]: a file sits in the right pane only next to a note on the left (the split stays a note-page feature); Alt-click on a file row, "Open to the right" in its menu, and Alt-click on an image or file embedded in a note open it there. Priority P2. |
+| D9 | [[../foam/board/remote-servers-attachment-writes\|remote attachment writes]]: upload (with `folder=`), move / rename and delete relayed together; a remote advertises them with a new `/health` flag (`attachmentWrites: true`) stored like `relink`, writes stay hidden without it; a relayed upload ends after 30 s without a byte (as A1b), not 30 s in total. |

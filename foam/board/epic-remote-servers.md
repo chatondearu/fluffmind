@@ -37,8 +37,9 @@ against it. Independent of the in-flight desktop-mode work (everything runs unde
 
 ## Deferred work
 
-- [[remote-servers-attachment-writes]]: attachment upload and delete on a remote vault (RS6 chose to
-  record the gap: relayed read-only, the upload and delete controls hidden there).
+- [[remote-servers-attachment-writes]] (ready, beta.7): attachment upload, move and delete on a
+  remote vault (RS6 chose to record the gap: relayed read-only, the controls hidden there; scope and
+  `/health` flag decided 2026-12-13, PRD-048 § 13 D9).
 
 ## Acceptance
 
