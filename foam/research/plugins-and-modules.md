@@ -2,7 +2,9 @@
 
 #architecture #product #sync #security
 
-- **Status**: research, no decision. The owner decides D1–D10 (§ 7).
+- **Status**: decided (owner, 2026-12-13: § Decisions). Step 1 is planned in
+  [[../prd/PRD-050-sync-backends|PRD-050]] and [[../decisions/ADR-031-modules-and-sync-engine|ADR-031]];
+  third-party plugin technology waits for `foam/research/plugin-tech-comparison.md`.
 - **Date**: 2026-12-13
 - **Scope**: options, diagrams and limits only. No code change in this document's PR.
 - **Request** (owner, 2026-12-13): "Could sync backends (and other features) be modules / plugins a user
@@ -344,9 +346,42 @@ flowchart LR
 
 Each step is useful on its own; step 3 may never be needed.
 
-## 7. Decisions for the owner
+## Decisions
 
-Recommendation first in each list. Nothing here is decided.
+Owner decisions, 2026-12-13, recorded as given. A1 = D1, A2 = D2, A3 = D5, A4 = D6, A5 = D7,
+A6 = D8, A7 = D9 of § 7. D3 (how WebDAV / S3 are built) and D4 (module secrets) are answered by
+[[../prd/PRD-050-sync-backends|PRD-050]]'s B4a (hand-rolled on reqwest, not rclone) and B7b
+(`fluffmind.db`); D10 (next artifact) is PRD-050 + [[../decisions/ADR-031-modules-and-sync-engine|ADR-031]].
+
+- **A1a**: built-in module registry + per-vault enablement + schema-driven settings.
+- **A2a**: instance allowlist `[modules]` (admin) + per-vault switch in the vault entry of
+  fluffmind.toml; PLUS a "Modules" page in the admin settings (instance-wide enable) and a
+  "Modules" page in each vault's settings (per-vault enable).
+- **A3**: technology for third-party code plugins undecided — a comparison study runs
+  (foam/research/plugin-tech-comparison.md).
+- **A4b** probably (schema-driven + sandboxed iframe views), depends on A3.
+- **A5c**: agent-written plugins are not a goal.
+- **A6 a, b and c**: local install (file/URL, hash-pinned), then a curated GitHub list, then an
+  in-app store (phased).
+- **A7a**: vault owner enables per-vault modules; admin for instance-wide ones and anything
+  touching the network or host.
+
+Sync (PRD-050 § Decisions, same day): B1a backup + two-way sync; B2a conflict copies; B3a one
+two-way source per vault + backups; B4a hand-rolled on reqwest, OpenDAL re-evaluated at the 3rd
+backend; B5a whole vault folder minus fixed exclusions; B6a after edits + every 5 min + Sync now;
+B7b credentials in `fluffmind.db`; B8c optional `age` encryption for backup and sync; B9a a
+Synchronisation tab in Settings → Vault; B10d then document Syncthing / rclone only. WebDAV and S3
+are built-in modules (A1a), enabled through the Modules pages.
+
+Consequences for this research: recipes (§ 5 tier 1, step 2) and agent-written code plugins
+(tier 2) are not planned (A5c); step 3's technology is open (A3). The sub-questions were answered
+the same day (PRD-050 § Decisions): only WebDAV and S3 go behind the registry (Q8a), a new module is
+off until an admin enables it (Q9a), and that instance enable is the network gate before a vault
+owner switches it per vault (Q10a).
+
+## 7. Decisions for the owner (options as drafted)
+
+The options the owner chose from (§ Decisions).
 
 **D1 — What to build first?**
 - (a) **Built-in module registry + per-vault enablement + schema-driven settings** (step 1). Answers "hide what
