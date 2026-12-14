@@ -237,6 +237,15 @@
     },
     "openNewTab": "Open in new tab"
   },
+  "modules": {
+    "form": {
+      "change": "Change",
+      "changeFor": "Change {label}",
+      "notSet": "Not set",
+      "required": "{label} (required)",
+      "set": "(set)"
+    }
+  },
   "note": {
     "conflict": "The file changed on disk since it was opened, so your edit is not saved. Copy it, then reload the page to see the file.",
     "error": "Error",
@@ -588,6 +597,22 @@
       "signOutEverywhere": "Sign out everywhere",
       "signedOut": "{name} is signed out everywhere."
     },
+    "modules": {
+      "adminOnly": "Only an admin can change which modules this server allows.",
+      "empty": "No modules yet",
+      "emptyHelp": "Features you can turn on one by one, such as sync with a WebDAV or S3 store, will be listed here.",
+      "instanceHelp": "Turn a module on for this server. The owners of each vault then turn it on for their vault.",
+      "network": "Network",
+      "networkHelp": "It reaches the network or this computer.",
+      "notEditable": "This server serves one --vault folder: modules cannot be switched here.",
+      "onFor": "{name} on",
+      "ownerOnly": "Only the vault’s owners can turn modules on or off.",
+      "title": "Modules",
+      "turnedOff": "{name} turned off.",
+      "turnedOn": "{name} turned on.",
+      "vaultEmpty": "No module is allowed on this server yet. An admin turns modules on for the server in Settings → Modules, then the vault’s owners turn them on here.",
+      "vaultHelp": "Modules this server allows, turned on for this vault only."
+    },
     "roles": {
       "owner": "owner",
       "read": "read",
@@ -795,6 +820,7 @@
       "tabs": {
         "general": "General",
         "label": "Vault settings",
+        "modules": "Modules",
         "sync": "Synchronisation"
       },
       "templates": "Templates folder",

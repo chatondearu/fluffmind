@@ -246,6 +246,18 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
             "/api/vaults/default/templates",
             Some(json!({ "templates": "meta/templates" })),
         ),
+        // ADR-031 § 1: modules (the list, the instance switch, a vault switch).
+        (get.clone(), "/api/modules", None),
+        (
+            Method::PUT,
+            "/api/admin/modules/x",
+            Some(json!({ "enabled": true })),
+        ),
+        (
+            Method::PUT,
+            "/api/vaults/default/modules/x",
+            Some(json!({ "enabled": true })),
+        ),
         (get.clone(), "/api/agent/workspace", None),
         (get.clone(), "/api/agent/notes/search?q=secret", None),
         (get.clone(), "/api/agent/notes/secret", None),

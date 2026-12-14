@@ -12,6 +12,10 @@
 //! branch = "main"
 //! update = "notify"      # optional: "auto" (default) | "notify"
 //! update_interval = 10   # optional: minutes between fetches (5 when absent)
+//! modules = ["webdav"]   # optional (ADR-031): modules switched on for this vault (its owners)
+//!
+//! [modules]            # optional (ADR-031, `modules.rs`): the instance allowlist (admins)
+//! enabled = ["webdav"]
 //!
 //! [auth]               # optional solo lock (R4b), written by `fluffmind set-pin|set-password`
 //! mode = "password"    # "none" (default) | "pin" (loopback only) | "password" | "users"
@@ -70,6 +74,9 @@ pub struct VaultEntry {
     pub git_init: bool,
     /// A GitHub vault (`github.rs`): the repository it was cloned from.
     pub remote: Option<GitRemote>,
+    /// The modules switched on for this vault (ADR-031 § 1), as written: an id the instance
+    /// does not allow (or does not know) is kept and inactive (`modules.rs`).
+    pub modules: Vec<String>,
 }
 
 /// The templates folder of a vault without a `templates` key (PRD-049 § 6).
@@ -148,6 +155,13 @@ struct RawConfig {
     vaults: Vec<RawVault>,
 }
 
+/// `[modules]` (ADR-031 § 1): the instance allowlist.
+#[derive(Deserialize, Default)]
+struct RawModules {
+    #[serde(default)]
+    enabled: Vec<String>,
+}
+
 #[derive(Deserialize)]
 struct RawVault {
     id: String,
@@ -170,6 +184,8 @@ struct RawVault {
     update: UpdateMode,
     #[serde(default)]
     update_interval: Option<u64>,
+    #[serde(default)]
+    modules: Vec<String>,
 }
 
 impl RawVault {
@@ -292,9 +308,85 @@ pub fn parse_entries(text: &str, base: &Path) -> Result<Vec<VaultEntry>, String>
             git: vault.git,
             git_init: vault.git_init,
             remote,
+            modules: vault.modules,
         });
     }
     Ok(entries)
+}
+
+/// `[modules] enabled` of `<data dir>/fluffmind.toml` (ADR-031 § 1): the modules an admin
+/// allowed on this instance, as written (unknown ids kept). No file or no table = none.
+pub fn load_modules(data_dir: &Path) -> Result<Vec<String>, String> {
+    let Some(text) = read_config(data_dir)? else {
+        return Ok(Vec::new());
+    };
+    modules_of(&text)
+}
+
+pub(crate) fn modules_of(text: &str) -> Result<Vec<String>, String> {
+    #[derive(Deserialize)]
+    struct File {
+        #[serde(default)]
+        modules: RawModules,
+    }
+    let raw: File = toml::from_str(text).map_err(|e| format!("{CONFIG_FILE}: {e}"))?;
+    Ok(raw.modules.enabled)
+}
+
+/// `list` with `id` added (at the end) or removed; every other value and its formatting kept.
+fn switch_in(list: &mut toml_edit::Array, id: &str, on: bool) {
+    let present = list.iter().any(|v| v.as_str() == Some(id));
+    if on && !present {
+        list.push(id);
+    } else if !on {
+        list.retain(|v| v.as_str() != Some(id));
+    }
+}
+
+/// `text` with `id` added to or removed from `[modules] enabled` (the table is created at the
+/// end when missing); everything else, comments too, is kept.
+pub fn with_instance_module(text: &str, id: &str, on: bool) -> Result<String, String> {
+    let mut doc = edit(text)?;
+    let table = doc
+        .entry("modules")
+        .or_insert(toml_edit::table())
+        .as_table_like_mut()
+        .ok_or_else(|| format!("{CONFIG_FILE}: modules must be a table"))?;
+    let list = table
+        .entry("enabled")
+        .or_insert(toml_edit::value(toml_edit::Array::new()))
+        .as_array_mut()
+        .ok_or_else(|| format!("{CONFIG_FILE}: [modules] enabled must be a list"))?;
+    switch_in(list, id, on);
+    Ok(doc.to_string())
+}
+
+/// `text` with `id` added to or removed from the `modules` of the existing entry `vault`
+/// (an empty list removes the key); everything else is kept. `None` when there is no entry.
+pub fn with_vault_module(
+    text: &str,
+    vault: &str,
+    id: &str,
+    on: bool,
+) -> Result<Option<String>, String> {
+    let mut doc = edit(text)?;
+    let tables = vault_tables(&mut doc)?;
+    let Some(table) = tables
+        .iter_mut()
+        .find(|t| t.get("id").and_then(|v| v.as_str()) == Some(vault))
+    else {
+        return Ok(None);
+    };
+    let list = table
+        .entry("modules")
+        .or_insert(toml_edit::value(toml_edit::Array::new()))
+        .as_array_mut()
+        .ok_or_else(|| format!("{CONFIG_FILE}: vault \"{vault}\": modules must be a list"))?;
+    switch_in(list, id, on);
+    if list.is_empty() {
+        table.remove("modules");
+    }
+    Ok(Some(doc.to_string()))
 }
 
 /// The vaults of a team instance: those of `fluffmind.toml`, none without one.
@@ -940,6 +1032,7 @@ mod tests {
                     git: GitMode::Sync,
                     git_init: true,
                     remote: None,
+                    modules: vec![],
                 },
                 VaultEntry {
                     id: "b".into(),
@@ -1015,6 +1108,43 @@ mod tests {
             let text = format!("[[vaults]]\nid = \"a\"\npath = \"/srv/a\"\n{bad}\n");
             assert!(parse(&text, base).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn module_switches_round_trip_and_keep_comments() {
+        let base = Path::new("/data");
+        let text =
+            "# mine\n[[vaults]]\nid = \"a\" # main\npath = \"/srv/a\"\nmodules = [\"gone\"]\n";
+        assert_eq!(modules_of(text).unwrap(), Vec::<String>::new());
+        // The instance list is created, appended to, and keeps unknown ids.
+        let on = with_instance_module(text, "test", true).unwrap();
+        let on = with_instance_module(&on, "other", true).unwrap();
+        let on = with_instance_module(&on, "test", true).unwrap();
+        assert!(on.starts_with("# mine\n") && on.contains("# main"), "{on}");
+        assert_eq!(modules_of(&on).unwrap(), ["test", "other"]);
+        let off = with_instance_module(&on, "test", false).unwrap();
+        assert_eq!(modules_of(&off).unwrap(), ["other"]);
+        // A vault switch keeps the unknown id it had; an empty list goes.
+        let vault = with_vault_module(&off, "a", "test", true).unwrap().unwrap();
+        assert!(vault.contains("# main"), "{vault}");
+        assert_eq!(parse(&vault, base).unwrap()[0].modules, ["gone", "test"]);
+        let vault = with_vault_module(&vault, "a", "gone", false)
+            .unwrap()
+            .unwrap();
+        let vault = with_vault_module(&vault, "a", "test", false)
+            .unwrap()
+            .unwrap();
+        assert!(!vault.contains("modules = ["), "{vault}");
+        assert_eq!(with_vault_module(text, "missing", "x", true).unwrap(), None);
+        // An entry edit keeps the vault's switches.
+        let raw = RawEntry {
+            id: "a".into(),
+            path: "/srv/a".into(),
+            ..Default::default()
+        };
+        let kept = with_vault(text, &raw).unwrap();
+        assert_eq!(parse(&kept, base).unwrap()[0].modules, ["gone"]);
+        assert!(modules_of("[modules]\nenabled = \"x\"\n").is_err());
     }
 
     #[test]

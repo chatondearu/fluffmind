@@ -237,6 +237,15 @@
     },
     "openNewTab": "Ouvrir dans un nouvel onglet"
   },
+  "modules": {
+    "form": {
+      "change": "Modifier",
+      "changeFor": "Modifier {label}",
+      "notSet": "Non défini",
+      "required": "{label} (obligatoire)",
+      "set": "(défini)"
+    }
+  },
   "note": {
     "conflict": "Le fichier a changé sur le disque depuis son ouverture : votre modification n’est pas enregistrée. Copiez-la, puis rechargez la page pour voir le fichier.",
     "error": "Erreur",
@@ -588,6 +597,22 @@
       "signOutEverywhere": "Déconnecter partout",
       "signedOut": "{name} est déconnecté partout."
     },
+    "modules": {
+      "adminOnly": "Seul un admin peut changer les modules que ce serveur autorise.",
+      "empty": "Aucun module pour l’instant",
+      "emptyHelp": "Les fonctions à activer une par une, comme la synchronisation avec un stockage WebDAV ou S3, apparaîtront ici.",
+      "instanceHelp": "Activez un module pour ce serveur. Les propriétaires de chaque vault l’activent ensuite pour leur vault.",
+      "network": "Réseau",
+      "networkHelp": "Il accède au réseau ou à cet ordinateur.",
+      "notEditable": "Ce serveur sert un seul dossier --vault : les modules ne s’activent pas ici.",
+      "onFor": "{name} activé",
+      "ownerOnly": "Seuls les propriétaires du vault peuvent activer ou désactiver des modules.",
+      "title": "Modules",
+      "turnedOff": "{name} désactivé.",
+      "turnedOn": "{name} activé.",
+      "vaultEmpty": "Ce serveur n’autorise encore aucun module. Un admin active les modules du serveur dans Paramètres → Modules, puis les propriétaires du vault les activent ici.",
+      "vaultHelp": "Les modules que ce serveur autorise, activés pour ce vault seulement."
+    },
     "roles": {
       "owner": "propriétaire",
       "read": "lecture",
@@ -795,6 +820,7 @@
       "tabs": {
         "general": "Général",
         "label": "Réglages du vault",
+        "modules": "Modules",
         "sync": "Synchronisation"
       },
       "templates": "Dossier des modèles",

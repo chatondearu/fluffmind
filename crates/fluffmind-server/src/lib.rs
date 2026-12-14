@@ -23,6 +23,7 @@ pub mod github;
 pub mod index;
 pub mod mcp;
 pub mod migrate;
+pub mod modules;
 pub mod parser;
 pub mod prefs;
 pub mod relink;
