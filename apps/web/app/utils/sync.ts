@@ -135,6 +135,8 @@ export function targetBody(schema: ModuleField[], values: Record<string, ModuleV
       if (typeof value === 'string' && value) secrets[field.name] = value
       continue
     }
+    // A saved target keeps a field the form never touched (a default must not move its location).
+    if (saved && value === undefined) continue
     if (field.type === 'bool') {
       settings[field.name] = value === undefined ? field.default === 'true' : value === true
       continue

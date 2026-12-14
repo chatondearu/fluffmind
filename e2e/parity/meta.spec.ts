@@ -72,8 +72,8 @@ test('meta: item tests never skip on their own (the shape gate is the only way o
     // tree-move.spec.ts, tree-long-names.spec.ts, frontmatter-save.spec.ts, source-view.spec.ts and
     // wikilinks.spec.ts hold no item: they skip the prototype, which has no API, no row menu, no
     // source view or no heading links (all but first-load also need PARITY_APP_BIN for their
-    // instances).
-    .filter(f => f.endsWith('.spec.ts') && !['meta.spec.ts', 'screens.spec.ts', 'first-load.spec.ts', 'one-vault.spec.ts', 'github.spec.ts', 'remote.spec.ts', 'attachments.spec.ts', 'tree-move.spec.ts', 'tree-long-names.spec.ts', 'frontmatter-save.spec.ts', 'source-view.spec.ts', 'welcome.spec.ts', 'wikilinks.spec.ts'].includes(f))
+    // instances). sync.spec.ts also needs the WebDAV container (FLUFFMIND_TEST_WEBDAV_URL).
+    .filter(f => f.endsWith('.spec.ts') && !['meta.spec.ts', 'screens.spec.ts', 'first-load.spec.ts', 'one-vault.spec.ts', 'github.spec.ts', 'remote.spec.ts', 'attachments.spec.ts', 'tree-move.spec.ts', 'tree-long-names.spec.ts', 'frontmatter-save.spec.ts', 'source-view.spec.ts', 'sync.spec.ts', 'welcome.spec.ts', 'wikilinks.spec.ts'].includes(f))
     .filter(f => /test\.(?:skip|fixme|fail)\s*\(/.test(readFileSync(path.join(__dirname, f), 'utf8')))
   expect(offenders).toEqual([])
 })
