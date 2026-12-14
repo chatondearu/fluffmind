@@ -199,7 +199,7 @@ defineExpose({ focusForm })
     <summary>
       <span class="sync-target-title">{{ title }}</span>
     </summary>
-    <div class="settings-status" role="status" aria-live="polite" data-testid="sync-target-status">
+    <div class="settings-status" data-testid="sync-target-status">
       <span class="dot" :class="`dot-${tone}`" aria-hidden="true" />
       <span>{{ [t(`settings.sync.status.${status!.status}`), status!.summary.conflicts ? t('settings.sync.conflictsCount', status!.summary.conflicts) : '', lastRun].filter(Boolean).join(' · ') }}</span>
     </div>
@@ -273,8 +273,8 @@ defineExpose({ focusForm })
           {{ t('settings.sync.remove') }}
         </FluffmindButton>
       </div>
-      <p v-if="probe" class="help sync-probe" :class="{ 'sync-error': !probe.ok }" role="status">
-        {{ probe.text }}
+      <p class="help sync-probe" :class="{ 'sync-error': probe && !probe.ok }" role="status">
+        {{ probe?.text }}
       </p>
       <FluffmindButton v-if="failed" variant="secondary" class="sync-anyway" :disabled="busy" @click="submit(true)">
         {{ t('settings.sync.saveAnyway') }}
@@ -331,8 +331,9 @@ defineExpose({ focusForm })
         {{ t('dialog.cancel') }}
       </FluffmindButton>
     </div>
-    <p v-if="probe" class="help sync-probe" :class="{ 'sync-error': !probe.ok }" role="status">
-      {{ probe.text }}
+    <!-- Always rendered: a live region must exist before its text changes. -->
+    <p class="help sync-probe" :class="{ 'sync-error': probe && !probe.ok }" role="status">
+      {{ probe?.text }}
     </p>
     <FluffmindButton v-if="failed" variant="secondary" class="sync-anyway" :disabled="busy || !id.trim()" @click="submit(true)">
       {{ t('settings.sync.addAnyway') }}

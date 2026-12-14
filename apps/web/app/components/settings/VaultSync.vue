@@ -38,13 +38,11 @@ const sections = ref<Record<string, { focusForm: () => void }>>({})
 
 onMounted(async () => {
   if (!rights.value.see) return
-  await Promise.all([
-    load(),
-    $fetch<ModuleInfo[]>('/api/modules').then((m) => { modules.value = m }, () => {}),
-  ])
+  modules.value = await $fetch<ModuleInfo[]>('/api/modules').catch(() => [])
+  await load(modules.value)
 })
 useVaultInvalidate(() => rights.value.see ? props.vault : '', (event) => {
-  if (event.reason === 'sync' || event.reason === 'index') void load()
+  if (event.reason === 'sync') void load(modules.value)
 })
 
 const kindName = (id: string) => {
@@ -80,7 +78,7 @@ async function runNow(target: SyncTarget) {
   finally {
     running.value[target.id] = false
   }
-  await load()
+  await load(modules.value)
   // The outcome, said to everyone (a screen reader included): "nas: Up to date · 1 conflict".
   const after = list.value.find(x => x.id === target.id)
   if (ran && after) toast.show(t('settings.sync.ran', { name: after.id, status: outcome(after) }))
@@ -122,7 +120,7 @@ function removed(id: string) {
         <li v-for="target in list" :key="target.id" class="sync-row" :data-target="target.id">
           <span class="dot" :class="`dot-${targetTone(target.status)}`" aria-hidden="true" />
           <span class="sync-row-name">{{ kindName(target.kind) }} — {{ target.id }}</span>
-          <span class="help" role="status" aria-live="polite" data-testid="sync-row-status">{{ line(target) }}</span>
+          <span class="help" data-testid="sync-row-status">{{ line(target) }}</span>
           <span class="sync-row-actions">
             <FluffmindButton
               v-if="needsFix(target) && rights.configure"
@@ -169,7 +167,7 @@ function removed(id: string) {
         :two-way="twoWay(target.id)"
         :taken="list.map(x => x.id)"
         :open="opened === target.id || list.length === 1"
-        @changed="load"
+        @changed="load(modules)"
         @removed="removed"
       />
       <SettingsSyncTarget

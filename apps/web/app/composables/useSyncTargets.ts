@@ -20,9 +20,10 @@ export function syncProbeApi(vault: string) {
  */
 export function useSyncTargets(vault: string) {
   const targets = useState<SyncTarget[] | null>(`sync-targets:${vault}`, () => null)
-  async function load() {
+  /** `modules`: the caller's `/api/modules` answer, else fetched here. */
+  async function load(known?: ModuleInfo[]) {
     // No sync module on for the vault: its targets route is a 404, so it is never asked.
-    const modules = await $fetch<ModuleInfo[]>('/api/modules').catch(() => [])
+    const modules = known ?? await $fetch<ModuleInfo[]>('/api/modules').catch(() => [])
     targets.value = targetKinds(modules, vault).length
       ? await $fetch<{ targets: SyncTarget[] }>(syncApi(vault)).then(r => r.targets, () => [])
       : []
