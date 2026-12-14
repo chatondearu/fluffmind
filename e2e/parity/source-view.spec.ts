@@ -144,7 +144,7 @@ test('wikilinks open from the source view: modifier clicks and ⌘Enter, notes a
   const instance = await startInstance({ bin, out, port: await freePort(), only: 'handbook' })
   try {
     const vault = path.join(out, 'vaults/handbook')
-    writeFileSync(path.join(vault, 'guides/links.md'), '# Links\n\nSee [[guides/onboarding|the guide]] and [[guides/fresh-note]].\n\n```bash\nif [[ fenced ]]; then :; fi\n```\n')
+    writeFileSync(path.join(vault, 'guides/links.md'), '# Links\n\nSee [[guides/onboarding|the guide]], [[guides/fresh-note]] and [[brand-new]].\n\n```bash\nif [[ fenced ]]; then :; fi\n```\n')
     writeFileSync(path.join(vault, 'links-board.md'), '---\nkanban-plugin: basic\n---\n\n## To do\n\n- [ ] Read [[guides/onboarding]]\n')
     for (const id of ['guides/links', 'links-board'])
       await expect.poll(async () => (await page.request.get(`${instance.url}/api/notes/${id}?vault=handbook`)).status()).toBe(200)
@@ -189,9 +189,13 @@ test('wikilinks open from the source view: modifier clicks and ⌘Enter, notes a
     await expect(page.locator('section[data-pane="1"]')).toBeVisible()
     await expect(page).toHaveURL(new RegExp(`^${home}`))
 
-    // An unresolved link is created for a writer.
+    // A path that matches nothing creates nothing (wikilink-path-forms L3b). A bare name still does.
     await page.locator('.cm-wikilink', { hasText: 'fresh-note' }).first().click({ modifiers: ['ControlOrMeta'] })
-    await expect.poll(async () => (await page.request.get(`${instance.url}/api/notes/guides/fresh-note?vault=handbook`)).status()).toBe(200)
+    await expect(page.getByRole('alert')).toContainText('No note at guides/fresh-note.')
+    await expect(page).toHaveURL(home)
+    expect((await page.request.get(`${instance.url}/api/notes/guides/fresh-note?vault=handbook`)).status()).toBe(404)
+    await page.locator('.cm-wikilink', { hasText: 'brand-new' }).first().click({ modifiers: ['ControlOrMeta'] })
+    await expect.poll(async () => (await page.request.get(`${instance.url}/api/notes/brand-new?vault=handbook`)).status()).toBe(200)
 
     // A board's Markdown mode too.
     await page.goto(`${instance.url}/v/handbook/n/links-board`)
