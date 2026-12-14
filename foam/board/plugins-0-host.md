@@ -30,8 +30,12 @@ file, env or network access.
       by the owner (owner P2, 2026-12-14), plus ADR-031's allowed-origins rules; `secret`, `config`, `log`; empty
       `WasiCtx`; memory and epoch limits. Tests port the spike's six escape probes.
 - [ ] The host supports WIT world versions N and N-1 (owner P3, 2026-12-14).
-- [ ] Uninstalling a plugin deletes its secrets and settings (owner P4, 2026-12-14).
+- [ ] Uninstalling a plugin deletes its secrets (owner P4, 2026-12-14); what happens to its non-secret settings is
+      decided here (ADR-032 § 3.5, open).
 - [ ] A plugin registers a module (same Modules pages, schema forms) and a sync target kind through a
       `SyncBackend` adapter.
-- [ ] The image's musl build and a notarised macOS build verified (JIT entitlement, or Pulley).
+- [ ] The image's musl build verified, and plugins run in the signed, notarised macOS build under the hardened
+      runtime (JIT entitlement, or Pulley).
+- [ ] The adapter forwards `put` / `delete` preconditions: tests against a fake remote answer `changed` for a
+      `create` over an existing file and an `over` or `delete` with a stale tag (ADR-032 § 4).
 - [ ] Rust plugin template and a guide in `apps/docs`.
