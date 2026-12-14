@@ -59,6 +59,25 @@
 .settings-status { display: flex; align-items: center; gap: var(--fm-space-xs); margin-top: var(--fm-space-sm); }
 .settings-notice { margin: 0 0 var(--fm-space-md); }
 
+/* Synchronisation (DESIGN.md `sync-overview`, `sync-target`, `conflict-list`; card sync-4). */
+.sync-overview { margin: 0 0 var(--fm-space-sm); padding: 0; list-style: none; }
+.sync-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--fm-space-xxs) var(--fm-space-xs); min-height: 2.75rem; padding: var(--fm-space-xs) 0; border-bottom: 0.0625rem solid var(--fm-hairline); }
+.sync-row-name { font-weight: 500; color: var(--fm-ink); }
+.sync-row-actions { display: flex; gap: var(--fm-space-xs); margin-left: auto; }
+.sync-target { margin-top: var(--fm-space-lg); padding-top: var(--fm-space-sm); border-top: 0.0625rem solid var(--fm-hairline); }
+.sync-target > summary { display: flex; align-items: center; min-height: 2.75rem; cursor: pointer; font-weight: 600; color: var(--fm-ink); }
+.sync-target > summary:focus-visible { outline: var(--fm-focus-width) solid var(--fm-primary); outline-offset: 0.125rem; border-radius: var(--fm-radius-sm); }
+.settings-content .sync-target h3 { margin: var(--fm-space-md) 0 var(--fm-space-xs); font-size: var(--fm-text-ui); font-weight: 600; color: var(--fm-ink); }
+.settings-content .sync-add > h3 { margin-top: 0; font-size: var(--fm-text-body); }
+.settings-content .sync-error { color: var(--fm-error); }
+.settings-content .sync-probe { margin-top: var(--fm-space-xs); }
+.sync-plan { display: grid; gap: var(--fm-space-xs); justify-items: start; margin-top: var(--fm-space-sm); padding: var(--fm-space-sm); border: 0.0625rem solid var(--fm-hairline); border-radius: var(--fm-radius-md); background: var(--fm-surface); }
+.sync-plan p { margin: 0; }
+.sync-conflicts { display: grid; gap: var(--fm-space-xxs); margin: var(--fm-space-xs) 0 0; padding: 0; list-style: none; }
+.sync-conflicts li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--fm-space-xs); overflow-wrap: anywhere; }
+.sync-conflicts a { color: var(--fm-link); font-family: var(--fm-font-mono); font-size: var(--fm-text-caption); }
+.sync-pair { color: var(--fm-slate); }
+
 /* Section tabs (Team, Vault): the prototype's underline tabs. */
 .settings-tabs { display: flex; gap: var(--fm-space-sm); margin-bottom: var(--fm-space-sm); border-bottom: 0.0625rem solid var(--fm-hairline); }
 .settings-tabs button { margin-bottom: -0.0625rem; padding: 0.375rem 0; border: 0; border-bottom: 0.125rem solid transparent; background: transparent; color: var(--fm-slate); font-weight: 500; cursor: pointer; }
