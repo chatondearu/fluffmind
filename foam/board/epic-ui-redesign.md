@@ -81,6 +81,7 @@ Cards created by UI slices for work they did not ship.
 - From UI-6: the graph's prototype reference changed (owner-approved through the orchestrator, 2026-12-08): its layout now places notes sorted by id, as the core lists them, so the app draws the same picture (ADR-023); the three `graph-*.png` baselines were re-rendered. Nothing else of the graph is left out.
 - [[graph-layout-timing-test-flake]] (after UI-6, maintainer request 2026-12-13): the 5 000-note layout timing test (`utils/graph-layout.test.ts`, 2 s wall-time bound) fails on a loaded host; make it reliable while still catching a 5× slowdown (review: owner picked (a), CPU time, 2026-12-13).
 - From UI-4: the `palette` screen (the palette over the note page) moved to UI-5 with the note page it shows; `palette.modes` moved to UI-5 (its test's link part types `/link` in UI-5's editor; the vault mode and the `[[` picker ship in UI-4); the positive "Lock now when a lock is set" check of `palette.commands` waits for the PIN instance of [[ui-redesign-shell-footer-lock-test]]; the palette's bottom sheet above the on-screen keyboard is checked on a real iPhone and Android phone at owner checkpoint 2 (the worker had no device).
+- [[parity-settings-baselines]] (after #337, owner decision Modules1b 2026-12-14): Settings lists "Modules" for admins and the solo owner in the app and the prototype; the `settings-agents` / `settings-team` baselines predate it and pass only inside `maxDiffPixelRatio` 0.01: re-render them in CI.
 
 ## Definition of done for every slice
 

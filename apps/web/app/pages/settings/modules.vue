@@ -12,10 +12,15 @@ const toast = useToast()
 const { team, admin } = await useSettings()
 const canEdit = computed(() => !team.value || admin.value)
 const modules = ref<ModuleInfo[] | null>(await $fetch<ModuleInfo[]>('/api/modules').catch(() => null))
-// A `--vault` server has no fluffmind.toml to edit: its switches answer 409, so they stay read-only.
-const editable = canEdit.value
-  ? (await $fetch<{ editable: boolean }>('/api/admin/vaults').catch(() => null))?.editable !== false
-  : false
+// Read-only where the switches would be refused: a `--vault` server has no fluffmind.toml to
+// edit (409), an open instance (`FLUFFMIND_ALLOW_OPEN`) refuses every config edit (403).
+const refusal = canEdit.value
+  ? await $fetch<{ editable: boolean }>('/api/admin/vaults').then(
+      r => r.editable ? null : 'notEditable',
+      (error: { statusCode?: number }) => error.statusCode === 403 ? 'openInstance' : null,
+    )
+  : 'notEditable'
+const editable = refusal === null
 
 async function toggle(module: ModuleInfo, enabled: boolean) {
   const name = t(`${module.i18nPrefix}.name`)
@@ -41,7 +46,7 @@ async function toggle(module: ModuleInfo, enabled: boolean) {
     </p>
     <template v-else-if="modules.length">
       <p class="help settings-intro">
-        {{ editable ? t('settings.modules.instanceHelp') : t('settings.modules.notEditable') }}
+        {{ refusal ? t(`settings.modules.${refusal}`) : t('settings.modules.instanceHelp') }}
       </p>
       <SettingsModuleRow v-for="m in modules" :key="m.id" :module="m" :on="m.instance" :disabled="!editable" @toggle="toggle(m, $event)" />
     </template>
