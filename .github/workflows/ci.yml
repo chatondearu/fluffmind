@@ -110,6 +110,20 @@ jobs:
             target
           key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
 
+      # shortcut: temporary diagnosis of the WebDAV container's answers, removed before merge.
+      - name: WebDAV probe (debug)
+        run: |
+          set -x
+          A="-s -i -u fluffmind:webdav-ci-password"
+          curl $A -X PUT --data x http://127.0.0.1:8081/root-probe.md || true
+          curl $A -X PUT -H 'If-None-Match: *' --data x http://127.0.0.1:8081/root-probe-2.md || true
+          curl $A -X PUT --data x http://127.0.0.1:8081/missing/probe.md || true
+          curl $A -X MKCOL http://127.0.0.1:8081/made/ || true
+          curl $A -X PUT -H 'If-None-Match: *' --data x http://127.0.0.1:8081/made/probe.md || true
+          curl $A -X PROPFIND -H 'Depth: infinity' http://127.0.0.1:8081/ || true
+          docker ps || true
+          docker logs "$(docker ps -q | head -n1)" 2>&1 | tail -n 40 || true
+
       - name: Format
         run: cargo fmt --check
 
