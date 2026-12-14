@@ -244,6 +244,21 @@
       "notSet": "Not set",
       "required": "{label} (required)",
       "set": "(set)"
+    },
+    "s3": {
+      "accessKeyId": "Access key ID",
+      "bucket": "Bucket",
+      "description": "Back up a vault to, or sync it with, a folder of an S3 bucket (AWS, Backblaze B2, Cloudflare R2, Wasabi, MinIO, Garage, Hetzner).",
+      "endpoint": "Endpoint",
+      "endpointHelp": "The store’s address only, such as https://s3.eu-central-1.amazonaws.com or https://nas.local:9000.",
+      "name": "S3",
+      "pathStyle": "Path-style addressing",
+      "pathStyleHelp": "Turn on for MinIO, Garage and most self-hosted stores, or when the endpoint is an IP address.",
+      "prefix": "Folder in the bucket",
+      "prefixHelp": "Optional, such as vaults/notes. Leave empty to use the whole bucket.",
+      "region": "Region",
+      "regionHelp": "us-east-1 when empty; auto for Cloudflare R2.",
+      "secretAccessKey": "Secret access key"
     }
   },
   "note": {

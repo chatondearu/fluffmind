@@ -244,6 +244,21 @@
       "notSet": "Non défini",
       "required": "{label} (obligatoire)",
       "set": "(défini)"
+    },
+    "s3": {
+      "accessKeyId": "ID de clé d’accès",
+      "bucket": "Bucket",
+      "description": "Sauvegarder un vault dans un dossier d’un bucket S3, ou le synchroniser avec (AWS, Backblaze B2, Cloudflare R2, Wasabi, MinIO, Garage, Hetzner).",
+      "endpoint": "Point d’accès",
+      "endpointHelp": "L’adresse du stockage seule, par exemple https://s3.eu-central-1.amazonaws.com ou https://nas.local:9000.",
+      "name": "S3",
+      "pathStyle": "Adressage par chemin",
+      "pathStyleHelp": "À activer pour MinIO, Garage et la plupart des stockages auto-hébergés, ou quand le point d’accès est une adresse IP.",
+      "prefix": "Dossier dans le bucket",
+      "prefixHelp": "Facultatif, par exemple vaults/notes. Vide : tout le bucket.",
+      "region": "Région",
+      "regionHelp": "us-east-1 si vide ; auto pour Cloudflare R2.",
+      "secretAccessKey": "Clé d’accès secrète"
     }
   },
   "note": {
