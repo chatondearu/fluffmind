@@ -76,6 +76,13 @@ describe('linkAt', () => {
     expect(linkAt('[[ |x]]', 2)).toBeNull()
     expect(linkAt('[[open', 2)).toBeNull()
   })
+
+  it('keeps the character after ]] on the first of two adjacent wikilinks', () => {
+    // `linkAt` includes both ends (a caret just after `]]`). Clicks step one character into the mark.
+    const line = '[[a]][[b]]'
+    expect(linkAt(line, '[[a]]'.length)).toBe('a')
+    expect(linkAt(line, '[[a]]'.length + 1)).toBe('b')
+  })
 })
 
 describe('markdownDestAt', () => {
@@ -88,6 +95,13 @@ describe('markdownDestAt', () => {
     const image = '![pic](a.png) [n](n.md)'
     expect(markdownDestAt(image, 2)).toBeNull()
     expect(markdownDestAt(image, image.indexOf('[n]'))).toBe('n.md')
+  })
+
+  it('gives the next link when two are adjacent', () => {
+    const line = '[a](a.md)[b](b.md)'
+    expect(markdownDestAt(line, line.indexOf(')[b]'))).toBe('a.md')
+    expect(markdownDestAt(line, line.indexOf('[b]'))).toBe('b.md')
+    expect(markdownDestAt(line, line.length)).toBeNull()
   })
 })
 

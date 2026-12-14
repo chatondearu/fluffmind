@@ -69,7 +69,8 @@ export function markdownDestAt(line: string, offset: number): string | null {
       if (close !== -1) end = destAt + close + 1
     }
     else if (rest[len] === ')') end = destAt + len + 1
-    if (offset <= end && dest) return dest
+    // The character after `)` is outside: it may be the `[` of the next link.
+    if (offset < end && dest) return dest
   }
   return null
 }
