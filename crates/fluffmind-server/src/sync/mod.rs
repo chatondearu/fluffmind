@@ -70,6 +70,8 @@ pub enum BackendError {
     SignedOut(String),
     /// 403.
     Forbidden(String),
+    /// A `get` body over the caller's cap: never cut short (a cut file would read as corrupt).
+    TooLarge,
     Other(String),
 }
 
@@ -80,6 +82,7 @@ impl std::fmt::Display for BackendError {
             Self::NotFound => write!(f, "not found"),
             Self::Precondition => write!(f, "changed on the remote during the run"),
             Self::Exists => write!(f, "already exists on the remote"),
+            Self::TooLarge => write!(f, "larger than the size limit"),
             Self::SignedOut(m) | Self::Forbidden(m) | Self::Other(m) => write!(f, "{m}"),
         }
     }
@@ -106,7 +109,8 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = BackendResult<T>> + Send
 pub trait SyncBackend: Send + Sync {
     fn caps(&self) -> Caps;
     fn list(&self) -> BoxFuture<'_, Vec<RemoteEntry>>;
-    fn get<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Vec<u8>>;
+    /// The bytes at `path`, at most `cap` of them (else `TooLarge`, never a cut body).
+    fn get<'a>(&'a self, path: &'a str, cap: u64) -> BoxFuture<'a, Vec<u8>>;
     /// Writes `body` at `path` under `put`'s precondition (else `Precondition`). Answers the new
     /// tag.
     fn put<'a>(&'a self, path: &'a str, body: Vec<u8>, put: Put<'a>) -> BoxFuture<'a, Tag>;
