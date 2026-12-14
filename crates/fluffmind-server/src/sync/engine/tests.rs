@@ -71,7 +71,7 @@ async fn a_pull_waits_for_the_vault_lock() {
     let held = vault.write_lock().lock_owned().await;
     let task = tokio::spawn({
         let state = state.clone();
-        async move { run(&state, "notes", "nas", false).await.map(|o| o.status) }
+        async move { run(&state, "notes", "nas", None).await.map(|o| o.status) }
     });
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(!task.is_finished());
@@ -90,7 +90,7 @@ async fn engine_writes_never_schedule_a_run() {
     std::fs::write(remote.join("a.md"), "# A\n").unwrap();
     let mut events = state.events.subscribe();
     assert_eq!(
-        run(&state, "notes", "nas", false).await.unwrap().status,
+        run(&state, "notes", "nas", None).await.unwrap().status,
         "ok"
     );
     assert!(notes.join("a.md").exists());
@@ -108,7 +108,29 @@ async fn engine_writes_never_schedule_a_run() {
     let due = slot.timing().due().unwrap();
     assert!(due < Instant::now() + Duration::from_secs(150));
     // And the second run has nothing to do: the pulled file is in `sync_state`.
-    let outcome = run(&state, "notes", "nas", false).await.unwrap();
+    let outcome = run(&state, "notes", "nas", None).await.unwrap();
     assert_eq!(outcome.summary["pushed"], 0, "{}", outcome.summary);
     assert_eq!(outcome.summary["pulled"], 0, "{}", outcome.summary);
+}
+
+#[tokio::test]
+async fn a_local_file_over_the_cap_is_hashed_streamed_but_never_uploaded() {
+    let (_root, state, notes, remote) = setup();
+    // Sparse: no 25 MiB written, but the engine sees its full size.
+    let big = std::fs::File::create(notes.join("video.mp4")).unwrap();
+    big.set_len(PUSH_CAP + 1).unwrap();
+    std::fs::write(notes.join("a.md"), "a").unwrap();
+    let outcome = run(&state, "notes", "nas", None).await.unwrap();
+    assert_eq!(outcome.status, "ok", "{}", outcome.summary);
+    assert_eq!(
+        outcome.summary["skipped"],
+        json!([{ "path": "video.mp4", "reason": "too-large" }])
+    );
+    assert!(remote.join("a.md").exists() && !remote.join("video.mp4").exists());
+    // The streamed hash matches the whole file's.
+    let vault = server::vault(&state, "notes").unwrap();
+    let (streamed, file) = vault.sync_hash("video.mp4").await.unwrap().unwrap();
+    assert_eq!(file.size, PUSH_CAP + 1);
+    let whole = std::fs::read(notes.join("video.mp4")).unwrap();
+    assert_eq!(streamed, hash(&whole));
 }

@@ -431,7 +431,11 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   pulls but mirrors local deletes; local moves paired by hash only under ADR-031 § 2.4);
   `sync/engine.rs` runs it: a failed or partial remote listing aborts with no action, a first run
   into a non-empty vault answers `dry-run` and a run deleting > 50 % or > 500 files `paused` until
-  `POST …/confirm`, pulls over 25 MiB are skipped and listed, a conflict keeps ours at the path and
+  `POST …/confirm` `{ plan }` (the `summary.planId` shown, ≤ 1 h old, else 409; a run that now
+  plans otherwise stops again, `planChanged`), pulls and pushes over 25 MiB are skipped and listed
+  (hashing is streamed), a local file that cannot be read keeps its path out of the run's plan
+  (never a delete), every upload is `Put::Create` (create-only) or `Put::Over(tag)` (a failed
+  precondition is skipped, `changed-remotely`), a conflict keeps ours at the path and
   theirs as `name.conflict-<target>-<YYYYMMDD-HHMMSS>.<ext>` on both sides. Network calls never hold
   the vault lock; each local write takes it (waiting for a move job) and goes through
   `Vault::sync_write` / `sync_delete` (containment, no symlink, no dot segment or `OS_JUNK`, content

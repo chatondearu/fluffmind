@@ -5,16 +5,18 @@
 //! Its tag is a hash of the file's bytes. Dot files at the folder's root steer it in tests:
 //! `.password` (the `password` the target must give, else 401), `.forbidden` (403), `.fail-list`
 //! (the listing fails half-way), `.no-rename` (`rename` is unsupported), `.extra-list` (more
-//! listing lines, `path` each: paths a real server could send), and every build appends
-//! `<url>\t<password>` to `.builds` (what the backend was given).
+//! listing lines, `path` each: paths a real server could send), `.race` (another device creates
+//! each listed path just before our create-only upload), `.fold-case` (names compare
+//! case-insensitively, as on macOS or IIS WebDAV), and every build appends `<url>\t<password>` to
+//! `.builds` (what the backend was given).
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use super::{
-    BackendError, BackendResult, BackendSpec, BoxFuture, Caps, RemoteEntry, Settings, SyncBackend,
-    Tag,
+    BackendError, BackendResult, BackendSpec, BoxFuture, Caps, Put, RemoteEntry, Settings,
+    SyncBackend, Tag,
 };
 use crate::modules::{Field, FieldType, ModuleSpec, Scope};
 
@@ -130,6 +132,31 @@ impl Folder {
         }
     }
 
+    /// `.race`: another device creates each listed path just before our create-only upload.
+    fn race(&self, rel: &str) {
+        let listed = std::fs::read_to_string(self.root.join(".race")).unwrap_or_default();
+        if listed.lines().any(|l| l == rel) {
+            let _ = std::fs::write(self.path(rel), "from another device\n");
+        }
+    }
+
+    /// `.fold-case`: the folder acts case-insensitive (a file named as `target` in another case
+    /// is the same file).
+    fn case_twin(&self, target: &Path) -> bool {
+        if !self.root.join(".fold-case").exists() {
+            return false;
+        }
+        let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
+            return false;
+        };
+        let name = name.to_string_lossy().to_lowercase();
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().to_lowercase() == name)
+    }
+
     fn walk(&self) -> BackendResult<Vec<RemoteEntry>> {
         let fail = self.root.join(".fail-list").exists();
         let (mut entries, mut stack) = (Vec::new(), vec![self.root.clone()]);
@@ -200,20 +227,36 @@ impl SyncBackend for Folder {
         })
     }
 
-    fn put<'a>(
-        &'a self,
-        path: &'a str,
-        body: Vec<u8>,
-        if_match: Option<&'a Tag>,
-    ) -> BoxFuture<'a, Tag> {
+    fn put<'a>(&'a self, path: &'a str, body: Vec<u8>, put: Put<'a>) -> BoxFuture<'a, Tag> {
         Box::pin(async move {
             self.signed_in()?;
-            self.check(path, if_match)?;
             let target = self.path(path);
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent).map_err(other)?;
             }
-            std::fs::write(&target, &body).map_err(other)?;
+            match put {
+                Put::Over(tag) => {
+                    self.check(path, Some(tag))?;
+                    std::fs::write(&target, &body).map_err(other)?;
+                }
+                Put::Create => {
+                    self.race(path);
+                    if self.case_twin(&target) {
+                        return Err(BackendError::Precondition);
+                    }
+                    let mut file = match std::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&target)
+                    {
+                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                            return Err(BackendError::Precondition)
+                        }
+                        file => file.map_err(other)?,
+                    };
+                    file.write_all(&body).map_err(other)?;
+                }
+            }
             Ok(tag_of(&body))
         })
     }
