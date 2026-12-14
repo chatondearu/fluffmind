@@ -37,6 +37,10 @@ MinIO, Garage, Hetzner).
 ## Acceptance
 
 - [ ] SigV4 test vectors pass.
+- [ ] `put` honours the sync-1 contract (PRD-050 § Change detection): `Put::Over(tag)` sends
+      `If-Match`, `Put::Create` sends `If-None-Match: *` and never degrades to a plain PUT; a 412
+      is `Precondition`; a provider found to ignore it (create-only PUT onto an existing key
+      succeeds) is refused at probe, with a test.
 - [ ] Against MinIO: first sync, edits both sides, a conflict copy, a delete, a move, a file over
       16 MiB (multipart), a listing over 1 000 keys.
 - [ ] A listing page that fails mid-way aborts the run: nothing is deleted on either side.

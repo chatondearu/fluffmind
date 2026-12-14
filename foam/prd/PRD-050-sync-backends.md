@@ -136,11 +136,17 @@ Notes:
 - **A run plans only from a whole listing.** One failed or cut `PROPFIND` (any folder of a
   `Depth: 1` walk) or S3 page aborts the run before any action, as a failed run (backoff); a
   missing part of the listing is never read as remote deletes (ADR-031 § 2.4).
-- **Writes are conditional where the store allows it**: WebDAV `If-Match: <etag>` on PUT/DELETE;
-  S3 `If-Match` / `If-None-Match` conditional writes (AWS since 2024; support on B2, R2, MinIO,
-  Garage varies — **unverified, check per provider at pickup**). Without them a write can race
-  another device between list and put; the next run sees the tag change and turns it into a
-  conflict copy, so the race loses no bytes but can produce a spurious conflict.
+- **Every upload is conditional** (`SyncBackend::put`, sync-1): `Put::Over(tag)` replaces only the
+  version the listing showed (WebDAV / S3 `If-Match: <etag>`), `Put::Create` writes only where
+  nothing is (WebDAV / S3 `If-None-Match: *`); deletes send `If-Match` too. A failed precondition is
+  skipped (`changed-remotely`) and the next run plans the file again (a conflict when both sides
+  differ). **`Put::Create` never degrades to a plain PUT**: without it another device's new file,
+  or a case-insensitive name twin (`Note.md` / `note.md`), is overwritten and then pulled over
+  every copy, so bytes are lost. A backend whose server ignores or lacks `If-None-Match: *` must
+  detect it (e.g. probe: a create-only PUT onto an existing scratch file must fail) and refuse the
+  target, never fall back. Support varies (S3: AWS since 2024; B2, R2, MinIO, Garage; WebDAV:
+  Nextcloud, Apache `mod_dav`, IIS) — **unverified, check per server / provider at pickup
+  (sync-2, sync-3)**.
 - **Pulled files go through a sync write path of their own**, never a raw write. The note write
   path cannot do it: it writes notes and refuses anything outside the content roots, while B5a
   syncs the whole vault folder. The sync path (writes, deletes, moves) keeps these guards: inside

@@ -395,6 +395,24 @@ async fn a_local_move_renames_on_the_remote_or_falls_back() {
     assert!(env.read("remote/new-b.md").is_some() && env.read("remote/old/b.md").is_none());
 }
 
+/// Review #329 m2: when the move falls back to an upload and a delete, a skipped upload keeps
+/// the remote's copy at the old path (in backup mode it is the only copy there).
+#[tokio::test]
+async fn a_move_fallback_never_deletes_the_source_when_the_upload_was_skipped() {
+    let env = Env::new("");
+    let big = "x".repeat(2048);
+    env.write("notes/old/c.md", &big);
+    env.target("nas", "backup", "remote").await;
+    env.run("nas").await;
+    env.write("remote/.no-rename", "");
+    // The new path is taken there when we upload: the upload is refused.
+    env.write("remote/.race", "new-c.md\n");
+    std::fs::rename(env.path("notes/old/c.md"), env.path("notes/new-c.md")).unwrap();
+    let outcome = env.run("nas").await;
+    assert_eq!(outcome["summary"]["deletedRemote"], 0, "{outcome}");
+    assert_eq!(env.read("remote/old/c.md").unwrap(), big);
+}
+
 #[tokio::test]
 async fn a_pull_over_25_mib_is_skipped_and_listed() {
     let env = Env::new("");
@@ -650,6 +668,8 @@ async fn a_new_upload_never_replaces_a_file_that_appeared_there() {
         assert_eq!(outcome["summary"]["deletedLocal"], 0, "{outcome}");
         let skipped = outcome["summary"]["skipped"].as_array().unwrap();
         assert_eq!(skipped.len(), 1, "{outcome}");
+        // m4: the reason tells the user to rename one of them.
+        assert_eq!(skipped[0]["reason"], "name-taken", "{outcome}");
     }
     assert_eq!(env.read("notes/Note.md").unwrap(), "upper");
     assert_eq!(env.read("notes/note.md").unwrap(), "lower");
