@@ -215,6 +215,21 @@ fn relative(base: &Url, href: &str) -> Option<String> {
     (!rest.is_empty()).then(|| rest.join("/"))
 }
 
+/// An `href` that is not under `base` at all (a proxy that rewrites paths, another prefix):
+/// such an answer must fail the listing, never read as an empty folder.
+fn outside(base: &Url, href: &str) -> bool {
+    let Ok(url) = base.join(href) else {
+        return true;
+    };
+    let lossy = |path: &str| -> Vec<String> {
+        path.split('/')
+            .filter(|s| !s.is_empty())
+            .map(|s| percent_decode_str(s).decode_utf8_lossy().into_owned())
+            .collect()
+    };
+    !lossy(url.path()).starts_with(&lossy(base.path()))
+}
+
 /// One `response` of a multistatus answer, its `200` props merged.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Item {
@@ -487,6 +502,13 @@ impl WebDav {
     ) -> BackendResult<()> {
         for item in items {
             let Some(path) = relative(&self.base, &item.href) else {
+                if outside(&self.base, &item.href) {
+                    return Err(other(format!(
+                        "the server answers for {}, outside the target's folder",
+                        item.href
+                    )));
+                }
+                // The folder itself, or a name the engine cannot hold (left alone there).
                 continue;
             };
             if item.collection {
@@ -799,6 +821,12 @@ mod tests {
         // Outside the base, or a name holding an encoded `/`: never listed.
         assert_eq!(relative(&base, "/dav/other/x.md"), None);
         assert_eq!(relative(&base, "/dav/notes/a%2Fb.md"), None);
+        // …but only the first fails the listing: a rewritten prefix is never an empty folder.
+        assert!(outside(&base, "/dav/other/x.md"));
+        assert!(outside(&base, "/notes/x.md"));
+        assert!(!outside(&base, "/dav/notes/a%2Fb.md"));
+        assert!(!outside(&base, "/dav/notes/"));
+        assert!(!outside(&base, "http://nas.lan/dav/notes"));
     }
 
     #[test]
