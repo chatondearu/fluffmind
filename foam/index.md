@@ -32,7 +32,7 @@ Map of Content (MOC). Start here before product or architecture decisions.
 - [[architecture/refactor-direction-2026-12|Refactor direction 2026-12]] — setup-cost audit + options A/B/C; owner chose **B (Rust core)** on [[board/refactor-direction|board card]] → [[decisions/ADR-021-rust-core-single-binary|ADR-021]]
 - [[research/plugins-and-modules|Plugins and modules (research 2026-12)]] — decided 2026-12-13 (A1a built-in modules … A7a); plugin technology A3 decided 2026-12-14 (WASM components, [[decisions/ADR-032-plugin-runtime-wasm-components|ADR-032]])
 - [[research/plugin-tech-comparison|Plugin technology comparison (spike 2026-12)]] — WASM components vs Extism vs stdio vs Rhai, measured; iframe UI bridge; decided 2026-12-14 (T1a–T7a) → [[decisions/ADR-032-plugin-runtime-wasm-components|ADR-032]] (P1–P5 decided the same day), host gated on demand ([[board/plugins-0-host|plugins-0]])
-- [[research/html-pages-and-sharing|HTML pages and sharing (research 2026-12)]] — run a vault `.html` file without the session; public links and grants. Undecided: § C is a maintainer grill, no ADR yet
+- [[research/html-pages-and-sharing|HTML pages and sharing (research 2026-12)]] — decided 2026-12-14 (H1a–H14a, § Decisions) → [[prd/PRD-051-html-pages-and-sharing|PRD-051]], [[decisions/ADR-033-html-pages-sandbox|ADR-033]] (proposed), cards on [[board/epic-html-pages|epic-html-pages]]
 - Design system for UI work: root `DESIGN.md` (link, do not duplicate); the architecture rationale that used to live there is [[product/design-rationale|Design rationale]]
 
 ## Decisions (ADRs)
@@ -61,6 +61,7 @@ Index: [[decisions/index|All ADRs]]
 | [[prd/PRD-048-media-rework|PRD-048 Media rework]] | [[plans/PLAN-048-media-rework|PLAN-048]] | approved (owner 2026-12-10); MR0…MR4 on [[board/epic-media|epic card]]; ADR-029 accepted |
 | [[prd/PRD-049-templates|PRD-049 Note templates]] | [[plans/PLAN-049-templates|PLAN-049]] | approved (owner 2026-12-10); T1…T3 on [[board/epic-templates|epic card]] |
 | [[prd/PRD-050-sync-backends|PRD-050 Sync backends (WebDAV, S3)]] | [[plans/PLAN-050-sync-backends|PLAN-050]] | shipped 2026-12-14 (PRs #325–#342); modules-0, sync-0…sync-6 `done` on [[board/epic-sync-modules|epic card]]; ADR-031 accepted |
+| [[prd/PRD-051-html-pages-and-sharing|PRD-051 HTML pages and sharing]] | _(slices on the epic card)_ | approved (maintainer 2026-12-14); viewer, edit, share, bridge on [[board/epic-html-pages|epic card]]; [[decisions/ADR-033-html-pages-sandbox|ADR-033]] proposed |
 
 **Next / resume (2026-12-07):** direction B decided — [[board/epic-rust-core|epic Rust core]], first slice [[board/rust-core-r0-no-nested-git-init|R0]] is ready. Mesh (daemon + iroh) is frozen.
 
