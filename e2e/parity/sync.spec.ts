@@ -124,6 +124,12 @@ test('sync targets: an encrypted WebDAV target stores .age ciphertext with the v
     await expect(key).toContainText('AGE-SECRET-KEY-1')
     const add = form.getByRole('button', { name: 'Test and add' })
     await expect(add).toBeDisabled()
+    // Unticking and ticking Encrypt again keeps the key shown and the gate closed (review #336).
+    const encrypt = form.getByLabel('Encrypt files on the target')
+    await encrypt.uncheck()
+    await encrypt.check()
+    await expect(key).toContainText('AGE-SECRET-KEY-1')
+    await expect(add).toBeDisabled()
 
     // For the maintainer's look (not baselines): the form with the key, at 1440 and 375.
     const viewport = page.viewportSize()
@@ -152,6 +158,20 @@ test('sync targets: an encrypted WebDAV target stores .age ciphertext with the v
     expect(body.startsWith('age-encryption.org/v1')).toBe(true)
     expect(body).not.toContain('Secret plan')
     expect((await fetch(`${base}ideas.md`, { headers: { authorization: auth } })).status).toBe(404)
+
+    // A later form (here after a reload) never shows the key again: adding an encrypted target
+    // asks "I have this key saved elsewhere", and the key in use cannot be removed.
+    await page.reload()
+    await page.getByRole('button', { name: 'Add a target' }).click()
+    await form.getByLabel('Encrypt files on the target').check()
+    await expect(key).toContainText('age1')
+    await expect(key).not.toContainText('AGE-SECRET-KEY-1')
+    await expect(key.getByTestId('sync-key-remove')).toHaveCount(0)
+    await form.getByLabel('Name', { exact: true }).fill('nas2')
+    await form.getByLabel('WebDAV address (required)').fill(DAV!)
+    await expect(form.getByRole('button', { name: 'Test and add' })).toBeDisabled()
+    await key.getByLabel('I have this key saved elsewhere').check()
+    await expect(form.getByRole('button', { name: 'Test and add' })).toBeEnabled()
   }
   finally {
     await stop()

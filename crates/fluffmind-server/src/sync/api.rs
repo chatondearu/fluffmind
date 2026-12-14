@@ -28,7 +28,7 @@ use axum::routing::{get, patch, post};
 use axum::{Extension, Json, Router};
 use serde_json::{json, Map, Value};
 use tokio::time::Instant;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 use super::engine::{self, status_json};
 use super::{crypt, net, origin, settings_for, BackendError, BackendSpec};
@@ -668,14 +668,15 @@ async fn add_key(
 ) -> Result<Response, ApiError> {
     let store = store(&state)?;
     targets_on(&state, &vault)?;
-    let body = json_body(body)?;
-    let (secret, recipient, generated) = match body.get("identity") {
+    let mut body = secret_body(body)?;
+    let (secret, recipient, generated) = match body.get_mut("identity").map(Value::take) {
         None | Some(Value::Null) => {
             let (secret, recipient) = crypt::generate();
             (secret, recipient, true)
         }
         Some(Value::String(pasted)) => {
-            let recipient = crypt::recipient_of(pasted)
+            let pasted = Zeroizing::new(pasted);
+            let recipient = crypt::recipient_of(&pasted)
                 .ok_or_else(|| bad("This is not an age key (AGE-SECRET-KEY-1…)"))?;
             (Zeroizing::new(pasted.trim().to_string()), recipient, false)
         }
@@ -696,6 +697,24 @@ async fn add_key(
         answer["identity"] = json!(secret.as_str());
     }
     Ok((StatusCode::CREATED, Json(answer)).into_response())
+}
+
+/// `json_body` for a body holding a secret: the request bytes are wiped once parsed when this
+/// handler holds the only reference to them (best effort: a shared buffer is left to its owner;
+/// the parsed string is the caller's to wipe).
+fn secret_body(body: Result<Bytes, BytesRejection>) -> Result<Value, ApiError> {
+    let raw = body.map_err(|e| ApiError(e.status(), e.body_text(), None))?;
+    let mut raw = match raw.try_into_mut() {
+        Ok(raw) => raw,
+        Err(shared) => return json_body(Ok(shared)),
+    };
+    let parsed = if raw.iter().all(u8::is_ascii_whitespace) {
+        Ok(json!({}))
+    } else {
+        serde_json::from_slice(&raw).map_err(|_| ApiError::bad_request("Invalid JSON body"))
+    };
+    raw.as_mut().zeroize();
+    parsed
 }
 
 /// `DELETE …/sync/key` (owners): only while no target of the vault encrypts (409 otherwise), so

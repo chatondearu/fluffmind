@@ -4,7 +4,7 @@ import en from '../../i18n/en.json'
 import fr from '../../i18n/fr.json'
 import type { ModuleField, ModuleInfo } from './modules'
 import type { RunStatus, SyncTarget } from './sync'
-import { newTargetId, snapshotTone, syncRights, syncSummary, targetBody, targetKinds, targetTone, targetValues, twoWaySource, vaultFileLink } from './sync'
+import { keyReady, newTargetId, snapshotTone, syncRights, syncSummary, targetBody, targetKinds, targetTone, targetValues, twoWaySource, vaultFileLink } from './sync'
 
 function target(id: string, status: RunStatus, extra: Partial<SyncTarget> = {}, conflicts = 0): SyncTarget {
   return { id, kind: 'webdav', mode: 'backup', interval: 5, encrypt: false, settings: {}, secrets: {}, status: { status, summary: { conflicts } }, ...extra }
@@ -118,5 +118,24 @@ describe('target form', () => {
       typeof v === 'object' ? keys(v, `${prefix}${k}.`) : [`${prefix}${k}`])
     const pick = (m: Record<string, Record<string, object>>) => [...keys(m.settings!.sync!), ...keys(m.sync!.summary!, 'summary.')].sort()
     expect(pick(fr as never)).toEqual(pick(en as never))
+  })
+})
+
+describe('keyReady', () => {
+  const key = { recipient: 'age1x', secret: '', saved: false, imported: false, held: false }
+  it('needs a key', () => {
+    expect(keyReady({ ...key, recipient: null, held: true })).toBe(false)
+  })
+  it('needs "I saved this key" for a key just created', () => {
+    expect(keyReady({ ...key, secret: 'AGE-SECRET-KEY-1x' })).toBe(false)
+    expect(keyReady({ ...key, secret: 'AGE-SECRET-KEY-1x', held: true })).toBe(false)
+    expect(keyReady({ ...key, secret: 'AGE-SECRET-KEY-1x', saved: true })).toBe(true)
+  })
+  it('takes an imported key at once', () => {
+    expect(keyReady({ ...key, imported: true })).toBe(true)
+  })
+  it('asks again for a key this form neither created nor imported (a reload, a remount)', () => {
+    expect(keyReady(key)).toBe(false)
+    expect(keyReady({ ...key, held: true })).toBe(true)
   })
 })
