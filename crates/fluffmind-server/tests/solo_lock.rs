@@ -301,6 +301,18 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
             "/api/vaults/default/sync/probe",
             Some(json!({ "kind": "folder" })),
         ),
+        // The vault's encryption key (card sync-5).
+        (get.clone(), "/api/vaults/default/sync/key", None),
+        (
+            Method::POST,
+            "/api/vaults/default/sync/key",
+            Some(json!({})),
+        ),
+        (
+            Method::DELETE,
+            "/api/vaults/default/sync/key",
+            Some(json!({})),
+        ),
         (get.clone(), "/api/agent/workspace", None),
         (get.clone(), "/api/agent/notes/search?q=secret", None),
         (get.clone(), "/api/agent/notes/secret", None),

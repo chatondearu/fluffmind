@@ -95,6 +95,15 @@ impl Env {
         target
     }
 
+    /// Adds encrypted target `id` on the folder `at` (any absolute path: another env's remote).
+    async fn sealed_target(&self, id: &str, mode: &str, at: &Path) -> (StatusCode, Value) {
+        let body = json!({
+            "id": id, "kind": "folder", "mode": mode, "encrypt": true,
+            "settings": { "folder": at.display().to_string() },
+        });
+        self.call(Method::POST, TARGETS, Some(body)).await
+    }
+
     async fn run(&self, id: &str) -> Value {
         let uri = format!("{TARGETS}/{id}/run");
         let (status, outcome) = self.call(Method::POST, &uri, Some(json!({}))).await;
@@ -703,4 +712,180 @@ async fn a_new_upload_never_replaces_a_file_that_appeared_there() {
         .filter(|f| f.eq_ignore_ascii_case("note.md"))
         .collect();
     assert_eq!(there.len(), 1, "{there:?}");
+}
+
+const KEY: &str = "/api/vaults/notes/sync/key";
+
+/// The vault's new key, answered this once.
+async fn new_key(env: &Env) -> String {
+    let (status, key) = env.call(Method::POST, KEY, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::CREATED, "{key}");
+    key["identity"].as_str().unwrap().to_string()
+}
+
+fn is_age(path: &Path) -> bool {
+    std::fs::read(path)
+        .unwrap()
+        .starts_with(b"age-encryption.org/v1")
+}
+
+/// Card sync-5: `.age` names and ciphertext on the remote, a second device with the imported
+/// key reads it, one without it (or with another key) refuses and writes nothing.
+#[tokio::test]
+async fn an_encrypted_target_round_trips_and_needs_the_vault_key() {
+    let a = Env::new("");
+    // No key yet: an encrypted target is refused.
+    let (status, body) = a.sealed_target("nas", "sync", &a.path("remote")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(
+        a.call(Method::GET, KEY, None).await.1,
+        json!({ "set": false })
+    );
+    let identity = new_key(&a).await;
+    assert!(identity.starts_with("AGE-SECRET-KEY-1"), "{identity}");
+    // Answered once: never again, never in the target list.
+    let (_, key) = a.call(Method::GET, KEY, None).await;
+    assert_eq!(key["set"], true);
+    assert!(key["recipient"].as_str().unwrap().starts_with("age1"));
+    assert!(!key.to_string().contains(&identity));
+    let (status, _) = a.call(Method::POST, KEY, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let (status, body) = a.sealed_target("nas", "sync", &a.path("remote")).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["encrypt"], true);
+    a.write("notes/a.md", "# A\n");
+    a.write("notes/img/p.png", "\u{89}PNG");
+    assert_eq!(a.run("nas").await["status"], "ok");
+    assert_eq!(files(&a.path("remote")), ["a.md.age", "img/p.png.age"]);
+    assert!(is_age(&a.path("remote/a.md.age")));
+    assert!(is_age(&a.path("remote/img/p.png.age")));
+    let (_, list) = a.call(Method::GET, TARGETS, None).await;
+    assert!(!list.to_string().contains(&identity));
+
+    // A second device with the imported key syncs the same copy, both ways.
+    let b = Env::new("");
+    let (status, body) = b
+        .call(
+            Method::POST,
+            KEY,
+            Some(json!({ "identity": "AGE-SECRET-KEY-1nope" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, body) = b
+        .call(Method::POST, KEY, Some(json!({ "identity": identity })))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert!(body.get("identity").is_none(), "{body}");
+    assert_eq!(body["recipient"], key["recipient"]);
+    b.sealed_target("nas", "sync", &a.path("remote")).await;
+    assert_eq!(b.run("nas").await["status"], "ok");
+    assert_eq!(b.read("notes/a.md").unwrap(), "# A\n");
+    b.write("notes/a.md", "# A, edited on b\n");
+    assert_eq!(b.run("nas").await["status"], "ok");
+    assert!(is_age(&a.path("remote/a.md.age")));
+    assert_eq!(a.run("nas").await["status"], "ok");
+    assert_eq!(a.read("notes/a.md").unwrap(), "# A, edited on b\n");
+
+    // A device with another key: the run stops before anything is read or written.
+    let c = Env::new("");
+    new_key(&c).await;
+    c.write("notes/c.md", "c\n");
+    c.sealed_target("nas", "sync", &a.path("remote")).await;
+    let before = files(&a.path("remote"));
+    let outcome = c.run("nas").await;
+    assert_eq!(outcome["status"], "error", "{outcome}");
+    assert!(
+        outcome["error"].as_str().unwrap().contains("key"),
+        "{outcome}"
+    );
+    assert_eq!(files(&c.path("notes")), ["c.md"]);
+    assert_eq!(files(&a.path("remote")), before);
+    // Its key goes only while no target encrypts with it.
+    let (status, _) = c.call(Method::DELETE, KEY, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    c.call(Method::DELETE, &format!("{TARGETS}/nas"), Some(json!({})))
+        .await;
+    let (status, _) = c.call(Method::DELETE, KEY, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+/// O1a: the key is the vault's: a target removed and added again, or a second one, reads the
+/// existing copy without an import. A corrupt object is listed, never written.
+#[tokio::test]
+async fn the_key_outlives_a_target_and_a_corrupt_object_is_never_written() {
+    let env = Env::new("");
+    new_key(&env).await;
+    env.sealed_target("nas", "sync", &env.path("remote")).await;
+    env.write("notes/a.md", "# A\n");
+    env.write("notes/b.md", "# B\n");
+    env.run("nas").await;
+    env.call(Method::DELETE, &format!("{TARGETS}/nas"), Some(json!({})))
+        .await;
+    assert_eq!(env.call(Method::GET, KEY, None).await.1["set"], true);
+    std::fs::remove_file(env.path("notes/a.md")).unwrap();
+    std::fs::remove_file(env.path("notes/b.md")).unwrap();
+    let (status, _) = env
+        .sealed_target("again", "sync", &env.path("remote"))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(env.run("again").await["status"], "ok");
+    assert_eq!(env.read("notes/a.md").unwrap(), "# A\n");
+    // A second target of the vault: a backup elsewhere, with the same key.
+    env.sealed_target("b2", "backup", &env.path("other")).await;
+    assert_eq!(env.run("b2").await["status"], "ok");
+    assert_eq!(files(&env.path("other")), ["a.md.age", "b.md.age"]);
+
+    // Rewritten there with bytes that do not open: listed, the local file stays.
+    env.write("remote/a.md.age", "age-encryption.org/v1\n-> garbage\n");
+    let outcome = env.run("again").await;
+    assert_eq!(outcome["status"], "error", "{outcome}");
+    assert_eq!(outcome["summary"]["errors"][0]["path"], "a.md", "{outcome}");
+    assert_eq!(outcome["summary"]["pulled"], 0, "{outcome}");
+    assert_eq!(env.read("notes/a.md").unwrap(), "# A\n");
+
+    // Turning encryption off (or on) on an existing target waits for the owner (T1).
+    let (status, body) = env
+        .call(
+            Method::PATCH,
+            &format!("{TARGETS}/again"),
+            Some(json!({ "encrypt": false })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+}
+
+/// O2a: on an encrypted two-way target a plain remote file stays there, is never pulled and is
+/// listed; a backup leaves it alone.
+#[tokio::test]
+async fn a_plain_remote_file_is_left_and_listed() {
+    let env = Env::new("");
+    new_key(&env).await;
+    env.sealed_target("nas", "sync", &env.path("remote")).await;
+    env.write("notes/a.md", "# A\n");
+    env.run("nas").await;
+    env.write("remote/plain.md", "written by another tool\n");
+    let outcome = env.run("nas").await;
+    assert_eq!(outcome["status"], "error", "{outcome}");
+    assert_eq!(
+        outcome["summary"]["errors"][0]["path"], "plain.md",
+        "{outcome}"
+    );
+    assert!(env.read("notes/plain.md").is_none());
+    assert_eq!(
+        env.read("remote/plain.md").unwrap(),
+        "written by another tool\n"
+    );
+
+    // A backup into the same folder (a first run into a copy: confirmed) leaves it alone.
+    env.sealed_target("b2", "backup", &env.path("remote")).await;
+    assert_eq!(env.run("b2").await["status"], "dry-run");
+    let outcome = env.confirm("b2").await;
+    assert_eq!(outcome["status"], "ok", "{outcome}");
+    assert_eq!(outcome["summary"]["errors"], json!([]), "{outcome}");
+    assert_eq!(
+        env.read("remote/plain.md").unwrap(),
+        "written by another tool\n"
+    );
 }

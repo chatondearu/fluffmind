@@ -7,9 +7,11 @@
 //!
 //! `GET|POST /api/vaults/{vault}/sync/targets` · `PATCH|DELETE …/targets/{id}` ·
 //! `POST …/targets/{id}/run|probe|confirm` · `GET …/targets/{id}/conflicts` ·
-//! `POST /api/vaults/{vault}/sync/probe` (Test connection before a save)
+//! `POST /api/vaults/{vault}/sync/probe` (Test connection before a save) ·
+//! `GET|POST|DELETE /api/vaults/{vault}/sync/key` (the vault's `age` key, ADR-031 § 4)
 //!
-//! A target is `{ id, kind, mode, interval, settings, secrets }`: `settings` its module's
+//! A target is `{ id, kind, mode, interval, encrypt, settings, secrets }`: `encrypt` is set when
+//! it is created (the vault's key must exist) and not changed afterwards yet; `settings` its module's
 //! non-secret fields (kept in `fluffmind.toml`), `secrets` its secret fields, accepted on write
 //! only (kept in `fluffmind.db`, bound to the origin they were typed for) and answered as
 //! `{ "<field>": { "set": true } }`.
@@ -28,7 +30,9 @@ use serde_json::{json, Map, Value};
 use tokio::time::Instant;
 
 use super::engine::{self, status_json};
-use super::{net, origin, settings_for, BackendError, BackendSpec};
+use zeroize::Zeroizing;
+
+use super::{crypt, net, origin, settings_for, BackendError, BackendSpec};
 use crate::auth::Store;
 use crate::config::{self, SyncMode, SyncTarget, DEFAULT_SYNC_INTERVAL, MAX_SYNC_INTERVAL};
 use crate::modules::{self, FieldType, ModuleSpec};
@@ -40,6 +44,10 @@ pub(crate) fn routes() -> Router<Shared> {
     Router::new()
         .route("/api/vaults/{vault}/sync/targets", get(list).post(create))
         .route("/api/vaults/{vault}/sync/probe", post(probe_unsaved))
+        .route(
+            "/api/vaults/{vault}/sync/key",
+            get(key).post(add_key).delete(remove_key),
+        )
         .route(target, patch(update).delete(remove))
         .route(&format!("{target}/run"), post(run_now))
         .route(&format!("{target}/probe"), post(probe))
@@ -85,6 +93,7 @@ fn target_json(store: &Store, vault: &str, target: &SyncTarget, spec: &BackendSp
         "kind": target.kind,
         "mode": target.mode,
         "interval": target.interval_minutes,
+        "encrypt": target.encrypt,
         "settings": target.settings,
         "secrets": secrets,
         "status": status_json(store, vault, &target.id),
@@ -187,6 +196,31 @@ fn interval_field(body: &Value) -> Result<Option<u64>, ApiError> {
                 ))
             }),
     }
+}
+
+fn encrypt_field(body: &Value) -> Result<Option<bool>, ApiError> {
+    match body.get("encrypt") {
+        None => Ok(None),
+        Some(v) => v
+            .as_bool()
+            .map(Some)
+            .ok_or_else(|| bad("\"encrypt\" must be true or false")),
+    }
+}
+
+fn has_key(store: &Store, vault: &str) -> Result<bool, ApiError> {
+    store
+        .sync_recipient(vault)
+        .map(|r| r.is_some())
+        .map_err(team::server_error)
+}
+
+fn no_key() -> ApiError {
+    ApiError(
+        StatusCode::CONFLICT,
+        "Create or import this vault's encryption key first".into(),
+        Some("no-key"),
+    )
 }
 
 /// Writes `target` into the vault's entry (added or replaced) and serves the new list at once
@@ -308,9 +342,12 @@ async fn create(
         kind,
         mode,
         interval_minutes: interval_field(&body)?.unwrap_or(DEFAULT_SYNC_INTERVAL),
-        encrypt: false,
+        encrypt: encrypt_field(&body)?.unwrap_or(false),
         settings,
     };
+    if target.encrypt && !has_key(store, &vault)? {
+        return Err(no_key());
+    }
     let admin = modules::is_admin(&state, &caller);
     saved_rule(&state, store, (&vault, &target), spec, None, admin)?;
     // Secrets of an earlier target of that id never carry over.
@@ -346,6 +383,16 @@ async fn update(
     }
     if let Some(interval) = interval_field(&body)? {
         target.interval_minutes = interval;
+    }
+    // Turning encryption on or off re-uploads the remote copy; what becomes of the copy in the
+    // old form is the owner's open question (card sync-5): refused until it is answered.
+    if encrypt_field(&body)?.is_some_and(|e| e != old.encrypt) {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Encryption cannot be turned on or off on an existing target yet: add a new target"
+                .into(),
+            Some("encrypt-toggle"),
+        ));
     }
     for (name, value) in object(&body, "settings")?.into_iter().flatten() {
         match value {
@@ -595,6 +642,89 @@ async fn probe_with(
         Err(BackendError::Forbidden(m)) => failed("forbidden", m),
         Err(e) => failed("error", e.to_string()),
     }
+}
+
+/// `GET …/sync/key` (writers and up): `{ set, recipient? }`, the public half only.
+async fn key(
+    State(state): State<Shared>,
+    UrlPath(vault): UrlPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let store = store(&state)?;
+    targets_on(&state, &vault)?;
+    let recipient = store.sync_recipient(&vault).map_err(team::server_error)?;
+    Ok(Json(match recipient {
+        Some(recipient) => json!({ "set": true, "recipient": recipient }),
+        None => json!({ "set": false }),
+    }))
+}
+
+/// `POST …/sync/key` `{ identity? }` (owners): the vault's `age` identity (O1a), once. Without
+/// `identity` one is generated and answered this one time (`{ identity, recipient }`, Q5a);
+/// with it, a key exported elsewhere is imported (`{ recipient }`; 400 when it is not an X25519
+/// identity). 409 while the vault has one: a key is never replaced.
+async fn add_key(
+    State(state): State<Shared>,
+    UrlPath(vault): UrlPath<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let store = store(&state)?;
+    targets_on(&state, &vault)?;
+    let body = json_body(body)?;
+    let (secret, recipient, generated) = match body.get("identity") {
+        None | Some(Value::Null) => {
+            let (secret, recipient) = crypt::generate();
+            (secret, recipient, true)
+        }
+        Some(Value::String(pasted)) => {
+            let recipient = crypt::recipient_of(pasted)
+                .ok_or_else(|| bad("This is not an age key (AGE-SECRET-KEY-1…)"))?;
+            (Zeroizing::new(pasted.trim().to_string()), recipient, false)
+        }
+        Some(_) => return Err(bad("\"identity\" must be a string")),
+    };
+    let added = store
+        .add_sync_identity(&vault, &secret, &recipient)
+        .map_err(team::server_error)?;
+    if !added {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "This vault already has an encryption key".into(),
+            Some("key-exists"),
+        ));
+    }
+    let mut answer = json!({ "set": true, "recipient": recipient });
+    if generated {
+        answer["identity"] = json!(secret.as_str());
+    }
+    Ok((StatusCode::CREATED, Json(answer)).into_response())
+}
+
+/// `DELETE …/sync/key` (owners): only while no target of the vault encrypts (409 otherwise), so
+/// a second device that generated a key by mistake can import the right one.
+async fn remove_key(
+    State(state): State<Shared>,
+    UrlPath(vault): UrlPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let store = store(&state)?;
+    targets_on(&state, &vault)?;
+    let used = state
+        .vault_entries()
+        .iter()
+        .any(|e| e.id == vault && e.sync.iter().any(|t| t.encrypt));
+    if used {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "A target of this vault encrypts with this key".into(),
+            Some("key-in-use"),
+        ));
+    }
+    let deleted = store
+        .drop_sync_identity(&vault)
+        .map_err(team::server_error)?;
+    if !deleted {
+        return Err(ApiError::not_found("This vault has no encryption key"));
+    }
+    Ok(Json(json!({ "set": false })))
 }
 
 /// `GET …/conflicts` (writers and up): `{ conflicts: [{ path, copy, at }] }`, the conflict

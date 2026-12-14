@@ -1,10 +1,11 @@
 //! Sync rows of `fluffmind.db` (ADR-031 § 2.3, § 3): `sync_state` (per file, both sides at the
 //! last sync), `sync_run` (the last run of each target, and the location its state is valid
 //! for), `sync_credential` (secret settings in plain, with the origin they were typed for; never
-//! answered nor logged).
+//! answered nor logged), `sync_key` (each vault's `age` identity, the same way, ADR-031 § 4).
 
 use rusqlite::{params, OptionalExtension};
 use serde_json::Value;
+use zeroize::Zeroizing;
 
 use super::Tag;
 use crate::auth::Store;
@@ -283,7 +284,56 @@ impl Store {
             .map_err(|e| e.to_string())
     }
 
-    /// A removed target: its state, its last run, its credentials and its origin rule go.
+    /// The vault's `age` identity (secret) for a run; never answered.
+    pub(crate) fn sync_identity(&self, vault: &str) -> Result<Option<Zeroizing<String>>, String> {
+        self.conn()
+            .query_row(
+                "SELECT identity FROM sync_key WHERE vault = ?1",
+                params![vault],
+                |row| row.get::<_, String>(0).map(Zeroizing::new),
+            )
+            .optional()
+            .map_err(|e| e.to_string())
+    }
+
+    /// The vault's recipient (public key), when it has an identity.
+    pub(crate) fn sync_recipient(&self, vault: &str) -> Result<Option<String>, String> {
+        self.conn()
+            .query_row(
+                "SELECT recipient FROM sync_key WHERE vault = ?1",
+                params![vault],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())
+    }
+
+    /// Keeps `identity` for the vault unless it has one: `false` then (never replaced).
+    pub(crate) fn add_sync_identity(
+        &self,
+        vault: &str,
+        identity: &str,
+        recipient: &str,
+    ) -> Result<bool, String> {
+        self.conn()
+            .execute(
+                "INSERT OR IGNORE INTO sync_key (vault, identity, recipient, created_at) \
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![vault, identity, recipient, now()],
+            )
+            .map(|n| n == 1)
+            .map_err(|e| e.to_string())
+    }
+
+    pub(crate) fn drop_sync_identity(&self, vault: &str) -> Result<bool, String> {
+        self.conn()
+            .execute("DELETE FROM sync_key WHERE vault = ?1", params![vault])
+            .map(|n| n == 1)
+            .map_err(|e| e.to_string())
+    }
+
+    /// A removed target: its state, its last run, its credentials and its origin rule go (not
+    /// the vault's identity, O1a).
     pub(crate) fn forget_sync_target(&self, vault: &str, target: &str) -> Result<(), String> {
         let mut conn = self.conn();
         let tx = conn.transaction().map_err(|e| e.to_string())?;
