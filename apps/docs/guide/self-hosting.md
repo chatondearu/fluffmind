@@ -100,8 +100,8 @@ never one learned on first use.
 | `update_interval` | minutes between fetches (5) |
 
 Snapshots are `sync` over SSH. If GitHub refuses a push (a key without write access), the
-vault falls back to local commits and Settings → Vault says so; **Check now** tries again.
-Settings → Vault also shows the last fetch and rotates or deletes the key (a rotation shows
+vault falls back to local commits and Settings → Vault → Synchronisation says so; **Check now**
+tries again. The same tab also shows the last fetch and rotates or deletes the key (a rotation shows
 the old key to remove from GitHub).
 
 ## Docker Compose
