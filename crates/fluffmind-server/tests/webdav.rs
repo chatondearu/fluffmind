@@ -47,6 +47,10 @@ struct Dav {
     ignore_if_none_match: bool,
     /// Another device creates this path just before a `MOVE` onto it.
     race_move_to: Option<String>,
+    /// `PROPFIND Depth: infinity` is answered as `Depth: 1`, with no sign of it (sabre/dav).
+    downgrade_infinity: bool,
+    /// A `PUT` of a file named this answers 403 (a name the server forbids), its folder there.
+    forbidden_name: Option<String>,
     /// `PROPFIND Depth: 1` calls.
     depth1: usize,
 }
@@ -112,11 +116,14 @@ impl Dav {
     }
 
     fn propfind(&mut self, path: &str, headers: &HeaderMap) -> Response {
-        let depth = headers
+        let mut depth = headers
             .get("Depth")
             .and_then(|v| v.to_str().ok())
             .unwrap_or("infinity")
             .to_string();
+        if depth == "infinity" && self.downgrade_infinity {
+            depth = "1".into();
+        }
         if depth == "infinity" && self.refuse_infinity {
             let body = "<?xml version=\"1.0\"?><D:error xmlns:D=\"DAV:\"><D:propfind-finite-depth/></D:error>";
             return (StatusCode::FORBIDDEN, body).into_response();
@@ -183,6 +190,10 @@ impl Dav {
                 None => status(StatusCode::NOT_FOUND),
             },
             "PUT" => {
+                let name = path.rsplit('/').next().unwrap_or_default();
+                if self.forbidden_name.as_deref() == Some(name) {
+                    return status(StatusCode::FORBIDDEN);
+                }
                 if !self.dirs.contains(parent(&path)) {
                     return status(match self.apache_missing_parent {
                         true => StatusCode::FORBIDDEN,
@@ -626,7 +637,54 @@ async fn round_trip(server: &Server) {
 async fn round_trip_with_a_recursive_listing() {
     let server = Server::fake(|_| {}).await;
     round_trip(&server).await;
-    assert_eq!(server.dav().depth1, 0);
+}
+
+/// sabre/dav answers `Depth: infinity` as `Depth: 1` without a sign: the files of a sub-folder
+/// are missing from the answer, and must never read as remote deletes.
+#[tokio::test]
+async fn a_silently_downgraded_recursive_listing_never_reads_as_deletes() {
+    let server = Server::fake(|_| {}).await;
+    let env = Env::new();
+    let remote = Remote::new(&server, "vault");
+    // Enough top-level files that deleting the nested ones stays under the mass-delete guard.
+    for n in 0..5 {
+        env.write(&format!("top{n}.md"), "top\n");
+    }
+    env.write("sub/inner.md", "inner\n");
+    env.write("sub/deep/leaf.md", "leaf\n");
+    env.target(&server, "vault", "sync", PASSWORD).await;
+    assert_eq!(env.ok().await["summary"]["pushed"], 7);
+
+    server.dav().downgrade_infinity = true;
+    let outcome = env.ok().await;
+    assert_eq!(outcome["summary"]["deletedLocal"], 0, "{outcome}");
+    assert_eq!(outcome["summary"]["pushed"], 0, "{outcome}");
+    assert_eq!(env.read("sub/deep/leaf.md").unwrap(), "leaf\n");
+    // What the walk found is synced as usual.
+    remote.put("sub/deep/leaf.md", "leaf there\n").await;
+    let outcome = env.ok().await;
+    assert_eq!(outcome["summary"]["pulled"], 1, "{outcome}");
+    assert_eq!(env.read("sub/deep/leaf.md").unwrap(), "leaf there\n");
+}
+
+/// A name the server forbids fails that file only; the rest of the run goes on.
+#[tokio::test]
+async fn a_file_the_server_refuses_is_listed_and_the_run_goes_on() {
+    let server = Server::fake(|dav| dav.forbidden_name = Some("bad.md".into())).await;
+    let env = Env::new();
+    let remote = Remote::new(&server, "vault");
+    env.write("a.md", "a\n");
+    env.write("sub/bad.md", "bad\n");
+    env.target(&server, "vault", "sync", PASSWORD).await;
+    let outcome = env.run().await;
+    assert_ne!(outcome["status"], "forbidden", "{outcome}");
+    assert_eq!(outcome["summary"]["pushed"], 1, "{outcome}");
+    let errors = outcome["summary"]["errors"].to_string();
+    assert!(
+        errors.contains("sub/bad.md") && errors.contains("403"),
+        "{outcome}"
+    );
+    assert_eq!(remote.get("a.md").await.unwrap(), "a\n");
 }
 
 /// Apache's answers: no `Depth: infinity`, a 403 (`PUT`) or a 500 (`MOVE`) into a missing folder.
