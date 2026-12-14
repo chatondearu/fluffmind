@@ -28,7 +28,6 @@ use reqwest::{Method, StatusCode, Url};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-use super::engine::PULL_CAP;
 use super::{
     BackendError, BackendResult, BackendSpec, BoxFuture, Caps, Put, RemoteEntry, Settings,
     SyncBackend, Tag,
@@ -976,13 +975,17 @@ impl SyncBackend for S3 {
         })
     }
 
-    fn get<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Vec<u8>> {
+    fn get<'a>(&'a self, path: &'a str, cap: u64) -> BoxFuture<'a, Vec<u8>> {
         Box::pin(async move {
             let response = self
                 .ok(Req::new(Method::GET, Some(&self.key(path))))
                 .await?;
-            // One byte over the cap is enough for the engine to skip it as too large.
-            read_capped(response, PULL_CAP as usize + 1).await
+            // One byte over the cap tells a file over it from one at it; never answered cut.
+            let body = read_capped(response, cap as usize + 1).await?;
+            match body.len() as u64 > cap {
+                true => Err(BackendError::TooLarge),
+                false => Ok(body),
+            }
         })
     }
 

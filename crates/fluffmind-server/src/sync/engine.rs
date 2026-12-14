@@ -512,8 +512,8 @@ impl Run<'_> {
         if probe.size > self.listed_cap() {
             return None;
         }
-        match self.backend.get(&probe.path).await {
-            Ok(_) | Err(BackendError::NotFound) => None,
+        match self.backend.get(&probe.path, PULL_CAP).await {
+            Ok(_) | Err(BackendError::NotFound | BackendError::TooLarge) => None,
             Err(BackendError::SignedOut(m)) => {
                 Some(Outcome::stopped("signed-out", self.redacted(m)))
             }
@@ -707,8 +707,8 @@ impl Run<'_> {
             self.skip(remote, "too-large");
             return Ok(None);
         }
-        match self.backend.get(remote).await {
-            Ok(bytes) if bytes.len() as u64 > PULL_CAP => {
+        match self.backend.get(remote, PULL_CAP).await {
+            Err(BackendError::TooLarge) => {
                 self.skip(remote, "too-large");
                 Ok(None)
             }

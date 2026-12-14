@@ -216,10 +216,11 @@ impl SyncBackend for Folder {
         })
     }
 
-    fn get<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Vec<u8>> {
+    fn get<'a>(&'a self, path: &'a str, cap: u64) -> BoxFuture<'a, Vec<u8>> {
         Box::pin(async move {
             self.signed_in()?;
             match std::fs::read(self.path(path)) {
+                Ok(bytes) if bytes.len() as u64 > cap => Err(BackendError::TooLarge),
                 Ok(bytes) => Ok(bytes),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(BackendError::NotFound),
                 Err(e) => Err(other(e)),

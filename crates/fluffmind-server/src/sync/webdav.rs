@@ -92,6 +92,8 @@ pub static BACKEND: BackendSpec = BackendSpec {
 const LIST_CAP: usize = 64 * 1024 * 1024;
 /// The most folders a `Depth: 1` walk visits, and files a listing holds (a server-side loop).
 const MAX_FOLDERS: usize = 20_000;
+/// The error of a body over its cap (a file `get` answers it as `BackendError::TooLarge`).
+const TOO_LARGE: &str = "the WebDAV answer is too large";
 const MAX_FILES: usize = 200_000;
 
 const PROPFIND_BODY: &str = r#"<?xml version="1.0" encoding="utf-8"?>
@@ -424,7 +426,7 @@ impl WebDav {
         let mut out = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(transport)? {
             if out.len() + chunk.len() > cap {
-                return Err(other("the WebDAV answer is too large"));
+                return Err(other(TOO_LARGE));
             }
             out.extend_from_slice(&chunk);
         }
@@ -726,7 +728,7 @@ impl SyncBackend for WebDav {
         })
     }
 
-    fn get<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Vec<u8>> {
+    fn get<'a>(&'a self, path: &'a str, cap: u64) -> BoxFuture<'a, Vec<u8>> {
         Box::pin(async move {
             let response = self
                 .send(Method::GET, self.file_url(path), HeaderMap::new(), None)
@@ -734,7 +736,10 @@ impl SyncBackend for WebDav {
             if response.status() != StatusCode::OK {
                 return Err(refusal(response.status(), "GET"));
             }
-            Self::body(response, super::engine::PULL_CAP as usize).await
+            match Self::body(response, cap as usize).await {
+                Err(BackendError::Other(m)) if m == TOO_LARGE => Err(BackendError::TooLarge),
+                answer => answer,
+            }
         })
     }
 

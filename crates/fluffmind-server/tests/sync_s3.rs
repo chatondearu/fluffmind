@@ -791,3 +791,44 @@ async fn against_a_real_s3_store() {
     assert_eq!(outcome["summary"]["conflicts"], 1, "{outcome}");
     assert_eq!(env2.read("a.md").unwrap(), b"# A from two\n");
 }
+
+/// Card sync-5, review of #336: a 25 MiB file pushed encrypted by one device (its ciphertext
+/// over 25 MiB) is pulled whole by a second device holding the key, never cut and read as the
+/// wrong key.
+#[tokio::test]
+async fn an_encrypted_file_at_the_cap_is_pulled_whole() {
+    let (_fake, endpoint) = fake_store().await;
+    let key = "/api/vaults/notes/sync/key";
+    let body = json!({
+        "id": "s3", "kind": "s3", "mode": "sync", "encrypt": true,
+        "settings": {
+            "endpoint": endpoint, "bucket": BUCKET, "prefix": "vaults/notes",
+            "access_key_id": KEY_ID, "path_style": true,
+        },
+        "secrets": { "secret_access_key": SECRET },
+    });
+    let big = vec![b'x'; 25 * 1024 * 1024];
+
+    let a = Env::new();
+    let (status, created) = a.call(Method::POST, key, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let (status, target) = a.call(Method::POST, TARGETS, Some(body.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{target}");
+    a.write("big.pdf", &big);
+    let outcome = a.run().await;
+    assert_eq!(outcome["summary"]["pushed"], 1, "{outcome}");
+
+    let b = Env::new();
+    let identity = json!({ "identity": created["identity"] });
+    assert_eq!(
+        b.call(Method::POST, key, Some(identity)).await.0,
+        StatusCode::CREATED
+    );
+    let (status, target) = b.call(Method::POST, TARGETS, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{target}");
+    let outcome = b.run().await;
+    assert_eq!(outcome["status"], "ok", "{outcome}");
+    let skipped = outcome["summary"]["skipped"].as_array();
+    assert!(skipped.is_none_or(Vec::is_empty), "{outcome}");
+    assert!(b.read("big.pdf").unwrap() == big);
+}

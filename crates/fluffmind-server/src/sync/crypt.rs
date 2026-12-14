@@ -102,10 +102,15 @@ impl SyncBackend for Sealed {
         })
     }
 
-    fn get<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Vec<u8>> {
+    /// `cap` is on the plaintext: the ciphertext may be `sealed_size(cap)`.
+    fn get<'a>(&'a self, path: &'a str, cap: u64) -> BoxFuture<'a, Vec<u8>> {
         Box::pin(async move {
-            let body = self.inner.get(&Self::name(path)).await?;
-            self.open(&body)
+            let body = self.inner.get(&Self::name(path), sealed_size(cap)).await?;
+            let plain = self.open(&body)?;
+            match plain.len() as u64 > cap {
+                true => Err(BackendError::TooLarge),
+                false => Ok(plain),
+            }
         })
     }
 

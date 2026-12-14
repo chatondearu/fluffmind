@@ -739,6 +739,58 @@ async fn round_trip_on_the_ci_webdav_server() {
     round_trip(&server).await;
 }
 
+/// Card sync-5, review of #336: a 25 MiB file pushed encrypted by one device (its ciphertext
+/// over 25 MiB) is pulled whole by a second device holding the key, never cut and read as the
+/// wrong key.
+async fn an_encrypted_file_at_the_cap(server: &Server) {
+    let folder = unique_folder();
+    let key = "/api/vaults/notes/sync/key";
+    let body = json!({
+        "id": "nas",
+        "kind": "webdav",
+        "mode": "sync",
+        "encrypt": true,
+        "settings": { "url": server.url, "folder": folder, "user": server.user },
+        "secrets": { "password": server.password },
+    });
+    let big = vec![b'x'; 25 * 1024 * 1024];
+
+    let a = Env::new();
+    let (status, created) = a.call(Method::POST, key, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let (status, target) = a.call(Method::POST, TARGETS, Some(body.clone())).await;
+    assert_eq!(status, StatusCode::CREATED, "{target}");
+    std::fs::write(a.notes.join("big.pdf"), &big).unwrap();
+    assert_eq!(a.ok().await["summary"]["pushed"], 1);
+
+    let b = Env::new();
+    let identity = json!({ "identity": created["identity"] });
+    assert_eq!(
+        b.call(Method::POST, key, Some(identity)).await.0,
+        StatusCode::CREATED
+    );
+    let (status, target) = b.call(Method::POST, TARGETS, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{target}");
+    let outcome = b.ok().await;
+    let skipped = outcome["summary"]["skipped"].as_array();
+    assert!(skipped.is_none_or(Vec::is_empty), "{outcome}");
+    assert!(std::fs::read(b.notes.join("big.pdf")).unwrap() == big);
+}
+
+#[tokio::test]
+async fn an_encrypted_file_at_the_cap_is_pulled_whole() {
+    an_encrypted_file_at_the_cap(&Server::fake(|_| {}).await).await;
+}
+
+#[tokio::test]
+async fn an_encrypted_file_at_the_cap_on_the_ci_webdav_server() {
+    let Some(server) = Server::real() else {
+        eprintln!("FLUFFMIND_TEST_WEBDAV_URL unset: the real WebDAV server test does nothing");
+        return;
+    };
+    an_encrypted_file_at_the_cap(&server).await;
+}
+
 #[tokio::test]
 async fn a_folder_that_fails_to_list_aborts_the_run_and_deletes_nothing() {
     let server = Server::fake(|dav| dav.refuse_infinity = true).await;
