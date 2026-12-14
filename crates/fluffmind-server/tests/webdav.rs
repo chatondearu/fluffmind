@@ -40,6 +40,8 @@ struct Dav {
     fail_folder: Option<String>,
     /// Every call answers 403.
     forbidden: bool,
+    /// A `PUT` whose parent folder is missing answers 403, not 409 (Apache 2.4.37).
+    missing_parent_403: bool,
     /// Another device creates this path just before a `MOVE` onto it.
     race_move_to: Option<String>,
     /// `PROPFIND Depth: 1` calls.
@@ -179,7 +181,10 @@ impl Dav {
             },
             "PUT" => {
                 if !self.dirs.contains(parent(&path)) {
-                    return status(StatusCode::CONFLICT);
+                    return status(match self.missing_parent_403 {
+                        true => StatusCode::FORBIDDEN,
+                        false => StatusCode::CONFLICT,
+                    });
                 }
                 if !self.preconditions(&path, headers) {
                     return status(StatusCode::PRECONDITION_FAILED);
@@ -614,9 +619,14 @@ async fn round_trip_with_a_recursive_listing() {
     assert_eq!(server.dav().depth1, 0);
 }
 
+/// Apache's answers: no `Depth: infinity`, and a 403 for a `PUT` into a missing folder.
 #[tokio::test]
 async fn a_refused_recursive_listing_walks_folder_by_folder() {
-    let server = Server::fake(|dav| dav.refuse_infinity = true).await;
+    let server = Server::fake(|dav| {
+        dav.refuse_infinity = true;
+        dav.missing_parent_403 = true;
+    })
+    .await;
     round_trip(&server).await;
     assert!(server.dav().depth1 > 0);
 }
