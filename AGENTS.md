@@ -371,9 +371,12 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `resolveAttachment`); an exact path must stay exact (the index finding `[[old/n]]` by its
   basename is not enough), a `./` or `../` link stays relative to the note that holds it, a path
   suffix stays a suffix while it still names exactly one note, a bare name stays while unique,
-  else full path (the collateral case: a bare name or a suffix made ambiguous). The three tables in
+  else full path (the collateral case: a bare name or a suffix made ambiguous). The tables in
   `apps/web/app/utils/fixtures/` (`wikilink-resolution`, `attachment-resolution`,
-  `link-encoding`) are run by `cargo test` and `vitest`: change a resolver, change its table.
+  `link-encoding`, `markdown-note-links`) are run by `cargo test` and `vitest`: change a resolver,
+  change its table. The SPA click on a relative Markdown `.md` link (`resolveMarkdownNote`) uses
+  that note-link reading (folder, else vault root; percent-decoded; `?`/`#` cut; `<angle>`
+  unwrapped; `.md` dropped). A miss creates nothing.
   New text keeps the author's form (`.md`, `!`, `#…`, `|alias`, spacing, `<angle>`, `./`,
   `?query`, `#fragment`, titles; a rewritten Markdown path is note-relative and
   `encodeLinkPath`-encoded; inside `<…>` raw but `%`, `?`, `#`, `<`, `>` encoded); only the

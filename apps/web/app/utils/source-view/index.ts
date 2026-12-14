@@ -13,8 +13,9 @@ import type { DecorationSet, ViewUpdate } from '@codemirror/view'
 import { styleTags, tags } from '@lezer/highlight'
 import { GFM, parseCode, parser } from '@lezer/markdown'
 
+import { markdownNotePath } from '../markdown-note'
 import { frontmatterKeymap, frontmatterMarker } from './frontmatter'
-import { CALLOUT, EMBED, linkAt, TAG, WIKILINK } from './matchers'
+import { CALLOUT, EMBED, linkAt, markdownDestAt, TAG, WIKILINK } from './matchers'
 import type { LinkOpen } from './matchers'
 import { searchKeys, searchPanel } from './search-panel'
 import { listMark } from './syntax'
@@ -30,7 +31,7 @@ export interface SourceViewOptions {
   phrases: Record<string, string>
   onChange: (text: string) => void
   /** Opens a wikilink's or embed's target (⌘/Ctrl-click, ⌘Enter); absent: links stay text. */
-  onOpenLink?: (target: string, how: LinkOpen) => void
+  onOpenLink?: (target: string, how: LinkOpen, kind?: 'markdown') => void
   /**
    * Typing `[[` asks for a link (the palette's link mode): the text to write in place of the
    * `[[`, or null to keep it as typed. Answering null synchronously (no picker) never opens one.
@@ -179,33 +180,42 @@ function inCode(state: EditorState, pos: number): boolean {
   return false
 }
 
-/** Opens the link at `pos` with `open`; false when no wikilink or embed is there (or it is code). */
-function openAt(view: EditorView, pos: number, how: LinkOpen, open: (target: string, how: LinkOpen) => void): boolean {
+/** Opens the link at `pos` with `open`; false when no wikilink, embed or Markdown link is there (or it is code). */
+function openAt(view: EditorView, pos: number, how: LinkOpen, open: (target: string, how: LinkOpen, kind?: 'markdown') => void): boolean {
   if (inCode(view.state, pos)) return false
   const line = view.state.doc.lineAt(pos)
-  const target = linkAt(line.text, pos - line.from)
-  if (target === null) return false
-  open(target, how)
+  const at = pos - line.from
+  const target = linkAt(line.text, at)
+  if (target !== null) {
+    open(target, how)
+    return true
+  }
+  const dest = markdownDestAt(line.text, at)
+  // An external URL, a `/…` path or a non-`.md` file keeps the editor's own click.
+  if (dest === null || markdownNotePath(dest) == null) return false
+  open(dest, how, 'markdown')
   return true
 }
 
 /**
  * Links open from the source view (card markdown-source-wikilink-click): ⌘/Ctrl-click in place,
  * with ⇧ in a new tab, Alt-click in the right pane; ⌘/Ctrl+Enter (+ ⇧ / Alt) on the link under the
- * caret. A plain click only places the caret; ⌘Enter off a link keeps its default (a new line).
+ * caret. A Markdown `[text](note.md)` opens the same way (the pane resolves it). A plain click
+ * only places the caret; ⌘Enter off a link keeps its default (a new line).
  */
-function linkOpening(open: (target: string, how: LinkOpen) => void): Extension {
+function linkOpening(open: (target: string, how: LinkOpen, kind?: 'markdown') => void): Extension {
   const caret = (how: LinkOpen) => (view: EditorView) => openAt(view, view.state.selection.main.head, how, open)
   return [
     EditorView.domEventHandlers({
       mousedown(event, view) {
         if (event.button !== 0 || !(event.metaKey || event.ctrlKey || event.altKey)) return false
+        const how: LinkOpen = event.altKey ? 'right' : event.shiftKey ? 'tab' : 'here'
         // The mark's own element: a click past the end of a line never reads as on its last link.
         const mark = (event.target as Element).closest('.cm-wikilink, .cm-embed')
-        if (!mark) return false
-        const how: LinkOpen = event.altKey ? 'right' : event.shiftKey ? 'tab' : 'here'
         // One character into the mark: its start is also the end of a link right before it (`[[a]][[b]]`).
-        if (!openAt(view, view.posAtDOM(mark) + 1, how, open)) return false
+        // A Markdown link has no mark: the click position, which `markdownDestAt` reads.
+        const pos = mark ? view.posAtDOM(mark) + 1 : view.posAtCoords({ x: event.clientX, y: event.clientY })
+        if (pos == null || !openAt(view, pos, how, open)) return false
         event.preventDefault()
         return true
       },

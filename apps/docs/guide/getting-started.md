@@ -107,6 +107,15 @@ frontmatter `title` when the note has one, else the first-line heading (written 
 you edit it); with neither, it shows in grey what the note is called (the file name), and typing
 there adds a `#` heading.
 
+## Links
+
+`[[note]]` opens that note (a click creates it when you can write and no note has that name).
+A Markdown link to a note in the vault, `[Index](index.md)` or `[Vision](../product/vision.md)`,
+opens the note: the path is read from the linking note's folder, then from the vault root, and
+the `.md` is dropped. A path that matches nothing, or that climbs above the vault, does not
+create a note — the app says the note was not found. A link to a file opens the file. An
+address such as `https://…` opens in a new tab, as written.
+
 ## Tags
 
 A note's tags are its frontmatter `tags` plus every `#tag` written in its text (letters, numbers,
@@ -170,7 +179,8 @@ The frontmatter shows as written, comments, quotes and list style included, and 
 it. One that does not read as properties (a broken line, an unknown `!tag`) is not saved: the
 editor says why and keeps your text until you fix it.
 
-A click places the caret, even on a link. To follow a `[[wikilink]]` or an `![[embed]]`:
+A click places the caret, even on a link. To follow a `[[wikilink]]`, an `![[embed]]` or a
+Markdown link to a note (`[text](note.md)`):
 
 | Opens | Mouse | Keyboard (caret on the link) |
 | ----- | ----- | ---------------------------- |
@@ -179,8 +189,10 @@ A click places the caret, even on a link. To follow a `[[wikilink]]` or an `![[e
 | in the right pane | `Alt`-click | `⌘⌥Enter` / `Ctrl+Alt+Enter` |
 
 A missing path link follows the same rule as in [Links](#links): it does not create a note.
-A link to a file opens as in Rendered mode: "here" is the file's own page in FluffMind, "in the
-right pane" next to the note, "in a new tab" the file itself in a new browser tab.
+A Markdown link to a missing note does not either: it says the note was not found, as in
+[Links](#links). A link to a file opens as in Rendered mode: "here" is the file's own page in
+FluffMind, "in the right pane" next to the note, "in a new tab" the file itself in a new browser
+tab.
 
 Typing `[[` opens the same note picker as in Rendered mode: pick a note to write `[[its/path]]`,
 or a vault file to write its link; the caret lands after the link. `Esc` keeps the `[[` as typed.

@@ -456,6 +456,38 @@ impl<'a> World<'a> {
     }
 }
 
+/// `<index.md>` → `index.md`. The parser unwraps an angle destination before `note_link`;
+/// the source view still has the brackets.
+#[cfg(test)]
+fn unwrap_angle(url: &str) -> &str {
+    let url = url.trim();
+    match url.strip_prefix('<').and_then(|s| s.strip_suffix('>')) {
+        Some(inner) if !inner.trim().is_empty() => inner.trim(),
+        _ => url,
+    }
+}
+
+/// What the SPA opens for a Markdown destination (`apps/web` `resolveMarkdownNote`).
+/// A relative `.md` link only: the rewrite's `in_scope` gate, then `note_link`.
+/// `None` when the click must leave the link alone (external, `/…`, `#…`, not a `.md` file).
+#[cfg(test)]
+fn markdown_note(world: &World, holder: &str, url: &str) -> Option<(String, Option<String>)> {
+    let url = unwrap_angle(url);
+    if !in_scope(url) {
+        return None;
+    }
+    let path = percent_decode(url.split(['?', '#']).next().unwrap_or_default().trim());
+    if !path.ends_with(".md") {
+        return None;
+    }
+    // `..` above the vault root matches nothing: `note_link` does not fall through to the root.
+    let id = match normalize(&format!("{}/{path}", folder_of(holder))) {
+        None => None,
+        Some(_) => world.note_link(holder, url).map(|(id, _)| id),
+    };
+    Some((path, id))
+}
+
 /// Whether a link that found `before` still finds the same item (`moved` there), the same way.
 fn kept(before: &Found, after: Found, moved: impl Fn(&str) -> String) -> bool {
     match before {
@@ -1718,6 +1750,42 @@ mod tests {
                 "{}",
                 case["case"]
             );
+        }
+    }
+
+    /// `apps/web/app/utils/fixtures/markdown-note-links.json` (`markdown-note.test.ts` runs
+    /// `resolveMarkdownNote` on it): the destination the SPA click opens.
+    #[test]
+    fn markdown_note_links_resolve_as_the_shared_table_says() {
+        let table: Value = serde_json::from_str(include_str!(
+            "../../../apps/web/app/utils/fixtures/markdown-note-links.json"
+        ))
+        .unwrap();
+        let vault = Files {
+            notes: table["notes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|id| (id.as_str().unwrap().to_string(), String::new()))
+                .collect(),
+            attachments: Vec::new(),
+        };
+        let world = World::new(&vault);
+        for case in table["cases"].as_array().unwrap() {
+            let found = markdown_note(
+                &world,
+                case["from"].as_str().unwrap(),
+                case["url"].as_str().unwrap(),
+            );
+            let name = case["case"].as_str().unwrap();
+            match case.get("id") {
+                None => assert!(found.is_none(), "{name}"),
+                Some(id) => {
+                    let (path, found_id) = found.unwrap_or_else(|| panic!("{name}"));
+                    assert_eq!(path, case["path"].as_str().unwrap(), "{name}");
+                    assert_eq!(found_id.as_deref(), id.as_str(), "{name}");
+                }
+            }
         }
     }
 

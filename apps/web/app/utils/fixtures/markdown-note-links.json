@@ -1,0 +1,23 @@
+{
+  "notes": ["index", "guides/index", "guides/page", "product/vision", "foam/product/vision", "my note", "x"],
+  "cases": [
+    { "case": "file at the vault root", "from": "readme", "url": "index.md", "path": "index.md", "id": "index" },
+    { "case": "relative folder wins over the root", "from": "guides/page", "url": "index.md", "path": "index.md", "id": "guides/index" },
+    { "case": "parent folder", "from": "guides/page", "url": "../product/vision.md", "path": "../product/vision.md", "id": "product/vision" },
+    { "case": "dot segment", "from": "foam/product/note", "url": "./vision.md", "path": "./vision.md", "id": "foam/product/vision" },
+    { "case": "root when the relative path misses", "from": "other/note", "url": "product/vision.md", "path": "product/vision.md", "id": "product/vision" },
+    { "case": "percent-decoded", "from": "readme", "url": "my%20note.md", "path": "my note.md", "id": "my note" },
+    { "case": "query and fragment cut", "from": "readme", "url": "index.md?x=1#top", "path": "index.md", "id": "index" },
+    { "case": "angle form", "from": "guides/page", "url": "<../product/vision.md>", "path": "../product/vision.md", "id": "product/vision" },
+    { "case": "angle form with a query", "from": "readme", "url": "<index.md?x=1>", "path": "index.md", "id": "index" },
+    { "case": "heading kept out of the path", "from": "foam/product/note", "url": "./vision.md#H", "path": "./vision.md", "id": "foam/product/vision" },
+    { "case": "missing note", "from": "readme", "url": "missing.md", "path": "missing.md", "id": null },
+    { "case": "above the vault root", "from": "a/b", "url": "../../x.md", "path": "../../x.md", "id": null },
+    { "case": "a stray percent stays as written", "from": "readme", "url": "100%.md", "path": "100%.md", "id": null },
+    { "case": "external url", "from": "readme", "url": "https://example.com/a.md" },
+    { "case": "absolute path", "from": "readme", "url": "/index.md" },
+    { "case": "fragment only", "from": "readme", "url": "#index.md" },
+    { "case": "attachment", "from": "readme", "url": "photo.png" },
+    { "case": "uppercase extension", "from": "readme", "url": "index.MD" }
+  ]
+}

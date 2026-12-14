@@ -16,7 +16,7 @@ afterEach(() => {
   vi.doUnmock('./index')
 })
 
-function mount(component: Component, text: string, readonly = false, opener?: (target: string, how: LinkOpen) => void, extra: Record<string, unknown> = {}) {
+function mount(component: Component, text: string, readonly = false, opener?: (target: string, how: LinkOpen, kind?: 'markdown') => void, extra: Record<string, unknown> = {}) {
   const el = document.createElement('div')
   document.body.append(el)
   const value = ref(text)
@@ -122,6 +122,32 @@ describe('SourceEditor', () => {
     view.dispatch({ selection: { anchor: 12 } })
     press({})
     expect(opened).toHaveLength(3)
+  })
+
+  it('opens a Markdown note link under the caret on ⌘/Ctrl+Enter', async () => {
+    const opened: [string, LinkOpen, string | undefined][] = []
+    const text = 'see [Index](../index.md)\n'
+    const { el } = mount(SourceEditor, text, false, (target, how, kind) => opened.push([target, how, kind]))
+    const view = await loaded(el)
+    const mod = /Mac/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true }
+    view.dispatch({ selection: { anchor: text.indexOf('Index') } })
+    expect(runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'Enter', ...mod }), 'editor')).toBe(true)
+    expect(opened).toEqual([['../index.md', 'here', 'markdown']])
+    view.dispatch({ selection: { anchor: text.indexOf('see') } })
+    runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'Enter', ...mod }), 'editor')
+    expect(opened).toHaveLength(1)
+  })
+
+  it('leaves an external Markdown link to the editor', async () => {
+    const opened: string[] = []
+    const text = 'see [Web](https://example.com/a.md)\n'
+    const { el } = mount(SourceEditor, text, false, target => opened.push(target))
+    const view = await loaded(el)
+    const mod = /Mac/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true }
+    view.dispatch({ selection: { anchor: text.indexOf('Web') } })
+    expect(runScopeHandlers(view, new KeyboardEvent('keydown', { key: 'Enter', ...mod }), 'editor')).toBe(true)
+    expect(opened).toEqual([])
+    expect(view.state.doc.toString()).toBe(`${text}\n`)
   })
 
   it('opens the clicked one of two adjacent links, by either bracket', async () => {

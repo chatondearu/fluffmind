@@ -290,9 +290,9 @@
     "untitled": "Untitled"
   },
   "notePage": {
+    "linkNotFound": "No note at {path}.",
     "linkUrl": "Link URL",
     "linkUrlPlaceholder": "https://…",
-    "linkNotFound": "No note at {path}.",
     "notFound": "This note does not exist.",
     "properties": "Properties",
     "property": {

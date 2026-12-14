@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 
 import { changedNotes, changedVaults, noteKey, openNote } from '../../composables/useOpenNotes'
 import { fileOpen, resolveAttachment } from '../../utils/attachments'
+import { resolveMarkdownNote, type MarkdownNote } from '../../utils/markdown-note'
 import { remoteFailure } from '../../utils/remotes'
 import { isBoard, resolveWikilink, type NoteDetail, wikilinkHasPath, wikilinkNote } from '../../utils/shell'
 import { openSourceLink, type LinkOpen } from '../../utils/source-view/matchers'
@@ -106,11 +107,22 @@ function onClick(event: MouseEvent) {
     void navigateTo(tagPath(props.vault, tag.dataset.tag ?? ''))
     return
   }
+  const how = event.altKey ? 'right' : event.metaKey || event.ctrlKey ? 'tab' : 'here'
   const link = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[data-wikilink]')
   // A link to a vault file (handled above, or its own href) never opens a note (ADR-026 § 2).
-  if (!link || link.dataset.attachment) return
+  if (link && !link.dataset.attachment) {
+    event.preventDefault()
+    openLink(link.dataset.target ?? '', how)
+    return
+  }
+  // A relative Markdown link to a note (`[text](index.md)`, `[text](../plan.md)`). An external
+  // URL keeps its own href (`target=_blank`). An attachment is the vault-file branch above.
+  const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[href]')
+  if (!anchor || anchor.dataset.wikilink || anchor.dataset.attachment) return
+  const note = resolveMarkdownNote(props.id, anchor.getAttribute('href') ?? '', noteIds())
+  if (!note) return
   event.preventDefault()
-  openLink(link.dataset.target ?? '', event.altKey ? 'right' : event.metaKey || event.ctrlKey ? 'tab' : 'here')
+  openMarkdown(note, how)
 }
 
 /** A middle-click on a vault file that is no link (an embedded image): the raw file in a new tab. */
@@ -144,6 +156,23 @@ function openLink(target: string, how: LinkOpen) {
     if (name && !readOnly.value) void createNote(props.vault, name)
     return
   }
+  showNote(id, how)
+}
+
+function noteIds(): string[] {
+  return (vaultData.value?.notes ?? []).map(n => n.id)
+}
+
+/** A Markdown `.md` destination: the note, or a message when none matches. Never creates one. */
+function openMarkdown(note: MarkdownNote, how: LinkOpen) {
+  if (!note.id) {
+    toast.show(t('notePage.linkNotFound', { path: note.path }), 'error')
+    return
+  }
+  showNote(note.id, how)
+}
+
+function showNote(id: string, how: LinkOpen) {
   if (props.pane === 1 || how === 'right') return openSplit(props.vault, id)
   void go(props.vault, id, how === 'tab')
 }
@@ -151,7 +180,12 @@ function openLink(target: string, how: LinkOpen) {
 // The source view's links (card markdown-source-wikilink-click): a vault file opens as its
 // Rendered link does (`fileOpen`; nothing when no file matches), anything else as a wikilink.
 const { attachments } = useAttachments(() => props.vault)
-provide(openSourceLink, (target, how) => {
+provide(openSourceLink, (target, how, kind) => {
+  if (kind === 'markdown') {
+    const note = resolveMarkdownNote(props.id, target, noteIds())
+    if (note) openMarkdown(note, how)
+    return
+  }
   if (!attachmentLinkTarget(target, false)) return openLink(target, how)
   const found = resolveAttachment(props.id, target, true, attachments.value ?? [])
   if ('path' in found) openFile(found.path, how)
