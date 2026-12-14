@@ -43,6 +43,8 @@ struct Dav {
     /// A missing parent folder answers 403 to a `PUT` and 500 to a `MOVE`, not 409 (Apache
     /// 2.4.37).
     apache_missing_parent: bool,
+    /// `If-None-Match: *` is ignored: a create-only PUT replaces an existing file.
+    ignore_if_none_match: bool,
     /// Another device creates this path just before a `MOVE` onto it.
     race_move_to: Option<String>,
     /// `PROPFIND Depth: 1` calls.
@@ -155,7 +157,7 @@ impl Dav {
     fn preconditions(&self, path: &str, headers: &HeaderMap) -> bool {
         let current = self.files.get(path).map(|(_, n)| etag(*n));
         let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
-        if header("If-None-Match") == Some("*") && current.is_some() {
+        if header("If-None-Match") == Some("*") && current.is_some() && !self.ignore_if_none_match {
             return false;
         }
         match header("If-Match") {
@@ -563,6 +565,10 @@ async fn round_trip(server: &Server) {
     env.write("café & thé #1.md", "# Thé\n");
     env.write("long.md", &big());
     env.target(server, &folder, "sync", &server.password).await;
+    // Test connection: the server honours `If-None-Match: *` (the folder is made for it).
+    let probe_uri = format!("{TARGETS}/nas/probe");
+    let (_, probe) = env.call(Method::POST, &probe_uri, Some(json!({}))).await;
+    assert_eq!(probe, json!({ "ok": true }));
 
     // First sync: the remote folder does not exist yet; it is made by the first upload.
     assert_eq!(env.ok().await["summary"]["pushed"], 4);
@@ -740,6 +746,28 @@ async fn a_401_signs_the_target_out_and_a_403_forbids_it() {
     assert_eq!(probe, json!({ "ok": true }));
 }
 
+/// A create-only upload must never replace a file: a server that ignores `If-None-Match: *` is
+/// refused at Test connection, and its scratch file is removed.
+#[tokio::test]
+async fn a_server_that_ignores_if_none_match_is_refused_at_probe() {
+    let server = Server::fake(|dav| dav.ignore_if_none_match = true).await;
+    let env = Env::new();
+    env.target(&server, "vault", "sync", PASSWORD).await;
+    let probe_uri = format!("{TARGETS}/nas/probe");
+    let (_, probe) = env.call(Method::POST, &probe_uri, Some(json!({}))).await;
+    assert_eq!(probe["ok"], false, "{probe}");
+    assert!(
+        probe["error"].as_str().unwrap().contains("If-None-Match"),
+        "{probe}"
+    );
+    assert!(server.dav().files.is_empty());
+
+    server.dav().ignore_if_none_match = false;
+    let (_, probe) = env.call(Method::POST, &probe_uri, Some(json!({}))).await;
+    assert_eq!(probe, json!({ "ok": true }));
+    assert!(server.dav().files.is_empty());
+}
+
 #[tokio::test]
 async fn a_changed_origin_needs_the_password_again() {
     let server = Server::fake(|_| {}).await;
@@ -783,8 +811,14 @@ async fn solo_takes_https_anywhere_and_http_to_a_loopback_ip_only() {
             "settings": { "url": url, "user": USER },
             "secrets": { "password": PASSWORD },
         });
-        let (status, _) = env.call(Method::POST, TARGETS, Some(body)).await;
-        assert_eq!(status, StatusCode::CREATED);
+        let (status, answer) = env.call(Method::POST, TARGETS, Some(body)).await;
+        // A refused origin is refused when saved (`sync/net.rs`).
+        if !ok {
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{url}: {answer}");
+            assert!(answer.to_string().contains("https://"), "{url}: {answer}");
+            continue;
+        }
+        assert_eq!(status, StatusCode::CREATED, "{url}: {answer}");
         let (_, probe) = env
             .call(
                 Method::POST,
@@ -794,7 +828,7 @@ async fn solo_takes_https_anywhere_and_http_to_a_loopback_ip_only() {
             .await;
         let error = probe["error"].as_str().unwrap_or_default().to_string();
         // An allowed origin fails on the network (nothing listens), never on the rule.
-        assert_eq!(!error.contains("Use https://"), ok, "{url}: {probe}");
+        assert!(!error.contains("Use https://"), "{url}: {probe}");
         let (status, _) = env
             .call(Method::DELETE, &format!("{TARGETS}/nas"), Some(json!({})))
             .await;

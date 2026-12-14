@@ -1,6 +1,6 @@
 ---
 title: "feat(server): WebDAV sync module (hand-rolled on reqwest)"
-status: in-progress
+status: review
 priority: P1
 updated: 2026-12-14
 blocked_by: [sync-1-engine]
@@ -36,26 +36,26 @@ A vault backs up to or syncs with a WebDAV folder (Nextcloud, ownCloud, a NAS, A
 
 ## Acceptance
 
-- [ ] `put` honours the sync-1 contract (PRD-050 § Change detection): `Put::Over(tag)` sends
+- [x] `put` honours the sync-1 contract (PRD-050 § Change detection): `Put::Over(tag)` sends
       `If-Match`, `Put::Create` sends `If-None-Match: *` and never degrades to a plain PUT; a 412
       is `Precondition`; a server found to ignore `If-None-Match: *` (create-only PUT onto an
       existing file succeeds) is refused at probe, with a test.
-- [ ] Against the CI WebDAV server: first sync, edit on each side, a conflict copy, a delete, a move,
+- [x] Against the CI WebDAV server: first sync, edit on each side, a conflict copy, a delete, a move,
       a folder with `Depth: infinity` refused (fallback used).
-- [ ] A `PROPFIND` that fails on one folder of a `Depth: 1` walk aborts the run: nothing is deleted
+- [x] A `PROPFIND` that fails on one folder of a `Depth: 1` walk aborts the run: nothing is deleted
       on either side.
-- [ ] A move onto a path that exists on the server never overwrites it (`Overwrite: F`).
-- [ ] 401 stops the target as `signed-out`, 403 as `forbidden`; no retry loop; password never answered
+- [x] A move onto a path that exists on the server never overwrites it (`Overwrite: F`).
+- [x] 401 stops the target as `signed-out`, 403 as `forbidden`; no retry loop; password never answered
       or logged.
-- [ ] Solo: `url` accepts `https` to any host (a LAN NAS included) and `http` to a literal loopback
+- [x] Solo: `url` accepts `https` to any host (a LAN NAS included) and `http` to a literal loopback
       IP; any other `http` is refused.
-- [ ] Team mode, non-admin owner: `https` only; a host resolving to an address ADR-031 § 3 refuses
+- [x] Team mode, non-admin owner: `https` only; a host resolving to an address ADR-031 § 3 refuses
       is refused, checked on the address actually connected to; an internal origin an admin listed
       in `fluffmind.toml` is accepted.
-- [ ] A changed origin needs the password again.
-- [ ] Binary growth measured and under PRD-050's 2 MB budget together with sync-3 (or the PR says why).
-- [ ] `cda-design-loop` 375 / 768 / 1440, both themes, on the two Modules pages with `webdav`.
-- [ ] `cargo fmt --check`, `clippy -D warnings`, `cargo test` green.
+- [x] A changed origin needs the password again.
+- [x] Binary growth measured and under PRD-050's 2 MB budget together with sync-3 (or the PR says why).
+- [x] `cda-design-loop` 375 / 768 / 1440, both themes, on the two Modules pages with `webdav`.
+- [x] `cargo fmt --check`, `clippy -D warnings`, `cargo test` green.
 
 ## Guard tests
 

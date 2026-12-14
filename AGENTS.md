@@ -418,13 +418,16 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   reads). Unknown or instance-disabled ids stay in the file, inactive; turning the instance
   switch off keeps every vault switch. **Off means absent:** a module route calls
   `modules::require` first, 404 while `AppState::module_on(id, vault)` is false. No device
-  credential, never relayed to a remote vault. The shipped registry (`modules::BUILTIN`) is empty
-  until sync-2 / sync-3 (`webdav`, `s3`; Git, GitHub, agents and remote servers stay always on,
+  credential, never relayed to a remote vault. The shipped registry (`modules::BUILTIN`) holds
+  the sync modules `webdav` and `s3` only (Git, GitHub, agents and remote servers stay always on,
   PRD-050 Q8a); tests use `Config::test_module` (`tests/modules.rs`, `tests/team_mode.rs`).
   Sync engine (ADR-031 § 2–3, card sync-1, `sync/`): a vault entry's `[[vaults.sync]]` targets
   (`id`, `kind` = a sync module, `mode = "backup" | "sync"`, `interval` minutes, default 5, the
   module's schema fields; `encrypt` refused until sync-5) run through one engine over a
-  `SyncBackend` (`sync/mod.rs`; `sync::BACKENDS` is empty until sync-2/3; the `folder` test backend,
+  `SyncBackend` (`sync/mod.rs`; `sync::BACKENDS`: `sync/webdav.rs` (card sync-2: PROPFIND `Depth: infinity`
+  else a `Depth: 1` walk, `If-None-Match: *` / `If-Match`, `MKCOL` on a missing parent (409, or
+  Apache's 403 / 500), `MOVE` with `Overwrite: F`; `tests/webdav.rs` runs an in-process fake and,
+  with `FLUFFMIND_TEST_WEBDAV_URL`, CI's Apache container) and `sync/s3.rs`; the `folder` test backend,
   `sync/folder.rs`, only with `Config::test_module`). A vault has one two-way source (Git `sync`, its
   GitHub repository, or one `mode = "sync"` target; `config::check_two_way`, at start and on every
   edit), any number of backups. `sync/plan.rs` is the pure planner (PRD-050's table; backup never
