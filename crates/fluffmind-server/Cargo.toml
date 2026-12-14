@@ -13,6 +13,10 @@ path = "src/main.rs"
 
 # No iroh here (PLAN-043 R1): the mesh stays in the frozen daemon crate.
 [dependencies]
+# Sync encryption (sync-5, ADR-031 § 4): pure Rust, MIT/Apache, the maintained line. `legacy`
+# keeps X25519 identities (Q5a), which 0.13 moved behind it in favour of its post-quantum
+# hybrid; no armor, plugin or ssh.
+age = { version = "0.13", default-features = false, features = ["legacy"] }
 # Solo lock (R4b): argon2id hashes, sessions in SQLite, `set-pin` / `set-password` edit
 # fluffmind.toml in place (toml_edit keeps comments) and read the secret without echo.
 argon2 = "0.6"

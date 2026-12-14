@@ -7,12 +7,14 @@
 //!   path, record `sync_state`);
 //! - `schedule.rs`: when targets run (start, interval, after local writes, Sync now, backoff);
 //! - `store.rs`: `sync_state`, `sync_run` and `sync_credential` in `fluffmind.db`;
-//! - `api.rs`: `/api/vaults/{vault}/sync/targets…`;
+//! - `api.rs`: `/api/vaults/{vault}/sync/targets…` and `…/sync/key`;
+//! - `crypt.rs`: `age` encryption of a target (`encrypt = true`), the vault's identity;
 //! - `s3.rs`: the `s3` module (SigV4, `ListObjectsV2`, conditional writes, multipart);
 //! - `webdav.rs`: the `webdav` module (PROPFIND, conditional writes, `MOVE`);
 //! - `folder.rs`: the test backend over a local folder (tests only, never in `BACKENDS`).
 
 pub(crate) mod api;
+pub(crate) mod crypt;
 pub(crate) mod engine;
 pub(crate) mod folder;
 pub(crate) mod net;
@@ -166,11 +168,15 @@ pub fn origin(spec: &ModuleSpec, settings: &BTreeMap<String, Value>) -> String {
         .unwrap_or_default()
 }
 
-/// The fingerprint of a target's location (ADR-031 § 2.3): its kind and its `location` fields.
-/// `sync_state` is valid for one fingerprint only.
+/// The fingerprint of a target's location (ADR-031 § 2.3): its kind, its `location` fields and
+/// whether it encrypts (another set of remote names). `sync_state` is valid for one fingerprint
+/// only.
 pub fn fingerprint(spec: &ModuleSpec, target: &SyncTarget) -> String {
     let mut hasher = Sha256::new();
     hasher.update(target.kind.as_bytes());
+    if target.encrypt {
+        hasher.update(b"\0encrypt");
+    }
     for field in spec.schema.iter().filter(|f| f.location) {
         let value = target.settings.get(field.name).map(as_text);
         hasher.update(format!("\0{}={value:?}", field.name).as_bytes());
@@ -268,5 +274,7 @@ mod tests {
         assert_eq!(fingerprint(spec, &a), fingerprint(spec, &b));
         let c = target(serde_json::json!({ "folder": "/y" }));
         assert_ne!(fingerprint(spec, &a), fingerprint(spec, &c));
+        b.encrypt = true;
+        assert_ne!(fingerprint(spec, &a), fingerprint(spec, &b));
     }
 }

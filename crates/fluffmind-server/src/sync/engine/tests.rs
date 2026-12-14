@@ -187,6 +187,7 @@ async fn a_file_gone_between_walk_and_read_is_unknown() {
         errors: Vec::new(),
         conflicts: Vec::new(),
         names: HashSet::new(),
+        plain: Default::default(),
     };
     let files = vault.sync_files().await.unwrap();
     let rows = store.sync_state("notes", "nas").unwrap();

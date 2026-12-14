@@ -14,12 +14,12 @@ use super::plan::{self, Action};
 use super::schedule::Ended;
 use super::store::StateRow;
 use super::{
-    fingerprint, hash, net, redact, settings_for, BackendError, BackendSpec, Put, RemoteEntry,
-    Settings, SyncBackend, Tag,
+    crypt, fingerprint, hash, net, redact, settings_for, BackendError, BackendSpec, Put,
+    RemoteEntry, Settings, SyncBackend, Tag,
 };
 use crate::attachments::is_attachment;
 use crate::auth::Store;
-use crate::config::{SyncTarget, VaultEntry};
+use crate::config::{SyncMode, SyncTarget, VaultEntry};
 use crate::modules::FieldType;
 use crate::server::{self, ApiError, AppState, Shared};
 use crate::vault::{sync_excluded, SyncFile, Vault, VaultError};
@@ -181,7 +181,20 @@ async fn run_once(
         Ok(backend) => backend,
         Err(e) => return Ok(Outcome::stopped("error", redact(&e, &settings))),
     };
+    let plain = crypt::Plain::default();
+    let backend: Box<dyn SyncBackend> = match target.encrypt {
+        false => backend,
+        // Without the vault's key nothing is read or written (Q5a).
+        true => match store.sync_identity(vault_id).map_err(db)? {
+            None => return Ok(Outcome::stopped("error", NO_KEY.into())),
+            Some(secret) => match crypt::Sealed::new(backend, &secret, plain.clone()) {
+                Some(sealed) => Box::new(sealed),
+                None => return Ok(Outcome::stopped("error", NO_KEY.into())),
+            },
+        },
+    };
     let run = Run {
+        plain,
         state,
         vault_id,
         target: &target,
@@ -229,7 +242,14 @@ struct Run<'a> {
     /// Remote paths in lower case, listed or uploaded this run: a create-only upload refused
     /// next to one of them in another case is a name twin (`name-taken`), not a race.
     names: HashSet<String>,
+    /// An encrypted target's remote files without `.age` (O2a).
+    plain: crypt::Plain,
 }
+
+const NO_KEY: &str =
+    "This vault has no encryption key: create or import it in the target's settings";
+const WRONG_KEY: &str =
+    "The files on this target do not decrypt with this vault's key: nothing was synced";
 
 /// A remote path the engine may act on: relative, `/`-separated, no empty, `.` or `..` segment.
 fn safe_path(path: &str) -> bool {
@@ -383,6 +403,17 @@ impl Run<'_> {
                 return Outcome::stopped("error", error);
             }
         };
+        // O2a: on an encrypted two-way target a plain remote file is left there and listed (a
+        // backup never reads remote-only files anyway).
+        let plain = std::mem::take(&mut *self.plain.lock().unwrap());
+        if self.target.mode == SyncMode::Sync {
+            for path in plain.iter().filter(|p| !sync_excluded(p)) {
+                self.fail(
+                    path,
+                    "refused: not encrypted (no .age suffix): left on the remote",
+                );
+            }
+        }
         let remote = self.usable(remote);
         let files = match self.vault.sync_files().await {
             Ok(files) => files,
@@ -395,6 +426,9 @@ impl Run<'_> {
             Ok(rows) => rows,
             Err(e) => return Outcome::stopped("error", e),
         };
+        if let Some(stopped) = self.check_key(&remote, &rows).await {
+            return stopped;
+        }
         let (local, unknown) = self.hashed(files, &rows).await;
         // A file this run cannot know is never absent: its key stays out of this run's plan on
         // every side (an unreadable one is listed in `errors`, so the run fails and backs off).
@@ -464,6 +498,32 @@ impl Run<'_> {
             summary,
             error,
             conflicts: self.conflicts,
+        }
+    }
+
+    /// An encrypted target's first run on a remote copy opens its smallest file first: another
+    /// vault's key (a second device that generated its own) stops the run before anything is
+    /// written on either side.
+    async fn check_key(&mut self, remote: &[plan::Remote], rows: &[StateRow]) -> Option<Outcome> {
+        if !self.target.encrypt || !rows.is_empty() {
+            return None;
+        }
+        let probe = remote.iter().min_by_key(|r| r.size)?;
+        if probe.size > PULL_CAP {
+            return None;
+        }
+        match self.backend.get(&probe.path).await {
+            Ok(_) | Err(BackendError::NotFound) => None,
+            Err(BackendError::SignedOut(m)) => {
+                Some(Outcome::stopped("signed-out", self.redacted(m)))
+            }
+            Err(BackendError::Forbidden(m)) => {
+                Some(Outcome::stopped("forbidden", self.redacted(m)))
+            }
+            Err(BackendError::Other(m)) if m.starts_with(crypt::REFUSED) => {
+                Some(Outcome::stopped("error", WRONG_KEY.into()))
+            }
+            Err(e) => Some(Outcome::stopped("error", self.redacted(e))),
         }
     }
 

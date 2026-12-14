@@ -850,7 +850,8 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
         }
         // Sync targets (ADR-031 § 3, Q6a; Sync1 2026-12-14): writers read their status and
         // conflicts, run Sync now and confirm a paused run; owners configure them (and test
-        // unsaved settings, `…/sync/probe`).
+        // unsaved settings, `…/sync/probe`; create, import or remove the vault's key,
+        // `…/sync/key`, whose recipient writers may read).
         if let Some((vault, sync)) = rest.split_once("/sync/") {
             let writer = *method == Method::GET
                 || (*method == Method::POST

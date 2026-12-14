@@ -2575,6 +2575,12 @@ async fn sync_targets_are_configured_by_owners_and_run_by_writers() {
             format!("{target}/confirm"),
             StatusCode::BAD_REQUEST,
         ),
+        // The vault's key: its recipient only (card sync-5).
+        (
+            Method::GET,
+            "/api/vaults/handbook/sync/key".to_string(),
+            StatusCode::OK,
+        ),
     ];
     let configures = [
         (Method::POST, targets.to_string()),
@@ -2582,6 +2588,8 @@ async fn sync_targets_are_configured_by_owners_and_run_by_writers() {
         (Method::POST, format!("{target}/probe")),
         (Method::DELETE, target.clone()),
         (Method::POST, "/api/vaults/handbook/sync/probe".to_string()),
+        (Method::POST, "/api/vaults/handbook/sync/key".to_string()),
+        (Method::DELETE, "/api/vaults/handbook/sync/key".to_string()),
     ];
     let body = || Some(json!({}));
     for who in ["reader", "outsider", "writer"] {

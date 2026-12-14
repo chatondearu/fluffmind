@@ -125,7 +125,7 @@ pub struct SyncTarget {
     pub kind: String,
     pub mode: SyncMode,
     pub interval_minutes: u64,
-    /// Reserved for `age` encryption (sync-5): only `false` is accepted until then.
+    /// Files are stored on the remote as `age` ciphertext, `<path>.age` (ADR-031 § 4).
     pub encrypt: bool,
     pub settings: BTreeMap<String, Value>,
 }
@@ -157,11 +157,6 @@ impl RawSyncTarget {
                 "sync target \"{id}\": interval must be 1 to {MAX_SYNC_INTERVAL} minutes"
             ));
         }
-        if self.encrypt {
-            return Err(format!(
-                "sync target \"{id}\": encryption is not available yet (encrypt = true)"
-            ));
-        }
         let mut settings = BTreeMap::new();
         for (key, value) in self.settings {
             let value = match value {
@@ -181,7 +176,7 @@ impl RawSyncTarget {
             kind: self.kind,
             mode: self.mode,
             interval_minutes,
-            encrypt: false,
+            encrypt: self.encrypt,
             settings,
         })
     }
@@ -626,7 +621,11 @@ pub fn with_sync_target(
     } else {
         set(table, "interval", (target.interval_minutes as i64).into());
     }
-    table.remove("encrypt");
+    if target.encrypt {
+        set(table, "encrypt", true.into());
+    } else {
+        table.remove("encrypt");
+    }
     for (key, value) in &target.settings {
         let value: toml_edit::Value = match value {
             Value::Bool(b) => (*b).into(),
@@ -2057,7 +2056,7 @@ mod tests {
         for bad in [
             "mode = \"mirror\"",
             "mode = \"sync\"\ninterval = 0",
-            "mode = \"sync\"\nencrypt = true",
+            "mode = \"sync\"\nencrypt = \"yes\"",
             "mode = \"sync\"\nnested = { a = 1 }",
         ] {
             let text = text.replacen("mode = \"sync\"", bad, 1);
@@ -2080,10 +2079,11 @@ mod tests {
         assert_eq!(entries[0].sync[0], nas);
         let added = SyncTarget {
             id: "c".into(),
+            encrypt: true,
             ..nas.clone()
         };
         let edited = with_sync_target(&edited, "n", &added).unwrap().unwrap();
-        assert_eq!(parse(&edited, base).unwrap()[0].sync.len(), 3);
+        assert_eq!(parse(&edited, base).unwrap()[0].sync[2], added);
         let edited = without_sync_target(&edited, "n", "nas").unwrap().unwrap();
         let ids: Vec<String> = parse(&edited, base).unwrap()[0]
             .sync
