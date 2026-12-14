@@ -1,6 +1,8 @@
 //! The `s3` sync module through the routes (card sync-3): the engine's scenarios against an
-//! in-process fake S3 store (path-style, on 127.0.0.1), and against a real MinIO when
-//! `FLUFFMIND_TEST_S3_ENDPOINT` is set (CI: `FLUFFMIND_TEST_S3_BUCKET`, `…_KEY`, `…_SECRET`).
+//! in-process fake S3 store (path-style, on 127.0.0.1), and against a real S3-compatible store
+//! when `FLUFFMIND_TEST_S3_ENDPOINT` is set (with `FLUFFMIND_TEST_S3_BUCKET`, `…_KEY`,
+//! `…_SECRET`; no CI job sets them yet: MinIO's community image is gone, a pinned Garage or
+//! SeaweedFS image is the follow-up).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
@@ -700,7 +702,7 @@ async fn a_changed_origin_needs_the_secret_key_again() {
     assert_eq!(outcome["status"], "signed-out", "{outcome}");
 }
 
-/// Against a real store (CI's MinIO): the scenarios above, with a listing over 1 000 keys.
+/// Against a real S3-compatible store: the scenarios above, with a listing over 1 000 keys.
 #[tokio::test]
 async fn against_a_real_s3_store() {
     let Ok(endpoint) = std::env::var("FLUFFMIND_TEST_S3_ENDPOINT") else {
