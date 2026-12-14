@@ -134,3 +134,73 @@ async fn a_local_file_over_the_cap_is_hashed_streamed_but_never_uploaded() {
     let whole = std::fs::read(notes.join("video.mp4")).unwrap();
     assert_eq!(streamed, hash(&whole));
 }
+
+/// Review #329 m1: a file over the cap is never read by a run (not even hashed): an unreadable
+/// one still gives `too-large`, not a read error.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_over_the_cap_is_not_read_on_each_run() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_root, state, notes, _remote) = setup();
+    let path = notes.join("video.mp4");
+    std::fs::File::create(&path)
+        .unwrap()
+        .set_len(PUSH_CAP + 1)
+        .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = std::fs::File::open(&path).is_ok();
+    let outcome = run(&state, "notes", "nas", None).await.unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    if readable {
+        // Root reads anything: the proof does not hold here.
+        return;
+    }
+    assert_eq!(outcome.status, "ok", "{}", outcome.summary);
+    assert_eq!(
+        outcome.summary["skipped"],
+        json!([{ "path": "video.mp4", "reason": "too-large" }])
+    );
+}
+
+/// Review #329 m5: a file the walk listed but gone when read (a save that deletes then
+/// recreates) is unknown for the run, never a delete.
+#[tokio::test]
+async fn a_file_gone_between_walk_and_read_is_unknown() {
+    let (_root, state, notes, _remote) = setup();
+    std::fs::write(notes.join("a.md"), "a").unwrap();
+    run(&state, "notes", "nas", None).await.unwrap();
+    let (_, target, spec) = find(&state, "notes", "nas").unwrap();
+    let vault = server::vault(&state, "notes").unwrap();
+    let store = state.store().unwrap();
+    let settings = settings_for(spec.module, &target, Vec::new());
+    let backend = (spec.build)(&settings).unwrap();
+    let mut run = Run {
+        state: &state,
+        vault_id: "notes",
+        target: &target,
+        vault: &vault,
+        store,
+        backend,
+        settings,
+        counts: Counts::default(),
+        skipped: Vec::new(),
+        errors: Vec::new(),
+        conflicts: Vec::new(),
+        names: HashSet::new(),
+    };
+    let files = vault.sync_files().await.unwrap();
+    let rows = store.sync_state("notes", "nas").unwrap();
+    // Rewritten (so the cached hash does not apply) then gone before the read.
+    std::fs::remove_file(notes.join("a.md")).unwrap();
+    let files: Vec<SyncFile> = files
+        .into_iter()
+        .map(|f| SyncFile {
+            size: f.size + 1,
+            ..f
+        })
+        .collect();
+    let (local, unknown) = run.hashed(files, &rows).await;
+    assert!(local.is_empty());
+    assert!(unknown.contains("a.md"));
+    assert!(run.errors.is_empty());
+}

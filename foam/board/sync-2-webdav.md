@@ -36,6 +36,10 @@ A vault backs up to or syncs with a WebDAV folder (Nextcloud, ownCloud, a NAS, A
 
 ## Acceptance
 
+- [ ] `put` honours the sync-1 contract (PRD-050 § Change detection): `Put::Over(tag)` sends
+      `If-Match`, `Put::Create` sends `If-None-Match: *` and never degrades to a plain PUT; a 412
+      is `Precondition`; a server found to ignore `If-None-Match: *` (create-only PUT onto an
+      existing file succeeds) is refused at probe, with a test.
 - [ ] Against the CI WebDAV server: first sync, edit on each side, a conflict copy, a delete, a move,
       a folder with `Depth: infinity` refused (fallback used).
 - [ ] A `PROPFIND` that fails on one folder of a `Depth: 1` walk aborts the run: nothing is deleted

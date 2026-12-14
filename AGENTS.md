@@ -433,9 +433,11 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   into a non-empty vault answers `dry-run` and a run deleting > 50 % or > 500 files `paused` until
   `POST …/confirm` `{ plan }` (the `summary.planId` shown, ≤ 1 h old, else 409; a run that now
   plans otherwise stops again, `planChanged`), pulls and pushes over 25 MiB are skipped and listed
-  (hashing is streamed), a local file that cannot be read keeps its path out of the run's plan
-  (never a delete), every upload is `Put::Create` (create-only) or `Put::Over(tag)` (a failed
-  precondition is skipped, `changed-remotely`), a conflict keeps ours at the path and
+  (hashing is streamed; a local file over the cap is never read), a local file that cannot be read
+  or vanishes mid-run keeps its path out of the run's plan (never a delete), every upload is
+  `Put::Create` (create-only) or `Put::Over(tag)` (a failed precondition is skipped,
+  `changed-remotely`, or `name-taken` for a case twin on a case-insensitive store; a move's
+  fallback deletes the old path only once the upload landed), a conflict keeps ours at the path and
   theirs as `name.conflict-<target>-<YYYYMMDD-HHMMSS>.<ext>` on both sides. Network calls never hold
   the vault lock; each local write takes it (waiting for a move job) and goes through
   `Vault::sync_write` / `sync_delete` (containment, no symlink, no dot segment or `OS_JUNK`, content

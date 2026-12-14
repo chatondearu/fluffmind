@@ -187,6 +187,7 @@ async fn run_once(
         skipped: Vec::new(),
         errors: Vec::new(),
         conflicts: Vec::new(),
+        names: HashSet::new(),
     };
     Ok(run.go(confirmed).await)
 }
@@ -219,6 +220,9 @@ struct Run<'a> {
     skipped: Vec<Value>,
     errors: Vec<Value>,
     conflicts: Vec<Value>,
+    /// Remote paths in lower case, listed or uploaded this run: a create-only upload refused
+    /// next to one of them in another case is a name twin (`name-taken`), not a race.
+    names: HashSet<String>,
 }
 
 /// A remote path the engine may act on: relative, `/`-separated, no empty, `.` or `..` segment.
@@ -385,11 +389,12 @@ impl Run<'_> {
             Ok(rows) => rows,
             Err(e) => return Outcome::stopped("error", e),
         };
-        let (local, unreadable) = self.hashed(files, &rows).await;
-        // A file that could not be read is unknown, never absent: its key stays out of this
-        // run's plan on every side (listed in `errors`, so the run fails and backs off).
-        let known = |path: &str| !unreadable.contains(&self.vault.sync_key(path));
+        let (local, unknown) = self.hashed(files, &rows).await;
+        // A file this run cannot know is never absent: its key stays out of this run's plan on
+        // every side (an unreadable one is listed in `errors`, so the run fails and backs off).
+        let known = |path: &str| !unknown.contains(&self.vault.sync_key(path));
         let remote: Vec<plan::Remote> = remote.into_iter().filter(|r| known(&r.path)).collect();
+        self.names = remote.iter().map(|r| r.path.to_lowercase()).collect();
         let synced: Vec<plan::Synced> = rows
             .iter()
             .filter(|r| known(&r.path))
@@ -485,7 +490,10 @@ impl Run<'_> {
     }
 
     /// Each local file with its hash (from `sync_state` when its size and time did not change),
-    /// and the keys of the files that could not be read.
+    /// and the keys this run cannot know: a file it could not read (an error), one over
+    /// `PUSH_CAP` (skipped `too-large` without reading it: never uploaded, so never hashed every
+    /// run), one gone between the walk and its read (a save that deletes then recreates; the
+    /// next run sees it).
     async fn hashed(
         &mut self,
         files: Vec<SyncFile>,
@@ -493,20 +501,27 @@ impl Run<'_> {
     ) -> (Vec<plan::Local>, HashSet<String>) {
         let rows: HashMap<&str, &StateRow> = rows.iter().map(|r| (r.path.as_str(), r)).collect();
         let mut local = Vec::with_capacity(files.len());
-        let mut unreadable = HashSet::new();
+        let mut unknown = HashSet::new();
         for file in files {
             let known = rows
                 .get(file.path.as_str())
                 .filter(|r| r.size == file.size && r.mtime == file.mtime);
             let hash = match known {
                 Some(row) => row.hash.clone(),
+                None if file.size > PUSH_CAP => {
+                    self.skip(&file.path, "too-large");
+                    unknown.insert(self.vault.sync_key(&file.path));
+                    continue;
+                }
                 None => match self.vault.sync_hash(&file.path).await {
                     Ok(Some((hash, _))) => hash,
-                    // Gone since the walk.
-                    Ok(None) => continue,
+                    Ok(None) => {
+                        unknown.insert(self.vault.sync_key(&file.path));
+                        continue;
+                    }
                     Err(e) => {
                         self.fail(&file.path, e.message());
-                        unreadable.insert(self.vault.sync_key(&file.path));
+                        unknown.insert(self.vault.sync_key(&file.path));
                         continue;
                     }
                 },
@@ -517,7 +532,7 @@ impl Run<'_> {
                 size: file.size,
             });
         }
-        (local, unreadable)
+        (local, unknown)
     }
 
     async fn apply(&mut self, actions: Vec<Action>) -> Result<(), Stop> {
@@ -539,7 +554,9 @@ impl Run<'_> {
                     remote,
                     hash,
                     if_match,
-                } => self.push(&local, &remote, &hash, if_match).await?,
+                } => {
+                    self.push(&local, &remote, &hash, if_match).await?;
+                }
                 Action::Pull {
                     local,
                     remote,
@@ -583,20 +600,29 @@ impl Run<'_> {
         remote: &str,
         expect: &str,
         if_match: Option<Tag>,
-    ) -> Result<(), Stop> {
+    ) -> Result<bool, Stop> {
         // Changed or gone since the listing: the next run sees it.
         let Some((bytes, file)) = self.local_bytes(local, expect).await else {
-            return Ok(());
+            return Ok(false);
         };
         // A path the listing did not show is created only where nothing is.
         let put = if_match.as_ref().map_or(Put::Create, Put::Over);
         match self.backend.put(remote, bytes, put).await {
             Ok(tag) => {
                 self.record(&file, expect.to_string(), tag);
+                self.names.insert(remote.to_lowercase());
                 self.counts.pushed += 1;
-                Ok(())
+                Ok(true)
             }
-            Err(e) => self.backend_error(local, e),
+            // Refused next to a remote name in another case: a case-insensitive store holds one
+            // file for both; never replaced, the user renames one of them.
+            Err(BackendError::Precondition)
+                if if_match.is_none() && self.names.contains(&remote.to_lowercase()) =>
+            {
+                self.skip(local, "name-taken");
+                Ok(false)
+            }
+            Err(e) => self.backend_error(local, e).map(|()| false),
         }
     }
 
@@ -794,10 +820,13 @@ impl Run<'_> {
             // The destination appeared there meanwhile: never overwritten; the next run plans
             // it per the table (a conflict).
             Err(BackendError::Exists) => Ok(()),
-            // Unsupported or failed: a create and a delete, each with its own checks.
+            // Unsupported or failed: a create, then the delete only once the new path holds the
+            // file (a skipped upload keeps the remote's only copy at the old path).
             Err(_) => {
-                self.push(to, to, expect, None).await?;
-                self.delete_remote(from, Some(from_tag), state).await
+                if self.push(to, to, expect, None).await? {
+                    self.delete_remote(from, Some(from_tag), state).await?;
+                }
+                Ok(())
             }
         }
     }
