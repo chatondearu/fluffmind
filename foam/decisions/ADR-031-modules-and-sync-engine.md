@@ -223,8 +223,8 @@ sync status.
   `tests/team_mode.rs` (device 403), and is not in `proxied_route`; a module's routes answer 404
   when it is off; pulled files never bypass the vault's guards; every module string goes through
   i18n (EN + FR); `fluffmind.toml` keys stay backward compatible; the release binary grows by less
-  than 2 MB (measured in sync-2 and sync-3) and the image stays under 40 MB. (A plugin runtime would
-  break the 40 MB image budget: open question P1 of ADR-032.)
+  than 2 MB (measured in sync-2 and sync-3) and the image stays under 40 MB. (Once a plugin runtime
+  ships in the image, that image budget no longer holds: ADR-032 § 1, owner P1, 2026-12-14.)
 
 ## References
 

@@ -1,7 +1,7 @@
 # ADR-032 — Third-party plugins run as WASM components (wasmtime + our WIT world), plugged into the module registry
 
-- **Status**: accepted for the direction (owner decisions T1a–T7a, 2026-12-14); open owner questions P1–P5
-  (§ Open questions); implementation gated on demand: no code until a concrete third-party plugin is wanted
+- **Status**: accepted (owner decisions T1a–T7a and P1–P5, 2026-12-14; P1 narrows T2a);
+  implementation gated on demand: no code until a concrete third-party plugin is wanted
   ([[../board/plugins-0-host|plugins-0]]). It builds on [[ADR-031-modules-and-sync-engine|ADR-031]], still
   *proposed*: a change there is carried here.
 - **Date**: 2026-12-14
@@ -16,8 +16,8 @@
   [[ADR-026-vault-attachments|ADR-026]] (sandbox headers for served files), [[ADR-027-native-desktop-window|ADR-027]]
   (cargo feature pattern, notarised macOS / Windows builds)
 
-Points marked *technical choice* are the writer's, open to review; the owner's decisions are T1a–T7a and the
-research's A-decisions.
+Points marked *technical choice* are the writer's, open to review; the owner's decisions are T1a–T7a, P1–P5
+(2026-12-14) and the research's A-decisions.
 
 ## Context
 
@@ -40,18 +40,24 @@ distribution local → curated list → store (A6), admins enable anything touch
 
 ## Decision
 
-### 1. Runtime (T1a, T2a)
+### 1. Runtime (T1a, T2a, P1)
 
 1. A third-party plugin is a **WebAssembly component** run by **wasmtime** (cranelift, component model, WASI 0.2),
    against a WIT world **we** publish (§ 4). Each world is narrow and task-shaped (Zed's lesson): the first is
    `fluffmind:plugin/sync-backend`. A new kind of plugin is a new world, never a wider one.
-2. The runtime sits behind a cargo feature **`plugins`**, **on in every release build** (T2a): +17 MB measured with
-   trimmed wasmtime features (`runtime`, `cranelift`, `component-model`, `std`; `wasmtime-wasi` `p2` only). Without
-   the feature every plugin route is a 404 and `plugins` is absent from `/health`.
-   **This breaks the size budgets in force**: PRD-043's success metrics (container image under 40 MB, measured
-   39.0 MB; laptop binary under 30 MB, darwin-arm64 measured 15.9 MB → ~33 MB) and ADR-031's constraint (the image
-   stays under 40 MB). Which budget applies once plugins ship is **open question P1**; plugins-0 does not start
-   before it is answered.
+2. The runtime sits behind a cargo feature **`plugins`** (T2a), +17 MB measured with trimmed wasmtime features
+   (`runtime`, `cranelift`, `component-model`, `std`; `wasmtime-wasi` `p2` only). Without the feature every plugin
+   route is a 404 and `plugins` is absent from `/health`. **Which builds have it, and their size budget** (owner P1,
+   2026-12-14, narrowing T2a's "on in every release build"):
+
+   | Artefact | `plugins` | Size budget |
+   | -------- | --------- | ----------- |
+   | Minimal static musl archive (`fluffmind-linux-x64`) | off | PRD-043 unchanged: binary under 30 MB |
+   | Desktop builds (`darwin-arm64`, `darwin-x64`, `win-x64`, `linux-x64-desktop`) | on | PRD-043's 30 MB does not bound them (darwin-arm64: 15.9 MB → ~33 MB expected); no new number set |
+   | Docker image | on | PRD-043's and ADR-031's "under 40 MB" no longer holds once plugins ship (39.0 MB → ~56 MB expected); no new number set |
+
+   The expected sizes add the spike's +17 MB (Linux x86_64, glibc) to today's measurements; plugins-0 measures each
+   artefact.
 3. *Technical choice:* wasmtime is pinned to an exact version and bumped deliberately (a major ships every month;
    host code follows API changes in the bump's PR).
 
@@ -67,9 +73,11 @@ No ambient authority. A plugin reaches the world only through the host imports i
   binary's `reqwest` client (OS trust store, no redirect, no proxy, `remote::LIMITS`-style size and time limits).
   ADR-031 § 3's allowed-origins rules apply on top (`https`, `http` to a literal loopback IP in solo; in team mode
   a non-admin owner's origin may not resolve to a loopback, private or link-local address, checked on the address
-  connected to). A refused request is an `http-error` the plugin can handle, never a trap. **Where a grant comes
-  from** (origins the manifest declares at install, the origin of the URL the user types per target, or both) is
-  **open question P2**.
+  connected to). A refused request is an `http-error` the plugin can handle, never a trap.
+- **Where grants come from** (owner P2, 2026-12-14): **both** the origins the plugin's manifest declares (shown at
+  install) **and** the origin of the location URL the user enters per target (the schema field marked `location`,
+  ADR-031 § 2.3; shown when the target is saved). Each one must be accepted by the owner; all are exact origins. A
+  user's URL need not fall inside the manifest's origins.
 - **Secrets** are handed by the host per grant: `secret(name)` answers only the secret fields the plugin's schema
   declares, for the target being run; a secret is bound to the origin it was typed for (ADR-031 § 3), so a changed
   origin needs the secret again. Values stay in `fluffmind.db`, never answered or logged by the host.
@@ -89,12 +97,12 @@ No ambient authority. A plugin reaches the world only through the host imports i
 ### 3. Install, compile, cache (T4a)
 
 1. **Package** (*technical choice*): a zip holding `plugin.wasm`, `fluffmind-plugin.toml` (id, version, world with
-   its version, module spec of § 5, origins if P2 keeps them in the manifest, secret names), optional
+   its version, module spec of § 5, declared origins, secret names), optional
    `i18n/{en,fr}.json` and, later, `ui/` (§ 6).
-2. **Install** (admins; the solo owner, A7a): the package's SHA-256 is pinned. The host validates the manifest,
+2. **Install** (admins; the solo owner, A7a), from a local file or a URL (P5): the package's SHA-256 is pinned. The host validates the manifest,
    checks that the component's imports and exports match a world it supports (instantiation type-checks against
    the WIT), then shows the install screen: name, version, hash, world, origins, secrets. Nothing runs before the
-   admin confirms. Whether a package may also be fetched from a URL is part of **P5**.
+   admin confirms.
 3. **Compile at install**, store the compiled form in the data dir (T4a). *Technical choice* for the layout:
    `<data dir>/plugins/<id>/<sha256>/plugin.wasm` plus `plugin.<engine key>.cwasm` (0600, data dir 0700), the
    engine key being wasmtime's precompile compatibility hash plus the target triple. At start the host loads the
@@ -103,8 +111,9 @@ No ambient authority. A plugin reaches the world only through the host imports i
    wrote are ever loaded, from the data dir only (a writer of the data dir is already trusted: it holds the
    credentials).
 4. **Update** = a new package with a new hash: the same review; grants that grow are highlighted. *Technical
-   choice:* the previous hash is kept until the new one is enabled. **Remove**: whether the plugin's settings and
-   secrets go with it, or are kept like a module turned off (ADR-031 § 1.4), is **open question P4**.
+   choice:* the previous hash is kept until the new one is enabled.
+5. **Uninstall** (owner P4, 2026-12-14) deletes the plugin's secrets, and its settings with it. A module only
+   turned off keeps both (ADR-031 § 1.4).
 
 ### 4. WIT world and versioning
 
@@ -113,9 +122,10 @@ No ambient authority. A plugin reaches the world only through the host imports i
 2. Compatibility rule: from 1.0, a change that only adds something a plugin may ignore (a new import, a new
    variant case the host never sends to an older plugin) is a minor bump; anything else is a major. Before 1.0,
    every `0.x` minor is treated as a major (`0.1` and `0.2` are incompatible), and only a patch is compatible.
-3. **How many versions the host supports side by side** (the linker can bind several, one adapter per version)
-   is **open question P3**. Whatever the window, a plugin built for a version outside it is refused at install,
-   and after a binary upgrade it stays installed but disabled with a message naming the version it needs.
+3. **The host supports versions N and N-1 side by side** (owner P3, 2026-12-14; the linker binds both, one adapter
+   per version). *Technical choice:* before 1.0, where each `0.x` minor counts as a major (rule 2), N-1 is the
+   previous minor. A plugin built for a version outside the window is refused at install, and after a binary
+   upgrade it stays installed but disabled with a message naming the version it needs.
 
 Draft world (no code yet; reviewed against the concrete plugin when plugins-0 starts):
 
@@ -236,47 +246,16 @@ Rust first: `wasm32-wasip2` target and `wit-bindgen` (verified in the spike, ~0.
 and a guide in `apps/docs`. JS / TS once a `jco componentize` build is tested against the world (expected 5–8 MB
 per plugin, unverified). No promise for Python or Go.
 
-### 8. Distribution (A6)
+### 8. Distribution (A6, P5)
 
 The owner's order (A6 a, b, c), each phase gated on the previous one being used:
 
-1. **Local install**, pinned by SHA-256 (plugins-0 ships only this).
-2. **Curated list**.
+1. **Install from a local file or a URL**, pinned by SHA-256 (plugins-0 ships only this).
+2. **Curated list** on GitHub. *Technical choice:* a repository of entries (id, version, URL, hash, origins) added
+   by reviewed PRs.
 3. **In-app store**: needs a trust and takedown process first.
 
-The details (install from a URL as well as a file; the curated list as a GitHub repository of entries added by
-reviewed PRs) are **open question P5**.
-
-## Open questions (owner)
-
-None of these is decided; the options are listed for the owner, in no order of preference.
-
-**P1 — Size budget with the plugin runtime** (+17 MB in every release build, T2a, breaks PRD-043's image < 40 MB
-and binary < 30 MB, and ADR-031's image < 40 MB)
-- (a) Raise the budgets (new numbers to set: e.g. image and binary goals that include the runtime).
-- (b) Feature `plugins` off in the minimal musl archive (and so the image, built from it), on in the desktop builds:
-  the budgets hold where they were measured.
-- (c) Measure a compiler-less build first (wasmtime runtime + Pulley, or plugins precompiled elsewhere), then decide.
-
-**P2 — Where does a plugin's origin grant come from?**
-- (a) Origins the manifest declares, shown at install; a target URL outside them is refused.
-- (b) The origin of the URL the user types per target (the schema field marked `location`, ADR-031 § 2.3), shown
-  when the target is saved; the manifest declares none (fits a generic WebDAV / S3 plugin).
-- (c) Both: the manifest declares allowed origins or patterns, and the user's URL must fall inside them.
-
-**P3 — Which WIT world versions does the host support side by side?**
-- (a) The current major and the one before (N and N-1).
-- (b) The current one only (every plugin rebuilds on a major).
-- (c) Every major since 1.0.
-
-**P4 — What does removing a plugin do with its settings and secrets?**
-- (a) Delete them with the plugin.
-- (b) Keep them, like a module turned off (ADR-031 § 1.4), until the plugin's targets are removed.
-
-**P5 — Distribution details**
-- (a) Phase 1: a file or a URL; phase 2: a GitHub repository of entries (id, version, URL, hash, origins) added by
-  reviewed PRs.
-- (b) Phase 1: a file only; phase 2 decided when it starts.
+Phases 1 and 2 are the owner's P5 (2026-12-14).
 
 ## Alternatives considered
 
@@ -287,7 +266,9 @@ and binary < 30 MB, and ADR-031's image < 40 MB)
 | Rhai scripts (T1d) | Sandboxed and small (+3.4 MB), but one language with no library ecosystem (no WebDAV, S3 or OAuth client): fits recipes, not sync backends. |
 | Standard `wasi:http` with a filtered handler (T3b) | Larger surface, not measured; authors' `fetch` would work unchanged, but our import is smaller and keeps the check in our code. May come later with non-Rust languages. |
 | Compile at every start (T4b) / Pulley interpreter (T4c) | 40–230 ms per plugin per start; Pulley not measured (kept as the fallback if the macOS JIT entitlement is refused, and as option P1 c). |
-| Runtime only in desktop builds and the image (T2b) | Owner T2a: one feature set everywhere. (P1 b reopens a narrower variant because of the size budgets.) |
+| Runtime on in every release build (T2a as first decided) | Narrowed by P1: the minimal musl archive keeps PRD-043's binary budget, so it ships without the runtime. |
+| Raise every size budget, or measure a compiler-less build first (P1 a, c) | Owner chose P1 b. |
+| Manifest origins only, or the user's URL only (P2 a, b) | Owner chose both sources. |
 | Iframe views from day one (T6b) | The bridge is unverified in any browser; forms cover settings first. |
 | A PRD for the plugin host now (T7b) | No concrete plugin is wanted yet; ADR-031's built-in modules come first. |
 | Plugin JavaScript in the SPA | Full trust with the user's session (the Obsidian model); rejected by the research. |
@@ -297,11 +278,12 @@ and binary < 30 MB, and ADR-031's image < 40 MB)
 - **Positive**: one `.wasm` per plugin for every OS and arch; a typed, versioned contract checked at load; every
   escape probe held in the spike; plugins reuse the module registry, the settings forms and the sync engine, so
   safety rules (no lost edit, mass-delete guard) stay host code.
-- **Negative**: every release binary grows by ~17 MB for a feature most users may not use, past PRD-043's and
-  ADR-031's size budgets (P1); wasmtime's monthly majors mean bump work; JS / TS plugins are heavy and unverified; a
-  granted origin can still receive what the plugin is handed (exfiltration is visible, not prevented).
-- **Constraint**: musl static build — wasmtime's build script needs a musl C compiler (`release-portable.yml`
-  already sets `CC_x86_64_unknown_linux_musl=musl-gcc`; the image builds on Alpine): verify in plugins-0. macOS
+- **Negative**: the desktop builds and the image grow by ~17 MB for a feature most users may not use, past
+  PRD-043's and ADR-031's size budgets there (§ 1); the `linux-x64` musl archive has no plugins; wasmtime's monthly
+  majors mean bump work; JS / TS plugins are heavy and unverified; a granted origin can still receive what the
+  plugin is handed (exfiltration is visible, not prevented).
+- **Constraint**: the image is a static musl build with `plugins` on — wasmtime's build script needs a musl C
+  compiler (the image builds on Alpine): verify in plugins-0. macOS
   notarised builds — cranelift writes executable memory; the hardened runtime may need the
   `com.apple.security.cs.allow-jit` entitlement: verify in plugins-0, else Pulley. Windows and aarch64 unverified.
   Host imports are the attack surface: each new import needs its own review and tests that refuse misuse.

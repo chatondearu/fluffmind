@@ -338,8 +338,18 @@ Owner decisions, 2026-12-14, all option (a), recorded in
 - **T7a**: ADR-032 with a draft WIT world; no code until a concrete plugin is wanted
   ([[../board/plugins-0-host|plugins-0]], gated).
 
-T1a also answers A3 (= D5) of [[plugins-and-modules|the research]]; T6a makes A4b (= D6 b) concrete. ADR-032
-lists what is still open (P1–P5), first the size budget: T2a's +17 MB breaks PRD-043's and ADR-031's budgets (P1).
+T1a also answers A3 (= D5) of [[plugins-and-modules|the research]]; T6a makes A4b (= D6 b) concrete.
+
+Follow-up owner decisions on ADR-032's open questions, 2026-12-14:
+
+- **P1 (b)**: feature `plugins` off in the minimal static musl archive (`fluffmind-linux-x64`), on in the desktop
+  builds (macOS, Windows, `linux-x64-desktop`) and the Docker image. Narrows T2a. PRD-043's budget is unchanged for
+  the musl archive; the image and desktop builds exceed the old budgets and have no new number yet (ADR-032 § 1).
+- **P2 (c)**: a plugin's network grants come from both the origins declared in its manifest and the user-entered
+  location URL; each must be accepted by the owner; exact origins.
+- **P3 (a)**: the host supports WIT world versions N and N-1.
+- **P4 (a)**: uninstalling a plugin deletes its secrets (and settings).
+- **P5 (a)**: distribution by local file or URL (hash-pinned), plus a curated GitHub list.
 
 The options as drafted, recommendation first:
 
