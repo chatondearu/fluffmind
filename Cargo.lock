@@ -1261,6 +1261,7 @@ dependencies = [
  "libc",
  "muda",
  "notify",
+ "percent-encoding",
  "pulldown-cmark",
  "quick-xml",
  "rcgen",

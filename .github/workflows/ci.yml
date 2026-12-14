@@ -83,6 +83,17 @@ jobs:
   # Rust sync daemon (ADR-020): Cargo is outside pnpm/Turborepo, so it gets its own job.
   rust:
     runs-on: ubuntu-24.04
+    # The `webdav` sync module's real-server test (card sync-2, `tests/webdav.rs`): Apache
+    # `mod_dav`, whose default refuses `PROPFIND Depth: infinity` (the Depth: 1 walk runs).
+    services:
+      webdav:
+        image: bytemark/webdav:2.4
+        env:
+          AUTH_TYPE: Basic
+          USERNAME: fluffmind
+          PASSWORD: webdav-ci-password
+        ports:
+          - 8081:80
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -114,6 +125,10 @@ jobs:
 
       - name: Test
         run: cargo test --locked
+        env:
+          FLUFFMIND_TEST_WEBDAV_URL: http://127.0.0.1:8081/
+          FLUFFMIND_TEST_WEBDAV_USER: fluffmind
+          FLUFFMIND_TEST_WEBDAV_PASSWORD: webdav-ci-password
 
       - name: Self-check
         run: cargo run --locked -p fluffmind-daemon -- --self-check

@@ -259,6 +259,17 @@
       "region": "Region",
       "regionHelp": "us-east-1 when empty; auto for Cloudflare R2.",
       "secretAccessKey": "Secret access key"
+    },
+    "webdav": {
+      "description": "Back up a vault to, or sync it with, a WebDAV folder: Nextcloud, ownCloud, a NAS.",
+      "folder": "Folder",
+      "folderHelp": "A folder under the address, such as Notes/Work. Made on the first sync if missing.",
+      "name": "WebDAV",
+      "password": "Password",
+      "passwordHelp": "An app password where the server offers one. Changing the address asks for it again.",
+      "url": "WebDAV address",
+      "urlHelp": "Starts with https://, such as https://cloud.example.org/remote.php/dav/files/ana/.",
+      "user": "User name"
     }
   },
   "note": {
