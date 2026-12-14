@@ -29,7 +29,9 @@ use crate::server::AppState;
 pub enum Rule {
     Open,
     /// `allowed`: the origins (`scheme://host[:port]`) an admin listed.
-    Guarded { allowed: Vec<String> },
+    Guarded {
+        allowed: Vec<String>,
+    },
 }
 
 impl Default for Rule {
@@ -107,12 +109,7 @@ fn refused_v4(ip: Ipv4Addr) -> bool {
 /// address.
 fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
     let s = ip.segments();
-    let v4 = Ipv4Addr::new(
-        (s[6] >> 8) as u8,
-        s[6] as u8,
-        (s[7] >> 8) as u8,
-        s[7] as u8,
-    );
+    let v4 = Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8);
     match s[..6] {
         [0, 0, 0, 0, 0, 0xffff] => Some(v4),
         // `::` and `::1` are themselves, not IPv4-compatible forms.
@@ -164,10 +161,7 @@ pub fn check_url(rule: &Rule, url: &Url) -> Result<(), String> {
         }
         (Rule::Guarded { .. }, _) => return Err("Use an https:// address".into()),
     }
-    if matches!(rule, Rule::Guarded { .. })
-        && !listed(rule, url)
-        && ip.is_some_and(refused_ip)
-    {
+    if matches!(rule, Rule::Guarded { .. }) && !listed(rule, url) && ip.is_some_and(refused_ip) {
         return Err(internal(url.host_str().unwrap_or_default()));
     }
     Ok(())
@@ -181,10 +175,7 @@ fn internal(host: &str) -> String {
 
 /// Keeps the addresses a guarded target may connect to; none left is a refusal.
 pub fn allowed_addrs(host: &str, addrs: Vec<SocketAddr>) -> Result<Vec<SocketAddr>, String> {
-    let kept: Vec<SocketAddr> = addrs
-        .into_iter()
-        .filter(|a| !refused_ip(a.ip()))
-        .collect();
+    let kept: Vec<SocketAddr> = addrs.into_iter().filter(|a| !refused_ip(a.ip())).collect();
     match kept.is_empty() {
         true => Err(internal(host)),
         false => Ok(kept),
@@ -198,9 +189,8 @@ impl Resolve for Guard {
     fn resolve(&self, name: Name) -> Resolving {
         Box::pin(async move {
             let host = name.as_str().to_string();
-            let found: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
-                .await?
-                .collect();
+            let found: Vec<SocketAddr> =
+                tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
             let kept = allowed_addrs(&host, found)?;
             Ok(Box::new(kept.into_iter()) as Addrs)
         })
@@ -321,17 +311,13 @@ mod tests {
         let target = url(&format!("https://localhost:{port}/"));
         let client = client(&Rule::default(), &target).unwrap();
         let error = client.get(target).send().await.unwrap_err();
-        let chain = std::iter::successors(
-            Some(&error as &dyn std::error::Error),
-            |e| e.source(),
-        )
-        .map(|e| e.to_string())
-        .collect::<Vec<_>>()
-        .join(": ");
+        let chain = std::iter::successors(Some(&error as &dyn std::error::Error), |e| e.source())
+            .map(|e| e.to_string())
+            .collect::<Vec<_>>()
+            .join(": ");
         assert!(chain.contains("local or private address"), "{chain}");
         // Nothing reached the listener.
-        let accepted =
-            tokio::time::timeout(Duration::from_millis(50), listener.accept()).await;
+        let accepted = tokio::time::timeout(Duration::from_millis(50), listener.accept()).await;
         assert!(accepted.is_err());
     }
 }

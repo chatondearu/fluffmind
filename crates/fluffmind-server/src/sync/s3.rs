@@ -195,7 +195,10 @@ fn build(settings: &Settings) -> Result<Box<dyn SyncBackend>, String> {
     let host = endpoint.host_str().unwrap_or_default();
     let port = endpoint.port().map(|p| format!(":{p}")).unwrap_or_default();
     let (host, bucket_path) = match path_style {
-        true => (format!("{host}{port}"), format!("/{}", uri_encode(bucket, false))),
+        true => (
+            format!("{host}{port}"),
+            format!("/{}", uri_encode(bucket, false)),
+        ),
         false => {
             if endpoint.domain().is_none() {
                 return Err("Virtual-hosted addressing needs a host name: turn on path-style addressing for an IP address".into());
@@ -499,17 +502,13 @@ fn parse_list(xml: &str) -> Result<Page, String> {
             ("ListBucketResult/Contents/Key", Some(t)) => key = Some(t.to_string()),
             ("ListBucketResult/Contents/Size", Some(t)) => size = t.trim().parse::<u64>().ok(),
             ("ListBucketResult/Contents/ETag", Some(t)) => etag = Some(unquote(t)),
-            ("ListBucketResult/Contents", None) => {
-                match (key.take(), size.take(), etag.take()) {
-                    (Some(k), Some(s), Some(e)) => page.objects.push((k, s, e)),
-                    _ => bad = Some("an object without key, size or ETag"),
-                }
-            }
+            ("ListBucketResult/Contents", None) => match (key.take(), size.take(), etag.take()) {
+                (Some(k), Some(s), Some(e)) => page.objects.push((k, s, e)),
+                _ => bad = Some("an object without key, size or ETag"),
+            },
             ("ListBucketResult/IsTruncated", Some(t)) => page.truncated = t.trim() == "true",
             ("ListBucketResult/EncodingType", Some(t)) => page.encoded = t.trim() == "url",
-            ("ListBucketResult/NextContinuationToken", Some(t)) => {
-                page.next = Some(t.to_string())
-            }
+            ("ListBucketResult/NextContinuationToken", Some(t)) => page.next = Some(t.to_string()),
             _ => {}
         }
     })?;
@@ -851,7 +850,8 @@ impl S3 {
             if bytes.len() > PAGE_CAP {
                 return Err(other("A listing page is too large"));
             }
-            let text = String::from_utf8(bytes).map_err(|_| other("A listing page is not UTF-8"))?;
+            let text =
+                String::from_utf8(bytes).map_err(|_| other("A listing page is not UTF-8"))?;
             let page = parse_list(&text).map_err(|e| other(format!("A listing page: {e}")))?;
             for (key, size, etag) in page.objects {
                 let key = match page.encoded {
@@ -929,7 +929,8 @@ impl S3 {
                         .query("uploadId", upload.clone())
                         .body(chunk.to_vec()))
                     .await?;
-                let etag = etag_of(response.headers()).ok_or_else(|| other("A part has no ETag"))?;
+                let etag =
+                    etag_of(response.headers()).ok_or_else(|| other("A part has no ETag"))?;
                 parts.push_str(&format!(
                     "<Part><PartNumber>{number}</PartNumber><ETag>\"{}\"</ETag></Part>",
                     quick_xml::escape::escape(etag.0.as_str())
@@ -937,7 +938,10 @@ impl S3 {
             }
             let mut req = Req::new(Method::POST, Some(key))
                 .query("uploadId", upload.clone())
-                .body(format!("<CompleteMultipartUpload>{parts}</CompleteMultipartUpload>").into_bytes());
+                .body(
+                    format!("<CompleteMultipartUpload>{parts}</CompleteMultipartUpload>")
+                        .into_bytes(),
+                );
             req.headers = headers;
             let response = self.ok(req).await?;
             let text = small_text(response).await?;
@@ -974,7 +978,9 @@ impl SyncBackend for S3 {
 
     fn get<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Vec<u8>> {
         Box::pin(async move {
-            let response = self.ok(Req::new(Method::GET, Some(&self.key(path)))).await?;
+            let response = self
+                .ok(Req::new(Method::GET, Some(&self.key(path))))
+                .await?;
             // One byte over the cap is enough for the engine to skip it as too large.
             read_capped(response, PULL_CAP as usize + 1).await
         })
@@ -1216,7 +1222,10 @@ mod tests {
         // Cut, an error document, a cut page without a token, an object missing its size.
         assert!(parse_list("<ListBucketResult><Contents><Key>a</Key>").is_err());
         assert!(parse_list("<Error><Code>InternalError</Code></Error>").is_err());
-        assert!(parse_list("<ListBucketResult><IsTruncated>true</IsTruncated></ListBucketResult>").is_err());
+        assert!(
+            parse_list("<ListBucketResult><IsTruncated>true</IsTruncated></ListBucketResult>")
+                .is_err()
+        );
         assert!(parse_list(
             "<ListBucketResult><Contents><Key>a</Key><ETag>x</ETag></Contents></ListBucketResult>"
         )
@@ -1287,7 +1296,10 @@ mod tests {
         assert!(check_bucket("My_Notes", false).is_err());
         assert!(check_bucket("My_Notes", true).is_ok());
         assert!(check_bucket("a/b", true).is_err());
-        assert_eq!(normalize_prefix(" /vaults/notes/ ").unwrap(), "vaults/notes/");
+        assert_eq!(
+            normalize_prefix(" /vaults/notes/ ").unwrap(),
+            "vaults/notes/"
+        );
         assert_eq!(normalize_prefix("").unwrap(), "");
         assert!(normalize_prefix("a/../b").is_err());
         assert!(normalize_prefix("a//b").is_err());

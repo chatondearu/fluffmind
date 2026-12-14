@@ -189,12 +189,7 @@ async fn handle(
                     true => bytes.clone(),
                     false => Vec::new(),
                 };
-                (
-                    StatusCode::OK,
-                    [(header::ETAG, format!("\"{tag}\""))],
-                    body,
-                )
-                    .into_response()
+                (StatusCode::OK, [(header::ETAG, format!("\"{tag}\""))], body).into_response()
             }
             None => xml_error(StatusCode::NOT_FOUND, "NoSuchKey"),
         },
@@ -352,7 +347,10 @@ impl Env {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         let text = String::from_utf8_lossy(&bytes);
         assert!(!text.contains(SECRET), "a secret in an answer: {text}");
-        (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
     }
 
     async fn target(&self, mode: &str, settings: Value, secret: &str) -> (StatusCode, Value) {
@@ -406,7 +404,11 @@ impl Env {
         while let Some(dir) = stack.pop() {
             for entry in std::fs::read_dir(&dir).unwrap() {
                 let path = entry.unwrap().path();
-                let rel = path.strip_prefix(&root).unwrap().to_string_lossy().into_owned();
+                let rel = path
+                    .strip_prefix(&root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
                 if rel.starts_with('.') || rel.contains("/.") {
                     continue;
                 }
@@ -516,7 +518,10 @@ async fn two_way_sync_with_an_s3_store() {
     assert_eq!(outcome["summary"]["renamed"], 1, "{outcome}");
     assert!(remote(&fake, "sub/c.md").is_none());
     assert!(remote(&fake, "moving.md").is_none());
-    assert_eq!(remote(&fake, "moved/here.md").unwrap(), long("moving").as_bytes());
+    assert_eq!(
+        remote(&fake, "moved/here.md").unwrap(),
+        long("moving").as_bytes()
+    );
 
     // Over 16 MiB: a multipart upload, the same bytes there.
     let big: Vec<u8> = (0..17 * 1024 * 1024).map(|i| (i % 251) as u8).collect();
@@ -579,8 +584,7 @@ async fn without_conditional_writes_a_race_becomes_a_conflict_copy() {
     let outcome = env.run().await;
     assert_eq!(outcome["status"], "ok", "{outcome}");
     assert_eq!(
-        outcome["summary"]["skipped"][0]["reason"],
-        "changed-remotely",
+        outcome["summary"]["skipped"][0]["reason"], "changed-remotely",
         "{outcome}"
     );
     assert_eq!(remote(&fake, "new.md").unwrap(), b"from another device\n");
@@ -646,7 +650,11 @@ async fn a_403_stops_the_target_and_the_secret_never_shows() {
     let outcome = env.run().await;
     assert_eq!(outcome["status"], "forbidden", "{outcome}");
     let (_, probe) = env
-        .call(Method::POST, &format!("{TARGETS}/s3/probe"), Some(json!({})))
+        .call(
+            Method::POST,
+            &format!("{TARGETS}/s3/probe"),
+            Some(json!({})),
+        )
         .await;
     assert_eq!(probe["status"], "forbidden", "{probe}");
     let (_, list) = env.call(Method::GET, TARGETS, None).await;
@@ -663,7 +671,11 @@ async fn a_403_stops_the_target_and_the_secret_never_shows() {
         .await;
     assert_eq!(status, StatusCode::OK);
     let (_, probe) = env
-        .call(Method::POST, &format!("{TARGETS}/s3/probe"), Some(json!({})))
+        .call(
+            Method::POST,
+            &format!("{TARGETS}/s3/probe"),
+            Some(json!({})),
+        )
         .await;
     assert_eq!(probe["ok"], true, "{probe}");
 }
@@ -715,7 +727,11 @@ async fn against_a_real_s3_store() {
     let (status, target) = env.call(Method::POST, TARGETS, Some(body)).await;
     assert_eq!(status, StatusCode::CREATED, "{target}");
     let (_, probe) = env
-        .call(Method::POST, &format!("{TARGETS}/s3/probe"), Some(json!({})))
+        .call(
+            Method::POST,
+            &format!("{TARGETS}/s3/probe"),
+            Some(json!({})),
+        )
         .await;
     assert_eq!(probe["ok"], true, "{probe}");
 
@@ -757,7 +773,13 @@ async fn against_a_real_s3_store() {
     assert_eq!(env2.read("moved.md").unwrap(), long("moving").as_bytes());
     assert!(env2.read("big.pdf").unwrap() == big);
     assert!(env2.read("moving.md").is_none());
-    assert_eq!(env2.files().iter().filter(|f| f.starts_with("many/")).count(), 1000);
+    assert_eq!(
+        env2.files()
+            .iter()
+            .filter(|f| f.starts_with("many/"))
+            .count(),
+        1000
+    );
 
     // Edits on both sides of the same file: a conflict copy.
     env.write("a.md", "# A from one\n");

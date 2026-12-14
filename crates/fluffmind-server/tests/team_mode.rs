@@ -2406,17 +2406,25 @@ async fn modules_follow_the_instance_switch_then_the_vault_owners() {
     let owner = sign_in(app, "owner").await;
     let reader = sign_in(app, "reader").await;
 
+    // An admin sees every module, the shipped ones included: pick the test module.
+    let test_of = |list: Value| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"] == "test")
+            .cloned()
+            .unwrap()
+    };
     // The fixture allows the test module; no vault has it yet: its route is absent.
-    let list = send(Method::GET, "/api/modules", None, &admin).await.json();
-    assert_eq!(list[0]["id"], "test");
-    assert_eq!(list[0]["network"], true);
-    assert_eq!(list[0]["scope"], "vault");
-    assert_eq!(list[0]["instance"], true);
+    let module = test_of(send(Method::GET, "/api/modules", None, &admin).await.json());
+    assert_eq!(module["network"], true);
+    assert_eq!(module["scope"], "vault");
+    assert_eq!(module["instance"], true);
     assert_eq!(
-        list[0]["vaults"],
+        module["vaults"],
         json!({ "handbook": false, "archive": false })
     );
-    assert_eq!(list[0]["schema"][1]["type"], "secret");
+    assert_eq!(module["schema"][1]["type"], "secret");
     // A member sees the vaults they read only.
     let list = send(Method::GET, "/api/modules", None, &reader)
         .await
@@ -2483,9 +2491,9 @@ async fn modules_follow_the_instance_switch_then_the_vault_owners() {
     );
     let hidden = send(Method::GET, "/api/modules", None, &owner).await.json();
     assert_eq!(hidden, json!([]));
-    let list = send(Method::GET, "/api/modules", None, &admin).await.json();
+    let module = test_of(send(Method::GET, "/api/modules", None, &admin).await.json());
     assert_eq!(
-        list[0]["vaults"],
+        module["vaults"],
         json!({ "handbook": false, "archive": false })
     );
     // Off for the instance: the vault switch is absent.
@@ -2627,7 +2635,13 @@ async fn sync_target_origins_follow_who_saved_them() {
     let admin = sign_in(app, "admin").await;
     let owner = sign_in(app, "owner").await;
     send(Method::PUT, "/api/admin/modules/folder", on(), &admin).await;
-    send(Method::PUT, "/api/vaults/handbook/modules/folder", on(), &owner).await;
+    send(
+        Method::PUT,
+        "/api/vaults/handbook/modules/folder",
+        on(),
+        &owner,
+    )
+    .await;
     let remote = fixture.root.path().join("remote");
     std::fs::create_dir_all(&remote).unwrap();
     let targets = "/api/vaults/handbook/sync/targets";
@@ -2655,7 +2669,12 @@ async fn sync_target_origins_follow_who_saved_them() {
         "https://100.64.0.7",
     ] {
         let (_, answer) = create(url, "owner").await;
-        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{url}: {}", answer.text);
+        assert_eq!(
+            answer.status,
+            StatusCode::BAD_REQUEST,
+            "{url}: {}",
+            answer.text
+        );
     }
     for url in ["https://s3.example.com", "https://localhost:9443"] {
         let (_, answer) = create(url, "owner").await;
@@ -2669,7 +2688,13 @@ async fn sync_target_origins_follow_who_saved_them() {
     let patch = |settings: Value| Some(json!({ "interval": 15, "settings": settings }));
     let answer = send(Method::PATCH, &lan, patch(json!({})), &owner).await;
     assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
-    let answer = send(Method::POST, &format!("{lan}/probe"), Some(json!({})), &owner).await;
+    let answer = send(
+        Method::POST,
+        &format!("{lan}/probe"),
+        Some(json!({})),
+        &owner,
+    )
+    .await;
     assert_eq!(answer.json()["ok"], true, "{}", answer.text);
     let moved = patch(json!({ "url": "http://127.0.0.2:9000" }));
     let answer = send(Method::PATCH, &lan, moved, &owner).await;
