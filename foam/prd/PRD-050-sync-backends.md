@@ -658,6 +658,8 @@ ADR-024 (credential handling pattern), ADR-025 (remote credentials) and ADR-028 
   - sync-2 (`webdav`, 2026-12-14): +119 808 bytes (18 372 816 → 18 492 624, `cargo build
     --release -p fluffmind-server`, linux-x64 glibc, no SPA embedded); `quick-xml` and
     `percent-encoding` were already in the lock file.
+  - sync-3 (`s3`, PR #332): +225 792 bytes, same kind of build. Both modules: ≈ +345 600 bytes
+    (≈ 337 KiB), within the 2 MB budget. musl not measured (no musl toolchain on the dev host).
 
 ## Sources (web research 2026-12-13)
 

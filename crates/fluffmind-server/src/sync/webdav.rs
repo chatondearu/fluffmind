@@ -1,6 +1,6 @@
 //! The `webdav` sync module (card sync-2, ADR-031 § 2.2, PRD-050 B4a): a vault backed up to, or
 //! synced with, a WebDAV folder (Nextcloud, ownCloud, a NAS, Apache `mod_dav`), hand-rolled on
-//! `reqwest` (`origin::client`: OS trust store, no redirect, no proxy) with `quick-xml` for
+//! `reqwest` (`net::client`: the origin rule, no redirect, no proxy) with `quick-xml` for
 //! multistatus answers.
 //!
 //! - Listing: `PROPFIND Depth: infinity`; a server that refuses it (Apache's default, some
@@ -10,7 +10,8 @@
 //! - Writes: `PUT` with `If-None-Match: *` (create-only) or `If-Match` (over a strong ETag);
 //!   `DELETE` with `If-Match`; a weak ETag or an `lm:` tag is checked by a `PROPFIND Depth: 0`
 //!   just before (a narrow race, never a lost byte: the next run sees the tag change).
-//! - Missing parent folders are made with `MKCOL` (on a 409) and the request retried once.
+//! - Missing parent folders are made with `MKCOL` (on a 409, or Apache's 403 / 500) and the
+//!   request retried once.
 //! - Moves: `MOVE` with `Overwrite: F` (a 412 is an existing destination, never replaced).
 //! - Auth: HTTP Basic with `user` and `password`; the password is never logged or answered.
 
@@ -107,47 +108,13 @@ struct WebDav {
     password: Option<Zeroizing<String>>,
 }
 
-/// Every call to a sync target says what it comes from.
-const USER_AGENT: &str = concat!("FluffMind/", env!("CARGO_PKG_VERSION"), " sync");
-
-// shortcut: the solo origin rule only (`https`, or `http` to a literal loopback IP) and a local
-// client; the by-mode rule of ADR-031 § 3 (team mode, the connected-address check) and its
-// shared client come with `sync/net.rs` (sync-3's origin PR), which replaces both.
-fn check_url(url: &Url) -> Result<(), String> {
-    if !url.username().is_empty() || url.password().is_some() {
-        return Err("The address must not hold a user name or password".into());
-    }
-    let host = url.host_str().unwrap_or_default();
-    let loopback = host
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .parse::<std::net::IpAddr>()
-        .is_ok_and(|ip| ip.is_loopback());
-    match url.scheme() {
-        "https" if !host.is_empty() => Ok(()),
-        "http" if loopback => Ok(()),
-        _ => Err("Use https:// (http:// only to a loopback IP such as 127.0.0.1)".into()),
-    }
-}
-
-fn client() -> Result<reqwest::Client, String> {
-    // reqwest's rustls without its default provider (aws-lc-rs): ring, once per process.
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .no_proxy()
-        .user_agent(USER_AGENT)
-        .connect_timeout(std::time::Duration::from_secs(10))
-        .read_timeout(std::time::Duration::from_secs(60))
-        .timeout(std::time::Duration::from_secs(600))
-        .build()
-        .map_err(|_| "The HTTP client does not start (TLS setup)".to_string())
-}
-
 fn build(settings: &Settings) -> Result<Box<dyn SyncBackend>, String> {
     let url = settings.value("url").unwrap_or_default().trim();
     let mut root = Url::parse(url).map_err(|_| "url is not a valid address".to_string())?;
-    check_url(&root)?;
+    // Credentials go in `user` and `password` only (a URL is shown and logged).
+    if !root.username().is_empty() || root.password().is_some() {
+        return Err("The address must not hold a user name or password".into());
+    }
     root.set_query(None);
     root.set_fragment(None);
     if !root.path().ends_with('/') {
@@ -165,7 +132,8 @@ fn build(settings: &Settings) -> Result<Box<dyn SyncBackend>, String> {
         return Err("folder must not hold . or .. segments".into());
     }
     let base = join(&root, folder.iter().map(String::as_str), true);
-    let http = client()?;
+    // The origin rule by mode (ADR-031 § 3): checked here and on each connection.
+    let http = super::net::client(&settings.net, &root)?;
     Ok(Box::new(WebDav {
         http,
         root,
@@ -395,9 +363,11 @@ fn refusal(status: StatusCode, what: &str) -> BackendError {
     }
 }
 
-/// A transport failure, without the URL's query (none is ever sent) or any secret.
+/// A transport failure, without the URL's query (none is ever sent) or any secret. The deepest
+/// cause is what the user can act on (a refused address, a DNS or TLS failure).
 fn transport(e: reqwest::Error) -> BackendError {
-    let cause = std::error::Error::source(&e)
+    let cause = std::iter::successors(std::error::Error::source(&e), |s| s.source())
+        .last()
         .map(|s| s.to_string())
         .unwrap_or_default();
     match (e.is_timeout(), e.is_connect()) {
@@ -587,6 +557,38 @@ impl WebDav {
         Ok(())
     }
 
+    /// A server that ignores `If-None-Match: *` would let an upload replace a file another device
+    /// wrote meanwhile (PRD-050 § Change detection): a scratch file is created twice, the second
+    /// time create-only, and must be refused (412). The scratch file is removed either way.
+    async fn check_create_only(&self) -> BackendResult<()> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let name = format!(".fluffmind-probe-{nanos}.tmp");
+        let url = self.file_url(&name);
+        let mut create_only = HeaderMap::new();
+        create_only.insert("If-None-Match", HeaderValue::from_static("*"));
+        let body = Arc::new(b"FluffMind connection test\n".to_vec());
+        let first = self
+            .write(&Method::PUT, &url, &create_only, Some(&body), &name)
+            .await?;
+        if !first.status().is_success() {
+            return Err(refusal(first.status(), "PUT"));
+        }
+        let second = self
+            .send(Method::PUT, url.clone(), create_only, Some(body.to_vec()))
+            .await;
+        // Best effort: a left-over dot file is never synced (dot segments are skipped).
+        let _ = self.send(Method::DELETE, url, HeaderMap::new(), None).await;
+        match second?.status() {
+            StatusCode::PRECONDITION_FAILED => Ok(()),
+            s if s.is_success() => Err(other(
+                "This WebDAV server ignores If-None-Match (create-only uploads), so a sync could overwrite another device's file: it is not supported",
+            )),
+            s => Err(refusal(s, "PUT")),
+        }
+    }
+
     /// Sends a write; on a 409 (a parent folder missing) makes the parents of `path` and sends
     /// it once more. Apache `mod_dav` (2.4.37 at least) answers a missing parent with a 403 on
     /// `PUT` and a 500 on `MOVE`, so those are retried the same way: a real refusal or failure
@@ -735,20 +737,23 @@ impl SyncBackend for WebDav {
     fn probe(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             match self.propfind(&self.base, "0").await {
-                Ok(_) => Ok(()),
+                Ok(_) => {}
                 // The folder is made by the first upload: the address and the sign-in must work.
                 Err(BackendError::NotFound) if !self.folder.is_empty() => {
                     match self.propfind(&self.root, "0").await {
-                        Ok(_) => Ok(()),
+                        Ok(_) => {}
                         Err(BackendError::NotFound) => {
-                            Err(other("No WebDAV folder at this address"))
+                            return Err(other("No WebDAV folder at this address"))
                         }
-                        Err(e) => Err(e),
+                        Err(e) => return Err(e),
                     }
                 }
-                Err(BackendError::NotFound) => Err(other("No WebDAV folder at this address")),
-                Err(e) => Err(e),
+                Err(BackendError::NotFound) => {
+                    return Err(other("No WebDAV folder at this address"))
+                }
+                Err(e) => return Err(e),
             }
+            self.check_create_only().await
         })
     }
 }
@@ -756,6 +761,7 @@ impl SyncBackend for WebDav {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sync::net::Rule;
 
     const NEXTCLOUD: &str = r#"<?xml version="1.0"?>
 <d:multistatus xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns" xmlns:oc="http://owncloud.org/ns" xmlns:nc="http://nextcloud.org/ns">
@@ -881,20 +887,54 @@ mod tests {
     }
 
     #[test]
-    fn build_keeps_to_the_solo_origin_rule() {
-        let settings = |url: &str| {
-            let mut s = Settings::default();
+    fn build_keeps_to_the_origin_rule() {
+        let settings = |url: &str, net: Rule| {
+            let mut s = Settings {
+                net,
+                ..Settings::default()
+            };
             s.values.insert("url".into(), url.into());
             s
         };
-        assert!(build(&settings("http://127.0.0.1:8080/dav")).is_ok());
-        assert!(build(&settings("http://[::1]:8080/dav")).is_ok());
-        assert!(build(&settings("https://192.168.1.2/dav")).is_ok());
-        assert!(build(&settings("http://192.168.1.2/dav")).is_err());
-        assert!(build(&settings("http://localhost/dav")).is_err());
-        assert!(build(&settings("https://me:pw@nas.lan/dav")).is_err());
-        let mut dots = settings("https://nas.lan/dav");
+        let open = |url: &str| build(&settings(url, Rule::Open));
+        assert!(open("http://127.0.0.1:8080/dav").is_ok());
+        assert!(open("http://[::1]:8080/dav").is_ok());
+        assert!(open("https://192.168.1.2/dav").is_ok());
+        assert!(open("http://192.168.1.2/dav").is_err());
+        assert!(open("http://localhost/dav").is_err());
+        assert!(open("https://me:pw@nas.lan/dav").is_err());
+        let mut dots = settings("https://nas.lan/dav", Rule::Open);
         dots.values.insert("folder".into(), "a/../b".into());
         assert!(build(&dots).is_err());
+        // Team mode, a non-admin's origin: https only, never an internal address.
+        let guarded = |url: &str| build(&settings(url, Rule::default()));
+        assert!(guarded("https://cloud.example.org/dav").is_ok());
+        assert!(guarded("http://127.0.0.1:8080/dav").is_err());
+        assert!(guarded("https://192.168.1.2/dav").is_err());
+        let listed = Rule::Guarded {
+            allowed: vec!["https://192.168.1.2".into()],
+        };
+        assert!(build(&settings("https://192.168.1.2/dav", listed)).is_ok());
+    }
+
+    // Team mode checks the address each connection gets: a name that resolves to loopback is
+    // refused before any byte leaves, so the WebDAV calls never reach it.
+    #[tokio::test]
+    async fn a_guarded_target_never_connects_to_an_internal_address() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut settings = Settings::default();
+        settings
+            .values
+            .insert("url".into(), format!("https://localhost:{port}/dav/"));
+        let backend = build(&settings).unwrap();
+        let error = match backend.list().await {
+            Err(BackendError::Other(m)) => m,
+            other => panic!("{:?}", other.map(|l| l.len())),
+        };
+        assert!(error.contains("local or private address"), "{error}");
+        let accepted =
+            tokio::time::timeout(std::time::Duration::from_millis(50), listener.accept()).await;
+        assert!(accepted.is_err());
     }
 }
