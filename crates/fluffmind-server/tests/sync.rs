@@ -844,16 +844,112 @@ async fn the_key_outlives_a_target_and_a_corrupt_object_is_never_written() {
     assert_eq!(outcome["summary"]["errors"][0]["path"], "a.md", "{outcome}");
     assert_eq!(outcome["summary"]["pulled"], 0, "{outcome}");
     assert_eq!(env.read("notes/a.md").unwrap(), "# A\n");
+}
 
-    // Turning encryption off (or on) on an existing target waits for the owner (T1).
-    let (status, body) = env
-        .call(
-            Method::PATCH,
-            &format!("{TARGETS}/again"),
-            Some(json!({ "encrypt": false })),
-        )
-        .await;
+async fn set_encrypt(env: &Env, id: &str, on: bool) -> (StatusCode, Value) {
+    let uri = format!("{TARGETS}/{id}");
+    env.call(Method::PATCH, &uri, Some(json!({ "encrypt": on })))
+        .await
+}
+
+/// T1a (owner, 2026-12-14): turning encryption on re-uploads every synced file as `.age` after a
+/// confirm (the old-form deletes pass the mass-delete guard), then deletes the plain copies it
+/// had synced; a copy edited there is left and listed. Turning it off does the same the other
+/// way.
+#[tokio::test]
+async fn toggling_encryption_reuploads_then_deletes_the_old_form() {
+    let env = Env::new("");
+    env.write("notes/a.md", "a");
+    env.write("notes/b.md", "b");
+    env.write("notes/c.md", "c");
+    env.target("nas", "sync", "remote").await;
+    assert_eq!(env.run("nas").await["status"], "ok");
+    assert_eq!(files(&env.path("remote")), ["a.md", "b.md", "c.md"]);
+
+    // On: no key yet, refused; with it, paused until confirmed (3 old-form deletes).
+    assert_eq!(set_encrypt(&env, "nas", true).await.0, StatusCode::CONFLICT);
+    new_key(&env).await;
+    let (status, target) = set_encrypt(&env, "nas", true).await;
+    assert_eq!(status, StatusCode::OK, "{target}");
+    assert_eq!(target["encrypt"], true);
+    // A second toggle waits for this one to be applied.
+    let (status, body) = set_encrypt(&env, "nas", false).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["reason"], "reform-pending");
+    // Edited there meanwhile: that copy is left.
+    env.write("remote/c.md", "c, edited on the NAS");
+    let outcome = env.run("nas").await;
+    assert_eq!(outcome["status"], "paused", "{outcome}");
+    assert_eq!(outcome["summary"]["plan"]["upload"], 3, "{outcome}");
+    assert_eq!(outcome["summary"]["plan"]["deleteRemote"], 3, "{outcome}");
+    assert_eq!(files(&env.path("remote")), ["a.md", "b.md", "c.md"]);
+    let outcome = env.confirm("nas").await;
+    assert_eq!(outcome["status"], "ok", "{outcome}");
+    assert_eq!(outcome["summary"]["pushed"], 3, "{outcome}");
+    assert_eq!(outcome["summary"]["deletedRemote"], 2, "{outcome}");
+    assert_eq!(
+        outcome["summary"]["skipped"],
+        json!([{ "path": "c.md", "reason": "old-form-changed" }])
+    );
+    assert_eq!(
+        files(&env.path("remote")),
+        ["a.md.age", "b.md.age", "c.md", "c.md.age"]
+    );
+    assert!(is_age(&env.path("remote/a.md.age")));
+    assert_eq!(env.read("notes/c.md").unwrap(), "c");
+    // Later runs keep it left and listed, never an O2a error, never pulled.
+    let outcome = env.run("nas").await;
+    assert_eq!(outcome["status"], "ok", "{outcome}");
+    assert_eq!(
+        outcome["summary"]["skipped"][0]["reason"],
+        "old-form-changed"
+    );
+    assert_eq!(env.read("remote/c.md").unwrap(), "c, edited on the NAS");
+
+    // Off: the `.age` copies go once the plain ones are back; the edited plain `c.md` left
+    // there earlier is a plain remote file again (a first-run conflict with ours, nothing lost).
+    let (status, target) = set_encrypt(&env, "nas", false).await;
+    assert_eq!(status, StatusCode::OK, "{target}");
+    let outcome = env.run("nas").await;
+    // A remote file there again: a first run, so a dry run rather than a pause.
+    assert_eq!(outcome["status"], "dry-run", "{outcome}");
+    assert_eq!(outcome["summary"]["plan"]["deleteRemote"], 3, "{outcome}");
+    assert_eq!(outcome["summary"]["plan"]["conflicts"], 1, "{outcome}");
+    let outcome = env.confirm("nas").await;
+    assert_eq!(outcome["status"], "ok", "{outcome}");
+    assert_eq!(outcome["summary"]["deletedRemote"], 3, "{outcome}");
+    let remote = files(&env.path("remote"));
+    assert!(remote.iter().all(|f| !f.ends_with(".age")), "{remote:?}");
+    assert_eq!(env.read("remote/a.md").unwrap(), "a");
+    assert_eq!(env.read("notes/c.md").unwrap(), "c");
+    let notes = files(&env.path("notes"));
+    assert!(
+        notes.iter().any(|f| f.starts_with("c.conflict-nas-")),
+        "{notes:?}"
+    );
+}
+
+/// The old-form deletes are counted by the mass-delete guard: a toggle whose confirm was for
+/// another plan stops again (`planChanged`), nothing deleted.
+#[tokio::test]
+async fn the_old_form_deletes_wait_for_their_own_confirm() {
+    let env = Env::new("");
+    env.write("notes/a.md", "a");
+    env.target("nas", "backup", "remote").await;
+    assert_eq!(env.run("nas").await["status"], "ok");
+    new_key(&env).await;
+    assert_eq!(set_encrypt(&env, "nas", true).await.0, StatusCode::OK);
+    let outcome = env.run("nas").await;
+    assert_eq!(outcome["status"], "paused", "{outcome}");
+    let plan = outcome["summary"]["planId"].as_str().unwrap().to_string();
+    env.write("notes/b.md", "b");
+    let (status, outcome) = env.confirm_plan("nas", &plan).await;
+    assert_eq!(status, StatusCode::OK, "{outcome}");
+    assert_eq!(outcome["status"], "paused", "{outcome}");
+    assert_eq!(outcome["summary"]["planChanged"], true, "{outcome}");
+    assert_eq!(files(&env.path("remote")), ["a.md"]);
+    env.confirm("nas").await;
+    assert_eq!(files(&env.path("remote")), ["a.md.age", "b.md.age"]);
 }
 
 /// The 25 MiB cap applies to plaintext both ways: a file its uploader may send (exactly 25 MiB,

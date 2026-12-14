@@ -42,10 +42,12 @@ const id = ref(props.target?.id ?? newTargetId(kind.value, props.taken))
 const values = ref<Record<string, ModuleValue>>(props.target ? targetValues(schema.value, props.target.settings) : {})
 const mode = ref<SyncMode>(props.target?.mode ?? (props.twoWay ? 'backup' : 'sync'))
 const interval = ref(String(props.target?.interval ?? 5))
-// Chosen when the target is added (card sync-5): turning it on or off later waits for the owner.
+// On a saved target a change re-uploads every file in the new form once the owner confirms the
+// paused run, then deletes the old copies (T1a); turning it on needs the vault's key held.
 const encrypt = ref(props.target?.encrypt ?? false)
 const keyReady = ref(false)
 const addable = computed(() => !!id.value.trim() && (!encrypt.value || keyReady.value))
+const savable = computed(() => !encrypt.value || !!props.target?.encrypt || keyReady.value)
 const secrets = computed(() => Object.fromEntries(Object.entries(props.target?.secrets ?? {}).map(([k, v]) => [k, v.set])))
 // Ids, so two forms on the page never share a field id.
 const formId = computed(() => `${kind.value}-${props.target?.id ?? 'new'}`)
@@ -100,7 +102,8 @@ function body() {
 
 async function save() {
   if (!props.target) return
-  await $fetch(syncApi(props.vault, props.target.id), { method: 'PATCH', body: body() })
+  const toggled = encrypt.value !== props.target.encrypt ? { encrypt: encrypt.value } : {}
+  await $fetch(syncApi(props.vault, props.target.id), { method: 'PATCH', body: { ...body(), ...toggled } })
   formKey.value++
   values.value = { ...values.value, ...Object.fromEntries(schema.value.filter(f => f.type === 'secret').map(f => [f.name, ''])) }
   toast.show(t('settings.sync.saved'))
@@ -270,10 +273,11 @@ defineExpose({ focusForm })
         <FluffmindTextField :id="`sync-${formId}-interval`" v-model="interval" type="number" :label="t('settings.sync.every')" :help="t('settings.sync.everyHelp')" />
       </div>
       <div class="field">
-        <FluffmindCheckbox :id="`sync-${formId}-encrypt`" :model-value="target.encrypt" disabled :label="t('settings.sync.encrypt')" :help="t('settings.sync.encryptFixed')" />
+        <FluffmindCheckbox :id="`sync-${formId}-encrypt`" v-model="encrypt" :disabled="busy" :label="t('settings.sync.encrypt')" :help="t('settings.sync.encryptChange')" />
       </div>
+      <SettingsSyncKey v-if="!target.encrypt" v-show="encrypt" v-model:ready="keyReady" :vault="vault" :disabled="busy" :in-use="keyInUse" />
       <div class="setting-actions">
-        <FluffmindButton :disabled="busy" @click="submit()">
+        <FluffmindButton :disabled="busy || !savable" @click="submit()">
           {{ t('settings.save') }}
         </FluffmindButton>
         <FluffmindButton variant="secondary" :disabled="busy" @click="test">
@@ -286,7 +290,7 @@ defineExpose({ focusForm })
       <p class="help sync-probe" :class="{ 'sync-error': probe && !probe.ok }" role="status">
         {{ probe?.text }}
       </p>
-      <FluffmindButton v-if="failed" variant="secondary" class="sync-anyway" :disabled="busy" @click="submit(true)">
+      <FluffmindButton v-if="failed" variant="secondary" class="sync-anyway" :disabled="busy || !savable" @click="submit(true)">
         {{ t('settings.sync.saveAnyway') }}
       </FluffmindButton>
       <FluffmindConfirmDialog

@@ -10,8 +10,9 @@
 //! `POST /api/vaults/{vault}/sync/probe` (Test connection before a save) ·
 //! `GET|POST|DELETE /api/vaults/{vault}/sync/key` (the vault's `age` key, ADR-031 § 4)
 //!
-//! A target is `{ id, kind, mode, interval, encrypt, settings, secrets }`: `encrypt` is set when
-//! it is created (the vault's key must exist) and not changed afterwards yet; `settings` its module's
+//! A target is `{ id, kind, mode, interval, encrypt, settings, secrets }`: `encrypt` needs the
+//! vault's key; changing it re-uploads in the new form, then deletes the old copies (T1a);
+//! `settings` its module's
 //! non-secret fields (kept in `fluffmind.toml`), `secrets` its secret fields, accepted on write
 //! only (kept in `fluffmind.db`, bound to the origin they were typed for) and answered as
 //! `{ "<field>": { "set": true } }`.
@@ -222,6 +223,35 @@ fn no_key() -> ApiError {
     )
 }
 
+/// Encryption turned on or off (T1a, owner 2026-12-14): the copies synced in the old form are
+/// staged for deletion once re-uploaded in the new one (`engine.rs` `reform`). Only when the
+/// state is the old location's and nothing else of the location changes with it (else the old
+/// copies are elsewhere: a new location, nothing deleted). The caller refused a toggle while the
+/// last one is not applied (409 `reform-pending`).
+fn stage_reform(
+    store: &Store,
+    vault: &str,
+    old: &SyncTarget,
+    target: &SyncTarget,
+    spec: &BackendSpec,
+) -> Result<(), ApiError> {
+    let same_place = SyncTarget {
+        encrypt: old.encrypt,
+        ..target.clone()
+    };
+    let location = super::fingerprint(spec.module, old);
+    let last = store.sync_run(vault, &old.id).map_err(team::server_error)?;
+    if super::fingerprint(spec.module, &same_place) != location
+        || last.and_then(|run| run.location).as_deref() != Some(location.as_str())
+    {
+        return Ok(());
+    }
+    store
+        .stage_reform(vault, &old.id, old.encrypt)
+        .map(|_| ())
+        .map_err(team::server_error)
+}
+
 /// Writes `target` into the vault's entry (added or replaced) and serves the new list at once
 /// (`team::apply` checks it: one two-way source, B3a).
 fn save_target(state: &Shared, vault: &str, target: &SyncTarget) -> Result<(), ApiError> {
@@ -383,15 +413,11 @@ async fn update(
     if let Some(interval) = interval_field(&body)? {
         target.interval_minutes = interval;
     }
-    // Turning encryption on or off re-uploads the remote copy; what becomes of the copy in the
-    // old form is the owner's open question (card sync-5): refused until it is answered.
-    if encrypt_field(&body)?.is_some_and(|e| e != old.encrypt) {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            "Encryption cannot be turned on or off on an existing target yet: add a new target"
-                .into(),
-            Some("encrypt-toggle"),
-        ));
+    if let Some(encrypt) = encrypt_field(&body)? {
+        target.encrypt = encrypt;
+    }
+    if target.encrypt && !old.encrypt && !has_key(store, &vault)? {
+        return Err(no_key());
     }
     for (name, value) in object(&body, "settings")?.into_iter().flatten() {
         match value {
@@ -415,7 +441,21 @@ async fn update(
         Some(&old_origin),
         admin,
     )?;
-    if target != old {
+    if target.encrypt != old.encrypt {
+        // T1a: held while no run of this target is going, so the state staged is its last.
+        let slot = state.syncs.slot(&vault, &id, engine::interval(&old));
+        let _running = slot.running.lock().await;
+        let pending = store.reform(&vault, &id).map_err(team::server_error)?;
+        if pending.iter().any(|(.., left)| !left) {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "The last change of encryption is not applied yet: run this target first".into(),
+                Some("reform-pending"),
+            ));
+        }
+        save_target(&state, &vault, &target)?;
+        stage_reform(store, &vault, &old, &target, spec)?;
+    } else if target != old {
         save_target(&state, &vault, &target)?;
     }
     let origin = origin(spec.module, &target.settings);

@@ -165,8 +165,10 @@ pub(crate) fn random_token() -> Result<String, String> {
 /// location its state is valid for); secret settings **in plain**, with the origin they were
 /// typed for. Step 28: the origin a target was last saved with, and whether an admin (the solo
 /// owner) saved it: the rule its requests follow (ADR-031 § 3, `sync/net.rs`). Step 29: each
-/// vault's `age` identity for encrypted targets, in plain like a credential (ADR-031 § 4).
-const MIGRATIONS: [&str; 29] = [
+/// vault's `age` identity for encrypted targets, in plain like a credential (ADR-031 § 4). Step
+/// 30: a target's remote copies in the form it had before encryption was turned on or off (T1a),
+/// deleted once re-uploaded (`left_there`: changed there, left and listed).
+const MIGRATIONS: [&str; 30] = [
     "CREATE TABLE session (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
     "CREATE TABLE user (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, hash TEXT, admin INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
     "CREATE TABLE team (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)",
@@ -197,6 +199,7 @@ const MIGRATIONS: [&str; 29] = [
     "CREATE TABLE sync_credential (vault TEXT NOT NULL, target TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL, origin TEXT NOT NULL, PRIMARY KEY (vault, target, field))",
     "CREATE TABLE sync_origin (vault TEXT NOT NULL, target TEXT NOT NULL, origin TEXT NOT NULL, admin INTEGER NOT NULL, PRIMARY KEY (vault, target))",
     "CREATE TABLE sync_key (vault TEXT PRIMARY KEY, identity TEXT NOT NULL, recipient TEXT NOT NULL, created_at INTEGER NOT NULL)",
+    "CREATE TABLE sync_reform (vault TEXT NOT NULL, target TEXT NOT NULL, path TEXT NOT NULL, raw TEXT NOT NULL, tag TEXT NOT NULL, left_there INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (vault, target, path))",
 ];
 
 /// What a session row is: a browser's cookie, or a device credential (RS1), sent only as

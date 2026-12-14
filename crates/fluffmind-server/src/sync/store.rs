@@ -332,12 +332,98 @@ impl Store {
             .map_err(|e| e.to_string())
     }
 
+    /// Encryption turned on or off (T1a): every synced file's remote copy in the old form (`raw`,
+    /// `sealed_before` adding `.age`) is kept with its tag, to delete once re-uploaded. A copy left
+    /// there earlier in the form the target now writes goes from the list (a plain remote file
+    /// again); one still pending refuses (`false`): the last change is not applied yet.
+    pub(crate) fn stage_reform(
+        &self,
+        vault: &str,
+        target: &str,
+        sealed_before: bool,
+    ) -> Result<bool, String> {
+        let mut conn = self.conn();
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        let pending: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM sync_reform WHERE vault = ?1 AND target = ?2 \
+                 AND left_there = 0",
+                params![vault, target],
+                |row| row.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if pending > 0 {
+            return Ok(false);
+        }
+        // The form now written is `!sealed_before`: `.age` names when it encrypts.
+        tx.execute(
+            "DELETE FROM sync_reform WHERE vault = ?1 AND target = ?2 \
+             AND (raw LIKE '%.age') = ?3",
+            params![vault, target, !sealed_before],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT OR REPLACE INTO sync_reform (vault, target, path, raw, tag) \
+             SELECT vault, target, path, CASE WHEN ?3 THEN path || '.age' ELSE path END, \
+             remote_tag FROM sync_state WHERE vault = ?1 AND target = ?2",
+            params![vault, target, sealed_before],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    /// The target's old-form copies: `(path, raw, tag, left_there)`.
+    pub(crate) fn reform(
+        &self,
+        vault: &str,
+        target: &str,
+    ) -> Result<Vec<(String, String, Tag, bool)>, String> {
+        let conn = self.conn();
+        let mut statement = conn
+            .prepare(
+                "SELECT path, raw, tag, left_there FROM sync_reform \
+                 WHERE vault = ?1 AND target = ?2 ORDER BY path",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = statement
+            .query_map(params![vault, target], |row| {
+                Ok((row.get(0)?, row.get(1)?, Tag(row.get(2)?), row.get(3)?))
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+    }
+
+    /// An old-form copy deleted (`left = false`), or left there because it changed (`true`).
+    pub(crate) fn settle_reform(
+        &self,
+        vault: &str,
+        target: &str,
+        path: &str,
+        left: bool,
+    ) -> Result<(), String> {
+        let sql = match left {
+            true => "UPDATE sync_reform SET left_there = 1 WHERE vault = ?1 AND target = ?2 AND path = ?3",
+            false => "DELETE FROM sync_reform WHERE vault = ?1 AND target = ?2 AND path = ?3",
+        };
+        self.conn()
+            .execute(sql, params![vault, target, path])
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
     /// A removed target: its state, its last run, its credentials and its origin rule go (not
     /// the vault's identity, O1a).
     pub(crate) fn forget_sync_target(&self, vault: &str, target: &str) -> Result<(), String> {
         let mut conn = self.conn();
         let tx = conn.transaction().map_err(|e| e.to_string())?;
-        for table in ["sync_state", "sync_run", "sync_credential", "sync_origin"] {
+        for table in [
+            "sync_state",
+            "sync_run",
+            "sync_credential",
+            "sync_origin",
+            "sync_reform",
+        ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE vault = ?1 AND target = ?2"),
                 params![vault, target],
