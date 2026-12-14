@@ -112,8 +112,9 @@ No ambient authority. A plugin reaches the world only through the host imports i
    credentials).
 4. **Update** = a new package with a new hash: the same review; grants that grow are highlighted. *Technical
    choice:* the previous hash is kept until the new one is enabled.
-5. **Uninstall** (owner P4, 2026-12-14) deletes the plugin's secrets, and its settings with it. A module only
-   turned off keeps both (ADR-031 § 1.4).
+5. **Uninstall** (owner P4, 2026-12-14) deletes the plugin's secrets. A module only turned off keeps them
+   (ADR-031 § 1.4). What happens to its non-secret settings (the `[[vaults.sync]]` entries naming it) is open,
+   decided in plugins-0.
 
 ### 4. WIT world and versioning
 
@@ -136,14 +137,25 @@ interface types {
   /// One remote file. `tag` is opaque (ETag, or Last-Modified + size): the host only compares it for equality.
   record entry { path: string, size: u64, tag: string }
 
+  /// The precondition of every `put` (the host's `sync::Put`): an upload never replaces a version the
+  /// engine has not seen.
+  variant put-mode {
+    /// Only where nothing is (WebDAV / S3 `If-None-Match: *`).
+    create,
+    /// Only over this tag (`If-Match`).
+    over(string),
+  }
+
   variant backend-error {
     not-found,
-    /// `if-match` did not hold, or the destination exists.
-    conflict,
+    /// A precondition no longer holds: `over` / `if-match` met another tag, or `create` found a file
+    /// (another device's, or a case-insensitive name twin).
+    changed,
     /// 401: the host stops the target as `signed-out` until its credentials change (ADR-031 § 2.8).
-    unauthorized,
+    unauthorized(string),
     /// 403: the host stops the target as `forbidden` until its credentials change (ADR-031 § 2.8).
-    forbidden,
+    forbidden(string),
+    /// The remote refused the size (413, a quota).
     too-large,
     other(string),
   }
@@ -182,17 +194,17 @@ interface host {
 
 /// Transport only: the host's sync engine (ADR-031 § 2) plans, keeps state, writes conflict copies and guards deletes.
 interface backend {
-  use types.{entry, backend-error};
+  use types.{entry, put-mode, backend-error};
 
   /// Reachability and credentials check, no change on the remote (ADR-031's `probe`: Test connection, first run).
   probe: func() -> result<_, backend-error>;
-  /// Every file under `prefix`. A cut listing must be an error, never a partial list.
-  %list: func(prefix: string) -> result<list<entry>, backend-error>;
-  stat: func(path: string) -> result<option<entry>, backend-error>;
+  /// Every file under the target's location. A cut listing must be an error, never a partial list.
+  %list: func() -> result<list<entry>, backend-error>;
   get: func(path: string) -> result<list<u8>, backend-error>;
-  /// Returns the new tag. `if-match` = the tag the host expects on the remote (none: create or replace).
-  put: func(path: string, bytes: list<u8>, if-match: option<string>) -> result<string, backend-error>;
-  delete: func(path: string) -> result<_, backend-error>;
+  /// Writes under `mode`'s precondition, else `changed`; never an unconditional replace. Returns the new tag.
+  put: func(path: string, bytes: list<u8>, mode: put-mode) -> result<string, backend-error>;
+  /// Only over `if-match`, the tag the host last saw (else `changed`); none = no precondition, as the host's `delete`.
+  delete: func(path: string, if-match: option<string>) -> result<_, backend-error>;
 }
 
 world sync-backend {
@@ -201,15 +213,21 @@ world sync-backend {
 }
 ```
 
-How the adapter maps this world onto ADR-031's `SyncBackend` (*technical choice*):
+How the adapter maps this world onto the shipped `SyncBackend` (`crates/fluffmind-server/src/sync/mod.rs`;
+*technical choice*):
 
 | `SyncBackend` | World |
 | ------------- | ----- |
-| `list`, `get`, `put` (with `If-Match`), `delete` | the export of the same name |
-| `probe` | `probe` |
-| `rename` | always `Unsupported`: the engine falls back to delete + create (ADR-031 § 2.4) |
-| `caps` | fixed by the adapter: conditional `put`, no `rename` |
-| 401 / 403 handling | `unauthorized` → `signed-out`, `forbidden` → `forbidden` (ADR-031 § 2.8) |
+| `list()`, `get(path)`, `probe()` | `list()`, `get(path)`, `probe()` |
+| `put(path, body, Put::Create)` / `Put::Over(tag)` | `put(path, bytes, create)` / `put(path, bytes, over(tag))` |
+| `delete(path, if_match)` | `delete(path, if-match)` |
+| `rename` | always `Unsupported`: the engine falls back to create + delete (ADR-031 § 2.4) |
+| `caps` | fixed by the adapter: `rename: false` |
+| `BackendError` | `not-found` → `NotFound`, `changed` → `Precondition`, `unauthorized` → `SignedOut` (target `signed-out`), `forbidden` → `Forbidden` (target `forbidden`, ADR-031 § 2.8), `too-large` and `other` → `Other` |
+
+The preconditions cross the boundary as the engine set them; the plugin must send them to the remote (`If-None-Match:
+*`, `If-Match`). plugins-0's tests check it against a fake remote (a `create` over an existing file and an `over` or
+`delete` with a stale tag must answer `changed`).
 
 Whole files cross the boundary as `list<u8>` (a 64 KB copy is ~50 µs, measured); ADR-031 caps pulled files at
 25 MiB. Streaming waits for a later version (WASI 0.3 streams).
@@ -225,7 +243,9 @@ Whole files cross the boundary as `list<u8>` (a 64 KB copy is ~50 µs, measured)
   and secrets kept).
 - A `sync-backend` plugin becomes a sync target kind: `[[vaults.sync]] kind = "<plugin id>"`. The engine calls it
   through the § 4 adapter, so the planner, `sync_state`, conflict copies, the mass-delete guard, the
-  one-two-way-source rule and the sync write path stay host code: a plugin cannot lose an edit by itself.
+  one-two-way-source rule and the sync write path stay host code. Local edits cannot be lost by a plugin (it never
+  writes vault files); on the remote, the engine's preconditions hold only if the plugin forwards them (§ 4), so
+  a plugin that drops them can overwrite a remote edit, as any backend bug could.
 - Install and the instance switch are admin actions (A7a); device credentials get 403; plugin routes are never
   relayed to a remote vault (a remote's plugins are its own). Each new route gets a `server.rs::need` class and
   rows in `tests/solo_lock.rs` and `tests/team_mode.rs`.
@@ -283,9 +303,9 @@ Phases 1 and 2 are the owner's P5 (2026-12-14).
   majors mean bump work; JS / TS plugins are heavy and unverified; a granted origin can still receive what the
   plugin is handed (exfiltration is visible, not prevented).
 - **Constraint**: the image is a static musl build with `plugins` on — wasmtime's build script needs a musl C
-  compiler (the image builds on Alpine): verify in plugins-0. macOS
-  notarised builds — cranelift writes executable memory; the hardened runtime may need the
-  `com.apple.security.cs.allow-jit` entitlement: verify in plugins-0, else Pulley. Windows and aarch64 unverified.
+  compiler (the image builds on Alpine): verify in plugins-0. The macOS builds are signed and notarised with the
+  hardened runtime, and cranelift writes executable memory: they may need the `com.apple.security.cs.allow-jit`
+  entitlement (verify in plugins-0, else Pulley). Windows and aarch64 unverified.
   Host imports are the attack surface: each new import needs its own review and tests that refuse misuse.
 
 ## References

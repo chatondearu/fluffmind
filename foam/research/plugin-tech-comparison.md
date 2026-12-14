@@ -348,7 +348,7 @@ Follow-up owner decisions on ADR-032's open questions, 2026-12-14:
 - **P2 (c)**: a plugin's network grants come from both the origins declared in its manifest and the user-entered
   location URL; each must be accepted by the owner; exact origins.
 - **P3 (a)**: the host supports WIT world versions N and N-1.
-- **P4 (a)**: uninstalling a plugin deletes its secrets (and settings).
+- **P4 (a)**: uninstalling a plugin deletes its secrets (non-secret settings: open, ADR-032 § 3.5).
 - **P5 (a)**: distribution by local file or URL (hash-pinned), plus a curated GitHub list.
 
 The options as drafted, recommendation first:
