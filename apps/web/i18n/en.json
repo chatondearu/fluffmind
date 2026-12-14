@@ -792,6 +792,11 @@
       "snapshotJustNow": "Snapshot just now",
       "specialFolders": "Show special folders",
       "specialFoldersHelp": "Shows the attachments folders and the templates folder in the file tree. Off hides them and what they hold; every other folder stays. Kept in this browser only.",
+      "tabs": {
+        "general": "General",
+        "label": "Vault settings",
+        "sync": "Synchronisation"
+      },
       "templates": "Templates folder",
       "templatesHelp": "Notes in this folder are offered by New note from template and /template",
       "templatesPlaceholder": "templates",

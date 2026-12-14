@@ -58,9 +58,9 @@ function onKeydown(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="team">
+  <div class="settings-tabbed">
     <h1>{{ t('settings.team.title') }}</h1>
-    <div v-if="!mobile" class="team-tabs" role="tablist" :aria-label="t('settings.team.title')" @keydown="onKeydown">
+    <div v-if="!mobile" class="settings-tabs" role="tablist" :aria-label="t('settings.team.title')" @keydown="onKeydown">
       <button
         v-for="k in tabs"
         :id="`team-tab-${k}`"
@@ -81,7 +81,7 @@ function onKeydown(event: KeyboardEvent) {
       <SettingsTeamAccess v-else-if="tab === 'access'" :users="users" :teams="teams" :grants="grants" :vaults="owned" :admin="admin" @changed="load" />
       <SettingsTeamInvites v-else :vaults="owned" :stamp="stamp" @invite="inviting = true" />
     </div>
-    <div v-if="mobile" class="team-tabs" role="tablist" :aria-label="t('settings.team.title')" @keydown="onKeydown">
+    <div v-if="mobile" class="settings-tabs" role="tablist" :aria-label="t('settings.team.title')" @keydown="onKeydown">
       <button
         v-for="k in tabs"
         :id="`team-tab-${k}`"

@@ -85,7 +85,8 @@ test(...item('found.buttons', 'button variants and labelled icon buttons'), asyn
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Revoke' })).toHaveCSS('background-color', ERROR)
   await page.keyboard.press('Escape')
 
-  await ui.go('/settings/vault')
+  // The app's Git block sits in Settings → Vault's Synchronisation tab (PRD-050 B9a); the prototype has none.
+  await ui.go(ui.target === 'app' ? '/settings/vault?tab=sync' : '/settings/vault')
   await expect(page.getByRole('button', { name: 'Snapshot now' })).toHaveCSS('border-top-color', 'rgb(143, 139, 132)')
 })
 

@@ -82,7 +82,8 @@ test('github: clone a repository, apply a new version from the banner, see it in
     await page.goto(`${url}/v/notes/n/later`)
     await expect(page.getByRole('main').getByRole('heading', { level: 1 }).first()).toHaveText('Later')
 
-    await page.goto(`${url}/settings/vault`)
+    // The GitHub panel lives in Settings → Vault's Synchronisation tab (PRD-050 B9a).
+    await page.goto(`${url}/settings/vault?tab=sync`)
     const content = page.getByTestId('settings-content')
     await expect(content.getByRole('heading', { name: 'GitHub repository' })).toBeVisible()
     await expect(content).toContainText('git@github.com:o/notes.git')

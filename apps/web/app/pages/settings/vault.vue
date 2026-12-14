@@ -12,7 +12,26 @@ import { parseRoots } from '../../utils/settings'
 // "Remove vault…", which drops the entry and never deletes the folder.
 const { t } = useI18n()
 const toast = useToast()
+const route = useRoute()
+const router = useRouter()
+const mobile = useMobile()
 const { vault, team, admin, session } = await useSettings()
+
+// Tabs (PRD-050 B9a): General · Synchronisation, kept in `?tab=sync` so a link opens it.
+type Tab = 'general' | 'sync'
+const tabs: Tab[] = ['general', 'sync']
+const tab = computed<Tab>(() => route.query.tab === 'sync' ? 'sync' : 'general')
+function selectTab(k: Tab) {
+  router.replace({ query: { ...route.query, tab: k === 'general' ? undefined : k } })
+}
+function onTabKeydown(event: KeyboardEvent) {
+  const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0
+  if (!step) return
+  event.preventDefault()
+  const next = tabs[(tabs.indexOf(tab.value) + step + tabs.length) % tabs.length]!
+  selectTab(next)
+  nextTick(() => document.getElementById(`vault-tab-${next}`)?.focus())
+}
 
 interface Entry { id: string, name?: string | null, path: string, contentRoots: string[], git: string, gitInit: boolean }
 const id = computed(() => vault.value?.id ?? '')
@@ -155,7 +174,7 @@ async function remove() {
 </script>
 
 <template>
-  <div>
+  <div class="settings-tabbed">
     <h1>{{ t('settings.vault.title', { name: vault?.name ?? id }) }}</h1>
     <template v-if="server">
       <SettingsRemoteVault :server="server" />
@@ -168,90 +187,128 @@ async function remove() {
       <p v-if="notice" class="help settings-notice">
         {{ notice }}
       </p>
-      <div class="field">
-        <FluffmindTextField v-model="name" :label="t('settings.vault.name')" :disabled="!editable" @change="save" />
+      <!-- Below 768px the tabs sit after the panel, as Settings → Team's (DOM order = visual order). -->
+      <div v-if="!mobile" class="settings-tabs" role="tablist" :aria-label="t('settings.vault.tabs.label')" @keydown="onTabKeydown">
+        <button
+          v-for="k in tabs"
+          :id="`vault-tab-${k}`"
+          :key="k"
+          type="button"
+          role="tab"
+          :aria-selected="tab === k"
+          aria-controls="vault-panel"
+          :tabindex="tab === k ? 0 : -1"
+          @click="selectTab(k)"
+        >
+          {{ t(`settings.vault.tabs.${k}`) }}
+        </button>
       </div>
-      <div class="field">
-        <FluffmindTextField :model-value="entry?.path ?? ''" :label="t('settings.vault.folder')" :help="t('settings.vault.folderHelp')" disabled />
-      </div>
-      <div class="field">
-        <FluffmindTextField v-model="roots" :label="t('settings.vault.roots')" :help="t('settings.vault.rootsHelp')" :placeholder="t('settings.vault.rootsPlaceholder')" :disabled="!editable" @change="save" />
-      </div>
-      <div class="field">
-        <FluffmindTextField v-model="templates" :label="t('settings.vault.templates')" :help="t('settings.vault.templatesHelp')" :placeholder="t('settings.vault.templatesPlaceholder')" :disabled="!templatesEditable" @change="saveTemplates" />
-      </div>
-      <SettingsSpecialFolders :vault="id" />
-
-      <h2>{{ t('settings.vault.git') }}</h2>
-      <p class="help">
-        {{ t('settings.vault.gitHelp') }}
-      </p>
-      <FluffmindRadioGroup
-        v-model="git"
-        :label="t('settings.vault.git')"
-        label-hidden
-        :disabled="!editable"
-        :help="hasGit ? undefined : t('settings.vault.noGit')"
-        :options="[
-          { value: 'off', label: t('settings.vault.gitOff') },
-          { value: 'commit', label: t('settings.vault.gitCommit'), disabled: !hasGit },
-          { value: 'sync', label: t('settings.vault.gitSync'), disabled: !hasGit },
-        ]"
-        @update:model-value="save"
-      />
-      <div class="settings-status">
-        <span class="dot" :class="statusDot" aria-hidden="true" />
-        <span>{{ statusText }}</span>
-        <FluffmindButton variant="secondary" :disabled="!owner || snapshotting" @click="snapshotNow">
-          <span class="i-lucide-git-commit-horizontal" aria-hidden="true" />
-          {{ t('sync.snapshotNow') }}
-        </FluffmindButton>
-      </div>
-
-      <SettingsVaultGithub
-        v-if="github"
-        :vault="id"
-        :status="github"
-        :can-edit="editable"
-        @changed="(next) => { github = next; snapshot = next.snapshot }"
-      />
-
-      <template v-if="agents !== null">
-        <h2>{{ t('settings.agents.title') }}</h2>
-        <FluffmindCheckbox
-          :model-value="agents"
-          :label="t('settings.agents.enable', { name: vault?.name ?? id })"
-          :help="`${t('settings.agents.enableHelp')} ${t('settings.agents.cli', { url: ENV.url, token: ENV.token })}`"
-          @update:model-value="setAgents"
-        />
-      </template>
-
-      <template v-if="editable">
-        <h2>{{ t('settings.vault.danger') }}</h2>
-        <div class="setting">
-          <div>
-            <div class="setting-title">
-              {{ t('settings.vault.removeTitle') }}
-            </div>
-            <p class="help">
-              {{ t('settings.vault.removeHelp') }}
-            </p>
+      <div id="vault-panel" role="tabpanel" :aria-labelledby="`vault-tab-${tab}`">
+        <template v-if="tab === 'general'">
+          <div class="field">
+            <FluffmindTextField v-model="name" :label="t('settings.vault.name')" :disabled="!editable" @change="save" />
           </div>
-          <FluffmindButton variant="danger" @click="removing = true">
-            {{ t('settings.vault.remove') }}
-          </FluffmindButton>
-        </div>
-        <FluffmindConfirmDialog
-          v-model:open="removing"
-          :title="t('settings.vault.removeConfirm', { name })"
-          :description="t('settings.vault.removeDescription')"
-          :confirm-label="t('settings.vault.removeAction')"
-          :cancel-label="t('dialog.cancel')"
-          :close-label="t('common.close')"
-          danger
-          @confirm="remove"
-        />
-      </template>
+          <div class="field">
+            <FluffmindTextField :model-value="entry?.path ?? ''" :label="t('settings.vault.folder')" :help="t('settings.vault.folderHelp')" disabled />
+          </div>
+          <div class="field">
+            <FluffmindTextField v-model="roots" :label="t('settings.vault.roots')" :help="t('settings.vault.rootsHelp')" :placeholder="t('settings.vault.rootsPlaceholder')" :disabled="!editable" @change="save" />
+          </div>
+          <div class="field">
+            <FluffmindTextField v-model="templates" :label="t('settings.vault.templates')" :help="t('settings.vault.templatesHelp')" :placeholder="t('settings.vault.templatesPlaceholder')" :disabled="!templatesEditable" @change="saveTemplates" />
+          </div>
+          <SettingsSpecialFolders :vault="id" />
+
+          <!-- Agents stay on the Vault page, not a tab (PRD-050 Q7a). -->
+          <template v-if="agents !== null">
+            <h2>{{ t('settings.agents.title') }}</h2>
+            <FluffmindCheckbox
+              :model-value="agents"
+              :label="t('settings.agents.enable', { name: vault?.name ?? id })"
+              :help="`${t('settings.agents.enableHelp')} ${t('settings.agents.cli', { url: ENV.url, token: ENV.token })}`"
+              @update:model-value="setAgents"
+            />
+          </template>
+
+          <template v-if="editable">
+            <h2>{{ t('settings.vault.danger') }}</h2>
+            <div class="setting">
+              <div>
+                <div class="setting-title">
+                  {{ t('settings.vault.removeTitle') }}
+                </div>
+                <p class="help">
+                  {{ t('settings.vault.removeHelp') }}
+                </p>
+              </div>
+              <FluffmindButton variant="danger" @click="removing = true">
+                {{ t('settings.vault.remove') }}
+              </FluffmindButton>
+            </div>
+            <FluffmindConfirmDialog
+              v-model:open="removing"
+              :title="t('settings.vault.removeConfirm', { name })"
+              :description="t('settings.vault.removeDescription')"
+              :confirm-label="t('settings.vault.removeAction')"
+              :cancel-label="t('dialog.cancel')"
+              :close-label="t('common.close')"
+              danger
+              @confirm="remove"
+            />
+          </template>
+        </template>
+
+        <template v-else>
+          <h2>{{ t('settings.vault.git') }}</h2>
+          <p class="help">
+            {{ t('settings.vault.gitHelp') }}
+          </p>
+          <FluffmindRadioGroup
+            v-model="git"
+            :label="t('settings.vault.git')"
+            label-hidden
+            :disabled="!editable"
+            :help="hasGit ? undefined : t('settings.vault.noGit')"
+            :options="[
+              { value: 'off', label: t('settings.vault.gitOff') },
+              { value: 'commit', label: t('settings.vault.gitCommit'), disabled: !hasGit },
+              { value: 'sync', label: t('settings.vault.gitSync'), disabled: !hasGit },
+            ]"
+            @update:model-value="save"
+          />
+          <div class="settings-status">
+            <span class="dot" :class="statusDot" aria-hidden="true" />
+            <span>{{ statusText }}</span>
+            <FluffmindButton variant="secondary" :disabled="!owner || snapshotting" @click="snapshotNow">
+              <span class="i-lucide-git-commit-horizontal" aria-hidden="true" />
+              {{ t('sync.snapshotNow') }}
+            </FluffmindButton>
+          </div>
+
+          <SettingsVaultGithub
+            v-if="github"
+            :vault="id"
+            :status="github"
+            :can-edit="editable"
+            @changed="(next) => { github = next; snapshot = next.snapshot }"
+          />
+        </template>
+      </div>
+      <div v-if="mobile" class="settings-tabs" role="tablist" :aria-label="t('settings.vault.tabs.label')" @keydown="onTabKeydown">
+        <button
+          v-for="k in tabs"
+          :id="`vault-tab-${k}`"
+          :key="k"
+          type="button"
+          role="tab"
+          :aria-selected="tab === k"
+          aria-controls="vault-panel"
+          :tabindex="tab === k ? 0 : -1"
+          @click="selectTab(k)"
+        >
+          {{ t(`settings.vault.tabs.${k}`) }}
+        </button>
+      </div>
     </template>
   </div>
 </template>

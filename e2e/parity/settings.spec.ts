@@ -83,12 +83,26 @@ test(...item('settings.vault', 'Vault: fields, Git snapshots, Snapshot now, owne
   await expect(page.getByLabel('Folder', { exact: true })).toHaveAccessibleDescription(/never deleted/)
   await expect(page.getByLabel('Content roots')).toBeEditable()
   // Not in the prototype (PRD-049 § 6): the vault's owners set its templates folder.
-  if (ui.target === 'app')
+  if (ui.target === 'app') {
     await expect(page.getByLabel('Templates folder')).toBeEditable()
+    // PRD-050 B9a (app only, the prototype has no tabs): General keeps the fields and Agents (Q7a),
+    // Synchronisation holds the Git block, and the tab survives a reload (`?tab=sync`).
+    const tabs = page.getByRole('tablist', { name: 'Vault settings' })
+    await expect(tabs.getByRole('tab')).toHaveText(['General', 'Synchronisation'])
+    await expect(page.getByRole('checkbox', { name: /Allow agents on/ })).toBeVisible()
+    await expect(page.getByRole('radiogroup', { name: 'Git snapshots' })).toHaveCount(0)
+    await tabs.getByRole('tab', { name: 'Synchronisation' }).click()
+    await expect(page).toHaveURL(/[?&]tab=sync/)
+    await page.reload()
+    await expect(page.getByRole('tab', { name: 'Synchronisation' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByLabel('Name', { exact: true })).toHaveCount(0)
+  }
   await expect(page.getByRole('radiogroup', { name: 'Git snapshots' }).getByRole('radio', { name: 'Commit locally' })).toBeChecked()
   await page.getByRole('button', { name: 'Snapshot now' }).click()
   await expect(page.getByRole('status')).toContainText('Snapshot committed')
   await expect(page.getByTestId('settings-content')).toContainText('Snapshot just now')
+  if (ui.target === 'app')
+    await page.getByRole('tab', { name: 'General' }).click()
   await page.getByRole('button', { name: 'Remove vault…' }).click()
   const dialog = page.getByRole('dialog', { name: /Remove .*Handbook/ })
   await expect(dialog).toContainText('stay on disk')

@@ -356,8 +356,12 @@ a class in `server.rs::need` and a row in its route-table tests.
   team mode, admins or vault owners) and picks the vault Vault and Agents show (current, else
   last visited, else first). It runs its composables before its `await`: vue-i18n and
   `useState` need the setup context. Styles: `assets/css/settings.css`.
-- Below 768px (`useMobile()`) the section strip, the Team tabs and each section's primary
-  button are rendered after what they follow (DOM order = visual order), not moved with CSS.
+- Below 768px (`useMobile()`) the section strip, the Team and Vault tabs (`.settings-tabs` in a
+  `.settings-tabbed` section) and each section's primary button are rendered after what they
+  follow (DOM order = visual order), not moved with CSS.
+- Settings → Vault (PRD-050 B9a, card sync-0) is General · Synchronisation; the tab is in the
+  URL (`/settings/vault?tab=sync`). Synchronisation holds Git snapshots and `SettingsVaultGithub`;
+  the Agents block stays in General (Q7a). A remote vault has no tabs (`SettingsRemoteVault`).
 - Selects whose value matters (roles, access, vault) are native `<select class="settings-select">`.
 - Secrets (a new agent token) show once in a `SecretBox`, never in a toast. Invitation links
   are copied only from the dialog that creates them: the binary keeps them hashed.
