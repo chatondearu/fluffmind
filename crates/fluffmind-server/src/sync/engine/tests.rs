@@ -172,7 +172,7 @@ async fn a_file_gone_between_walk_and_read_is_unknown() {
     let (_, target, spec) = find(&state, "notes", "nas").unwrap();
     let vault = server::vault(&state, "notes").unwrap();
     let store = state.store().unwrap();
-    let settings = settings_for(spec.module, &target, Vec::new());
+    let settings = settings_for(spec.module, &target, Vec::new(), net::Rule::Open);
     let backend = (spec.build)(&settings).unwrap();
     let mut run = Run {
         state: &state,
