@@ -1,6 +1,6 @@
 # ADR-031 — Built-in modules (registry, enablement, schema settings) and one sync engine for WebDAV and S3
 
-- **Status**: proposed (owner decisions 2026-12-13: [[../prd/PRD-050-sync-backends|PRD-050]] § Decisions; sub-questions Q1–Q11 answered the same day, all option a, O1–O2 on 2026-12-14; the points marked *technical choice* are the planner's, open to review)
+- **Status**: accepted 2026-12-14 (owner decisions 2026-12-13: [[../prd/PRD-050-sync-backends|PRD-050]] § Decisions; sub-questions Q1–Q11 answered the same day, all option a, O1–O2 on 2026-12-14; shipped with PRs #325–#342; the points marked *technical choice* are the planner's, open to review; § 1.1 amended by [[ADR-032-plugin-runtime-wasm-components|ADR-032]])
 - **Date**: 2026-12-13
 - **Tags**: #architecture #modules #sync #storage #security
 - **PRD**: [[../prd/PRD-050-sync-backends|PRD-050]] · Plan: [[../plans/PLAN-050-sync-backends|PLAN-050]] · Board: [[../board/epic-sync-modules|epic-sync-modules]] · Research: [[../research/plugins-and-modules|plugins and modules]]

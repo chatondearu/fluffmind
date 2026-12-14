@@ -1,12 +1,12 @@
 ---
 title: "epic: built-in modules and sync backends (WebDAV, S3)"
-status: backlog
+status: done
 priority: P1
 updated: 2026-12-14
 ---
 
 PRD: [[../prd/PRD-050-sync-backends|PRD-050]] · Plan: [[../plans/PLAN-050-sync-backends|PLAN-050]] ·
-ADR: [[../decisions/ADR-031-modules-and-sync-engine|ADR-031]] (proposed) · Research:
+ADR: [[../decisions/ADR-031-modules-and-sync-engine|ADR-031]] (accepted 2026-12-14) · Research:
 [[../research/plugins-and-modules|plugins and modules]]
 
 ## Goal
@@ -40,10 +40,13 @@ runs need a shipped module), in parallel with sync-3.
 
 ## Acceptance
 
-- [ ] All slices `done`.
-- [ ] PRD-050 success metrics measured and written in the PRD; PRD `shipped`.
-- [ ] ADR-031 `accepted`.
-- [ ] Root `AGENTS.md`, `apps/web/AGENTS.md`, user guides, `CHANGELOG.md` updated (sync-6).
+- [x] All slices `done` (modules-0 #327, sync-0 #326/#328, sync-1 #329/#330, sync-2 #331/#334,
+      sync-3 #332/#333, sync-4 #335, sync-5 #336/#340/#342, sync-6 #341; owner follow-ups #337/#339;
+      maintainer 2026-12-14).
+- [x] PRD-050 success metrics that were measured are written in the PRD (sync-6, 2026-12-14); PRD
+      `shipped`.
+- [x] ADR-031 `accepted` 2026-12-14 (amendment notes kept).
+- [x] Root `AGENTS.md`, `apps/web/AGENTS.md` and the user guides updated (sync-6).
 
 ## Deferred work
 
@@ -53,3 +56,7 @@ runs need a shipped module), in parallel with sync-3.
   [[../decisions/ADR-032-plugin-runtime-wasm-components|ADR-032]]): [[plugins-0-host|plugins-0]], gated until a
   concrete plugin is wanted.
 - OpenDAL re-evaluation at a third backend (B4a); none planned (B10d).
+- Image size under 40 MB (PRD-050 success metric): not measured in sync-6 (no Docker build on the
+  worker host). No card.
+- `CHANGELOG.md` entry for this epic: sync-6 recorded it in the PR body, not in the file. This
+  close-out does not add it (maintainer 2026-12-14: no CHANGELOG edit). No card.

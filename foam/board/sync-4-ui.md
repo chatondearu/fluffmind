@@ -1,6 +1,6 @@
 ---
 title: "feat(web): Synchronisation tab targets (status, forms, Test connection, Sync now, Conflicts)"
-status: review
+status: done
 priority: P1
 updated: 2026-12-14
 blocked_by: [sync-0-settings-tab, sync-1-engine, sync-2-webdav]

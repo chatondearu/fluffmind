@@ -1,6 +1,6 @@
 ---
 title: "feat(server,web): built-in module registry, [modules] allowlist, per-vault switch and Modules pages"
-status: review
+status: done
 priority: P1
 updated: 2026-12-14
 blocked_by: [sync-0-settings-tab]

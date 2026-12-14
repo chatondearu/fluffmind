@@ -1,6 +1,6 @@
 ---
 title: "feat(web): Settings → Vault tab strip with a Synchronisation tab holding Git and GitHub"
-status: review
+status: done
 priority: P1
 updated: 2026-12-14
 ---
