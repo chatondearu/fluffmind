@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { CALLOUT, EMBED, frontmatterEnd, linkAt, TAG, WIKILINK } from './matchers'
+import { CALLOUT, EMBED, frontmatterEnd, linkAt, markdownDestAt, TAG, WIKILINK } from './matchers'
 
 // The prototype's sample note (prototypes/markdown-source-view/sample.js, PR #270).
 const SAMPLE = `---
@@ -75,6 +75,19 @@ describe('linkAt', () => {
     expect(linkAt(line, 38)).toBeNull()
     expect(linkAt('[[ |x]]', 2)).toBeNull()
     expect(linkAt('[[open', 2)).toBeNull()
+  })
+})
+
+describe('markdownDestAt', () => {
+  const line = 'See [Index](../index.md) and [Vision](<../product/vision.md#H>) plus [y](old/n.md#top "T").'
+  it('gives the destination, angles and a title included in the click, an image left out', () => {
+    expect(markdownDestAt(line, line.indexOf('Index'))).toBe('../index.md')
+    expect(markdownDestAt(line, line.indexOf('../index.md'))).toBe('../index.md')
+    expect(markdownDestAt(line, line.indexOf('Vision'))).toBe('<../product/vision.md#H>')
+    expect(markdownDestAt(line, line.indexOf('"T"'))).toBe('old/n.md#top')
+    const image = '![pic](a.png) [n](n.md)'
+    expect(markdownDestAt(image, 2)).toBeNull()
+    expect(markdownDestAt(image, image.indexOf('[n]'))).toBe('n.md')
   })
 })
 

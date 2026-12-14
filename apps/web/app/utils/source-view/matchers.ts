@@ -17,8 +17,11 @@ export const TAG = /(?<=^|\p{White_Space})#[\p{Alphabetic}\p{N}_/-]+/gmu
 /** Where a link opened from the source view goes (card markdown-source-wikilink-click). */
 export type LinkOpen = 'here' | 'tab' | 'right'
 
-/** The note pane's link opener, given to the source view (`NotePane` provides it). */
-export const openSourceLink: InjectionKey<(target: string, how: LinkOpen) => void> = Symbol('openSourceLink')
+/**
+ * The note pane's link opener, given to the source view (`NotePane` provides it).
+ * `markdown`: the destination of a `[text](url)` link, not a wikilink target.
+ */
+export const openSourceLink: InjectionKey<(target: string, how: LinkOpen, kind?: 'markdown') => void> = Symbol('openSourceLink')
 
 /**
  * The target of the wikilink or embed (`[[t]]`, `[[t|alias]]`, `![[t]]`) around character `offset`
@@ -29,6 +32,44 @@ export function linkAt(line: string, offset: number): string | null {
   for (const m of line.matchAll(/!?\[\[([^\]\n]+)\]\]/g)) {
     if (offset < m.index) break
     if (offset <= m.index + m[0].length) return m[1]!.split('|')[0]!.trim() || null
+  }
+  return null
+}
+
+/** A destination at the start of `source`: `<…>`, else up to a space or an unopened `)` (`embed.ts`). */
+function destinationLength(source: string): number {
+  const angled = /^<(?:\\.|[^\\>])*>/.exec(source)
+  if (angled) return angled[0].length
+  let depth = 0
+  let i = 0
+  for (; i < source.length && !/\s/.test(source[i]!); i++) {
+    if (source[i] === '\\') i++
+    else if (source[i] === '(') depth++
+    else if (source[i] === ')' && depth-- === 0) break
+  }
+  return i
+}
+
+/**
+ * The destination of the Markdown link (`[text](url)`, `[text](<url>)`) around `offset`
+ * (the label, the destination and the closing `)` included). An image `![…](…)` is not one.
+ * Null when no link is there. The pane resolves a `.md` destination; this only finds the text.
+ */
+export function markdownDestAt(line: string, offset: number): string | null {
+  for (const m of line.matchAll(/(?<!!)\[[^\]\n]*\]\(/g)) {
+    const start = m.index ?? 0
+    if (offset < start) break
+    const destAt = start + m[0].length
+    const rest = line.slice(destAt)
+    const len = destinationLength(rest)
+    const dest = rest.slice(0, len)
+    let end = destAt + len
+    if (rest[len] === ' ' || rest[len] === '\t') {
+      const close = rest.indexOf(')', len)
+      if (close !== -1) end = destAt + close + 1
+    }
+    else if (rest[len] === ')') end = destAt + len + 1
+    if (offset <= end && dest) return dest
   }
   return null
 }

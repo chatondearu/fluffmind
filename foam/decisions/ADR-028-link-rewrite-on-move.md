@@ -7,6 +7,7 @@
 - **Amends**: [[ADR-026-vault-attachments|ADR-026]] § 1 ("never … renamed or moved by the app; a note's rename … leaves them alone") and § 2 ("the server's wikilink resolver … unchanged"): a folder the user moves takes its attachments with it, links to them are rewritten, and the server gets a port of the attachment resolver for that; PRD-046 Q2 ("no link rewrite on move in v1") is superseded by D2a
 - **Amended by**: [[ADR-029-attachments-next-to-notes|ADR-029]] (2026-12-10): an attachment can be the moved item on its own (`PATCH /api/attachments/{*path}`), through the same job and oracle
 - **Amended** (2026-12-14, card [[../board/wikilink-path-forms|wikilink-path-forms]], owner L1a–L4a): a wikilink also resolves by a unique path suffix and by a `./` or `../` path from the linking note; a rewritten link keeps that form. See the amendment below. The sentences in § 2–3 that say "exact id, else basename" and "a path gets the full new path" are the 2026-12-09 rule.
+- **Amended** (2026-12-14, card [[../board/markdown-note-links|markdown-note-links]]): a click on a relative Markdown `.md` link opens the note the rewrite would read
 - **Builds on**: [[ADR-021-rust-core-single-binary|ADR-021]] (vault write lock, atomic writes, snapshot), [[ADR-025-remote-servers-local-proxy|ADR-025]] (relay), the lossless-save rules of [[../board/lossless-blocks-save|lossless-blocks-save]] (#217, #218) and [[../board/editor-callouts|editor-callouts]] (#222)
 
 ## Context
@@ -263,6 +264,20 @@ Owner decisions L1a–L4a, card [[../board/wikilink-path-forms|wikilink-path-for
    the move) and a suffix stays a suffix while it still names exactly one note; otherwise the full
    path, as the collateral rule. The oracle ("resolves before → resolves after, the same item, the
    same way") includes these ways. The shared table `wikilink-resolution.json` pins the cases.
+
+## Opening a Markdown link (2026-12-14)
+
+Card [[../board/markdown-note-links|markdown-note-links]]. The rewrite already reads a relative
+Markdown link to a note (`World::note_link`: percent-decoded, `?` and `#` cut, relative to the
+linking note's folder, else from the vault root, a trailing `.md` dropped). The SPA click, in
+Rendered mode and in the source view, uses that reading, so the click and a later move agree.
+
+- An `<angle>` destination is unwrapped first, as the parser does before `note_link`.
+- A destination that climbs above the vault matches nothing and does not fall through to a root
+  note of the same name.
+- No matching note creates nothing. The click says the note was not found.
+- An attachment still opens its media page. An external URL, a `/…` path and a `#…` fragment
+  stay with the browser. Embeds are untouched. The `.md` suffix is case-sensitive.
 
 ## Consequences
 
