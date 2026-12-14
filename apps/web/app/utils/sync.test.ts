@@ -7,7 +7,7 @@ import type { RunStatus, SyncTarget } from './sync'
 import { newTargetId, snapshotTone, syncRights, syncSummary, targetBody, targetKinds, targetTone, targetValues, twoWaySource, vaultFileLink } from './sync'
 
 function target(id: string, status: RunStatus, extra: Partial<SyncTarget> = {}, conflicts = 0): SyncTarget {
-  return { id, kind: 'webdav', mode: 'backup', interval: 5, settings: {}, secrets: {}, status: { status, summary: { conflicts } }, ...extra }
+  return { id, kind: 'webdav', mode: 'backup', interval: 5, encrypt: false, settings: {}, secrets: {}, status: { status, summary: { conflicts } }, ...extra }
 }
 
 describe('status summary', () => {

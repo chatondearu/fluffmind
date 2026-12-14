@@ -79,6 +79,12 @@
 .sync-conflicts li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--fm-space-xs); overflow-wrap: anywhere; }
 .sync-conflicts a { color: var(--fm-link); font-family: var(--fm-font-mono); font-size: var(--fm-text-caption); }
 .sync-pair { color: var(--fm-slate); }
+/* Encryption (card sync-5, DESIGN.md `sync-key`): the vault's key, created or imported in the add form. */
+.sync-key { display: grid; gap: var(--fm-space-xs); justify-items: start; margin-bottom: var(--fm-space-sm); padding: var(--fm-space-sm); border: 0.0625rem solid var(--fm-hairline); border-radius: var(--fm-radius-md); background: var(--fm-surface); }
+.sync-key > * { max-width: 100%; }
+.sync-key p { margin: 0; }
+.settings-content .sync-key-recipient { font-family: var(--fm-font-mono); font-size: var(--fm-text-caption); overflow-wrap: anywhere; }
+.settings-content .sync-encrypted { display: flex; align-items: center; gap: var(--fm-space-xxs); }
 
 /* Section tabs (Team, Vault): the prototype's underline tabs. */
 .settings-tabs { display: flex; gap: var(--fm-space-sm); margin-bottom: var(--fm-space-sm); border-bottom: 0.0625rem solid var(--fm-hairline); }

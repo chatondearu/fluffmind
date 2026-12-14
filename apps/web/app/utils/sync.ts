@@ -34,6 +34,8 @@ export interface SyncTarget {
   kind: string
   mode: SyncMode
   interval: number
+  /** Stored as `age` ciphertext, `<path>.age` (card sync-5); set when the target is added. */
+  encrypt: boolean
   settings: Record<string, unknown>
   secrets: Record<string, { set: boolean }>
   status: TargetStatus
