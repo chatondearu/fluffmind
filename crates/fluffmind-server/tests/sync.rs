@@ -952,6 +952,25 @@ async fn the_old_form_deletes_wait_for_their_own_confirm() {
     assert_eq!(files(&env.path("remote")), ["a.md.age", "b.md.age"]);
 }
 
+/// Review of #336 (round 4): a synced file the run cannot read after a toggle (here grown past
+/// the 25 MiB cap) is still in the vault: its old-form copy, the only remote copy, stays.
+#[tokio::test]
+async fn an_old_form_copy_stays_while_its_file_cannot_be_reuploaded() {
+    let env = Env::new("");
+    env.write("notes/a.md", "a");
+    env.write("notes/big.pdf", "small for now");
+    env.target("nas", "sync", "remote").await;
+    assert_eq!(env.run("nas").await["status"], "ok");
+    std::fs::write(env.path("notes/big.pdf"), vec![b'x'; 25 * 1024 * 1024 + 1]).unwrap();
+    new_key(&env).await;
+    assert_eq!(set_encrypt(&env, "nas", true).await.0, StatusCode::OK);
+    assert_eq!(env.run("nas").await["status"], "paused");
+    let outcome = env.confirm("nas").await;
+    assert_eq!(outcome["summary"]["deletedRemote"], 1, "{outcome}");
+    assert_eq!(files(&env.path("remote")), ["a.md.age", "big.pdf"]);
+    assert_eq!(env.read("remote/big.pdf").unwrap(), "small for now");
+}
+
 /// The 25 MiB cap applies to plaintext both ways: a file its uploader may send (exactly 25 MiB,
 /// a larger ciphertext) is pulled by the other device, never skipped for the `age` overhead.
 #[tokio::test]

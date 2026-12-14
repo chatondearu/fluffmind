@@ -447,6 +447,9 @@ impl Run<'_> {
         if let Some(stopped) = self.check_key(&remote, &rows).await {
             return stopped;
         }
+        // Every file the walk found, known this run or not (over the cap, unreadable, gone
+        // mid-run): its old-form copy is never deleted as if the vault no longer had it.
+        let present: HashSet<String> = files.iter().map(|f| f.path.clone()).collect();
         let (local, unknown) = self.hashed(files, &rows).await;
         // A file this run cannot know is never absent: its key stays out of this run's plan on
         // every side (an unreadable one is listed in `errors`, so the run fails and backs off).
@@ -496,7 +499,6 @@ impl Run<'_> {
                 conflicts: Vec::new(),
             };
         }
-        let present: HashSet<String> = local.iter().map(|l| l.path.clone()).collect();
         let mut stop = self.apply(actions).await.err();
         if stop.is_none() {
             stop = self.settle_reform(reform, &present).await.err();
