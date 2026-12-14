@@ -71,8 +71,8 @@ Sync a vault to WebDAV or S3, and a link that names a note by its path now opens
 
 ### Development
 
-- Browser tests cover sync end to end against WebDAV and S3, including a 5 000-note first
-  sync (#341).
+- Browser tests cover sync end to end against WebDAV and S3, and CI measures a 5 000-note first
+  sync against WebDAV (#341).
 - Modules and sync are specified in PRD-050 and ADR-031 (#317, #325, #345). Plugin research
   (#316, #322). ADR-032: third-party plugins will be WASM components; that code is not in this
   release (#338).
