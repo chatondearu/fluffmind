@@ -7,7 +7,7 @@ import { expect, freePort, test } from './parity'
 const NOTES: Record<string, string> = {
   'index': '# Index\n',
   'product/vision': '# Vision\n',
-  'guides/page': '# Page\n\n[Index](../index.md) [Vision](<../product/vision.md>) [Gone](../missing.md) [Web](https://example.com/a.md)\n',
+  'guides/page': '# Page\n\n[Index](../index.md)\n\n[Vision](<../product/vision.md>)\n\n[Gone](../missing.md)\n\n[Web](https://example.com/a.md)\n',
 }
 
 test('a markdown link opens the note; a missing path creates nothing', async ({ page }) => {
@@ -46,7 +46,8 @@ test('a markdown link opens the note; a missing path creates nothing', async ({ 
     await expect(web).toHaveAttribute('target', '_blank')
 
     await page.keyboard.press('ControlOrMeta+Shift+M')
-    await page.locator('.cm-content').getByText('Vision', { exact: true }).click({ modifiers: ['ControlOrMeta'] })
+    // A source line is full width: click the label, not the middle of the line box.
+    await page.locator('.cm-line', { hasText: 'product/vision' }).click({ modifiers: ['ControlOrMeta'], position: { x: 24, y: 8 } })
     await expect(page).toHaveURL(vision)
   }
   finally {
