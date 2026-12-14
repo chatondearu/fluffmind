@@ -655,6 +655,9 @@ ADR-024 (credential handling pattern), ADR-025 (remote credentials) and ADR-028 
 - Zero lost edits in the engine's conflict matrix tests and in a two-device e2e (edit the same
   note offline on both, sync both: one original + one conflict copy).
 - Release binary grows by less than 2 MB (measured, D4) and the image stays under 40 MB.
+  - sync-2 (`webdav`, 2026-12-14): +119 808 bytes (18 372 816 → 18 492 624, `cargo build
+    --release -p fluffmind-server`, linux-x64 glibc, no SPA embedded); `quick-xml` and
+    `percent-encoding` were already in the lock file.
 
 ## Sources (web research 2026-12-13)
 

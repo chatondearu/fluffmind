@@ -40,7 +40,9 @@ and writers and up see its status and resolve its conflicts.
 - [ ] A writer sees status and conflicts and no form; a reader sees neither (Q6a); a secret is never
       shown.
 - [ ] `cda-design-loop` 375 / 768 / 1440, both themes, on a binary with the WebDAV module enabled;
-      `pnpm lint`, `typecheck`, `test` green.
+      `pnpm lint`, `typecheck`, `test` green. It includes the `webdav` schema form (`SchemaForm`
+      with url, folder, user, password): sync-2 ran the loop on the two Modules pages, where no
+      page mounts `SchemaForm` yet (deferred from sync-2).
 
 ## Guard tests
 
