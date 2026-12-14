@@ -51,12 +51,25 @@ async fn call(app: &Router, method: Method, uri: &str, body: Option<Value>) -> (
 }
 
 #[tokio::test]
-async fn the_shipped_binary_has_no_module_yet() {
+async fn the_shipped_modules_start_off() {
     let (_root, app) = solo(false);
-    assert_eq!(
-        call(&app, Method::GET, "/api/modules", None).await,
-        (StatusCode::OK, json!([]))
-    );
+    let (status, modules) = call(&app, Method::GET, "/api/modules", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let ids: Vec<&str> = modules
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["s3"]);
+    for module in modules.as_array().unwrap() {
+        assert_eq!(module["instance"], false, "{module}");
+        assert!(module["vaults"]
+            .as_object()
+            .unwrap()
+            .values()
+            .all(|on| on == false));
+    }
     let on = Some(json!({ "enabled": true }));
     for uri in ["/api/admin/modules/test", "/api/vaults/notes/modules/test"] {
         let (status, _) = call(&app, Method::PUT, uri, on.clone()).await;

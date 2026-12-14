@@ -19,7 +19,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use hmac::{Hmac, Mac};
 use quick_xml::events::Event;
@@ -142,7 +142,6 @@ const PART_SIZE: usize = 8 * 1024 * 1024;
 const ERROR_CAP: usize = 64 * 1024;
 const PAGE_CAP: usize = 8 * 1024 * 1024;
 const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-const USER_AGENT: &str = concat!("FluffMind/", env!("CARGO_PKG_VERSION"));
 
 /// What a store answered to the conditional requests of `detect`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -209,17 +208,10 @@ fn build(settings: &Settings) -> Result<Box<dyn SyncBackend>, String> {
         .map(str::trim)
         .filter(|r| !r.is_empty())
         .unwrap_or(DEFAULT_REGION);
-    // reqwest's rustls without its default provider (aws-lc-rs): ring, once per process.
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let http = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        // A proxy would be one more host seeing the signed requests.
-        .no_proxy()
-        .user_agent(USER_AGENT)
-        .connect_timeout(Duration::from_secs(15))
-        .read_timeout(Duration::from_secs(60))
-        .build()
-        .map_err(|_| "The HTTP client does not start (TLS setup)".to_string())?;
+    // The origin rule applies to the host actually requested (the bucket's own, virtual-hosted).
+    let requested = Url::parse(&format!("{}://{host}/", endpoint.scheme()))
+        .map_err(|_| "\"bucket\" does not make a host name with this endpoint".to_string())?;
+    let http = super::net::client(&settings.net, &requested)?;
     Ok(Box::new(S3 {
         http,
         scheme: endpoint.scheme().to_string(),
