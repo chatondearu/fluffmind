@@ -40,8 +40,9 @@ struct Dav {
     fail_folder: Option<String>,
     /// Every call answers 403.
     forbidden: bool,
-    /// A `PUT` whose parent folder is missing answers 403, not 409 (Apache 2.4.37).
-    missing_parent_403: bool,
+    /// A missing parent folder answers 403 to a `PUT` and 500 to a `MOVE`, not 409 (Apache
+    /// 2.4.37).
+    apache_missing_parent: bool,
     /// Another device creates this path just before a `MOVE` onto it.
     race_move_to: Option<String>,
     /// `PROPFIND Depth: 1` calls.
@@ -181,7 +182,7 @@ impl Dav {
             },
             "PUT" => {
                 if !self.dirs.contains(parent(&path)) {
-                    return status(match self.missing_parent_403 {
+                    return status(match self.apache_missing_parent {
                         true => StatusCode::FORBIDDEN,
                         false => StatusCode::CONFLICT,
                     });
@@ -243,7 +244,10 @@ impl Dav {
                     return status(StatusCode::PRECONDITION_FAILED);
                 }
                 if !self.dirs.contains(parent(&destination)) {
-                    return status(StatusCode::CONFLICT);
+                    return status(match self.apache_missing_parent {
+                        true => StatusCode::INTERNAL_SERVER_ERROR,
+                        false => StatusCode::CONFLICT,
+                    });
                 }
                 let file = self.files.remove(&path).unwrap();
                 self.files.insert(destination, file);
@@ -619,12 +623,12 @@ async fn round_trip_with_a_recursive_listing() {
     assert_eq!(server.dav().depth1, 0);
 }
 
-/// Apache's answers: no `Depth: infinity`, and a 403 for a `PUT` into a missing folder.
+/// Apache's answers: no `Depth: infinity`, a 403 (`PUT`) or a 500 (`MOVE`) into a missing folder.
 #[tokio::test]
 async fn a_refused_recursive_listing_walks_folder_by_folder() {
     let server = Server::fake(|dav| {
         dav.refuse_infinity = true;
-        dav.missing_parent_403 = true;
+        dav.apache_missing_parent = true;
     })
     .await;
     round_trip(&server).await;

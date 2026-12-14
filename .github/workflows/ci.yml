@@ -110,20 +110,6 @@ jobs:
             target
           key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
 
-      # shortcut: temporary diagnosis of the WebDAV container's MOVE answers, removed before merge.
-      - name: WebDAV probe (debug)
-        run: |
-          set -x
-          A="-s -i -u fluffmind:webdav-ci-password"
-          U=http://127.0.0.1:8081
-          curl $A -X PUT --data x $U/m1.md || true
-          curl $A -X MOVE -H "Destination: $U/m2.md" -H 'Overwrite: F' $U/m1.md || true
-          curl $A -X MOVE -H "Destination: $U/gone/m3.md" -H 'Overwrite: F' $U/m2.md || true
-          curl $A -X MKCOL $U/gone/ || true
-          curl $A -X MOVE -H "Destination: $U/gone/m3.md" -H 'Overwrite: F' $U/m2.md || true
-          curl $A -X PROPFIND -H 'Depth: 0' $U/gone/m3.md || true
-          docker logs "$(docker ps -q | head -n1)" 2>&1 | tail -n 20 || true
-
       - name: Format
         run: cargo fmt --check
 
