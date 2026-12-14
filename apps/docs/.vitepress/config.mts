@@ -25,6 +25,8 @@ export default defineConfig({
           { text: 'Templates', link: '/guide/templates' },
           { text: 'Self-hosting', link: '/guide/self-hosting' },
           { text: 'Connect to a remote server', link: '/guide/remote-servers' },
+          { text: 'Sync with WebDAV or S3', link: '/guide/sync' },
+          { text: 'Syncthing and rclone', link: '/guide/sync-interop' },
           { text: 'Agent access: MCP, CLI & skill', link: '/guide/agents' },
           { text: 'MCP for AI agents', link: '/guide/mcp' },
         ],

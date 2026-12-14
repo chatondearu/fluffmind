@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "fluffmind",
+      "credentials": [{ "accessKey": "fluffmind", "secretKey": "s3-ci-secret" }],
+      "actions": ["Admin", "Read", "List", "Tagging", "Write"]
+    }
+  ]
+}
