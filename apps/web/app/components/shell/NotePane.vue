@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { FluffmindButton } from '@fluffmind/design-system/src/components'
+import { FluffmindButton, useToast } from '@fluffmind/design-system/src/components'
 import { attachmentLinkTarget } from '@fluffmind/editor-blocks/src/files'
 import { useI18n } from 'vue-i18n'
 
 import { changedNotes, changedVaults, noteKey, openNote } from '../../composables/useOpenNotes'
 import { fileOpen, resolveAttachment } from '../../utils/attachments'
 import { remoteFailure } from '../../utils/remotes'
-import { isBoard, resolveWikilink, type NoteDetail, wikilinkNote } from '../../utils/shell'
+import { isBoard, resolveWikilink, type NoteDetail, wikilinkHasPath, wikilinkNote } from '../../utils/shell'
 import { openSourceLink, type LinkOpen } from '../../utils/source-view/matchers'
 
 // One pane of the note view: a region named after the note, its header, then the note
@@ -14,6 +14,7 @@ import { openSourceLink, type LinkOpen } from '../../utils/source-view/matchers'
 const props = defineProps<{ vault: string, id: string, pane: 0 | 1 }>()
 
 const { t } = useI18n()
+const toast = useToast()
 const { noteShown, closeSplit, openSplit, go, createNote, itemMoved } = useShell()
 const { readOnly } = useVaults()
 const { data: vaultData } = useVaultNotes(() => props.vault)
@@ -130,8 +131,14 @@ function openFile(path: string, how: LinkOpen) {
 
 /** A wikilink target opens its note (right pane: always from pane 1); unresolved, a writer creates it. */
 function openLink(target: string, how: LinkOpen) {
-  const id = resolveWikilink(target, vaultData.value?.notes ?? [])
+  const id = resolveWikilink(target, vaultData.value?.notes ?? [], props.id)
   if (!id) {
+    // A path (`folder/note`, `./note`, `../note`) creates nothing: the click used to POST that
+    // id, and a missing folder came back as the generic "That did not work".
+    if (wikilinkHasPath(target)) {
+      toast.show(t('notePage.linkNotFound', { path: wikilinkNote(target) }), 'error')
+      return
+    }
     // `[[n#Heading]]` to a missing note creates `n`; `[[#Heading]]` names no note.
     const name = wikilinkNote(target)
     if (name && !readOnly.value) void createNote(props.vault, name)

@@ -76,7 +76,9 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   frontmatter `title`, else a first-line `# ` heading, else the file name, mirrored by
   `apps/web/app/utils/note-title.ts` on one case table, `utils/fixtures/note-titles.json` —
   wikilinks (the parse keeps `#Heading` / `#^block`; `Resolver::resolve` and the SPA's
-  `resolveWikilink` cut the target at its first `#`, never at a bare `^`), `content_roots`, a
+  `resolveWikilink` cut the target at its first `|` then its first `#`, never at a bare `^`;
+  then the exact id, a `./` or `../` path from the linking note, a unique path suffix, else a
+  unique bare name — the SPA also matches any case and a title; card `wikilink-path-forms`), `content_roots`, a
   `notify` watcher) and serves list + read. Since R2b it
   serves backlinks (on read), `…/graph`, `…/search` and an SSE stream `GET /core/v1/events`
   (one event per change made through its API). Since R3 a vault entry may set
@@ -367,8 +369,9 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   resolve after to the same item **the same way**, per resolver (the index's `Resolver`, and ports
   of the SPA's `resolveWikilink` (any case, titles; its first of several counts as unresolved) and
   `resolveAttachment`); an exact path must stay exact (the index finding `[[old/n]]` by its
-  basename is not enough), a bare name stays while unique, else full path (the collateral
-  case: bare links to another note made ambiguous). The three tables in
+  basename is not enough), a `./` or `../` link stays relative to the note that holds it, a path
+  suffix stays a suffix while it still names exactly one note, a bare name stays while unique,
+  else full path (the collateral case: a bare name or a suffix made ambiguous). The three tables in
   `apps/web/app/utils/fixtures/` (`wikilink-resolution`, `attachment-resolution`,
   `link-encoding`) are run by `cargo test` and `vitest`: change a resolver, change its table.
   New text keeps the author's form (`.md`, `!`, `#…`, `|alias`, spacing, `<angle>`, `./`,

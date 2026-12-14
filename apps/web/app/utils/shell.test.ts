@@ -55,8 +55,9 @@ describe('resolveWikilink', () => {
 
   // The binary's link rewrite (`relink.rs`) runs the same table with its port of this rule and
   // the index's (ADR-028 § 2): the drift between them is pinned there.
-  it.each(wikilinkTable.cases)('$case', ({ target, spa }) => {
-    expect(resolveWikilink(target, wikilinkTable.notes)).toBe(spa)
+  it.each(wikilinkTable.cases)('$case', (row) => {
+    const from = 'from' in row ? row.from : undefined
+    expect(resolveWikilink(row.target, wikilinkTable.notes, from)).toBe(row.spa)
   })
 })
 

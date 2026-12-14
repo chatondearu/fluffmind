@@ -8,7 +8,15 @@
     { "id": "t", "title": "Title Of Note" },
     { "id": "x/Same", "title": "Shared" },
     { "id": "y/other", "title": "Shared" },
-    { "id": "b", "title": "B" }
+    { "id": "b", "title": "B" },
+    { "id": "foam/product/vision", "title": "Vision" },
+    { "id": "foam/myproduct/vision", "title": "My product vision" },
+    { "id": "foam/product/note", "title": "Product note" },
+    { "id": "foam/index", "title": "Foam index" },
+    { "id": "product/visionary", "title": "Visionary" },
+    { "id": "a/product/plan", "title": "Plan A" },
+    { "id": "b/product/plan", "title": "Plan B" },
+    { "id": "elsewhere/plan", "title": "product/plan" }
   ],
   "cases": [
     { "case": "exact id", "target": "guides/onboarding", "index": "guides/onboarding", "spa": "guides/onboarding" },
@@ -27,6 +35,19 @@
     { "case": "path with .md: the SPA only", "target": "guides/onboarding.md", "index": null, "spa": "guides/onboarding" },
     { "case": "a wrong folder: the index falls back to the basename", "target": "wrong/onboarding", "index": "guides/onboarding", "spa": null },
     { "case": "spaces around: trimmed", "target": "  roadmap ", "index": "roadmap", "spa": "roadmap" },
-    { "case": "unknown", "target": "glossary", "index": null, "spa": null }
+    { "case": "unknown", "target": "glossary", "index": null, "spa": null },
+    { "case": "unique path suffix ([[product/vision]] and ![[product/vision]])", "target": "product/vision", "index": "foam/product/vision", "spa": "foam/product/vision" },
+    { "case": "suffix with a heading", "target": "product/vision#Heading", "index": "foam/product/vision", "spa": "foam/product/vision" },
+    { "case": "suffix with an alias", "target": "product/vision|Vision & positioning", "index": "foam/product/vision", "spa": "foam/product/vision" },
+    { "case": "suffix with a heading and an alias", "target": "product/vision#H|Vision", "index": "foam/product/vision", "spa": "foam/product/vision" },
+    { "case": "suffix in another case: the SPA only", "target": "Product/Vision", "index": null, "spa": "foam/product/vision" },
+    { "case": "ambiguous path suffix stays unresolved", "target": "product/plan", "index": null, "spa": null },
+    { "case": "segment boundary: duct/vision is not a suffix of product/vision", "target": "duct/vision", "index": null, "spa": null },
+    { "case": "relative ./ from the linking note", "from": "foam/product/note", "target": "./vision", "index": "foam/product/vision", "spa": "foam/product/vision" },
+    { "case": "relative ../", "from": "foam/product/note", "target": "../index", "index": "foam/index", "spa": "foam/index" },
+    { "case": "relative ./ with a heading and an alias ([[./vision#H|Vision]] and ![[./vision]])", "from": "foam/product/note", "target": "./vision#H|Vision", "index": "foam/product/vision", "spa": "foam/product/vision" },
+    { "case": "relative ./ in another case: the SPA only", "from": "foam/product/note", "target": "./Vision", "index": null, "spa": "foam/product/vision" },
+    { "case": "relative ./ with .md: the SPA only", "from": "foam/product/note", "target": "./vision.md", "index": null, "spa": "foam/product/vision" },
+    { "case": "relative above the vault root", "from": "foam/index", "target": "../../vision", "index": null, "spa": null }
   ]
 }

@@ -25,7 +25,7 @@ job. Add a fixture note for every parser edge case you fix.
 ## Known differences
 
 The recorded answers have 1–2 removed and graph lists stored order-free (3); 4–9 are not exercised by the fixture; 10 is covered by `cargo test`
-(`parser.rs`, `index.rs`); 11 and 12 were applied to the recorded answers with `--update`.
+(`parser.rs`, `index.rs`); 11, 12 and 13 were applied to the recorded answers with `--update`.
 
 1. **No `filePath` in list items and backlinks.** It is an absolute server path; the
    core keeps it private. The UI does not read it.
@@ -69,3 +69,11 @@ The recorded answers have 1–2 removed and graph lists stored order-free (3); 4
     to `index`, `projets/beta/plan` and `notes/meeting`, which list it as a backlink and get
     graph edges; `[[#Heading links]]` (this note's own heading) names no note. The case table is
     `apps/web/app/utils/fixtures/wikilink-resolution.json`.
+13. **Path suffixes and relative links** (owner decision 2026-12-14, `foam/board/wikilink-path-forms.md`).
+    Node resolved a wikilink by full path or by a unique bare file name, so `[[../index]]` in
+    `notes/path-links` named nothing (`index` is also `projets/index`). The binary resolves a
+    `./` or `../` path from the linking note's folder, so that link is `index`, which lists
+    `notes/path-links` as a backlink and gets a graph edge. `[[beta/plan]]` is `projets/beta/plan`
+    by its unique file name either way; `[[../../missing]]` is above the vault root and names
+    nothing. The new note also matches the capped `q=note` search, which then ends before
+    `notes/todo`. The case table is `apps/web/app/utils/fixtures/wikilink-resolution.json`.

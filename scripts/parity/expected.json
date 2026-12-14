@@ -19,6 +19,7 @@
     "Link edge cases",
     "link-in-heading",
     "meeting",
+    "Path links",
     "plan",
     "Projets",
     "Scalars",
@@ -137,6 +138,11 @@
         "statut": "done",
         "start": "2024-1-5 9:00:00 +01:00"
       }
+    },
+    "notes/path-links": {
+      "id": "notes/path-links",
+      "title": "Path links",
+      "frontmatter": {}
     },
     "projets/beta/plan": {
       "id": "projets/beta/plan",
@@ -627,6 +633,11 @@
           }
         },
         {
+          "id": "notes/path-links",
+          "title": "Path links",
+          "frontmatter": {}
+        },
+        {
           "id": "projets/index",
           "title": "Projets",
           "frontmatter": {}
@@ -812,6 +823,11 @@
         {
           "id": "notes/heading-links",
           "title": "Heading links",
+          "frontmatter": {}
+        },
+        {
+          "id": "notes/path-links",
+          "title": "Path links",
           "frontmatter": {}
         },
         {
@@ -1026,6 +1042,33 @@
       ]
     }
   },
+  "whole vault: read notes/path-links": {
+    "status": 200,
+    "body": {
+      "note": {
+        "id": "notes/path-links",
+        "title": "Path links",
+        "frontmatter": {},
+        "content": "# Path links\n\nA suffix ([[beta/plan|the plan]]), a relative link ([[../index]]) and one\nabove the vault ([[../../missing]]).\n"
+      },
+      "links": [
+        {
+          "target": "beta/plan",
+          "alias": "the plan",
+          "resolvedId": "projets/beta/plan"
+        },
+        {
+          "target": "../index",
+          "resolvedId": "index"
+        },
+        {
+          "target": "../../missing",
+          "resolvedId": null
+        }
+      ],
+      "backlinks": []
+    }
+  },
   "whole vault: read notes/does-not-exist": {
     "status": 404
   },
@@ -1050,6 +1093,7 @@
     "{\"id\":\"notes/link-in-heading\",\"title\":\"link-in-heading\"}",
     "{\"id\":\"notes/links-edge\",\"title\":\"Link edge cases\"}",
     "{\"id\":\"notes/meeting\",\"title\":\"meeting\"}",
+    "{\"id\":\"notes/path-links\",\"title\":\"Path links\"}",
     "{\"id\":\"notes/scalars\",\"title\":\"Scalars\"}",
     "{\"id\":\"notes/spaced name\",\"title\":\"spaced name\"}",
     "{\"id\":\"notes/thematic\",\"title\":\"thematic\"}",
@@ -1080,6 +1124,8 @@
     "{\"source\":\"notes/links-edge\",\"target\":\"notes/café\"}",
     "{\"source\":\"notes/meeting\",\"target\":\"index\"}",
     "{\"source\":\"notes/meeting\",\"target\":\"projets/alpha\"}",
+    "{\"source\":\"notes/path-links\",\"target\":\"index\"}",
+    "{\"source\":\"notes/path-links\",\"target\":\"projets/beta/plan\"}",
     "{\"source\":\"notes/spaced name\",\"target\":\"index\"}",
     "{\"source\":\"projets/alpha\",\"target\":\"projets/beta/plan\"}",
     "{\"source\":\"projets/beta/plan\",\"target\":\"notes/spaced name\"}",
@@ -1156,6 +1202,10 @@
         "title": "meeting"
       },
       {
+        "id": "notes/path-links",
+        "title": "Path links"
+      },
+      {
         "id": "notes/scalars",
         "title": "Scalars"
       },
@@ -1166,10 +1216,6 @@
       {
         "id": "notes/thematic",
         "title": "thematic"
-      },
-      {
-        "id": "notes/todo",
-        "title": "Todo (notes)"
       }
     ]
   },
@@ -1337,6 +1383,10 @@
       {
         "id": "notes/meeting",
         "title": "meeting"
+      },
+      {
+        "id": "notes/path-links",
+        "title": "Path links"
       },
       {
         "id": "projets/beta/plan",

@@ -472,7 +472,7 @@ impl Index {
             .map(|link| ResolvedLink {
                 target: link.target.clone(),
                 alias: link.alias.clone(),
-                resolved_id: resolver.resolve(&link.target).map(str::to_string),
+                resolved_id: resolver.resolve(id, &link.target).map(str::to_string),
             })
             .collect();
         // shortcut: resolves every link of the vault per read; cache the backlink map if
@@ -481,11 +481,11 @@ impl Index {
             .notes
             .iter()
             .filter(|(source, _)| source.as_str() != id)
-            .flat_map(|(_, entry)| {
+            .flat_map(|(source, entry)| {
                 entry
                     .links
                     .iter()
-                    .filter(|link| resolver.resolve(&link.target) == Some(id))
+                    .filter(|link| resolver.resolve(source, &link.target) == Some(id))
                     .map(|_| entry.summary.clone())
             })
             .collect();
@@ -526,10 +526,12 @@ impl Index {
             .flat_map(|(source, entry)| {
                 let resolver = &resolver;
                 entry.links.iter().filter_map(move |link| {
-                    resolver.resolve(&link.target).map(|target| GraphEdge {
-                        source: source.clone(),
-                        target: target.to_string(),
-                    })
+                    resolver
+                        .resolve(source, &link.target)
+                        .map(|target| GraphEdge {
+                            source: source.clone(),
+                            target: target.to_string(),
+                        })
                 })
             })
             .collect();
@@ -646,11 +648,49 @@ fn snippet(body: &str, needle: &str) -> Option<String> {
     Some(format!("{before}{text}{after}"))
 }
 
-/// Exact id first, else the one note with that basename (Foam/Obsidian short links). The
-/// link rewrite of a move (`relink.rs`) asks the same rule.
+/// Exact id, then a `./` or `../` path from the linking note, then one path suffix, else the
+/// one note with that basename (card wikilink-path-forms). The link rewrite (`relink.rs`) asks
+/// the same rule. The SPA also folds case and matches titles (`resolveWikilink`).
 pub(crate) struct Resolver<'a> {
     ids: HashSet<&'a str>,
     by_basename: HashMap<&'a str, Vec<&'a str>>,
+}
+
+/// How [`Resolver::resolve_in`] found the note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ResolveWay {
+    Exact,
+    Relative,
+    Suffix,
+    Name,
+}
+
+/// `a/./b/../c` → `a/c`. `None` when `..` climbs above the vault root (`relink.rs` uses this).
+pub(crate) fn normalize_note_path(path: &str) -> Option<String> {
+    let mut out: Vec<&str> = Vec::new();
+    for segment in path.split('/') {
+        match segment {
+            "" | "." => {}
+            ".." => {
+                out.pop()?;
+            }
+            other => out.push(other),
+        }
+    }
+    Some(out.join("/"))
+}
+
+/// `id` ends with `target` on a `/` boundary (`product/vision` matches `foam/product/vision`,
+/// not `foam/myproduct/vision` or `product/visionary`).
+pub(crate) fn ends_with_segment(id: &str, target: &str) -> bool {
+    match id.len().checked_sub(target.len().saturating_add(1)) {
+        Some(at) if id.as_bytes().get(at) == Some(&b'/') => id.ends_with(target),
+        _ => false,
+    }
+}
+
+fn is_relative_target(target: &str) -> bool {
+    target.starts_with("./") || target.starts_with("../")
 }
 
 impl<'a> Resolver<'a> {
@@ -671,18 +711,71 @@ impl<'a> Resolver<'a> {
         self.ids.contains(id)
     }
 
-    /// A wikilink target → note id: cut at the first `#` (`[[n#Heading]]`, `[[n#^block]]` link to
-    /// `n`), then the exact id, else the one note with that basename.
-    pub(crate) fn resolve(&self, target: &str) -> Option<&'a str> {
-        let target = target.split('#').next().unwrap_or_default().trim();
+    /// The target the index matches: cut at the first `|` (an alias), then the first `#`
+    /// (`[[n#Heading]]`, `[[n#^block]]` name `n`), trimmed. A trailing `.md` stays; the SPA drops it.
+    pub(crate) fn link_target(target: &str) -> &str {
+        target
+            .split('|')
+            .next()
+            .unwrap_or_default()
+            .split('#')
+            .next()
+            .unwrap_or_default()
+            .trim()
+    }
+
+    /// A wikilink target → note id, from the linking note `from` (its folder; `""` at the root).
+    /// Order: exact id, then a `./` or `../` path (unresolved above the vault root, and not by a
+    /// later rule), then the one note whose path ends with the target on a segment boundary,
+    /// then the one note with that basename. Several suffix matches stay unresolved.
+    pub(crate) fn resolve(&self, from: &str, target: &str) -> Option<&'a str> {
+        self.resolve_in(from, target).map(|(id, _)| id)
+    }
+
+    pub(crate) fn resolve_in(&self, from: &str, target: &str) -> Option<(&'a str, ResolveWay)> {
+        let target = Self::link_target(target);
+        if target.is_empty() {
+            return None;
+        }
         if let Some(id) = self.ids.get(target) {
-            return Some(id);
+            return Some((*id, ResolveWay::Exact));
+        }
+        if is_relative_target(target) {
+            return self
+                .relative(from, target)
+                .map(|id| (id, ResolveWay::Relative));
+        }
+        if target.contains('/') {
+            let mut hit: Option<&str> = None;
+            for id in &self.ids {
+                if ends_with_segment(id, target) {
+                    if hit.is_some() {
+                        return None;
+                    }
+                    hit = Some(*id);
+                }
+            }
+            if let Some(id) = hit {
+                return Some((id, ResolveWay::Suffix));
+            }
         }
         let basename = target.rsplit('/').next().unwrap_or(target);
         match self.by_basename.get(basename).map(Vec::as_slice) {
-            Some([id]) => Some(id),
+            Some([id]) => Some((*id, ResolveWay::Name)),
             _ => None,
         }
+    }
+
+    /// `./` and `../` from the linking note's folder. `None` above the vault root or when no
+    /// note has that exact id.
+    fn relative(&self, from: &str, target: &str) -> Option<&'a str> {
+        let folder = from.rsplit_once('/').map_or("", |(folder, _)| folder);
+        let joined = match folder.is_empty() {
+            true => target.to_string(),
+            false => format!("{folder}/{target}"),
+        };
+        let path = normalize_note_path(&joined)?;
+        self.ids.get(path.as_str()).copied()
     }
 }
 

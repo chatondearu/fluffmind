@@ -101,17 +101,25 @@ impl Files {
     }
 }
 
-/// How a link found its item: an exact path, a unique name (or title), a path relative to the
-/// note holding it, or from the vault root.
+/// How a link found its item: an exact path, a unique path suffix, a unique name (or title), a
+/// path relative to the note holding it, or from the vault root.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Way {
     Exact,
+    Suffix,
     Name,
     Relative,
     Root,
 }
 
 type Found = Option<(String, Way)>;
+
+/// A case-insensitive path suffix: none, one note, or several (which stay unresolved).
+enum SuffixHit {
+    None,
+    One(String),
+    Many,
+}
 
 /// The text after its last `/`.
 fn file_name(path: &str) -> &str {
@@ -125,17 +133,11 @@ fn folder_of(id: &str) -> &str {
 
 /// `a/./b/../c` → `a/c`; `None` when `..` climbs above the vault root (`attachments.ts`).
 fn normalize(path: &str) -> Option<String> {
-    let mut out: Vec<&str> = Vec::new();
-    for segment in path.split('/') {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                out.pop()?;
-            }
-            _ => out.push(segment),
-        }
-    }
-    Some(out.join("/"))
+    crate::index::normalize_note_path(path)
+}
+
+fn is_relative(target: &str) -> bool {
+    target.starts_with("./") || target.starts_with("../")
 }
 
 fn strip_md(text: &str) -> &str {
@@ -146,10 +148,11 @@ fn strip_md(text: &str) -> &str {
     }
 }
 
-/// A wikilink's target as the oracle reads it (ADR-028 § 2): cut at the first `#` (a heading
-/// or a block reference), trimmed, a trailing `.md` removed.
+/// A wikilink's target as the oracle reads it (ADR-028 § 2): cut at the first `|` (an alias),
+/// then the first `#` (a heading or a block reference), trimmed, a trailing `.md` removed.
 fn oracle_target(target: &str) -> &str {
-    let head = target.split('#').next().unwrap_or_default();
+    let head = target.split('|').next().unwrap_or_default();
+    let head = head.split('#').next().unwrap_or_default();
     strip_md(head.trim())
 }
 
@@ -287,14 +290,61 @@ impl<'a> World<'a> {
         }
     }
 
-    /// The index's rule (`index.rs`): exact id, else the one note with that basename.
-    fn index(&self, t: &str) -> Found {
-        let way = if self.index.has(t) {
-            Way::Exact
-        } else {
-            Way::Name
+    /// The index's rule (`index.rs`), from the linking note `from`.
+    fn index(&self, from: &str, t: &str) -> Found {
+        self.index.resolve_in(from, t).map(|(id, way)| {
+            (
+                id.to_string(),
+                match way {
+                    crate::index::ResolveWay::Exact => Way::Exact,
+                    crate::index::ResolveWay::Relative => Way::Relative,
+                    crate::index::ResolveWay::Suffix => Way::Suffix,
+                    crate::index::ResolveWay::Name => Way::Name,
+                },
+            )
+        })
+    }
+
+    /// One note whose path ends with `t` on a segment boundary, any case.
+    fn spa_suffix(&self, t: &str, notes: &Files) -> SuffixHit {
+        let lower = t.to_lowercase();
+        let mut found = None;
+        for (id, _) in &notes.notes {
+            if crate::index::ends_with_segment(&id.to_lowercase(), &lower) {
+                if found.is_some() {
+                    return SuffixHit::Many;
+                }
+                found = Some(id.clone());
+            }
+        }
+        match found {
+            Some(id) => SuffixHit::One(id),
+            None => SuffixHit::None,
+        }
+    }
+
+    /// `./` or `../` from `from`'s folder. Exact id, else the one note with that path in any case.
+    fn spa_relative(&self, from: &str, t: &str, notes: &Files) -> Found {
+        let folder = folder_of(from);
+        let joined = match folder.is_empty() {
+            true => t.to_string(),
+            false => format!("{folder}/{t}"),
         };
-        self.index.resolve(t).map(|id| (id.to_string(), way))
+        let path = normalize(&joined)?;
+        if self.index.has(&path) {
+            return Some((path, Way::Relative));
+        }
+        let lower = path.to_lowercase();
+        let mut found = None;
+        for (id, _) in &notes.notes {
+            if id.to_lowercase() == lower {
+                if found.is_some() {
+                    return None;
+                }
+                found = Some(id.clone());
+            }
+        }
+        found.map(|id| (id, Way::Relative))
     }
 
     /// The notes `resolveWikilink` matches past the exact id, in list order.
@@ -305,15 +355,57 @@ impl<'a> World<'a> {
         hits
     }
 
+    /// Past an exact id: a relative path, else one path suffix (several stay unresolved), else a
+    /// bare name or title. `names` is what a bare-name match does with several hits.
+    fn spa_rest(
+        &self,
+        from: &str,
+        t: &str,
+        notes: &Files,
+        names: impl Fn(&[usize]) -> Found,
+    ) -> Found {
+        if is_relative(t) {
+            return self.spa_relative(from, t, notes);
+        }
+        if t.contains('/') {
+            match self.spa_suffix(t, notes) {
+                SuffixHit::One(id) => return Some((id, Way::Suffix)),
+                SuffixHit::Many => return None,
+                SuffixHit::None => {}
+            }
+        }
+        names(&self.spa_matches(t))
+    }
+
     /// The SPA's rule, its first of several taken as unresolved (ADR-028 § 2).
-    fn spa(&self, t: &str, notes: &Files) -> Found {
+    fn spa(&self, from: &str, t: &str, notes: &Files) -> Found {
+        let t = oracle_target(t);
+        if t.is_empty() {
+            return None;
+        }
         if self.index.has(t) {
             return Some((t.to_string(), Way::Exact));
         }
-        match self.spa_matches(t).as_slice() {
+        self.spa_rest(from, t, notes, |hits| match hits {
             [i] => Some((notes.notes[*i].0.clone(), Way::Name)),
             _ => None,
+        })
+    }
+
+    /// `resolveWikilink`: the same rule, and the first of several bare names or titles.
+    #[cfg(test)]
+    fn shown(&self, from: &str, target: &str, notes: &Files) -> Option<String> {
+        let t = oracle_target(target);
+        if t.is_empty() {
+            return None;
         }
+        if self.index.has(t) {
+            return Some(t.to_string());
+        }
+        self.spa_rest(from, t, notes, |hits| {
+            hits.first().map(|i| (notes.notes[*i].0.clone(), Way::Name))
+        })
+        .map(|(id, _)| id)
     }
 
     /// The one attachment with that file name, any case.
@@ -443,8 +535,8 @@ impl<'a> Relink<'a> {
     }
 
     /// A wikilink's new target (`t`: `oracle_target`) and the item it names after the move, when
-    /// it must change (ADR-028 § 2–3).
-    fn wiki(&self, t: &str) -> Option<(String, Item)> {
+    /// it must change (ADR-028 § 2–3). `holder` is the note that holds the link, before the move.
+    fn wiki(&self, holder: &str, t: &str) -> Option<(String, Item)> {
         let ((b, bf), (a, af)) = (&self.before, &self.after);
         if type_of_name(file_name(t)).is_some() {
             let found = b.attachment("", t, true);
@@ -461,20 +553,33 @@ impl<'a> Relink<'a> {
             };
             return Some((new, Item::File(item)));
         }
-        let (index, spa) = (b.index(t), b.spa(t, bf));
+        let holder_after = self.note_after(holder);
+        let (index, spa) = (b.index(holder, t), b.spa(holder, t, bf));
         let item = index.as_ref().or(spa.as_ref())?.0.clone();
         let moved = |id: &str| self.note_after(id);
-        if kept(&index, a.index(t), moved) && kept(&spa, a.spa(t, af), moved) {
+        if kept(&index, a.index(&holder_after, t), moved)
+            && kept(&spa, a.spa(&holder_after, t, af), moved)
+        {
             return None;
         }
         let item = moved(&item);
-        // A path, or a link only the SPA found (a title, another case): the full path.
+        // A relative link stays relative to the note that holds it, from its folder after the move.
+        if is_relative(t) {
+            let mut new = relative_link(&holder_after, &item);
+            if !new.starts_with("../") {
+                new = format!("./{new}");
+            }
+            return Some((new, Item::Note(item)));
+        }
+        // A path (exact or a suffix that no longer names exactly one note), or a link only the
+        // SPA found (a title, another case): the full path. A suffix that still does is `kept`.
         if t.contains('/') || index.is_none() {
             return Some((item.clone(), Item::Note(item)));
         }
         let base = file_name(&item);
         let finds = |found: Found| found.is_some_and(|(id, _)| id == item);
-        let new = match finds(a.index(base)) && finds(a.spa(base, af)) {
+        let new = match finds(a.index(&holder_after, base)) && finds(a.spa(&holder_after, base, af))
+        {
             true => base.to_string(),
             false => item.clone(),
         };
@@ -504,13 +609,14 @@ impl<'a> Relink<'a> {
     }
 
     /// Whether a rewritten wikilink target finds `item` after the move: both resolvers for a
-    /// note, the attachment rule for a file.
-    fn wiki_finds(&self, t: &str, item: &Item) -> bool {
+    /// note, the attachment rule for a file. `holder` is the note that holds the link, after
+    /// the move.
+    fn wiki_finds(&self, holder: &str, t: &str, item: &Item) -> bool {
         let (a, af) = &self.after;
         match item {
             Item::Note(id) => {
                 let finds = |found: Found| found.is_some_and(|(found, _)| found == *id);
-                finds(a.index(t)) && finds(a.spa(t, af))
+                finds(a.index(holder, t)) && finds(a.spa(holder, t, af))
             }
             Item::File(path) => a
                 .attachment("", t, true)
@@ -544,7 +650,7 @@ impl<'a> Relink<'a> {
             let inner = &value[start + 2..*target_end];
             let target = oracle_target(inner);
             let Some((new, item)) = (!target.is_empty())
-                .then(|| self.wiki(target))
+                .then(|| self.wiki(id, target))
                 .flatten()
                 .filter(|(new, _)| new != target)
             else {
@@ -556,7 +662,9 @@ impl<'a> Relink<'a> {
             let at = start + 2 + lead;
             if new.contains(NOT_IN_WIKILINKS) {
                 refuse("wikilink-chars");
-            } else if oracle_target(&written) != new || !self.wiki_finds(&new, &item) {
+            } else if oracle_target(&written) != new
+                || !self.wiki_finds(&self.note_after(id), &new, &item)
+            {
                 refuse("lost-item");
             }
             out.push((at..at + target.len(), new));
@@ -652,7 +760,7 @@ impl<'a> Relink<'a> {
                 let target = text.trim();
                 links.iter().any(|l| {
                     !oracle_target(&l.target).is_empty()
-                        && self.wiki(oracle_target(&l.target)).is_some()
+                        && self.wiki(holder, oracle_target(&l.target)).is_some()
                 }) || (in_scope(target) && self.dest(holder, target).is_some())
             }
             Value::Array(items) => items.iter().any(|v| self.frontmatter_links(v, holder)),
@@ -679,7 +787,7 @@ impl<'a> Relink<'a> {
         for link in &scan.wikis {
             let mut inner = link.inner.clone();
             let new = (!link.target.is_empty())
-                .then(|| self.wiki(&link.target))
+                .then(|| self.wiki(id, &link.target))
                 .flatten()
                 .filter(|(new, _)| *new != link.target);
             if let Some((new, item)) = new {
@@ -687,7 +795,7 @@ impl<'a> Relink<'a> {
                 // `#` `^` start a heading or a block reference, `|` an alias.
                 if new.contains(NOT_IN_WIKILINKS) {
                     refuse("wikilink-chars");
-                } else if oracle_target(&inner) != new || !self.wiki_finds(&new, &item) {
+                } else if oracle_target(&inner) != new || !self.wiki_finds(&holder, &new, &item) {
                     refuse("lost-item");
                 }
                 match &link.span {
@@ -1176,12 +1284,91 @@ mod tests {
         let m = mv("old/n", "new/n", false);
         let after = before.after(&m, None);
         assert_eq!(
-            World::new(&after).index("old/n"),
+            World::new(&after).index("", "old/n"),
             Some(("new/n".into(), Way::Name))
         );
         assert_eq!(
             edited(moved(&before, &m, None, "x", "[[old/n]]")),
             "[[new/n]]"
+        );
+    }
+
+    #[test]
+    fn a_suffix_stays_while_unique_and_a_relative_link_stays_relative() {
+        let before = files(
+            &[
+                ("foam/product/vision", "Vision"),
+                ("foam/vision", "V"),
+                ("foam/product/note", "N"),
+                ("x", "X"),
+            ],
+            &[],
+        );
+        // The ending still names exactly one note: left as written, embed and heading too.
+        let m = mv("foam/product/vision", "archive/product/vision", false);
+        assert_eq!(
+            moved(
+                &before,
+                &m,
+                None,
+                "x",
+                "[[product/vision]] ![[product/vision#H]]"
+            ),
+            Plan::Same
+        );
+        // The ending no longer matches: the full path. The alias stays.
+        let m = mv("foam/product/vision", "archive/vision", false);
+        assert_eq!(
+            edited(moved(
+                &before,
+                &m,
+                None,
+                "x",
+                "[[product/vision|Vision]] ![[product/vision]]"
+            )),
+            "[[archive/vision|Vision]] ![[archive/vision]]"
+        );
+        // A second note ending the same way: the link to the one that did not move becomes its path.
+        let before = files(
+            &[("a/product/vision", "V"), ("b/other", "O"), ("x", "X")],
+            &[],
+        );
+        let m = mv("b/other", "b/product/vision", false);
+        assert_eq!(
+            edited(moved(&before, &m, None, "x", "[[product/vision]]\n")),
+            "[[a/product/vision]]\n"
+        );
+        // Relative, recomputed from the linking note; `!` and the heading stay.
+        let before = files(&[("foam/vision", "V"), ("foam/product/note", "N")], &[]);
+        let m = mv("foam/vision", "archive/vision", false);
+        assert_eq!(
+            edited(moved(
+                &before,
+                &m,
+                None,
+                "foam/product/note",
+                "[[../vision#H]] ![[../vision]]"
+            )),
+            "[[../../archive/vision#H]] ![[../../archive/vision]]"
+        );
+        // The note holding the link moves; the target does not. Still relative.
+        let m = mv("foam/product/note", "deep/note", false);
+        assert_eq!(
+            edited(moved(
+                &before,
+                &m,
+                None,
+                "foam/product/note",
+                "[[../vision]]"
+            )),
+            "[[../foam/vision]]"
+        );
+        // Both move together (the folder): the same relative text still resolves.
+        let before = files(&[("foam/vision", "V"), ("foam/product/note", "N")], &[]);
+        let m = mv("foam", "docs/foam", true);
+        assert_eq!(
+            moved(&before, &m, None, "foam/product/note", "[[../vision]]"),
+            Plan::Same
         );
     }
 
@@ -1487,16 +1674,10 @@ mod tests {
         let world = World::new(&vault);
         for case in table["cases"].as_array().unwrap() {
             let target = case["target"].as_str().unwrap();
-            let index = world.index.resolve(target.trim());
-            // `resolveWikilink`: cut at `#`, trimmed, `.md` dropped, exact id, else the first match.
-            let t = oracle_target(target);
-            let spa = match world.index.has(t) {
-                true => Some(t.to_string()),
-                false => world
-                    .spa_matches(t)
-                    .first()
-                    .map(|i| vault.notes[*i].0.clone()),
-            };
+            let from = case.get("from").and_then(|v| v.as_str()).unwrap_or("");
+            let index = world.index.resolve(from, target);
+            // `resolveWikilink` (`shell.ts`): the first of several bare names or titles.
+            let spa = world.shown(from, target, &vault);
             assert_eq!(index, case["index"].as_str(), "index: {}", case["case"]);
             assert_eq!(
                 spa.as_deref(),

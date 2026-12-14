@@ -1,17 +1,18 @@
 <script setup lang="ts">
-import { FluffmindTabs } from '@fluffmind/design-system/src/components'
+import { FluffmindTabs, useToast } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
 import { backlinkContext, LOCAL_GRAPH, localGraphLayout, uniqueOutgoing } from '../../utils/note-rail'
-import { isBoard, noteTags, resolveWikilink, tagColor, type NoteDetail, wikilinkNote } from '../../utils/shell'
+import { isBoard, noteTags, resolveWikilink, tagColor, type NoteDetail, wikilinkHasPath, wikilinkNote } from '../../utils/shell'
 
 // The right rail "Linked notes" (PRD-044 UI-5, prototype railHtml): Backlinks (with the
-// line that links here), Outgoing (unresolved ones create their note), Outline (the left
-// pane's headings, live), then the local graph (depth 1). Below 1280px it sits under the
-// note (shell.css).
+// line that links here), Outgoing (a bare name creates its note; a path that matches
+// nothing says so), Outline (the left pane's headings, live), then the local graph
+// (depth 1). Below 1280px it sits under the note (shell.css).
 const props = defineProps<{ vault: string, id: string }>()
 
 const { t } = useI18n()
+const toast = useToast()
 const { onNoteClick, createNote, go } = useShell()
 const { readOnly } = useVaults()
 const { data: vaultData } = useVaultNotes(() => props.vault)
@@ -22,7 +23,6 @@ const tab = ref('backlinks')
 const data = ref<NoteDetail | null>(null)
 const context = ref<Record<string, string>>({})
 const notes = computed(() => vaultData.value?.notes ?? [])
-const resolve = (target: string) => resolveWikilink(target, notes.value)
 
 const backlinks = computed(() => {
   const seen = new Set<string>()
@@ -34,7 +34,10 @@ $fetch<NoteDetail>(noteApi(props.vault, props.id)).then(async (d) => {
   // shortcut: one request per backlink (the first 20) for its context line; move the line
   // into the read answer if notes with many backlinks get slow.
   const lines = await Promise.all(backlinks.value.slice(0, 20).map(b =>
-    $fetch<NoteDetail>(noteApi(props.vault, b.id)).then(n => [b.id, backlinkContext(n.note.content, props.id, resolve)] as const, () => [b.id, ''] as const)))
+    $fetch<NoteDetail>(noteApi(props.vault, b.id)).then(
+      n => [b.id, backlinkContext(n.note.content, props.id, target => resolveWikilink(target, notes.value, b.id))] as const,
+      () => [b.id, ''] as const,
+    )))
   context.value = Object.fromEntries(lines)
 }, () => {})
 const outgoing = computed(() => uniqueOutgoing(data.value?.links ?? []))
@@ -63,6 +66,10 @@ function jump(blockId: string) {
 }
 
 function create(target: string) {
+  if (wikilinkHasPath(target)) {
+    toast.show(t('notePage.linkNotFound', { path: wikilinkNote(target) }), 'error')
+    return
+  }
   // `[[n#Heading]]` creates `n`; `[[#Heading]]` names no note.
   const name = wikilinkNote(target)
   if (name && !readOnly.value) void createNote(props.vault, name)
@@ -101,7 +108,7 @@ function create(target: string) {
           </NuxtLink>
           <a v-else href="#" class="link-item" @click.prevent="create(link.target)">
             <strong class="wikilink unresolved">{{ link.target }}</strong>
-            <span>{{ t('notePage.rail.toCreate') }}</span>
+            <span>{{ wikilinkHasPath(link.target) ? t('notePage.rail.notFound') : t('notePage.rail.toCreate') }}</span>
           </a>
         </template>
         <p v-if="!outgoing.length" class="caption">
