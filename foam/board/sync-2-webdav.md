@@ -1,6 +1,6 @@
 ---
 title: "feat(server): WebDAV sync module (hand-rolled on reqwest)"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-14
 blocked_by: [sync-1-engine]

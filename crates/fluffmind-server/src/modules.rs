@@ -78,9 +78,9 @@ pub struct ModuleSpec {
     pub i18n_prefix: &'static str,
 }
 
-/// The modules of the shipped binary (sync-2 adds `webdav`; Q8a: only the sync modules go behind
+/// The modules of the shipped binary: `webdav` and `s3` (Q8a: only the sync modules go behind
 /// the registry). A sync module also lists its backend in `sync::BACKENDS`.
-pub const BUILTIN: &[&ModuleSpec] = &[&crate::sync::s3::MODULE];
+pub const BUILTIN: &[&ModuleSpec] = &[&crate::sync::webdav::MODULE, &crate::sync::s3::MODULE];
 
 /// A module for tests only (`server::Config::test_module`), never in the shipped registry: one
 /// field of each type, a `network` vault module, and a route (`require`'s 404).

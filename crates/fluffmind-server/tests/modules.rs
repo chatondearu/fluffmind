@@ -61,8 +61,9 @@ async fn the_shipped_modules_start_off() {
         .iter()
         .map(|m| m["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["s3"]);
+    assert_eq!(ids, ["webdav", "s3"]);
     for module in modules.as_array().unwrap() {
+        assert_eq!(module["network"], true, "{module}");
         assert_eq!(module["instance"], false, "{module}");
         assert!(module["vaults"]
             .as_object()
@@ -70,6 +71,9 @@ async fn the_shipped_modules_start_off() {
             .values()
             .all(|on| on == false));
     }
+    // Their sync targets are absent until one is on (ADR-031 § 1.4).
+    let (status, _) = call(&app, Method::GET, "/api/vaults/notes/sync/targets", None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     let on = Some(json!({ "enabled": true }));
     for uri in ["/api/admin/modules/test", "/api/vaults/notes/modules/test"] {
         let (status, _) = call(&app, Method::PUT, uri, on.clone()).await;
@@ -86,8 +90,14 @@ async fn the_owner_enables_a_module_then_switches_it_per_vault() {
 
     // Off for the instance by default (Q9a): listed for the owner, absent everywhere else.
     let (_, list) = call(&app, Method::GET, "/api/modules", None).await;
-    assert_eq!(list[0]["instance"], false);
-    assert_eq!(list[0]["vaults"], json!({ "notes": false, "work": false }));
+    let test = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == "test")
+        .unwrap();
+    assert_eq!(test["instance"], false);
+    assert_eq!(test["vaults"], json!({ "notes": false, "work": false }));
     assert_eq!(
         call(&app, Method::GET, probe, None).await.0,
         StatusCode::NOT_FOUND

@@ -26,6 +26,10 @@ getrandom = "0.4"
 # read with quick-xml (already in the tree through plist).
 hmac = "0.12"
 notify = "9.0.0"
+# WebDAV sync (sync-2, ADR-031 § 2.2): href decoding and multistatus answers, both already in
+# the lock file (url, wry).
+percent-encoding = "2"
+quick-xml = "0.42"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 quick-xml = "0.42"
 # Remote servers (RS2, ADR-025 § 6): the OS trust store (`rustls-platform-verifier`) with
