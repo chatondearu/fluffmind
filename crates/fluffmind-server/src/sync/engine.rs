@@ -14,7 +14,7 @@ use super::plan::{self, Action};
 use super::schedule::Ended;
 use super::store::StateRow;
 use super::{
-    fingerprint, hash, redact, settings_for, BackendError, BackendSpec, RemoteEntry, Settings,
+    fingerprint, hash, redact, settings_for, BackendError, BackendSpec, Put, RemoteEntry, Settings,
     SyncBackend, Tag,
 };
 use crate::attachments::is_attachment;
@@ -22,10 +22,13 @@ use crate::auth::Store;
 use crate::config::{SyncTarget, VaultEntry};
 use crate::modules::FieldType;
 use crate::server::{self, ApiError, AppState, Shared};
-use crate::vault::{sync_excluded, SyncFile, Vault};
+use crate::vault::{sync_excluded, SyncFile, Vault, VaultError};
+use std::collections::{HashMap, HashSet};
 
-/// Pulled files larger than this are skipped and listed, never truncated (PRD-050).
+/// Files larger than this are skipped and listed, never truncated (PRD-050): pulls, and pushes
+/// while bodies are whole buffers (`SyncBackend` shortcut).
 pub const PULL_CAP: u64 = 25 * 1024 * 1024;
+pub const PUSH_CAP: u64 = PULL_CAP;
 /// A run deleting more files than this, or more than half the synced files, waits for a
 /// confirm (Q2a).
 pub const MASS_DELETE_FILES: usize = 500;
@@ -89,17 +92,18 @@ impl Outcome {
 
 /// A run of the scheduler; `false` when it could not run (target gone, module off).
 pub(crate) async fn scheduled(state: &Shared, vault: &str, target: &str) -> bool {
-    run(state, vault, target, false).await.is_ok()
+    run(state, vault, target, None).await.is_ok()
 }
 
 /// Runs the target now (one run at a time per target), records how it ended in `sync_run`,
-/// moves its schedule and sends an SSE `sync` event. `confirmed`: past the dry run and the
-/// mass-delete guard.
+/// moves its schedule and sends an SSE `sync` event. `confirmed`: the `planId` of the dry run or
+/// paused plan the owner confirmed; the run passes the guards only if it plans exactly that
+/// (else it stops again with the new plan).
 pub(crate) async fn run(
     state: &Shared,
     vault_id: &str,
     target_id: &str,
-    confirmed: bool,
+    confirmed: Option<&str>,
 ) -> Result<Outcome, ApiError> {
     let (_, target, _) = find(state, vault_id, target_id)?;
     let slot = state.syncs.slot(vault_id, target_id, interval(&target));
@@ -132,7 +136,7 @@ async fn run_once(
     state: &Shared,
     vault_id: &str,
     target_id: &str,
-    confirmed: bool,
+    confirmed: Option<&str>,
 ) -> Result<Outcome, ApiError> {
     let (_, target, spec) = find(state, vault_id, target_id)?;
     let store = state
@@ -250,7 +254,7 @@ fn conflict_name(path: &str, target: &str, secs: i64, n: usize) -> String {
     }
 }
 
-fn unix_now() -> i64 {
+pub(crate) fn unix_now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
@@ -270,11 +274,17 @@ impl Run<'_> {
         self.skipped.push(json!({ "path": path, "reason": reason }));
     }
 
-    /// A 401 / 403 stops the run; anything else is listed against `path`.
+    /// A 401 / 403 stops the run; a failed precondition is skipped (the file changed or appeared
+    /// there: the next run plans it from the new listing, a conflict when both sides differ);
+    /// anything else is listed against `path`.
     fn backend_error(&mut self, path: &str, error: BackendError) -> Result<(), Stop> {
         match error {
             BackendError::SignedOut(m) => Err(Stop::SignedOut(self.redacted(m))),
             BackendError::Forbidden(m) => Err(Stop::Forbidden(self.redacted(m))),
+            BackendError::Precondition => {
+                self.skip(path, "changed-remotely");
+                Ok(())
+            }
             other => {
                 self.fail(path, other);
                 Ok(())
@@ -319,10 +329,10 @@ impl Run<'_> {
         }
     }
 
-    /// The local file `path` as `(bytes, file)` if it still hashes to `expect`.
-    async fn local_if(&mut self, path: &str, expect: &str) -> Option<(Vec<u8>, SyncFile)> {
-        match self.vault.sync_read(path).await {
-            Ok(Some((bytes, file))) if hash(&bytes) == expect => Some((bytes, file)),
+    /// The local file `path` if it still hashes to `expect` (streamed: any size).
+    async fn local_if(&mut self, path: &str, expect: &str) -> Option<SyncFile> {
+        match self.vault.sync_hash(path).await {
+            Ok(Some((hash, file))) if hash == expect => Some(file),
             Ok(_) => None,
             Err(e) => {
                 self.fail(path, e.message());
@@ -331,7 +341,24 @@ impl Run<'_> {
         }
     }
 
-    async fn go(mut self, confirmed: bool) -> Outcome {
+    /// The bytes of `path` to upload if it still hashes to `expect`; over `PUSH_CAP` it is
+    /// skipped and listed.
+    async fn local_bytes(&mut self, path: &str, expect: &str) -> Option<(Vec<u8>, SyncFile)> {
+        match self.vault.sync_read(path, PUSH_CAP).await {
+            Ok(Some((bytes, file))) if hash(&bytes) == expect => Some((bytes, file)),
+            Ok(_) => None,
+            Err(VaultError::Refused(_, "too-large", _)) => {
+                self.skip(path, "too-large");
+                None
+            }
+            Err(e) => {
+                self.fail(path, e.message());
+                None
+            }
+        }
+    }
+
+    async fn go(mut self, confirmed: Option<&str>) -> Outcome {
         let remote = match self.backend.list().await {
             Ok(remote) => remote,
             // A missing listing is never read as remote deletes: nothing is done.
@@ -358,9 +385,14 @@ impl Run<'_> {
             Ok(rows) => rows,
             Err(e) => return Outcome::stopped("error", e),
         };
-        let local = self.hashed(files, &rows).await;
+        let (local, unreadable) = self.hashed(files, &rows).await;
+        // A file that could not be read is unknown, never absent: its key stays out of this
+        // run's plan on every side (listed in `errors`, so the run fails and backs off).
+        let known = |path: &str| !unreadable.contains(&self.vault.sync_key(path));
+        let remote: Vec<plan::Remote> = remote.into_iter().filter(|r| known(&r.path)).collect();
         let synced: Vec<plan::Synced> = rows
             .iter()
+            .filter(|r| known(&r.path))
             .map(|r| plan::Synced {
                 path: r.path.clone(),
                 hash: r.hash.clone(),
@@ -375,19 +407,25 @@ impl Run<'_> {
             |p| self.vault.sync_key(p),
             self.backend.caps().rename,
         );
-        if !confirmed {
-            let deletes = actions.iter().filter(|a| a.deletes()).count();
-            let first = rows.is_empty() && !remote.is_empty() && !local.is_empty();
-            let guard = deletes > MASS_DELETE_FILES || deletes * 2 > rows.len();
-            if (first && !actions.is_empty()) || (deletes > 0 && guard) {
-                let status = if first { "dry-run" } else { "paused" };
-                return Outcome {
-                    status,
-                    summary: json!({ "plan": preview(&actions), "synced": rows.len() }),
-                    error: None,
-                    conflicts: Vec::new(),
-                };
-            }
+        let deletes = actions.iter().filter(|a| a.deletes()).count();
+        let first = rows.is_empty() && !remote.is_empty() && !local.is_empty();
+        let guard = deletes > MASS_DELETE_FILES || deletes * 2 > rows.len();
+        let id = plan_id(&actions);
+        // A confirm holds for the plan it was shown only: a listing that changed meanwhile (a
+        // share answering empty) stops again with the new plan.
+        if ((first && !actions.is_empty()) || (deletes > 0 && guard)) && confirmed != Some(&id) {
+            let status = if first { "dry-run" } else { "paused" };
+            return Outcome {
+                status,
+                summary: json!({
+                    "plan": preview(&actions),
+                    "planId": id,
+                    "synced": rows.len(),
+                    "planChanged": confirmed.is_some(),
+                }),
+                error: None,
+                conflicts: Vec::new(),
+            };
         }
         let stop = self.apply(actions).await.err();
         let summary = json!({
@@ -446,21 +484,29 @@ impl Run<'_> {
         usable
     }
 
-    /// Each local file with its hash: from `sync_state` when its size and time did not change.
-    async fn hashed(&mut self, files: Vec<SyncFile>, rows: &[StateRow]) -> Vec<plan::Local> {
+    /// Each local file with its hash (from `sync_state` when its size and time did not change),
+    /// and the keys of the files that could not be read.
+    async fn hashed(
+        &mut self,
+        files: Vec<SyncFile>,
+        rows: &[StateRow],
+    ) -> (Vec<plan::Local>, HashSet<String>) {
+        let rows: HashMap<&str, &StateRow> = rows.iter().map(|r| (r.path.as_str(), r)).collect();
         let mut local = Vec::with_capacity(files.len());
+        let mut unreadable = HashSet::new();
         for file in files {
             let known = rows
-                .iter()
-                .find(|r| r.path == file.path && r.size == file.size && r.mtime == file.mtime);
+                .get(file.path.as_str())
+                .filter(|r| r.size == file.size && r.mtime == file.mtime);
             let hash = match known {
                 Some(row) => row.hash.clone(),
-                None => match self.vault.sync_read(&file.path).await {
-                    Ok(Some((bytes, _))) => hash(&bytes),
+                None => match self.vault.sync_hash(&file.path).await {
+                    Ok(Some((hash, _))) => hash,
                     // Gone since the walk.
                     Ok(None) => continue,
                     Err(e) => {
                         self.fail(&file.path, e.message());
+                        unreadable.insert(self.vault.sync_key(&file.path));
                         continue;
                     }
                 },
@@ -471,7 +517,7 @@ impl Run<'_> {
                 size: file.size,
             });
         }
-        local
+        (local, unreadable)
     }
 
     async fn apply(&mut self, actions: Vec<Action>) -> Result<(), Stop> {
@@ -539,10 +585,12 @@ impl Run<'_> {
         if_match: Option<Tag>,
     ) -> Result<(), Stop> {
         // Changed or gone since the listing: the next run sees it.
-        let Some((bytes, file)) = self.local_if(local, expect).await else {
+        let Some((bytes, file)) = self.local_bytes(local, expect).await else {
             return Ok(());
         };
-        match self.backend.put(remote, bytes, if_match.as_ref()).await {
+        // A path the listing did not show is created only where nothing is.
+        let put = if_match.as_ref().map_or(Put::Create, Put::Over);
+        match self.backend.put(remote, bytes, put).await {
             Ok(tag) => {
                 self.record(&file, expect.to_string(), tag);
                 self.counts.pushed += 1;
@@ -581,8 +629,8 @@ impl Run<'_> {
             return Ok(());
         };
         let held = self.vault.write_lock().lock_owned().await;
-        let now = match self.vault.sync_read(local).await {
-            Ok(now) => now.map(|(b, _)| hash(&b)),
+        let now = match self.vault.sync_hash(local).await {
+            Ok(now) => now.map(|(hash, _)| hash),
             Err(e) => {
                 self.fail(local, e.message());
                 return Ok(());
@@ -636,7 +684,7 @@ impl Run<'_> {
         let Some(theirs) = self.download(remote, size).await? else {
             return Ok(());
         };
-        let Some((ours, file)) = self.local_if(local, expect).await else {
+        let Some((ours, file)) = self.local_bytes(local, expect).await else {
             return Ok(());
         };
         // The same bytes on both sides: nothing to keep apart.
@@ -673,14 +721,14 @@ impl Run<'_> {
         }));
         // Ours over the version we saw there, then theirs under the copy's name.
         let theirs_hash = hash(&theirs);
-        match self.backend.put(remote, ours, Some(&tag)).await {
+        match self.backend.put(remote, ours, Put::Over(&tag)).await {
             Ok(tag) => {
                 self.record(&file, expect.to_string(), tag);
                 self.counts.pushed += 1;
             }
             Err(e) => self.backend_error(local, e)?,
         }
-        match self.backend.put(&copy, theirs, None).await {
+        match self.backend.put(&copy, theirs, Put::Create).await {
             Ok(tag) => {
                 self.record(&copy_file, theirs_hash, tag);
                 self.counts.pushed += 1;
@@ -731,7 +779,7 @@ impl Run<'_> {
         to: &str,
         expect: &str,
     ) -> Result<(), Stop> {
-        let Some((_, file)) = self.local_if(to, expect).await else {
+        let Some(file) = self.local_if(to, expect).await else {
             return Ok(());
         };
         match self.backend.rename(from, to).await {
@@ -753,6 +801,24 @@ impl Run<'_> {
             }
         }
     }
+}
+
+/// The identity of a plan (what moves where, by kind and path): a confirm names it.
+fn plan_id(actions: &[Action]) -> String {
+    let mut lines: Vec<String> = actions
+        .iter()
+        .map(|a| match a {
+            Action::Push { local, remote, .. } => format!("push\0{local}\0{remote}"),
+            Action::Pull { local, remote, .. } => format!("pull\0{local}\0{remote}"),
+            Action::Conflict { local, remote, .. } => format!("conflict\0{local}\0{remote}"),
+            Action::DeleteRemote { remote, .. } => format!("delete-remote\0{remote}"),
+            Action::DeleteLocal { local, .. } => format!("delete-local\0{local}"),
+            Action::Forget { state } => format!("forget\0{state}"),
+            Action::Rename { from, to, .. } => format!("rename\0{from}\0{to}"),
+        })
+        .collect();
+    lines.sort();
+    hash(lines.join("\n").as_bytes())[..16].to_string()
 }
 
 /// A plan's counts, for a dry run or a paused target.

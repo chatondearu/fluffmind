@@ -374,16 +374,44 @@ async fn run_now(
     if let Err(wait) = manual {
         return Ok(too_soon(wait));
     }
-    let outcome = engine::run(&state, &vault, &id, false).await?;
+    let outcome = engine::run(&state, &vault, &id, None).await?;
     Ok(Json(outcome_json(&outcome)).into_response())
 }
 
-/// `POST …/confirm` (owners): runs past the first-run dry run and the mass-delete guard.
+/// How long a dry run or a paused plan may be confirmed.
+const CONFIRM_FOR: i64 = 3600;
+
+/// `POST …/confirm` `{ plan }` (owners): runs past the first-run dry run or the mass-delete
+/// guard for the plan the owner was shown only (`summary.planId` of the last run, `dry-run` or
+/// `paused`, at most an hour old; else 409). A run that now plans otherwise stops again with the
+/// new plan (`planChanged`).
 async fn confirm(
     State(state): State<Shared>,
     UrlPath((vault, id)): UrlPath<(String, String)>,
+    body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let outcome = engine::run(&state, &vault, &id, true).await?;
+    let store = store(&state)?;
+    engine::find(&state, &vault, &id)?;
+    let body = json_body(body)?;
+    let plan = required_str(&body, "plan")?.to_string();
+    let stale = || {
+        ApiError::new(
+            StatusCode::CONFLICT,
+            "Nothing waits for this confirm any more: run the target again",
+        )
+    };
+    let last = store
+        .sync_run(&vault, &id)
+        .map_err(team::server_error)?
+        .ok_or_else(stale)?;
+    let fresh = last
+        .finished_at
+        .is_some_and(|at| engine::unix_now() - at <= CONFIRM_FOR);
+    let waiting = matches!(last.status.as_str(), "dry-run" | "paused");
+    if !waiting || !fresh || last.summary["planId"].as_str() != Some(plan.as_str()) {
+        return Err(stale());
+    }
+    let outcome = engine::run(&state, &vault, &id, Some(&plan)).await?;
     Ok(Json(outcome_json(&outcome)))
 }
 

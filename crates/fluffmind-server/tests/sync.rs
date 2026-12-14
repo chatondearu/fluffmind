@@ -102,9 +102,32 @@ impl Env {
         outcome
     }
 
-    async fn confirm(&self, id: &str) -> Value {
+    /// The `planId` the target's status shows (what the owner confirms).
+    async fn shown_plan(&self, id: &str) -> String {
+        let (_, list) = self.call(Method::GET, TARGETS, None).await;
+        let target = list["targets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == id)
+            .unwrap()
+            .clone();
+        target["status"]["summary"]["planId"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    }
+
+    async fn confirm_plan(&self, id: &str, plan: &str) -> (StatusCode, Value) {
         let uri = format!("{TARGETS}/{id}/confirm");
-        let (status, outcome) = self.call(Method::POST, &uri, Some(json!({}))).await;
+        self.call(Method::POST, &uri, Some(json!({ "plan": plan })))
+            .await
+    }
+
+    /// Confirms the plan the status shows.
+    async fn confirm(&self, id: &str) -> Value {
+        let plan = self.shown_plan(id).await;
+        let (status, outcome) = self.confirm_plan(id, &plan).await;
         assert_eq!(status, StatusCode::OK, "{outcome}");
         outcome
     }
@@ -520,4 +543,119 @@ async fn settings_follow_the_module_schema() {
         env.call(Method::POST, TARGETS, Some(body)).await.0,
         StatusCode::NOT_FOUND
     );
+}
+
+/// Review #329 (1): a file that cannot be read is unknown, never deleted anywhere.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_unreadable_local_file_is_never_read_as_a_delete() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = Env::new("");
+    env.target("nas", "sync", "remote").await;
+    env.write("notes/a.md", "a");
+    env.write("notes/b.md", "b");
+    env.run("nas").await;
+    // Rewritten by another tool as 0000: listed, but its new bytes cannot be read.
+    env.write("notes/a.md", "a, rewritten elsewhere");
+    let a = env.path("notes/a.md");
+    std::fs::set_permissions(&a, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&a).is_ok() {
+        // Root reads anything: nothing to test here.
+        std::fs::set_permissions(&a, std::fs::Permissions::from_mode(0o644)).unwrap();
+        return;
+    }
+    let outcome = env.run("nas").await;
+    std::fs::set_permissions(&a, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(outcome["status"], "error", "{outcome}");
+    assert_eq!(outcome["summary"]["deletedRemote"], 0, "{outcome}");
+    assert_eq!(outcome["summary"]["errors"][0]["path"], "a.md", "{outcome}");
+    assert_eq!(env.read("remote/a.md").unwrap(), "a");
+    // Readable again: the edit goes up.
+    assert_eq!(env.run("nas").await["status"], "ok");
+    assert_eq!(env.read("remote/a.md").unwrap(), "a, rewritten elsewhere");
+}
+
+/// Review #329 (2): a confirm holds for the plan that was shown only.
+#[tokio::test]
+async fn a_confirm_applies_the_plan_it_was_shown_only() {
+    let env = Env::new("");
+    env.target("nas", "sync", "remote").await;
+    for n in 0..4 {
+        env.write(&format!("notes/{n}.md"), "x");
+    }
+    env.run("nas").await;
+    // Nothing waits for a confirm: 409.
+    let (status, _) = env.confirm_plan("nas", "anything").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    for n in 0..3 {
+        std::fs::remove_file(env.path(&format!("remote/{n}.md"))).unwrap();
+    }
+    let outcome = env.run("nas").await;
+    assert_eq!(outcome["status"], "paused", "{outcome}");
+    assert_eq!(outcome["summary"]["plan"]["deleteLocal"], 3);
+    let shown = env.shown_plan("nas").await;
+    let (status, _) = env.confirm_plan("nas", "not-that-plan").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    // The share now answers empty: the confirmed plan no longer holds, nothing is deleted.
+    std::fs::remove_file(env.path("remote/3.md")).unwrap();
+    let (status, outcome) = env.confirm_plan("nas", &shown).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(outcome["status"], "paused", "{outcome}");
+    assert_eq!(outcome["summary"]["planChanged"], true);
+    assert_eq!(outcome["summary"]["plan"]["deleteLocal"], 4);
+    assert_eq!(files(&env.path("notes")).len(), 4);
+    // The new plan, confirmed as shown, applies.
+    assert_eq!(env.confirm("nas").await["status"], "ok");
+    assert!(files(&env.path("notes")).is_empty());
+}
+
+/// Review #329 (3): an upload never replaces a file the listing did not show.
+#[tokio::test]
+async fn a_new_upload_never_replaces_a_file_that_appeared_there() {
+    let env = Env::new("");
+    env.target("nas", "sync", "remote").await;
+    env.write("notes/seed.md", "seed");
+    env.run("nas").await;
+    // Another device creates `new.md` between our listing and our upload.
+    env.write("remote/.race", "new.md\n");
+    env.write("notes/new.md", "mine\n");
+    let outcome = env.run("nas").await;
+    assert_eq!(outcome["status"], "ok", "{outcome}");
+    assert_eq!(
+        outcome["summary"]["skipped"],
+        json!([{ "path": "new.md", "reason": "changed-remotely" }])
+    );
+    assert_eq!(env.read("remote/new.md").unwrap(), "from another device\n");
+    // The next run sees both: a conflict, nothing lost.
+    std::fs::remove_file(env.path("remote/.race")).unwrap();
+    let outcome = env.run("nas").await;
+    assert_eq!(outcome["summary"]["conflicts"], 1, "{outcome}");
+    assert_eq!(env.read("notes/new.md").unwrap(), "mine\n");
+    let copy = files(&env.path("notes"))
+        .into_iter()
+        .find(|f| f.starts_with("new.conflict-nas-"))
+        .unwrap();
+    assert_eq!(
+        env.read(&format!("notes/{copy}")).unwrap(),
+        "from another device\n"
+    );
+
+    // A case-insensitive remote: `Note.md` and `note.md` are one file there. The second never
+    // replaces the first, and neither is deleted here.
+    env.write("remote/.fold-case", "");
+    env.write("notes/Note.md", "upper");
+    env.write("notes/note.md", "lower");
+    for _ in 0..2 {
+        let outcome = env.run("nas").await;
+        assert_eq!(outcome["summary"]["deletedLocal"], 0, "{outcome}");
+        let skipped = outcome["summary"]["skipped"].as_array().unwrap();
+        assert_eq!(skipped.len(), 1, "{outcome}");
+    }
+    assert_eq!(env.read("notes/Note.md").unwrap(), "upper");
+    assert_eq!(env.read("notes/note.md").unwrap(), "lower");
+    let there: Vec<String> = files(&env.path("remote"))
+        .into_iter()
+        .filter(|f| f.eq_ignore_ascii_case("note.md"))
+        .collect();
+    assert_eq!(there.len(), 1, "{there:?}");
 }

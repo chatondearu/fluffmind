@@ -54,7 +54,8 @@ pub enum BackendError {
     /// The backend cannot do this (a `rename` that could replace its destination).
     Unsupported,
     NotFound,
-    /// An `if_match` that no longer holds: the file changed there since the listing.
+    /// A precondition that no longer holds: the file changed there since the listing, or a
+    /// create-only write found a file (another device's, or a case-insensitive name twin).
     Precondition,
     /// A `rename` destination that exists.
     Exists,
@@ -77,25 +78,31 @@ impl std::fmt::Display for BackendError {
     }
 }
 
+/// The precondition of every `put`: an upload never replaces a version the engine has not seen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Put<'a> {
+    /// Only where nothing is (WebDAV / S3 `If-None-Match: *`).
+    Create,
+    /// Only over this version (`If-Match`).
+    Over(&'a Tag),
+}
+
 pub type BackendResult<T> = Result<T, BackendError>;
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = BackendResult<T>> + Send + 'a>>;
 
 /// A sync backend (ADR-031 § 2.1): lists, reads, writes, deletes and maybe moves files under
 /// its target's location. `list` must fail when any part of the listing fails (a folder, a
 /// page): a partial listing would read as remote deletes.
-// shortcut: bodies are whole byte buffers (pulls are capped at 25 MiB); a streamed body comes
-// with the first backend that needs multipart uploads (S3, sync-3).
+// shortcut: bodies are whole byte buffers, so pulls and pushes are capped at 25 MiB (skipped and
+// listed above; hashing is streamed); a streamed body comes with the first backend that needs
+// multipart uploads (S3, sync-3).
 pub trait SyncBackend: Send + Sync {
     fn caps(&self) -> Caps;
     fn list(&self) -> BoxFuture<'_, Vec<RemoteEntry>>;
     fn get<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Vec<u8>>;
-    /// Writes `body` at `path`; with `if_match`, only over that version. Answers the new tag.
-    fn put<'a>(
-        &'a self,
-        path: &'a str,
-        body: Vec<u8>,
-        if_match: Option<&'a Tag>,
-    ) -> BoxFuture<'a, Tag>;
+    /// Writes `body` at `path` under `put`'s precondition (else `Precondition`). Answers the new
+    /// tag.
+    fn put<'a>(&'a self, path: &'a str, body: Vec<u8>, put: Put<'a>) -> BoxFuture<'a, Tag>;
     fn delete<'a>(&'a self, path: &'a str, if_match: Option<&'a Tag>) -> BoxFuture<'a, ()>;
     /// Moves `from` to `to`, never over an existing `to` (`Exists`), or `Unsupported`.
     fn rename<'a>(&'a self, from: &'a str, to: &'a str) -> BoxFuture<'a, Tag>;

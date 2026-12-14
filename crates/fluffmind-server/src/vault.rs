@@ -286,6 +286,44 @@ fn open_no_follow(path: &Path) -> Option<(std::fs::File, std::fs::Metadata)> {
     meta.is_file().then_some((file, meta))
 }
 
+/// `open_no_follow` for the sync engine: `None` only when nothing is at `path`; anything else
+/// that keeps the file from being read (a permission, an I/O error, a symlink, a folder, a
+/// symlinked parent) is an error, so an unreadable file is never taken for a deleted one.
+fn sync_open(path: &Path) -> std::io::Result<Option<(std::fs::File, std::fs::Metadata)>> {
+    let not_regular = || std::io::Error::other("not a regular file (a symlink or a folder)");
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+        Ok(meta) if !meta.is_file() => return Err(not_regular()),
+        Ok(_) => {}
+    }
+    if !real_parent(path) {
+        return Err(std::io::Error::other("its folder is a symlink"));
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(
+        &mut options,
+        libc::O_NOFOLLOW | libc::O_NONBLOCK,
+    );
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, 0x0020_0000);
+    let file = match options.open(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        file => file?,
+    };
+    let meta = file.metadata()?;
+    #[cfg(windows)]
+    if std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0 {
+        return Err(not_regular());
+    }
+    if !meta.is_file() {
+        return Err(not_regular());
+    }
+    Ok(Some((file, meta)))
+}
+
 /// The most templates `template_files` lists.
 const MAX_TEMPLATES: usize = 1_000;
 /// The largest template `template_file` answers.
@@ -2054,25 +2092,70 @@ impl Vault {
         Ok(path)
     }
 
-    /// The bytes of a synced file (opened without following a symlink); `None` when it is gone
-    /// or is no regular file any more.
-    pub async fn sync_read(&self, rel: &str) -> Result<Option<(Vec<u8>, SyncFile)>, VaultError> {
+    /// The SHA-256 of a synced file, streamed (any size). `None` only when it is gone: any other
+    /// failure (no permission, an I/O error, a symlink or folder swapped in) is an error, never
+    /// read as a delete.
+    pub async fn sync_hash(&self, rel: &str) -> Result<Option<(String, SyncFile)>, VaultError> {
+        use sha2::Digest;
         let path = self.sync_path(rel)?;
         let rel = rel.trim().to_string();
         Ok(tokio::task::spawn_blocking(move || {
             use std::io::Read;
-            let (mut file, meta) = open_no_follow(&path)?;
-            let mut bytes = Vec::with_capacity(meta.len() as usize);
-            file.read_to_end(&mut bytes).ok()?;
+            let Some((mut file, meta)) = sync_open(&path)? else {
+                return Ok(None);
+            };
+            let mut hasher = sha2::Sha256::new();
+            let mut buf = vec![0; 64 * 1024];
+            loop {
+                match file.read(&mut buf)? {
+                    0 => break,
+                    n => hasher.update(&buf[..n]),
+                }
+            }
             let file = SyncFile {
                 path: rel,
                 size: meta.len(),
                 mtime: mtime_of(&meta),
             };
-            Some((bytes, file))
+            Ok::<_, std::io::Error>(Some((format!("{:x}", hasher.finalize()), file)))
         })
         .await
-        .map_err(std::io::Error::other)?)
+        .map_err(std::io::Error::other)??)
+    }
+
+    /// The bytes of a synced file of at most `cap` bytes (`413 too-large` above). `None` only
+    /// when it is gone, as `sync_hash`.
+    pub async fn sync_read(
+        &self,
+        rel: &str,
+        cap: u64,
+    ) -> Result<Option<(Vec<u8>, SyncFile)>, VaultError> {
+        let path = self.sync_path(rel)?;
+        let rel = rel.trim().to_string();
+        let read = tokio::task::spawn_blocking(move || {
+            use std::io::Read;
+            let Some((file, meta)) = sync_open(&path)? else {
+                return Ok(None);
+            };
+            let mut bytes = Vec::new();
+            file.take(cap + 1).read_to_end(&mut bytes)?;
+            let file = SyncFile {
+                path: rel,
+                size: meta.len(),
+                mtime: mtime_of(&meta),
+            };
+            Ok::<_, std::io::Error>(Some((bytes, file)))
+        })
+        .await
+        .map_err(std::io::Error::other)??;
+        match read {
+            Some((bytes, _)) if bytes.len() as u64 > cap => Err(refused(
+                413,
+                "too-large",
+                "The file is over the sync size limit",
+            )),
+            read => Ok(read),
+        }
     }
 
     /// Something (anything) is at `rel`: a conflict copy's name is taken.
