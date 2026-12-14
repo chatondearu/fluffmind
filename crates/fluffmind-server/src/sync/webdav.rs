@@ -111,8 +111,9 @@ struct WebDav {
     refused: AtomicUsize,
 }
 
-/// This many file writes refused in a row, and none written: the account cannot write there
-/// (a read-only share), so the target stops as `forbidden` instead of listing every file.
+/// After this many file writes refused in a row, a scratch file checks whether the account can
+/// write there at all (a read-only share stops the target as `forbidden` instead of listing
+/// every file).
 const READ_ONLY_AFTER: usize = 3;
 
 fn build(settings: &Settings) -> Result<Box<dyn SyncBackend>, String> {
@@ -583,22 +584,15 @@ impl WebDav {
     /// wrote meanwhile (PRD-050 § Change detection): a scratch file is created twice, the second
     /// time create-only, and must be refused (412). The scratch file is removed either way.
     async fn check_create_only(&self) -> BackendResult<()> {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let name = format!(".fluffmind-probe-{nanos}.tmp");
-        let url = self.file_url(&name);
+        let (url, first) = self.scratch_put().await?;
+        if !first.is_success() {
+            return Err(refusal(first, "PUT"));
+        }
         let mut create_only = HeaderMap::new();
         create_only.insert("If-None-Match", HeaderValue::from_static("*"));
-        let body = Arc::new(b"FluffMind connection test\n".to_vec());
-        let first = self
-            .write(&Method::PUT, &url, &create_only, Some(&body), &name)
-            .await?;
-        if !first.status().is_success() {
-            return Err(refusal(first.status(), "PUT"));
-        }
+        let body = b"FluffMind connection test\n".to_vec();
         let second = self
-            .send(Method::PUT, url.clone(), create_only, Some(body.to_vec()))
+            .send(Method::PUT, url.clone(), create_only, Some(body))
             .await;
         // Best effort: a left-over dot file is never synced (dot segments are skipped).
         let _ = self.send(Method::DELETE, url, HeaderMap::new(), None).await;
@@ -611,9 +605,28 @@ impl WebDav {
         }
     }
 
+    /// A create-only `PUT` of a new scratch dot file (never synced) in the target's folder, its
+    /// parents made: its URL and the answer's status. The caller removes it.
+    async fn scratch_put(&self) -> BackendResult<(Url, StatusCode)> {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let name = format!(".fluffmind-probe-{nanos}.tmp");
+        let url = self.file_url(&name);
+        let mut create_only = HeaderMap::new();
+        create_only.insert("If-None-Match", HeaderValue::from_static("*"));
+        let body = Arc::new(b"FluffMind connection test\n".to_vec());
+        let status = self
+            .write(&Method::PUT, &url, &create_only, Some(&body), &name)
+            .await?
+            .status();
+        Ok((url, status))
+    }
+
     /// `write` for a synced file: once the folders are there, a 403 is about this file alone (a
-    /// name the server forbids, a locked file), listed against it while the run goes on, unless
-    /// every write is refused (`READ_ONLY_AFTER`).
+    /// name the server forbids, a locked file), listed against it while the run goes on. After
+    /// `READ_ONLY_AFTER` in a row, a scratch file tells: refused too, the account cannot write
+    /// there and the target stops; written, the count starts again.
     async fn file_write(
         &self,
         method: &Method,
@@ -630,9 +643,17 @@ impl WebDav {
             return Ok(response);
         }
         if self.refused.fetch_add(1, Ordering::Relaxed) + 1 >= READ_ONLY_AFTER {
-            return Err(BackendError::Forbidden(format!(
-                "403 on {READ_ONLY_AFTER} writes in a row: this account cannot write to the folder"
-            )));
+            let (scratch, status) = self.scratch_put().await?;
+            if status == StatusCode::FORBIDDEN {
+                return Err(BackendError::Forbidden(
+                    "403 on every write: this account cannot write to the folder".into(),
+                ));
+            }
+            // Best effort: a left-over dot file is never synced.
+            let _ = self
+                .send(Method::DELETE, scratch, HeaderMap::new(), None)
+                .await;
+            self.refused.store(0, Ordering::Relaxed);
         }
         Err(other(format!("{path}: the server refuses this file (403)")))
     }

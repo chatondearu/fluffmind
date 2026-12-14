@@ -49,8 +49,8 @@ struct Dav {
     race_move_to: Option<String>,
     /// `PROPFIND Depth: infinity` is answered as `Depth: 1`, with no sign of it (sabre/dav).
     downgrade_infinity: bool,
-    /// A `PUT` of a file named this answers 403 (a name the server forbids), its folder there.
-    forbidden_name: Option<String>,
+    /// A `PUT` of a file with one of these names answers 403 (names the server forbids).
+    forbidden_names: Vec<String>,
     /// A `PROPFIND` of this folder answers 207 cut before its last response, the body ending
     /// cleanly between two elements.
     cut_folder: Option<String>,
@@ -146,15 +146,19 @@ impl Dav {
         if self.files.contains_key(path) {
             xml.push_str(&self.file_xml(path));
         } else if self.dirs.contains(path) {
-            xml.push_str(&Self::dir_xml(path));
-            if self.self_child && !path.is_empty() {
-                let me = Self::dir_xml(path).replacen(&href(path, true), &href(path, false), 1);
-                xml.push_str(&me);
-            }
+            // Each folder of the answer, named again without its `/` when `self_child` is set.
+            let folder = |xml: &mut String, dir: &str| {
+                xml.push_str(&Self::dir_xml(dir));
+                if self.self_child && !dir.is_empty() {
+                    let me = Self::dir_xml(dir).replacen(&href(dir, true), &href(dir, false), 1);
+                    xml.push_str(&me);
+                }
+            };
+            folder(&mut xml, path);
             if depth != "0" {
                 let one = depth == "1";
                 for dir in self.dirs.iter().filter(|d| Self::under(path, d, one)) {
-                    xml.push_str(&Self::dir_xml(dir));
+                    folder(&mut xml, dir);
                 }
                 for file in self.files.keys().filter(|f| Self::under(path, f, one)) {
                     xml.push_str(&self.file_xml(file));
@@ -211,7 +215,7 @@ impl Dav {
             },
             "PUT" => {
                 let name = path.rsplit('/').next().unwrap_or_default();
-                if self.forbidden_name.as_deref() == Some(name) {
+                if self.forbidden_names.iter().any(|n| n == name) {
                     return status(StatusCode::FORBIDDEN);
                 }
                 if !self.dirs.contains(parent(&path)) {
@@ -687,24 +691,31 @@ async fn a_silently_downgraded_recursive_listing_never_reads_as_deletes() {
     assert_eq!(env.read("sub/deep/leaf.md").unwrap(), "leaf there\n");
 }
 
-/// A name the server forbids fails that file only; the rest of the run goes on.
+/// Names the server forbids fail those files only, even more than `READ_ONLY_AFTER` in a row on
+/// a share the account can write to; the rest of the run goes on.
 #[tokio::test]
-async fn a_file_the_server_refuses_is_listed_and_the_run_goes_on() {
-    let server = Server::fake(|dav| dav.forbidden_name = Some("bad.md".into())).await;
+async fn files_the_server_refuses_are_listed_and_the_run_goes_on() {
+    let bad: Vec<String> = (1..=4).map(|n| format!("bad{n}.md")).collect();
+    let names = bad.clone();
+    let server = Server::fake(move |dav| dav.forbidden_names = names).await;
     let env = Env::new();
     let remote = Remote::new(&server, "vault");
     env.write("a.md", "a\n");
-    env.write("sub/bad.md", "bad\n");
+    for name in &bad {
+        env.write(&format!("sub/{name}"), "bad\n");
+    }
+    env.write("z.md", "z\n");
     env.target(&server, "vault", "sync", PASSWORD).await;
     let outcome = env.run().await;
     assert_ne!(outcome["status"], "forbidden", "{outcome}");
-    assert_eq!(outcome["summary"]["pushed"], 1, "{outcome}");
+    assert_eq!(outcome["summary"]["pushed"], 2, "{outcome}");
     let errors = outcome["summary"]["errors"].to_string();
-    assert!(
-        errors.contains("sub/bad.md") && errors.contains("403"),
-        "{outcome}"
-    );
+    for name in &bad {
+        assert!(errors.contains(&format!("sub/{name}")), "{outcome}");
+    }
+    assert!(errors.contains("403"), "{outcome}");
     assert_eq!(remote.get("a.md").await.unwrap(), "a\n");
+    assert_eq!(remote.get("z.md").await.unwrap(), "z\n");
 }
 
 /// Apache's answers: no `Depth: infinity`, a 403 (`PUT`) or a 500 (`MOVE`) into a missing folder.
