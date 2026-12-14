@@ -32,6 +32,7 @@ Map of Content (MOC). Start here before product or architecture decisions.
 - [[architecture/refactor-direction-2026-12|Refactor direction 2026-12]] — setup-cost audit + options A/B/C; owner chose **B (Rust core)** on [[board/refactor-direction|board card]] → [[decisions/ADR-021-rust-core-single-binary|ADR-021]]
 - [[research/plugins-and-modules|Plugins and modules (research 2026-12)]] — decided 2026-12-13 (A1a built-in modules … A7a); plugin technology A3 decided 2026-12-14 (WASM components, [[decisions/ADR-032-plugin-runtime-wasm-components|ADR-032]])
 - [[research/plugin-tech-comparison|Plugin technology comparison (spike 2026-12)]] — WASM components vs Extism vs stdio vs Rhai, measured; iframe UI bridge; decided 2026-12-14 (T1a–T7a) → [[decisions/ADR-032-plugin-runtime-wasm-components|ADR-032]] (P1–P5 decided the same day), host gated on demand ([[board/plugins-0-host|plugins-0]])
+- [[research/html-pages-and-sharing|HTML pages and sharing (research 2026-12)]] — run a vault `.html` file without the session; public links and grants. Undecided: § C is a maintainer grill, no ADR yet
 - Design system for UI work: root `DESIGN.md` (link, do not duplicate); the architecture rationale that used to live there is [[product/design-rationale|Design rationale]]
 
 ## Decisions (ADRs)
