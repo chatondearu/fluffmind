@@ -2,7 +2,7 @@
 import { FluffmindButton, FluffmindConfirmDialog, FluffmindRadioGroup, FluffmindTextField, useToast } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
-import { syncApi } from '../../composables/useSyncTargets'
+import { syncApi, syncProbeApi } from '../../composables/useSyncTargets'
 import type { ModuleInfo, ModuleValue } from '../../utils/modules'
 import { span, toMillis } from '../../utils/settings'
 import type { SyncConflict, SyncMode, SyncTarget, TwoWay } from '../../utils/sync'
@@ -92,20 +92,13 @@ function body() {
   return { mode: mode.value, interval: Number.isInteger(minutes) ? minutes : interval.value, ...targetBody(schema.value, values.value, props.target?.settings) }
 }
 
-async function save(quiet = false): Promise<boolean> {
-  if (!props.target) return false
-  try {
-    await $fetch(syncApi(props.vault, props.target.id), { method: 'PATCH', body: body() })
-    formKey.value++
-    values.value = { ...values.value, ...Object.fromEntries(schema.value.filter(f => f.type === 'secret').map(f => [f.name, ''])) }
-    if (!quiet) toast.show(t('settings.sync.saved'))
-    emit('changed')
-    return true
-  }
-  catch (error) {
-    toast.show(errorOf(error), 'error')
-    return false
-  }
+async function save() {
+  if (!props.target) return
+  await $fetch(syncApi(props.vault, props.target.id), { method: 'PATCH', body: body() })
+  formKey.value++
+  values.value = { ...values.value, ...Object.fromEntries(schema.value.filter(f => f.type === 'secret').map(f => [f.name, ''])) }
+  toast.show(t('settings.sync.saved'))
+  emit('changed')
 }
 
 function probeText(res: { ok: boolean, status?: string, error?: string }) {
@@ -114,38 +107,47 @@ function probeText(res: { ok: boolean, status?: string, error?: string }) {
   return t('settings.sync.probeFailed', { error: why })
 }
 
-async function runProbe(target: string) {
-  return $fetch<{ ok: boolean, status?: string, error?: string }>(syncApi(props.vault, target, 'probe'), { method: 'POST', body: {} })
+// Test connection on the form as it stands, saved or not (`POST …/sync/probe`): a saved
+// target's untouched fields and stored secrets of the same origin count; nothing is saved.
+async function runProbe() {
+  const { settings, secrets } = targetBody(schema.value, values.value, props.target?.settings)
+  const merged = Object.fromEntries(Object.entries({ ...props.target?.settings, ...settings }).filter(([, v]) => v !== null))
+  const res = await $fetch<{ ok: boolean, status?: string, error?: string }>(syncProbeApi(props.vault), {
+    method: 'POST',
+    body: { kind: kind.value, settings: merged, secrets, target: props.target?.id },
+  }).catch(error => ({ ok: false, error: errorOf(error) }))
+  probe.value = { ok: res.ok, text: probeText(res) }
+  return res.ok
 }
 
-// Test connection probes the saved settings: the form is saved first.
 async function test() {
-  if (!props.target || busy.value) return
+  if (busy.value) return
   busy.value = true
   probe.value = null
   try {
-    if (!(await save(true))) return
-    const res = await runProbe(props.target.id)
-    probe.value = { ok: res.ok, text: probeText(res) }
-  }
-  catch (error) {
-    probe.value = { ok: false, text: errorOf(error) }
+    if (await runProbe()) failed.value = false
   }
   finally {
     busy.value = false
   }
 }
 
-// The binary probes only a saved target: "Add and test" saves it, then tests it.
-async function create() {
+// Nothing is saved until the connection test passes (PRD-050 § UI sketch), or on "… anyway".
+const failed = ref(false)
+async function submit(anyway = false) {
   if (busy.value || !module.value) return
   busy.value = true
+  probe.value = null
   try {
+    failed.value = !anyway && !(await runProbe())
+    if (failed.value) return
+    if (props.target) {
+      await save()
+      return
+    }
     const created = await $fetch<SyncTarget>(syncApi(props.vault), { method: 'POST', body: { id: id.value.trim(), kind: kind.value, ...body() } })
     emit('created', created)
-    const name = `${kindName(created.kind)} — ${created.id}`
-    const res = await runProbe(created.id).catch(error => ({ ok: false, error: errorOf(error) }))
-    toast.show(res.ok ? t('settings.sync.added', { name }) : t('settings.sync.addedFailed', { name, error: probeText(res) }), res.ok ? undefined : 'error')
+    toast.show(t('settings.sync.added', { name: `${kindName(created.kind)} — ${created.id}` }))
   }
   catch (error) {
     toast.show(errorOf(error), 'error')
@@ -261,7 +263,7 @@ defineExpose({ focusForm })
         <FluffmindTextField :id="`sync-${formId}-interval`" v-model="interval" type="number" :label="t('settings.sync.every')" :help="t('settings.sync.everyHelp')" />
       </div>
       <div class="setting-actions">
-        <FluffmindButton :disabled="busy" @click="save()">
+        <FluffmindButton :disabled="busy" @click="submit()">
           {{ t('settings.save') }}
         </FluffmindButton>
         <FluffmindButton variant="secondary" :disabled="busy" @click="test">
@@ -274,6 +276,9 @@ defineExpose({ focusForm })
       <p v-if="probe" class="help sync-probe" :class="{ 'sync-error': !probe.ok }" role="status">
         {{ probe.text }}
       </p>
+      <FluffmindButton v-if="failed" variant="secondary" class="sync-anyway" :disabled="busy" @click="submit(true)">
+        {{ t('settings.sync.saveAnyway') }}
+      </FluffmindButton>
       <FluffmindConfirmDialog
         v-model:open="removing"
         :title="t('settings.sync.removeConfirm', { name: title })"
@@ -316,12 +321,21 @@ defineExpose({ focusForm })
       <FluffmindTextField id="sync-add-interval" v-model="interval" type="number" :label="t('settings.sync.every')" :help="t('settings.sync.everyHelp')" />
     </div>
     <div class="setting-actions">
-      <FluffmindButton :disabled="busy || !id.trim()" @click="create">
+      <FluffmindButton :disabled="busy || !id.trim()" @click="submit()">
         {{ t('settings.sync.addAction') }}
+      </FluffmindButton>
+      <FluffmindButton variant="secondary" :disabled="busy" @click="test">
+        {{ t('settings.sync.test') }}
       </FluffmindButton>
       <FluffmindButton variant="secondary" :disabled="busy" @click="emit('cancel')">
         {{ t('dialog.cancel') }}
       </FluffmindButton>
     </div>
+    <p v-if="probe" class="help sync-probe" :class="{ 'sync-error': !probe.ok }" role="status">
+      {{ probe.text }}
+    </p>
+    <FluffmindButton v-if="failed" variant="secondary" class="sync-anyway" :disabled="busy || !id.trim()" @click="submit(true)">
+      {{ t('settings.sync.addAnyway') }}
+    </FluffmindButton>
   </section>
 </template>

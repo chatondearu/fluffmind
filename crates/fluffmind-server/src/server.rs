@@ -849,7 +849,7 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
             return Need::Vault(vault.to_string(), Role::Read);
         }
         // Sync targets (ADR-031 § 3, Q6a): writers read their status and conflicts and run Sync
-        // now; owners configure them.
+        // now; owners configure them (and test unsaved settings, `…/sync/probe`).
         if let Some((vault, sync)) = rest.split_once("/sync/") {
             let writer = *method == Method::GET
                 || (*method == Method::POST

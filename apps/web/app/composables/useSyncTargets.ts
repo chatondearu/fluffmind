@@ -8,6 +8,11 @@ export function syncApi(vault: string, id?: string, action?: string) {
   return [base, id && encodeURIComponent(id), action].filter(Boolean).join('/')
 }
 
+/** Test connection on unsaved settings (card sync-4): nothing is saved. */
+export function syncProbeApi(vault: string) {
+  return `/api/vaults/${encodeURIComponent(vault)}/sync/probe`
+}
+
 /**
  * A vault's sync targets (card sync-4), shared by the sidebar's status and Settings → Vault →
  * Synchronisation: `null` until loaded, `[]` when none is visible (no sync module on for the

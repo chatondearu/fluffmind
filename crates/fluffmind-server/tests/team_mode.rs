@@ -2576,6 +2576,7 @@ async fn sync_targets_are_configured_by_owners_and_run_by_writers() {
         (Method::POST, format!("{target}/probe")),
         (Method::POST, format!("{target}/confirm")),
         (Method::DELETE, target.clone()),
+        (Method::POST, "/api/vaults/handbook/sync/probe".to_string()),
     ];
     let body = || Some(json!({}));
     for who in ["reader", "outsider", "writer"] {
@@ -2617,6 +2618,50 @@ async fn sync_targets_are_configured_by_owners_and_run_by_writers() {
     )
     .await;
     assert_eq!(answer.json()["interval"], 30, "{}", answer.text);
+    // Test connection before a save (sync-4): probes the settings given, saves nothing.
+    let probe = "/api/vaults/handbook/sync/probe";
+    let folder = |path: String| Some(json!({ "kind": "folder", "settings": { "folder": path } }));
+    let answer = send(
+        Method::POST,
+        probe,
+        folder(remote.display().to_string()),
+        &owner,
+    )
+    .await;
+    assert_eq!(answer.json()["ok"], true, "{}", answer.text);
+    let missing = fixture.root.path().join("nowhere").display().to_string();
+    let answer = send(Method::POST, probe, folder(missing), &owner).await;
+    assert_eq!(answer.json()["ok"], false, "{}", answer.text);
+    let edit = Some(
+        json!({ "kind": "folder", "target": "nas", "settings": { "folder": remote.display().to_string() } }),
+    );
+    let answer = send(Method::POST, probe, edit, &owner).await;
+    assert_eq!(answer.json()["ok"], true, "{}", answer.text);
+    // A secret typed for the test is used, never answered and never stored.
+    std::fs::write(remote.join(".password"), "s3cret-typed").unwrap();
+    let with = |secret: &str| {
+        Some(json!({
+            "kind": "folder", "target": "nas",
+            "settings": { "folder": remote.display().to_string() },
+            "secrets": { "password": secret },
+        }))
+    };
+    let answer = send(Method::POST, probe, with("s3cret-typed"), &owner).await;
+    assert_eq!(answer.json()["ok"], true, "{}", answer.text);
+    let answer = send(Method::POST, probe, with("wrong"), &owner).await;
+    assert_eq!(answer.json()["status"], "signed-out", "{}", answer.text);
+    assert!(!answer.text.contains("s3cret-typed"));
+    let answer = send(Method::POST, &format!("{target}/probe"), body(), &owner).await;
+    assert_eq!(answer.json()["status"], "signed-out", "{}", answer.text);
+    let answer = send(Method::GET, targets, None, &owner).await;
+    assert_eq!(answer.json()["targets"].as_array().unwrap().len(), 1);
+    assert!(!answer.text.contains("s3cret-typed"));
+    assert_eq!(
+        answer.json()["targets"][0]["secrets"]["password"]["set"],
+        false,
+        "{}",
+        answer.text
+    );
     let answer = send(Method::DELETE, &target, body(), &owner).await;
     assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
 }

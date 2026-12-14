@@ -71,6 +71,7 @@
 .settings-content .sync-add > h3 { margin-top: 0; font-size: var(--fm-text-body); }
 .settings-content .sync-error { color: var(--fm-error); }
 .settings-content .sync-probe { margin-top: var(--fm-space-xs); }
+.settings-content .sync-anyway { margin-top: var(--fm-space-xs); }
 .sync-plan { display: grid; gap: var(--fm-space-xs); justify-items: start; margin-top: var(--fm-space-sm); padding: var(--fm-space-sm); border: 0.0625rem solid var(--fm-hairline); border-radius: var(--fm-radius-md); background: var(--fm-surface); }
 .sync-plan p { margin: 0; }
 .sync-conflicts { display: grid; gap: var(--fm-space-xxs); margin: var(--fm-space-xs) 0 0; padding: 0; list-style: none; }
