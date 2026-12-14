@@ -153,6 +153,9 @@ async fn run_once(
             .reset_sync_state(vault_id, target_id, &location)
             .map_err(db)?;
     }
+    store
+        .keep_reform_at(vault_id, target_id, &location)
+        .map_err(db)?;
     let origin = super::origin(spec.module, &target.settings);
     let rule = net::rule_for(state, store, vault_id, target_id, &origin);
     if let Err(e) = net::check_target(spec.module, &target, &rule) {
@@ -416,11 +419,20 @@ impl Run<'_> {
             Err(e) => return Outcome::stopped("error", e),
         };
         let old_form: HashSet<String> = reform.iter().map(|(_, raw, ..)| raw.clone()).collect();
+        let plain = std::mem::take(&mut *self.plain.lock().unwrap());
+        // Every name on the remote as stored (`Sealed` lists `<path>.age` as `<path>`).
+        let listed: HashSet<String> = match self.target.encrypt {
+            true => remote
+                .iter()
+                .map(|e| format!("{}.age", e.path))
+                .chain(plain.iter().cloned())
+                .collect(),
+            false => remote.iter().map(|e| e.path.clone()).collect(),
+        };
         let mut remote = remote;
         if !self.target.encrypt {
             remote.retain(|e| !old_form.contains(&e.path));
         }
-        let plain = std::mem::take(&mut *self.plain.lock().unwrap());
         if self.target.mode == SyncMode::Sync {
             for path in plain
                 .iter()
@@ -501,7 +513,7 @@ impl Run<'_> {
         }
         let mut stop = self.apply(actions).await.err();
         if stop.is_none() {
-            stop = self.settle_reform(reform, &present).await.err();
+            stop = self.settle_reform(reform, &present, &listed).await.err();
         }
         let summary = json!({
             "pushed": self.counts.pushed,
@@ -533,11 +545,14 @@ impl Run<'_> {
 
     /// T1a: each old-form copy goes once its file is synced in the new form (a state row), or
     /// once the vault no longer has it, `If-Match` the tag it was synced with: one changed there
-    /// meanwhile is left and listed (`old-form-changed`) on every run, never deleted.
+    /// meanwhile is left and listed (`old-form-changed`) on every run, never deleted. A copy no
+    /// longer in this run's remote listing (`listed`: deleted there, or by a run cut before it
+    /// settled, where an `If-Match` on a missing file may answer 412) is settled without a call.
     async fn settle_reform(
         &mut self,
         reform: Vec<(String, String, Tag, bool)>,
         present: &HashSet<String>,
+        listed: &HashSet<String>,
     ) -> Result<(), Stop> {
         if reform.is_empty() {
             return Ok(());
@@ -550,27 +565,15 @@ impl Run<'_> {
             }
         };
         for (path, raw, tag, left) in reform {
-            if left {
+            let settled = if !listed.contains(&raw) {
+                Some(false)
+            } else if left {
                 self.skip(&raw, "old-form-changed");
                 continue;
-            }
-            if !synced.contains(&path) && present.contains(&path) {
+            } else if !synced.contains(&path) && present.contains(&path) {
                 continue;
-            }
-            let settled = match self.raw.delete(&raw, Some(&tag)).await {
-                Ok(()) => {
-                    self.counts.deleted_remote += 1;
-                    Some(false)
-                }
-                Err(BackendError::NotFound) => Some(false),
-                Err(BackendError::Precondition) => {
-                    self.skip(&raw, "old-form-changed");
-                    Some(true)
-                }
-                Err(e) => {
-                    self.backend_error(&raw, e)?;
-                    None
-                }
+            } else {
+                self.delete_old_form(&raw, &tag).await?
             };
             if let Some(left) = settled {
                 if let Err(e) =
@@ -582,6 +585,26 @@ impl Run<'_> {
             }
         }
         Ok(())
+    }
+
+    /// One old-form copy deleted `If-Match` its tag: `Some(left)` once settled, `None` when it
+    /// failed (listed in `errors`).
+    async fn delete_old_form(&mut self, raw: &str, tag: &Tag) -> Result<Option<bool>, Stop> {
+        Ok(match self.raw.delete(raw, Some(tag)).await {
+            Ok(()) => {
+                self.counts.deleted_remote += 1;
+                Some(false)
+            }
+            Err(BackendError::NotFound) => Some(false),
+            Err(BackendError::Precondition) => {
+                self.skip(raw, "old-form-changed");
+                Some(true)
+            }
+            Err(e) => {
+                self.backend_error(raw, e)?;
+                None
+            }
+        })
     }
 
     /// An encrypted target's first run on a remote copy opens its smallest file first: another

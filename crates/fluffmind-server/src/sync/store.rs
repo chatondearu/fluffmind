@@ -115,12 +115,6 @@ impl Store {
             params![vault, target],
         )
         .map_err(|e| e.to_string())?;
-        // Old-form copies staged for another location are not there (review of #336, round 5).
-        tx.execute(
-            "DELETE FROM sync_reform WHERE vault = ?1 AND target = ?2 AND location != ?3",
-            params![vault, target, location],
-        )
-        .map_err(|e| e.to_string())?;
         tx.execute(
             "INSERT INTO sync_run (vault, target, status, location) VALUES (?1, ?2, 'never', ?3) \
              ON CONFLICT (vault, target) DO UPDATE SET location = excluded.location",
@@ -339,10 +333,11 @@ impl Store {
     }
 
     /// Encryption turned on or off (T1a): every synced file's remote copy in the old form (`raw`,
-    /// `sealed_before` adding `.age`) is kept with its tag, to delete once re-uploaded. A copy left
-    /// there earlier in the form the target now writes goes from the list (a plain remote file
-    /// again); one still pending refuses (`false`): the last change is not applied yet. Rows
-    /// carry the target's new `location`: a run elsewhere drops them (`reset_sync_state`).
+    /// `sealed_before` adding `.age`) is kept with its tag, to delete once re-uploaded; one still
+    /// pending refuses (`false`): the last change is not applied yet. Rows carry the target's new
+    /// `location`; the earlier rows (copies left there) stay until a run at the new location
+    /// drops them (`keep_reform_at`: a left copy is a plain remote file again), so undoing the
+    /// change before that run (`drop_reform`) finds them as they were.
     pub(crate) fn stage_reform(
         &self,
         vault: &str,
@@ -363,13 +358,6 @@ impl Store {
         if pending > 0 {
             return Ok(false);
         }
-        // The form now written is `!sealed_before`: `.age` names when it encrypts.
-        tx.execute(
-            "DELETE FROM sync_reform WHERE vault = ?1 AND target = ?2 \
-             AND (raw LIKE '%.age') = ?3",
-            params![vault, target, !sealed_before],
-        )
-        .map_err(|e| e.to_string())?;
         tx.execute(
             "INSERT OR REPLACE INTO sync_reform (vault, target, path, raw, tag, location) \
              SELECT vault, target, path, CASE WHEN ?3 THEN path || '.age' ELSE path END, \
@@ -381,12 +369,35 @@ impl Store {
         Ok(true)
     }
 
-    /// A change of encryption undone before any run applied it: nothing staged is deleted.
-    pub(crate) fn drop_reform(&self, vault: &str, target: &str) -> Result<(), String> {
+    /// A change of encryption undone before any run applied it: what it staged for `location`
+    /// goes (nothing deleted there); the copies left before it stay left.
+    pub(crate) fn drop_reform(
+        &self,
+        vault: &str,
+        target: &str,
+        location: &str,
+    ) -> Result<(), String> {
         self.conn()
             .execute(
-                "DELETE FROM sync_reform WHERE vault = ?1 AND target = ?2",
-                params![vault, target],
+                "DELETE FROM sync_reform WHERE vault = ?1 AND target = ?2 AND location = ?3",
+                params![vault, target, location],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Each run: old-form copies staged for another location are not where it syncs (review
+    /// of #336, round 5), whatever edited the target.
+    pub(crate) fn keep_reform_at(
+        &self,
+        vault: &str,
+        target: &str,
+        location: &str,
+    ) -> Result<(), String> {
+        self.conn()
+            .execute(
+                "DELETE FROM sync_reform WHERE vault = ?1 AND target = ?2 AND location != ?3",
+                params![vault, target, location],
             )
             .map(|_| ())
             .map_err(|e| e.to_string())

@@ -453,20 +453,25 @@ async fn update(
         let pending = store.reform(&vault, &id).map_err(team::server_error)?;
         // No run since the last change (its location is not the saved one): undoing it drops
         // what it staged, and the state is still the location's it goes back to.
+        // Rows are keyed by location and a run drops any other location's, so staging before
+        // the save and undoing after it leave nothing wrong behind when the other step fails.
         let last = store.sync_run(&vault, &id).map_err(team::server_error)?;
-        let applied = last.and_then(|run| run.location).as_deref()
-            == Some(super::fingerprint(spec.module, &old).as_str());
-        if !applied {
-            store.drop_reform(&vault, &id).map_err(team::server_error)?;
+        let staged = super::fingerprint(spec.module, &old);
+        if last.and_then(|run| run.location).as_deref() != Some(staged.as_str()) {
+            save_target(&state, &vault, &target)?;
+            store
+                .drop_reform(&vault, &id, &staged)
+                .map_err(team::server_error)?;
         } else if pending.iter().any(|(.., left)| !left) {
             return Err(ApiError(
                 StatusCode::CONFLICT,
                 "The last change of encryption is not applied yet: run this target first".into(),
                 Some("reform-pending"),
             ));
+        } else {
+            stage_reform(store, &vault, &old, &target, spec)?;
+            save_target(&state, &vault, &target)?;
         }
-        save_target(&state, &vault, &target)?;
-        stage_reform(store, &vault, &old, &target, spec)?;
     } else if target != old {
         save_target(&state, &vault, &target)?;
     }
