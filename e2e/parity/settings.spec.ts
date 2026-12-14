@@ -88,7 +88,7 @@ test(...item('settings.vault', 'Vault: fields, Git snapshots, Snapshot now, owne
     // PRD-050 B9a (app only, the prototype has no tabs): General keeps the fields and Agents (Q7a),
     // Synchronisation holds the Git block, and the tab survives a reload (`?tab=sync`).
     const tabs = page.getByRole('tablist', { name: 'Vault settings' })
-    await expect(tabs.getByRole('tab')).toHaveText(['General', 'Synchronisation'])
+    await expect(tabs.getByRole('tab')).toHaveText(['General', 'Synchronisation', 'Modules'])
     await expect(page.getByRole('checkbox', { name: /Allow agents on/ })).toBeVisible()
     await expect(page.getByRole('radiogroup', { name: 'Git snapshots' })).toHaveCount(0)
     await tabs.getByRole('tab', { name: 'Synchronisation' }).click()
