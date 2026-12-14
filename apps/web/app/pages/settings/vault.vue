@@ -41,9 +41,16 @@ const server = vault.value?.server ?? null
 const owner = computed(() => !server && vault.value?.role === 'owner')
 // Entry fields stay admin-only (R5a); the solo owner edits them too (UI-8).
 const canEdit = computed(() => owner.value && (!team.value || admin.value))
+// An open instance (`FLUFFMIND_ALLOW_OPEN`) refuses every config edit with 403.
+let openInstance = false
 const listed = canEdit.value
-  ? await $fetch<{ editable: boolean, vaults: Entry[] }>('/api/admin/vaults').catch(() => null)
+  ? await $fetch<{ editable: boolean, vaults: Entry[] }>('/api/admin/vaults').catch((error: { statusCode?: number }) => {
+      openInstance = error.statusCode === 403
+      return null
+    })
   : null
+// Why the Modules tab's switches are read-only for an owner, if they are.
+const modulesRefusal = openInstance ? 'openInstance' : listed?.editable === false ? 'notEditable' : null
 const entry = ref(listed?.vaults.find(v => v.id === id.value) ?? null)
 const editable = computed(() => canEdit.value && !!listed?.editable && !!entry.value)
 
@@ -262,7 +269,7 @@ async function remove() {
         </template>
 
         <!-- Built-in modules switched on for this vault (ADR-031 § 1). -->
-        <SettingsVaultModules v-else-if="tab === 'modules'" :vault="id" :owner="owner" :editable="listed?.editable !== false" />
+        <SettingsVaultModules v-else-if="tab === 'modules'" :vault="id" :owner="owner" :refusal="modulesRefusal" />
 
         <!-- Overview, Git, then each sync target (card sync-4). -->
         <SettingsVaultSync

@@ -372,7 +372,7 @@ a class in `server.rs::need` and a row in its route-table tests.
   owner; always in the section list for them, `useSettings`, with the `empty-state` when no module
   is available: owner decision 2026-12-14; read-only with its reason on a `--vault` server and on
   an open instance, whose `/api/admin/vaults` answers 403) and `components/settings/VaultModules.vue` (Settings → Vault's Modules tab, the vault switch for
-  its owners, read-only for others and on a `--vault` server) list `GET /api/modules` as `SettingsModuleRow`s (DESIGN.md
+  its owners, read-only for others, on a `--vault` server and on an open instance, with the reason) list `GET /api/modules` as `SettingsModuleRow`s (DESIGN.md
   `module-row`); a module's strings are `<i18nPrefix>.name` / `.description`. Its settings
   render from its schema with `SettingsSchemaForm` (DESIGN.md `schema-form`): a `secret` is
   write-only, `(set)` + Change, never a value. Types and helpers: `utils/modules.ts` (tests).
