@@ -1,4 +1,6 @@
+import type { ModuleInfo } from '../utils/modules'
 import type { SyncTarget } from '../utils/sync'
+import { targetKinds } from '../utils/sync'
 
 /** `/api/vaults/{vault}/sync/targets`, the base of one target's routes when `id` is given. */
 export function syncApi(vault: string, id?: string, action?: string) {
@@ -8,13 +10,17 @@ export function syncApi(vault: string, id?: string, action?: string) {
 
 /**
  * A vault's sync targets (card sync-4), shared by the sidebar's status and Settings → Vault →
- * Synchronisation: `null` until loaded, `[]` when none is visible (no sync module on: 404; a
- * reader: 403). Callers load again on an SSE `sync` event.
+ * Synchronisation: `null` until loaded, `[]` when none is visible (no sync module on for the
+ * vault, or a reader: 403). Callers load again on an SSE `sync` event.
  */
 export function useSyncTargets(vault: string) {
   const targets = useState<SyncTarget[] | null>(`sync-targets:${vault}`, () => null)
   async function load() {
-    targets.value = await $fetch<{ targets: SyncTarget[] }>(syncApi(vault)).then(r => r.targets, () => [])
+    // No sync module on for the vault: its targets route is a 404, so it is never asked.
+    const modules = await $fetch<ModuleInfo[]>('/api/modules').catch(() => [])
+    targets.value = targetKinds(modules, vault).length
+      ? await $fetch<{ targets: SyncTarget[] }>(syncApi(vault)).then(r => r.targets, () => [])
+      : []
   }
   return { targets, load }
 }
