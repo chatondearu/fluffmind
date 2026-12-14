@@ -158,11 +158,18 @@ async fn handle(
             }
             let end = (start + page).min(keys.len());
             let mut xml = String::from("<?xml version=\"1.0\"?><ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">");
+            let encoded = query.get("encoding-type").map(String::as_str) == Some("url");
+            if encoded {
+                xml.push_str("<EncodingType>url</EncodingType>");
+            }
             for k in &keys[start..end] {
                 let (bytes, tag) = &store.objects[*k];
+                let key = match encoded {
+                    true => encode(k),
+                    false => k.replace('&', "&amp;"),
+                };
                 xml.push_str(&format!(
-                    "<Contents><Key>{}</Key><Size>{}</Size><ETag>&quot;{tag}&quot;</ETag></Contents>",
-                    encode(k),
+                    "<Contents><Key>{key}</Key><Size>{}</Size><ETag>&quot;{tag}&quot;</ETag></Contents>",
                     bytes.len()
                 ));
             }

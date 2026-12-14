@@ -488,6 +488,8 @@ fn xml_text(xml: &str, want: &str) -> Option<String> {
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Page {
     objects: Vec<(String, u64, String)>,
+    /// The keys are URL-encoded (`<EncodingType>url`): a store may ignore the request for it.
+    encoded: bool,
     truncated: bool,
     next: Option<String>,
 }
@@ -512,6 +514,7 @@ fn parse_list(xml: &str) -> Result<Page, String> {
                 }
             }
             ("ListBucketResult/IsTruncated", Some(t)) => page.truncated = t.trim() == "true",
+            ("ListBucketResult/EncodingType", Some(t)) => page.encoded = t.trim() == "url",
             ("ListBucketResult/NextContinuationToken", Some(t)) => {
                 page.next = Some(t.to_string())
             }
@@ -859,7 +862,10 @@ impl S3 {
             let text = String::from_utf8(bytes).map_err(|_| other("A listing page is not UTF-8"))?;
             let page = parse_list(&text).map_err(|e| other(format!("A listing page: {e}")))?;
             for (key, size, etag) in page.objects {
-                let key = url_decode(&key).ok_or_else(|| other("A listed key is not UTF-8"))?;
+                let key = match page.encoded {
+                    true => url_decode(&key).ok_or_else(|| other("A listed key is not UTF-8"))?,
+                    false => key,
+                };
                 // A folder marker (`a/`) is no file; a key outside the prefix is not ours.
                 let Some(path) = key.strip_prefix(&self.prefix) else {
                     continue;
@@ -1184,7 +1190,7 @@ mod tests {
     <ETag>"d41d8cd98f00b204e9800998ecf8427e-2"</ETag></Contents>
 </ListBucketResult>"#;
         let page = parse_list(xml).unwrap();
-        assert!(page.truncated);
+        assert!(page.truncated && page.encoded);
         assert_eq!(
             page.next.as_deref(),
             Some("1ueGcxLPRx1Tr/XYExHnhbYLgveDs2J/wm36Hy4vbOwM=")
@@ -1252,6 +1258,29 @@ mod tests {
             Some(BackendError::Precondition)
         );
         assert_eq!(error_in_body("<CopyObjectResult/>"), None);
+    }
+
+    #[test]
+    fn every_string_of_the_module_is_translated() {
+        for json in [
+            include_str!("../../../../apps/web/i18n/en.json"),
+            include_str!("../../../../apps/web/i18n/fr.json"),
+        ] {
+            let messages: serde_json::Value = serde_json::from_str(json).unwrap();
+            let has = |key: &str| {
+                key.split('.')
+                    .try_fold(&messages, |v, k| v.get(k))
+                    .is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()))
+            };
+            let keys = MODULE
+                .schema
+                .iter()
+                .flat_map(|f| std::iter::once(f.label).chain(f.help))
+                .chain(["modules.s3.name", "modules.s3.description"]);
+            for key in keys {
+                assert!(has(key), "{key} is missing");
+            }
+        }
     }
 
     #[test]
