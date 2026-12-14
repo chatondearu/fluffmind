@@ -34,19 +34,22 @@ the local vault left plain.
 
 ## Acceptance
 
-- [ ] Remote names stay in clear with a `.age` suffix (`note.md.age`) (Q4a).
-- [ ] The binary generates the X25519 identity, keeps it in `fluffmind.db` and shows it once for
+- [x] Remote names stay in clear with a `.age` suffix (`note.md.age`) (Q4a).
+- [x] The binary generates the X25519 identity, keeps it in `fluffmind.db` and shows it once for
       export (Q5a).
-- [ ] With `encrypt = true`, every object on the remote is `age` ciphertext; a second instance with
+- [x] With `encrypt = true`, every object on the remote is `age` ciphertext; a second instance with
       the imported key syncs the same vault and reads it; without the key it refuses and writes
       nothing.
-- [ ] The identity is per vault (O1a): removing an encrypted target and adding it again, or adding
+- [x] The identity is per vault (O1a): removing an encrypted target and adding it again, or adding
       a second target to the vault, reads the existing remote copy without importing a key.
-- [ ] On an encrypted `sync` target, a remote file without `.age` stays on the remote untouched, is
+- [x] On an encrypted `sync` target, a remote file without `.age` stays on the remote untouched, is
       not written to the vault, and shows as an error in the target's sync status (O2a).
-- [ ] Toggling encryption re-uploads after a confirm; the key is never in an answer or a log.
-- [ ] `cargo test`, `clippy -D warnings`, `pnpm lint`, `typecheck`, `test` green;
-      `cda-design-loop` on the form changes.
+- [ ] Toggling encryption re-uploads after a confirm (**pending owner question T1**, PRD-050 § Open
+      questions: the API refuses a toggle, 409 `encrypt-toggle`, until answered); the key is never
+      in an answer or a log (done).
+- [x] `cargo test`, `clippy -D warnings`, `pnpm lint`, `typecheck`, `test` green;
+      `cda-design-loop` on the form changes (screenshots at 1440 / 375 from the app-only
+      `e2e/parity/sync.spec.ts` in CI's `parity-ui`; no local browser on the worker).
 
 ## Guard tests
 

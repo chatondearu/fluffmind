@@ -53,3 +53,4 @@ runs need a shipped module), in parallel with sync-3.
   [[../decisions/ADR-032-plugin-runtime-wasm-components|ADR-032]]): [[plugins-0-host|plugins-0]], gated until a
   concrete plugin is wanted.
 - OpenDAL re-evaluation at a third backend (B4a); none planned (B10d).
+- Turning encryption on or off on a saved target (PRD-050 T1, pending owner): [[sync-5b-encrypt-toggle]].

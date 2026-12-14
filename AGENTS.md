@@ -423,7 +423,7 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   PRD-050 Q8a); tests use `Config::test_module` (`tests/modules.rs`, `tests/team_mode.rs`).
   Sync engine (ADR-031 § 2–3, card sync-1, `sync/`): a vault entry's `[[vaults.sync]]` targets
   (`id`, `kind` = a sync module, `mode = "backup" | "sync"`, `interval` minutes, default 5, the
-  module's schema fields; `encrypt` refused until sync-5) run through one engine over a
+  module's schema fields, `encrypt`) run through one engine over a
   `SyncBackend` (`sync/mod.rs`; `sync::BACKENDS`: `sync/webdav.rs` (card sync-2: PROPFIND `Depth: infinity`
   else a `Depth: 1` walk, `If-None-Match: *` / `If-Match`, `MKCOL` on a missing parent (409, or
   Apache's 403 / 500), `MOVE` with `Overwrite: F`; `tests/webdav.rs` runs an in-process fake and,
@@ -458,7 +458,19 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   /api/vaults/{vault}/sync/probe` `{ kind, settings, secrets?, target? }` (card sync-4: Test
   connection before a save, owners; the typed secrets plus a saved `target`'s of the same origin,
   nothing stored or answered); secrets write-only (`"set": true`); SSE `reason: "sync"` with
-  `target`. Tests: `tests/sync.rs`, `sync/*` unit tests.
+  `target`. Encryption (ADR-031 § 4, card sync-5, `sync/crypt.rs`, crate `age` with `legacy` for
+  X25519): `encrypt = true` wraps the target's backend in `Sealed`, so remote names are
+  `<path>.age` and contents `age` ciphertext while the planner is unchanged (part of the location
+  fingerprint: a hand toggle is a first run). One identity per vault in table `sync_key`
+  (plain, like credentials; kept when a target goes, O1a): `GET /api/vaults/{vault}/sync/key`
+  (writers: `{ set, recipient? }`), `POST` `{ identity? }` (owners: generates and answers the
+  secret once, or imports one; never replaced, 409 `key-exists`), `DELETE` (owners, only while
+  no target encrypts, 409 `key-in-use`). A target is created with `encrypt` only once the vault
+  has a key (409 `no-key`); `PATCH` refuses changing it (409 `encrypt-toggle`, owner question
+  pending). A run without the key stops; a first run whose smallest remote file does not open
+  stops before any write; a file that does not decrypt is listed, never written; on a `sync`
+  target a remote file without `.age` is left and listed (O2a), a backup ignores it. Tests:
+  `tests/sync.rs`, `sync/*` unit tests.
   Since R8 the binary is the only server: one image (`Dockerfile`: SPA → static musl
   build → Alpine `runner` with `git`, volumes `/data` and `/vaults`) and one binary per OS
   (`release-portable.yml`, SPA embedded, smoked by `scripts/portable-smoke.mjs`).
