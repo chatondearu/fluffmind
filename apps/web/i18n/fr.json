@@ -763,7 +763,7 @@
       "conflictsCount": "aucun conflit | 1 conflit | {n} conflits",
       "conflictsHelp": "Votre version est restée à sa place ; l’autre a été enregistrée à côté. Fusionnez-les à la main, puis supprimez la copie.",
       "encrypt": "Chiffrer les fichiers sur la cible",
-      "encryptFixed": "Le chiffrement se choisit à l’ajout d’une cible : il ne peut pas encore être activé ou désactivé ici.",
+      "encryptChange": "Modifier ce réglage renvoie chaque fichier sous la nouvelle forme une fois le prochain passage confirmé, puis supprime les anciennes copies. Une copie modifiée sur la cible entre-temps y reste et est signalée.",
       "encryptHelp": "Les noms de fichiers restent lisibles ; leur contenu est chiffré avec la clé de ce vault (age). Sans la clé, la copie là-bas est illisible.",
       "encrypted": "Chiffrée avec la clé de ce vault",
       "every": "Toutes les (minutes)",

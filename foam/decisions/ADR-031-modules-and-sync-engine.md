@@ -208,10 +208,12 @@ identities (0.13 deprecates generating them in favour of its post-quantum hybrid
 the backend (`sync/crypt.rs` `Sealed`), the backends never see a key. `encrypt` is part of the
 location fingerprint, so a toggle made by hand in `fluffmind.toml` reads as a new location (a first
 run), never as remote deletes. A first run on a remote copy opens its smallest file first: another
-key stops the run before any write. Pending owner answers (PRD-050 § Open questions, T1–T2): what a
-toggle does with the copy in the old form (the API refuses a toggle until then), and the key's
-lifecycle (shipped: generated or imported once, never replaced, removable only while no target
-encrypts).
+key stops the run before any write. A toggle through the API (owner T1a, 2026-12-14) stages the
+synced files' old-form names and tags in table `sync_reform`: the runs keep them out of the plan,
+count them under the mass-delete guard and in the plan id, and delete each through the unwrapped
+backend (`If-Match`) once its file is synced in the new form or gone from the vault; a refused
+precondition leaves it, listed. The key is created or imported once, never replaced, removable
+only while no target encrypts (T2a).
 
 ## Alternatives considered
 

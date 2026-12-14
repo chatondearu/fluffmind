@@ -24,6 +24,7 @@ use crate::modules::FieldType;
 use crate::server::{self, ApiError, AppState, Shared};
 use crate::vault::{sync_excluded, SyncFile, Vault, VaultError};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// Files larger than this are skipped and listed, never truncated (PRD-050): pulls, and pushes
 /// while bodies are whole buffers (`SyncBackend` shortcut).
@@ -177,23 +178,24 @@ async fn run_once(
             format!("Credentials needed: {}", missing.join(", ")),
         ));
     }
-    let backend = match (spec.build)(&settings) {
-        Ok(backend) => backend,
+    let raw: Arc<dyn SyncBackend> = match (spec.build)(&settings) {
+        Ok(backend) => Arc::from(backend),
         Err(e) => return Ok(Outcome::stopped("error", redact(&e, &settings))),
     };
     let plain = crypt::Plain::default();
-    let backend: Box<dyn SyncBackend> = match target.encrypt {
-        false => backend,
+    let backend: Arc<dyn SyncBackend> = match target.encrypt {
+        false => raw.clone(),
         // Without the vault's key nothing is read or written (Q5a).
         true => match store.sync_identity(vault_id).map_err(db)? {
             None => return Ok(Outcome::stopped("error", NO_KEY.into())),
-            Some(secret) => match crypt::Sealed::new(backend, &secret, plain.clone()) {
-                Some(sealed) => Box::new(sealed),
+            Some(secret) => match crypt::Sealed::new(raw.clone(), &secret, plain.clone()) {
+                Some(sealed) => Arc::new(sealed),
                 None => return Ok(Outcome::stopped("error", NO_KEY.into())),
             },
         },
     };
     let run = Run {
+        raw,
         plain,
         state,
         vault_id,
@@ -233,7 +235,9 @@ struct Run<'a> {
     target: &'a SyncTarget,
     vault: &'a Vault,
     store: &'a Store,
-    backend: Box<dyn SyncBackend>,
+    backend: Arc<dyn SyncBackend>,
+    /// The backend without `Sealed`: the old-form copies of a toggle are deleted through it.
+    raw: Arc<dyn SyncBackend>,
     settings: Settings,
     counts: Counts,
     skipped: Vec<Value>,
@@ -405,9 +409,23 @@ impl Run<'_> {
         };
         // O2a: on an encrypted two-way target a plain remote file is left there and listed (a
         // backup never reads remote-only files anyway).
+        // T1a: the copies in the form before a toggle of encryption are out of the plan; they go
+        // once their file is synced in the new form (`settle_reform`).
+        let reform = match self.store.reform(self.vault_id, &self.target.id) {
+            Ok(reform) => reform,
+            Err(e) => return Outcome::stopped("error", e),
+        };
+        let old_form: HashSet<String> = reform.iter().map(|(_, raw, ..)| raw.clone()).collect();
+        let mut remote = remote;
+        if !self.target.encrypt {
+            remote.retain(|e| !old_form.contains(&e.path));
+        }
         let plain = std::mem::take(&mut *self.plain.lock().unwrap());
         if self.target.mode == SyncMode::Sync {
-            for path in plain.iter().filter(|p| !sync_excluded(p)) {
+            for path in plain
+                .iter()
+                .filter(|p| !sync_excluded(p) && !old_form.contains(*p))
+            {
                 self.fail(
                     path,
                     "refused: not encrypted (no .age suffix): left on the remote",
@@ -452,10 +470,16 @@ impl Run<'_> {
             |p| self.vault.sync_key(p),
             self.backend.caps().rename,
         );
-        let deletes = actions.iter().filter(|a| a.deletes()).count();
+        let pending: Vec<&str> = reform
+            .iter()
+            .filter(|(.., left)| !left)
+            .map(|(_, raw, ..)| raw.as_str())
+            .collect();
+        // The old-form deletes count under the mass-delete guard like any remote delete.
+        let deletes = actions.iter().filter(|a| a.deletes()).count() + pending.len();
         let first = rows.is_empty() && !remote.is_empty() && !local.is_empty();
         let guard = deletes > MASS_DELETE_FILES || deletes * 2 > rows.len();
-        let id = plan_id(&actions);
+        let id = plan_id(&actions, &pending);
         // A confirm holds for the plan it was shown only: a listing that changed meanwhile (a
         // share answering empty) stops again with the new plan.
         if ((first && !actions.is_empty()) || (deletes > 0 && guard)) && confirmed != Some(&id) {
@@ -463,7 +487,7 @@ impl Run<'_> {
             return Outcome {
                 status,
                 summary: json!({
-                    "plan": preview(&actions),
+                    "plan": preview(&actions, pending.len()),
                     "planId": id,
                     "synced": rows.len(),
                     "planChanged": confirmed.is_some(),
@@ -472,7 +496,11 @@ impl Run<'_> {
                 conflicts: Vec::new(),
             };
         }
-        let stop = self.apply(actions).await.err();
+        let present: HashSet<String> = local.iter().map(|l| l.path.clone()).collect();
+        let mut stop = self.apply(actions).await.err();
+        if stop.is_none() {
+            stop = self.settle_reform(reform, &present).await.err();
+        }
         let summary = json!({
             "pushed": self.counts.pushed,
             "pulled": self.counts.pulled,
@@ -499,6 +527,59 @@ impl Run<'_> {
             error,
             conflicts: self.conflicts,
         }
+    }
+
+    /// T1a: each old-form copy goes once its file is synced in the new form (a state row), or
+    /// once the vault no longer has it, `If-Match` the tag it was synced with: one changed there
+    /// meanwhile is left and listed (`old-form-changed`) on every run, never deleted.
+    async fn settle_reform(
+        &mut self,
+        reform: Vec<(String, String, Tag, bool)>,
+        present: &HashSet<String>,
+    ) -> Result<(), Stop> {
+        if reform.is_empty() {
+            return Ok(());
+        }
+        let synced: HashSet<String> = match self.store.sync_state(self.vault_id, &self.target.id) {
+            Ok(rows) => rows.into_iter().map(|r| r.path).collect(),
+            Err(e) => {
+                self.fail("", e);
+                return Ok(());
+            }
+        };
+        for (path, raw, tag, left) in reform {
+            if left {
+                self.skip(&raw, "old-form-changed");
+                continue;
+            }
+            if !synced.contains(&path) && present.contains(&path) {
+                continue;
+            }
+            let settled = match self.raw.delete(&raw, Some(&tag)).await {
+                Ok(()) => {
+                    self.counts.deleted_remote += 1;
+                    Some(false)
+                }
+                Err(BackendError::NotFound) => Some(false),
+                Err(BackendError::Precondition) => {
+                    self.skip(&raw, "old-form-changed");
+                    Some(true)
+                }
+                Err(e) => {
+                    self.backend_error(&raw, e)?;
+                    None
+                }
+            };
+            if let Some(left) = settled {
+                if let Err(e) =
+                    self.store
+                        .settle_reform(self.vault_id, &self.target.id, &path, left)
+                {
+                    self.fail(&raw, e);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// An encrypted target's first run on a remote copy opens its smallest file first: another
@@ -908,7 +989,7 @@ impl Run<'_> {
 }
 
 /// The identity of a plan (what moves where, by kind and path): a confirm names it.
-fn plan_id(actions: &[Action]) -> String {
+fn plan_id(actions: &[Action], old_form: &[&str]) -> String {
     let mut lines: Vec<String> = actions
         .iter()
         .map(|a| match a {
@@ -920,19 +1001,21 @@ fn plan_id(actions: &[Action]) -> String {
             Action::Forget { state } => format!("forget\0{state}"),
             Action::Rename { from, to, .. } => format!("rename\0{from}\0{to}"),
         })
+        .chain(old_form.iter().map(|raw| format!("delete-old-form\0{raw}")))
         .collect();
     lines.sort();
     hash(lines.join("\n").as_bytes())[..16].to_string()
 }
 
-/// A plan's counts, for a dry run or a paused target.
-fn preview(actions: &[Action]) -> Value {
+/// A plan's counts, for a dry run or a paused target (`old_form`: the copies a toggle of
+/// encryption deletes once re-uploaded, counted as remote deletes).
+fn preview(actions: &[Action], old_form: usize) -> Value {
     let count = |f: fn(&Action) -> bool| actions.iter().filter(|a| f(a)).count();
     json!({
         "upload": count(|a| matches!(a, Action::Push { .. })),
         "download": count(|a| matches!(a, Action::Pull { .. })),
         "conflicts": count(|a| matches!(a, Action::Conflict { .. })),
-        "deleteRemote": count(|a| matches!(a, Action::DeleteRemote { .. })),
+        "deleteRemote": count(|a| matches!(a, Action::DeleteRemote { .. })) + old_form,
         "deleteLocal": count(|a| matches!(a, Action::DeleteLocal { .. })),
         "renames": count(|a| matches!(a, Action::Rename { .. })),
     })

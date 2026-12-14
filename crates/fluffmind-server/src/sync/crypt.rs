@@ -48,14 +48,14 @@ pub type Plain = Arc<Mutex<Vec<String>>>;
 /// on `get`. `list` answers the `.age` files by their clear names; any other file is kept out of
 /// the run and noted in `plain` (O2a: never pulled, never touched).
 pub struct Sealed {
-    inner: Box<dyn SyncBackend>,
+    inner: Arc<dyn SyncBackend>,
     identity: Identity,
     plain: Plain,
 }
 
 impl Sealed {
     /// `None` when `secret` is not an identity (the stored one never fails to parse).
-    pub fn new(inner: Box<dyn SyncBackend>, secret: &str, plain: Plain) -> Option<Self> {
+    pub fn new(inner: Arc<dyn SyncBackend>, secret: &str, plain: Plain) -> Option<Self> {
         Some(Self {
             inner,
             identity: Identity::from_str(secret).ok()?,

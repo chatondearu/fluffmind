@@ -44,9 +44,9 @@ the local vault left plain.
       a second target to the vault, reads the existing remote copy without importing a key.
 - [x] On an encrypted `sync` target, a remote file without `.age` stays on the remote untouched, is
       not written to the vault, and shows as an error in the target's sync status (O2a).
-- [ ] Toggling encryption re-uploads after a confirm (**pending owner question T1**, PRD-050 § Open
-      questions: the API refuses a toggle, 409 `encrypt-toggle`, until answered); the key is never
-      in an answer or a log (done).
+- [x] Toggling encryption re-uploads after a confirm (owner T1a, 2026-12-14: then deletes the
+      old-form copies it had synced, an edited one left and listed; both ways); the key is never in
+      an answer or a log. Key lifecycle as shipped confirmed (T2a, 2026-12-14).
 - [x] `cargo test`, `clippy -D warnings`, `pnpm lint`, `typecheck`, `test` green;
       `cda-design-loop` on the form changes (screenshots at 1440 / 375 from the app-only
       `e2e/parity/sync.spec.ts` in CI's `parity-ui`; no local browser on the worker).

@@ -173,13 +173,14 @@ async fn a_file_gone_between_walk_and_read_is_unknown() {
     let vault = server::vault(&state, "notes").unwrap();
     let store = state.store().unwrap();
     let settings = settings_for(spec.module, &target, Vec::new(), net::Rule::Open);
-    let backend = (spec.build)(&settings).unwrap();
+    let backend: Arc<dyn SyncBackend> = Arc::from((spec.build)(&settings).unwrap());
     let mut run = Run {
         state: &state,
         vault_id: "notes",
         target: &target,
         vault: &vault,
         store,
+        raw: backend.clone(),
         backend,
         settings,
         counts: Counts::default(),

@@ -166,6 +166,7 @@ function removed(id: string) {
         :rights="rights"
         :two-way="twoWay(target.id)"
         :taken="list.map(x => x.id)"
+        :key-in-use="list.some(x => x.encrypt)"
         :open="opened === target.id || list.length === 1"
         @changed="load(modules)"
         @removed="removed"

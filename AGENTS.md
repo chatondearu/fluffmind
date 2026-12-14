@@ -466,8 +466,14 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   (writers: `{ set, recipient? }`), `POST` `{ identity? }` (owners: generates and answers the
   secret once, or imports one; never replaced, 409 `key-exists`), `DELETE` (owners, only while
   no target encrypts, 409 `key-in-use`). A target is created with `encrypt` only once the vault
-  has a key (409 `no-key`); `PATCH` refuses changing it (409 `encrypt-toggle`, owner question
-  pending). A run without the key stops; a first run whose smallest remote file does not open
+  has a key (409 `no-key`, also for a `PATCH` turning it on). A `PATCH` changing `encrypt` (T1a)
+  stages the synced files' old-form names and tags in table `sync_reform` (409 `reform-pending`
+  while an earlier change still has copies to delete): runs keep them out of the plan, count them
+  as remote deletes under the mass-delete guard (so the next run pauses for a confirm), then delete
+  each through the unwrapped backend `If-Match` once its file is synced in the new form; one
+  changed there is left and skipped as `old-form-changed` on every run. `SyncBackend::get` takes a
+  size cap (`BackendError::TooLarge`, never a cut body); `Sealed` passes `crypt::sealed_size`. A
+  run without the key stops; a first run whose smallest remote file does not open
   stops before any write; a file that does not decrypt is listed, never written; on a `sync`
   target a remote file without `.age` is left and listed (O2a), a backup ignores it. Tests:
   `tests/sync.rs`, `sync/*` unit tests.
