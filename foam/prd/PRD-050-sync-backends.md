@@ -556,7 +556,15 @@ WebDAV and S3 are built-in modules (A1a), enabled through the Modules pages.
 
 ## Open questions
 
-None for the owner: Q1–Q11 were answered on 2026-12-13, O1–O2 on 2026-12-14 (§ Decisions).
+Q1–Q11 were answered on 2026-12-13, O1–O2 on 2026-12-14 (§ Decisions). Pending owner
+confirmation:
+
+- **O3 — Who runs Sync now and who confirms** (raised by sync-1, 2026-12-14). Q6a decides that
+  writers see status and conflicts; it does not say who may press Sync now (`POST
+  …/targets/{id}/run`) or confirm a first-run dry run or a paused mass delete (`POST …/confirm`).
+  Options: a) run = writers and up, confirm = owners; b) both writers and up; c) both owners.
+  sync-1 ships **a** until the owner confirms (Test connection stays with target configuration,
+  owners).
 
 Technical choices made by the planner or in review, open to the owner's review, none blocking a
 card (ADR-031 marks each *technical choice*):
