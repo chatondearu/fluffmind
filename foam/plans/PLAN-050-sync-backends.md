@@ -1,8 +1,8 @@
 # PLAN-050 — Built-in modules and sync backends (WebDAV, S3)
 
 - **Status**: draft
-- **PRD**: [[../prd/PRD-050-sync-backends|PRD-050]] (approved-draft, owner decisions 2026-12-13)
-- **ADR**: [[../decisions/ADR-031-modules-and-sync-engine|ADR-031]] (proposed)
+- **PRD**: [[../prd/PRD-050-sync-backends|PRD-050]] (shipped 2026-12-14)
+- **ADR**: [[../decisions/ADR-031-modules-and-sync-engine|ADR-031]] (accepted 2026-12-14)
 - **GitHub**: none (board: [[../board/epic-sync-modules|epic-sync-modules]])
 - **Date**: 2026-12-13
 

@@ -1,10 +1,10 @@
 # PRD-050 — Sync backends beyond GitHub (WebDAV, S3, more later)
 
-- **Status**: approved-draft (owner decisions 2026-12-13, sub-questions Q1–Q11 included, O1–O2 on 2026-12-14: § Decisions)
+- **Status**: shipped 2026-12-14 (PRs #325–#342: modules-0 #327, sync-0 #326/#328, sync-1 #329/#330, sync-2 #331/#334, sync-3 #332/#333, sync-4 #335, sync-5 #336/#340/#342, sync-6 #341, owner follow-ups #337/#339; owner decisions 2026-12-13, sub-questions Q1–Q11 included, O1–O2 on 2026-12-14: § Decisions)
 - **GitHub**: none yet
 - **Date**: 2026-12-13
 - **Tags**: #product #architecture #sync #storage #settings #modules
-- **ADR**: [[../decisions/ADR-031-modules-and-sync-engine|ADR-031]] (proposed): module registry and enablement, sync engine and state table, credentials in `fluffmind.db`, `age` encryption
+- **ADR**: [[../decisions/ADR-031-modules-and-sync-engine|ADR-031]] (accepted 2026-12-14): module registry and enablement, sync engine and state table, credentials in `fluffmind.db`, `age` encryption
 - **Plan**: [[../plans/PLAN-050-sync-backends|PLAN-050]] · Board: [[../board/epic-sync-modules|epic-sync-modules]]
 - **Related**: [[../decisions/ADR-021-rust-core-single-binary|ADR-021]], [[../decisions/ADR-024-github-vault-deploy-keys|ADR-024]], [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]], [[../decisions/ADR-026-vault-attachments|ADR-026]], [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]], [[../decisions/ADR-029-attachments-next-to-notes|ADR-029]], [[PRD-043-rust-core|PRD-043]], [[PRD-045-remote-servers|PRD-045]]; research [[../research/plugins-and-modules|plugins and modules]] (decided the same day: § Decisions there)
 
@@ -663,7 +663,7 @@ On the epic [[../board/epic-sync-modules|epic-sync-modules]]; detail in
 
 ## ADR
 
-[[../decisions/ADR-031-modules-and-sync-engine|ADR-031]] (proposed) records the technical
+[[../decisions/ADR-031-modules-and-sync-engine|ADR-031]] (accepted 2026-12-14) records the technical
 choices: the module registry and its enablement, the sync trait and engine with the `sync_state`
 table and the one-source rule, credentials in `fluffmind.db`, `age` encryption. It references
 ADR-024 (credential handling pattern), ADR-025 (remote credentials) and ADR-028 (moves).

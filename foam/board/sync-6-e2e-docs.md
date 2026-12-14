@@ -1,6 +1,6 @@
 ---
 title: "test(e2e),docs: WebDAV and S3 sync end to end, user guide, Syncthing and rclone interop"
-status: review
+status: done
 priority: P1
 updated: 2026-12-14
 blocked_by: [sync-2-webdav, sync-3-s3, sync-4-ui, sync-5-age-encryption]
