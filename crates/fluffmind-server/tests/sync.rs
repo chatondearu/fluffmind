@@ -563,6 +563,31 @@ async fn settings_follow_the_module_schema() {
     );
 }
 
+/// Solo (ADR-031 § 3, Q11a): `https` to any host, a LAN one included; `http` to a literal
+/// loopback IP only.
+#[tokio::test]
+async fn solo_targets_name_https_anywhere_and_http_on_loopback_only() {
+    let env = Env::new("");
+    let folder = env.path("remote").display().to_string();
+    let cases = [
+        ("https://192.168.1.10:5006", StatusCode::CREATED),
+        ("https://nas.local", StatusCode::CREATED),
+        ("http://127.0.0.1:9000", StatusCode::CREATED),
+        ("http://[::1]:9000", StatusCode::CREATED),
+        ("http://192.168.1.10:9000", StatusCode::BAD_REQUEST),
+        ("http://localhost:9000", StatusCode::BAD_REQUEST),
+        ("http://nas.local", StatusCode::BAD_REQUEST),
+    ];
+    for (n, (url, want)) in cases.into_iter().enumerate() {
+        let body = json!({
+            "id": format!("t{n}"), "kind": "folder", "mode": "backup",
+            "settings": { "folder": folder, "url": url },
+        });
+        let (status, answer) = env.call(Method::POST, TARGETS, Some(body)).await;
+        assert_eq!(status, want, "{url}: {answer}");
+    }
+}
+
 /// Review #329 (1): a file that cannot be read is unknown, never deleted anywhere.
 #[cfg(unix)]
 #[tokio::test]

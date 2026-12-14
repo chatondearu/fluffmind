@@ -14,6 +14,7 @@
 pub(crate) mod api;
 pub(crate) mod engine;
 pub(crate) mod folder;
+pub(crate) mod net;
 pub(crate) mod plan;
 pub(crate) mod s3;
 pub(crate) mod schedule;
@@ -113,11 +114,13 @@ pub trait SyncBackend: Send + Sync {
 }
 
 /// A target's settings as its backend gets them: the non-secret fields of `fluffmind.toml` as
-/// strings, and the secrets stored for the target's current origin only.
+/// strings, the secrets stored for the target's current origin only, and where it may connect
+/// (a network backend builds its client with `net::client(&settings.net, …)`).
 #[derive(Default)]
 pub struct Settings {
     pub values: BTreeMap<String, String>,
     pub secrets: BTreeMap<String, Zeroizing<String>>,
+    pub net: net::Rule,
 }
 
 impl Settings {
@@ -189,15 +192,17 @@ pub fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-/// The settings a backend gets: the target's values, and the stored secrets of its current
-/// origin (`(field, value, origin)` rows).
+/// The settings a backend gets: the target's values, the stored secrets of its current origin
+/// (`(field, value, origin)` rows), and its origin rule.
 pub(crate) fn settings_for(
     spec: &ModuleSpec,
     target: &SyncTarget,
     stored: Vec<(String, String, String)>,
+    net: net::Rule,
 ) -> Settings {
     let origin = origin(spec, &target.settings);
     Settings {
+        net,
         values: target
             .settings
             .iter()
@@ -237,7 +242,7 @@ mod tests {
             "hunter22".to_string(),
             "https://a.example".to_string(),
         )];
-        let settings = settings_for(spec, &a, stored.clone());
+        let settings = settings_for(spec, &a, stored.clone(), net::Rule::Open);
         assert_eq!(settings.secret("password"), Some("hunter22"));
         assert_eq!(
             redact("401 for hunter22 at a", &settings),
@@ -245,7 +250,10 @@ mod tests {
         );
         // Another port is another origin: the secret stays home.
         let b = target(serde_json::json!({ "folder": "/x", "url": "https://a.example:8443/dav" }));
-        assert_eq!(settings_for(spec, &b, stored).secret("password"), None);
+        assert_eq!(
+            settings_for(spec, &b, stored, net::Rule::Open).secret("password"),
+            None
+        );
     }
 
     #[test]

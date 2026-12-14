@@ -163,8 +163,9 @@ pub(crate) fn random_token() -> Result<String, String> {
 /// Steps 25–27 are sync targets (ADR-031 § 2.3, § 3, `sync/store.rs`): per file, what both
 /// sides looked like at the last sync; the last run of each target (with the fingerprint of the
 /// location its state is valid for); secret settings **in plain**, with the origin they were
-/// typed for.
-const MIGRATIONS: [&str; 27] = [
+/// typed for. Step 28: the origin a target was last saved with, and whether an admin (the solo
+/// owner) saved it: the rule its requests follow (ADR-031 § 3, `sync/net.rs`).
+const MIGRATIONS: [&str; 28] = [
     "CREATE TABLE session (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
     "CREATE TABLE user (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, hash TEXT, admin INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
     "CREATE TABLE team (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)",
@@ -193,6 +194,7 @@ const MIGRATIONS: [&str; 27] = [
     "CREATE TABLE sync_state (vault TEXT NOT NULL, target TEXT NOT NULL, path TEXT NOT NULL, local_hash TEXT NOT NULL, local_size INTEGER NOT NULL, local_mtime INTEGER NOT NULL, remote_tag TEXT NOT NULL, synced_at INTEGER NOT NULL, PRIMARY KEY (vault, target, path))",
     "CREATE TABLE sync_run (vault TEXT NOT NULL, target TEXT NOT NULL, status TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '{}', error TEXT, finished_at INTEGER, location TEXT, conflicts TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (vault, target))",
     "CREATE TABLE sync_credential (vault TEXT NOT NULL, target TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL, origin TEXT NOT NULL, PRIMARY KEY (vault, target, field))",
+    "CREATE TABLE sync_origin (vault TEXT NOT NULL, target TEXT NOT NULL, origin TEXT NOT NULL, admin INTEGER NOT NULL, PRIMARY KEY (vault, target))",
 ];
 
 /// What a session row is: a browser's cookie, or a device credential (RS1), sent only as

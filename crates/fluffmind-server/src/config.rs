@@ -483,6 +483,34 @@ pub(crate) fn modules_of(text: &str) -> Result<Vec<String>, String> {
     Ok(raw.modules.enabled)
 }
 
+/// `[sync] allowed_origins` of `<data dir>/fluffmind.toml` (ADR-031 § 3): internal origins an
+/// admin lets a team target name, as `scheme://host[:port]` (an entry that is no URL is left out).
+/// Read on each use, so a hand edit applies without a restart.
+pub fn load_sync_origins(data_dir: &Path) -> Result<Vec<String>, String> {
+    #[derive(Deserialize, Default)]
+    struct RawSync {
+        #[serde(default)]
+        allowed_origins: Vec<String>,
+    }
+    #[derive(Deserialize)]
+    struct File {
+        #[serde(default)]
+        sync: RawSync,
+    }
+    let Some(text) = read_config(data_dir)? else {
+        return Ok(Vec::new());
+    };
+    let raw: File = toml::from_str(&text).map_err(|e| format!("{CONFIG_FILE}: {e}"))?;
+    Ok(raw
+        .sync
+        .allowed_origins
+        .iter()
+        .filter_map(|o| reqwest::Url::parse(o.trim()).ok())
+        .map(|u| u.origin().ascii_serialization())
+        .filter(|o| o != "null")
+        .collect())
+}
+
 /// `list` with `id` added (at the end) or removed; every other value and its formatting kept.
 fn switch_in(list: &mut toml_edit::Array, id: &str, on: bool) {
     let present = list.iter().any(|v| v.as_str() == Some(id));

@@ -20,17 +20,17 @@ use axum::extract::{Path as UrlPath, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use serde_json::{json, Map, Value};
 use tokio::time::Instant;
 
 use super::engine::{self, status_json};
-use super::{origin, settings_for, BackendError, BackendSpec};
+use super::{net, origin, settings_for, BackendError, BackendSpec};
 use crate::auth::Store;
 use crate::config::{self, SyncMode, SyncTarget, DEFAULT_SYNC_INTERVAL, MAX_SYNC_INTERVAL};
-use crate::modules::{FieldType, ModuleSpec};
+use crate::modules::{self, FieldType, ModuleSpec};
 use crate::server::{json_body, required_str, ApiError, AppState, Shared};
-use crate::team;
+use crate::team::{self, Member};
 
 pub(crate) fn routes() -> Router<Shared> {
     let target = "/api/vaults/{vault}/sync/targets/{id}";
@@ -65,7 +65,7 @@ fn targets_on(state: &AppState, vault: &str) -> Result<Vec<SyncTarget>, ApiError
 
 fn target_json(store: &Store, vault: &str, target: &SyncTarget, spec: &BackendSpec) -> Value {
     let stored = store.sync_secrets(vault, &target.id).unwrap_or_default();
-    let settings = settings_for(spec.module, target, stored);
+    let settings = settings_for(spec.module, target, stored, net::Rule::default());
     let secrets: Map<String, Value> = spec
         .module
         .schema
@@ -215,9 +215,45 @@ fn save_secrets(
     Ok(())
 }
 
+/// The origin rule `target` is saved under (ADR-031 § 3): an admin's (the solo owner's) save is
+/// open; a non-admin's takes the strict rule for a new origin and keeps the recorded one for an
+/// unchanged origin. Its URLs must pass it (else 400).
+fn saved_rule(
+    state: &AppState,
+    store: &Store,
+    (vault, target): (&str, &SyncTarget),
+    spec: &BackendSpec,
+    old_origin: Option<&str>,
+    admin: bool,
+) -> Result<(), ApiError> {
+    let origin = origin(spec.module, &target.settings);
+    let rule = match !admin && old_origin == Some(origin.as_str()) {
+        true => net::rule_for(state, store, vault, &target.id, &origin),
+        false => net::caller_rule(state, admin),
+    };
+    net::check_target(spec.module, target, &rule).map_err(|e| bad(&e))
+}
+
+/// Records who saved `target`'s origin: on every admin save, and when a non-admin sets a new one.
+fn record_origin(
+    store: &Store,
+    vault: &str,
+    target: &str,
+    (origin, old_origin): (&str, Option<&str>),
+    admin: bool,
+) -> Result<(), ApiError> {
+    if !admin && old_origin == Some(origin) {
+        return Ok(());
+    }
+    store
+        .set_sync_origin(vault, target, origin, admin)
+        .map_err(team::server_error)
+}
+
 /// `POST …/sync/targets` `{ id, kind, mode, interval?, settings?, secrets? }` (owners).
 async fn create(
     State(state): State<Shared>,
+    caller: Option<Extension<Member>>,
     UrlPath(vault): UrlPath<String>,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
@@ -259,12 +295,15 @@ async fn create(
         encrypt: false,
         settings,
     };
+    let admin = modules::is_admin(&state, &caller);
+    saved_rule(&state, store, (&vault, &target), spec, None, admin)?;
     // Secrets of an earlier target of that id never carry over.
     store
         .forget_sync_target(&vault, &id)
         .map_err(team::server_error)?;
     save_target(&state, &vault, &target)?;
     let origin = origin(spec.module, &target.settings);
+    record_origin(store, &vault, &id, (&origin, None), admin)?;
     save_secrets(store, &vault, &id, secrets, &origin)?;
     Ok((
         StatusCode::CREATED,
@@ -278,6 +317,7 @@ async fn create(
 /// asked again (ADR-031 § 3).
 async fn update(
     State(state): State<Shared>,
+    caller: Option<Extension<Member>>,
     UrlPath((vault, id)): UrlPath<(String, String)>,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
@@ -303,10 +343,21 @@ async fn update(
         &target.settings,
         secrets.unwrap_or(&Map::new()),
     )?;
+    let admin = modules::is_admin(&state, &caller);
+    let old_origin = origin(spec.module, &old.settings);
+    saved_rule(
+        &state,
+        store,
+        (&vault, &target),
+        spec,
+        Some(&old_origin),
+        admin,
+    )?;
     if target != old {
         save_target(&state, &vault, &target)?;
     }
     let origin = origin(spec.module, &target.settings);
+    record_origin(store, &vault, &id, (&origin, Some(&old_origin)), admin)?;
     save_secrets(store, &vault, &id, secrets, &origin)?;
     store
         .drop_sync_secrets(&vault, &id, None, Some(&origin))
@@ -422,17 +473,24 @@ async fn probe(
 ) -> Result<Json<Value>, ApiError> {
     let store = store(&state)?;
     let (_, target, spec) = engine::find(&state, &vault, &id)?;
+    let origin = origin(spec.module, &target.settings);
+    let rule = net::rule_for(&state, store, &vault, &id, &origin);
+    let checked = net::check_target(spec.module, &target, &rule);
     let settings = settings_for(
         spec.module,
         &target,
         store
             .sync_secrets(&vault, &id)
             .map_err(team::server_error)?,
+        rule,
     );
     let failed = |status: &str, error: String| {
         let error = super::redact(&error, &settings);
         json!({ "ok": false, "status": status, "error": error })
     };
+    if let Err(e) = checked {
+        return Ok(Json(failed("error", e)));
+    }
     let backend = match (spec.build)(&settings) {
         Ok(backend) => backend,
         Err(e) => return Ok(Json(failed("error", e))),
