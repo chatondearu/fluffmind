@@ -4,7 +4,8 @@
 //! device credential, never relayed to a remote vault (`server::need`, `proxied_route`).
 //!
 //! `GET|POST /api/vaults/{vault}/sync/targets` · `PATCH|DELETE …/targets/{id}` ·
-//! `POST …/targets/{id}/run|probe|confirm` · `GET …/targets/{id}/conflicts`
+//! `POST …/targets/{id}/run|probe|confirm` · `GET …/targets/{id}/conflicts` ·
+//! `POST /api/vaults/{vault}/sync/probe` (Test connection before a save)
 //!
 //! A target is `{ id, kind, mode, interval, settings, secrets }`: `settings` its module's
 //! non-secret fields (kept in `fluffmind.toml`), `secrets` its secret fields, accepted on write
@@ -36,6 +37,7 @@ pub(crate) fn routes() -> Router<Shared> {
     let target = "/api/vaults/{vault}/sync/targets/{id}";
     Router::new()
         .route("/api/vaults/{vault}/sync/targets", get(list).post(create))
+        .route("/api/vaults/{vault}/sync/probe", post(probe_unsaved))
         .route(target, patch(update).delete(remove))
         .route(&format!("{target}/run"), post(run_now))
         .route(&format!("{target}/probe"), post(probe))
@@ -475,32 +477,103 @@ async fn probe(
     let (_, target, spec) = engine::find(&state, &vault, &id)?;
     let origin = origin(spec.module, &target.settings);
     let rule = net::rule_for(&state, store, &vault, &id, &origin);
-    let checked = net::check_target(spec.module, &target, &rule);
-    let settings = settings_for(
-        spec.module,
-        &target,
-        store
-            .sync_secrets(&vault, &id)
+    let stored = store
+        .sync_secrets(&vault, &id)
+        .map_err(team::server_error)?;
+    Ok(Json(probe_with(spec, &target, stored, rule).await))
+}
+
+/// `POST …/sync/probe` `{ kind, settings?, secrets?, target? }` (owners): Test connection before
+/// a save (card sync-4). Probes the settings as given with the secrets typed now and, for
+/// `target` (a saved target being edited), its stored secrets of the same origin. Nothing is
+/// saved; the answer is `probe`'s, secrets never in it.
+async fn probe_unsaved(
+    State(state): State<Shared>,
+    caller: Option<Extension<Member>>,
+    UrlPath(vault): UrlPath<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let store = store(&state)?;
+    targets_on(&state, &vault)?;
+    let body = json_body(body)?;
+    let kind = required_str(&body, "kind")?.trim().to_string();
+    let spec = state
+        .sync_backend(&kind)
+        .filter(|_| state.module_on(&kind, Some(&vault)))
+        .ok_or_else(|| ApiError::not_found("Unknown sync module"))?;
+    let settings: BTreeMap<String, Value> = object(&body, "settings")?
+        .map(|m| m.clone().into_iter().collect())
+        .unwrap_or_default();
+    let secrets = object(&body, "secrets")?;
+    check_fields(spec.module, &settings, secrets.unwrap_or(&Map::new()))?;
+    let saved = match body.get("target") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(id)) => Some(engine::find(&state, &vault, id)?.1),
+        Some(_) => return Err(bad("\"target\" must be a target id")),
+    };
+    if saved.as_ref().is_some_and(|t| t.kind != kind) {
+        return Err(bad("\"kind\" is not the target's"));
+    }
+    let target = SyncTarget {
+        id: saved.as_ref().map(|t| t.id.clone()).unwrap_or_default(),
+        kind,
+        mode: SyncMode::Backup,
+        interval_minutes: DEFAULT_SYNC_INTERVAL,
+        encrypt: false,
+        settings,
+    };
+    let here = origin(spec.module, &target.settings);
+    // The rule a save would apply (`saved_rule`): a non-admin keeps the recorded rule only for
+    // an unchanged origin.
+    let admin = modules::is_admin(&state, &caller);
+    let rule = match &saved {
+        Some(t) if !admin && origin(spec.module, &t.settings) == here => {
+            net::rule_for(&state, store, &vault, &t.id, &here)
+        }
+        _ => net::caller_rule(&state, admin),
+    };
+    let mut stored = match &saved {
+        Some(t) => store
+            .sync_secrets(&vault, &t.id)
             .map_err(team::server_error)?,
-        rule,
-    );
+        None => Vec::new(),
+    };
+    for (field, value) in secrets.into_iter().flatten() {
+        stored.retain(|(f, _, _)| f != field);
+        if let Some(secret) = value.as_str().filter(|s| !s.is_empty()) {
+            stored.push((field.clone(), secret.to_string(), here.clone()));
+        }
+    }
+    Ok(Json(probe_with(spec, &target, stored, rule).await))
+}
+
+/// Probes `target` with `stored` secrets (only those of its origin apply) under `rule`:
+/// `{ ok, status?, error? }`, the error redacted.
+async fn probe_with(
+    spec: &BackendSpec,
+    target: &SyncTarget,
+    stored: Vec<(String, String, String)>,
+    rule: net::Rule,
+) -> Value {
+    let checked = net::check_target(spec.module, target, &rule);
+    let settings = settings_for(spec.module, target, stored, rule);
     let failed = |status: &str, error: String| {
         let error = super::redact(&error, &settings);
         json!({ "ok": false, "status": status, "error": error })
     };
     if let Err(e) = checked {
-        return Ok(Json(failed("error", e)));
+        return failed("error", e);
     }
     let backend = match (spec.build)(&settings) {
         Ok(backend) => backend,
-        Err(e) => return Ok(Json(failed("error", e))),
+        Err(e) => return failed("error", e),
     };
-    Ok(Json(match backend.probe().await {
+    match backend.probe().await {
         Ok(()) => json!({ "ok": true }),
         Err(BackendError::SignedOut(m)) => failed("signed-out", m),
         Err(BackendError::Forbidden(m)) => failed("forbidden", m),
         Err(e) => failed("error", e.to_string()),
-    }))
+    }
 }
 
 /// `GET …/conflicts` (writers and up): `{ conflicts: [{ path, copy, at }] }`, the conflict

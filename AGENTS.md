@@ -454,8 +454,11 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   (`Config::sync_scheduler`). Routes (`sync/api.rs`; owners configure, writers `GET` and
   `POST …/run`; device 403, never relayed, 404 while the module is off): `GET|POST
   /api/vaults/{vault}/sync/targets`, `PATCH|DELETE …/targets/{id}`, `POST
-  …/targets/{id}/run|probe|confirm`, `GET …/targets/{id}/conflicts`; secrets write-only (`"set":
-  true`); SSE `reason: "sync"` with `target`. Tests: `tests/sync.rs`, `sync/*` unit tests.
+  …/targets/{id}/run|probe|confirm`, `GET …/targets/{id}/conflicts`, `POST
+  /api/vaults/{vault}/sync/probe` `{ kind, settings, secrets?, target? }` (card sync-4: Test
+  connection before a save, owners; the typed secrets plus a saved `target`'s of the same origin,
+  nothing stored or answered); secrets write-only (`"set": true`); SSE `reason: "sync"` with
+  `target`. Tests: `tests/sync.rs`, `sync/*` unit tests.
   Since R8 the binary is the only server: one image (`Dockerfile`: SPA → static musl
   build → Alpine `runner` with `git`, volumes `/data` and `/vaults`) and one binary per OS
   (`release-portable.yml`, SPA embedded, smoked by `scripts/portable-smoke.mjs`).

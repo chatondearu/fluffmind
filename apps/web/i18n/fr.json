@@ -749,9 +749,9 @@
     },
     "sync": {
       "add": "Ajouter une cible",
-      "addAction": "Ajouter et tester",
-      "added": "{name} ajoutée. La connexion fonctionne.",
-      "addedFailed": "{name} ajoutée, mais le test a échoué. {error}",
+      "addAction": "Tester et ajouter",
+      "addAnyway": "Ajouter quand même",
+      "added": "{name} ajoutée.",
       "confirm": "Vérifier et synchroniser…",
       "confirmAction": "Synchroniser",
       "confirmOwner": "Un propriétaire du vault le confirme ici.",
@@ -789,6 +789,7 @@
       "removeDescription": "FluffMind arrête de synchroniser avec elle et oublie ses identifiants. Les fichiers restent des deux côtés.",
       "removed": "{name} retirée. Les fichiers restent des deux côtés.",
       "runFailed": "La synchronisation n’a pas pu démarrer.",
+      "saveAnyway": "Enregistrer quand même",
       "saved": "Cible enregistrée.",
       "settings": "Réglages",
       "status": {

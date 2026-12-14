@@ -749,9 +749,9 @@
     },
     "sync": {
       "add": "Add a target",
-      "addAction": "Add and test",
-      "added": "{name} added. The connection works.",
-      "addedFailed": "{name} added, but the test failed. {error}",
+      "addAction": "Test and add",
+      "addAnyway": "Add anyway",
+      "added": "{name} added.",
       "confirm": "Review and sync…",
       "confirmAction": "Sync",
       "confirmOwner": "A vault owner confirms it here.",
@@ -789,6 +789,7 @@
       "removeDescription": "FluffMind stops syncing with it and forgets its credentials. The files stay on both sides.",
       "removed": "{name} removed. The files stay on both sides.",
       "runFailed": "The sync could not start.",
+      "saveAnyway": "Save anyway",
       "saved": "Target saved.",
       "settings": "Settings",
       "status": {

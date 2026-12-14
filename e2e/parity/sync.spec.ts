@@ -33,9 +33,17 @@ test('sync targets: add a WebDAV target, test it, Sync now, a conflict listed an
     await form.getByLabel('WebDAV address (required)').fill(DAV!)
     await form.getByLabel('Folder', { exact: true }).fill(folder)
     await form.getByLabel('User name (required)').fill(USER)
+    // Nothing is saved until the connection test passes (PRD-050 § UI sketch).
+    await form.getByLabel('Password (required)').fill(`${PASSWORD}-wrong`)
+    await form.getByRole('button', { name: 'Test and add' }).click()
+    await expect(form.getByRole('status')).toContainText('Connection failed')
+    await expect(form.getByRole('button', { name: 'Add anyway' })).toBeVisible()
+    expect((await (await page.request.get(`${url}/api/vaults/notes/sync/targets`)).json()).targets).toEqual([])
     await form.getByLabel('Password (required)').fill(PASSWORD)
-    await form.getByRole('button', { name: 'Add and test' }).click()
-    await expect(page.getByText('WebDAV — nas added. The connection works.')).toBeVisible()
+    await form.getByRole('button', { name: 'Test connection' }).click()
+    await expect(form.getByRole('status')).toHaveText('The connection works.')
+    await form.getByRole('button', { name: 'Test and add' }).click()
+    await expect(page.getByText('WebDAV — nas added.')).toBeVisible()
 
     // A secret is never shown back: the form says "(set)".
     const section = page.locator('details[data-target="nas"]')
@@ -58,6 +66,16 @@ test('sync targets: add a WebDAV target, test it, Sync now, a conflict listed an
 
     const conflicts = section.getByTestId('sync-conflicts')
     await expect(conflicts.getByRole('link', { name: 'ideas.md', exact: true })).toBeVisible()
+
+    // For the maintainer's look (not baselines): the tab at 1440 and 375, in the CI report.
+    const viewport = page.viewportSize()
+    for (const width of [1440, 375]) {
+      await page.setViewportSize({ width, height: 900 })
+      const file = test.info().outputPath(`sync-tab-${width}.png`)
+      await page.screenshot({ path: file, fullPage: true })
+      await test.info().attach(`sync-tab-${width}`, { path: file, contentType: 'image/png' })
+    }
+    if (viewport) await page.setViewportSize(viewport)
     const copy = conflicts.getByRole('link', { name: /^ideas\.conflict-nas-\d{8}-\d{6}\.md$/ })
     await copy.click()
     await expect(page).toHaveURL(/\/v\/notes\/n\/ideas\.conflict-nas-\d{8}-\d{6}$/)

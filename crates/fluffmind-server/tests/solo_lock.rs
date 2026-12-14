@@ -295,6 +295,12 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
             "/api/vaults/default/sync/targets/x/conflicts",
             None,
         ),
+        // Test connection before a save (card sync-4).
+        (
+            Method::POST,
+            "/api/vaults/default/sync/probe",
+            Some(json!({ "kind": "folder" })),
+        ),
         (get.clone(), "/api/agent/workspace", None),
         (get.clone(), "/api/agent/notes/search?q=secret", None),
         (get.clone(), "/api/agent/notes/secret", None),
