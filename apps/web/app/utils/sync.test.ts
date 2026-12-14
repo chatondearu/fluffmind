@@ -36,6 +36,8 @@ describe('status summary', () => {
     expect(syncSummary('off', [target('a', 'ok', {}, 3), target('b', 'ok', {}, 1)])).toEqual({ tone: 'warn', label: 'conflicts', conflicts: 4 })
     expect(syncSummary('ok', [target('a', 'ok', {}, 3), target('b', 'paused')]).label).toBe('waiting')
     expect(syncSummary('ok', [target('a', 'paused'), target('b', 'signed-out')])).toMatchObject({ tone: 'error', label: 'attention' })
+    // Conflicts count whatever the last run's status.
+    expect(syncSummary('ok', [target('a', 'error', {}, 2)]).conflicts).toBe(2)
     // Targets fine but Git failing: Git's words, its tone.
     expect(syncSummary('error', [target('a', 'ok')])).toEqual({ tone: 'error', label: 'git', conflicts: 0 })
   })

@@ -783,6 +783,7 @@
       "plan": "It will download {download}, upload {upload}, delete {deleteLocal} here and {deleteRemote} there, with {conflicts} conflicts.",
       "probeFailed": "Connection failed: {error}",
       "probeOk": "The connection works.",
+      "ran": "{name}: {status}",
       "remove": "Remove target…",
       "removeAction": "Remove target",
       "removeConfirm": "Remove {name}?",

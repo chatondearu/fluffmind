@@ -199,9 +199,9 @@ defineExpose({ focusForm })
     <summary>
       <span class="sync-target-title">{{ title }}</span>
     </summary>
-    <div class="settings-status" data-testid="sync-target-status">
+    <div class="settings-status" role="status" aria-live="polite" data-testid="sync-target-status">
       <span class="dot" :class="`dot-${tone}`" aria-hidden="true" />
-      <span>{{ [t(`settings.sync.status.${status!.status}`), lastRun].filter(Boolean).join(' · ') }}</span>
+      <span>{{ [t(`settings.sync.status.${status!.status}`), status!.summary.conflicts ? t('settings.sync.conflictsCount', status!.summary.conflicts) : '', lastRun].filter(Boolean).join(' · ') }}</span>
     </div>
     <p v-if="status?.error" class="help sync-error">
       {{ status.error }}

@@ -73,7 +73,7 @@ export type SummaryLabel = 'git' | 'attention' | 'waiting' | 'conflicts' | 'sync
  * no target; else what needs a person first (a failure, a confirm, conflicts), else "Synced".
  */
 export function syncSummary(git: Tone, targets: SyncTarget[]): { tone: Tone, label: SummaryLabel, conflicts: number } {
-  const conflicts = targets.reduce((n, t) => n + (t.status.status === 'ok' ? t.status.summary.conflicts ?? 0 : 0), 0)
+  const conflicts = targets.reduce((n, t) => n + (t.status.summary.conflicts ?? 0), 0)
   const tone = worstTone([git, ...targets.map(t => targetTone(t.status))])
   const status = (s: RunStatus[]) => targets.some(t => s.includes(t.status.status))
   let label: SummaryLabel = 'synced'

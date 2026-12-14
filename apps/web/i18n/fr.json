@@ -783,6 +783,7 @@
       "plan": "Elle va télécharger {download}, envoyer {upload}, supprimer {deleteLocal} ici et {deleteRemote} là-bas, avec {conflicts} conflits.",
       "probeFailed": "Échec de la connexion : {error}",
       "probeOk": "La connexion fonctionne.",
+      "ran": "{name} : {status}",
       "remove": "Retirer la cible…",
       "removeAction": "Retirer la cible",
       "removeConfirm": "Retirer {name} ?",
