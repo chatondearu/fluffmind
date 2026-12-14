@@ -51,7 +51,11 @@ test('sync targets: add a WebDAV target, test it, Sync now, a conflict listed an
     await expect(section.locator('input[type="password"]')).toHaveCount(0)
 
     const row = page.locator('.sync-row[data-target="nas"]')
-    await page.getByRole('button', { name: 'Sync nas now' }).click()
+    // A new target runs at once (its schedule starts due): wait for that run, then sync with a
+    // call that answers when its run ends, so no run is left going when both sides edit below.
+    const targets = `${url}/api/vaults/notes/sync/targets`
+    await expect.poll(async () => (await (await page.request.get(targets)).json()).targets[0]?.status?.status, { timeout: 30_000 }).not.toBe('never')
+    expect((await page.request.post(`${targets}/nas/run`, { data: {} })).ok()).toBe(true)
     await expect(row.getByTestId('sync-row-status')).toContainText('Up to date')
     await expect.poll(async () => (await fetch(remote, { headers: { authorization: auth } })).status).toBe(200)
 
