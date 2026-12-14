@@ -15,7 +15,8 @@
 //! - Moves: `MOVE` with `Overwrite: F` (a 412 is an existing destination, never replaced).
 //! - Auth: HTTP Basic with `user` and `password`; the password is never logged or answered.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use percent_encoding::percent_decode_str;
@@ -106,7 +107,13 @@ struct WebDav {
     base: Url,
     user: Option<String>,
     password: Option<Zeroizing<String>>,
+    /// File writes refused with a 403 in a row (`file_write`).
+    refused: AtomicUsize,
 }
+
+/// This many file writes refused in a row, and none written: the account cannot write there
+/// (a read-only share), so the target stops as `forbidden` instead of listing every file.
+const READ_ONLY_AFTER: usize = 3;
 
 fn build(settings: &Settings) -> Result<Box<dyn SyncBackend>, String> {
     let url = settings.value("url").unwrap_or_default().trim();
@@ -147,6 +154,7 @@ fn build(settings: &Settings) -> Result<Box<dyn SyncBackend>, String> {
         password: settings
             .secret("password")
             .map(|p| Zeroizing::new(p.into())),
+        refused: AtomicUsize::new(0),
     }))
 }
 
@@ -177,7 +185,7 @@ fn segments(path: &str) -> Option<Vec<String>> {
 /// `None` for `base` itself, a resource outside it, or a name the engine cannot hold.
 fn relative(base: &Url, href: &str) -> Option<String> {
     let url = base.join(href).ok()?;
-    if url.host() != base.host() {
+    if url.origin() != base.origin() {
         return None;
     }
     let base_segments = segments(base.path())?;
@@ -192,7 +200,7 @@ fn outside(base: &Url, href: &str) -> bool {
     let Ok(url) = base.join(href) else {
         return true;
     };
-    if url.host() != base.host() {
+    if url.origin() != base.origin() {
         return true;
     }
     let lossy = |path: &str| -> Vec<String> {
@@ -603,10 +611,36 @@ impl WebDav {
         }
     }
 
+    /// `write` for a synced file: once the folders are there, a 403 is about this file alone (a
+    /// name the server forbids, a locked file), listed against it while the run goes on, unless
+    /// every write is refused (`READ_ONLY_AFTER`).
+    async fn file_write(
+        &self,
+        method: &Method,
+        url: &Url,
+        headers: &HeaderMap,
+        body: Option<&Arc<Vec<u8>>>,
+        path: &str,
+    ) -> BackendResult<reqwest::Response> {
+        let response = self.write(method, url, headers, body, path).await?;
+        if response.status() != StatusCode::FORBIDDEN {
+            if response.status().is_success() {
+                self.refused.store(0, Ordering::Relaxed);
+            }
+            return Ok(response);
+        }
+        if self.refused.fetch_add(1, Ordering::Relaxed) + 1 >= READ_ONLY_AFTER {
+            return Err(BackendError::Forbidden(format!(
+                "403 on {READ_ONLY_AFTER} writes in a row: this account cannot write to the folder"
+            )));
+        }
+        Err(other(format!("{path}: the server refuses this file (403)")))
+    }
+
     /// Sends a write; on a 409 (a parent folder missing) makes the parents of `path` and sends
     /// it once more. Apache `mod_dav` (2.4.37 at least) answers a missing parent with a 403 on
-    /// `PUT` and a 500 on `MOVE`, so those are retried the same way: a real refusal or failure
-    /// fails the `MKCOL` or the second try.
+    /// `PUT` and a 500 on `MOVE`, so those are retried the same way: a refused `MKCOL` stops the
+    /// target, the second try's answer is the caller's.
     async fn write(
         &self,
         method: &Method,
@@ -630,15 +664,8 @@ impl WebDav {
         ) {
             return Ok(response);
         }
-        // A refused `MKCOL` stops the target (`forbidden`); once the folders are there, a 403
-        // is about this file alone (a name the server forbids, a locked file): it is listed
-        // against the file and the run goes on.
         self.make_parents(path).await?;
-        let response = go().await?;
-        if response.status() == StatusCode::FORBIDDEN {
-            return Err(other(format!("{path}: the server refuses this file (403)")));
-        }
-        Ok(response)
+        go().await
     }
 }
 
@@ -656,14 +683,16 @@ impl SyncBackend for WebDav {
                     // sabre/dav (ownCloud, some Nextcloud setups) answers `Depth: infinity` as
                     // `Depth: 1` without saying so: a folder listed with nothing under it may be
                     // a folder whose content was left out, never read as empty. Walk those.
-                    let under = |folder: &str| {
-                        let prefix = format!("{folder}/");
-                        files.iter().any(|f| f.path.starts_with(&prefix))
-                            || folders.iter().any(|f| f.starts_with(&prefix))
-                    };
+                    // Every folder with something listed under it: each path's parent.
+                    let filled: HashSet<&str> = files
+                        .iter()
+                        .map(|f| f.path.as_str())
+                        .chain(folders.iter().map(String::as_str))
+                        .filter_map(|p| p.rsplit_once('/').map(|(dir, _)| dir))
+                        .collect();
                     let unseen: VecDeque<Option<String>> = folders
                         .iter()
-                        .filter(|f| !under(f))
+                        .filter(|f| !filled.contains(f.as_str()))
                         .map(|f| Some(f.clone()))
                         .collect();
                     self.walk(unseen, files).await
@@ -705,7 +734,7 @@ impl SyncBackend for WebDav {
             let url = self.file_url(path);
             let body = Arc::new(body);
             let response = self
-                .write(&Method::PUT, &url, &headers, Some(&body), path)
+                .file_write(&Method::PUT, &url, &headers, Some(&body), path)
                 .await?;
             if !response.status().is_success() {
                 return Err(refusal(response.status(), "PUT"));
@@ -757,7 +786,7 @@ impl SyncBackend for WebDav {
             headers.insert("Overwrite", HeaderValue::from_static("F"));
             let method = Method::from_bytes(b"MOVE").map_err(other)?;
             let response = self
-                .write(&method, &self.file_url(from), &headers, None, to)
+                .file_write(&method, &self.file_url(from), &headers, None, to)
                 .await?;
             match response.status() {
                 s if s.is_success() => self.tag_of(to).await,
@@ -875,6 +904,14 @@ mod tests {
         // An absolute href naming another host is never this folder's, and fails the listing.
         assert_eq!(relative(&base, "http://other.lan/dav/notes/x.md"), None);
         assert!(outside(&base, "http://other.lan/dav/notes/x.md"));
+        // Same host, another scheme or port: another origin.
+        for href in [
+            "https://nas.lan/dav/notes/x.md",
+            "http://nas.lan:8080/dav/notes/x.md",
+        ] {
+            assert_eq!(relative(&base, href), None, "{href}");
+            assert!(outside(&base, href), "{href}");
+        }
     }
 
     #[test]
@@ -888,6 +925,8 @@ mod tests {
         assert!(parse_multistatus(&whole[..cut_at])
             .unwrap_err()
             .contains("cut"));
+        let before_close = whole.find("</d:multistatus>").unwrap();
+        assert!(parse_multistatus(&whole[..before_close]).is_err());
         assert!(parse_multistatus("<d:multistatus xmlns:d=\"DAV:\"><d:response>").is_err());
         assert!(parse_multistatus("").is_err());
         assert!(parse_multistatus("<a><b></a>").is_err());
