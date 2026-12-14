@@ -87,7 +87,7 @@ jobs:
     # `mod_dav`, whose default refuses `PROPFIND Depth: infinity` (the Depth: 1 walk runs).
     services:
       webdav:
-        image: bytemark/webdav:2.4
+        image: bytemark/webdav:2.4@sha256:bcabbc024c511b9c63ed3345f88573e31d84c952ee493c9acb3fe345f4f80f57
         env:
           AUTH_TYPE: Basic
           USERNAME: fluffmind

@@ -177,6 +177,9 @@ fn segments(path: &str) -> Option<Vec<String>> {
 /// `None` for `base` itself, a resource outside it, or a name the engine cannot hold.
 fn relative(base: &Url, href: &str) -> Option<String> {
     let url = base.join(href).ok()?;
+    if url.host() != base.host() {
+        return None;
+    }
     let base_segments = segments(base.path())?;
     let all = segments(url.path())?;
     let rest = all.strip_prefix(base_segments.as_slice())?;
@@ -189,6 +192,9 @@ fn outside(base: &Url, href: &str) -> bool {
     let Ok(url) = base.join(href) else {
         return true;
     };
+    if url.host() != base.host() {
+        return true;
+    }
     let lossy = |path: &str| -> Vec<String> {
         path.split('/')
             .filter(|s| !s.is_empty())
@@ -257,6 +263,9 @@ pub(crate) fn parse_multistatus(xml: &str) -> Result<Vec<Item>, String> {
     // The leaf element whose text is being read, and that text.
     let mut field: Option<String> = None;
     let mut text = String::new();
+    // A body cut at a clean element boundary still parses: only the closing `multistatus` says
+    // every response arrived (a dropped one would read as a remote delete).
+    let mut closed = false;
     loop {
         match reader.read_event().map_err(|e| bad(&e))? {
             Event::Start(e) => {
@@ -335,10 +344,12 @@ pub(crate) fn parse_multistatus(xml: &str) -> Result<Vec<Item>, String> {
                             items.push(item);
                         }
                     }
+                    "multistatus" => closed = true,
                     _ => {}
                 }
             }
-            Event::Eof => break,
+            Event::Eof if closed => break,
+            Event::Eof => return Err(bad(&"the answer was cut")),
             _ => {}
         }
     }
@@ -502,11 +513,14 @@ impl WebDav {
         Ok(())
     }
 
-    /// `Depth: 1`, one folder at a time; any folder that fails fails the listing.
-    async fn walk(&self) -> BackendResult<Vec<RemoteEntry>> {
-        let mut files = Vec::new();
-        let mut queue: VecDeque<Option<String>> = VecDeque::from([None]);
-        let mut seen: BTreeSet<String> = BTreeSet::new();
+    /// `Depth: 1`, one folder at a time from `queue` (`None` is the target's folder), adding to
+    /// `files`; any folder that fails fails the listing.
+    async fn walk(
+        &self,
+        mut queue: VecDeque<Option<String>>,
+        mut files: Vec<RemoteEntry>,
+    ) -> BackendResult<Vec<RemoteEntry>> {
+        let mut seen: BTreeSet<String> = queue.iter().flatten().cloned().collect();
         while let Some(folder) = queue.pop_front() {
             let url = match &folder {
                 None => self.base.clone(),
@@ -616,8 +630,15 @@ impl WebDav {
         ) {
             return Ok(response);
         }
+        // A refused `MKCOL` stops the target (`forbidden`); once the folders are there, a 403
+        // is about this file alone (a name the server forbids, a locked file): it is listed
+        // against the file and the run goes on.
         self.make_parents(path).await?;
-        go().await
+        let response = go().await?;
+        if response.status() == StatusCode::FORBIDDEN {
+            return Err(other(format!("{path}: the server refuses this file (403)")));
+        }
+        Ok(response)
     }
 }
 
@@ -632,12 +653,25 @@ impl SyncBackend for WebDav {
                 Ok(items) => {
                     let (mut files, mut folders) = (Vec::new(), Vec::new());
                     self.sort(items, None, &mut files, &mut folders)?;
-                    Ok(files)
+                    // sabre/dav (ownCloud, some Nextcloud setups) answers `Depth: infinity` as
+                    // `Depth: 1` without saying so: a folder listed with nothing under it may be
+                    // a folder whose content was left out, never read as empty. Walk those.
+                    let under = |folder: &str| {
+                        let prefix = format!("{folder}/");
+                        files.iter().any(|f| f.path.starts_with(&prefix))
+                            || folders.iter().any(|f| f.starts_with(&prefix))
+                    };
+                    let unseen: VecDeque<Option<String>> = folders
+                        .iter()
+                        .filter(|f| !under(f))
+                        .map(|f| Some(f.clone()))
+                        .collect();
+                    self.walk(unseen, files).await
                 }
                 Err(BackendError::NotFound) => Ok(Vec::new()),
                 Err(e @ BackendError::SignedOut(_)) => Err(e),
                 // Refused (403 `propfind-finite-depth`, 400, 501…) or cut: one folder at a time.
-                Err(_) => self.walk().await,
+                Err(_) => self.walk(VecDeque::from([None]), Vec::new()).await,
             }
         })
     }
@@ -838,13 +872,24 @@ mod tests {
         assert!(!outside(&base, "/dav/notes/a%2Fb.md"));
         assert!(!outside(&base, "/dav/notes/"));
         assert!(!outside(&base, "http://nas.lan/dav/notes"));
+        // An absolute href naming another host is never this folder's, and fails the listing.
+        assert_eq!(relative(&base, "http://other.lan/dav/notes/x.md"), None);
+        assert!(outside(&base, "http://other.lan/dav/notes/x.md"));
     }
 
     #[test]
     fn a_member_that_failed_fails_the_answer() {
         let cut = r#"<d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/</d:href><d:status>HTTP/1.1 507 Insufficient Storage</d:status></d:response></d:multistatus>"#;
         assert!(parse_multistatus(cut).unwrap_err().contains("507"));
-        assert!(parse_multistatus("<d:multistatus xmlns:d=\"DAV:\"><d:response>").is_ok());
+        // A body cut between two elements reads as cut, never as a shorter listing.
+        let whole = r#"<d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/a.md</d:href></d:response><d:response><d:href>/dav/b.md</d:href></d:response></d:multistatus>"#;
+        assert_eq!(parse_multistatus(whole).unwrap().len(), 2);
+        let cut_at = whole.find("<d:response><d:href>/dav/b.md").unwrap();
+        assert!(parse_multistatus(&whole[..cut_at])
+            .unwrap_err()
+            .contains("cut"));
+        assert!(parse_multistatus("<d:multistatus xmlns:d=\"DAV:\"><d:response>").is_err());
+        assert!(parse_multistatus("").is_err());
         assert!(parse_multistatus("<a><b></a>").is_err());
     }
 
