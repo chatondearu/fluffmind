@@ -6,6 +6,7 @@
 - **PRD**: [[../prd/PRD-047-tree-move|PRD-047]] · Board: [[../board/epic-tree-move|epic-tree-move]]
 - **Amends**: [[ADR-026-vault-attachments|ADR-026]] § 1 ("never … renamed or moved by the app; a note's rename … leaves them alone") and § 2 ("the server's wikilink resolver … unchanged"): a folder the user moves takes its attachments with it, links to them are rewritten, and the server gets a port of the attachment resolver for that; PRD-046 Q2 ("no link rewrite on move in v1") is superseded by D2a
 - **Amended by**: [[ADR-029-attachments-next-to-notes|ADR-029]] (2026-12-10): an attachment can be the moved item on its own (`PATCH /api/attachments/{*path}`), through the same job and oracle
+- **Amended** (2026-12-14, card [[../board/wikilink-path-forms|wikilink-path-forms]], owner L1a–L4a): a wikilink also resolves by a unique path suffix and by a `./` or `../` path from the linking note; a rewritten link keeps that form. See the amendment below. The sentences in § 2–3 that say "exact id, else basename" and "a path gets the full new path" are the 2026-12-09 rule.
 - **Builds on**: [[ADR-021-rust-core-single-binary|ADR-021]] (vault write lock, atomic writes, snapshot), [[ADR-025-remote-servers-local-proxy|ADR-025]] (relay), the lossless-save rules of [[../board/lossless-blocks-save|lossless-blocks-save]] (#217, #218) and [[../board/editor-callouts|editor-callouts]] (#222)
 
 ## Context
@@ -244,6 +245,24 @@ What exists and constrains the design:
 | Abort the move when one file cannot be rewritten | One odd note (bad frontmatter, not UTF-8) would block every move touching it; `skipped` reports it instead and writes nothing wrong. |
 | Always the full path in rewritten wikilinks | Rewrites links that still resolve (D2a forbids it) and changes the author's style. |
 | Auto-rename on collision (`name 1`) | D4a: refuse with a clear message. |
+
+## Amendment (2026-12-14) — path suffixes and relative links
+
+Owner decisions L1a–L4a, card [[../board/wikilink-path-forms|wikilink-path-forms]]. Both resolvers
+(`index.rs::Resolver`, `utils/shell.ts` `resolveWikilink`), from the linking note's folder:
+
+1. **Exact id**, then a target that starts with `./` or `../` (joined to that folder; `..` above
+   the vault root is unresolved, and no later rule runs), then the one note whose path ends with
+   the target on a `/` boundary (`product/vision` finds `foam/product/vision`, not
+   `myproduct/vision` or `product/visionary`), then the bare-name and title rules as they were.
+   Several suffix matches stay unresolved. Case rules stay each resolver's: the index is
+   case-sensitive and keeps a trailing `.md`; the SPA folds case, drops `.md`, and matches a title.
+2. **A click** on an unresolved link that holds a path creates nothing and says the note was not
+   found. A bare name still creates the note.
+3. **On a move**, a relative link stays relative (recomputed from the linking note's folder after
+   the move) and a suffix stays a suffix while it still names exactly one note; otherwise the full
+   path, as the collateral rule. The oracle ("resolves before → resolves after, the same item, the
+   same way") includes these ways. The shared table `wikilink-resolution.json` pins the cases.
 
 ## Consequences
 

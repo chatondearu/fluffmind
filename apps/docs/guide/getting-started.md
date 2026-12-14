@@ -145,6 +145,18 @@ footnote definition) stays visible as written and is kept as is; so does a list 
 callout in one of its items (edit it in Markdown mode). "Turn into" turns a callout of text into
 a text block with its formatting; a callout holding a list, code or a table only offers Delete.
 
+## Links
+
+A wikilink names a note by its full path (`[[foam/product/vision]]`), by the end of that path
+when only one note ends that way (`[[product/vision]]`), by a path from this note
+(`[[./vision]]`, `[[../product/vision]]`; `..` past the vault root finds nothing), or by a file
+name or title when only one note has it. A heading (`[[note#Heading]]`), an alias
+(`[[note|text]]`) and an embed (`![[note]]`) use the same rules.
+
+A link to a note that does not exist yet creates it when the link is a file name (if you can
+write in the vault). A link that already names a path and matches nothing does not create a
+note: FluffMind says no note is there.
+
 ## Markdown mode
 
 Rendered | Markdown in the top bar (the bottom bar on a phone), or `⌘⇧M` / `Ctrl+Shift+M`, shows
@@ -166,9 +178,9 @@ A click places the caret, even on a link. To follow a `[[wikilink]]` or an `![[e
 | in a new tab | `⌘⇧`-click / `Ctrl+Shift`-click | `⌘⇧Enter` / `Ctrl+Shift+Enter` |
 | in the right pane | `Alt`-click | `⌘⌥Enter` / `Ctrl+Alt+Enter` |
 
-A link to a note that does not exist yet creates it (if you can write in the vault); a link to a
-file opens as in Rendered mode: "here" is the file's own page in FluffMind, "in the right pane"
-next to the note, "in a new tab" the file itself in a new browser tab.
+A missing path link follows the same rule as in [Links](#links): it does not create a note.
+A link to a file opens as in Rendered mode: "here" is the file's own page in FluffMind, "in the
+right pane" next to the note, "in a new tab" the file itself in a new browser tab.
 
 Typing `[[` opens the same note picker as in Rendered mode: pick a note to write `[[its/path]]`,
 or a vault file to write its link; the caret lands after the link. `Esc` keeps the `[[` as typed.

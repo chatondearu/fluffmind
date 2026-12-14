@@ -292,6 +292,7 @@
   "notePage": {
     "linkUrl": "URL du lien",
     "linkUrlPlaceholder": "https://…",
+    "linkNotFound": "Aucune note à {path}.",
     "notFound": "Cette note n’existe pas.",
     "properties": "Propriétés",
     "property": {
@@ -314,6 +315,7 @@
       "openGraph": "Ouvrir le graphe",
       "outgoing": "Liens sortants {n}",
       "outline": "Plan",
+      "notFound": "Note introuvable",
       "toCreate": "Pas encore créée — cliquez pour la créer",
       "toggle": "Panneau des notes liées"
     },

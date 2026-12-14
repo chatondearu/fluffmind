@@ -146,7 +146,7 @@ const { data: vaultData } = useVaultNotes(props.vault)
 const preview = computed<PreviewLinks>(() => {
   const notes = vaultData.value?.notes ?? []
   return {
-    resolve: target => resolveWikilink(target, notes),
+    resolve: target => resolveWikilink(target, notes, props.note.id),
     noteHref: id => notePath(props.vault, id),
     tagHref: tag => tagPath(props.vault, tag),
     tagColor,

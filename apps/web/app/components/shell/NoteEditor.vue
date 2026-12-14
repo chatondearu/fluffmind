@@ -116,7 +116,7 @@ const preview = computed<PreviewLinks>(() => {
   const notes = vaultData.value?.notes ?? []
   const list = attachments.value ?? []
   return {
-    resolve: target => resolveWikilink(target, notes),
+    resolve: target => resolveWikilink(target, notes, noteId.value),
     noteHref: id => notePath(props.vault, id),
     tagHref: tag => tagPath(props.vault, tag),
     tagColor,

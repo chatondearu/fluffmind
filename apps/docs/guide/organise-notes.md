@@ -88,10 +88,11 @@ FluffMind rewrites, in every note of the vault:
 - frontmatter properties whose value is a wikilink or a relative path (`up: "[[parent]]"`, list
   items included), changed in place: comments and quoting are kept.
 
-A link keeps its form: a short `[[plan]]` stays short while only one note is called `plan`; it
-becomes `[[projects/plan]]` when the move makes the short name ambiguous (that counts in the
-message too). Only the link text changes: spacing, aliases, headings and the rest of the file stay
-as they were.
+A link keeps its form: a short `[[plan]]` stays short while only one note is called `plan`; a
+path ending such as `[[product/vision]]` stays that ending while only one note ends that way; a
+relative link (`[[./vision]]`, `[[../vision]]`) stays relative to the note that holds it. Otherwise
+it becomes the full path (`[[projects/plan]]`), which counts in the message too. Only the link
+text changes: spacing, aliases, headings and the rest of the file stay as they were.
 
 Left as written:
 

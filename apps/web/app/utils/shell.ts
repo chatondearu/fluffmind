@@ -56,16 +56,69 @@ export function defaultNoteId(ids: string[], last?: string | null): string | nul
   return index ?? [...ids].sort()[0] ?? null
 }
 
-/** The note a wikilink target names: cut at the first `#` (`n#Heading`, `n#^block` name `n`), trimmed. */
+/**
+ * The note a wikilink target names: cut at the first `|` (an alias), then the first `#`
+ * (`n#Heading`, `n#^block` name `n`), trimmed.
+ */
 export function wikilinkNote(target: string): string {
-  return target.split('#')[0]!.trim()
+  return target.split('|')[0]!.split('#')[0]!.trim()
 }
 
-/** A wikilink target → note id: the id, else a note whose file name or title matches (any case). */
-export function resolveWikilink(target: string, notes: Pick<NoteSummary, 'id' | 'title'>[]): string | null {
+/** A target that already names a path (`folder/note`, `./note`, `../note`): a click creates nothing. */
+export function wikilinkHasPath(target: string): boolean {
+  return wikilinkNote(target).includes('/')
+}
+
+/** `a/./b/../c` → `a/c`; null when `..` climbs above the vault root (the same rule as `relink.rs`). */
+function normalizeNotePath(path: string): string | null {
+  const out: string[] = []
+  for (const segment of path.split('/')) {
+    if (segment === '' || segment === '.') continue
+    if (segment !== '..') out.push(segment)
+    else if (!out.pop()) return null
+  }
+  return out.join('/')
+}
+
+function isRelativeTarget(target: string): boolean {
+  return target.startsWith('./') || target.startsWith('../')
+}
+
+/** `id` ends with `target` on a `/` boundary, any case. */
+function endsWithSegment(id: string, target: string): boolean {
+  const lower = id.toLowerCase()
+  const needle = target.toLowerCase()
+  const at = lower.length - needle.length - 1
+  return at >= 0 && lower[at] === '/' && lower.endsWith(needle)
+}
+
+/**
+ * A wikilink target → note id, from the linking note `from` (its folder; omit it at the vault root).
+ * Order: the id, then a `./` or `../` path (unresolved above the vault root), then the one note
+ * whose path ends with the target, then a file name or title (any case; the first of several).
+ * Several suffix matches stay unresolved.
+ */
+export function resolveWikilink(target: string, notes: Pick<NoteSummary, 'id' | 'title'>[], from?: string): string | null {
   const t = wikilinkNote(target).replace(/\.md$/i, '')
   if (!t) return null
   if (notes.some(n => n.id === t)) return t
+  const holder = from ?? ''
+  if (isRelativeTarget(t)) {
+    const slash = holder.lastIndexOf('/')
+    const folder = slash === -1 ? '' : holder.slice(0, slash)
+    const path = normalizeNotePath(folder ? `${folder}/${t}` : t)
+    if (path == null) return null
+    const exact = notes.find(n => n.id === path)
+    if (exact) return exact.id
+    const lower = path.toLowerCase()
+    const hits = notes.filter(n => n.id.toLowerCase() === lower)
+    return hits.length === 1 ? hits[0]!.id : null
+  }
+  if (t.includes('/')) {
+    const hits = notes.filter(n => endsWithSegment(n.id, t))
+    if (hits.length === 1) return hits[0]!.id
+    if (hits.length > 1) return null
+  }
   const lower = t.toLowerCase()
   return notes.find(n => n.id.split('/').pop()!.toLowerCase() === lower || n.title.toLowerCase() === lower)?.id ?? null
 }
