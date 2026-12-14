@@ -976,6 +976,60 @@ async fn an_old_form_copy_stays_while_its_file_cannot_be_reuploaded() {
     assert_eq!(env.read("remote/big.pdf").unwrap(), "small for now");
 }
 
+/// Review of #336 (round 6): a copy left by one change of encryption stays left when the next
+/// change is undone before any run (on, off, on): skipped and listed, never an O2a error.
+#[tokio::test]
+async fn undoing_a_toggle_keeps_the_copies_left_before_it() {
+    let env = Env::new("");
+    env.write("notes/a.md", "a");
+    env.write("notes/c.md", "c");
+    env.target("nas", "sync", "remote").await;
+    assert_eq!(env.run("nas").await["status"], "ok");
+    new_key(&env).await;
+    assert_eq!(set_encrypt(&env, "nas", true).await.0, StatusCode::OK);
+    env.write("remote/c.md", "c, edited on the NAS");
+    assert_eq!(env.run("nas").await["status"], "paused");
+    env.confirm("nas").await;
+    assert_eq!(set_encrypt(&env, "nas", false).await.0, StatusCode::OK);
+    assert_eq!(set_encrypt(&env, "nas", true).await.0, StatusCode::OK);
+    let outcome = env.run("nas").await;
+    assert_eq!(outcome["status"], "ok", "{outcome}");
+    assert_eq!(
+        outcome["summary"]["skipped"],
+        json!([{ "path": "c.md", "reason": "old-form-changed" }]),
+        "{outcome}"
+    );
+    assert_eq!(outcome["summary"]["errors"], json!([]), "{outcome}");
+    assert_eq!(files(&env.path("remote")), ["a.md.age", "c.md", "c.md.age"]);
+    assert_eq!(env.read("remote/c.md").unwrap(), "c, edited on the NAS");
+}
+
+/// Review of #336 (round 5, minor 2): an old-form copy gone from the remote (deleted there, or
+/// by a run cut before it settled, where WebDAV answers 412 to an `If-Match` on a missing file)
+/// is settled from the listing, never listed as changed.
+#[tokio::test]
+async fn an_old_form_copy_gone_from_the_remote_is_settled() {
+    let env = Env::new("");
+    env.write("notes/c.md", "c");
+    env.target("nas", "sync", "remote").await;
+    assert_eq!(env.run("nas").await["status"], "ok");
+    new_key(&env).await;
+    assert_eq!(set_encrypt(&env, "nas", true).await.0, StatusCode::OK);
+    env.write("remote/c.md", "c, edited on the NAS");
+    assert_eq!(env.run("nas").await["status"], "paused");
+    let outcome = env.confirm("nas").await;
+    assert_eq!(
+        outcome["summary"]["skipped"][0]["reason"],
+        "old-form-changed"
+    );
+    std::fs::remove_file(env.path("remote/c.md")).unwrap();
+    let outcome = env.run("nas").await;
+    assert_eq!(outcome["status"], "ok", "{outcome}");
+    assert_eq!(outcome["summary"]["skipped"], json!([]), "{outcome}");
+    let outcome = env.run("nas").await;
+    assert_eq!(outcome["summary"]["skipped"], json!([]), "{outcome}");
+}
+
 /// Review of #336 (round 5): copies staged by a toggle belong to the location they were synced
 /// to. The target moved elsewhere before its next run: nothing there is deleted or listed.
 #[tokio::test]
