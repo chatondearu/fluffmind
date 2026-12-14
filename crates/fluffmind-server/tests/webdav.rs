@@ -777,18 +777,10 @@ async fn an_encrypted_file_at_the_cap(server: &Server) {
     assert!(std::fs::read(b.notes.join("big.pdf")).unwrap() == big);
 }
 
+// The fake only: CI's Apache container refuses request bodies this large (its own limit).
 #[tokio::test]
 async fn an_encrypted_file_at_the_cap_is_pulled_whole() {
     an_encrypted_file_at_the_cap(&Server::fake(|_| {}).await).await;
-}
-
-#[tokio::test]
-async fn an_encrypted_file_at_the_cap_on_the_ci_webdav_server() {
-    let Some(server) = Server::real() else {
-        eprintln!("FLUFFMIND_TEST_WEBDAV_URL unset: the real WebDAV server test does nothing");
-        return;
-    };
-    an_encrypted_file_at_the_cap(&server).await;
 }
 
 #[tokio::test]
