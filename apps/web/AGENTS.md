@@ -363,7 +363,8 @@ a class in `server.rs::need` and a row in its route-table tests.
   in the URL (`/settings/vault?tab=sync`, `?tab=modules`). Synchronisation holds Git snapshots and `SettingsVaultGithub`,
   then the sync targets (`VaultSync`, `SyncTarget`; rights from `utils/sync.ts` `syncRights`: writers
   see status and conflicts, run Sync now and confirm a paused run, owners configure);
-  the Agents block stays in General (Q7a). A remote vault has no tabs (`SettingsRemoteVault`).
+  the Agents block stays in General (Q7a). Browser check: the app-only `e2e/parity/sync.spec.ts`
+  (WebDAV and S3 containers of CI job `parity-ui`); user guide `apps/docs/guide/sync.md`. A remote vault has no tabs (`SettingsRemoteVault`).
 - Selects whose value matters (roles, access, vault) are native `<select class="settings-select">`.
 - Secrets (a new agent token) show once in a `SecretBox`, never in a toast. Invitation links
   are copied only from the dialog that creates them: the binary keeps them hashed.

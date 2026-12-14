@@ -201,7 +201,7 @@ jobs:
   parity-ui:
     runs-on: ubuntu-24.04
     # Settings → Vault → Synchronisation against a real WebDAV server (card sync-4,
-    # e2e/parity/sync.spec.ts): the same container as the `rust` job.
+    # e2e/parity/sync.spec.ts): the same container as the `rust` job. S3: a step below.
     services:
       webdav:
         image: bytemark/webdav:2.4@sha256:bcabbc024c511b9c63ed3345f88573e31d84c952ee493c9acb3fe345f4f80f57
@@ -248,6 +248,26 @@ jobs:
       - name: Build core
         run: cargo build --locked -p fluffmind-server
 
+      # The `s3` sync module against a real store (card sync-6, e2e/parity/sync.spec.ts):
+      # SeaweedFS, as MinIO's community image is gone; a static key from .github/seaweedfs-s3.json.
+      # A service container takes no command, so this step starts it, then makes the bucket.
+      - name: S3 store (SeaweedFS)
+        env:
+          AWS_ACCESS_KEY_ID: fluffmind
+          AWS_SECRET_ACCESS_KEY: s3-ci-secret
+          AWS_DEFAULT_REGION: us-east-1
+        run: |
+          docker run -d --name seaweedfs -p 8333:8333 \
+            -v "$PWD/.github/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro" \
+            chrislusf/seaweedfs:3.80 server -s3 -s3.config=/etc/seaweedfs/s3.json
+          docker image inspect --format 'Digest: {{index .RepoDigests 0}}' chrislusf/seaweedfs:3.80
+          for _ in $(seq 1 60); do
+            aws --endpoint-url http://127.0.0.1:8333 s3api create-bucket --bucket fluffmind >/dev/null 2>&1 || true
+            aws --endpoint-url http://127.0.0.1:8333 s3api head-bucket --bucket fluffmind && break
+            sleep 1
+          done
+          aws --endpoint-url http://127.0.0.1:8333 s3api head-bucket --bucket fluffmind
+
       # One run covers every target. With PARITY_APP_BIN the suite's global setup starts one
       # instance per shape on the test vault (e2e/parity/README.md § Targets): solo, no lock
       # (project `app`), and team mode with data.js's users, teams and grants (`app-team`); its
@@ -258,6 +278,10 @@ jobs:
           FLUFFMIND_TEST_WEBDAV_URL: http://127.0.0.1:8081/
           FLUFFMIND_TEST_WEBDAV_USER: fluffmind
           FLUFFMIND_TEST_WEBDAV_PASSWORD: webdav-ci-password
+          FLUFFMIND_TEST_S3_ENDPOINT: http://127.0.0.1:8333
+          FLUFFMIND_TEST_S3_BUCKET: fluffmind
+          FLUFFMIND_TEST_S3_KEY: fluffmind
+          FLUFFMIND_TEST_S3_SECRET: s3-ci-secret
         run: |
           update=""
           if ! compgen -G "e2e/parity/__screenshots__/*.png" > /dev/null; then
@@ -266,6 +290,15 @@ jobs:
             update="--project=prototype --update-snapshots"
           fi
           pnpm exec playwright test -c e2e/parity $update
+
+      # PRD-050 § Success metrics: a 5 000-note first sync, then an idle run under 10 s that
+      # writes nothing (asserted), against the WebDAV container.
+      - name: Sync bench (5 000 notes, WebDAV)
+        env:
+          FLUFFMIND_TEST_WEBDAV_URL: http://127.0.0.1:8081/
+          FLUFFMIND_TEST_WEBDAV_USER: fluffmind
+          FLUFFMIND_TEST_WEBDAV_PASSWORD: webdav-ci-password
+        run: node scripts/sync-bench.mjs target/debug/fluffmind
 
       - name: Summary
         if: always()

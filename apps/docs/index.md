@@ -20,6 +20,9 @@ features:
     details: Notion-style block editor, built from scratch — no third-party editor framework.
   - title: One binary
     details: The same program on a laptop (no account) and on a server (one container, teams). Git snapshots when you want them.
+  - title: Sync with WebDAV or S3
+    details: Back up or sync a vault with Nextcloud, a NAS or an S3 bucket, encrypted if you like. Conflicts keep both versions.
+    link: /guide/sync
   - title: AI-ready (MCP)
     details: Expose your vault to agents over stdio or HTTP.
 ---

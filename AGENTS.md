@@ -482,7 +482,11 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   run without the key stops; a first run whose smallest remote file does not open
   stops before any write; a file that does not decrypt is listed, never written; on a `sync`
   target a remote file without `.age` is left and listed (O2a), a backup ignores it. Tests:
-  `tests/sync.rs`, `sync/*` unit tests.
+  `tests/sync.rs`, `tests/webdav.rs`, `tests/sync_s3.rs`, `sync/*` unit tests; in a browser
+  (card sync-6, app only, CI job `parity-ui` with its WebDAV and S3 containers): `e2e/parity/sync.spec.ts`
+  (the form, Sync now, conflicts, encryption, two instances on one folder, a delete, a `read`
+  member, an S3 backup). User guide: `apps/docs/guide/sync.md`; Syncthing and rclone next to it
+  (one two-way sync per vault): `apps/docs/guide/sync-interop.md`.
   Since R8 the binary is the only server: one image (`Dockerfile`: SPA → static musl
   build → Alpine `runner` with `git`, volumes `/data` and `/vaults`) and one binary per OS
   (`release-portable.yml`, SPA embedded, smoked by `scripts/portable-smoke.mjs`).
