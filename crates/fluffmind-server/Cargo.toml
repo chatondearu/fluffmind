@@ -22,8 +22,12 @@ base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
 ed25519-dalek = "3"
 getrandom = "0.4"
+# S3 sync (sync-3, ADR-031 § 2.2): SigV4 is hand-rolled on sha2 + hmac; ListObjectsV2's XML is
+# read with quick-xml (already in the tree through plist).
+hmac = "0.12"
 notify = "9.0.0"
 pulldown-cmark = { version = "0.13.6", default-features = false }
+quick-xml = "0.42"
 # Remote servers (RS2, ADR-025 § 6): the OS trust store (`rustls-platform-verifier`) with
 # rustls' ring provider, already built for the daemon (reqwest's default, aws-lc-rs, would add
 # a C build to every release target). `stream`: a relayed attachment upload is streamed, never
