@@ -51,6 +51,14 @@ struct Dav {
     downgrade_infinity: bool,
     /// A `PUT` of a file named this answers 403 (a name the server forbids), its folder there.
     forbidden_name: Option<String>,
+    /// A `PROPFIND` of this folder answers 207 cut before its last response, the body ending
+    /// cleanly between two elements.
+    cut_folder: Option<String>,
+    /// Each folder's listing names the folder again, without its trailing `/`.
+    self_child: bool,
+    /// `PUT`, `MOVE` and `DELETE` answer 403 (a read-only share; `MKCOL` of an existing
+    /// folder still answers 405).
+    read_only: bool,
     /// `PROPFIND Depth: 1` calls.
     depth1: usize,
 }
@@ -139,6 +147,10 @@ impl Dav {
             xml.push_str(&self.file_xml(path));
         } else if self.dirs.contains(path) {
             xml.push_str(&Self::dir_xml(path));
+            if self.self_child && !path.is_empty() {
+                let me = Self::dir_xml(path).replacen(&href(path, true), &href(path, false), 1);
+                xml.push_str(&me);
+            }
             if depth != "0" {
                 let one = depth == "1";
                 for dir in self.dirs.iter().filter(|d| Self::under(path, d, one)) {
@@ -151,7 +163,12 @@ impl Dav {
         } else {
             return status(StatusCode::NOT_FOUND);
         }
-        xml.push_str("</d:multistatus>");
+        if self.cut_folder.as_deref() == Some(path) {
+            let last = xml.rfind("<d:response>").unwrap();
+            xml.truncate(last);
+        } else {
+            xml.push_str("</d:multistatus>");
+        }
         (
             StatusCode::MULTI_STATUS,
             [(header::CONTENT_TYPE, "application/xml; charset=utf-8")],
@@ -181,6 +198,9 @@ impl Dav {
         body: Vec<u8>,
     ) -> Response {
         if self.forbidden {
+            return status(StatusCode::FORBIDDEN);
+        }
+        if self.read_only && matches!(method.as_str(), "PUT" | "MOVE" | "DELETE") {
             return status(StatusCode::FORBIDDEN);
         }
         match method.as_str() {
@@ -730,6 +750,74 @@ async fn a_folder_that_fails_to_list_aborts_the_run_and_deletes_nothing() {
     assert_eq!(env.files(), ["sub/inner.md", "top.md"]);
     assert_eq!(remote.get("top.md").await.unwrap(), "top\n");
     assert_eq!(remote.get("sub/inner.md").await.unwrap(), "inner\n");
+}
+
+/// A `Depth: 1` answer cut between two responses (the body ends cleanly) is never a shorter
+/// listing: the walk fails and nothing is deleted.
+#[tokio::test]
+async fn a_folder_listing_cut_during_the_walk_aborts_the_run() {
+    let server = Server::fake(|dav| dav.refuse_infinity = true).await;
+    let env = Env::new();
+    let remote = Remote::new(&server, "vault");
+    env.write("top.md", "top\n");
+    env.write("sub/inner.md", "inner\n");
+    env.target(&server, "vault", "sync", PASSWORD).await;
+    env.ok().await;
+
+    // `sub`'s answer loses `inner.md` and its closing tag.
+    server.dav().cut_folder = Some("vault/sub".into());
+    let outcome = env.run().await;
+    assert_eq!(outcome["status"], "error", "{outcome}");
+    assert!(
+        outcome["error"].as_str().unwrap().contains("cut"),
+        "{outcome}"
+    );
+    assert_eq!(env.files(), ["sub/inner.md", "top.md"]);
+    assert_eq!(remote.get("sub/inner.md").await.unwrap(), "inner\n");
+}
+
+/// A folder named again in its own listing is neither a sub-folder nor walked twice.
+#[tokio::test]
+async fn a_folder_listed_as_its_own_child_is_read_once() {
+    for refuse_infinity in [false, true] {
+        let server = Server::fake(|dav| {
+            dav.self_child = true;
+            dav.refuse_infinity = refuse_infinity;
+        })
+        .await;
+        let env = Env::new();
+        env.write("top.md", "top\n");
+        env.write("sub/deep/leaf.md", "leaf\n");
+        env.target(&server, "vault", "sync", PASSWORD).await;
+        assert_eq!(env.ok().await["summary"]["pushed"], 2);
+        server.dav().depth1 = 0;
+        let outcome = env.ok().await;
+        assert_eq!(outcome["summary"]["pushed"], 0, "{outcome}");
+        assert_eq!(outcome["summary"]["pulled"], 0, "{outcome}");
+        // vault, sub and sub/deep at most once each on the walk; none on a full listing.
+        let walked = server.dav().depth1;
+        assert!(walked <= 3, "{refuse_infinity}: {walked} Depth: 1 calls");
+    }
+}
+
+/// A read-only share refuses every write: the target stops as `forbidden` after a few files
+/// instead of listing each one.
+#[tokio::test]
+async fn a_read_only_share_stops_the_target() {
+    let server = Server::fake(|_| {}).await;
+    let env = Env::new();
+    for n in 0..5 {
+        env.write(&format!("n{n}.md"), "first\n");
+    }
+    env.target(&server, "vault", "sync", PASSWORD).await;
+    env.ok().await;
+
+    server.dav().read_only = true;
+    for n in 0..5 {
+        env.write(&format!("n{n}.md"), "second\n");
+    }
+    let outcome = env.run().await;
+    assert_eq!(outcome["status"], "forbidden", "{outcome}");
 }
 
 #[tokio::test]
