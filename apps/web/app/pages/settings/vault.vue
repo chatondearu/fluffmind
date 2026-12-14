@@ -174,7 +174,8 @@ async function remove() {
 </script>
 
 <template>
-  <div class="settings-tabbed">
+  <!-- A remote server's vault has no tabs: it keeps the section's bottom padding on mobile. -->
+  <div :class="{ 'settings-tabbed': !server }">
     <h1>{{ t('settings.vault.title', { name: vault?.name ?? id }) }}</h1>
     <template v-if="server">
       <SettingsRemoteVault :server="server" />
