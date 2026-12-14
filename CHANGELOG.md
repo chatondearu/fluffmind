@@ -6,6 +6,79 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0-beta.8] - 2026-12-14
+
+Sync a vault to WebDAV or S3, and a link that names a note by its path now opens that note.
+
+### Upgrade notes
+
+- **Modules are off by default.** Nothing changes until an admin (the solo owner) allows a
+  module for the server, then a vault owner switches it on for that vault (#327).
+- **A sync target's secrets and the vault encryption key are stored in `fluffmind.db`.**
+  Back up the data directory with the vault. Losing the key makes encrypted remote copies
+  unreadable (#329, #336).
+- **Backlinks and the graph may gain links** that used a partial path (`[[product/vision]]`)
+  or a relative path (`[[../product/vision]]`). Those links now count (#343).
+- **In team mode, a target URL a non-admin owner sets must be https and not an internal
+  address.** An admin may allow an internal origin with `[sync] allowed_origins` in
+  `fluffmind.toml`. An admin's save trusts the address only when that admin sets the URL
+  (#332, #333, #337).
+
+### Added
+
+- **Built-in modules, off until an admin or the solo owner allows them** (#327, #337, #339).
+  Settings → Modules allows a module for the server; a vault owner then switches it on in
+  Settings → Vault → Modules. The page is listed even when no module is available, and says
+  so. On an open instance (no lock) the switches stay read-only and say to lock the server
+  first.
+- **Settings → Vault has General and Synchronisation tabs** (#326, #328). Git snapshots and
+  the GitHub repository settings are under Synchronisation (`/settings/vault?tab=sync`).
+- **Sync to WebDAV and S3** from Settings → Vault → Synchronisation (#329, #330, #331, #332,
+  #333, #334, #335, #337, #341). Back up, or sync both ways — one two-way source per vault
+  (Git, a GitHub repository, or one sync target). WebDAV covers Nextcloud, ownCloud, a NAS
+  and Apache; S3 covers AWS, B2, R2, Wasabi, MinIO, Garage and Hetzner. Test connection
+  before a save (a failed test can still be saved with "Add anyway"). Sync now. A first sync
+  into a non-empty vault, or a run deleting more than 50 % or more than 500 files, pauses
+  until you confirm it. A conflict keeps your file and stores theirs as
+  `name.conflict-<target>-<date>.md`, and the target lists those conflicts. Files over 25 MB
+  are skipped. Guides: [Sync](./apps/docs/guide/sync.md),
+  [Syncthing and rclone](./apps/docs/guide/sync-interop.md).
+- **Optional `age` encryption, with a per-vault key shown once — save it** (#336, #340,
+  #342). File names stay readable with a `.age` suffix; the contents are encrypted with that
+  key. Import the same key on another device. Turning encryption on or off uploads every file
+  in the new form after you confirm, then deletes the old copies (one changed on the target
+  meanwhile is left and listed). A file that does not open with the key is listed and never
+  written into the vault.
+
+### Changed
+
+- **A wikilink with a partial path or a relative path finds its note** (#343).
+  `[[product/vision]]` opens the one note whose path ends that way; `[[../product/vision]]`
+  and `[[./note]]` are read from the note that holds the link. A link with a path that finds
+  nothing says the note was not found ("No note at …") instead of "That did not work", and
+  creates nothing. A bare name still creates the note. On a move, a relative link stays
+  relative and a suffix that still names one note stays a suffix.
+
+### Fixed
+
+- **A Markdown link to a note opens that note** (#344). `[index](index.md)` and
+  `[x](../a/b.md)` open the note, in the rendered view and in the source view, instead of a
+  new page named `index.md`. A path that finds nothing says the note was not found and
+  creates nothing. Two links written next to each other each open their own note.
+- A read-only WebDAV folder stops the target instead of an error for every file (#334).
+- Turning a target's encryption back before the next run keeps copies an earlier change left
+  on the remote. An old copy already deleted there is no longer listed as changed (#340).
+
+### Development
+
+- Browser tests cover sync end to end against WebDAV and S3, including a 5 000-note first
+  sync (#341).
+- Modules and sync are specified in PRD-050 and ADR-031 (#317, #325, #345). Plugin research
+  (#316, #322). ADR-032: third-party plugins will be WASM components; that code is not in this
+  release (#338).
+- Product notes `prd/` and `plans/` now live under `foam/` (#321).
+- The Homebrew formula and the Nix package point at 2.0.0-beta.7 (#320).
+
 ## [2.0.0-beta.7] - 2026-12-13
 
 The app in its own window on Linux, files that open in the app from a note, and a Markdown mode
@@ -531,7 +604,8 @@ on a copy of your notes first, and report issues on GitHub.
 - **macOS binaries are not signed** yet: the first run needs
   `xattr -d com.apple.quarantine fluffmind` (README § Laptop).
 
-[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.7...HEAD
+[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.8...HEAD
+[2.0.0-beta.8]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.7...v2.0.0-beta.8
 [2.0.0-beta.7]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.6...v2.0.0-beta.7
 [2.0.0-beta.6]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.5...v2.0.0-beta.6
 [2.0.0-beta.5]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.4...v2.0.0-beta.5
