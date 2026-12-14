@@ -259,8 +259,8 @@ jobs:
         run: |
           docker run -d --name seaweedfs -p 8333:8333 \
             -v "$PWD/.github/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro" \
-            chrislusf/seaweedfs:3.80 server -s3 -s3.config=/etc/seaweedfs/s3.json
-          docker image inspect --format 'Digest: {{index .RepoDigests 0}}' chrislusf/seaweedfs:3.80
+            chrislusf/seaweedfs:3.80@sha256:1055999e08eed1789b0ae45d235126e4495e23d3fb9d6396293fd42539b1ae6a \
+            server -s3 -s3.config=/etc/seaweedfs/s3.json
           for _ in $(seq 1 60); do
             aws --endpoint-url http://127.0.0.1:8333 s3api create-bucket --bucket fluffmind >/dev/null 2>&1 || true
             aws --endpoint-url http://127.0.0.1:8333 s3api head-bucket --bucket fluffmind && break

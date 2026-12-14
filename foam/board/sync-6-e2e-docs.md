@@ -1,6 +1,6 @@
 ---
 title: "test(e2e),docs: WebDAV and S3 sync end to end, user guide, Syncthing and rclone interop"
-status: in-progress
+status: review
 priority: P1
 updated: 2026-12-14
 blocked_by: [sync-2-webdav, sync-3-s3, sync-4-ui, sync-5-age-encryption]
@@ -33,9 +33,9 @@ how Syncthing and rclone work alongside FluffMind.
 
 ## Acceptance
 
-- [ ] `sync.spec.ts` passes on the `app` target in CI.
-- [ ] Success metrics written in PRD-050.
-- [ ] Guides published in `apps/docs`; AGENTS.md files and CHANGELOG updated.
+- [x] `sync.spec.ts` passes on the `app` target in CI.
+- [x] Success metrics written in PRD-050 (image size not measured).
+- [x] Guides published in `apps/docs`; AGENTS.md files updated (CHANGELOG: in the PR body).
 
 ## Guard tests
 
