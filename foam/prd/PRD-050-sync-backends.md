@@ -575,11 +575,19 @@ WebDAV and S3 are built-in modules (A1a), enabled through the Modules pages.
   field itself (another path on the same origin included); an admin saving other fields (interval,
   mode, a secret) leaves the recorded rule as it was. (b: every admin save validates the origin, as
   sync-1 shipped.)
+- **T1a — Turning encryption on or off on an existing target** (2026-12-14, raised by sync-5):
+  allowed, both ways. After the owner confirms the next run (the old-form deletes count under the
+  mass-delete guard), it uploads every synced file in the new form, then deletes the old-form copy
+  it had synced, `If-Match` the tag it was synced with; a copy edited there meanwhile is left and
+  listed (`old-form-changed`) on every run. (Options were: b) old copies left; c) toggle refused.)
+- **T2a — The vault key's lifecycle** (2026-12-14, raised by sync-5): generated or imported once,
+  never replaced (409 `key-exists`), removable only while no target of the vault encrypts (409
+  `key-in-use`), so a second device that generated a key by mistake can import the right one.
 
 ## Open questions
 
-Q1–Q11 were answered on 2026-12-13, O1–O2, Modules1, Sync1 (was O3) and Sync2 on 2026-12-14
-(§ Decisions).
+Q1–Q11 were answered on 2026-12-13, O1–O2, Modules1, Sync1 (was O3), Sync2 and T1–T2 on
+2026-12-14 (§ Decisions).
 
 Technical choices made by the planner or in review, open to the owner's review, none blocking a
 card (ADR-031 marks each *technical choice*):
