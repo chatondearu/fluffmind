@@ -389,7 +389,7 @@ iOS Safari.
 - **Wide page** (board, graph list): same pane header and left edge as a content page,
   no max width.
 - **Settings**: the section list plus a pane that fills the rest of the main area; every
-  section (and every Team tab) renders in the same content container, left-aligned,
+  section (and every Team or Vault tab) renders in the same content container, left-aligned,
   `settings-content-width` max. Fields, tables and tabs take the container's full width;
   no section sets its own width.
 - **Full-screen card** (lock, sign-in, onboarding): centred card, by design.

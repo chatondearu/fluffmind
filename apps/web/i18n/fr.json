@@ -792,6 +792,11 @@
       "snapshotJustNow": "Instantané à l’instant",
       "specialFolders": "Afficher les dossiers spéciaux",
       "specialFoldersHelp": "Affiche les dossiers attachments et le dossier des modèles dans l’arborescence. Désactivé, ils sont masqués avec leur contenu ; tous les autres dossiers restent. Gardé dans ce navigateur seulement.",
+      "tabs": {
+        "general": "Général",
+        "label": "Réglages du vault",
+        "sync": "Synchronisation"
+      },
       "templates": "Dossier des modèles",
       "templatesHelp": "Les notes de ce dossier sont proposées par Nouvelle note depuis un modèle et /template",
       "templatesPlaceholder": "templates",

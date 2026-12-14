@@ -59,10 +59,10 @@
 .settings-status { display: flex; align-items: center; gap: var(--fm-space-xs); margin-top: var(--fm-space-sm); }
 .settings-notice { margin: 0 0 var(--fm-space-md); }
 
-/* Team tabs: the prototype's underline tabs. */
-.team-tabs { display: flex; gap: var(--fm-space-sm); margin-bottom: var(--fm-space-sm); border-bottom: 0.0625rem solid var(--fm-hairline); }
-.team-tabs button { margin-bottom: -0.0625rem; padding: 0.375rem 0; border: 0; border-bottom: 0.125rem solid transparent; background: transparent; color: var(--fm-slate); font-weight: 500; cursor: pointer; }
-.team-tabs button[aria-selected="true"] { border-bottom-color: var(--fm-ink); color: var(--fm-ink); }
+/* Section tabs (Team, Vault): the prototype's underline tabs. */
+.settings-tabs { display: flex; gap: var(--fm-space-sm); margin-bottom: var(--fm-space-sm); border-bottom: 0.0625rem solid var(--fm-hairline); }
+.settings-tabs button { margin-bottom: -0.0625rem; padding: 0.375rem 0; border: 0; border-bottom: 0.125rem solid transparent; background: transparent; color: var(--fm-slate); font-weight: 500; cursor: pointer; }
+.settings-tabs button[aria-selected="true"] { border-bottom-color: var(--fm-ink); color: var(--fm-ink); }
 
 @media (max-width: 47.99rem) {
   /* The section strip sits at the bottom, above the bottom bar; the sections scroll above it.
@@ -75,11 +75,11 @@
   /* No bottom padding on the scroller: content would show under the sticky Team tabs. */
   .settings-pane { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: var(--fm-space-md) var(--fm-space-md) 0; }
   .settings-content { flex: 1 0 auto; padding-bottom: var(--fm-space-md); }
-  .settings-content:has(> .team) { padding-bottom: 0; }
-  .team { display: flex; flex-direction: column; min-height: 100%; }
-  .team-tabs { position: sticky; bottom: 0; margin: auto 0 0; overflow-x: auto; border-top: 0.0625rem solid var(--fm-hairline); border-bottom: 0; background: var(--fm-canvas); }
-  .team-tabs button { flex: none; min-height: 2.75rem; margin: -0.0625rem 0 0; border-top: 0.125rem solid transparent; border-bottom: 0; }
-  .team-tabs button[aria-selected="true"] { border-top-color: var(--fm-ink); }
+  .settings-content:has(> .settings-tabbed) { padding-bottom: 0; }
+  .settings-tabbed { display: flex; flex-direction: column; min-height: 100%; }
+  .settings-tabs { position: sticky; bottom: 0; margin: auto 0 0; overflow-x: auto; border-top: 0.0625rem solid var(--fm-hairline); border-bottom: 0; background: var(--fm-canvas); }
+  .settings-tabs button { flex: none; min-height: 2.75rem; margin: -0.0625rem 0 0; border-top: 0.125rem solid transparent; border-bottom: 0; }
+  .settings-tabs button[aria-selected="true"] { border-top-color: var(--fm-ink); }
   .setting { flex-direction: column; align-items: flex-start; }
   .settings-toolbar .settings-filter { flex: none; width: 100%; }
   /* A section's primary action sits under its table, full width. */
