@@ -162,6 +162,19 @@ export function newTargetId(kind: string, taken: string[]): string {
   return id
 }
 
+/**
+ * Whether an encrypted target may be added (card sync-5): the vault has a key the owner holds.
+ * A key created here counts once "I saved this key" is checked, an imported one at once, any
+ * other (an earlier visit, a reload) once "I have this key saved elsewhere" is checked.
+ */
+export function keyReady(key: { recipient: string | null, secret: string, saved: boolean, imported: boolean, held: boolean }): boolean {
+  if (!key.recipient)
+    return false
+  if (key.secret)
+    return key.saved
+  return key.imported || key.held
+}
+
 /** Where a vault file opens: a Markdown note's page, else the media page. */
 export function vaultFileLink(vault: string, path: string): string {
   return /\.md$/i.test(path) ? notePath(vault, path.replace(/\.md$/i, '')) : filePath(vault, path)

@@ -509,7 +509,7 @@ impl Run<'_> {
             return None;
         }
         let probe = remote.iter().min_by_key(|r| r.size)?;
-        if probe.size > PULL_CAP {
+        if probe.size > self.listed_cap() {
             return None;
         }
         match self.backend.get(&probe.path).await {
@@ -693,8 +693,17 @@ impl Run<'_> {
     }
 
     /// The remote bytes of `remote`, or `None` (too large: listed; gone or failed).
+    /// The largest listed size a pull may fetch: the cap on plaintext, as for a push, so an
+    /// encrypted file its uploader could send is never skipped elsewhere for its overhead.
+    fn listed_cap(&self) -> u64 {
+        match self.target.encrypt {
+            true => crypt::sealed_size(PULL_CAP),
+            false => PULL_CAP,
+        }
+    }
+
     async fn download(&mut self, remote: &str, size: u64) -> Result<Option<Vec<u8>>, Stop> {
-        if size > PULL_CAP {
+        if size > self.listed_cap() {
             self.skip(remote, "too-large");
             return Ok(None);
         }

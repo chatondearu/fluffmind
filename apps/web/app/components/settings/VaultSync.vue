@@ -178,6 +178,7 @@ function removed(id: string) {
         :rights="rights"
         :two-way="twoWay()"
         :taken="list.map(x => x.id)"
+        :key-in-use="list.some(x => x.encrypt)"
         @created="created"
         @cancel="adding = false"
       />

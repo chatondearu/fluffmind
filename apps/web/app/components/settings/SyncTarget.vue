@@ -21,6 +21,8 @@ const props = defineProps<{
   /** The vault's other two-way source, if any: "Sync both ways" is then refused. */
   twoWay: TwoWay
   taken: string[]
+  /** A target of the vault encrypts: the vault's key cannot be removed. */
+  keyInUse?: boolean
   open?: boolean
 }>()
 const emit = defineEmits<{ changed: [], created: [target: SyncTarget], cancel: [], removed: [id: string] }>()
@@ -331,7 +333,8 @@ defineExpose({ focusForm })
     <div class="field">
       <FluffmindCheckbox id="sync-add-encrypt" v-model="encrypt" :disabled="busy" :label="t('settings.sync.encrypt')" :help="t('settings.sync.encryptHelp')" />
     </div>
-    <SettingsSyncKey v-if="encrypt" v-model:ready="keyReady" :vault="vault" :disabled="busy" />
+    <!-- v-show: unticking Encrypt must not drop a key shown once and not saved yet. -->
+    <SettingsSyncKey v-show="encrypt" v-model:ready="keyReady" :vault="vault" :disabled="busy" :in-use="keyInUse" />
     <div class="setting-actions">
       <FluffmindButton :disabled="busy || !addable" @click="submit()">
         {{ t('settings.sync.addAction') }}

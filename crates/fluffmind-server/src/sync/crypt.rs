@@ -18,6 +18,13 @@ pub const SUFFIX: &str = ".age";
 /// A remote file that does not open (another key, corrupt): listed, never written to the vault.
 pub const REFUSED: &str = "refused: it does not decrypt with this vault's key";
 
+/// The largest `age` ciphertext of a `plain`-byte file to one X25519 recipient: a header well
+/// under 1 KiB and a 16-byte tag per 64 KiB chunk. Size caps compare plaintext both ways, so a
+/// listing's ciphertext size is checked against this.
+pub fn sealed_size(plain: u64) -> u64 {
+    plain + 1024 + 16 * (plain / 65536 + 1)
+}
+
 /// A new identity: `(secret, recipient)`, the secret as `AGE-SECRET-KEY-1…`.
 // age 0.13 deprecates X25519 generation for its post-quantum hybrid; Q5a chose X25519.
 #[allow(deprecated)]
@@ -141,5 +148,15 @@ mod tests {
         let other = Identity::from_str(&other).unwrap();
         assert!(age::decrypt(&other, &sealed).is_err());
         assert!(age::decrypt(&identity, b"not age at all").is_err());
+    }
+
+    #[test]
+    fn sealed_size_bounds_the_ciphertext() {
+        let (secret, _) = generate();
+        let recipient = Identity::from_str(&secret).unwrap().to_public();
+        for n in [0, 1, 65_535, 65_536, 65_537, 3 * 65_536 + 7] {
+            let sealed = age::encrypt(&recipient, &vec![7u8; n]).unwrap();
+            assert!(sealed.len() as u64 <= sealed_size(n as u64), "{n}");
+        }
     }
 }

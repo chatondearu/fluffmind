@@ -856,6 +856,34 @@ async fn the_key_outlives_a_target_and_a_corrupt_object_is_never_written() {
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
 }
 
+/// The 25 MiB cap applies to plaintext both ways: a file its uploader may send (exactly 25 MiB,
+/// a larger ciphertext) is pulled by the other device, never skipped for the `age` overhead.
+#[tokio::test]
+async fn an_encrypted_file_at_the_cap_is_pulled_elsewhere() {
+    let a = Env::new("");
+    let identity = new_key(&a).await;
+    a.sealed_target("nas", "sync", &a.path("remote")).await;
+    let big = vec![b'x'; 25 * 1024 * 1024];
+    std::fs::write(a.path("notes/big.pdf"), &big).unwrap();
+    assert_eq!(a.run("nas").await["summary"]["pushed"], 1);
+    assert!(
+        std::fs::metadata(a.path("remote/big.pdf.age"))
+            .unwrap()
+            .len()
+            > big.len() as u64
+    );
+
+    let b = Env::new("");
+    b.call(Method::POST, KEY, Some(json!({ "identity": identity })))
+        .await;
+    b.sealed_target("nas", "sync", &a.path("remote")).await;
+    let outcome = b.run("nas").await;
+    assert_eq!(outcome["status"], "ok", "{outcome}");
+    let skipped = outcome["summary"]["skipped"].as_array();
+    assert!(skipped.is_none_or(Vec::is_empty), "{outcome}");
+    assert_eq!(std::fs::read(b.path("notes/big.pdf")).unwrap(), big);
+}
+
 /// O2a: on an encrypted two-way target a plain remote file stays there, is never pulled and is
 /// listed; a backup leaves it alone.
 #[tokio::test]
