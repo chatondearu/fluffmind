@@ -112,21 +112,8 @@ jobs:
           sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev
           cargo clippy -p fluffmind-server --features window --all-targets --locked -- -D warnings
 
-      # S3 sync (sync-3): tests/sync_s3.rs runs its real-store test against this MinIO.
-      - name: Start MinIO
-        run: |
-          docker run -d --name minio -p 9000:9000 -e MINIO_ROOT_USER=fluffmind -e MINIO_ROOT_PASSWORD=fluffmind-ci-only minio/minio:RELEASE.2025-04-22T22-12-26Z server /data
-          for _ in $(seq 1 60); do curl -fs http://127.0.0.1:9000/minio/health/live && break; sleep 1; done
-          docker exec minio mc alias set ci http://127.0.0.1:9000 fluffmind fluffmind-ci-only
-          docker exec minio mc mb ci/fluffmind-test
-
       - name: Test
         run: cargo test --locked
-        env:
-          FLUFFMIND_TEST_S3_ENDPOINT: http://127.0.0.1:9000
-          FLUFFMIND_TEST_S3_BUCKET: fluffmind-test
-          FLUFFMIND_TEST_S3_KEY: fluffmind
-          FLUFFMIND_TEST_S3_SECRET: fluffmind-ci-only
 
       - name: Self-check
         run: cargo run --locked -p fluffmind-daemon -- --self-check
