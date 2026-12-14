@@ -57,8 +57,9 @@ with one sub-section per technology.
 - Syncing the data dir (`fluffmind.toml`, `fluffmind.db`, keys): vault files only.
 - Google Drive, Dropbox, OneDrive, SFTP (evaluated in § Other backends). After WebDAV and S3 the
   plan only documents Syncthing / rclone interop (B10d).
-- Third-party code plugins: the technology is undecided (A3, comparison study in
-  `foam/research/plugin-tech-comparison.md`, pending: not written yet); modules here are built in,
+- Third-party code plugins: WASM components (A3a, 2026-12-14,
+  [[../research/plugin-tech-comparison|plugin technology comparison]],
+  [[../decisions/ADR-032-plugin-runtime-wasm-components|ADR-032]]), gated on demand; modules here are built in,
   compiled into the binary.
 - Mirror-in (one-way pull) mode.
 - Version history / point-in-time restore on the remote (S3 versioning can be turned on by the
@@ -331,8 +332,8 @@ pub struct BackendSpec {                             // the registry entry
   shared.
 - A test backend over a local folder (`kind = "folder"`, tests only) drives the engine tests
   without a network. It is never shipped, so browser runs (sync-4, sync-6) use the WebDAV module.
-- If third-party plugins come later (A3, undecided), the same trait is what a plugin backend
-  would implement through the chosen host.
+- If third-party plugins come later (A3a: WASM components, ADR-032 § 5), the same trait is what a plugin backend
+  implements, through an adapter over the `fluffmind:plugin/sync-backend` world.
 
 ## Library choice (D4)
 
@@ -479,8 +480,10 @@ pages.
   fluffmind.toml; PLUS a "Modules" page in the admin settings (instance-wide enable) and a
   "Modules" page in each vault's settings (per-vault enable).
 - **A3**: technology for third-party code plugins undecided — a comparison study runs
-  (foam/research/plugin-tech-comparison.md, pending).
-- **A4b** probably (schema-driven + sandboxed iframe views), depends on A3.
+  (foam/research/plugin-tech-comparison.md). Decided 2026-12-14: **A3a**, WASM components (T1a–T7a,
+  [[../decisions/ADR-032-plugin-runtime-wasm-components|ADR-032]], gated on demand).
+- **A4b** probably (schema-driven + sandboxed iframe views), depends on A3. Made concrete 2026-12-14 (T6a): forms
+  first, then sandboxed iframe views.
 - **A5c**: agent-written plugins are not a goal.
 - **A6 a, b and c**: local install (file/URL, hash-pinned), then a curated GitHub list, then an
   in-app store (phased).

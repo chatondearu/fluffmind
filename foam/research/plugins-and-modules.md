@@ -4,7 +4,8 @@
 
 - **Status**: decided (owner, 2026-12-13: § Decisions). Step 1 is planned in
   [[../prd/PRD-050-sync-backends|PRD-050]] and [[../decisions/ADR-031-modules-and-sync-engine|ADR-031]];
-  third-party plugin technology waits for `foam/research/plugin-tech-comparison.md`.
+  third-party plugin technology decided 2026-12-14 (A3a, WASM components:
+  [[../decisions/ADR-032-plugin-runtime-wasm-components|ADR-032]], gated on demand).
 - **Date**: 2026-12-13
 - **Scope**: options, diagrams and limits only. No code change in this document's PR.
 - **Request** (owner, 2026-12-13): "Could sync backends (and other features) be modules / plugins a user
@@ -357,9 +358,13 @@ A6 = D8, A7 = D9 of § 7. D3 (how WebDAV / S3 are built) and D4 (module secrets)
 - **A2a**: instance allowlist `[modules]` (admin) + per-vault switch in the vault entry of
   fluffmind.toml; PLUS a "Modules" page in the admin settings (instance-wide enable) and a
   "Modules" page in each vault's settings (per-vault enable).
-- **A3**: technology for third-party code plugins undecided — a comparison study runs
-  (foam/research/plugin-tech-comparison.md).
-- **A4b** probably (schema-driven + sandboxed iframe views), depends on A3.
+- **A3a** (owner, 2026-12-14, after the spike [[plugin-tech-comparison|Plugin technology comparison]] § 8,
+  T1a–T7a; recorded in [[../decisions/ADR-032-plugin-runtime-wasm-components|ADR-032]]): WASM components,
+  wasmtime + our WIT world (T1a), our own `http-fetch` import with exact-origin grants (T3a), compiled at install
+  and cached (T4a), Rust authors first (T5a). Step 3 stays gated on demand: no code until a concrete third-party
+  plugin is wanted (T7a). (2026-12-13: undecided, a comparison study runs.)
+- **A4b** (owner, 2026-12-14, T6a): schema-driven forms first, then sandboxed iframe views over the
+  comparison's § 5 `postMessage` bridge. (2026-12-13: "probably", depending on A3.)
 - **A5c**: agent-written plugins are not a goal.
 - **A6 a, b and c**: local install (file/URL, hash-pinned), then a curated GitHub list, then an
   in-app store (phased).
@@ -374,7 +379,7 @@ Synchronisation tab in Settings → Vault; B10d then document Syncthing / rclone
 are built-in modules (A1a), enabled through the Modules pages.
 
 Consequences for this research: recipes (§ 5 tier 1, step 2) and agent-written code plugins
-(tier 2) are not planned (A5c); step 3's technology is open (A3). The sub-questions were answered
+(tier 2) are not planned (A5c); step 3's technology is WASM components (A3a, ADR-032), gated on demand. The sub-questions were answered
 the same day (PRD-050 § Decisions): only WebDAV and S3 go behind the registry (Q8a), a new module is
 off until an admin enables it (Q9a), and that instance enable is the network gate before a vault
 owner switches it per vault (Q10a).
