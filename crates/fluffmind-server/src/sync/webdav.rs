@@ -588,7 +588,8 @@ impl WebDav {
     }
 
     /// Sends a write; on a 409 (a parent folder missing) makes the parents of `path` and sends
-    /// it once more.
+    /// it once more. Apache `mod_dav` (2.4.37 at least) answers a missing parent with a 403, so
+    /// a 403 is retried the same way: a real refusal fails the `MKCOL` or the second try.
     async fn write(
         &self,
         method: &Method,
@@ -606,7 +607,10 @@ impl WebDav {
             )
         };
         let response = go().await?;
-        if response.status() != StatusCode::CONFLICT {
+        if !matches!(
+            response.status(),
+            StatusCode::CONFLICT | StatusCode::FORBIDDEN
+        ) {
             return Ok(response);
         }
         self.make_parents(path).await?;
