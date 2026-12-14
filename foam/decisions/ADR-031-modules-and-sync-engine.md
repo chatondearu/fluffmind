@@ -5,6 +5,7 @@
 - **Tags**: #architecture #modules #sync #storage #security
 - **PRD**: [[../prd/PRD-050-sync-backends|PRD-050]] · Plan: [[../plans/PLAN-050-sync-backends|PLAN-050]] · Board: [[../board/epic-sync-modules|epic-sync-modules]] · Research: [[../research/plugins-and-modules|plugins and modules]]
 - **Builds on**: [[ADR-021-rust-core-single-binary|ADR-021]] (one binary, config in `fluffmind.toml`), [[ADR-024-github-vault-deploy-keys|ADR-024]] (secrets never answered, backoff), [[ADR-025-remote-servers-local-proxy|ADR-025]] (credentials in `fluffmind.db`, one `reqwest` client with the OS trust store), [[ADR-028-link-rewrite-on-move|ADR-028]] (vault lock, moves)
+- **Amended by**: [[ADR-032-plugin-runtime-wasm-components|ADR-032]] (§ 1.1: the registry also holds installed WASM components, once a plugin host is built)
 - **Unaffected**: [[ADR-001-markdown-git-source-of-truth|ADR-001]] (Markdown files in a local folder stay the truth; a sync target is a copy), [[ADR-020-rust-daemon-iroh-transport|ADR-020]] (frozen mesh)
 
 ## Context
@@ -28,7 +29,8 @@ history and no merge: a file-level engine must detect changes on both sides and 
    `network` marks a module that reaches the network or the host (A7a), `schema` is the settings
    schema (fields: `name`, `type` (`string`, `url`, `int`, `enum`, `bool`, `secret`), `required`,
    `default`, label and help i18n keys). No dynamic loading, no third-party code (A3 is undecided;
-   any later plugin host plugs into this registry).
+   any later plugin host plugs into this registry). *Amended by ADR-032 (2026-12-14, A3a):* once a plugin
+   host is built, the registry also holds the modules of installed WASM components, beside the static list.
 2. **Enablement lives in `fluffmind.toml`** (operator-editable, `toml_edit` keeps comments):
    ```toml
    [modules]
@@ -205,7 +207,7 @@ sync status.
 | Several two-way sources per vault | Owner B3a: ping-pong between sources. |
 | No encryption, or backup-only encryption | Owner B8c. |
 | Admin-only URLs, an allowlist for every origin, or trusted vault owners (team mode) | Owner Q11a: by mode. |
-| Third-party plugins first | Owner A3: technology undecided, study runs; built-in modules first. |
+| Third-party plugins first | Owner A3: technology undecided, study runs; built-in modules first. (Since decided, A3a: WASM components, ADR-032, gated on demand.) |
 | Any hash match is a move (no conditions) | Carries a remote edit under the new name as already synced, and an overwriting `MOVE` / copy loses the file at the destination. |
 
 ## Consequences
@@ -221,7 +223,8 @@ sync status.
   `tests/team_mode.rs` (device 403), and is not in `proxied_route`; a module's routes answer 404
   when it is off; pulled files never bypass the vault's guards; every module string goes through
   i18n (EN + FR); `fluffmind.toml` keys stay backward compatible; the release binary grows by less
-  than 2 MB (measured in sync-2 and sync-3) and the image stays under 40 MB.
+  than 2 MB (measured in sync-2 and sync-3) and the image stays under 40 MB. (A plugin runtime would
+  break the 40 MB image budget: open question P1 of ADR-032.)
 
 ## References
 
@@ -229,4 +232,4 @@ sync status.
   `device_route`, `proxied_route`), `remote.rs` (`remote` table, `reqwest` client, `LIMITS`),
   `snapshot.rs` (debounce, backoff), `vault.rs` (write path, lock, `OS_JUNK`), `fsio.rs`
 - `apps/web/app/pages/settings/vault.vue`, `components/settings/VaultGithub.vue`
-- [[../research/plugins-and-modules|plugins and modules]], `foam/research/plugin-tech-comparison.md` (A3; pending, not written yet)
+- [[../research/plugins-and-modules|plugins and modules]], [[../research/plugin-tech-comparison|plugin technology comparison]] (A3a), [[ADR-032-plugin-runtime-wasm-components|ADR-032]]

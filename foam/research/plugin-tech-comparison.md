@@ -2,7 +2,8 @@
 
 #architecture #security #research
 
-- **Status**: research, no decision. The owner decides T1–T7 (§ 8).
+- **Status**: decided (owner, 2026-12-14: § 8, T1a–T7a), recorded in
+  [[../decisions/ADR-032-plugin-runtime-wasm-components|ADR-032]]. No code until a concrete plugin is wanted.
 - **Date**: 2026-12-13
 - **Asked by**: owner, answer A3 (on D5) to [[plugins-and-modules|Plugins and modules]] ("no idea, I want to study the
   technologies before choosing"). Context kept from the owner's other answers: sandboxed iframe UI preferred if the
@@ -322,9 +323,25 @@ world sync-plugin { import host; export backend; }
 - The iframe bridge (no browser test was run; § 5 is a design sketch).
 - mlua; Extism's maintenance cadence; wasmtime's LTS policy.
 
-## 8. Decisions for the owner
+## 8. Decisions
 
-Recommendation first in each list. Nothing here is decided.
+Owner decisions, 2026-12-14, all option (a), recorded in
+[[../decisions/ADR-032-plugin-runtime-wasm-components|ADR-032]]:
+
+- **T1a**: WASM components, wasmtime + our WIT world.
+- **T2a**: the runtime sits behind a cargo feature `plugins`, on in every release build (+17 MB measured).
+- **T3a**: our own `http-fetch` import; grants are exact origins (scheme + host + port); requests go through the
+  binary's HTTP client.
+- **T4a**: compile at install, cache the compiled form in the data dir, recompile when the engine version changes.
+- **T5a**: Rust plugins first; JS / TS once a `jco componentize` build is tested.
+- **T6a**: schema-driven forms first, then sandboxed iframe views with the § 5 bridge (matches A4b).
+- **T7a**: ADR-032 with a draft WIT world; no code until a concrete plugin is wanted
+  ([[../board/plugins-0-host|plugins-0]], gated).
+
+T1a also answers A3 (= D5) of [[plugins-and-modules|the research]]; T6a makes A4b (= D6 b) concrete. ADR-032
+lists what is still open (P1–P5), first the size budget: T2a's +17 MB breaks PRD-043's and ADR-031's budgets (P1).
+
+The options as drafted, recommendation first:
 
 **T1 — If third-party code plugins are built, which technology?**
 - (a) **WASM components: wasmtime + our WIT world.** Every escape probe held, typed API, one file per plugin.

@@ -34,7 +34,8 @@
 | [[ADR-028-link-rewrite-on-move|ADR-028]] | A move or rename rewrites the links that pointed to it, vault-wide, losslessly, under one lock | accepted (amended by ADR-029) |
 | [[ADR-029-attachments-next-to-notes|ADR-029]] | Attachments next to their notes (`<folder>/attachments/`), shown and movable in the tree, embed or link | accepted |
 | [[ADR-030-codemirror-markdown-source-view|ADR-030]] | CodeMirror 6 for the Markdown source view only (lazy chunk, never in editor-blocks) | accepted |
-| [[ADR-031-modules-and-sync-engine|ADR-031]] | Built-in modules (registry, enablement, schema settings) and one sync engine for WebDAV and S3 | proposed |
+| [[ADR-031-modules-and-sync-engine|ADR-031]] | Built-in modules (registry, enablement, schema settings) and one sync engine for WebDAV and S3 | proposed (§ 1.1 amended by ADR-032) |
+| [[ADR-032-plugin-runtime-wasm-components|ADR-032]] | Third-party plugins run as WASM components (wasmtime + our WIT world), plugged into the module registry | accepted for the direction (T1a–T7a); open questions P1–P5; implementation gated on demand |
 
 "Superseded" ADRs describe the v1 code that [[../plans/PLAN-043-rust-core|PLAN-043]] slice R8 deleted (kept for history). "Frozen" ADRs describe code kept in the tree but not developed (owner D4).
 

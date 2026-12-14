@@ -49,6 +49,7 @@ runs need a shipped module), in parallel with sync-3.
 
 - Moving Git, GitHub, agents and remote servers behind the registry (PRD-050 Q8 a): one card each
   when picked.
-- Third-party plugin technology (A3): `foam/research/plugin-tech-comparison.md` (pending, not written yet), then
-  its own PRD.
+- Third-party plugins (A3a, 2026-12-14: WASM components,
+  [[../decisions/ADR-032-plugin-runtime-wasm-components|ADR-032]]): [[plugins-0-host|plugins-0]], gated until a
+  concrete plugin is wanted.
 - OpenDAL re-evaluation at a third backend (B4a); none planned (B10d).
