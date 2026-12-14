@@ -90,8 +90,9 @@ describe('target form', () => {
       secrets: { password: 'pw' },
     })
     // An emptied field that was saved is removed; an empty secret keeps the stored one.
+    // Untouched fields of a saved target are left out (no default sneaks in).
     expect(targetBody(schema, { url: 'https://x/', folder: '', password: '' }, { url: 'https://x/', folder: 'Notes' })).toEqual({
-      settings: { url: 'https://x/', folder: null, pathStyle: false },
+      settings: { url: 'https://x/', folder: null },
       secrets: {},
     })
   })

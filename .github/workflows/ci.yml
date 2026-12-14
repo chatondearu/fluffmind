@@ -200,6 +200,17 @@ jobs:
   # with the prototype baselines.
   parity-ui:
     runs-on: ubuntu-24.04
+    # Settings → Vault → Synchronisation against a real WebDAV server (card sync-4,
+    # e2e/parity/sync.spec.ts): the same container as the `rust` job.
+    services:
+      webdav:
+        image: bytemark/webdav:2.4@sha256:bcabbc024c511b9c63ed3345f88573e31d84c952ee493c9acb3fe345f4f80f57
+        env:
+          AUTH_TYPE: Basic
+          USERNAME: fluffmind
+          PASSWORD: webdav-ci-password
+        ports:
+          - 8081:80
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -244,6 +255,9 @@ jobs:
       - name: Parity UI
         env:
           PARITY_APP_BIN: target/debug/fluffmind
+          FLUFFMIND_TEST_WEBDAV_URL: http://127.0.0.1:8081/
+          FLUFFMIND_TEST_WEBDAV_USER: fluffmind
+          FLUFFMIND_TEST_WEBDAV_PASSWORD: webdav-ci-password
         run: |
           update=""
           if ! compgen -G "e2e/parity/__screenshots__/*.png" > /dev/null; then
