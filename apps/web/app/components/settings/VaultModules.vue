@@ -2,16 +2,18 @@
 import { useToast } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
-import type { ModuleInfo } from '../../utils/modules'
+import type { ModuleInfo, ModulesRefusal } from '../../utils/modules'
 import { vaultModules } from '../../utils/modules'
 
 // Settings → Vault → Modules (ADR-031 § 1): the modules the server allows, switched on for this
 // vault by its owners (`PUT /api/vaults/{vault}/modules/{id}`); others see them read-only.
 // `refusal`: why an owner's switches are read-only: a `--vault` server (409, no fluffmind.toml to
 // edit) or an open instance (403, every config edit refused).
-const props = defineProps<{ vault: string, owner: boolean, refusal: 'notEditable' | 'openInstance' | null }>()
+const props = defineProps<{ vault: string, owner: boolean, refusal: ModulesRefusal }>()
 const { t } = useI18n()
 const toast = useToast()
+// The intro says why the switches are read-only; each disabled switch points at it.
+const introId = useId()
 
 const all = ref<ModuleInfo[] | null>(null)
 const modules = computed(() => vaultModules(all.value ?? [], props.vault))
@@ -43,7 +45,7 @@ async function toggle(module: ModuleInfo, enabled: boolean) {
       {{ t('settings.loadFailed') }}
     </p>
     <template v-else-if="modules.length">
-      <p class="help settings-intro">
+      <p :id="introId" class="help settings-intro">
         {{ !owner ? t('settings.modules.ownerOnly') : refusal ? t(`settings.modules.${refusal}`) : t('settings.modules.vaultHelp') }}
       </p>
       <SettingsModuleRow
@@ -52,6 +54,7 @@ async function toggle(module: ModuleInfo, enabled: boolean) {
         :module="m"
         :on="m.vaults[vault] === true"
         :disabled="!owner || !!refusal"
+        :describedby="!owner || refusal ? introId : undefined"
         @toggle="toggle(m, $event)"
       />
     </template>

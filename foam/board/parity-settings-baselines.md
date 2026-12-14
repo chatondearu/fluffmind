@@ -1,9 +1,8 @@
 ---
 title: "test(e2e): re-render the settings-agents and settings-team baselines with the Modules entry"
 status: backlog
-priority: P3
+priority: P2
 updated: 2026-12-14
-blocked_by: []
 ---
 
 From #337 (owner decision Modules1b, 2026-12-14, [[epic-ui-redesign]]). Size XS. Orchestrator

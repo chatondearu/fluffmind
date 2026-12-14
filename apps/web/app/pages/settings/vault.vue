@@ -6,6 +6,7 @@ import type { SnapshotStatus } from '../../composables/useVaults'
 import type { Tone } from '../../utils/sync'
 import { fetchGithubStatus } from '../../composables/useGithubStatus'
 import { loadVaults } from '../../composables/useVaults'
+import { modulesRefusal } from '../../utils/modules'
 import { parseRoots } from '../../utils/settings'
 
 // Settings → Vault (UI-9, prototype vaultSettingsHtml): the vault's `[[vaults]]` entry through
@@ -41,16 +42,15 @@ const server = vault.value?.server ?? null
 const owner = computed(() => !server && vault.value?.role === 'owner')
 // Entry fields stay admin-only (R5a); the solo owner edits them too (UI-8).
 const canEdit = computed(() => owner.value && (!team.value || admin.value))
-// An open instance (`FLUFFMIND_ALLOW_OPEN`) refuses every config edit with 403.
-let openInstance = false
+let failure: unknown
 const listed = canEdit.value
-  ? await $fetch<{ editable: boolean, vaults: Entry[] }>('/api/admin/vaults').catch((error: { statusCode?: number }) => {
-      openInstance = error.statusCode === 403
+  ? await $fetch<{ editable: boolean, vaults: Entry[] }>('/api/admin/vaults').catch((error) => {
+      failure = error
       return null
     })
   : null
 // Why the Modules tab's switches are read-only for an owner, if they are.
-const modulesRefusal = openInstance ? 'openInstance' : listed?.editable === false ? 'notEditable' : null
+const refusal = modulesRefusal(listed, failure)
 const entry = ref(listed?.vaults.find(v => v.id === id.value) ?? null)
 const editable = computed(() => canEdit.value && !!listed?.editable && !!entry.value)
 
@@ -269,7 +269,7 @@ async function remove() {
         </template>
 
         <!-- Built-in modules switched on for this vault (ADR-031 § 1). -->
-        <SettingsVaultModules v-else-if="tab === 'modules'" :vault="id" :owner="owner" :refusal="modulesRefusal" />
+        <SettingsVaultModules v-else-if="tab === 'modules'" :vault="id" :owner="owner" :refusal="refusal" />
 
         <!-- Overview, Git, then each sync target (card sync-4). -->
         <SettingsVaultSync

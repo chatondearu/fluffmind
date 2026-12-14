@@ -9,6 +9,8 @@ interface Props {
   label?: string
   help?: string
   error?: string
+  /** Ids of other elements that describe the box (e.g. why it is disabled). */
+  describedby?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -25,6 +27,7 @@ const id = computed(() => props.id ?? autoId)
 const describedby = computed(() => [
   props.error ? `${id.value}-error` : '',
   props.help ? `${id.value}-help` : '',
+  props.describedby ?? '',
 ].filter(Boolean).join(' ') || undefined)
 </script>
 

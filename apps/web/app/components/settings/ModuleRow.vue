@@ -5,7 +5,8 @@ import { useI18n } from 'vue-i18n'
 import type { ModuleInfo } from '../../utils/modules'
 
 // One module (DESIGN.md `module-row`): its name, description, a Network tag, and its switch.
-defineProps<{ module: ModuleInfo, on: boolean, disabled?: boolean }>()
+// `describedby`: the id of the text saying why the switch is disabled.
+defineProps<{ module: ModuleInfo, on: boolean, disabled?: boolean, describedby?: string }>()
 const emit = defineEmits<{ toggle: [on: boolean] }>()
 const { t } = useI18n()
 </script>
@@ -25,6 +26,7 @@ const { t } = useI18n()
       :model-value="on"
       :label="t('settings.modules.onFor', { name: t(`${module.i18nPrefix}.name`) })"
       :disabled="disabled"
+      :describedby="describedby"
       @update:model-value="emit('toggle', $event)"
     />
   </div>
