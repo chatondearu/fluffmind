@@ -1,6 +1,6 @@
 ---
 title: "feat(server): S3 sync module (SigV4 hand-rolled on reqwest)"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-13
 blocked_by: [sync-1-engine]

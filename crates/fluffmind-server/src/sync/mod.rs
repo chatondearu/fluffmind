@@ -8,12 +8,14 @@
 //! - `schedule.rs`: when targets run (start, interval, after local writes, Sync now, backoff);
 //! - `store.rs`: `sync_state`, `sync_run` and `sync_credential` in `fluffmind.db`;
 //! - `api.rs`: `/api/vaults/{vault}/sync/targets…`;
+//! - `s3.rs`: the `s3` module (SigV4, `ListObjectsV2`, conditional writes, multipart);
 //! - `folder.rs`: the test backend over a local folder (tests only, never in `BACKENDS`).
 
 pub(crate) mod api;
 pub(crate) mod engine;
 pub(crate) mod folder;
 pub(crate) mod plan;
+pub(crate) mod s3;
 pub(crate) mod schedule;
 pub(crate) mod store;
 
@@ -135,8 +137,8 @@ pub struct BackendSpec {
     pub build: fn(&Settings) -> Result<Box<dyn SyncBackend>, String>,
 }
 
-/// The sync backends of the shipped binary: none yet (sync-2 `webdav`, sync-3 `s3`).
-pub const BACKENDS: &[&BackendSpec] = &[];
+/// The sync backends of the shipped binary (sync-2 adds `webdav`).
+pub const BACKENDS: &[&BackendSpec] = &[&s3::BACKEND];
 
 /// A setting as a string for the backend (`fluffmind.toml` keeps strings, integers, booleans).
 fn as_text(value: &Value) -> String {
