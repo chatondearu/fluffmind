@@ -625,7 +625,7 @@
     },
     "modules": {
       "adminOnly": "Seul un admin peut changer les modules que ce serveur autorise.",
-      "empty": "Aucun module pour l’instant",
+      "empty": "Aucun module disponible",
       "emptyHelp": "Les fonctions à activer une par une, comme la synchronisation avec un stockage WebDAV ou S3, apparaîtront ici.",
       "instanceHelp": "Activez un module pour ce serveur. Les propriétaires de chaque vault l’activent ensuite pour leur vault.",
       "network": "Réseau",
@@ -754,7 +754,6 @@
       "added": "{name} ajoutée.",
       "confirm": "Vérifier et synchroniser…",
       "confirmAction": "Synchroniser",
-      "confirmOwner": "Un propriétaire du vault le confirme ici.",
       "confirmTitle": {
         "dry-run": "Lancer la première synchronisation de {name} ?",
         "paused": "Synchroniser {name} avec ces suppressions ?"

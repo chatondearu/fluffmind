@@ -70,7 +70,7 @@ describe('one two-way source (B3a)', () => {
 describe('role gating (Q6a)', () => {
   it('shows status to writers and up, the form to owners, nothing on a remote vault', () => {
     expect(syncRights('read', false)).toEqual({ see: false, run: false, configure: false, confirm: false })
-    expect(syncRights('write', false)).toEqual({ see: true, run: true, configure: false, confirm: false })
+    expect(syncRights('write', false)).toEqual({ see: true, run: true, configure: false, confirm: true })
     expect(syncRights('owner', false)).toEqual({ see: true, run: true, configure: true, confirm: true })
     expect(syncRights('owner', true).see).toBe(false)
     expect(syncRights(undefined, false).see).toBe(false)

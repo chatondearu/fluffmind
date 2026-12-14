@@ -54,7 +54,8 @@ history and no merge: a file-level engine must detect changes on both sides and 
    credentials are kept (turning it on again restores them).
 5. **UI.** `GET /api/modules` → `[{ id, scope, network, schema, instance: bool, vaults: { <id>: bool } }]`
    (vaults filtered to what the caller can read). Settings gains a **Modules** page (instance-wide,
-   admins) and Settings → Vault a **Modules** tab (per vault, owners). Forms are rendered from the
+   admins; always in the section list for admins and the solo owner, with an empty state when no
+   module is available: owner decision Modules1b, 2026-12-14) and Settings → Vault a **Modules** tab (per vault, owners). Forms are rendered from the
    schema with design-system components and i18n keys (research level f1); a `secret` field shows
    `(set)` and a Change button, never a value. Hand-written panels stay allowed for complex modules.
 6. **First modules:** only `webdav` and `s3` (both `scope = vault`, `network = true`) go behind the
@@ -173,6 +174,14 @@ of ADR-025 is not enough there (remote servers exist on a solo loopback instance
 check, not the `https` requirement; the rule of the account that last saved the origin applies, and
 is recorded with it (none recorded, after a hand edit: the non-admin rule in team mode). The rule
 covers every request, `probe` included.
+
+**Admin validation** (owner decision Sync2a, 2026-12-14). An admin's save marks the origin
+admin-validated only when it changes a `url` / `endpoint` field itself (another path on the same
+origin included). An admin saving other fields (interval, mode, a secret) leaves the recorded rule
+as it was: a URL a non-admin set keeps the non-admin rule until an admin sets the URL.
+
+**Run and confirm** (owner decision Sync1b, 2026-12-14). Writers and up run a target (Sync now) and
+confirm a first-run dry run or a paused mass delete (§ 2.7); owners configure and test it.
 
 ### 4. Encryption (B8c)
 

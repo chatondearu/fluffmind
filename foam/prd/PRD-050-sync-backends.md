@@ -559,18 +559,24 @@ WebDAV and S3 are built-in modules (A1a), enabled through the Modules pages.
 - **O2a — A remote file without the `.age` suffix on an encrypted `sync` target** (another tool
   wrote it, or it predates encryption): left in place on the remote, never pulled, listed as an
   error in the target's sync status.
+- **Modules1b — The Modules settings section** (2026-12-14): Settings always lists "Modules" for
+  admins and the solo owner, not only when a module exists; with no module available the page
+  shows a centred empty state saying so. The prototype's settings nav lists it too. (a: listed only
+  when a module exists.)
+- **Sync1b — Who runs Sync now and who confirms** (2026-12-14, was O3, raised by sync-1): writers
+  and up both run a target (`POST …/targets/{id}/run`) and confirm a first-run dry run or a paused
+  mass delete (`POST …/confirm`); owners keep configuration and Test connection. (a: confirm =
+  owners, shipped by sync-1 until then; c: both owners.)
+- **Sync2a — When an origin is admin-validated** (2026-12-14): an admin's save records the target's
+  origin as admin-validated (the open rule, ADR-031 § 3) only when it changes a `url` / `endpoint`
+  field itself (another path on the same origin included); an admin saving other fields (interval,
+  mode, a secret) leaves the recorded rule as it was. (b: every admin save validates the origin, as
+  sync-1 shipped.)
 
 ## Open questions
 
-Q1–Q11 were answered on 2026-12-13, O1–O2 on 2026-12-14 (§ Decisions). Pending owner
-confirmation:
-
-- **O3 — Who runs Sync now and who confirms** (raised by sync-1, 2026-12-14). Q6a decides that
-  writers see status and conflicts; it does not say who may press Sync now (`POST
-  …/targets/{id}/run`) or confirm a first-run dry run or a paused mass delete (`POST …/confirm`).
-  Options: a) run = writers and up, confirm = owners; b) both writers and up; c) both owners.
-  sync-1 ships **a** until the owner confirms (Test connection stays with target configuration,
-  owners).
+Q1–Q11 were answered on 2026-12-13, O1–O2, Modules1, Sync1 (was O3) and Sync2 on 2026-12-14
+(§ Decisions).
 
 Technical choices made by the planner or in review, open to the owner's review, none blocking a
 card (ADR-031 marks each *technical choice*):
@@ -583,8 +589,8 @@ card (ADR-031 marks each *technical choice*):
   IPv4-mapped, NAT64 and 6to4 forms (ADR-031 § 3): a non-admin owner reaches a
   Tailscale NAS only through an origin an admin lists;
 - an admin in team mode follows the solo origin rule; a listed origin lifts the address check, not
-  the `https` requirement; the rule of the account that last saved the origin applies (after a hand
-  edit: the non-admin rule in team mode).
+  the `https` requirement; the rule of the account that last set the URL applies (Sync2a; after a
+  hand edit: the non-admin rule in team mode).
 
 ## Previous options (for the record)
 

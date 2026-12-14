@@ -625,7 +625,7 @@
     },
     "modules": {
       "adminOnly": "Only an admin can change which modules this server allows.",
-      "empty": "No modules yet",
+      "empty": "No modules available",
       "emptyHelp": "Features you can turn on one by one, such as sync with a WebDAV or S3 store, will be listed here.",
       "instanceHelp": "Turn a module on for this server. The owners of each vault then turn it on for their vault.",
       "network": "Network",
@@ -754,7 +754,6 @@
       "added": "{name} added.",
       "confirm": "Review and sync…",
       "confirmAction": "Sync",
-      "confirmOwner": "A vault owner confirms it here.",
       "confirmTitle": {
         "dry-run": "Start the first sync of {name}?",
         "paused": "Sync {name} with these deletes?"

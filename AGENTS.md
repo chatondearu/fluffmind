@@ -452,7 +452,7 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   write, Sync now ≤ 1 per 10 s (429), one run per target, backoff doubling to 6 h, `signed-out` /
   `forbidden` stop until the target changes; only `serve` turns the scheduler on
   (`Config::sync_scheduler`). Routes (`sync/api.rs`; owners configure, writers `GET` and
-  `POST …/run`; device 403, never relayed, 404 while the module is off): `GET|POST
+  `POST …/run|confirm`; an admin validates a target's origin only by setting its URL; device 403, never relayed, 404 while the module is off): `GET|POST
   /api/vaults/{vault}/sync/targets`, `PATCH|DELETE …/targets/{id}`, `POST
   …/targets/{id}/run|probe|confirm`, `GET …/targets/{id}/conflicts`, `POST
   /api/vaults/{vault}/sync/probe` `{ kind, settings, secrets?, target? }` (card sync-4: Test
