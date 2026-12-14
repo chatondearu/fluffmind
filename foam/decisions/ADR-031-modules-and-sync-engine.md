@@ -164,8 +164,10 @@ of ADR-025 is not enough there (remote servers exist on a solo loopback instance
   link-local address, checked on the address actually connected to (not on an earlier lookup). An
   admin may list allowed internal origins in `fluffmind.toml`. *Technical choice:* the refused set
   also covers the unspecified addresses (`0.0.0.0`, `::`), shared address space `100.64.0.0/10`
-  (carrier-grade NAT, Tailscale), unique-local IPv6 `fc00::/7`, and the IPv4-mapped and
-  IPv4-compatible IPv6 forms of every refused IPv4 range.
+  (carrier-grade NAT, Tailscale), benchmarking `198.18.0.0/15`, reserved `240.0.0.0/4`
+  (broadcast included), unique-local IPv6 `fc00::/7`, local-use NAT64 `64:ff9b:1::/48`, and the
+  IPv4-mapped, IPv4-compatible, NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`) IPv6 forms of every
+  refused IPv4 range.
 
 *Technical choices:* an admin in team mode follows the solo rule; a listed origin lifts the address
 check, not the `https` requirement; the rule of the account that last saved the origin applies, and

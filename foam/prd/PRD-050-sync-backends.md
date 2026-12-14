@@ -579,7 +579,8 @@ card (ADR-031 marks each *technical choice*):
 - an S3 server-side move only where the provider refuses a copy onto an existing key, else a
   re-upload (ADR-031 § 2.1);
 - in team mode the refused address set also covers `0.0.0.0` / `::`, `100.64.0.0/10` (carrier-grade
-  NAT, Tailscale), `fc00::/7` and IPv4-mapped forms (ADR-031 § 3): a non-admin owner reaches a
+  NAT, Tailscale), `198.18.0.0/15`, `240.0.0.0/4`, `fc00::/7`, `64:ff9b:1::/48` and the
+  IPv4-mapped, NAT64 and 6to4 forms (ADR-031 § 3): a non-admin owner reaches a
   Tailscale NAS only through an origin an admin lists;
 - an admin in team mode follows the solo origin rule; a listed origin lifts the address check, not
   the `https` requirement; the rule of the account that last saved the origin applies (after a hand
