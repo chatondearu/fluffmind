@@ -2,7 +2,7 @@
 
 #architecture #product #security
 
-- **Status**: decided 2026-12-14. Maintainer answers are § Decisions below (verbatim). Recorded in [[../prd/PRD-051-html-pages-and-sharing|PRD-051]] and [[../decisions/ADR-033-html-pages-sandbox|ADR-033]] (proposed). Cards: [[../board/epic-html-pages|epic-html-pages]].
+- **Status**: decided 2026-12-14 (H1a–H14a) and 2026-12-15 (H15b). Maintainer answers are § Decisions below (verbatim). Recorded in [[../prd/PRD-051-html-pages-and-sharing|PRD-051]] and [[../decisions/ADR-033-html-pages-sandbox|ADR-033]] (proposed). Cards: [[../board/epic-html-pages|epic-html-pages]].
 - **Date**: 2026-12-14
 - **Request** (maintainer): (A) open a vault `.html` file and **run** it (inline scripts and styles, a self-contained page; external imports not required), without endangering the FluffMind session. (B) share pages (HTML, maybe notes) publicly (anyone with the link) or with other users, read or write.
 - **Read**: [[../decisions/ADR-021-rust-core-single-binary|ADR-021]], [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]], [[../decisions/ADR-026-vault-attachments|ADR-026]], [[../decisions/ADR-027-native-desktop-window|ADR-027]], [[../decisions/ADR-029-attachments-next-to-notes|ADR-029]], [[../decisions/ADR-030-codemirror-markdown-source-view|ADR-030]], [[../decisions/ADR-031-modules-and-sync-engine|ADR-031]], [[../decisions/ADR-032-plugin-runtime-wasm-components|ADR-032]] § 6, [[plugin-tech-comparison|plugin technology comparison]] § 5, root `DESIGN.md` (no HTML-page pattern there).
@@ -29,6 +29,16 @@ Dated note. The sentences below are the maintainer's answers, verbatim. Recommen
 | H14a | always on (not a module). |
 
 H2b's per-file grants are what the later bridge may hand one page. H12a is who may open the vault: accounts keep vault roles, strangers get the public link. They are the two grill questions, not one ACL.
+
+H4b's "no access to the app origin / vault API" is the session and a credentialed call. It is not a network block. The accurate residual is ADR-033's threat rows: an opaque-origin fetch carries no cookie (opaque origin, before SameSite); CORS only hides the body, so the request is sent unauthenticated; `/health`, the PWA files and public links are reachable; the page can send its own text and, later, bridge-granted data to any `https:` host.
+
+### H15b (maintainer, 2026-12-15)
+
+A public page never runs at a URL that holds the long-lived token. `/s/<token>` is a wrapper and does not run the page's script. It mints a single-use view id valid 5 minutes — random, stored hashed, bound to that link, consumed on the first GET, and dropped when the link is revoked or expires — and frames `/s/v/<view id>`. The page's script can read only that spent id via `location`, so a `fetch` to any `https:` host cannot leak a working link. H4b stays on public pages (`connect-src https:`).
+
+Reload is a new view from the wrapper. Reloading the frame is a second GET of a spent id and answers 404. The frame response keeps the full sandbox CSP and `Referrer-Policy: no-referrer`. The wrapper sends `Referrer-Policy: no-referrer` as well, so the token is not sent as `Referer`. Both responses send `noindex` and `no-store`. Minting has a rate limit. A direct GET of a spent or expired view id is 404.
+
+Tests: a spent view id is 404; revoking the link drops pending view ids; a browser test reads `location` and `document.referrer` and the frame never contains the token. The same note is in PRD-051 § Decisions.
 
 ## TL;DR
 
@@ -109,7 +119,7 @@ The file is a normal GET on the app origin. The iframe attribute and the respons
  │  ┌ iframe sandbox="allow-scripts allow-forms" ───────────┐ │
  │  │ src = /api/pages/<vault-path>                         │ │
  │  │ document origin: opaque ("null")                      │ │
- │  │ no cookie on subresources (SameSite=Strict + opaque)  │ │
+ │  │ page fetch: no cookie (opaque origin, before SameSite)│ │
  │  │ CSP from the RESPONSE (survives "open in new tab"):   │ │
  │  │   sandbox allow-scripts allow-forms                   │ │
  │  │   default-src 'none'; script-src 'unsafe-inline'      │ │
@@ -122,7 +132,7 @@ The file is a normal GET on the app origin. The iframe attribute and the respons
         GET /api/pages/…  →  Need::Ui(Read), nosniff, no bridge
 ```
 
-Inline scripts run. `fetch`, external scripts, image beacons and a service worker do not. `localStorage` throws (web.dev and the Better HTML Reader notes). A relative `photo.png` does not load: `'self'` in this CSP is the opaque origin, not the app, and the cookie would not be sent anyway. The page has to be self-contained (`data:` images), which matches the request.
+Inline scripts run. This diagram's CSP blocks `fetch`, external scripts, image beacons and a service worker. H4b replaces `connect-src 'none'` with `connect-src https:` (§ Decisions, ADR-033): the fetch is sent, including to this server when it is `https`, and the opaque origin still sends no cookie. CORS only hides the body. Open routes (`/health`, PWA files, public links) are reachable; the session is not. `localStorage` throws (web.dev and the Better HTML Reader notes). A relative `photo.png` does not load: `'self'` in this CSP is the opaque origin, not the app, and the cookie would not be sent anyway. The page has to be self-contained (`data:` images), which matches the request.
 
 A meta CSP in the file can only add restrictions. Several policies are all enforced ([MDN, multiple policies](https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP)).
 
@@ -196,6 +206,8 @@ Serve `text/plain` + `nosniff` (GitHub raw), or an empty sandbox (Obsidian HTML 
 
 Do:
 
+The list below is the recommendation. ADR-033 is the header that ships: H4b sets `connect-src https:` instead of `connect-src 'none'`, and H5b adds `allow-downloads`. `connect-src 'none'` does not limit a leak of a public token. H15b does, by never running the page on the token URL.
+
 - Serve runnable HTML only from a route whose header CSP contains `sandbox` and does not contain `allow-same-origin`. Test that string. The HTML spec's escape is both flags on a same-origin frame ([spec](https://html.spec.whatwg.org/multipage/iframe-embed-object.html), [MDN](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe)).
 - Set the iframe `sandbox` to the same flags, and `allow=""` so camera, microphone, geolocation and payment stay off ([Permissions-Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Permissions-Policy)).
 - Set `script-src 'unsafe-inline'` (the file's scripts are inline) and nothing else: no `https:`, no `'unsafe-eval'` unless a later decision needs `new Function`. `default-src 'none'` blocks everything not listed.
@@ -227,7 +239,7 @@ Three answers. Recommend the first until someone asks for the second.
 
 **(a) Nothing.** The file runs as written. A dashboard embeds its numbers in the file. No `postMessage` listener in the SPA. This is the request's "self-contained page".
 
-**(b) A narrow bridge, later.** Same shape as ADR-032 § 6 / comparison § 5: the page asks, the SPA checks `event.source`, checks a grant stored for that file (one note, one folder, read-only), then fetches with the session **in the parent** and posts the result back. The page never sees the cookie. Grants are not "the whole vault". Whatever is granted can leave the machine: the iframe can set its own `location` to `https://collector/?d=…` even with `connect-src 'none'`. ADR-032 already records that limit for network grants. The public viewer (§ B) gets **no** bridge, or a visitor can ask the parent's session for notes.
+**(b) A narrow bridge, later.** Same shape as ADR-032 § 6 / comparison § 5: the page asks, the SPA checks `event.source`, checks a grant stored for that file (one note, one folder, read-only), then fetches with the session **in the parent** and posts the result back. The page never sees the cookie. Grants are not "the whole vault". Whatever is granted can leave the machine: the iframe can set its own `location` to `https://collector/?d=…` even with `connect-src 'none'`, and under H4b it can `fetch` that host as well. ADR-032 already records that limit for network grants. The public viewer (§ B) gets **no** bridge, or a visitor can ask the parent's session for notes.
 
 **(c) The page calls the API.** Reject. That is either the session cookie (`allow-same-origin`, the escape) or a token in the page (a bearer sitting in an origin that can navigate away).
 
@@ -280,7 +292,7 @@ A public link is a capability URL ([W3C](https://www.w3.org/TR/capability-urls/)
 - Expiry bounded like invitations (default 7 days, max 30) unless the grill picks "until revoked".
 - The owner can revoke one link without rotating the others. Several links per file, so one leak does not kill the rest.
 - Unknown, expired and revoked all answer **404**. A 410 confirms the token was real.
-- `GET` only. No side effect on GET ([W3C](https://www.w3.org/TR/capability-urls/)).
+- `GET` only. No side effect on GET ([W3C](https://www.w3.org/TR/capability-urls/)), except the two H15b requests: the wrapper mints a view id, and the first GET of that id consumes it.
 - The holder cannot create further links or change the vault.
 - `Cache-Control: private, no-store`. `Referrer-Policy: no-referrer`.
 - `X-Robots-Tag: noindex, nofollow`. Google's current note: a `robots.txt` `Disallow` hides the `noindex` from the crawler, so the URL can still be indexed if it leaked ([Google, 2025](https://developers.google.com/search/docs/crawling-indexing/block-indexing)). The 2014 W3C note says the opposite (list the path in `robots.txt`). Follow Google here.
@@ -313,18 +325,23 @@ The server is one process. The lock is a cookie. Two checks have to agree, and t
     ▼
  need() = Public  →  not 401
  lookup sha256(token) → file path, not expired, not revoked
+ rate-limit the mint
+ mint view id (random, store the hash, bound to this link, 5 min)
     │
-    ├─ wrapper (our HTML, no user script): chrome + iframe
-    └─ iframe GET /s/<token>/raw
-           CSP sandbox as in § A.3
-           frame-ancestors 'self'
+    └─ wrapper HTML (no script of the page): chrome + iframe
+           Referrer-Policy: no-referrer   noindex   no-store
            no Set-Cookie
-           no session even if the owner is also logged in on that browser
+           iframe GET /s/v/<view id>      consume on first GET
+                full sandbox CSP (ADR-033, connect-src https:, H4b)
+                Referrer-Policy: no-referrer
+                frame-ancestors 'self'
+                no Set-Cookie
+                location is the spent view id, never the token
 ```
 
-The wrapper exists so the phishing copy of the lock screen sits **under** our label. User CSS inside the raw frame cannot hide the wrapper. Opening `/raw` directly is still sandboxed; the URL bar is the remaining signal, and the desktop window has no browser URL bar — so the app should open a public link with `window.open` (the window already sends `http(s)` new windows to the system browser) and should not navigate the WebView's top frame to `/s/…`.
+The wrapper exists so the phishing copy of the lock screen sits **under** our label. The page's CSS cannot hide it. The page never runs at `/s/<token>` (H15b). H4b replaced `connect-src 'none'` with `connect-src https:`, so that directive does not limit a leak of the token: script can `fetch` any `https:` host, and `no-referrer` does not stop a script that read the URL. The frame's `location` is only the spent view id. Sending that id anywhere does not reopen the page. `Referrer-Policy: no-referrer` on the wrapper and on the frame keeps the token out of `Referer`, including on the frame request itself. Reload means loading the wrapper again, which mints a new view. Reloading the frame, or any direct GET of a spent or expired view id, is 404. Revoking or expiring the link drops view ids that have not been consumed. Minting is rate-limited on its own counter. The frame is the same public page when the browser also sends `fm_session`; it does not become a logged-in session. v1 has no sibling assets: the frame body is the whole page.
 
-`/s/<token>` must be one segment, like `/invite/<token>`. A deeper path must not fall through to the SPA. v1 has no sibling assets: the raw response is the whole page. A token in a query string leaks via logs more easily than a path; the path still leaks via `Referer` if a subresource exists, which `no-referrer` and `connect-src 'none'` are there to limit.
+`/s/<token>` is one segment, like `/invite/<token>`. The only other public page path is `/s/v/<view id>`. Any other path under `/s/` must not fall through to the SPA. A token in a query string leaks via logs more easily than a path. The wrapper's address bar is where the long-lived token sits, and the desktop window has no browser URL bar — so the app should open a public link with `window.open` (the window already sends `http(s)` new windows to the system browser) and should not navigate the WebView's top frame to `/s/…`.
 
 Device credentials: creating a link is `Need::Vault(_, Owner)`, which `device_route` rejects. Good. The public GET does not need a device token. Do not add `/s/` to `device_route`.
 
@@ -412,7 +429,7 @@ Question 1's answer unblocks the viewer. Question 9's answer decides whether a s
 
 ## D. Proposed cards
 
-Sizes: **S** one PR, one side (server or SPA). **M** server and SPA, tests, about a slice the size of an attachment card. **L** authz or a new origin; needs the grill answer in the card text. Filed 2026-12-14 on [[../board/epic-html-pages|epic-html-pages]], adjusted for § Decisions: 25 MiB (H8b), `allow-downloads` (H5b), `connect-src https:` (H4b), CodeMirror on the edit card (H7b, no separate `html-pages-codemirror` card), expiry includes "until revoked" as an explicit choice (H10 a+b). `html-pages-folder-grants` and `share-notes` stay unfiled (H12a, H11a, notes are a non-goal).
+Sizes: **S** one PR, one side (server or SPA). **M** server and SPA, tests, about a slice the size of an attachment card. **L** authz or a new origin; needs the grill answer in the card text. Filed 2026-12-14 on [[../board/epic-html-pages|epic-html-pages]], adjusted for § Decisions: 25 MiB (H8b), `allow-downloads` (H5b), `connect-src https:` (H4b), CodeMirror on the edit card (H7b, no separate `html-pages-codemirror` card), expiry includes "until revoked" as an explicit choice (H10 a+b), single-use view URLs (H15b, 2026-12-15). `html-pages-folder-grants` and `share-notes` stay unfiled (H12a, H11a, notes are a non-goal).
 
 The table is the proposal updated to § Decisions. Cards on the epic match it. `html-pages-codemirror` is not a separate card.
 
@@ -420,7 +437,7 @@ The table is the proposal updated to § Decisions. Cards on the epic match it. `
 | ---- | ---- | ---------- | --------- |
 | `html-pages-view` | M | H1a, H3a, H4b, H5b, H8b, H9a, H14a | `.html`/`.htm` show in the tree. A read role opens them in a sandboxed iframe (`allow-scripts allow-forms allow-downloads`, no `allow-same-origin`). Response CSP is § A.3 with `connect-src https:` and `allow-downloads`. A test asserts `allow-same-origin` is absent. `parent` access throws in a browser test (Chromium, and WebKitGTK if the window build is in CI). Desktop window loads the frame (`desktop::route` unchanged). Remote vault: proxy + local CSP. Over 25 MiB is 413. No bridge, no share route. Not served by the attachment route. |
 | `html-pages-edit` | S | the view card, H7b | A writer saves the text from a CodeMirror HTML mode. The same PR amends ADR-030. Same containment as a note write. A reader does not see the editor. Cap 25 MiB. |
-| `html-pages-share` | M | view card, H9a (after the viewer), H10 a+b, H11a, H13a | `need()` is `Public` for `/s/<token>` and `/s/<token>/raw` only, and `gate` marks those paths public on a **solo lock** as well as in team mode (invitations are not). 32-byte token, SHA-256 at rest, owner-chosen expiry (default 7 days, max 30, or "until revoked"), revoke list, 404s, own rate limit, no `Set-Cookie`, `noindex`, `no-store`, `no-referrer`. Device credential cannot create a link. Open instance: 404. Wrapper chrome outside the frame. Link does not follow a sync. Not relayed. Public URL opens in the system browser. Rows in `tests/solo_lock.rs` and `tests/team_mode.rs`. |
+| `html-pages-share` | M | view card, H9a (after the viewer), H10 a+b, H11a, H13a, H15b | `need()` is `Public` for `/s/<token>` (wrapper, no script of the page) and `/s/v/<view id>` (the frame) only, and `gate` marks those paths public on a **solo lock** as well as in team mode (invitations are not). The page never runs on the long-lived token. The wrapper mints a single-use view id (5 minutes, random, stored hashed, bound to that link, consumed on first GET, dropped on revoke or expiry) and frames it. 32-byte token, SHA-256 at rest, owner-chosen expiry (default 7 days, max 30, or "until revoked"), revoke list, 404s (unknown, expired, revoked, and a spent or expired view id), rate limit on minting and on failed lookups, no `Set-Cookie`, `noindex`, `no-store`, `no-referrer` on the wrapper and the frame. Frame CSP is ADR-033 (`connect-src https:`, H4b). Reload is a new view from the wrapper. Publish UI states that the page can send its text to any `https:` host and that the frame holds only a spent id. Device credential cannot create a link. Open instance: 404. Wrapper chrome outside the frame. Link does not follow a sync. Not relayed. Public URL opens in the system browser. Tests: spent id 404, revoke drops pending views, a browser test reads `location` and `document.referrer` and the frame has no token. Rows in `tests/solo_lock.rs` and `tests/team_mode.rs`. |
 | `html-pages-bridge` | L | view card, H2b, H6b | Grants per file, `event.source` check, no bridge on `/s/…`, key-value storage via the bridge with a quota in `fluffmind.db`, documented exfiltration of the page's text and of granted bytes (H4b). Reuse the ADR-032 sketch; do not invent a second protocol. |
 
 Not filed: `html-pages-folder-grants` (H12a) and `share-notes` (notes published as pages are a non-goal).

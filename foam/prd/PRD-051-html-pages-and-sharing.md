@@ -1,6 +1,6 @@
 # PRD-051 — HTML pages and sharing
 
-- **Status**: approved (maintainer 2026-12-14, § Decisions)
+- **Status**: approved (maintainer 2026-12-14, § Decisions; H15b added 2026-12-15)
 - **GitHub**: [PR #347](https://github.com/chatondearu/fluffmind/pull/347)
 - **Date**: 2026-12-14
 - **Tags**: #product #security
@@ -39,9 +39,12 @@ Order: viewer, then edit, then share, then bridge and storage. The first slice i
 `.html` and `.htm` files are their own tree entries (H3a). A read role opens one at an app-origin
 URL, in an iframe whose sandbox is `allow-scripts allow-forms allow-downloads` and does not
 contain `allow-same-origin`. The response CSP carries the same sandbox (H1a, H5b). The page may
-`fetch` any `https:` URL (`connect-src https:`). It still has no access to the app origin's
-session or the vault API (H4b). Cap 25 MiB (H8b): over that, 413, nothing rendered. Always on, not
-a module (H14a). No bridge and no share route in this slice.
+`fetch` any `https:` URL (`connect-src https:`), including this server when the app is `https`.
+That request is unauthenticated: an opaque origin sends no cookie (before SameSite), and CORS
+only hides the body. Open routes on that server (`/health`, PWA files, and later public links)
+are reachable. The session, and a vault API call that needs it, are not (H4b). The page can send
+its own text, and later bridge-granted data, to any `https:` host. Cap 25 MiB (H8b): over that,
+413, nothing rendered. Always on, not a module (H14a). No bridge and no share route in this slice.
 
 ### 2. Edit — `html-pages-edit` (S)
 
@@ -50,9 +53,11 @@ not see the editor. The file stays a vault file: the Markdown parser does not gr
 
 ### 3. Share — `html-pages-share` (M)
 
-After the viewer. An owner creates a public read-only link for one HTML file (H10 a+b). No
-anonymous write (H11a). Accounts keep using vault roles; this link is how a stranger reads
-(H12a). Links are created only on the storing server (H13a).
+After the viewer. An owner creates a public read-only link for one HTML file (H10 a+b). The
+page never runs at a URL that holds that token (H15b): `/s/<token>` is a wrapper with no script
+of the page, mints a single-use view id (5 minutes), and frames `/s/v/<view id>`. No anonymous
+write (H11a). Accounts keep using vault roles; this link is how a stranger reads (H12a). Links
+are created only on the storing server (H13a).
 
 ### 4. Bridge and storage — `html-pages-bridge` (L)
 
@@ -96,6 +101,29 @@ H10 (a), as asked in the research grill and accepted here, also means: HTML file
 treats the public path as public on a solo lock as well as in team mode. (b) is not the only
 mode: "until revoked" is one explicit choice next to a default of 7 days and a maximum of 30.
 
+H4b's "no access to the app origin / vault API" is the session and a credentialed call, not a
+network block. ADR-033's threat rows are the residual: the request is sent unauthenticated, CORS
+only hides the body, and open routes are reachable. The words in the table stay as answered.
+
+### H15b (maintainer, 2026-12-15)
+
+A public page never runs at a URL that holds the long-lived token. `/s/<token>` is a wrapper and
+does not run the page's script. It mints a single-use view id valid 5 minutes — random, stored
+hashed, bound to that link, consumed on the first GET, and dropped when the link is revoked or
+expires — and frames `/s/v/<view id>`. The page's script can read only that spent id via
+`location`, so a `fetch` to any `https:` host cannot leak a working link. H4b stays on public
+pages (`connect-src https:`).
+
+Reload is a new view from the wrapper. Reloading the frame is a second GET of a spent id and
+answers 404. The frame response keeps the full sandbox CSP and `Referrer-Policy: no-referrer`.
+The wrapper sends `Referrer-Policy: no-referrer` as well, so the token is not sent as `Referer`.
+Both responses send `noindex` and `no-store`. Minting has a rate limit. A direct GET of a spent
+or expired view id is 404.
+
+Tests: a spent view id is 404; revoking the link drops pending view ids; a browser test reads
+`location` and `document.referrer` and the frame never contains the token. The same note is in
+the research doc's dated decision.
+
 ## Open questions
 
 None.
@@ -106,8 +134,10 @@ None.
   throws, and that neither the iframe `sandbox` nor the response CSP contains `allow-same-origin`.
 - A file larger than 25 MiB answers 413 and is not rendered.
 - A page `fetch` of the vault API does not carry the session cookie.
-- When the share card has shipped: a GET with no cookie returns the page while the link is live,
-  and 404 when it is expired or revoked. No method on that URL writes the file.
+- When the share card has shipped: a GET of `/s/<token>` with no cookie returns the wrapper while
+  the link is live, and 404 when it is expired or revoked. The frame's `location` is
+  `/s/v/<view id>`, not the token. A second GET of that view id is 404. No method on either URL
+  writes the file.
 - A reader does not see the editor. A writer's save round-trips the file bytes.
 
 ## Related project memory
