@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { provideTreeDrag, ROOT_ZONE } from '../composables/useTreeDrag'
 import { endSession } from '../composables/useVaults'
 import { tagColor, vaultTags } from '../utils/shell'
+import { snapshotTone, syncRights, syncSummary } from '../utils/sync'
 import { vaultRights } from '../utils/tree-menu'
 
 // The sidebar landmark "Vault" (prototype sidebarHtml). On mobile it is the drawer, in the
@@ -19,7 +20,10 @@ const { vaultId: vault, current, readOnly, lockable, team } = useVaults()
 const { currentNote, currentFile, newNote: createNewNote, todaysNote: createTodaysNote, vaultEvent } = useShell()
 const { effective: theme, toggle: toggleTheme } = useTheme()
 // A move made anywhere (this window, another, an agent) is followed: tabs, panes, URL (ADR-028 § 7).
-const { notes, tree, isExpanded, setExpanded, expandTo } = useVaultTree(vault, event => vaultEvent(vault.value, event))
+const { notes, tree, isExpanded, setExpanded, expandTo } = useVaultTree(vault, (event) => {
+  vaultEvent(vault.value, event)
+  if (event.reason === 'sync' || event.reason === 'index') loadTargets()
+})
 const rights = computed(() => vaultRights(current.value))
 // Drag and drop (PRD-047 § 6, M3): writers who may move, with a mouse, at desktop width.
 const finePointer = useMediaQuery('(pointer: fine)')
@@ -39,17 +43,20 @@ const todaysNote = () => void createTodaysNote(vault.value)
 
 // The sidebar is mounted per vault (layouts/default.vue): its vault never changes.
 const { status: snapshot, label: snapshotLabel } = useSnapshotStatus(vault.value)
+// Sync targets (card sync-4): writers and up see them (Q6a); the dot sums up Git and them.
+const { targets, load } = useSyncTargets(vault.value)
+const seesSync = computed(() => syncRights(current.value.role, !!current.value.server).see)
+function loadTargets() {
+  if (seesSync.value) void load()
+}
 onMounted(async () => {
+  loadTargets()
   snapshot.value = (await $fetch<{ snapshot?: SnapshotStatus }>(vaultApi(vault.value, 'sync-status')).catch(() => null))?.snapshot
 })
-const snapshotDot = computed(() => ({
-  off: 'dot-off',
-  unavailable: 'dot-off',
-  clean: 'dot-ok',
-  pending: 'dot-warn',
-  diverged: 'dot-error',
-  error: 'dot-error',
-})[snapshot.value?.mode === 'off' ? 'off' : snapshot.value?.status ?? 'off'])
+const summary = computed(() => syncSummary(snapshotTone(snapshot.value), seesSync.value ? targets.value ?? [] : []))
+const summaryLabel = computed(() => summary.value.label === 'git'
+  ? snapshotLabel.value
+  : t(`sync.summary.${summary.value.label}`, summary.value.conflicts))
 </script>
 
 <template>
@@ -158,10 +165,10 @@ const snapshotDot = computed(() => ({
         <span class="i-lucide-log-out icon" aria-hidden="true" />
         <span class="grow">{{ t('sidebar.signOut') }}</span>
       </button>
-      <div v-if="snapshot" class="sb-row sb-status" :title="t('sidebar.snapshotStatus')" data-testid="snapshot-status">
-        <span class="dot" :class="snapshotDot" aria-hidden="true" />
-        <span class="grow caption">{{ snapshotLabel }}</span>
-      </div>
+      <NuxtLink v-if="snapshot || targets?.length" to="/settings/vault?tab=sync" class="sb-row sb-status" :title="t('sidebar.snapshotStatus')" data-testid="snapshot-status">
+        <span class="dot" :class="`dot-${summary.tone}`" aria-hidden="true" />
+        <span class="grow caption">{{ summaryLabel }}</span>
+      </NuxtLink>
     </div>
   </nav>
 </template>

@@ -18,6 +18,8 @@ export interface ModuleInfo {
   i18nPrefix: string
   instance: boolean
   vaults: Record<string, boolean>
+  /** A sync backend: a target kind of the Synchronisation tab (absent from an older binary). */
+  sync?: boolean
 }
 
 /** A settings value as the form edits it; a secret's is only what is typed, never the stored one. */

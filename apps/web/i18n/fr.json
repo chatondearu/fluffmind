@@ -747,6 +747,73 @@
       "wrong": "Mot de passe ou code PIN incorrect.",
       "wrongLeft": "Mot de passe ou code PIN incorrect. Encore {n} essais."
     },
+    "sync": {
+      "add": "Ajouter une cible",
+      "addAction": "Ajouter et tester",
+      "added": "{name} ajoutée. La connexion fonctionne.",
+      "addedFailed": "{name} ajoutée, mais le test a échoué. {error}",
+      "confirm": "Vérifier et synchroniser…",
+      "confirmAction": "Synchroniser",
+      "confirmOwner": "Un propriétaire du vault le confirme ici.",
+      "confirmTitle": {
+        "dry-run": "Lancer la première synchronisation de {name} ?",
+        "paused": "Synchroniser {name} avec ces suppressions ?"
+      },
+      "conflicts": "Conflits",
+      "conflictsCount": "aucun conflit | 1 conflit | {n} conflits",
+      "conflictsHelp": "Votre version est restée à sa place ; l’autre a été enregistrée à côté. Fusionnez-les à la main, puis supprimez la copie.",
+      "every": "Toutes les (minutes)",
+      "everyHelp": "Elle tourne aussi 2 minutes après des modifications, et sur Synchroniser maintenant.",
+      "fix": "Corriger",
+      "fixFor": "Corriger les identifiants de {name}",
+      "git": "Git",
+      "kind": "Type",
+      "lastRun": "dernier passage {when}",
+      "mode": "Mode",
+      "modeBackup": "Sauvegarde seulement",
+      "modeShort": {
+        "backup": "sauvegarde",
+        "sync": "dans les deux sens"
+      },
+      "modeSync": "Synchroniser dans les deux sens",
+      "name": "Nom",
+      "nameHelp": "Lettres, chiffres, « . », « _ » ou « - ». Les copies de conflit le portent dans leur nom.",
+      "noKinds": "Activez WebDAV ou S3 pour ce vault dans l’onglet Modules pour ajouter une cible.",
+      "overview": "Vue d’ensemble",
+      "plan": "Elle va télécharger {download}, envoyer {upload}, supprimer {deleteLocal} ici et {deleteRemote} là-bas, avec {conflicts} conflits.",
+      "probeFailed": "Échec de la connexion : {error}",
+      "probeOk": "La connexion fonctionne.",
+      "remove": "Retirer la cible…",
+      "removeAction": "Retirer la cible",
+      "removeConfirm": "Retirer {name} ?",
+      "removeDescription": "FluffMind arrête de synchroniser avec elle et oublie ses identifiants. Les fichiers restent des deux côtés.",
+      "removed": "{name} retirée. Les fichiers restent des deux côtés.",
+      "runFailed": "La synchronisation n’a pas pu démarrer.",
+      "saved": "Cible enregistrée.",
+      "settings": "Réglages",
+      "status": {
+        "dry-run": "La première synchronisation attend une confirmation",
+        "error": "Le dernier passage a échoué",
+        "forbidden": "Accès refusé : vérifiez les identifiants",
+        "never": "Pas encore lancée",
+        "ok": "À jour",
+        "paused": "En pause : beaucoup de suppressions à confirmer",
+        "signed-out": "Déconnectée : vérifiez les identifiants"
+      },
+      "syncNow": "Synchroniser maintenant",
+      "syncNowFor": "Synchroniser {name} maintenant",
+      "test": "Tester la connexion",
+      "tooSoon": "Elle vient de tourner : réessayez dans {n} s.",
+      "twoWay": {
+        "git": "Ce vault se synchronise déjà dans les deux sens avec Git (Commit et push) : ajoutez cette cible comme sauvegarde.",
+        "github": "Ce vault se synchronise déjà dans les deux sens avec GitHub : ajoutez cette cible comme sauvegarde.",
+        "target": "Ce vault se synchronise déjà dans les deux sens avec « {name} » : ajoutez cette cible comme sauvegarde."
+      },
+      "waiting": {
+        "dry-run": "La première synchronisation d’un vault qui contient déjà des fichiers attend une confirmation.",
+        "paused": "Ce passage supprimerait beaucoup de fichiers : il attend une confirmation."
+      }
+    },
     "team": {
       "access": "Accès aux vaults",
       "invites": "Invitations",
@@ -1001,6 +1068,12 @@
     "snapshotFailed": "Échec de l’instantané.",
     "snapshotNow": "Instantané maintenant",
     "snapshotting": "Instantané en cours…",
+    "summary": {
+      "attention": "La synchronisation demande votre attention",
+      "conflicts": "Synchronisé · aucun conflit | Synchronisé · 1 conflit | Synchronisé · {n} conflits",
+      "synced": "Synchronisé",
+      "waiting": "La synchronisation attend une confirmation"
+    },
     "upToDate": "À jour"
   },
   "tree": {

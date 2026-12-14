@@ -3,6 +3,7 @@ import { FluffmindButton, FluffmindCheckbox, FluffmindConfirmDialog, FluffmindRa
 import { useI18n } from 'vue-i18n'
 
 import type { SnapshotStatus } from '../../composables/useVaults'
+import type { Tone } from '../../utils/sync'
 import { fetchGithubStatus } from '../../composables/useGithubStatus'
 import { loadVaults } from '../../composables/useVaults'
 import { parseRoots } from '../../utils/settings'
@@ -99,6 +100,7 @@ const statusDot = computed(() => ({
   diverged: 'dot-warn',
   error: 'dot-error',
 })[snapshot.value?.mode === 'off' ? 'off' : snapshot.value?.status ?? 'off'])
+const statusTone = computed(() => (statusDot.value ?? 'dot-off').slice(4) as Tone)
 
 async function save() {
   if (!editable.value || !entry.value) return
@@ -262,41 +264,51 @@ async function remove() {
         <!-- Built-in modules switched on for this vault (ADR-031 § 1). -->
         <SettingsVaultModules v-else-if="tab === 'modules'" :vault="id" :owner="owner" :editable="listed?.editable !== false" />
 
-        <template v-else>
-          <h2>{{ t('settings.vault.git') }}</h2>
-          <p class="help">
-            {{ t('settings.vault.gitHelp') }}
-          </p>
-          <FluffmindRadioGroup
-            v-model="git"
-            :label="t('settings.vault.git')"
-            label-hidden
-            :disabled="!editable"
-            :help="hasGit ? undefined : t('settings.vault.noGit')"
-            :options="[
-              { value: 'off', label: t('settings.vault.gitOff') },
-              { value: 'commit', label: t('settings.vault.gitCommit'), disabled: !hasGit },
-              { value: 'sync', label: t('settings.vault.gitSync'), disabled: !hasGit },
-            ]"
-            @update:model-value="save"
-          />
-          <div class="settings-status">
-            <span class="dot" :class="statusDot" aria-hidden="true" />
-            <span>{{ statusText }}</span>
-            <FluffmindButton variant="secondary" :disabled="!owner || snapshotting" @click="snapshotNow">
-              <span class="i-lucide-git-commit-horizontal" aria-hidden="true" />
-              {{ t('sync.snapshotNow') }}
-            </FluffmindButton>
-          </div>
+        <!-- Overview, Git, then each sync target (card sync-4). -->
+        <SettingsVaultSync
+          v-else
+          :vault="id"
+          :role="vault?.role"
+          :remote="!!server"
+          :git="{ tone: statusTone, label: statusText, mode: git }"
+          :github="!!github"
+        >
+          <template #git>
+            <h2>{{ t('settings.vault.git') }}</h2>
+            <p class="help">
+              {{ t('settings.vault.gitHelp') }}
+            </p>
+            <FluffmindRadioGroup
+              v-model="git"
+              :label="t('settings.vault.git')"
+              label-hidden
+              :disabled="!editable"
+              :help="hasGit ? undefined : t('settings.vault.noGit')"
+              :options="[
+                { value: 'off', label: t('settings.vault.gitOff') },
+                { value: 'commit', label: t('settings.vault.gitCommit'), disabled: !hasGit },
+                { value: 'sync', label: t('settings.vault.gitSync'), disabled: !hasGit },
+              ]"
+              @update:model-value="save"
+            />
+            <div class="settings-status">
+              <span class="dot" :class="statusDot" aria-hidden="true" />
+              <span>{{ statusText }}</span>
+              <FluffmindButton variant="secondary" :disabled="!owner || snapshotting" @click="snapshotNow">
+                <span class="i-lucide-git-commit-horizontal" aria-hidden="true" />
+                {{ t('sync.snapshotNow') }}
+              </FluffmindButton>
+            </div>
 
-          <SettingsVaultGithub
-            v-if="github"
-            :vault="id"
-            :status="github"
-            :can-edit="editable"
-            @changed="(next) => { github = next; snapshot = next.snapshot }"
-          />
-        </template>
+            <SettingsVaultGithub
+              v-if="github"
+              :vault="id"
+              :status="github"
+              :can-edit="editable"
+              @changed="(next) => { github = next; snapshot = next.snapshot }"
+            />
+          </template>
+        </SettingsVaultSync>
       </div>
       <div v-if="mobile" class="settings-tabs" role="tablist" :aria-label="t('settings.vault.tabs.label')" @keydown="onTabKeydown">
         <button

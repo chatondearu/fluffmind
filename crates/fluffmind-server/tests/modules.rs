@@ -65,6 +65,8 @@ async fn the_shipped_modules_start_off() {
     for module in modules.as_array().unwrap() {
         assert_eq!(module["network"], true, "{module}");
         assert_eq!(module["instance"], false, "{module}");
+        // Both are sync backends: the Synchronisation tab offers them (sync-4).
+        assert_eq!(module["sync"], true, "{module}");
         assert!(module["vaults"]
             .as_object()
             .unwrap()
@@ -97,6 +99,7 @@ async fn the_owner_enables_a_module_then_switches_it_per_vault() {
         .find(|m| m["id"] == "test")
         .unwrap();
     assert_eq!(test["instance"], false);
+    assert_eq!(test["sync"], false);
     assert_eq!(test["vaults"], json!({ "notes": false, "work": false }));
     assert_eq!(
         call(&app, Method::GET, probe, None).await.0,

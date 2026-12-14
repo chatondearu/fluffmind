@@ -174,8 +174,9 @@ pub(crate) fn is_admin(state: &AppState, caller: &Option<Extension<Member>>) -> 
     }
 }
 
-/// `{ id, scope, network, schema, i18nPrefix, instance, vaults }`: `vaults` maps each vault
-/// the caller reads to whether the module is on there (a vault module only).
+/// `{ id, scope, network, schema, i18nPrefix, instance, vaults, sync }`: `vaults` maps each vault
+/// the caller reads to whether the module is on there (a vault module only); `sync` says it is
+/// a sync backend.
 fn module_json(state: &AppState, spec: &ModuleSpec, caller: &Option<Extension<Member>>) -> Value {
     let mut vaults = Map::new();
     if spec.scope == Scope::Vault {
@@ -192,6 +193,8 @@ fn module_json(state: &AppState, spec: &ModuleSpec, caller: &Option<Extension<Me
     }
     let mut body = json!(spec);
     body["instance"] = json!(state.modules_enabled().iter().any(|m| m == spec.id));
+    // A sync backend: the Synchronisation tab offers it as a target kind (card sync-4).
+    body["sync"] = json!(state.sync_backend(spec.id).is_some());
     body["vaults"] = Value::Object(vaults);
     body
 }

@@ -747,6 +747,73 @@
       "wrong": "Wrong password or PIN.",
       "wrongLeft": "Wrong password or PIN. {n} attempts left."
     },
+    "sync": {
+      "add": "Add a target",
+      "addAction": "Add and test",
+      "added": "{name} added. The connection works.",
+      "addedFailed": "{name} added, but the test failed. {error}",
+      "confirm": "Review and sync…",
+      "confirmAction": "Sync",
+      "confirmOwner": "A vault owner confirms it here.",
+      "confirmTitle": {
+        "dry-run": "Start the first sync of {name}?",
+        "paused": "Sync {name} with these deletes?"
+      },
+      "conflicts": "Conflicts",
+      "conflictsCount": "no conflicts | 1 conflict | {n} conflicts",
+      "conflictsHelp": "Your version stayed at its path; the other one was saved next to it. Merge them by hand, then delete the copy.",
+      "every": "Every (minutes)",
+      "everyHelp": "It also runs 2 minutes after edits, and on Sync now.",
+      "fix": "Fix",
+      "fixFor": "Fix the credentials of {name}",
+      "git": "Git",
+      "kind": "Kind",
+      "lastRun": "last run {when}",
+      "mode": "Mode",
+      "modeBackup": "Back up only",
+      "modeShort": {
+        "backup": "backup",
+        "sync": "both ways"
+      },
+      "modeSync": "Sync both ways",
+      "name": "Name",
+      "nameHelp": "Letters, digits, “.”, “_” or “-”. Conflict copies carry it in their name.",
+      "noKinds": "Turn on WebDAV or S3 for this vault in the Modules tab to add a target.",
+      "overview": "Overview",
+      "plan": "It will download {download}, upload {upload}, delete {deleteLocal} here and {deleteRemote} there, with {conflicts} conflicts.",
+      "probeFailed": "Connection failed: {error}",
+      "probeOk": "The connection works.",
+      "remove": "Remove target…",
+      "removeAction": "Remove target",
+      "removeConfirm": "Remove {name}?",
+      "removeDescription": "FluffMind stops syncing with it and forgets its credentials. The files stay on both sides.",
+      "removed": "{name} removed. The files stay on both sides.",
+      "runFailed": "The sync could not start.",
+      "saved": "Target saved.",
+      "settings": "Settings",
+      "status": {
+        "dry-run": "First sync waits for a confirm",
+        "error": "Last run failed",
+        "forbidden": "Access refused: check the credentials",
+        "never": "Not run yet",
+        "ok": "Up to date",
+        "paused": "Paused: many deletes to confirm",
+        "signed-out": "Signed out: check the credentials"
+      },
+      "syncNow": "Sync now",
+      "syncNowFor": "Sync {name} now",
+      "test": "Test connection",
+      "tooSoon": "It ran a moment ago: try again in {n} s.",
+      "twoWay": {
+        "git": "This vault already syncs two ways with Git (Commit and push): add this target as a backup.",
+        "github": "This vault already syncs two ways with GitHub: add this target as a backup.",
+        "target": "This vault already syncs two ways with “{name}”: add this target as a backup."
+      },
+      "waiting": {
+        "dry-run": "The first sync of a vault that already holds files waits for a confirm.",
+        "paused": "This run would delete many files, so it waits for a confirm."
+      }
+    },
     "team": {
       "access": "Vault access",
       "invites": "Invitations",
@@ -1001,6 +1068,12 @@
     "snapshotFailed": "Snapshot failed.",
     "snapshotNow": "Snapshot now",
     "snapshotting": "Snapshotting…",
+    "summary": {
+      "attention": "Sync needs attention",
+      "conflicts": "Synced · no conflicts | Synced · 1 conflict | Synced · {n} conflicts",
+      "synced": "Synced",
+      "waiting": "Sync waits for a confirm"
+    },
     "upToDate": "Up to date"
   },
   "tree": {
