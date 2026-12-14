@@ -403,41 +403,50 @@ impl Store {
             .map_err(|e| e.to_string())
     }
 
-    /// The target's old-form copies: `(path, raw, tag, left_there)`.
+    /// The target's old-form copies at `location`: `(path, raw, tag, left_there)`.
     pub(crate) fn reform(
         &self,
         vault: &str,
         target: &str,
+        location: &str,
     ) -> Result<Vec<(String, String, Tag, bool)>, String> {
         let conn = self.conn();
         let mut statement = conn
             .prepare(
                 "SELECT path, raw, tag, left_there FROM sync_reform \
-                 WHERE vault = ?1 AND target = ?2 ORDER BY path",
+                 WHERE vault = ?1 AND target = ?2 AND location = ?3 ORDER BY path",
             )
             .map_err(|e| e.to_string())?;
         let rows = statement
-            .query_map(params![vault, target], |row| {
+            .query_map(params![vault, target, location], |row| {
                 Ok((row.get(0)?, row.get(1)?, Tag(row.get(2)?), row.get(3)?))
             })
             .map_err(|e| e.to_string())?;
         rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
     }
 
-    /// An old-form copy deleted (`left = false`), or left there because it changed (`true`).
+    /// An old-form copy at `location` deleted (`left = false`), or left there because it
+    /// changed (`true`).
     pub(crate) fn settle_reform(
         &self,
         vault: &str,
         target: &str,
+        location: &str,
         path: &str,
         left: bool,
     ) -> Result<(), String> {
         let sql = match left {
-            true => "UPDATE sync_reform SET left_there = 1 WHERE vault = ?1 AND target = ?2 AND path = ?3",
-            false => "DELETE FROM sync_reform WHERE vault = ?1 AND target = ?2 AND path = ?3",
+            true => {
+                "UPDATE sync_reform SET left_there = 1 \
+                 WHERE vault = ?1 AND target = ?2 AND location = ?3 AND path = ?4"
+            }
+            false => {
+                "DELETE FROM sync_reform \
+                 WHERE vault = ?1 AND target = ?2 AND location = ?3 AND path = ?4"
+            }
         };
         self.conn()
-            .execute(sql, params![vault, target, path])
+            .execute(sql, params![vault, target, location, path])
             .map(|_| ())
             .map_err(|e| e.to_string())
     }

@@ -198,6 +198,7 @@ async fn run_once(
         },
     };
     let run = Run {
+        location: &location,
         raw,
         plain,
         state,
@@ -236,6 +237,8 @@ struct Run<'a> {
     state: &'a Shared,
     vault_id: &'a str,
     target: &'a SyncTarget,
+    /// The target's location fingerprint: the `sync_reform` rows this run reads and settles.
+    location: &'a str,
     vault: &'a Vault,
     store: &'a Store,
     backend: Arc<dyn SyncBackend>,
@@ -414,7 +417,10 @@ impl Run<'_> {
         // backup never reads remote-only files anyway).
         // T1a: the copies in the form before a toggle of encryption are out of the plan; they go
         // once their file is synced in the new form (`settle_reform`).
-        let reform = match self.store.reform(self.vault_id, &self.target.id) {
+        let reform = match self
+            .store
+            .reform(self.vault_id, &self.target.id, self.location)
+        {
             Ok(reform) => reform,
             Err(e) => return Outcome::stopped("error", e),
         };
@@ -576,10 +582,13 @@ impl Run<'_> {
                 self.delete_old_form(&raw, &tag).await?
             };
             if let Some(left) = settled {
-                if let Err(e) =
-                    self.store
-                        .settle_reform(self.vault_id, &self.target.id, &path, left)
-                {
+                if let Err(e) = self.store.settle_reform(
+                    self.vault_id,
+                    &self.target.id,
+                    self.location,
+                    &path,
+                    left,
+                ) {
                     self.fail(&raw, e);
                 }
             }
