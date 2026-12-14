@@ -359,13 +359,19 @@ a class in `server.rs::need` and a row in its route-table tests.
 - Below 768px (`useMobile()`) the section strip, the Team and Vault tabs (`.settings-tabs` in a
   `.settings-tabbed` section) and each section's primary button are rendered after what they
   follow (DOM order = visual order), not moved with CSS.
-- Settings → Vault (PRD-050 B9a, card sync-0) is General · Synchronisation; the tab is in the
-  URL (`/settings/vault?tab=sync`). Synchronisation holds Git snapshots and `SettingsVaultGithub`;
+- Settings → Vault (PRD-050 B9a, card sync-0) is General · Synchronisation · Modules; the tab is
+  in the URL (`/settings/vault?tab=sync`, `?tab=modules`). Synchronisation holds Git snapshots and `SettingsVaultGithub`;
   the Agents block stays in General (Q7a). A remote vault has no tabs (`SettingsRemoteVault`).
 - Selects whose value matters (roles, access, vault) are native `<select class="settings-select">`.
 - Secrets (a new agent token) show once in a `SecretBox`, never in a toast. Invitation links
   are copied only from the dialog that creates them: the binary keeps them hashed.
 - Pure helpers (dates, devices, filters, vault pick) are `utils/settings.ts` with tests.
+- Modules (ADR-031 § 1): `pages/settings/modules.vue` (the instance switch, admins and the solo
+  owner) and `components/settings/VaultModules.vue` (Settings → Vault's Modules tab, the vault switch for
+  its owners, read-only for others and on a `--vault` server) list `GET /api/modules` as `SettingsModuleRow`s (DESIGN.md
+  `module-row`); a module's strings are `<i18nPrefix>.name` / `.description`. Its settings
+  render from its schema with `SettingsSchemaForm` (DESIGN.md `schema-form`): a `secret` is
+  write-only, `(set)` + Change, never a value. Types and helpers: `utils/modules.ts` (tests).
 
 ## Remote servers (PRD-045 RS5)
 

@@ -48,6 +48,9 @@
 //! (`proxied_route`) is relayed to that server (`remote::proxy`), and `GET /api/vaults` lists
 //! each server's vaults too. RS4: its `GET /api/events` relays the remote's stream
 //! (`remote::stream`).
+//!
+//! Modules (ADR-031 § 1, `modules.rs`): `GET /api/modules`, `PUT /api/admin/modules/{id}` (the
+//! instance switch) and `PUT /api/vaults/{vault}/modules/{id}` (a vault's owners).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -172,6 +175,8 @@ pub struct Config {
     /// How often open event streams re-check their session (`SESSION_RECHECK` when unset;
     /// tests shorten it).
     pub session_recheck: Option<Duration>,
+    /// Tests: the registry also holds `modules::TEST_MODULE` (and its route).
+    pub test_module: bool,
 }
 
 /// A change made through this API, sent on `GET /core/v1/events`. `change` is
@@ -236,6 +241,10 @@ pub(crate) struct AppState {
     pub(crate) agents: crate::agent::Agents,
     /// One HTTP client per remote server (RS2).
     pub(crate) remotes: crate::remote::Clients,
+    /// The built-in modules (ADR-031 § 1, `modules.rs`).
+    pub(crate) registry: Vec<&'static crate::modules::ModuleSpec>,
+    /// `[modules] enabled` of `fluffmind.toml`, as written.
+    pub(crate) modules_enabled: RwLock<Vec<String>>,
 }
 
 impl AppState {
@@ -325,10 +334,12 @@ impl AppState {
         let current = self.vaults();
         let mut next = Vaults::default();
         for entry in &entries {
-            // The templates folder is read from `entries`: changing it alone keeps the vault open.
+            // The templates folder and the module switches are read from `entries`: changing
+            // them alone keeps the vault open.
             let unchanged = current.entries.iter().any(|e| {
                 *e == VaultEntry {
                     templates: e.templates.clone(),
+                    modules: e.modules.clone(),
                     ..entry.clone()
                 }
             });
@@ -532,7 +543,8 @@ pub fn router(config: Config) -> Result<Router, String> {
         .merge(agent::routes())
         .merge(team::vault_routes())
         .merge(github::admin_routes())
-        .merge(github::vault_routes());
+        .merge(github::vault_routes())
+        .merge(crate::modules::routes(state.module("test").is_some()));
     // The solo routes answer once a lock is set, even one set while running.
     let routes = if state.team.is_some() {
         routes.merge(team::routes())
@@ -619,6 +631,10 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
                 .into(),
         );
     }
+    let modules_enabled = match config.data_dir.as_deref() {
+        Some(dir) => crate::config::load_modules(dir)?,
+        None => Vec::new(),
+    };
     let state: Shared = Arc::new(AppState {
         vaults: RwLock::default(),
         git: config.git,
@@ -653,6 +669,12 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
         config_edit: Mutex::new(()),
         agents: Default::default(),
         remotes: Default::default(),
+        registry: crate::modules::BUILTIN
+            .iter()
+            .copied()
+            .chain(config.test_module.then_some(&crate::modules::TEST_MODULE))
+            .collect(),
+        modules_enabled: RwLock::new(modules_enabled),
     });
     state.install_vaults(state.open_vaults(config.vaults)?);
     Ok(state)
@@ -785,7 +807,10 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
     }
     if path == "/api" || path.starts_with("/api/") {
         return match path {
-            "/api/session" | "/api/vaults" | "/api/account/password" => Need::Signed,
+            // `/api/modules`: each account sees the modules of the vaults it reads.
+            "/api/session" | "/api/vaults" | "/api/account/password" | "/api/modules" => {
+                Need::Signed
+            }
             // Unknown routes (404): only an admin learns that, others get 403.
             _ => Need::Admin,
         };

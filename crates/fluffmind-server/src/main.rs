@@ -392,6 +392,7 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         secure_cookie: !is_loopback(&args.host),
         forward,
         session_recheck: None,
+        test_module: false,
     })?;
     let listener = tokio::net::TcpListener::bind((args.host.as_str(), args.port))
         .await

@@ -19,7 +19,7 @@ use sha2::Digest;
 use tower::ServiceExt;
 
 const PASSWORD: &str = "correct horse battery";
-const TOML: &str = "# team instance\n[auth]\nmode = \"users\"\n\n[[vaults]]\nid = \"handbook\" # the team's notes\npath = \"../vaults/handbook\"\n\n[[vaults]]\nid = \"archive\"\npath = \"../vaults/archive\"\n";
+const TOML: &str = "# team instance\n[auth]\nmode = \"users\"\n\n[modules]\nenabled = [\"test\"]\n\n[[vaults]]\nid = \"handbook\" # the team's notes\npath = \"../vaults/handbook\"\n\n[[vaults]]\nid = \"archive\"\npath = \"../vaults/archive\"\n";
 
 struct Fixture {
     root: tempfile::TempDir,
@@ -88,6 +88,7 @@ fn team_with(token: Option<&str>) -> Fixture {
         editable_vaults: true,
         spa_dir: Some(spa),
         token: token.map(str::to_string),
+        test_module: true,
         ..Default::default()
     })
     .unwrap();
@@ -251,6 +252,12 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
                 "/api/vaults/handbook/templates".into(),
                 Some(json!({ "templates": "templates" })),
             ),
+            // ADR-031 § 1: a module's vault switch (the fixture allows the test module).
+            (
+                Method::PUT,
+                "/api/vaults/handbook/modules/test".into(),
+                Some(json!({ "enabled": true })),
+            ),
         ],
         Class::Admin => vec![
             // GitHub vaults: a deploy key for a vault to clone.
@@ -273,6 +280,12 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
                 Method::POST,
                 "/api/admin/users/5/password-link".into(),
                 None,
+            ),
+            // ADR-031 § 1: the instance switch of a module.
+            (
+                Method::PUT,
+                "/api/admin/modules/test".into(),
+                Some(json!({ "enabled": true })),
             ),
         ],
         Class::UiRead => vec![
@@ -325,6 +338,8 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
             (Method::GET, "/".into(), None),
             // UI-9: one's own sessions.
             (Method::GET, "/api/sessions".into(), None),
+            // ADR-031 § 1: the modules (of the vaults one reads).
+            (Method::GET, "/api/modules".into(), None),
         ],
     }
 }
@@ -2369,4 +2384,143 @@ async fn every_team_revoke_ends_device_credentials_and_their_streams() {
         status_of(app, &outsider_cookie).await,
         StatusCode::UNAUTHORIZED
     );
+}
+
+/// ADR-031 § 1 (PRD-050 Q9a, Q10a): the admin's instance switch is the gate, then a vault's
+/// owners switch a module (a `network` one included) on their vault only; writers, readers,
+/// device credentials and non-admin owners on the instance list get 403. Turning the instance
+/// switch off hides the module everywhere and keeps the vault switches.
+#[tokio::test]
+async fn modules_follow_the_instance_switch_then_the_vault_owners() {
+    let fixture = team();
+    let app = &fixture.app;
+    let toml = || std::fs::read_to_string(fixture.data.join("fluffmind.toml")).unwrap();
+    let send = |method: Method, uri: &str, body: Option<Value>, cookie: &str| {
+        call(app, request(&method, uri, body, Some(cookie)))
+    };
+    let on = || Some(json!({ "enabled": true }));
+    let off = || Some(json!({ "enabled": false }));
+    let switch = "/api/vaults/handbook/modules/test";
+    let probe = "/api/vaults/handbook/modules/test/status";
+    let admin = sign_in(app, "admin").await;
+    let owner = sign_in(app, "owner").await;
+    let reader = sign_in(app, "reader").await;
+
+    // The fixture allows the test module; no vault has it yet: its route is absent.
+    let list = send(Method::GET, "/api/modules", None, &admin).await.json();
+    assert_eq!(list[0]["id"], "test");
+    assert_eq!(list[0]["network"], true);
+    assert_eq!(list[0]["scope"], "vault");
+    assert_eq!(list[0]["instance"], true);
+    assert_eq!(
+        list[0]["vaults"],
+        json!({ "handbook": false, "archive": false })
+    );
+    assert_eq!(list[0]["schema"][1]["type"], "secret");
+    // A member sees the vaults they read only.
+    let list = send(Method::GET, "/api/modules", None, &reader)
+        .await
+        .json();
+    assert_eq!(list[0]["vaults"], json!({ "handbook": false }));
+    assert_eq!(
+        send(Method::GET, probe, None, &owner).await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    // Writers and readers cannot switch; an owner of handbook cannot switch archive, even
+    // naming handbook as the UI vault; nor the instance list.
+    for who in ["reader", "writer", "outsider"] {
+        let cookie = sign_in(app, who).await;
+        let answer = send(Method::PUT, switch, on(), &cookie).await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN, "{who}");
+    }
+    for uri in [
+        "/api/vaults/archive/modules/test",
+        "/api/vaults/archive/modules/test?vault=handbook",
+        "/api/admin/modules/test",
+    ] {
+        let answer = send(Method::PUT, uri, off(), &owner).await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN, "{uri}");
+    }
+    // Device credentials switch nothing, an admin's included.
+    for who in ["owner", "admin"] {
+        let token = device_of(app, who).await;
+        for uri in [switch, "/api/admin/modules/test", "/api/modules"] {
+            let method = if uri == "/api/modules" {
+                Method::GET
+            } else {
+                Method::PUT
+            };
+            let answer = call(app, bearer(&method, uri, on(), &token)).await;
+            assert_eq!(answer.status, StatusCode::FORBIDDEN, "{who} {uri}");
+        }
+    }
+    assert!(!toml().contains("modules = ["), "{}", toml());
+
+    // The owner switches it on for handbook, without an admin (Q10a).
+    let answer = send(Method::PUT, switch, on(), &owner).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    assert_eq!(answer.json()["vaults"], json!({ "handbook": true }));
+    let text = toml();
+    assert!(text.contains("modules = [\"test\"]"), "{text}");
+    assert!(text.contains("# the team's notes"), "{text}");
+    assert_eq!(
+        send(Method::GET, probe, None, &owner).await.status,
+        StatusCode::OK
+    );
+
+    // The admin turns the instance switch off: hidden everywhere, the vault switch kept.
+    let answer = send(Method::PUT, "/api/admin/modules/test", off(), &admin).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    assert_eq!(answer.json()["instance"], false);
+    let text = toml();
+    assert!(text.contains("enabled = []"), "{text}");
+    assert!(text.contains("modules = [\"test\"]"), "{text}");
+    assert!(text.starts_with("# team instance\n"), "{text}");
+    assert_eq!(
+        send(Method::GET, probe, None, &owner).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let hidden = send(Method::GET, "/api/modules", None, &owner).await.json();
+    assert_eq!(hidden, json!([]));
+    let list = send(Method::GET, "/api/modules", None, &admin).await.json();
+    assert_eq!(
+        list[0]["vaults"],
+        json!({ "handbook": false, "archive": false })
+    );
+    // Off for the instance: the vault switch is absent.
+    assert_eq!(
+        send(Method::PUT, switch, on(), &owner).await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    // On again: the vault switch is back.
+    let answer = send(Method::PUT, "/api/admin/modules/test", on(), &admin).await;
+    assert_eq!(answer.json()["vaults"]["handbook"], true);
+    assert_eq!(
+        send(Method::GET, probe, None, &owner).await.status,
+        StatusCode::OK
+    );
+    // Unknown modules and bad bodies.
+    for (uri, body, status) in [
+        ("/api/admin/modules/nope", on(), StatusCode::NOT_FOUND),
+        (
+            "/api/vaults/handbook/modules/nope",
+            on(),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            "/api/admin/modules/test",
+            Some(json!({})),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            switch,
+            Some(json!({ "enabled": "yes" })),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let answer = send(Method::PUT, uri, body, &admin).await;
+        assert_eq!(answer.status, status, "{uri}: {}", answer.text);
+    }
 }

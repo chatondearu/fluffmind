@@ -17,10 +17,10 @@ const router = useRouter()
 const mobile = useMobile()
 const { vault, team, admin, session } = await useSettings()
 
-// Tabs (PRD-050 B9a): General · Synchronisation, kept in `?tab=sync` so a link opens it.
-type Tab = 'general' | 'sync'
-const tabs: Tab[] = ['general', 'sync']
-const tab = computed<Tab>(() => route.query.tab === 'sync' ? 'sync' : 'general')
+// Tabs (PRD-050 B9a): General · Synchronisation · Modules, kept in `?tab=` so a link opens it.
+type Tab = 'general' | 'sync' | 'modules'
+const tabs: Tab[] = ['general', 'sync', 'modules']
+const tab = computed<Tab>(() => tabs.find(k => k !== 'general' && route.query.tab === k) ?? 'general')
 function selectTab(k: Tab) {
   router.replace({ query: { ...route.query, tab: k === 'general' ? undefined : k } })
 }
@@ -258,6 +258,9 @@ async function remove() {
             />
           </template>
         </template>
+
+        <!-- Built-in modules switched on for this vault (ADR-031 § 1). -->
+        <SettingsVaultModules v-else-if="tab === 'modules'" :vault="id" :owner="owner" :editable="listed?.editable !== false" />
 
         <template v-else>
           <h2>{{ t('settings.vault.git') }}</h2>

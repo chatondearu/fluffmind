@@ -409,6 +409,18 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   says `relink: true`; a remote's last probe keeps it (table `remote`, column `relink`) and
   `/api/vaults` gives `server.relink`. Tests: `tests/move_links.rs` (the 5 000-note timing is
   `--ignored`), `relink.rs` unit tests.
+  Modules (ADR-031 § 1, card modules-0, `modules.rs`): features compiled into the binary that
+  are off until an admin (the solo owner) allows them on the instance (`[modules] enabled` of
+  `fluffmind.toml`, `PUT /api/admin/modules/{id}` `{ enabled }`), then switched per vault by its
+  owners (the entry's `modules`, `PUT /api/vaults/{vault}/modules/{id}`, `Need::Vault(_, Owner)`;
+  a `network` module too: the instance enable is the gate). `GET /api/modules` (`Need::Signed`;
+  every module for an admin, only the allowed ones for others; `vaults` = the vaults the caller
+  reads). Unknown or instance-disabled ids stay in the file, inactive; turning the instance
+  switch off keeps every vault switch. **Off means absent:** a module route calls
+  `modules::require` first, 404 while `AppState::module_on(id, vault)` is false. No device
+  credential, never relayed to a remote vault. The shipped registry (`modules::BUILTIN`) is empty
+  until sync-2 / sync-3 (`webdav`, `s3`; Git, GitHub, agents and remote servers stay always on,
+  PRD-050 Q8a); tests use `Config::test_module` (`tests/modules.rs`, `tests/team_mode.rs`).
   Since R8 the binary is the only server: one image (`Dockerfile`: SPA → static musl
   build → Alpine `runner` with `git`, volumes `/data` and `/vaults`) and one binary per OS
   (`release-portable.yml`, SPA embedded, smoked by `scripts/portable-smoke.mjs`).
