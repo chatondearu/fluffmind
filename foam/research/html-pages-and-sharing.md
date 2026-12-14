@@ -2,10 +2,33 @@
 
 #architecture #product #security
 
-- **Status**: undecided. Options and a recommendation under each grill question. The maintainer decides. No ADR, no product code in this note.
+- **Status**: decided 2026-12-14. Maintainer answers are § Decisions below (verbatim). Recorded in [[../prd/PRD-051-html-pages-and-sharing|PRD-051]] and [[../decisions/ADR-033-html-pages-sandbox|ADR-033]] (proposed). Cards: [[../board/epic-html-pages|epic-html-pages]].
 - **Date**: 2026-12-14
 - **Request** (maintainer): (A) open a vault `.html` file and **run** it (inline scripts and styles, a self-contained page; external imports not required), without endangering the FluffMind session. (B) share pages (HTML, maybe notes) publicly (anyone with the link) or with other users, read or write.
 - **Read**: [[../decisions/ADR-021-rust-core-single-binary|ADR-021]], [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]], [[../decisions/ADR-026-vault-attachments|ADR-026]], [[../decisions/ADR-027-native-desktop-window|ADR-027]], [[../decisions/ADR-029-attachments-next-to-notes|ADR-029]], [[../decisions/ADR-030-codemirror-markdown-source-view|ADR-030]], [[../decisions/ADR-031-modules-and-sync-engine|ADR-031]], [[../decisions/ADR-032-plugin-runtime-wasm-components|ADR-032]] § 6, [[plugin-tech-comparison|plugin technology comparison]] § 5, root `DESIGN.md` (no HTML-page pattern there).
+
+## Decisions (maintainer, 2026-12-14)
+
+Dated note. The sentences below are the maintainer's answers, verbatim. Recommendations under § C are not these answers. The same table is PRD-051 § Decisions.
+
+| Id | Answer |
+| -- | ------ |
+| H1a | served app-origin URL, iframe sandbox without allow-same-origin, same sandbox in the response CSP. |
+| H2b | later a postMessage bridge with per-file grants (parent holds the cookie, no bridge on public pages, reuse the ADR-032 sketch). |
+| H3a | `.html`/`.htm` vault files, own tree entries. |
+| H4b | the page may fetch any `https:` URL (connect-src https:; still no access to the app origin / vault API; consequence recorded: a page can send its own text, and later bridge-granted data, to any host). |
+| H5b | allow-scripts, allow-forms and allow-downloads (no popups, no top navigation, no modals). |
+| H6b | localStorage-like key-value storage via the bridge (with H2b), quota in fluffmind.db. |
+| H7b | CodeMirror HTML mode (amend ADR-030 in the edit card's PR). |
+| H8b | 25 MiB cap. |
+| H9a | first slice = viewer, sharing after. |
+| H10 a+b | public link = 32-byte random token, SHA-256 at rest, revocable, read-only, owner-created, no cookie, noindex, its own rate limit, 404 when expired or revoked; expiry chosen by the owner: default 7 days, up to 30 days, OR "until revoked" (no expiry) as an explicit choice. |
+| H11a | never anonymous write. |
+| H12a | no grants finer than the vault (accounts use vault roles, strangers the public link). |
+| H13a | remote HTML viewed through the proxy with the local CSP; links created only on the storing server, never relayed; public URLs open in the system browser. |
+| H14a | always on (not a module). |
+
+H2b's per-file grants are what the later bridge may hand one page. H12a is who may open the vault: accounts keep vault roles, strangers get the public link. They are the two grill questions, not one ACL.
 
 ## TL;DR
 
@@ -14,6 +37,8 @@
 3. The page must not receive the session cookie in a context where its script can use it, must not `fetch` the vault API, and must not get a `postMessage` bridge in the first slice. A bridge is the ADR-032 plugin sketch, later, and only for data the user granted — the page can still exfiltrate that data by navigating.
 4. Sharing is a second product. Team mode already shares a **whole vault** (`read` / `write` / `owner`). A public link is a new `Need::Public` route: unguessable token, stored as SHA-256, expiry, revocation, no cookie, its own rate limit, `noindex`. Anonymous **write** lets a stranger replace a page the owner then runs. Recommend read-only public links, after the viewer works.
 5. Nothing below was executed in a browser. Sources are linked. § Not verified lists the gaps.
+
+The list above is the recommendation this note started with. The maintainer's answers are § Decisions. H4b, H5b, H7b and H8b differ from it (`connect-src https:`, `allow-downloads`, CodeMirror, 25 MiB).
 
 ## What this codebase already fixes
 
@@ -387,19 +412,20 @@ Question 1's answer unblocks the viewer. Question 9's answer decides whether a s
 
 ## D. Proposed cards
 
-Sizes: **S** one PR, one side (server or SPA). **M** server and SPA, tests, about a slice the size of an attachment card. **L** authz or a new origin; needs the grill answer in the card text. Do not file these until the maintainer answers § C.
+Sizes: **S** one PR, one side (server or SPA). **M** server and SPA, tests, about a slice the size of an attachment card. **L** authz or a new origin; needs the grill answer in the card text. Filed 2026-12-14 on [[../board/epic-html-pages|epic-html-pages]], adjusted for § Decisions: 25 MiB (H8b), `allow-downloads` (H5b), `connect-src https:` (H4b), CodeMirror on the edit card (H7b, no separate `html-pages-codemirror` card), expiry includes "until revoked" as an explicit choice (H10 a+b). `html-pages-folder-grants` and `share-notes` stay unfiled (H12a, H11a, notes are a non-goal).
+
+The table is the proposal updated to § Decisions. Cards on the epic match it. `html-pages-codemirror` is not a separate card.
 
 | Card | Size | Depends on | Done when |
 | ---- | ---- | ---------- | --------- |
-| `html-pages-view` | M | Q1, and the defaults of Q2–Q8 unless answered otherwise | `.html`/`.htm` show in the tree. A read role opens them in a sandboxed iframe. Response CSP matches § A.3 and a test asserts `allow-same-origin` is absent. `parent` access throws in a browser test (Chromium, and WebKitGTK if the window build is in CI). Desktop window loads the frame (`desktop::route` unchanged). Remote vault: proxy + local CSP. Over 1 MiB is 413. No bridge, no share route. Not served by the attachment route. |
-| `html-pages-edit` | S | the view card, Q7 = (a) | A writer saves the text from a textarea. Same containment as a note write. A reader does not see the editor. |
-| `html-pages-codemirror` | S | edit card, Q7 = (b), ADR-030 amended in the same PR | Lazy HTML mode, ESLint exception only for that component. |
-| `html-pages-share` | M | view card, Q9 ≠ (a), Q10, Q11 = (a) | `need()` is `Public` for `/s/<token>` and `/s/<token>/raw` only, and `gate` marks those paths public on a **solo lock** as well as in team mode (invitations are not). `random_token` / `token_key`, expiry, revoke list for the owner, 404s, own rate limit, no `Set-Cookie`, `noindex`, `no-store`, `no-referrer`. Device credential cannot create a link. Open instance: 404. Wrapper chrome outside the frame. Link does not follow a sync. Rows in `tests/solo_lock.rs` and `tests/team_mode.rs`. |
-| `html-pages-bridge` | L | view card, Q2 = (b) | Grants per file, `event.source` check, no bridge on `/s/…`, documented exfiltration of granted bytes. Reuse the ADR-032 sketch; do not invent a second protocol. |
-| `html-pages-folder-grants` | L | Q12 = (b) or (c) | Not in the first epic. Every vault read would need a new check. |
-| `share-notes` | L | a new grill | Rendered notes for strangers. Raw HTML in markdown is the hazard. Out of this request's first cut. |
+| `html-pages-view` | M | H1a, H3a, H4b, H5b, H8b, H9a, H14a | `.html`/`.htm` show in the tree. A read role opens them in a sandboxed iframe (`allow-scripts allow-forms allow-downloads`, no `allow-same-origin`). Response CSP is § A.3 with `connect-src https:` and `allow-downloads`. A test asserts `allow-same-origin` is absent. `parent` access throws in a browser test (Chromium, and WebKitGTK if the window build is in CI). Desktop window loads the frame (`desktop::route` unchanged). Remote vault: proxy + local CSP. Over 25 MiB is 413. No bridge, no share route. Not served by the attachment route. |
+| `html-pages-edit` | S | the view card, H7b | A writer saves the text from a CodeMirror HTML mode. The same PR amends ADR-030. Same containment as a note write. A reader does not see the editor. Cap 25 MiB. |
+| `html-pages-share` | M | view card, H9a (after the viewer), H10 a+b, H11a, H13a | `need()` is `Public` for `/s/<token>` and `/s/<token>/raw` only, and `gate` marks those paths public on a **solo lock** as well as in team mode (invitations are not). 32-byte token, SHA-256 at rest, owner-chosen expiry (default 7 days, max 30, or "until revoked"), revoke list, 404s, own rate limit, no `Set-Cookie`, `noindex`, `no-store`, `no-referrer`. Device credential cannot create a link. Open instance: 404. Wrapper chrome outside the frame. Link does not follow a sync. Not relayed. Public URL opens in the system browser. Rows in `tests/solo_lock.rs` and `tests/team_mode.rs`. |
+| `html-pages-bridge` | L | view card, H2b, H6b | Grants per file, `event.source` check, no bridge on `/s/…`, key-value storage via the bridge with a quota in `fluffmind.db`, documented exfiltration of the page's text and of granted bytes (H4b). Reuse the ADR-032 sketch; do not invent a second protocol. |
 
-No module flag (ADR-031) unless the maintainer reverses § A.9.
+Not filed: `html-pages-folder-grants` (H12a) and `share-notes` (notes published as pages are a non-goal).
+
+No module flag (H14a). The viewer is always on.
 
 ## Sources
 

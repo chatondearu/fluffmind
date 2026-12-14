@@ -36,6 +36,7 @@
 | [[ADR-030-codemirror-markdown-source-view|ADR-030]] | CodeMirror 6 for the Markdown source view only (lazy chunk, never in editor-blocks) | accepted |
 | [[ADR-031-modules-and-sync-engine|ADR-031]] | Built-in modules (registry, enablement, schema settings) and one sync engine for WebDAV and S3 | accepted 2026-12-14 (§ 1.1 amended by ADR-032) |
 | [[ADR-032-plugin-runtime-wasm-components|ADR-032]] | Third-party plugins run as WASM components (wasmtime + our WIT world), plugged into the module registry | accepted (T1a–T7a, P1–P5); implementation gated on demand |
+| [[ADR-033-html-pages-sandbox|ADR-033]] | Vault HTML runs in an app-origin iframe sandboxed without `allow-same-origin`, with the same sandbox on the response CSP | proposed (maintainer H1a–H14a, 2026-12-14) |
 
 "Superseded" ADRs describe the v1 code that [[../plans/PLAN-043-rust-core|PLAN-043]] slice R8 deleted (kept for history). "Frozen" ADRs describe code kept in the tree but not developed (owner D4).
 
