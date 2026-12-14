@@ -3,6 +3,7 @@ import { useToast } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
 import type { ModuleInfo } from '../../utils/modules'
+import { modulesRefusal } from '../../utils/modules'
 
 // Settings → Modules (ADR-031 § 1): the built-in modules this server allows
 // (`PUT /api/admin/modules/{id}`, admins and the solo owner). A new module is off until turned
@@ -12,14 +13,15 @@ const toast = useToast()
 const { team, admin } = await useSettings()
 const canEdit = computed(() => !team.value || admin.value)
 const modules = ref<ModuleInfo[] | null>(await $fetch<ModuleInfo[]>('/api/modules').catch(() => null))
-// Read-only where the switches would be refused: a `--vault` server has no fluffmind.toml to
-// edit (409), an open instance (`FLUFFMIND_ALLOW_OPEN`) refuses every config edit (403).
-const refusal = canEdit.value
-  ? await $fetch<{ editable: boolean }>('/api/admin/vaults').then(
-      r => r.editable ? null : 'notEditable',
-      (error: { statusCode?: number }) => error.statusCode === 403 ? 'openInstance' : null,
-    )
-  : 'notEditable'
+// Read-only where the switches would be refused (`modulesRefusal`: a `--vault` server, an open instance).
+let failure: unknown
+const listed = canEdit.value
+  ? await $fetch<{ editable: boolean }>('/api/admin/vaults').catch((error) => {
+      failure = error
+      return null
+    })
+  : null
+const refusal = canEdit.value ? modulesRefusal(listed, failure) : 'notEditable'
 const editable = refusal === null
 
 async function toggle(module: ModuleInfo, enabled: boolean) {
@@ -45,10 +47,18 @@ async function toggle(module: ModuleInfo, enabled: boolean) {
       {{ t('settings.loadFailed') }}
     </p>
     <template v-else-if="modules.length">
-      <p class="help settings-intro">
+      <p id="modules-intro" class="help settings-intro">
         {{ refusal ? t(`settings.modules.${refusal}`) : t('settings.modules.instanceHelp') }}
       </p>
-      <SettingsModuleRow v-for="m in modules" :key="m.id" :module="m" :on="m.instance" :disabled="!editable" @toggle="toggle(m, $event)" />
+      <SettingsModuleRow
+        v-for="m in modules"
+        :key="m.id"
+        :module="m"
+        :on="m.instance"
+        :disabled="!editable"
+        :describedby="editable ? undefined : 'modules-intro'"
+        @toggle="toggle(m, $event)"
+      />
     </template>
     <div v-else class="empty" data-testid="empty-state">
       <span class="i-lucide-puzzle icon" aria-hidden="true" />

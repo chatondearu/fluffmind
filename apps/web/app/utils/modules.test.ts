@@ -7,7 +7,7 @@ import en from '../../i18n/en.json'
 import fr from '../../i18n/fr.json'
 import SchemaForm from '../components/settings/SchemaForm.vue'
 import type { ModuleField, ModuleInfo, ModuleValue } from './modules'
-import { inputType, vaultModules } from './modules'
+import { inputType, modulesRefusal, vaultModules } from './modules'
 
 const SCHEMA: ModuleField[] = [
   { name: 'url', type: 'url', required: true, label: 'f.url' },
@@ -116,6 +116,17 @@ describe('module helpers', () => {
       { ...base, id: 'd', scope: 'vault', instance: true, vaults: { work: true } },
     ]
     expect(vaultModules(modules, 'notes').map(m => m.id)).toEqual(['a'])
+  })
+
+  it('reads why module switches are read-only from /api/admin/vaults', () => {
+    // An open instance refuses every config edit with 403.
+    expect(modulesRefusal(null, { statusCode: 403 })).toBe('openInstance')
+    // A `--vault` server has no fluffmind.toml to edit.
+    expect(modulesRefusal({ editable: false })).toBe('notEditable')
+    expect(modulesRefusal({ editable: true })).toBeNull()
+    // Any other failure leaves the switches on: the server still answers each one.
+    expect(modulesRefusal(null, { statusCode: 500 })).toBeNull()
+    expect(modulesRefusal(null, new Error('offline'))).toBeNull()
   })
 
   it('has every module string in English and French', () => {
