@@ -1,6 +1,6 @@
 ---
 title: "feat(server,web): optional age encryption for backup and sync targets"
-status: in-progress
+status: review
 priority: P2
 updated: 2026-12-13
 blocked_by: [sync-1-engine, sync-4-ui]
