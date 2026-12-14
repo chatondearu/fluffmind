@@ -450,13 +450,15 @@ async fn update(
         // T1a: held while no run of this target is going, so the state staged is its last.
         let slot = state.syncs.slot(&vault, &id, engine::interval(&old));
         let _running = slot.running.lock().await;
-        let pending = store.reform(&vault, &id).map_err(team::server_error)?;
         // No run since the last change (its location is not the saved one): undoing it drops
         // what it staged, and the state is still the location's it goes back to.
         // Rows are keyed by location and a run drops any other location's, so staging before
         // the save and undoing after it leave nothing wrong behind when the other step fails.
         let last = store.sync_run(&vault, &id).map_err(team::server_error)?;
         let staged = super::fingerprint(spec.module, &old);
+        let pending = store
+            .reform(&vault, &id, &staged)
+            .map_err(team::server_error)?;
         if last.and_then(|run| run.location).as_deref() != Some(staged.as_str()) {
             save_target(&state, &vault, &target)?;
             store

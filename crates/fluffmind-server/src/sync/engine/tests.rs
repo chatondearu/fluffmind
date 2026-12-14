@@ -178,6 +178,7 @@ async fn a_file_gone_between_walk_and_read_is_unknown() {
         state: &state,
         vault_id: "notes",
         target: &target,
+        location: "",
         vault: &vault,
         store,
         raw: backend.clone(),
