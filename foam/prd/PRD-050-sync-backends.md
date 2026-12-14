@@ -672,6 +672,13 @@ ADR-024 (credential handling pattern), ADR-025 (remote credentials) and ADR-028 
 
 - A 5 000-note vault's first WebDAV sync to a LAN Nextcloud completes; an idle run (nothing
   changed) takes under 10 s and makes no write.
+  - sync-6 (2026-12-14, `scripts/sync-bench.mjs`, CI job `parity-ui` run 49262094570): 5 000
+    notes in 200 folders, first sync 25.9 s (25 855 ms), idle run 0.79 s (790 ms), 0 pushed,
+    0 pulled. Measured against the Apache `mod_dav` container (bytemark/webdav 2.4), **not**
+    Nextcloud, with a debug build on a GitHub `ubuntu-24.04` runner. The job asserts the idle
+    run on every push.
+- Two-device e2e (sync-6, `e2e/parity/sync.spec.ts`): passes in CI (one original + one
+  conflict copy on both disks, a delete following).
 - Zero lost edits in the engine's conflict matrix tests and in a two-device e2e (edit the same
   note offline on both, sync both: one original + one conflict copy).
 - Release binary grows by less than 2 MB (measured, D4) and the image stays under 40 MB.
@@ -680,6 +687,7 @@ ADR-024 (credential handling pattern), ADR-025 (remote credentials) and ADR-028 
     `percent-encoding` were already in the lock file.
   - sync-3 (`s3`, PR #332): +225 792 bytes, same kind of build. Both modules: ≈ +345 600 bytes
     (≈ 337 KiB), within the 2 MB budget. musl not measured (no musl toolchain on the dev host).
+  - Image size: not measured in sync-6 (no Docker build on the worker host).
 
 ## Sources (web research 2026-12-13)
 
