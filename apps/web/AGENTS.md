@@ -360,14 +360,18 @@ a class in `server.rs::need` and a row in its route-table tests.
   `.settings-tabbed` section) and each section's primary button are rendered after what they
   follow (DOM order = visual order), not moved with CSS.
 - Settings → Vault (PRD-050 B9a, card sync-0) is General · Synchronisation · Modules; the tab is
-  in the URL (`/settings/vault?tab=sync`, `?tab=modules`). Synchronisation holds Git snapshots and `SettingsVaultGithub`;
+  in the URL (`/settings/vault?tab=sync`, `?tab=modules`). Synchronisation holds Git snapshots and `SettingsVaultGithub`,
+  then the sync targets (`VaultSync`, `SyncTarget`; rights from `utils/sync.ts` `syncRights`: writers
+  see status and conflicts, run Sync now and confirm a paused run, owners configure);
   the Agents block stays in General (Q7a). A remote vault has no tabs (`SettingsRemoteVault`).
 - Selects whose value matters (roles, access, vault) are native `<select class="settings-select">`.
 - Secrets (a new agent token) show once in a `SecretBox`, never in a toast. Invitation links
   are copied only from the dialog that creates them: the binary keeps them hashed.
 - Pure helpers (dates, devices, filters, vault pick) are `utils/settings.ts` with tests.
 - Modules (ADR-031 § 1): `pages/settings/modules.vue` (the instance switch, admins and the solo
-  owner) and `components/settings/VaultModules.vue` (Settings → Vault's Modules tab, the vault switch for
+  owner; always in the section list for them, `useSettings`, with the `empty-state` when no module
+  is available: owner decision 2026-12-14; read-only with its reason on a `--vault` server and on
+  an open instance, whose `/api/admin/vaults` answers 403) and `components/settings/VaultModules.vue` (Settings → Vault's Modules tab, the vault switch for
   its owners, read-only for others and on a `--vault` server) list `GET /api/modules` as `SettingsModuleRow`s (DESIGN.md
   `module-row`); a module's strings are `<i18nPrefix>.name` / `.description`. Its settings
   render from its schema with `SettingsSchemaForm` (DESIGN.md `schema-form`): a `secret` is

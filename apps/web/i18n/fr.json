@@ -632,6 +632,7 @@
       "networkHelp": "Il accède au réseau ou à cet ordinateur.",
       "notEditable": "Ce serveur sert un seul dossier --vault : les modules ne s’activent pas ici.",
       "onFor": "{name} activé",
+      "openInstance": "Ce serveur est ouvert à quiconque l’atteint : verrouillez-le d’abord pour activer ou désactiver des modules.",
       "ownerOnly": "Seuls les propriétaires du vault peuvent activer ou désactiver des modules.",
       "title": "Modules",
       "turnedOff": "{name} désactivé.",

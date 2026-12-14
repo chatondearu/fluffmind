@@ -1,5 +1,7 @@
 //! Sync target routes (ADR-031 § 2–3, PRD-050 § UI sketch). The vault's owners configure
-//! targets; writers and up read their status and conflicts and run Sync now (Q6a). A target of
+//! targets; writers and up read their status and conflicts, run Sync now (Q6a) and confirm a
+//! paused run (Sync1b). An admin validates a target's origin only by setting its URL (Sync2a,
+//! `record_origin`). A target of
 //! a module that is off is absent (404); with no sync module on, the list is too. Never to a
 //! device credential, never relayed to a remote vault (`server::need`, `proxied_route`).
 //!

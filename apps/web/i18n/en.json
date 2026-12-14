@@ -632,6 +632,7 @@
       "networkHelp": "It reaches the network or this computer.",
       "notEditable": "This server serves one --vault folder: modules cannot be switched here.",
       "onFor": "{name} on",
+      "openInstance": "This server is open to anyone who reaches it: lock it first to switch modules.",
       "ownerOnly": "Only the vault’s owners can turn modules on or off.",
       "title": "Modules",
       "turnedOff": "{name} turned off.",
