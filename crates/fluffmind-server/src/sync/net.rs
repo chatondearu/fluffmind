@@ -4,8 +4,10 @@
 //! - **Open** (solo, and a team admin): `https` to any host (a LAN NAS included), `http` to a
 //!   literal loopback IP only.
 //! - **Guarded** (team mode, the origin last saved by a non-admin owner, or by hand): `https`
-//!   only, and never to a loopback, private, link-local, unspecified, shared (`100.64.0.0/10`) or
-//!   unique-local (`fc00::/7`) address, the IPv4-mapped and IPv4-compatible IPv6 forms included.
+//!   only, and never to a loopback, private, link-local, unspecified, shared (`100.64.0.0/10`),
+//!   benchmarking (`198.18.0.0/15`), reserved (`240.0.0.0/4`, broadcast included), unique-local
+//!   (`fc00::/7`) or local-use NAT64 (`64:ff9b:1::/48`) address, nor such an IPv4 address in an
+//!   IPv4-mapped, IPv4-compatible, NAT64 (`64:ff9b::/96`) or 6to4 (`2002::/16`) form.
 //!   A literal IP is checked here; a host name is checked on the addresses its lookup gives the
 //!   connection (`Guard`), so what is checked is what is connected to. An origin an admin lists in
 //!   `[sync] allowed_origins` of `fluffmind.toml` lifts the address check, never the `https` one.
@@ -83,12 +85,15 @@ pub fn refused_ip(ip: IpAddr) -> bool {
             if let Some(v4) = embedded_v4(v6) {
                 return refused_v4(v4);
             }
-            let first = v6.segments()[0];
+            let s = v6.segments();
             v6.is_loopback()
                 || v6.is_unspecified()
                 // fe80::/10 link-local, fc00::/7 unique-local.
-                || first & 0xffc0 == 0xfe80
-                || first & 0xfe00 == 0xfc00
+                || s[0] & 0xffc0 == 0xfe80
+                || s[0] & 0xfe00 == 0xfc00
+                // 64:ff9b:1::/48: local-use NAT64 (RFC 8215), a translator inside the network;
+                // where it embeds the IPv4 address depends on the prefix length, so all of it.
+                || s[..3] == [0x64, 0xff9b, 1]
         }
     }
 }
@@ -103,17 +108,25 @@ fn refused_v4(ip: Ipv4Addr) -> bool {
         || (a == 100 && (64..128).contains(&b))
         // 0.0.0.0/8 reaches this host on some systems.
         || a == 0
+        // 198.18.0.0/15: benchmarking networks.
+        || (a == 198 && (b == 18 || b == 19))
+        // 240.0.0.0/4 reserved, 255.255.255.255 broadcast included.
+        || a >= 240
 }
 
-/// The IPv4 address of an IPv4-mapped (`::ffff:a.b.c.d`) or IPv4-compatible (`::a.b.c.d`)
-/// address.
+fn v4_of(hi: u16, lo: u16) -> Ipv4Addr {
+    Ipv4Addr::new((hi >> 8) as u8, hi as u8, (lo >> 8) as u8, lo as u8)
+}
+
+/// The IPv4 address an IPv6 address carries: IPv4-mapped (`::ffff:a.b.c.d`), IPv4-compatible
+/// (`::a.b.c.d`), well-known NAT64 (`64:ff9b::a.b.c.d`, RFC 6052) or 6to4 (`2002:aabb:ccdd::/48`).
 fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
     let s = ip.segments();
-    let v4 = Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8);
     match s[..6] {
-        [0, 0, 0, 0, 0, 0xffff] => Some(v4),
+        [0, 0, 0, 0, 0, 0xffff] | [0x64, 0xff9b, 0, 0, 0, 0] => Some(v4_of(s[6], s[7])),
         // `::` and `::1` are themselves, not IPv4-compatible forms.
-        [0, 0, 0, 0, 0, 0] if s[6] != 0 => Some(v4),
+        [0, 0, 0, 0, 0, 0] if s[6] != 0 => Some(v4_of(s[6], s[7])),
+        [0x2002, ..] => Some(v4_of(s[1], s[2])),
         _ => None,
     }
 }
@@ -250,6 +263,21 @@ mod tests {
             "::ffff:10.0.0.1",
             "::127.0.0.1",
             "::192.168.0.1",
+            "198.18.0.1",
+            "198.19.255.254",
+            "240.0.0.1",
+            "255.255.255.255",
+            "::ffff:198.18.0.1",
+            // NAT64: well-known prefix around an internal IPv4, and the local-use prefix.
+            "64:ff9b::127.0.0.1",
+            "64:ff9b::10.0.0.1",
+            "64:ff9b::a9fe:a9fe",
+            "64:ff9b:1::1",
+            "64:ff9b:1:a0b:c0d::",
+            // 6to4 around an internal IPv4.
+            "2002:7f00:1::1",
+            "2002:c0a8:0101::1",
+            "2002:a9fe:a9fe::",
         ];
         for ip in refused {
             assert!(refused_ip(ip.parse().unwrap()), "{ip} must be refused");
@@ -260,6 +288,12 @@ mod tests {
             "172.32.0.1",
             "2606:4700::1111",
             "::ffff:8.8.8.8",
+            "198.17.255.255",
+            "198.20.0.1",
+            "223.1.1.1",
+            "64:ff9b::8.8.8.8",
+            "64:ff9b:2::1",
+            "2002:0808:0808::1",
         ] {
             assert!(!refused_ip(ip.parse().unwrap()), "{ip} must be allowed");
         }
