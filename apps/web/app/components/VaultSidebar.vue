@@ -22,7 +22,7 @@ const { effective: theme, toggle: toggleTheme } = useTheme()
 // A move made anywhere (this window, another, an agent) is followed: tabs, panes, URL (ADR-028 § 7).
 const { notes, tree, isExpanded, setExpanded, expandTo } = useVaultTree(vault, (event) => {
   vaultEvent(vault.value, event)
-  if (event.reason === 'sync' || event.reason === 'index') loadTargets()
+  if (event.reason === 'sync') loadTargets()
 })
 const rights = computed(() => vaultRights(current.value))
 // Drag and drop (PRD-047 § 6, M3): writers who may move, with a mouse, at desktop width.

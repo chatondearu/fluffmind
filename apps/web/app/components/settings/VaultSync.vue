@@ -58,13 +58,9 @@ function ago(at?: string) {
   return t('settings.sync.lastRun', { when: s.unit === 'now' ? t('settings.time.justNow') : t(`settings.time.ago.${s.unit}`, { n: s.n }) })
 }
 function line(target: SyncTarget) {
-  const conflicts = target.status.status === 'ok' ? target.status.summary.conflicts ?? 0 : 0
-  return [
-    t(`settings.sync.modeShort.${target.mode}`),
-    t(`settings.sync.status.${target.status.status}`),
-    conflicts ? t('settings.sync.conflictsCount', conflicts) : '',
-    ago(target.status.finishedAt),
-  ].filter(Boolean).join(' · ')
+  return [t(`settings.sync.modeShort.${target.mode}`), outcome(target), ago(target.status.finishedAt)]
+    .filter(Boolean)
+    .join(' · ')
 }
 const needsFix = (target: SyncTarget) => target.status.status === 'signed-out' || target.status.status === 'forbidden'
 const twoWay = (except?: string) => twoWaySource({ git: props.git.mode, github: props.github }, list.value, except)
@@ -72,8 +68,10 @@ const twoWay = (except?: string) => twoWaySource({ git: props.git.mode, github: 
 const running = ref<Record<string, boolean>>({})
 async function runNow(target: SyncTarget) {
   running.value[target.id] = true
+  let ran = false
   try {
     await $fetch(syncApi(props.vault, target.id, 'run'), { method: 'POST', body: {} })
+    ran = true
   }
   catch (error) {
     const e = error as { status?: number, data?: { error?: string, retryAfter?: number } }
@@ -83,6 +81,15 @@ async function runNow(target: SyncTarget) {
     running.value[target.id] = false
   }
   await load()
+  // The outcome, said to everyone (a screen reader included): "nas: Up to date · 1 conflict".
+  const after = list.value.find(x => x.id === target.id)
+  if (ran && after) toast.show(t('settings.sync.ran', { name: after.id, status: outcome(after) }))
+}
+function outcome(target: SyncTarget) {
+  const conflicts = target.status.summary.conflicts ?? 0
+  return [t(`settings.sync.status.${target.status.status}`), conflicts ? t('settings.sync.conflictsCount', conflicts) : '']
+    .filter(Boolean)
+    .join(' · ')
 }
 async function runAll() {
   for (const target of list.value) await runNow(target)
@@ -115,7 +122,7 @@ function removed(id: string) {
         <li v-for="target in list" :key="target.id" class="sync-row" :data-target="target.id">
           <span class="dot" :class="`dot-${targetTone(target.status)}`" aria-hidden="true" />
           <span class="sync-row-name">{{ kindName(target.kind) }} — {{ target.id }}</span>
-          <span class="help" data-testid="sync-row-status">{{ line(target) }}</span>
+          <span class="help" role="status" aria-live="polite" data-testid="sync-row-status">{{ line(target) }}</span>
           <span class="sync-row-actions">
             <FluffmindButton
               v-if="needsFix(target) && rights.configure"
