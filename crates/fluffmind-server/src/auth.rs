@@ -160,7 +160,11 @@ pub(crate) fn random_token() -> Result<String, String> {
 /// list (id, name, role; never note content). Step 23: whether its last probe said its moves
 /// rewrite links (`relink` of its `/health`, ADR-028 § 9). Step 24: whether it takes relayed
 /// attachment uploads, moves and deletes (`attachmentWrites` of its `/health`, ADR-026 § 8).
-const MIGRATIONS: [&str; 24] = [
+/// Steps 25–27 are sync targets (ADR-031 § 2.3, § 3, `sync/store.rs`): per file, what both
+/// sides looked like at the last sync; the last run of each target (with the fingerprint of the
+/// location its state is valid for); secret settings **in plain**, with the origin they were
+/// typed for.
+const MIGRATIONS: [&str; 27] = [
     "CREATE TABLE session (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
     "CREATE TABLE user (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, hash TEXT, admin INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
     "CREATE TABLE team (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)",
@@ -186,6 +190,9 @@ const MIGRATIONS: [&str; 24] = [
     "CREATE TABLE remote (id TEXT PRIMARY KEY, name TEXT NOT NULL, origin TEXT NOT NULL UNIQUE, account TEXT, token TEXT, api INTEGER, status TEXT NOT NULL CHECK (status IN ('online', 'offline', 'signed-out', 'incompatible')), checked_at INTEGER, vaults TEXT NOT NULL DEFAULT '[]')",
     "ALTER TABLE remote ADD COLUMN relink INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE remote ADD COLUMN attachment_writes INTEGER NOT NULL DEFAULT 0",
+    "CREATE TABLE sync_state (vault TEXT NOT NULL, target TEXT NOT NULL, path TEXT NOT NULL, local_hash TEXT NOT NULL, local_size INTEGER NOT NULL, local_mtime INTEGER NOT NULL, remote_tag TEXT NOT NULL, synced_at INTEGER NOT NULL, PRIMARY KEY (vault, target, path))",
+    "CREATE TABLE sync_run (vault TEXT NOT NULL, target TEXT NOT NULL, status TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '{}', error TEXT, finished_at INTEGER, location TEXT, conflicts TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (vault, target))",
+    "CREATE TABLE sync_credential (vault TEXT NOT NULL, target TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL, origin TEXT NOT NULL, PRIMARY KEY (vault, target, field))",
 ];
 
 /// What a session row is: a browser's cookie, or a device credential (RS1), sent only as

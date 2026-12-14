@@ -2524,3 +2524,91 @@ async fn modules_follow_the_instance_switch_then_the_vault_owners() {
         assert_eq!(answer.status, status, "{uri}: {}", answer.text);
     }
 }
+
+/// Sync targets (ADR-031 § 3, Q6a): the vault's owners configure them; writers read their
+/// status and conflicts and run Sync now; readers, outsiders and device credentials get 403.
+#[tokio::test]
+async fn sync_targets_are_configured_by_owners_and_run_by_writers() {
+    let fixture = team();
+    let app = &fixture.app;
+    let send = |method: Method, uri: &str, body: Option<Value>, cookie: &str| {
+        call(app, request(&method, uri, body, Some(cookie)))
+    };
+    let on = || Some(json!({ "enabled": true }));
+    let admin = sign_in(app, "admin").await;
+    let owner = sign_in(app, "owner").await;
+    send(Method::PUT, "/api/admin/modules/folder", on(), &admin).await;
+    let answer = send(
+        Method::PUT,
+        "/api/vaults/handbook/modules/folder",
+        on(),
+        &owner,
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    let remote = fixture.root.path().join("remote");
+    std::fs::create_dir_all(&remote).unwrap();
+    let targets = "/api/vaults/handbook/sync/targets";
+    let create = json!({
+        "id": "nas", "kind": "folder", "mode": "backup",
+        "settings": { "folder": remote.display().to_string() },
+    });
+    let answer = send(Method::POST, targets, Some(create.clone()), &owner).await;
+    assert_eq!(answer.status, StatusCode::CREATED, "{}", answer.text);
+
+    let target = format!("{targets}/nas");
+    let reads = [
+        (Method::GET, targets.to_string()),
+        (Method::GET, format!("{target}/conflicts")),
+        (Method::POST, format!("{target}/run")),
+    ];
+    let configures = [
+        (Method::POST, targets.to_string()),
+        (Method::PATCH, target.clone()),
+        (Method::POST, format!("{target}/probe")),
+        (Method::POST, format!("{target}/confirm")),
+        (Method::DELETE, target.clone()),
+    ];
+    let body = || Some(json!({}));
+    for who in ["reader", "outsider", "writer"] {
+        let cookie = sign_in(app, who).await;
+        for (method, uri) in &configures {
+            let answer = send(method.clone(), uri, body(), &cookie).await;
+            assert_eq!(answer.status, StatusCode::FORBIDDEN, "{who} {method} {uri}");
+        }
+        for (method, uri) in &reads {
+            let answer = send(method.clone(), uri, body(), &cookie).await;
+            if who == "writer" {
+                assert_eq!(
+                    answer.status,
+                    StatusCode::OK,
+                    "{who} {method} {uri}: {}",
+                    answer.text
+                );
+            } else {
+                assert_eq!(answer.status, StatusCode::FORBIDDEN, "{who} {method} {uri}");
+            }
+        }
+    }
+    // A device credential, an owner's included: never.
+    let token = device_of(app, "owner").await;
+    for (method, uri) in reads.iter().chain(configures.iter()) {
+        let answer = call(app, bearer(method, uri, body(), &token)).await;
+        assert_eq!(
+            answer.status,
+            StatusCode::FORBIDDEN,
+            "device {method} {uri}"
+        );
+    }
+    // The owner configures.
+    let answer = send(
+        Method::PATCH,
+        &target,
+        Some(json!({ "interval": 30 })),
+        &owner,
+    )
+    .await;
+    assert_eq!(answer.json()["interval"], 30, "{}", answer.text);
+    let answer = send(Method::DELETE, &target, body(), &owner).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+}

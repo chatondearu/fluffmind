@@ -393,6 +393,8 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         forward,
         session_recheck: None,
         test_module: false,
+        sync_scheduler: true,
+        sync_manual_gap: None,
     })?;
     let listener = tokio::net::TcpListener::bind((args.host.as_str(), args.port))
         .await

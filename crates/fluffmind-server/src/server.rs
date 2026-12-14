@@ -175,8 +175,14 @@ pub struct Config {
     /// How often open event streams re-check their session (`SESSION_RECHECK` when unset;
     /// tests shorten it).
     pub session_recheck: Option<Duration>,
-    /// Tests: the registry also holds `modules::TEST_MODULE` (and its route).
+    /// Tests: the registry also holds `modules::TEST_MODULE` (and its route) and the `folder`
+    /// sync module and backend (`sync/folder.rs`).
     pub test_module: bool,
+    /// Sync targets run by themselves (`sync/schedule.rs`): `serve` sets it; tests run them by
+    /// hand.
+    pub sync_scheduler: bool,
+    /// Least time between two Sync now of one target (`sync::schedule::MANUAL_GAP` when unset).
+    pub sync_manual_gap: Option<Duration>,
 }
 
 /// A change made through this API, sent on `GET /core/v1/events`. `change` is
@@ -245,6 +251,10 @@ pub(crate) struct AppState {
     pub(crate) registry: Vec<&'static crate::modules::ModuleSpec>,
     /// `[modules] enabled` of `fluffmind.toml`, as written.
     pub(crate) modules_enabled: RwLock<Vec<String>>,
+    /// The sync backends, by module id (ADR-031 § 2.1).
+    pub(crate) sync_backends: Vec<&'static crate::sync::BackendSpec>,
+    /// Sync targets' run locks and schedules (`sync/schedule.rs`).
+    pub(crate) syncs: crate::sync::schedule::Syncs,
 }
 
 impl AppState {
@@ -263,6 +273,14 @@ impl AppState {
 
     pub(crate) fn loopback(&self) -> bool {
         self.loopback
+    }
+
+    /// The sync backend of module `kind`, if any.
+    pub(crate) fn sync_backend(&self, kind: &str) -> Option<&'static crate::sync::BackendSpec> {
+        self.sync_backends
+            .iter()
+            .copied()
+            .find(|b| b.module.id == kind)
     }
 
     /// Remote servers (RS2) exist only on a solo instance bound to loopback, with a
@@ -334,12 +352,13 @@ impl AppState {
         let current = self.vaults();
         let mut next = Vaults::default();
         for entry in &entries {
-            // The templates folder and the module switches are read from `entries`: changing
-            // them alone keeps the vault open.
+            // The templates folder, the module switches and the sync targets are read from
+            // `entries`: changing them alone keeps the vault open.
             let unchanged = current.entries.iter().any(|e| {
                 *e == VaultEntry {
                     templates: e.templates.clone(),
                     modules: e.modules.clone(),
+                    sync: e.sync.clone(),
                     ..entry.clone()
                 }
             });
@@ -405,9 +424,20 @@ impl AppState {
         Ok(next)
     }
 
-    /// Requests already holding a vault finish on it.
+    /// Requests already holding a vault finish on it. Sync targets added get their schedule,
+    /// removed ones lose it.
     pub(crate) fn install_vaults(&self, vaults: Vaults) {
+        let targets: Vec<(String, String, Duration)> = vaults
+            .entries
+            .iter()
+            .flat_map(|e| {
+                e.sync
+                    .iter()
+                    .map(|t| (e.id.clone(), t.id.clone(), crate::sync::engine::interval(t)))
+            })
+            .collect();
         *self.vaults.write().unwrap_or_else(|e| e.into_inner()) = vaults;
+        self.syncs.refresh(&targets);
     }
 
     /// The vault the UI edits when none is chosen: the first one configured.
@@ -472,8 +502,28 @@ impl AppState {
     }
 
     fn send(&self, event: VaultEvent) {
-        if let Some(snapshot) = self.vaults().snapshots.get(&event.vault) {
-            snapshot.touched();
+        // A local write through the app: the vault's sync targets run once it settles.
+        self.syncs.touched(&event.vault);
+        self.send_quiet(event);
+    }
+
+    /// A change the sync engine made (ADR-031 § 2.6): the event and the snapshot debounce, but
+    /// never a new sync run (`change` `sync`: a target's status changed).
+    pub(crate) fn emit_from_sync(&self, vault: &str, change: &'static str, id: Option<&str>) {
+        self.send_quiet(VaultEvent {
+            vault: vault.to_string(),
+            change,
+            id: id.map(str::to_string),
+            to: None,
+            folder: None,
+        });
+    }
+
+    fn send_quiet(&self, event: VaultEvent) {
+        if event.change != "sync" {
+            if let Some(snapshot) = self.vaults().snapshots.get(&event.vault) {
+                snapshot.touched();
+            }
         }
         // No subscriber is not an error.
         let _ = self.events.send(event);
@@ -544,7 +594,8 @@ pub fn router(config: Config) -> Result<Router, String> {
         .merge(team::vault_routes())
         .merge(github::admin_routes())
         .merge(github::vault_routes())
-        .merge(crate::modules::routes(state.module("test").is_some()));
+        .merge(crate::modules::routes(state.module("test").is_some()))
+        .merge(crate::sync::api::routes());
     // The solo routes answer once a lock is set, even one set while running.
     let routes = if state.team.is_some() {
         routes.merge(team::routes())
@@ -676,9 +727,23 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
             .iter()
             .copied()
             .chain(config.test_module.then_some(&crate::modules::TEST_MODULE))
+            .chain(config.test_module.then_some(&crate::sync::folder::MODULE))
             .collect(),
         modules_enabled: RwLock::new(modules_enabled),
+        sync_backends: crate::sync::BACKENDS
+            .iter()
+            .copied()
+            .chain(config.test_module.then_some(&crate::sync::folder::BACKEND))
+            .collect(),
+        syncs: crate::sync::schedule::Syncs::new(
+            config.sync_scheduler,
+            crate::sync::schedule::DEBOUNCE,
+            config
+                .sync_manual_gap
+                .unwrap_or(crate::sync::schedule::MANUAL_GAP),
+        ),
     });
+    state.syncs.bind(Arc::downgrade(&state));
     state.install_vaults(state.open_vaults(config.vaults)?);
     Ok(state)
 }
@@ -782,6 +847,16 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
         // Templates are read with it as well.
         if let Some((vault, _)) = path_vault(path) {
             return Need::Vault(vault.to_string(), Role::Read);
+        }
+        // Sync targets (ADR-031 § 3, Q6a): writers read their status and conflicts and run Sync
+        // now; owners configure them.
+        if let Some((vault, sync)) = rest.split_once("/sync/") {
+            let writer = *method == Method::GET
+                || (*method == Method::POST
+                    && sync.starts_with("targets/")
+                    && sync.ends_with("/run"));
+            let role = if writer { Role::Write } else { Role::Owner };
+            return Need::Vault(vault.to_string(), role);
         }
         // Grants and invitations of one vault.
         return Need::Vault(first(rest), Role::Owner);

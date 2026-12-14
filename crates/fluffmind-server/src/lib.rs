@@ -31,6 +31,7 @@ pub mod remote;
 pub mod server;
 pub mod snapshot;
 pub mod spa;
+pub mod sync;
 pub mod team;
 pub mod templates;
 pub mod vault;
