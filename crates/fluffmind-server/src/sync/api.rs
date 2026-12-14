@@ -236,19 +236,31 @@ fn saved_rule(
     net::check_target(spec.module, target, &rule).map_err(|e| bad(&e))
 }
 
-/// Records who saved `target`'s origin: on every admin save, and when a non-admin sets a new one.
+/// Whether a save changes one of the target's `url` fields.
+fn urls_changed(spec: &BackendSpec, old: &SyncTarget, new: &SyncTarget) -> bool {
+    spec.module
+        .schema
+        .iter()
+        .filter(|f| f.kind == FieldType::Url)
+        .any(|f| old.settings.get(f.name) != new.settings.get(f.name))
+}
+
+/// Records who saved `target`'s origin (Sync2, 2026-12-14): admin-validated only when an admin
+/// sets the URL itself; a non-admin's new origin is recorded strict; any other save (an admin
+/// changing the interval, a non-admin a path on the same origin) leaves the record as it is.
 fn record_origin(
     store: &Store,
     vault: &str,
     target: &str,
     (origin, old_origin): (&str, Option<&str>),
-    admin: bool,
+    (admin, urls_changed): (bool, bool),
 ) -> Result<(), ApiError> {
-    if !admin && old_origin == Some(origin) {
+    let validated = admin && urls_changed;
+    if !validated && old_origin == Some(origin) {
         return Ok(());
     }
     store
-        .set_sync_origin(vault, target, origin, admin)
+        .set_sync_origin(vault, target, origin, validated)
         .map_err(team::server_error)
 }
 
@@ -305,7 +317,7 @@ async fn create(
         .map_err(team::server_error)?;
     save_target(&state, &vault, &target)?;
     let origin = origin(spec.module, &target.settings);
-    record_origin(store, &vault, &id, (&origin, None), admin)?;
+    record_origin(store, &vault, &id, (&origin, None), (admin, true))?;
     save_secrets(store, &vault, &id, secrets, &origin)?;
     Ok((
         StatusCode::CREATED,
@@ -359,7 +371,14 @@ async fn update(
         save_target(&state, &vault, &target)?;
     }
     let origin = origin(spec.module, &target.settings);
-    record_origin(store, &vault, &id, (&origin, Some(&old_origin)), admin)?;
+    let changed = urls_changed(spec, &old, &target);
+    record_origin(
+        store,
+        &vault,
+        &id,
+        (&origin, Some(&old_origin)),
+        (admin, changed),
+    )?;
     save_secrets(store, &vault, &id, secrets, &origin)?;
     store
         .drop_sync_secrets(&vault, &id, None, Some(&origin))
@@ -434,9 +453,9 @@ async fn run_now(
 /// How long a dry run or a paused plan may be confirmed.
 const CONFIRM_FOR: i64 = 3600;
 
-/// `POST …/confirm` `{ plan }` (owners): runs past the first-run dry run or the mass-delete
-/// guard for the plan the owner was shown only (`summary.planId` of the last run, `dry-run` or
-/// `paused`, at most an hour old; else 409). A run that now plans otherwise stops again with the
+/// `POST …/confirm` `{ plan }` (writers, like run: Sync1 2026-12-14): runs past the first-run
+/// dry run or the mass-delete guard for the plan the caller was shown only (`summary.planId` of
+/// the last run, `dry-run` or `paused`, at most an hour old; else 409). A run that now plans otherwise stops again with the
 /// new plan (`planChanged`).
 async fn confirm(
     State(state): State<Shared>,

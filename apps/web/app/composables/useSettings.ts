@@ -11,13 +11,14 @@ export function useMobile() {
   return useMediaQuery(NARROW_QUERY)
 }
 
-export type SettingsSection = 'appearance' | 'vault' | 'agents' | 'security' | 'servers' | 'team'
+export type SettingsSection = 'appearance' | 'vault' | 'agents' | 'security' | 'modules' | 'servers' | 'team'
 
 /**
  * Settings (PRD-044 UI-9): the sections this session has, and the vault the Vault and
- * Agents sections show (the current one, else the last visited, else the first). Team is
- * for admins, and for owners of a vault (its Vault access tab), in team mode only. Servers
- * where remote servers can be added (RS5, `/api/session` `remotes`).
+ * Agents sections show (the current one, else the last visited, else the first). Modules for
+ * admins and the solo owner, even with no module (Modules1, 2026-12-14: its empty state says so).
+ * Team is for admins, and for owners of a vault (its Vault access tab), in team mode only.
+ * Servers where remote servers can be added (RS5, `/api/session` `remotes`).
  */
 export async function useSettings() {
   // Composables first: none may run after the await (vue-i18n and useState need the setup).
@@ -38,6 +39,8 @@ export async function useSettings() {
       { id: 'agents', label: t('settings.agents.title'), icon: 'i-lucide-key-round' },
       { id: 'security', label: t('settings.security.title'), icon: 'i-lucide-lock' },
     ]
+    if (!team.value || admin.value)
+      list.push({ id: 'modules', label: t('settings.modules.title'), icon: 'i-lucide-puzzle' })
     if (session.value?.remotes)
       list.push({ id: 'servers', label: t('settings.servers.title'), icon: 'i-lucide-server' })
     if (team.value && (admin.value || owns.value))

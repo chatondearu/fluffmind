@@ -47,6 +47,7 @@
     git: '<circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 8v8M18 10c0 4-6 3-10 7"/>',
     home: '<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+    puzzle: '<path d="M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z"/>',
   }
   const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`
 
@@ -653,11 +654,12 @@
 
   // ---------- Settings (Obsidian layout: section list + pane) ----------
   function settingsHtml (section) {
-    const sections = [['appearance', 'Appearance', 'sun'], ['vault', 'Vault', 'folder'], ['agents', 'Agents', 'key'], ['security', 'Security', 'lock']]
+    // Modules (owner decision 2026-12-14): listed for admins and the solo owner, even with none.
+    const sections = [['appearance', 'Appearance', 'sun'], ['vault', 'Vault', 'folder'], ['agents', 'Agents', 'key'], ['security', 'Security', 'lock'], ['modules', 'Modules', 'puzzle']]
     if (S.mode === 'team') sections.push(['team', 'Team', 'users'])
     if (!sections.some(s => s[0] === section)) section = 'appearance'
     const nav = `<nav class="settings-nav" aria-label="Settings sections">${sections.map(([k, l, i]) => `<a class="row" href="#/settings/${k}" ${k === section ? 'aria-current="page"' : ''}>${icon(i)}<span class="grow">${l}</span></a>`).join('')}</nav>`
-    const pane = { appearance: appearanceHtml, vault: vaultSettingsHtml, agents: agentsHtml, security: securityHtml, team: teamHtml }[section]()
+    const pane = { appearance: appearanceHtml, vault: vaultSettingsHtml, agents: agentsHtml, security: securityHtml, modules: modulesHtml, team: teamHtml }[section]()
     // One content container for every section: same width rule everywhere.
     return `<div class="settings">${nav}<div class="settings-pane"><div class="settings-content" data-testid="settings-content">${pane}</div></div></div>`
   }
@@ -684,6 +686,10 @@
       ${radios('git', [['off', 'Off'], ['commit', 'Commit locally'], ['sync', 'Commit and push']], /off/i.test(v.snapshot) ? 'off' : 'commit')}
       <div style="display:flex;gap:8px;align-items:center;margin-top:12px"><span class="dot ${/off/i.test(v.snapshot) ? 'dot-off' : 'dot-ok'}"></span><span>${esc(v.snapshot)}</span><button class="btn btn-secondary" data-act="snapshot" ${owner ? '' : 'disabled'}>${icon('git')}Snapshot now</button></div>
       ${owner ? `<h2>Danger zone</h2><div class="setting"><div><div class="t">Remove this vault from FluffMind</div><div class="help">The entry leaves fluffmind.toml. The folder and its files stay on disk.</div></div><button class="btn btn-danger" data-act="remove-vault">Remove vault…</button></div>` : ''}`
+  }
+  function modulesHtml () {
+    return `<h1>Modules</h1>
+      <div class="empty" data-testid="empty-state">${icon('puzzle')}<h2>No modules available</h2><p>Features you can turn on one by one, such as sync with a WebDAV or S3 store, will be listed here.</p></div>`
   }
   function agentsHtml () {
     return `<h1>Agents</h1>

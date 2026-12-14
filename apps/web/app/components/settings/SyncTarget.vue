@@ -212,9 +212,6 @@ defineExpose({ focusForm })
       <FluffmindButton v-if="rights.confirm" variant="secondary" @click="confirming = true">
         {{ t('settings.sync.confirm') }}
       </FluffmindButton>
-      <p v-else class="help">
-        {{ t('settings.sync.confirmOwner') }}
-      </p>
       <FluffmindConfirmDialog
         v-model:open="confirming"
         :title="t(`settings.sync.confirmTitle.${status!.status}`, { name: title })"

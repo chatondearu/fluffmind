@@ -848,13 +848,14 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
         if let Some((vault, _)) = path_vault(path) {
             return Need::Vault(vault.to_string(), Role::Read);
         }
-        // Sync targets (ADR-031 § 3, Q6a): writers read their status and conflicts and run Sync
-        // now; owners configure them (and test unsaved settings, `…/sync/probe`).
+        // Sync targets (ADR-031 § 3, Q6a; Sync1 2026-12-14): writers read their status and
+        // conflicts, run Sync now and confirm a paused run; owners configure them (and test
+        // unsaved settings, `…/sync/probe`).
         if let Some((vault, sync)) = rest.split_once("/sync/") {
             let writer = *method == Method::GET
                 || (*method == Method::POST
                     && sync.starts_with("targets/")
-                    && sync.ends_with("/run"));
+                    && (sync.ends_with("/run") || sync.ends_with("/confirm")));
             let role = if writer { Role::Write } else { Role::Owner };
             return Need::Vault(vault.to_string(), role);
         }

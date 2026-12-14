@@ -2565,16 +2565,21 @@ async fn sync_targets_are_configured_by_owners_and_run_by_writers() {
     assert_eq!(answer.status, StatusCode::CREATED, "{}", answer.text);
 
     let target = format!("{targets}/nas");
+    // Writers read, run and confirm (Sync1, 2026-12-14); a confirm without a plan is a 400.
     let reads = [
-        (Method::GET, targets.to_string()),
-        (Method::GET, format!("{target}/conflicts")),
-        (Method::POST, format!("{target}/run")),
+        (Method::GET, targets.to_string(), StatusCode::OK),
+        (Method::GET, format!("{target}/conflicts"), StatusCode::OK),
+        (Method::POST, format!("{target}/run"), StatusCode::OK),
+        (
+            Method::POST,
+            format!("{target}/confirm"),
+            StatusCode::BAD_REQUEST,
+        ),
     ];
     let configures = [
         (Method::POST, targets.to_string()),
         (Method::PATCH, target.clone()),
         (Method::POST, format!("{target}/probe")),
-        (Method::POST, format!("{target}/confirm")),
         (Method::DELETE, target.clone()),
         (Method::POST, "/api/vaults/handbook/sync/probe".to_string()),
     ];
@@ -2585,12 +2590,11 @@ async fn sync_targets_are_configured_by_owners_and_run_by_writers() {
             let answer = send(method.clone(), uri, body(), &cookie).await;
             assert_eq!(answer.status, StatusCode::FORBIDDEN, "{who} {method} {uri}");
         }
-        for (method, uri) in &reads {
+        for (method, uri, status) in &reads {
             let answer = send(method.clone(), uri, body(), &cookie).await;
             if who == "writer" {
                 assert_eq!(
-                    answer.status,
-                    StatusCode::OK,
+                    answer.status, *status,
                     "{who} {method} {uri}: {}",
                     answer.text
                 );
@@ -2601,6 +2605,7 @@ async fn sync_targets_are_configured_by_owners_and_run_by_writers() {
     }
     // A device credential, an owner's included: never.
     let token = device_of(app, "owner").await;
+    let reads = reads.map(|(method, uri, _)| (method, uri));
     for (method, uri) in reads.iter().chain(configures.iter()) {
         let answer = call(app, bearer(method, uri, body(), &token)).await;
         assert_eq!(
@@ -2769,4 +2774,81 @@ async fn sync_target_origins_follow_who_saved_them() {
     assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{}", answer.text);
     let (_, answer) = create("http://10.0.0.5:9000", "owner").await;
     assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{}", answer.text);
+}
+
+/// Sync2 (owner decision 2026-12-14): an admin validates an origin only by setting the URL
+/// itself; an admin saving other fields leaves the recorded rule as it was.
+#[tokio::test]
+async fn an_admin_validates_an_origin_only_by_setting_its_url() {
+    let fixture = team();
+    let app = &fixture.app;
+    let send = |method: Method, uri: &str, body: Option<Value>, cookie: &str| {
+        call(app, request(&method, uri, body, Some(cookie)))
+    };
+    let on = || Some(json!({ "enabled": true }));
+    let admin = sign_in(app, "admin").await;
+    let owner = sign_in(app, "owner").await;
+    send(Method::PUT, "/api/admin/modules/folder", on(), &admin).await;
+    send(
+        Method::PUT,
+        "/api/vaults/handbook/modules/folder",
+        on(),
+        &owner,
+    )
+    .await;
+    let remote = fixture.root.path().join("remote");
+    std::fs::create_dir_all(&remote).unwrap();
+    let db = fixture.root.path().join("data/fluffmind.db");
+    let recorded = || {
+        rusqlite::Connection::open(&db)
+            .unwrap()
+            .query_row(
+                "SELECT origin, admin FROM sync_origin WHERE vault = 'handbook' AND target = 'nas'",
+                [],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
+            )
+            .unwrap()
+    };
+    let create = json!({
+        "id": "nas", "kind": "folder", "mode": "backup",
+        "settings": { "folder": remote.display().to_string(), "url": "https://s3.example.com/a" },
+    });
+    let answer = send(
+        Method::POST,
+        "/api/vaults/handbook/sync/targets",
+        Some(create),
+        &owner,
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::CREATED, "{}", answer.text);
+    let origin = "https://s3.example.com".to_string();
+    assert_eq!(recorded(), (origin.clone(), false));
+
+    // Other fields, and the same URL sent again: the owner's rule stays.
+    let target = "/api/vaults/handbook/sync/targets/nas";
+    for body in [
+        json!({ "interval": 30 }),
+        json!({ "mode": "backup", "settings": { "url": "https://s3.example.com/a" } }),
+    ] {
+        let answer = send(Method::PATCH, target, Some(body), &admin).await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+        assert_eq!(recorded(), (origin.clone(), false));
+    }
+
+    // The admin sets the URL (same origin, another path): validated.
+    let moved = json!({ "settings": { "url": "https://s3.example.com/b" } });
+    let answer = send(Method::PATCH, target, Some(moved), &admin).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    assert_eq!(recorded(), (origin.clone(), true));
+
+    // The owner's later save of other fields keeps the admin's rule.
+    let answer = send(
+        Method::PATCH,
+        target,
+        Some(json!({ "interval": 10 })),
+        &owner,
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    assert_eq!(recorded(), (origin, true));
 }

@@ -102,12 +102,13 @@ export function targetKinds(modules: ModuleInfo[], vault: string): ModuleInfo[] 
 
 /**
  * Who sees and does what on a local vault (`sync/api.rs`): writers and up see status and
- * conflicts and run Sync now (Q6a), owners configure and confirm. A remote vault shows nothing.
+ * conflicts, run Sync now (Q6a) and confirm a paused run (Sync1, 2026-12-14); owners configure.
+ * A remote vault shows nothing.
  */
 export function syncRights(role: Role | undefined, remote: boolean) {
   const see = !remote && (role === 'write' || role === 'owner')
   const owner = see && role === 'owner'
-  return { see, run: see, configure: owner, confirm: owner }
+  return { see, run: see, configure: owner, confirm: see }
 }
 
 /** The form values of a saved target (never a secret). */
