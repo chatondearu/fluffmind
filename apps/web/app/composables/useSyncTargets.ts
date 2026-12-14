@@ -13,6 +13,11 @@ export function syncProbeApi(vault: string) {
   return `/api/vaults/${encodeURIComponent(vault)}/sync/probe`
 }
 
+/** The vault's `age` key (card sync-5): its recipient, never the secret after its creation. */
+export function syncKeyApi(vault: string) {
+  return `/api/vaults/${encodeURIComponent(vault)}/sync/key`
+}
+
 /**
  * A vault's sync targets (card sync-4), shared by the sidebar's status and Settings → Vault →
  * Synchronisation: `null` until loaded, `[]` when none is visible (no sync module on for the

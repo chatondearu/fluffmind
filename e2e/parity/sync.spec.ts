@@ -92,3 +92,68 @@ test('sync targets: add a WebDAV target, test it, Sync now, a conflict listed an
     await stop()
   }
 })
+
+// Card sync-5: an encrypted target. The vault's key is created in the form, shown once, and
+// "Test and add" waits for "I saved this key"; the remote then holds `.age` ciphertext only.
+test('sync targets: an encrypted WebDAV target stores .age ciphertext with the vault key', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin || !DAV, 'starts its own instance: app target with PARITY_APP_BIN and FLUFFMIND_TEST_WEBDAV_URL')
+  test.setTimeout(90_000)
+  const { startInstance } = await import('./instances.mjs')
+  const out = path.join(__dirname, '../../target', 'parity-sync-age')
+  const { url, stop } = await startInstance({ bin, out, port: await freePort(), fresh: true })
+  const folder = `parity-sync-age-${Date.now()}`
+  const base = `${DAV!.replace(/\/?$/, '/')}${folder}/`
+  const auth = `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString('base64')}`
+  try {
+    for (const uri of ['/api/admin/modules/webdav', '/api/vaults/notes/modules/webdav'])
+      expect((await page.request.put(`${url}${uri}`, { data: { enabled: true } })).status()).toBe(200)
+    expect((await page.request.put(`${url}/api/notes/ideas?vault=notes`, { data: { content: '# Ideas\n\nSecret plan.\n' } })).ok()).toBe(true)
+
+    await page.goto(`${url}/settings/vault?tab=sync`)
+    await page.getByRole('button', { name: 'Add a target' }).click()
+    const form = page.getByTestId('sync-add')
+    await form.getByLabel('Name', { exact: true }).fill('nas')
+    await form.getByLabel('WebDAV address (required)').fill(DAV!)
+    await form.getByLabel('Folder', { exact: true }).fill(folder)
+    await form.getByLabel('User name (required)').fill(USER)
+    await form.getByLabel('Password (required)').fill(PASSWORD)
+    await form.getByLabel('Encrypt files on the target').check()
+    const key = form.getByTestId('sync-key')
+    await key.getByRole('button', { name: 'Create a key' }).click()
+    await expect(key).toContainText('AGE-SECRET-KEY-1')
+    const add = form.getByRole('button', { name: 'Test and add' })
+    await expect(add).toBeDisabled()
+
+    // For the maintainer's look (not baselines): the form with the key, at 1440 and 375.
+    const viewport = page.viewportSize()
+    for (const width of [1440, 375]) {
+      await page.setViewportSize({ width, height: 900 })
+      const file = test.info().outputPath(`sync-key-${width}.png`)
+      await page.screenshot({ path: file, fullPage: true })
+      await test.info().attach(`sync-key-${width}`, { path: file, contentType: 'image/png' })
+    }
+    if (viewport) await page.setViewportSize(viewport)
+
+    await key.getByLabel('I saved this key').check()
+    await add.click()
+    await expect(page.getByText('WebDAV — nas added.')).toBeVisible()
+    const section = page.locator('details[data-target="nas"]')
+    await expect(section.getByTestId('sync-encrypted')).toBeVisible()
+    // The key is never answered again.
+    expect(JSON.stringify(await (await page.request.get(`${url}/api/vaults/notes/sync/key`)).json())).not.toContain('AGE-SECRET-KEY')
+
+    const row = page.locator('.sync-row[data-target="nas"]')
+    await page.getByRole('button', { name: 'Sync nas now' }).click()
+    await expect(row.getByTestId('sync-row-status')).toContainText('Up to date')
+    const sealed = await fetch(`${base}ideas.md.age`, { headers: { authorization: auth } })
+    expect(sealed.status).toBe(200)
+    const body = await sealed.text()
+    expect(body.startsWith('age-encryption.org/v1')).toBe(true)
+    expect(body).not.toContain('Secret plan')
+    expect((await fetch(`${base}ideas.md`, { headers: { authorization: auth } })).status).toBe(404)
+  }
+  finally {
+    await stop()
+  }
+})

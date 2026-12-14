@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FluffmindButton, FluffmindConfirmDialog, FluffmindRadioGroup, FluffmindTextField, useToast } from '@fluffmind/design-system/src/components'
+import { FluffmindButton, FluffmindCheckbox, FluffmindConfirmDialog, FluffmindRadioGroup, FluffmindTextField, useToast } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
 import { syncApi, syncProbeApi } from '../../composables/useSyncTargets'
@@ -40,6 +40,10 @@ const id = ref(props.target?.id ?? newTargetId(kind.value, props.taken))
 const values = ref<Record<string, ModuleValue>>(props.target ? targetValues(schema.value, props.target.settings) : {})
 const mode = ref<SyncMode>(props.target?.mode ?? (props.twoWay ? 'backup' : 'sync'))
 const interval = ref(String(props.target?.interval ?? 5))
+// Chosen when the target is added (card sync-5): turning it on or off later waits for the owner.
+const encrypt = ref(props.target?.encrypt ?? false)
+const keyReady = ref(false)
+const addable = computed(() => !!id.value.trim() && (!encrypt.value || keyReady.value))
 const secrets = computed(() => Object.fromEntries(Object.entries(props.target?.secrets ?? {}).map(([k, v]) => [k, v.set])))
 // Ids, so two forms on the page never share a field id.
 const formId = computed(() => `${kind.value}-${props.target?.id ?? 'new'}`)
@@ -145,7 +149,7 @@ async function submit(anyway = false) {
       await save()
       return
     }
-    const created = await $fetch<SyncTarget>(syncApi(props.vault), { method: 'POST', body: { id: id.value.trim(), kind: kind.value, ...body() } })
+    const created = await $fetch<SyncTarget>(syncApi(props.vault), { method: 'POST', body: { id: id.value.trim(), kind: kind.value, encrypt: encrypt.value, ...body() } })
     emit('created', created)
     toast.show(t('settings.sync.added', { name: `${kindName(created.kind)} — ${created.id}` }))
   }
@@ -206,6 +210,10 @@ defineExpose({ focusForm })
     <p v-if="status?.error" class="help sync-error">
       {{ status.error }}
     </p>
+    <p v-if="target.encrypt" class="help sync-encrypted" data-testid="sync-encrypted">
+      <span class="i-lucide-lock" aria-hidden="true" />
+      {{ t('settings.sync.encrypted') }}
+    </p>
 
     <div v-if="waiting" class="sync-plan" data-testid="sync-plan">
       <p>{{ t(`settings.sync.waiting.${status!.status}`) }} {{ plan }}</p>
@@ -258,6 +266,9 @@ defineExpose({ focusForm })
       </div>
       <div class="field">
         <FluffmindTextField :id="`sync-${formId}-interval`" v-model="interval" type="number" :label="t('settings.sync.every')" :help="t('settings.sync.everyHelp')" />
+      </div>
+      <div class="field">
+        <FluffmindCheckbox :id="`sync-${formId}-encrypt`" :model-value="target.encrypt" disabled :label="t('settings.sync.encrypt')" :help="t('settings.sync.encryptFixed')" />
       </div>
       <div class="setting-actions">
         <FluffmindButton :disabled="busy" @click="submit()">
@@ -317,8 +328,12 @@ defineExpose({ focusForm })
     <div class="field">
       <FluffmindTextField id="sync-add-interval" v-model="interval" type="number" :label="t('settings.sync.every')" :help="t('settings.sync.everyHelp')" />
     </div>
+    <div class="field">
+      <FluffmindCheckbox id="sync-add-encrypt" v-model="encrypt" :disabled="busy" :label="t('settings.sync.encrypt')" :help="t('settings.sync.encryptHelp')" />
+    </div>
+    <SettingsSyncKey v-if="encrypt" v-model:ready="keyReady" :vault="vault" :disabled="busy" />
     <div class="setting-actions">
-      <FluffmindButton :disabled="busy || !id.trim()" @click="submit()">
+      <FluffmindButton :disabled="busy || !addable" @click="submit()">
         {{ t('settings.sync.addAction') }}
       </FluffmindButton>
       <FluffmindButton variant="secondary" :disabled="busy" @click="test">
@@ -332,7 +347,7 @@ defineExpose({ focusForm })
     <p class="help sync-probe" :class="{ 'sync-error': probe && !probe.ok }" role="status">
       {{ probe?.text }}
     </p>
-    <FluffmindButton v-if="failed" variant="secondary" class="sync-anyway" :disabled="busy || !id.trim()" @click="submit(true)">
+    <FluffmindButton v-if="failed" variant="secondary" class="sync-anyway" :disabled="busy || !addable" @click="submit(true)">
       {{ t('settings.sync.addAnyway') }}
     </FluffmindButton>
   </section>
