@@ -872,10 +872,11 @@ async fn toggling_encryption_reuploads_then_deletes_the_old_form() {
     let (status, target) = set_encrypt(&env, "nas", true).await;
     assert_eq!(status, StatusCode::OK, "{target}");
     assert_eq!(target["encrypt"], true);
-    // A second toggle waits for this one to be applied.
-    let (status, body) = set_encrypt(&env, "nas", false).await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
-    assert_eq!(body["reason"], "reform-pending");
+    // Undone before any run: nothing staged stays; then on again.
+    assert_eq!(set_encrypt(&env, "nas", false).await.0, StatusCode::OK);
+    assert_eq!(env.run("nas").await["status"], "ok");
+    assert_eq!(files(&env.path("remote")), ["a.md", "b.md", "c.md"]);
+    assert_eq!(set_encrypt(&env, "nas", true).await.0, StatusCode::OK);
     // Edited there meanwhile: that copy is left.
     env.write("remote/c.md", "c, edited on the NAS");
     let outcome = env.run("nas").await;
@@ -883,6 +884,10 @@ async fn toggling_encryption_reuploads_then_deletes_the_old_form() {
     assert_eq!(outcome["summary"]["plan"]["upload"], 3, "{outcome}");
     assert_eq!(outcome["summary"]["plan"]["deleteRemote"], 3, "{outcome}");
     assert_eq!(files(&env.path("remote")), ["a.md", "b.md", "c.md"]);
+    // Once a run started applying it, a second toggle waits for it.
+    let (status, body) = set_encrypt(&env, "nas", false).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["reason"], "reform-pending");
     let outcome = env.confirm("nas").await;
     assert_eq!(outcome["status"], "ok", "{outcome}");
     assert_eq!(outcome["summary"]["pushed"], 3, "{outcome}");
@@ -969,6 +974,40 @@ async fn an_old_form_copy_stays_while_its_file_cannot_be_reuploaded() {
     assert_eq!(outcome["summary"]["deletedRemote"], 1, "{outcome}");
     assert_eq!(files(&env.path("remote")), ["a.md.age", "big.pdf"]);
     assert_eq!(env.read("remote/big.pdf").unwrap(), "small for now");
+}
+
+/// Review of #336 (round 5): copies staged by a toggle belong to the location they were synced
+/// to. The target moved elsewhere before its next run: nothing there is deleted or listed.
+#[tokio::test]
+async fn staged_old_form_copies_stay_behind_when_the_target_moves() {
+    let env = Env::new("");
+    env.write("notes/a.md", "a");
+    env.target("nas", "backup", "remote").await;
+    assert_eq!(env.run("nas").await["status"], "ok");
+    new_key(&env).await;
+    assert_eq!(set_encrypt(&env, "nas", true).await.0, StatusCode::OK);
+    // The new folder holds an identical plain copy this target never wrote.
+    env.write("elsewhere/a.md", "a");
+    let folder = env.path("elsewhere").display().to_string();
+    let uri = format!("{TARGETS}/nas");
+    let body = json!({ "settings": { "folder": folder } });
+    let (status, answer) = env.call(Method::PATCH, &uri, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let outcome = env.run("nas").await;
+    let outcome = match outcome["status"].as_str() {
+        Some("ok") => outcome,
+        _ => env.confirm("nas").await,
+    };
+    assert_eq!(outcome["status"], "ok", "{outcome}");
+    assert_eq!(outcome["summary"]["deletedRemote"], 0, "{outcome}");
+    assert!(
+        outcome["summary"]["skipped"]
+            .as_array()
+            .is_none_or(|s| s.is_empty()),
+        "{outcome}"
+    );
+    assert_eq!(env.read("elsewhere/a.md").unwrap(), "a");
+    assert_eq!(files(&env.path("remote")), ["a.md"]);
 }
 
 /// The 25 MiB cap applies to plaintext both ways: a file its uploader may send (exactly 25 MiB,

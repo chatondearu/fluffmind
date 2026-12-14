@@ -199,7 +199,7 @@ const MIGRATIONS: [&str; 30] = [
     "CREATE TABLE sync_credential (vault TEXT NOT NULL, target TEXT NOT NULL, field TEXT NOT NULL, value TEXT NOT NULL, origin TEXT NOT NULL, PRIMARY KEY (vault, target, field))",
     "CREATE TABLE sync_origin (vault TEXT NOT NULL, target TEXT NOT NULL, origin TEXT NOT NULL, admin INTEGER NOT NULL, PRIMARY KEY (vault, target))",
     "CREATE TABLE sync_key (vault TEXT PRIMARY KEY, identity TEXT NOT NULL, recipient TEXT NOT NULL, created_at INTEGER NOT NULL)",
-    "CREATE TABLE sync_reform (vault TEXT NOT NULL, target TEXT NOT NULL, path TEXT NOT NULL, raw TEXT NOT NULL, tag TEXT NOT NULL, left_there INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (vault, target, path))",
+    "CREATE TABLE sync_reform (vault TEXT NOT NULL, target TEXT NOT NULL, path TEXT NOT NULL, raw TEXT NOT NULL, tag TEXT NOT NULL, left_there INTEGER NOT NULL DEFAULT 0, location TEXT NOT NULL, PRIMARY KEY (vault, target, path))",
 ];
 
 /// What a session row is: a browser's cookie, or a device credential (RS1), sent only as

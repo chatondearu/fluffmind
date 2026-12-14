@@ -115,6 +115,12 @@ impl Store {
             params![vault, target],
         )
         .map_err(|e| e.to_string())?;
+        // Old-form copies staged for another location are not there (review of #336, round 5).
+        tx.execute(
+            "DELETE FROM sync_reform WHERE vault = ?1 AND target = ?2 AND location != ?3",
+            params![vault, target, location],
+        )
+        .map_err(|e| e.to_string())?;
         tx.execute(
             "INSERT INTO sync_run (vault, target, status, location) VALUES (?1, ?2, 'never', ?3) \
              ON CONFLICT (vault, target) DO UPDATE SET location = excluded.location",
@@ -335,12 +341,14 @@ impl Store {
     /// Encryption turned on or off (T1a): every synced file's remote copy in the old form (`raw`,
     /// `sealed_before` adding `.age`) is kept with its tag, to delete once re-uploaded. A copy left
     /// there earlier in the form the target now writes goes from the list (a plain remote file
-    /// again); one still pending refuses (`false`): the last change is not applied yet.
+    /// again); one still pending refuses (`false`): the last change is not applied yet. Rows
+    /// carry the target's new `location`: a run elsewhere drops them (`reset_sync_state`).
     pub(crate) fn stage_reform(
         &self,
         vault: &str,
         target: &str,
         sealed_before: bool,
+        location: &str,
     ) -> Result<bool, String> {
         let mut conn = self.conn();
         let tx = conn.transaction().map_err(|e| e.to_string())?;
@@ -363,14 +371,25 @@ impl Store {
         )
         .map_err(|e| e.to_string())?;
         tx.execute(
-            "INSERT OR REPLACE INTO sync_reform (vault, target, path, raw, tag) \
+            "INSERT OR REPLACE INTO sync_reform (vault, target, path, raw, tag, location) \
              SELECT vault, target, path, CASE WHEN ?3 THEN path || '.age' ELSE path END, \
-             remote_tag FROM sync_state WHERE vault = ?1 AND target = ?2",
-            params![vault, target, sealed_before],
+             remote_tag, ?4 FROM sync_state WHERE vault = ?1 AND target = ?2",
+            params![vault, target, sealed_before, location],
         )
         .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
         Ok(true)
+    }
+
+    /// A change of encryption undone before any run applied it: nothing staged is deleted.
+    pub(crate) fn drop_reform(&self, vault: &str, target: &str) -> Result<(), String> {
+        self.conn()
+            .execute(
+                "DELETE FROM sync_reform WHERE vault = ?1 AND target = ?2",
+                params![vault, target],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 
     /// The target's old-form copies: `(path, raw, tag, left_there)`.
