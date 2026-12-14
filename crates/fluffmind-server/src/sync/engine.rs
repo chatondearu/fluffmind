@@ -14,8 +14,8 @@ use super::plan::{self, Action};
 use super::schedule::Ended;
 use super::store::StateRow;
 use super::{
-    fingerprint, hash, redact, settings_for, BackendError, BackendSpec, Put, RemoteEntry, Settings,
-    SyncBackend, Tag,
+    fingerprint, hash, net, redact, settings_for, BackendError, BackendSpec, Put, RemoteEntry,
+    Settings, SyncBackend, Tag,
 };
 use crate::attachments::is_attachment;
 use crate::auth::Store;
@@ -152,10 +152,16 @@ async fn run_once(
             .reset_sync_state(vault_id, target_id, &location)
             .map_err(db)?;
     }
+    let origin = super::origin(spec.module, &target.settings);
+    let rule = net::rule_for(state, store, vault_id, target_id, &origin);
+    if let Err(e) = net::check_target(spec.module, &target, &rule) {
+        return Ok(Outcome::stopped("error", e));
+    }
     let settings = settings_for(
         spec.module,
         &target,
         store.sync_secrets(vault_id, target_id).map_err(db)?,
+        rule,
     );
     let missing: Vec<&str> = spec
         .module

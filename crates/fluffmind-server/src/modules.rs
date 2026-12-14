@@ -167,7 +167,7 @@ pub(crate) fn routes(test_module: bool) -> Router<Shared> {
 }
 
 /// An admin of a team instance; the solo owner and the core's bearer token otherwise.
-fn is_admin(state: &AppState, caller: &Option<Extension<Member>>) -> bool {
+pub(crate) fn is_admin(state: &AppState, caller: &Option<Extension<Member>>) -> bool {
     match (&state.team, caller) {
         (Some(_), Some(Extension(m))) => m.admin,
         _ => true,

@@ -2612,3 +2612,91 @@ async fn sync_targets_are_configured_by_owners_and_run_by_writers() {
     let answer = send(Method::DELETE, &target, body(), &owner).await;
     assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
 }
+
+/// Where a team target may point (ADR-031 § 3, Q11a): a non-admin owner names `https` only and
+/// never a local or private address, unless an admin listed the origin; an admin follows the
+/// solo rule, and an origin an admin saved keeps that rule until someone else changes it.
+#[tokio::test]
+async fn sync_target_origins_follow_who_saved_them() {
+    let fixture = team();
+    let app = &fixture.app;
+    let send = |method: Method, uri: &str, body: Option<Value>, cookie: &str| {
+        call(app, request(&method, uri, body, Some(cookie)))
+    };
+    let on = || Some(json!({ "enabled": true }));
+    let admin = sign_in(app, "admin").await;
+    let owner = sign_in(app, "owner").await;
+    send(Method::PUT, "/api/admin/modules/folder", on(), &admin).await;
+    send(Method::PUT, "/api/vaults/handbook/modules/folder", on(), &owner).await;
+    let remote = fixture.root.path().join("remote");
+    std::fs::create_dir_all(&remote).unwrap();
+    let targets = "/api/vaults/handbook/sync/targets";
+    let target = |id: &str, url: &str| {
+        Some(json!({
+            "id": id, "kind": "folder", "mode": "backup",
+            "settings": { "folder": remote.display().to_string(), "url": url },
+        }))
+    };
+    let mut n = 0;
+    let mut create = |url: &'static str, who: &'static str| {
+        n += 1;
+        let (id, body) = (format!("t{n}"), target(&format!("t{n}"), url));
+        let cookie = if who == "admin" { &admin } else { &owner };
+        async move { (id, send(Method::POST, targets, body, cookie).await) }
+    };
+
+    // A non-admin owner: https only, no local or private address (a name is checked on connect).
+    for url in [
+        "http://10.0.0.5:9000",
+        "http://127.0.0.1:9000",
+        "https://127.0.0.1:9443",
+        "https://192.168.1.10",
+        "https://[::ffff:192.168.0.1]",
+        "https://100.64.0.7",
+    ] {
+        let (_, answer) = create(url, "owner").await;
+        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{url}: {}", answer.text);
+    }
+    for url in ["https://s3.example.com", "https://localhost:9443"] {
+        let (_, answer) = create(url, "owner").await;
+        assert_eq!(answer.status, StatusCode::CREATED, "{url}: {}", answer.text);
+    }
+
+    // An admin follows the solo rule; the owner may then edit that target, not repoint it.
+    let (lan, answer) = create("http://127.0.0.1:9000", "admin").await;
+    assert_eq!(answer.status, StatusCode::CREATED, "{}", answer.text);
+    let lan = format!("{targets}/{lan}");
+    let patch = |settings: Value| Some(json!({ "interval": 15, "settings": settings }));
+    let answer = send(Method::PATCH, &lan, patch(json!({})), &owner).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    let answer = send(Method::POST, &format!("{lan}/probe"), Some(json!({})), &owner).await;
+    assert_eq!(answer.json()["ok"], true, "{}", answer.text);
+    let moved = patch(json!({ "url": "http://127.0.0.2:9000" }));
+    let answer = send(Method::PATCH, &lan, moved, &owner).await;
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{}", answer.text);
+
+    // Pointed elsewhere by the owner, its rule is the owner's from then on.
+    let answer = send(
+        Method::PATCH,
+        &lan,
+        patch(json!({ "url": "https://s3.example.com" })),
+        &owner,
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    let back = patch(json!({ "url": "http://127.0.0.1:9000" }));
+    let answer = send(Method::PATCH, &lan, back, &owner).await;
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{}", answer.text);
+
+    // An origin an admin lists lifts the address check, never the https one.
+    let config = fixture.root.path().join("data/fluffmind.toml");
+    let mut text = std::fs::read_to_string(&config).unwrap();
+    text.push_str("\n[sync]\nallowed_origins = [\"https://10.0.0.5:9000\"]\n");
+    std::fs::write(&config, text).unwrap();
+    let (_, answer) = create("https://10.0.0.5:9000", "owner").await;
+    assert_eq!(answer.status, StatusCode::CREATED, "{}", answer.text);
+    let (_, answer) = create("https://10.0.0.5:9001", "owner").await;
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{}", answer.text);
+    let (_, answer) = create("http://10.0.0.5:9000", "owner").await;
+    assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{}", answer.text);
+}

@@ -251,11 +251,43 @@ impl Store {
             .map_err(|e| e.to_string())
     }
 
-    /// A removed target: its state, its last run and its credentials go.
+    /// The origin the target was last saved with, and whether an admin saved it.
+    pub(crate) fn sync_origin(
+        &self,
+        vault: &str,
+        target: &str,
+    ) -> Result<Option<(String, bool)>, String> {
+        self.conn()
+            .query_row(
+                "SELECT origin, admin FROM sync_origin WHERE vault = ?1 AND target = ?2",
+                params![vault, target],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())
+    }
+
+    pub(crate) fn set_sync_origin(
+        &self,
+        vault: &str,
+        target: &str,
+        origin: &str,
+        admin: bool,
+    ) -> Result<(), String> {
+        self.conn()
+            .execute(
+                "INSERT OR REPLACE INTO sync_origin (vault, target, origin, admin) VALUES (?1, ?2, ?3, ?4)",
+                params![vault, target, origin, admin],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// A removed target: its state, its last run, its credentials and its origin rule go.
     pub(crate) fn forget_sync_target(&self, vault: &str, target: &str) -> Result<(), String> {
         let mut conn = self.conn();
         let tx = conn.transaction().map_err(|e| e.to_string())?;
-        for table in ["sync_state", "sync_run", "sync_credential"] {
+        for table in ["sync_state", "sync_run", "sync_credential", "sync_origin"] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE vault = ?1 AND target = ?2"),
                 params![vault, target],
