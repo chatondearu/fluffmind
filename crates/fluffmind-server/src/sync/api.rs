@@ -247,7 +247,12 @@ fn stage_reform(
         return Ok(());
     }
     store
-        .stage_reform(vault, &old.id, old.encrypt)
+        .stage_reform(
+            vault,
+            &old.id,
+            old.encrypt,
+            &super::fingerprint(spec.module, target),
+        )
         .map(|_| ())
         .map_err(team::server_error)
 }
@@ -446,7 +451,14 @@ async fn update(
         let slot = state.syncs.slot(&vault, &id, engine::interval(&old));
         let _running = slot.running.lock().await;
         let pending = store.reform(&vault, &id).map_err(team::server_error)?;
-        if pending.iter().any(|(.., left)| !left) {
+        // No run since the last change (its location is not the saved one): undoing it drops
+        // what it staged, and the state is still the location's it goes back to.
+        let last = store.sync_run(&vault, &id).map_err(team::server_error)?;
+        let applied = last.and_then(|run| run.location).as_deref()
+            == Some(super::fingerprint(spec.module, &old).as_str());
+        if !applied {
+            store.drop_reform(&vault, &id).map_err(team::server_error)?;
+        } else if pending.iter().any(|(.., left)| !left) {
             return Err(ApiError(
                 StatusCode::CONFLICT,
                 "The last change of encryption is not applied yet: run this target first".into(),
