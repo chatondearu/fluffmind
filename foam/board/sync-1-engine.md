@@ -1,6 +1,6 @@
 ---
 title: "feat(server): sync engine (SyncBackend trait, sync_state, three-way planner, conflict copies, scheduler, one two-way source)"
-status: backlog
+status: in-review
 priority: P1
 updated: 2026-12-14
 blocked_by: [modules-0-registry]
@@ -50,37 +50,37 @@ edit, driven by a test `folder` backend.
 
 ## Acceptance
 
-- [ ] Every row of PRD-050's three-way table has a planner test in both modes. In `sync`: edit
+- [x] Every row of PRD-050's three-way table has a planner test in both modes. In `sync`: edit
       beats delete both ways; both sides changed with different bytes gives one original + one
       conflict copy, nothing lost. In `backup`: nothing is pulled or written locally.
-- [ ] With content roots set, a file outside them and a non-note, non-attachment file (`.canvas`)
+- [x] With content roots set, a file outside them and a non-note, non-attachment file (`.canvas`)
       are pushed, pulled and deleted by a sync; a symlink, a dot segment or a `..` path from the
       remote is refused.
-- [ ] Changing `folder`, `prefix`, `url` or `bucket` (API or `fluffmind.toml`) to a place missing
+- [x] Changing `folder`, `prefix`, `url` or `bucket` (API or `fluffmind.toml`) to a place missing
       most files drops the target's state, deletes nothing locally and asks for the dry-run confirm.
-- [ ] A stored secret is never sent to another origin; changing the origin needs it again.
-- [ ] A second two-way source on a vault is refused with a message naming the first; any number of
+- [x] A stored secret is never sent to another origin; changing the origin needs it again.
+- [x] A second two-way source on a vault is refused with a message naming the first; any number of
       backups are accepted.
-- [ ] A local delete is mirrored to the remote, in backup mode too, under the mass-delete guard
+- [x] A local delete is mirrored to the remote, in backup mode too, under the mass-delete guard
       (Q1a).
-- [ ] A run that would delete more than 50 % of the synced files or more than 500 files pauses the
+- [x] A run that would delete more than 50 % of the synced files or more than 500 files pauses the
       target until `confirm`, in both directions (Q2a); a first run into a non-empty vault answers a
       dry-run summary and waits.
-- [ ] A listing that fails part-way (one folder or one page) aborts the run: no delete on either
+- [x] A listing that fails part-way (one folder or one page) aborts the run: no delete on either
       side, the run is failed and backs off.
-- [ ] Local move (Q3a), under ADR-031 § 2.4:
-  - [ ] one synced path gone and one new path with the same hash (≥ 1 KiB), source unchanged on the
+- [x] Local move (Q3a), under ADR-031 § 2.4:
+  - [x] one synced path gone and one new path with the same hash (≥ 1 KiB), source unchanged on the
         remote and destination absent there → one `rename`, made outside the app too;
-  - [ ] the source was edited on the remote by another device → no `rename`; the remote edit is
+  - [x] the source was edited on the remote by another device → no `rename`; the remote edit is
         pulled back to the old path (edit beats delete) and the new path is pushed: nothing lost;
-  - [ ] the destination already exists on the remote → no `rename`, the remote file is not
+  - [x] the destination already exists on the remote → no `rename`, the remote file is not
         overwritten (conflict per the table);
-  - [ ] two deleted paths, or two new paths, share the hash (duplicates), or the file is empty or
+  - [x] two deleted paths, or two new paths, share the hash (duplicates), or the file is empty or
         under 1 KiB → delete + create, no pairing;
-  - [ ] the backend's `rename` answers `Unsupported` or fails → delete + create.
-- [ ] Engine writes do not trigger a new run; a move job holding the lock makes the batch wait.
-- [ ] No secret in any answer or log line (test); removing a target deletes its credentials and state.
-- [ ] `cargo fmt --check`, `clippy -D warnings`, `cargo test` green; `pnpm run parity` unchanged.
+  - [x] the backend's `rename` answers `Unsupported` or fails → delete + create.
+- [x] Engine writes do not trigger a new run; a move job holding the lock makes the batch wait.
+- [x] No secret in any answer or log line (test); removing a target deletes its credentials and state.
+- [x] `cargo fmt --check`, `clippy -D warnings`, `cargo test` green; `pnpm run parity` unchanged.
 
 ## Guard tests
 
@@ -89,3 +89,16 @@ edit, driven by a test `folder` backend.
   (debounce, backoff, `signed-out`), config check, route tables `tests/solo_lock.rs` /
   `tests/team_mode.rs`.
 - No e2e here (no UI): sync-6.
+
+## Delivery notes (sync-1 PR)
+
+- `sync/folder.rs` is compiled in but registered only by `Config::test_module` (as
+  `modules::TEST_MODULE`), never in `sync::BACKENDS` / `modules::BUILTIN`: no cargo feature.
+- The vault's sync write path has write and delete; no local move. A remote move arrives as a
+  delete + create (the planner pairs local moves only, Q3a). Emptied local folders stay.
+- Each local write takes the vault lock on its own (a batch of one), re-checking the expected hash.
+- Engine writes send their SSE events without arming the debounce (`AppState::emit_from_sync`);
+  edits made outside the app are caught by the interval run.
+- The GitHub tree check in pulls is unreachable today (a GitHub vault is already its two-way source,
+  B3a; backup never pulls) but kept cheap for sync-2/3.
+- Routes: `POST …/run` and every `GET` need `write`; `probe`, `confirm` and the rest `owner`.

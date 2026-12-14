@@ -14,6 +14,13 @@
 //! update_interval = 10   # optional: minutes between fetches (5 when absent)
 //! modules = ["webdav"]   # optional (ADR-031): modules switched on for this vault (its owners)
 //!
+//! [[vaults.sync]]        # optional (ADR-031 § 2): a sync target of the vault above
+//! id = "nas"
+//! kind = "webdav"        # a sync module's id
+//! mode = "backup"        # "backup" | "sync" (one two-way source per vault, B3a)
+//! interval = 5           # optional: minutes between runs (5 when absent)
+//! url = "https://…"      # the module's non-secret settings (secrets live in fluffmind.db)
+//!
 //! [modules]            # optional (ADR-031, `modules.rs`): the instance allowlist (admins)
 //! enabled = ["webdav"]
 //!
@@ -35,12 +42,14 @@
 //!
 //! A data dir that never had a vault gets vault `notes` on `serve` (`ensure_default_vault`).
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::auth::{check_hash, Lock, Secret, MAX_PIN_FIELDS};
 use crate::forward::ForwardAuth;
@@ -77,6 +86,131 @@ pub struct VaultEntry {
     /// The modules switched on for this vault (ADR-031 § 1), as written: an id the instance
     /// does not allow (or does not know) is kept and inactive (`modules.rs`).
     pub modules: Vec<String>,
+    /// Its sync targets (`[[vaults.sync]]`, ADR-031 § 2), in file order.
+    pub sync: Vec<SyncTarget>,
+}
+
+/// How a sync target runs (PRD-050 B1a).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SyncMode {
+    /// One way: local → remote; the remote is never read but to compare.
+    #[default]
+    Backup,
+    /// Two ways, three-way compare against the last synced state.
+    Sync,
+}
+
+impl SyncMode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Backup => "backup",
+            Self::Sync => "sync",
+        }
+    }
+}
+
+/// Minutes between two runs of a target without `interval` (B6a).
+pub const DEFAULT_SYNC_INTERVAL: u64 = 5;
+/// The longest `interval`: one day.
+pub const MAX_SYNC_INTERVAL: u64 = 24 * 60;
+/// Keys of a `[[vaults.sync]]` table that are not module settings.
+pub(crate) const SYNC_KEYS: [&str; 5] = ["id", "kind", "mode", "interval", "encrypt"];
+
+/// A `[[vaults.sync]]` table (ADR-031 § 2.1): `settings` are its module's non-secret fields as
+/// written (strings, integers, booleans); the module's schema checks them when the target runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncTarget {
+    pub id: String,
+    pub kind: String,
+    pub mode: SyncMode,
+    pub interval_minutes: u64,
+    /// Reserved for `age` encryption (sync-5): only `false` is accepted until then.
+    pub encrypt: bool,
+    pub settings: BTreeMap<String, Value>,
+}
+
+#[derive(Deserialize)]
+struct RawSyncTarget {
+    id: String,
+    kind: String,
+    mode: SyncMode,
+    #[serde(default)]
+    interval: Option<u64>,
+    #[serde(default)]
+    encrypt: bool,
+    #[serde(flatten)]
+    settings: BTreeMap<String, toml::Value>,
+}
+
+impl RawSyncTarget {
+    fn target(self) -> Result<SyncTarget, String> {
+        let id = self.id;
+        if !is_valid_id(&id) || !is_valid_id(&self.kind) {
+            return Err(format!(
+                "sync target \"{id}\": id and kind must use letters, digits, \".\", \"_\" or \"-\""
+            ));
+        }
+        let interval_minutes = self.interval.unwrap_or(DEFAULT_SYNC_INTERVAL);
+        if !(1..=MAX_SYNC_INTERVAL).contains(&interval_minutes) {
+            return Err(format!(
+                "sync target \"{id}\": interval must be 1 to {MAX_SYNC_INTERVAL} minutes"
+            ));
+        }
+        if self.encrypt {
+            return Err(format!(
+                "sync target \"{id}\": encryption is not available yet (encrypt = true)"
+            ));
+        }
+        let mut settings = BTreeMap::new();
+        for (key, value) in self.settings {
+            let value = match value {
+                toml::Value::String(s) => Value::String(s),
+                toml::Value::Integer(n) => Value::from(n),
+                toml::Value::Boolean(b) => Value::Bool(b),
+                _ => {
+                    return Err(format!(
+                        "sync target \"{id}\": {key} must be a string, a number or true/false"
+                    ))
+                }
+            };
+            settings.insert(key, value);
+        }
+        Ok(SyncTarget {
+            id,
+            kind: self.kind,
+            mode: self.mode,
+            interval_minutes,
+            encrypt: false,
+            settings,
+        })
+    }
+}
+
+/// B3a: at most one two-way source per vault (Git `sync` or a GitHub vault, or one target with
+/// `mode = "sync"`), any number of backups. The error names the source already there.
+fn check_two_way(
+    git: GitMode,
+    remote: Option<&GitRemote>,
+    targets: &[SyncTarget],
+) -> Result<(), String> {
+    let git = match (remote, git) {
+        (Some(_), _) => Some("its GitHub repository".to_string()),
+        (None, GitMode::Sync) => Some("Git (git = \"sync\")".to_string()),
+        _ => None,
+    };
+    let mut sources = git.into_iter().chain(
+        targets
+            .iter()
+            .filter(|t| t.mode == SyncMode::Sync)
+            .map(|t| format!("sync target \"{}\"", t.id)),
+    );
+    match (sources.next(), sources.next()) {
+        (Some(first), Some(second)) => Err(format!(
+            "{second} cannot sync two ways: the vault already syncs two ways with {first} (a vault has one two-way source; add it as a backup)"
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// The templates folder of a vault without a `templates` key (PRD-049 § 6).
@@ -186,6 +320,8 @@ struct RawVault {
     update_interval: Option<u64>,
     #[serde(default)]
     modules: Vec<String>,
+    #[serde(default)]
+    sync: Vec<RawSyncTarget>,
 }
 
 impl RawVault {
@@ -296,6 +432,19 @@ pub fn parse_entries(text: &str, base: &Path) -> Result<Vec<VaultEntry>, String>
                 .map_err(|e| format!("{CONFIG_FILE}: vault \"{}\": {e}", vault.id))?,
             None => None,
         };
+        let in_vault = |e: String| format!("{CONFIG_FILE}: vault \"{}\": {e}", vault.id);
+        let mut sync: Vec<SyncTarget> = Vec::with_capacity(vault.sync.len());
+        for raw in vault.sync {
+            let target = raw.target().map_err(in_vault)?;
+            if sync.iter().any(|t| t.id == target.id) {
+                return Err(in_vault(format!(
+                    "duplicate sync target id \"{}\"",
+                    target.id
+                )));
+            }
+            sync.push(target);
+        }
+        check_two_way(vault.git, remote.as_ref(), &sync).map_err(in_vault)?;
         entries.push(VaultEntry {
             id: vault.id,
             name: vault
@@ -309,6 +458,7 @@ pub fn parse_entries(text: &str, base: &Path) -> Result<Vec<VaultEntry>, String>
             git_init: vault.git_init,
             remote,
             modules: vault.modules,
+            sync,
         });
     }
     Ok(entries)
@@ -385,6 +535,107 @@ pub fn with_vault_module(
     switch_in(list, id, on);
     if list.is_empty() {
         table.remove("modules");
+    }
+    Ok(Some(doc.to_string()))
+}
+
+/// `text` with the sync target `target.id` of the existing entry `vault` added (at the end) or
+/// replaced in place: its keys rewritten, its comments kept. `None` when there is no entry.
+pub fn with_sync_target(
+    text: &str,
+    vault: &str,
+    target: &SyncTarget,
+) -> Result<Option<String>, String> {
+    let mut doc = edit(text)?;
+    let tables = vault_tables(&mut doc)?;
+    let Some(entry) = tables
+        .iter_mut()
+        .find(|t| t.get("id").and_then(|v| v.as_str()) == Some(vault))
+    else {
+        return Ok(None);
+    };
+    let list = entry
+        .entry("sync")
+        .or_insert(toml_edit::Item::ArrayOfTables(Default::default()))
+        .as_array_of_tables_mut()
+        .ok_or_else(|| format!("{CONFIG_FILE}: vault \"{vault}\": sync must be [[vaults.sync]]"))?;
+    let index = list
+        .iter()
+        .position(|t| t.get("id").and_then(|v| v.as_str()) == Some(target.id.as_str()));
+    let table = match index {
+        Some(i) => list.get_mut(i).expect("position is in range"),
+        None => {
+            list.push(toml_edit::Table::new());
+            list.get_mut(list.len() - 1).expect("just pushed")
+        }
+    };
+    let keep: Vec<String> = table
+        .iter()
+        .map(|(key, _)| key.to_string())
+        .filter(|key| !SYNC_KEYS.contains(&key.as_str()) && !target.settings.contains_key(key))
+        .collect();
+    for key in keep {
+        table.remove(&key);
+    }
+    // A value written as it already is keeps its line's comment.
+    let set = |table: &mut toml_edit::Table, key: &str, value: toml_edit::Value| {
+        use toml_edit::Value as V;
+        let same = match (table.get(key).and_then(toml_edit::Item::as_value), &value) {
+            (Some(V::String(a)), V::String(b)) => a.value() == b.value(),
+            (Some(V::Integer(a)), V::Integer(b)) => a.value() == b.value(),
+            (Some(V::Boolean(a)), V::Boolean(b)) => a.value() == b.value(),
+            _ => false,
+        };
+        if !same {
+            table.insert(key, toml_edit::Item::Value(value));
+        }
+    };
+    set(table, "id", target.id.as_str().into());
+    set(table, "kind", target.kind.as_str().into());
+    set(table, "mode", target.mode.name().into());
+    if target.interval_minutes == DEFAULT_SYNC_INTERVAL {
+        table.remove("interval");
+    } else {
+        set(table, "interval", (target.interval_minutes as i64).into());
+    }
+    table.remove("encrypt");
+    for (key, value) in &target.settings {
+        let value: toml_edit::Value = match value {
+            Value::Bool(b) => (*b).into(),
+            Value::Number(n) => n.as_i64().ok_or("settings hold integers")?.into(),
+            Value::String(s) => s.as_str().into(),
+            _ => return Err(format!("{key} must be a string, a number or true/false")),
+        };
+        set(table, key, value);
+    }
+    Ok(Some(doc.to_string()))
+}
+
+/// `text` without the sync target `id` of the entry `vault`; `None` when either is missing.
+pub fn without_sync_target(text: &str, vault: &str, id: &str) -> Result<Option<String>, String> {
+    let mut doc = edit(text)?;
+    let tables = vault_tables(&mut doc)?;
+    let Some(entry) = tables
+        .iter_mut()
+        .find(|t| t.get("id").and_then(|v| v.as_str()) == Some(vault))
+    else {
+        return Ok(None);
+    };
+    let Some(list) = entry
+        .get_mut("sync")
+        .and_then(toml_edit::Item::as_array_of_tables_mut)
+    else {
+        return Ok(None);
+    };
+    let Some(index) = list
+        .iter()
+        .position(|t| t.get("id").and_then(|v| v.as_str()) == Some(id))
+    else {
+        return Ok(None);
+    };
+    list.remove(index);
+    if list.is_empty() {
+        entry.remove("sync");
     }
     Ok(Some(doc.to_string()))
 }
@@ -1033,6 +1284,7 @@ mod tests {
                     git_init: true,
                     remote: None,
                     modules: vec![],
+                    sync: vec![],
                 },
                 VaultEntry {
                     id: "b".into(),
@@ -1733,5 +1985,86 @@ mod tests {
         )
         .unwrap();
         assert_eq!(load_lock(dir.path()).unwrap().unwrap().pin_length, None);
+    }
+
+    #[test]
+    fn sync_targets_parse_and_keep_one_two_way_source() {
+        let base = Path::new("/data");
+        let text = "[[vaults]]\nid = \"n\" # mine\npath = \"/srv/n\"\n\n[[vaults.sync]]\nid = \"nas\" # the NAS\nkind = \"webdav\"\nmode = \"sync\"\nurl = \"https://nas\"\nport = 8443\n\n[[vaults.sync]]\nid = \"b2\"\nkind = \"s3\"\nmode = \"backup\"\ninterval = 60\n";
+        let entries = parse(text, base).unwrap();
+        let sync = &entries[0].sync;
+        assert_eq!(sync.len(), 2);
+        assert_eq!(
+            (sync[0].mode, sync[0].interval_minutes),
+            (SyncMode::Sync, DEFAULT_SYNC_INTERVAL)
+        );
+        assert_eq!(sync[0].settings["url"], "https://nas");
+        assert_eq!(sync[0].settings["port"], 8443);
+        assert_eq!(
+            (sync[1].mode, sync[1].interval_minutes),
+            (SyncMode::Backup, 60)
+        );
+
+        // B3a: a second two-way source names the first; backups are always fine.
+        let second = text.replace("mode = \"backup\"", "mode = \"sync\"");
+        let error = parse(&second, base).unwrap_err();
+        assert!(
+            error.contains("sync target \"b2\"") && error.contains("sync target \"nas\""),
+            "{error}"
+        );
+        let git = text.replace("path = \"/srv/n\"", "path = \"/srv/n\"\ngit = \"sync\"");
+        let error = parse(&git, base).unwrap_err();
+        assert!(error.contains("Git (git = \"sync\")"), "{error}");
+        let backups = git.replace("mode = \"sync\"", "mode = \"backup\"");
+        assert_eq!(parse(&backups, base).unwrap()[0].sync.len(), 2);
+        let github = backups.replace(
+            "git = \"sync\"",
+            "remote = \"git@github.com:o/r.git\"\nbranch = \"main\"",
+        );
+        assert!(parse(&github, base).is_ok());
+        let github = github.replacen("mode = \"backup\"", "mode = \"sync\"", 1);
+        let error = parse(&github, base).unwrap_err();
+        assert!(error.contains("GitHub repository"), "{error}");
+
+        for bad in [
+            "mode = \"mirror\"",
+            "mode = \"sync\"\ninterval = 0",
+            "mode = \"sync\"\nencrypt = true",
+            "mode = \"sync\"\nnested = { a = 1 }",
+        ] {
+            let text = text.replacen("mode = \"sync\"", bad, 1);
+            assert!(parse(&text, base).is_err(), "{bad}");
+        }
+        let duplicate = text.replace("id = \"b2\"", "id = \"nas\"");
+        assert!(parse(&duplicate, base).unwrap_err().contains("duplicate"));
+
+        // Edits keep comments and unknown keys elsewhere; a replaced target drops its old keys.
+        let mut nas = sync[0].clone();
+        nas.settings.remove("port");
+        nas.mode = SyncMode::Backup;
+        let edited = with_sync_target(text, "n", &nas).unwrap().unwrap();
+        assert!(
+            edited.contains("# mine") && edited.contains("# the NAS"),
+            "{edited}"
+        );
+        assert!(!edited.contains("port"), "{edited}");
+        let entries = parse(&edited, base).unwrap();
+        assert_eq!(entries[0].sync[0], nas);
+        let added = SyncTarget {
+            id: "c".into(),
+            ..nas.clone()
+        };
+        let edited = with_sync_target(&edited, "n", &added).unwrap().unwrap();
+        assert_eq!(parse(&edited, base).unwrap()[0].sync.len(), 3);
+        let edited = without_sync_target(&edited, "n", "nas").unwrap().unwrap();
+        let ids: Vec<String> = parse(&edited, base).unwrap()[0]
+            .sync
+            .iter()
+            .map(|t| t.id.clone())
+            .collect();
+        assert_eq!(ids, ["b2", "c"]);
+        assert!(edited.contains("# mine"), "{edited}");
+        assert_eq!(with_sync_target(&edited, "x", &added).unwrap(), None);
+        assert_eq!(without_sync_target(&edited, "n", "x").unwrap(), None);
     }
 }

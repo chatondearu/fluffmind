@@ -381,6 +381,11 @@ async fn events(
                             event["reason"] = "attachment".into();
                             event["path"] = path.into();
                         }
+                        // A sync target's status changed (ADR-031 § 2): `target` is its id.
+                        Some(target) if change.change == "sync" => {
+                            event["reason"] = "sync".into();
+                            event["target"] = target.into();
+                        }
                         Some(id) => {
                             event["reason"] = "note-write".into();
                             event["noteId"] = id.into();

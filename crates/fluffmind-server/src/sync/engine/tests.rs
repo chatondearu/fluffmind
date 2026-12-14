@@ -1,0 +1,114 @@
+use std::path::PathBuf;
+
+use super::*;
+use crate::server::Config;
+
+#[test]
+fn conflict_copies_keep_the_extension() {
+    // 2026-12-13 10:15:00 UTC.
+    let secs = 1_797_156_900;
+    assert_eq!(
+        conflict_name("notes/idea.md", "nas", secs, 0),
+        "notes/idea.conflict-nas-20261213-101500.md"
+    );
+    assert_eq!(
+        conflict_name("photo.png", "nas", secs, 2),
+        "photo.conflict-nas-20261213-101500-2.png"
+    );
+    assert_eq!(
+        conflict_name("Makefile", "nas", secs, 0),
+        "Makefile.conflict-nas-20261213-101500"
+    );
+}
+
+#[test]
+fn only_plain_relative_remote_paths_are_safe() {
+    for ok in ["a.md", "notes/a b.md", "x/y/z.canvas"] {
+        assert!(safe_path(ok), "{ok}");
+    }
+    for bad in [
+        "",
+        "/a.md",
+        "a//b.md",
+        "../a.md",
+        "a/../b.md",
+        "./a.md",
+        "a\\b.md",
+    ] {
+        assert!(!safe_path(bad), "{bad}");
+    }
+}
+
+/// A solo instance with vault `notes` and a two-way `folder` target `nas` on `remote/`.
+fn setup() -> (tempfile::TempDir, Shared, PathBuf, PathBuf) {
+    let root = tempfile::tempdir().unwrap();
+    let base = root.path().canonicalize().unwrap();
+    for dir in ["data", "notes", "remote"] {
+        std::fs::create_dir_all(base.join(dir)).unwrap();
+    }
+    let toml = format!(
+        "[modules]\nenabled = [\"folder\"]\n\n[[vaults]]\nid = \"notes\"\npath = \"../notes\"\nmodules = [\"folder\"]\n\n[[vaults.sync]]\nid = \"nas\"\nkind = \"folder\"\nmode = \"sync\"\nfolder = \"{}\"\n",
+        base.join("remote").display()
+    );
+    std::fs::write(base.join("data/fluffmind.toml"), toml).unwrap();
+    let state = crate::server::state(Config {
+        vaults: crate::config::load_entries(&base.join("data")).unwrap(),
+        data_dir: Some(base.join("data")),
+        editable_vaults: true,
+        test_module: true,
+        ..Default::default()
+    })
+    .unwrap();
+    (root, state, base.join("notes"), base.join("remote"))
+}
+
+#[tokio::test]
+async fn a_pull_waits_for_the_vault_lock() {
+    let (_root, state, notes, remote) = setup();
+    std::fs::write(remote.join("a.md"), "# A\n").unwrap();
+    let vault = server::vault(&state, "notes").unwrap();
+    // A move job (ADR-028) holds the lock: the run lists and plans, then waits.
+    let held = vault.write_lock().lock_owned().await;
+    let task = tokio::spawn({
+        let state = state.clone();
+        async move { run(&state, "notes", "nas", false).await.map(|o| o.status) }
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!task.is_finished());
+    assert!(!notes.join("a.md").exists());
+    drop(held);
+    assert_eq!(task.await.unwrap().unwrap(), "ok");
+    assert_eq!(
+        std::fs::read_to_string(notes.join("a.md")).unwrap(),
+        "# A\n"
+    );
+}
+
+#[tokio::test]
+async fn engine_writes_never_schedule_a_run() {
+    let (_root, state, notes, remote) = setup();
+    std::fs::write(remote.join("a.md"), "# A\n").unwrap();
+    let mut events = state.events.subscribe();
+    assert_eq!(
+        run(&state, "notes", "nas", false).await.unwrap().status,
+        "ok"
+    );
+    assert!(notes.join("a.md").exists());
+    // The pull is announced to the SPA, and the target's status.
+    let first = events.try_recv().unwrap();
+    assert_eq!((first.change, first.id.as_deref()), ("created", Some("a")));
+    let last = events.try_recv().unwrap();
+    assert_eq!((last.change, last.id.as_deref()), ("sync", Some("nas")));
+    // Next run by interval, not 2 min after the pull.
+    let slot = state.syncs.slot("notes", "nas", Duration::from_secs(300));
+    let due = slot.timing().due().unwrap();
+    assert!(due > Instant::now() + Duration::from_secs(240));
+    // A write through the app does arm the debounce.
+    state.emit("notes", "changed", Some("a"));
+    let due = slot.timing().due().unwrap();
+    assert!(due < Instant::now() + Duration::from_secs(150));
+    // And the second run has nothing to do: the pulled file is in `sync_state`.
+    let outcome = run(&state, "notes", "nas", false).await.unwrap();
+    assert_eq!(outcome.summary["pushed"], 0, "{}", outcome.summary);
+    assert_eq!(outcome.summary["pulled"], 0, "{}", outcome.summary);
+}

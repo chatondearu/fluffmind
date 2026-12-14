@@ -60,6 +60,9 @@ pub struct Field {
     pub label: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub help: Option<&'static str>,
+    /// Part of a sync target's location (ADR-031 § 2.3): changing it resets the target's state.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub location: bool,
 }
 
 /// A module of the registry.
@@ -76,7 +79,7 @@ pub struct ModuleSpec {
 }
 
 /// The modules of the shipped binary: none yet (sync-2 adds `webdav`, sync-3 `s3`; Q8a: only
-/// they go behind the registry).
+/// they go behind the registry). A sync module also lists its backend in `sync::BACKENDS`.
 pub const BUILTIN: &[&ModuleSpec] = &[];
 
 /// A module for tests only (`server::Config::test_module`), never in the shipped registry: one
@@ -94,6 +97,7 @@ pub static TEST_MODULE: ModuleSpec = ModuleSpec {
             options: &[],
             label: "modules.test.url",
             help: None,
+            location: false,
         },
         Field {
             name: "password",
@@ -103,6 +107,7 @@ pub static TEST_MODULE: ModuleSpec = ModuleSpec {
             options: &[],
             label: "modules.test.password",
             help: None,
+            location: false,
         },
     ],
     i18n_prefix: "modules.test",

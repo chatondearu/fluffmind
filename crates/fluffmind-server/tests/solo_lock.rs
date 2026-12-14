@@ -258,6 +258,43 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
             "/api/vaults/default/modules/x",
             Some(json!({ "enabled": true })),
         ),
+        // ADR-031 § 2–3: sync targets (card sync-1).
+        (get.clone(), "/api/vaults/default/sync/targets", None),
+        (
+            Method::POST,
+            "/api/vaults/default/sync/targets",
+            Some(json!({ "id": "x", "kind": "folder", "mode": "backup" })),
+        ),
+        (
+            Method::PATCH,
+            "/api/vaults/default/sync/targets/x",
+            Some(json!({ "interval": 10 })),
+        ),
+        (
+            Method::DELETE,
+            "/api/vaults/default/sync/targets/x",
+            Some(json!({})),
+        ),
+        (
+            Method::POST,
+            "/api/vaults/default/sync/targets/x/run",
+            Some(json!({})),
+        ),
+        (
+            Method::POST,
+            "/api/vaults/default/sync/targets/x/probe",
+            Some(json!({})),
+        ),
+        (
+            Method::POST,
+            "/api/vaults/default/sync/targets/x/confirm",
+            Some(json!({})),
+        ),
+        (
+            get.clone(),
+            "/api/vaults/default/sync/targets/x/conflicts",
+            None,
+        ),
         (get.clone(), "/api/agent/workspace", None),
         (get.clone(), "/api/agent/notes/search?q=secret", None),
         (get.clone(), "/api/agent/notes/secret", None),

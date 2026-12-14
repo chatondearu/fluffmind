@@ -111,6 +111,18 @@ impl From<std::io::Error> for VaultError {
     }
 }
 
+impl VaultError {
+    /// The error's text (a sync status lists it against its file).
+    pub fn message(&self) -> String {
+        match self {
+            Self::Invalid(m) | Self::NotFound(m) | Self::Conflict(m) | Self::Refused(_, _, m) => {
+                m.clone()
+            }
+            Self::Io(e) => e.to_string(),
+        }
+    }
+}
+
 fn invalid(message: &str) -> VaultError {
     VaultError::Invalid(message.to_string())
 }
@@ -1946,9 +1958,267 @@ impl Vault {
     }
 }
 
+/// A file the sync engine sees (ADR-031 § 2.5): vault-relative path, size, modification time
+/// (nanoseconds since the epoch: a cheap "unchanged" check against `sync_state`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SyncFile {
+    pub path: String,
+    pub size: u64,
+    pub mtime: i64,
+}
+
+/// Never synced, either way (ADR-031 § 2.5): a dot segment (`.git`, the core's temps and
+/// journals, an AppleDouble `._x`, other tools' hidden folders) or file-manager junk.
+pub fn sync_excluded(rel: &str) -> bool {
+    rel.split('/').any(|segment| segment.starts_with('.'))
+        || rel
+            .rsplit('/')
+            .next()
+            .is_some_and(|name| OS_JUNK.contains(&name))
+}
+
+fn mtime_of(meta: &std::fs::Metadata) -> i64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos().min(i64::MAX as u128) as i64)
+}
+
+/// The sync's walk of the whole vault: regular files only, symlinks never followed nor listed,
+/// exclusions skipped. Any unreadable folder fails the walk: a partial listing would read as
+/// local deletes.
+fn walk_sync(root: &Path) -> std::io::Result<Vec<SyncFile>> {
+    let (mut files, mut stack) = (Vec::new(), vec![root.to_path_buf()]);
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir)? {
+            let entry = entry?;
+            let Ok(name) = entry.file_name().into_string() else {
+                eprintln!(
+                    "fluffmind: sync skips {} (its name is not UTF-8)",
+                    entry.path().display()
+                );
+                continue;
+            };
+            if sync_excluded(&name) {
+                continue;
+            }
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                stack.push(entry.path());
+            } else if kind.is_file() {
+                let meta = entry.metadata()?;
+                files.push(SyncFile {
+                    path: relative(root, &entry.path()),
+                    size: meta.len(),
+                    mtime: mtime_of(&meta),
+                });
+            }
+        }
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(files)
+}
+
+/// The sync write path (ADR-031 § 2.6): pulled files, and remote deletes applied here. Separate
+/// from the note and attachment writes: **content roots do not apply**, every file type goes,
+/// but the path stays inside the root, never through a symlink (file or folder), never on a
+/// dot segment or the exclusions. The caller holds the vault lock (`held`), so a move job
+/// (ADR-028) is never interleaved; it records the new state before releasing it.
+impl Vault {
+    /// The `sync_state` key of `path`: NFC, and case-folded where the file system folds case.
+    pub fn sync_key(&self, path: &str) -> String {
+        let nfc: String = path.nfc().collect();
+        match self.folds_case {
+            true => nfc.to_lowercase(),
+            false => nfc,
+        }
+    }
+
+    /// Every file the sync covers (ADR-031 § 2.5), sorted by path.
+    pub async fn sync_files(&self) -> Result<Vec<SyncFile>, VaultError> {
+        let root = self.root.clone();
+        Ok(tokio::task::spawn_blocking(move || walk_sync(&root))
+            .await
+            .map_err(std::io::Error::other)??)
+    }
+
+    fn sync_path(&self, rel: &str) -> Result<PathBuf, VaultError> {
+        let path = join_relative(&self.root, rel, "Path")?;
+        if sync_excluded(rel.trim()) {
+            return Err(refused(
+                400,
+                "hidden",
+                "Hidden files, folders and file-manager files are never synced",
+            ));
+        }
+        Ok(path)
+    }
+
+    /// The bytes of a synced file (opened without following a symlink); `None` when it is gone
+    /// or is no regular file any more.
+    pub async fn sync_read(&self, rel: &str) -> Result<Option<(Vec<u8>, SyncFile)>, VaultError> {
+        let path = self.sync_path(rel)?;
+        let rel = rel.trim().to_string();
+        Ok(tokio::task::spawn_blocking(move || {
+            use std::io::Read;
+            let (mut file, meta) = open_no_follow(&path)?;
+            let mut bytes = Vec::with_capacity(meta.len() as usize);
+            file.read_to_end(&mut bytes).ok()?;
+            let file = SyncFile {
+                path: rel,
+                size: meta.len(),
+                mtime: mtime_of(&meta),
+            };
+            Some((bytes, file))
+        })
+        .await
+        .map_err(std::io::Error::other)?)
+    }
+
+    /// Something (anything) is at `rel`: a conflict copy's name is taken.
+    pub async fn sync_exists(&self, rel: &str) -> bool {
+        match self.sync_path(rel) {
+            Ok(path) => tokio::fs::symlink_metadata(path).await.is_ok(),
+            Err(_) => true,
+        }
+    }
+
+    /// The target is no symlink nor folder, and its deepest existing folder resolves to itself.
+    async fn sync_target(&self, path: &Path) -> Result<bool, VaultError> {
+        let symlink = || {
+            refused(
+                409,
+                "symlink",
+                "A symlink or a symlinked folder is never synced",
+            )
+        };
+        let present = match tokio::fs::symlink_metadata(path).await {
+            Ok(meta) if meta.is_symlink() => return Err(symlink()),
+            Ok(meta) if meta.is_dir() => return Err(taken()),
+            Ok(_) => true,
+            Err(e) if e.kind() == ErrorKind::NotFound => false,
+            Err(e) => return Err(e.into()),
+        };
+        if !self.real_ancestor(path).await? {
+            return Err(symlink());
+        }
+        Ok(present)
+    }
+
+    /// Writes a pulled file atomically (`fsio`), creating its folders; returns what is on disk
+    /// now. `held` is the vault lock.
+    pub async fn sync_write(
+        &self,
+        _held: &OwnedMutexGuard<()>,
+        rel: &str,
+        bytes: &[u8],
+    ) -> Result<SyncFile, VaultError> {
+        let path = self.sync_path(rel)?;
+        self.sync_target(&path).await?;
+        let path = self.contained(path).await?;
+        let new_folder = match path.parent() {
+            Some(parent) => !exists(parent).await?,
+            None => false,
+        };
+        write_atomic(&path, bytes).await?;
+        if new_folder {
+            self.index.tree_changed();
+        }
+        self.index.note_changed(&path);
+        let meta = tokio::fs::symlink_metadata(&path).await?;
+        Ok(SyncFile {
+            path: rel.trim().to_string(),
+            size: meta.len(),
+            mtime: mtime_of(&meta),
+        })
+    }
+
+    /// Removes a synced file deleted on the remote; `false` when it was already gone. A symlink
+    /// or a folder is never removed. `held` is the vault lock.
+    pub async fn sync_delete(
+        &self,
+        _held: &OwnedMutexGuard<()>,
+        rel: &str,
+    ) -> Result<bool, VaultError> {
+        let path = self.sync_path(rel)?;
+        if !self.sync_target(&path).await? {
+            return Ok(false);
+        }
+        let path = self.contained(path).await?;
+        tokio::fs::remove_file(&path).await?;
+        self.index.note_changed(&path);
+        Ok(true)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_sync_write_path_keeps_its_guards_but_not_the_content_roots() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.join("notes")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(outside.path(), root.join("linked")).unwrap();
+        let options = MoveOptions {
+            folds_case: Some(false),
+            ..MoveOptions::default()
+        };
+        let vault = Vault::open(&root, vec!["notes".into()], options).unwrap();
+        let held = vault.write_lock().lock_owned().await;
+        // Outside the content roots, any file type.
+        let file = vault
+            .sync_write(&held, "board/plan.canvas", b"{}")
+            .await
+            .unwrap();
+        assert_eq!((file.path.as_str(), file.size), ("board/plan.canvas", 2));
+        assert_eq!(
+            std::fs::read_to_string(root.join("board/plan.canvas")).unwrap(),
+            "{}"
+        );
+        for bad in [
+            "../x.md",
+            ".git/config",
+            "a/.hidden.md",
+            "/abs.md",
+            ".DS_Store",
+        ] {
+            assert!(vault.sync_write(&held, bad, b"x").await.is_err(), "{bad}");
+        }
+        #[cfg(unix)]
+        {
+            let error = vault
+                .sync_write(&held, "linked/a.md", b"x")
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(error, VaultError::Refused(409, "symlink", _)),
+                "{error:?}"
+            );
+            assert!(!outside.path().join("a.md").exists());
+            std::os::unix::fs::symlink(root.join("board/plan.canvas"), root.join("l.md")).unwrap();
+            assert!(vault.sync_delete(&held, "l.md").await.is_err());
+            assert!(root.join("board/plan.canvas").exists());
+        }
+        // The walk lists it, skips the exclusions and never follows a symlink.
+        std::fs::write(root.join(".fluffmind-1-1.tmp"), "t").unwrap();
+        std::fs::write(root.join("notes/Thumbs.db"), "t").unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::write(root.join(".git/HEAD"), "t").unwrap();
+        let paths: Vec<String> = vault
+            .sync_files()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|f| f.path)
+            .collect();
+        assert_eq!(paths, ["board/plan.canvas"]);
+        assert!(vault.sync_delete(&held, "board/plan.canvas").await.unwrap());
+        assert!(!vault.sync_delete(&held, "board/plan.canvas").await.unwrap());
+    }
 
     #[tokio::test]
     async fn a_note_changed_between_plan_and_swap_is_left_and_listed() {

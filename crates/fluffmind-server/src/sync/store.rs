@@ -1,0 +1,267 @@
+//! Sync rows of `fluffmind.db` (ADR-031 § 2.3, § 3): `sync_state` (per file, both sides at the
+//! last sync), `sync_run` (the last run of each target, and the location its state is valid
+//! for), `sync_credential` (secret settings in plain, with the origin they were typed for; never
+//! answered nor logged).
+
+use rusqlite::{params, OptionalExtension};
+use serde_json::Value;
+
+use super::Tag;
+use crate::auth::Store;
+
+/// A `sync_state` row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StateRow {
+    pub path: String,
+    pub hash: String,
+    pub size: u64,
+    pub mtime: i64,
+    pub tag: Tag,
+}
+
+/// A `sync_run` row.
+#[derive(Clone, Debug, Default)]
+pub struct RunRow {
+    pub status: String,
+    pub summary: Value,
+    pub error: Option<String>,
+    pub finished_at: Option<i64>,
+    pub location: Option<String>,
+    pub conflicts: Vec<Value>,
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+impl Store {
+    pub(crate) fn sync_state(&self, vault: &str, target: &str) -> Result<Vec<StateRow>, String> {
+        let conn = self.conn();
+        let mut statement = conn
+            .prepare(
+                "SELECT path, local_hash, local_size, local_mtime, remote_tag FROM sync_state \
+                 WHERE vault = ?1 AND target = ?2 ORDER BY path",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = statement
+            .query_map(params![vault, target], |row| {
+                Ok(StateRow {
+                    path: row.get(0)?,
+                    hash: row.get(1)?,
+                    size: row.get::<_, i64>(2)? as u64,
+                    mtime: row.get(3)?,
+                    tag: Tag(row.get(4)?),
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+    }
+
+    pub(crate) fn put_sync_state(
+        &self,
+        vault: &str,
+        target: &str,
+        row: &StateRow,
+    ) -> Result<(), String> {
+        self.conn()
+            .execute(
+                "INSERT OR REPLACE INTO sync_state (vault, target, path, local_hash, local_size, \
+                 local_mtime, remote_tag, synced_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    vault,
+                    target,
+                    row.path,
+                    row.hash,
+                    row.size as i64,
+                    row.mtime,
+                    row.tag.0,
+                    now()
+                ],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    pub(crate) fn drop_sync_state(
+        &self,
+        vault: &str,
+        target: &str,
+        path: &str,
+    ) -> Result<(), String> {
+        self.conn()
+            .execute(
+                "DELETE FROM sync_state WHERE vault = ?1 AND target = ?2 AND path = ?3",
+                params![vault, target, path],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// A new location (ADR-031 § 2.3): the state is dropped and `location` recorded, so nothing
+    /// missing there reads as deleted.
+    pub(crate) fn reset_sync_state(
+        &self,
+        vault: &str,
+        target: &str,
+        location: &str,
+    ) -> Result<(), String> {
+        let mut conn = self.conn();
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute(
+            "DELETE FROM sync_state WHERE vault = ?1 AND target = ?2",
+            params![vault, target],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.execute(
+            "INSERT INTO sync_run (vault, target, status, location) VALUES (?1, ?2, 'never', ?3) \
+             ON CONFLICT (vault, target) DO UPDATE SET location = excluded.location",
+            params![vault, target, location],
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
+    }
+
+    pub(crate) fn sync_run(&self, vault: &str, target: &str) -> Result<Option<RunRow>, String> {
+        self.conn()
+            .query_row(
+                "SELECT status, summary, error, finished_at, location, conflicts FROM sync_run \
+                 WHERE vault = ?1 AND target = ?2",
+                params![vault, target],
+                |row| {
+                    let json = |text: String| serde_json::from_str(&text).unwrap_or_default();
+                    Ok(RunRow {
+                        status: row.get(0)?,
+                        summary: json(row.get(1)?),
+                        error: row.get(2)?,
+                        finished_at: row.get(3)?,
+                        location: row.get(4)?,
+                        conflicts: serde_json::from_str(&row.get::<_, String>(5)?)
+                            .unwrap_or_default(),
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| e.to_string())
+    }
+
+    /// Records how a run ended; `conflicts` are added to the target's list.
+    pub(crate) fn finish_sync_run(
+        &self,
+        vault: &str,
+        target: &str,
+        status: &str,
+        summary: &Value,
+        error: Option<&str>,
+        conflicts: &[Value],
+    ) -> Result<(), String> {
+        let mut list = self
+            .sync_run(vault, target)?
+            .map(|run| run.conflicts)
+            .unwrap_or_default();
+        list.extend(conflicts.iter().cloned());
+        self.conn()
+            .execute(
+                "INSERT INTO sync_run (vault, target, status, summary, error, finished_at, conflicts) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (vault, target) DO UPDATE SET \
+                 status = excluded.status, summary = excluded.summary, error = excluded.error, \
+                 finished_at = excluded.finished_at, conflicts = excluded.conflicts",
+                params![
+                    vault,
+                    target,
+                    status,
+                    summary.to_string(),
+                    error,
+                    now(),
+                    Value::from(list).to_string()
+                ],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// The conflict list, rewritten (copies the user removed leave it).
+    pub(crate) fn set_sync_conflicts(
+        &self,
+        vault: &str,
+        target: &str,
+        conflicts: &[Value],
+    ) -> Result<(), String> {
+        self.conn()
+            .execute(
+                "UPDATE sync_run SET conflicts = ?3 WHERE vault = ?1 AND target = ?2",
+                params![vault, target, Value::from(conflicts.to_vec()).to_string()],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// `(field, value, origin)` of every stored secret of the target.
+    pub(crate) fn sync_secrets(
+        &self,
+        vault: &str,
+        target: &str,
+    ) -> Result<Vec<(String, String, String)>, String> {
+        let conn = self.conn();
+        let mut statement = conn
+            .prepare(
+                "SELECT field, value, origin FROM sync_credential WHERE vault = ?1 AND target = ?2",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = statement
+            .query_map(params![vault, target], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+    }
+
+    pub(crate) fn set_sync_secret(
+        &self,
+        vault: &str,
+        target: &str,
+        (field, value, origin): (&str, &str, &str),
+    ) -> Result<(), String> {
+        self.conn()
+            .execute(
+                "INSERT OR REPLACE INTO sync_credential (vault, target, field, value, origin) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![vault, target, field, value, origin],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// Removes one secret, or with `keep_origin` every secret typed for another origin.
+    pub(crate) fn drop_sync_secrets(
+        &self,
+        vault: &str,
+        target: &str,
+        field: Option<&str>,
+        keep_origin: Option<&str>,
+    ) -> Result<(), String> {
+        self.conn()
+            .execute(
+                "DELETE FROM sync_credential WHERE vault = ?1 AND target = ?2 \
+                 AND (?3 IS NULL OR field = ?3) AND (?4 IS NULL OR origin <> ?4)",
+                params![vault, target, field, keep_origin],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    /// A removed target: its state, its last run and its credentials go.
+    pub(crate) fn forget_sync_target(&self, vault: &str, target: &str) -> Result<(), String> {
+        let mut conn = self.conn();
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        for table in ["sync_state", "sync_run", "sync_credential"] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE vault = ?1 AND target = ?2"),
+                params![vault, target],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        tx.commit().map_err(|e| e.to_string())
+    }
+}

@@ -421,6 +421,32 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   credential, never relayed to a remote vault. The shipped registry (`modules::BUILTIN`) is empty
   until sync-2 / sync-3 (`webdav`, `s3`; Git, GitHub, agents and remote servers stay always on,
   PRD-050 Q8a); tests use `Config::test_module` (`tests/modules.rs`, `tests/team_mode.rs`).
+  Sync engine (ADR-031 § 2–3, card sync-1, `sync/`): a vault entry's `[[vaults.sync]]` targets
+  (`id`, `kind` = a sync module, `mode = "backup" | "sync"`, `interval` minutes, default 5, the
+  module's schema fields; `encrypt` refused until sync-5) run through one engine over a
+  `SyncBackend` (`sync/mod.rs`; `sync::BACKENDS` is empty until sync-2/3; the `folder` test backend,
+  `sync/folder.rs`, only with `Config::test_module`). A vault has one two-way source (Git `sync`, its
+  GitHub repository, or one `mode = "sync"` target; `config::check_two_way`, at start and on every
+  edit), any number of backups. `sync/plan.rs` is the pure planner (PRD-050's table; backup never
+  pulls but mirrors local deletes; local moves paired by hash only under ADR-031 § 2.4);
+  `sync/engine.rs` runs it: a failed or partial remote listing aborts with no action, a first run
+  into a non-empty vault answers `dry-run` and a run deleting > 50 % or > 500 files `paused` until
+  `POST …/confirm`, pulls over 25 MiB are skipped and listed, a conflict keeps ours at the path and
+  theirs as `name.conflict-<target>-<YYYYMMDD-HHMMSS>.<ext>` on both sides. Network calls never hold
+  the vault lock; each local write takes it (waiting for a move job) and goes through
+  `Vault::sync_write` / `sync_delete` (containment, no symlink, no dot segment or `OS_JUNK`, content
+  roots do not apply). Engine writes emit their events through `AppState::emit_from_sync` (never
+  re-arming the 2 min debounce). State lives in `fluffmind.db` (`sync_state`, `sync_run`,
+  `sync_credential`); a change of a schema field marked `location` drops the target's state (next
+  run is a first run); secrets are stored with the origin of the target's first `url` field and
+  never given to another. `sync/schedule.rs`: on start, every interval, 2 min after the last app
+  write, Sync now ≤ 1 per 10 s (429), one run per target, backoff doubling to 6 h, `signed-out` /
+  `forbidden` stop until the target changes; only `serve` turns the scheduler on
+  (`Config::sync_scheduler`). Routes (`sync/api.rs`; owners configure, writers `GET` and
+  `POST …/run`; device 403, never relayed, 404 while the module is off): `GET|POST
+  /api/vaults/{vault}/sync/targets`, `PATCH|DELETE …/targets/{id}`, `POST
+  …/targets/{id}/run|probe|confirm`, `GET …/targets/{id}/conflicts`; secrets write-only (`"set":
+  true`); SSE `reason: "sync"` with `target`. Tests: `tests/sync.rs`, `sync/*` unit tests.
   Since R8 the binary is the only server: one image (`Dockerfile`: SPA → static musl
   build → Alpine `runner` with `git`, volumes `/data` and `/vaults`) and one binary per OS
   (`release-portable.yml`, SPA embedded, smoked by `scripts/portable-smoke.mjs`).
