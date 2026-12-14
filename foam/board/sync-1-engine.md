@@ -1,6 +1,6 @@
 ---
 title: "feat(server): sync engine (SyncBackend trait, sync_state, three-way planner, conflict copies, scheduler, one two-way source)"
-status: in-review
+status: review
 priority: P1
 updated: 2026-12-14
 blocked_by: [modules-0-registry]
