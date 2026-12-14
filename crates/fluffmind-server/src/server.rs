@@ -631,8 +631,11 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
                 .into(),
         );
     }
+    // A data dir it cannot read turns every module off (the safe side), as the preferences.
     let modules_enabled = match config.data_dir.as_deref() {
-        Some(dir) => crate::config::load_modules(dir)?,
+        Some(dir) => crate::config::load_modules(dir)
+            .inspect_err(|e| eprintln!("modules off: {e}"))
+            .unwrap_or_default(),
         None => Vec::new(),
     };
     let state: Shared = Arc::new(AppState {
