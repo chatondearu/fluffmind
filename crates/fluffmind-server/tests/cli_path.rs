@@ -1,5 +1,6 @@
 //! The `fluffmind` command on PATH (card A8, PRD-052 § 6): a link in a temporary
-//! `~/.local/bin`, never over a file that is not a Fluffmind link, a desktop page only.
+//! `~/.local/bin`, never over anything but a dangling Fluffmind link, Remove taking back only
+//! that link, a desktop page only.
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
@@ -39,7 +40,8 @@ impl Desktop {
 
 /// An open solo desktop instance; `path` is the process `PATH`, `tweak` changes its config.
 fn desktop(path: Option<&str>, tweak: impl FnOnce(&mut Config)) -> Desktop {
-    let root = tempfile::tempdir().unwrap();
+    // Not under the system temporary folder: an app run from there is refused.
+    let root = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let data = root.path().join("data");
     let vault = root.path().join("vaults/notes");
     std::fs::create_dir_all(&data).unwrap();
@@ -108,16 +110,23 @@ async fn install_links_the_command_and_shows_the_path_line() {
         before,
         json!({
             "installed": false,
+            "removable": false,
             "taken": false,
             "path": d.link().display().to_string(),
             "onPath": false,
-            "line": format!("export PATH=\"{folder}:$PATH\""),
+            "lines": [
+                { "shell": "bash, zsh", "line": format!("export PATH=\"{folder}:$PATH\"") },
+                { "shell": "fish", "line": format!("fish_add_path '{folder}'") },
+            ],
         })
     );
 
     let (status, after) = call(&d.app, Method::POST, &[]).await;
     assert_eq!(status, StatusCode::OK, "{after}");
-    assert_eq!(after["installed"], true);
+    assert_eq!(
+        (&after["installed"], &after["removable"]),
+        (&json!(true), &json!(true))
+    );
     assert_eq!(target(&d.link()), d.binary());
     use std::os::unix::fs::PermissionsExt;
     let mode = std::fs::metadata(d.folder()).unwrap().permissions().mode();
@@ -135,7 +144,46 @@ async fn install_links_the_command_and_shows_the_path_line() {
         cli.path = Some(format!("/usr/bin:{}/", cli.folder.display()).into());
     });
     let (_, on) = call(&d.app, Method::GET, &[]).await;
-    assert_eq!((&on["onPath"], &on["line"]), (&json!(true), &Value::Null));
+    assert_eq!((&on["onPath"], &on["lines"]), (&json!(true), &Value::Null));
+}
+
+#[tokio::test]
+async fn remove_takes_back_only_our_link() {
+    let d = desktop(None, |_| {});
+    // Nothing there: nothing to do.
+    let (code, _) = call(&d.app, Method::DELETE, &[]).await;
+    assert_eq!(code, StatusCode::OK);
+    call(&d.app, Method::POST, &[]).await;
+    let (code, after) = call(&d.app, Method::DELETE, &[]).await;
+    assert_eq!(code, StatusCode::OK, "{after}");
+    assert_eq!(after["installed"], false);
+    assert!(std::fs::symlink_metadata(d.link()).is_err());
+    assert!(d.binary().exists(), "the app stays");
+
+    // Anything else there stays.
+    std::fs::write(d.link(), "mine").unwrap();
+    let (code, body) = call(&d.app, Method::DELETE, &[]).await;
+    assert_eq!(
+        (code, &body["reason"]),
+        (StatusCode::CONFLICT, &json!("not-ours"))
+    );
+    assert_eq!(std::fs::read_to_string(d.link()).unwrap(), "mine");
+
+    // The binary itself at that path (the Linux desktop archive in ~/.local): installed, kept.
+    let d = desktop(None, |c| {
+        let cli = c.cli_path.as_mut().unwrap();
+        cli.folder = cli.binary.parent().unwrap().to_path_buf();
+    });
+    let (_, itself) = call(&d.app, Method::GET, &[]).await;
+    assert_eq!(
+        (&itself["installed"], &itself["removable"]),
+        (&json!(true), &json!(false))
+    );
+    let (code, _) = call(&d.app, Method::DELETE, &[]).await;
+    assert_eq!(code, StatusCode::CONFLICT);
+    let (code, _) = call(&d.app, Method::POST, &[]).await;
+    assert_eq!(code, StatusCode::OK);
+    assert!(!std::fs::symlink_metadata(d.binary()).unwrap().is_symlink());
 }
 
 #[tokio::test]
@@ -166,6 +214,25 @@ async fn a_file_that_is_not_a_fluffmind_link_is_never_replaced() {
     let (code, _) = call(&d.app, Method::POST, &[]).await;
     assert_eq!(code, StatusCode::CONFLICT);
     assert_eq!(target(&d.link()), other);
+
+    // A link to another fluffmind that is there (Homebrew's, a dev build): someone's too.
+    for live in ["opt/homebrew/bin/fluffmind", "dev/target/debug/fluffmind"] {
+        std::fs::remove_file(d.link()).unwrap();
+        let live = d.root.path().join(live);
+        std::fs::create_dir_all(live.parent().unwrap()).unwrap();
+        std::fs::write(&live, "another fluffmind").unwrap();
+        std::os::unix::fs::symlink(&live, d.link()).unwrap();
+        let (_, status) = call(&d.app, Method::GET, &[]).await;
+        assert_eq!(status["taken"], true, "{}", live.display());
+        let (code, body) = call(&d.app, Method::POST, &[]).await;
+        assert_eq!(
+            (code, &body["reason"]),
+            (StatusCode::CONFLICT, &json!("exists"))
+        );
+        let (code, _) = call(&d.app, Method::DELETE, &[]).await;
+        assert_eq!(code, StatusCode::CONFLICT);
+        assert_eq!(target(&d.link()), live);
+    }
 }
 
 #[tokio::test]
@@ -190,19 +257,24 @@ async fn an_old_fluffmind_link_is_replaced() {
 }
 
 #[tokio::test]
-async fn a_translocated_app_is_refused() {
-    let d = desktop(None, |c| {
-        let cli = c.cli_path.as_mut().unwrap();
-        cli.binary = PathBuf::from(
-            "/private/var/folders/x/AppTranslocation/1/d/Fluffmind.app/Contents/MacOS/fluffmind",
+async fn an_app_run_from_a_temporary_place_is_refused() {
+    let temp = std::env::temp_dir().join("Temp1_fluffmind-win-x64.zip/fluffmind");
+    for binary in [
+        "/private/var/folders/x/AppTranslocation/1/d/Fluffmind.app/Contents/MacOS/fluffmind",
+        "/Volumes/Fluffmind/Fluffmind.app/Contents/MacOS/fluffmind",
+        temp.to_str().unwrap(),
+    ] {
+        let d = desktop(None, |c| {
+            c.cli_path.as_mut().unwrap().binary = PathBuf::from(binary);
+        });
+        let (code, body) = call(&d.app, Method::POST, &[]).await;
+        assert_eq!(
+            (code, &body["reason"]),
+            (StatusCode::CONFLICT, &json!("temporary")),
+            "{binary}"
         );
-    });
-    let (code, body) = call(&d.app, Method::POST, &[]).await;
-    assert_eq!(
-        (code, &body["reason"]),
-        (StatusCode::CONFLICT, &json!("translocated"))
-    );
-    assert!(!d.folder().exists());
+        assert!(!d.folder().exists());
+    }
 }
 
 #[tokio::test]
@@ -229,7 +301,7 @@ async fn only_the_desktop_page_reaches_it() {
             StatusCode::FORBIDDEN,
         ),
     ] {
-        for method in [Method::GET, Method::POST] {
+        for method in [Method::GET, Method::POST, Method::DELETE] {
             let (status, _) = call(&d.app, method.clone(), headers).await;
             assert_eq!(status, expected, "{method} {headers:?}");
         }
@@ -243,7 +315,7 @@ async fn only_the_desktop_page_reaches_it() {
         |c| c.cli_path = None,
     ] {
         let d = desktop(None, tweak);
-        for method in [Method::GET, Method::POST] {
+        for method in [Method::GET, Method::POST, Method::DELETE] {
             let (status, _) = call(&d.app, method, &[]).await;
             assert_eq!(status, StatusCode::NOT_FOUND);
         }

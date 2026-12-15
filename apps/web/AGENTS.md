@@ -361,8 +361,9 @@ a class in `server.rs::need` and a row in its route-table tests.
   from the service) asks the status every second until the other server answers
   (`utils/settings.ts` `serviceSettled`), then reloads the page so the event streams reconnect;
   its help line is `serviceHelp`. Then "Install the fluffmind command" (card agents-8,
-  `GET|POST /api/system/cli-path`, hidden on a 404; help line `cliHelp`, the shell `line` shown
-  when the app's PATH lacks the folder). It runs its composables before its `await`: vue-i18n and
+  `GET|POST|DELETE /api/system/cli-path`, hidden on a 404; help line `cliHelp`, refusals
+  `cliRefusal`, one shell line per shell shown when the app's PATH lacks the folder, Remove when
+  `removable`). It runs its composables before its `await`: vue-i18n and
   `useState` need the setup context. Styles: `assets/css/settings.css`.
 - Below 768px (`useMobile()`) the section strip, the Team and Vault tabs (`.settings-tabs` in a
   `.settings-tabbed` section) and each section's primary button are rendered after what they

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentService, CliPath } from './settings'
-import { cliHelp, device, filterPeople, isoDay, parseRoots, pickVault, serviceHelp, serviceSettled, span, toMillis, vaultsOfTeam } from './settings'
+import { cliHelp, cliRefusal, device, filterPeople, isoDay, parseRoots, pickVault, serviceHelp, serviceSettled, span, toMillis, vaultsOfTeam } from './settings'
 
 describe('toMillis', () => {
   it('reads unix seconds and ISO strings', () => {
@@ -90,13 +90,22 @@ describe('agent service', () => {
 
 describe('cliHelp', () => {
   const status = (more: Partial<CliPath>): CliPath =>
-    ({ installed: false, taken: false, path: '/h/.local/bin/fluffmind', onPath: true, line: null, ...more })
+    ({ installed: false, removable: false, taken: false, path: '/h/.local/bin/fluffmind', onPath: true, lines: null, ...more })
 
   it('words each state', () => {
     expect(cliHelp(status({}))).toBe('off')
     expect(cliHelp(status({ taken: true }))).toBe('taken')
     expect(cliHelp(status({ installed: true }))).toBe('installed')
-    expect(cliHelp(status({ installed: true, onPath: false, line: 'export PATH=…' }))).toBe('linked')
+    expect(cliHelp(status({ installed: true, onPath: false, lines: [{ shell: 'fish', line: 'fish_add_path x' }] }))).toBe('linked')
+  })
+
+  it('words each refusal', () => {
+    expect(cliRefusal('exists')).toBe('settings.agents.cli.exists')
+    expect(cliRefusal('temporary')).toBe('settings.agents.cli.temporary')
+    expect(cliRefusal('not-ours')).toBe('settings.agents.cli.notOurs')
+    expect(cliRefusal('path-too-long')).toBe('settings.agents.cli.pathTooLong')
+    expect(cliRefusal('other')).toBeNull()
+    expect(cliRefusal(undefined)).toBeNull()
   })
 })
 

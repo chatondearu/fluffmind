@@ -252,6 +252,7 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
         // Card A8: the command on PATH (a desktop only: an unknown route here).
         (get.clone(), "/api/system/cli-path", None),
         (Method::POST, "/api/system/cli-path", Some(json!({}))),
+        (Method::DELETE, "/api/system/cli-path", Some(json!({}))),
         // PRD-049 § 6: a vault's templates folder (its owner).
         (
             Method::PUT,
