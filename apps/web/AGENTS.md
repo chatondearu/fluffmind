@@ -353,8 +353,10 @@ a class in `server.rs::need` and a row in its route-table tests.
 - `pages/settings.vue` is the layout (section list + one `settings-content` container, max
   `--fm-settings-content-width`); each section is a child page under `pages/settings/`.
   `useSettings()` (`composables/useSettings.ts`) gives the sections this session has (Team:
-  team mode, admins or vault owners) and picks the vault Vault and Agents show (current, else
-  last visited, else first). It runs its composables before its `await`: vue-i18n and
+  team mode, admins or vault owners) and picks the vault Vault shows (current, else last
+  visited, else first). Agents is app-wide (card agents-4, PRD-052 § 5): `GET /api/agent/vaults`,
+  one "Allow agents on <vault>" switch per owned vault, each on vault's endpoint and tokens in
+  `SettingsAgentTokens`. It runs its composables before its `await`: vue-i18n and
   `useState` need the setup context. Styles: `assets/css/settings.css`.
 - Below 768px (`useMobile()`) the section strip, the Team and Vault tabs (`.settings-tabs` in a
   `.settings-tabbed` section) and each section's primary button are rendered after what they
@@ -363,7 +365,7 @@ a class in `server.rs::need` and a row in its route-table tests.
   in the URL (`/settings/vault?tab=sync`, `?tab=modules`). Synchronisation holds Git snapshots and `SettingsVaultGithub`,
   then the sync targets (`VaultSync`, `SyncTarget`; rights from `utils/sync.ts` `syncRights`: writers
   see status and conflicts, run Sync now and confirm a paused run, owners configure);
-  the Agents block stays in General (Q7a). Browser check: the app-only `e2e/parity/sync.spec.ts`
+  General's Agents block only links to Settings → Agents (Q7a; card agents-4). Browser check: the app-only `e2e/parity/sync.spec.ts`
   (WebDAV and S3 containers of CI job `parity-ui`); user guide `apps/docs/guide/sync.md`. A remote vault has no tabs (`SettingsRemoteVault`).
 - Selects whose value matters (roles, access, vault) are native `<select class="settings-select">`.
 - Secrets (a new agent token) show once in a `SecretBox`, never in a toast. Invitation links

@@ -185,6 +185,10 @@ pub struct Config {
     /// Lock each vault folder against other processes (ADR-034 § 5): `serve` and `fluffmind
     /// mcp` set it; tests leave it unset.
     pub folder_locks: Option<crate::writer::FolderLocks>,
+    /// Desktop (card A4): a vault's agent switch also connects the command line. `serve` sets
+    /// it outside a container; it acts only where `AppState::cli_link` holds. Tests set a
+    /// temporary `credentials.toml`.
+    pub cli_link: Option<crate::agent::CliLink>,
 }
 
 /// A change made through this API, sent on `GET /core/v1/events`. `change` is
@@ -224,6 +228,7 @@ pub(crate) struct AppState {
     tree_caps: (u64, u64),
     moves: MoveOptions,
     folder_locks: Option<crate::writer::FolderLocks>,
+    cli_link: Option<crate::agent::CliLink>,
     /// This data dir's instance id (`fluffmind.db`): the writer marker names it (ADR-034 § 5).
     pub(crate) instance: Option<String>,
     /// No vault may be this folder, a parent of it or inside it (`check_roots`).
@@ -298,6 +303,13 @@ impl AppState {
             && self.forward.is_none()
             && self.loopback
             && !self.allow_open
+    }
+
+    /// A desktop install (PRD-052 § 5): solo, loopback, not open, no `[forward_auth]` (as
+    /// `remotes_on`), and `serve` outside a container. A server install writes no file
+    /// outside its data dir.
+    pub(crate) fn cli_link(&self) -> Option<&crate::agent::CliLink> {
+        self.cli_link.as_ref().filter(|_| self.remotes_on())
     }
 
     /// A note or folder moved (`to`) or went away (`None`) through the API: the pins follow
@@ -730,6 +742,7 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
             fail_swap_at: config.move_fail_swap_at,
         },
         folder_locks: config.folder_locks,
+        cli_link: config.cli_link,
         instance,
         data_dir: config.data_dir,
         token: config.token,
@@ -859,6 +872,10 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
     });
     if path == "/health" || path == "/login" || invitation {
         return Need::Public;
+    }
+    // App-wide Settings → Agents (card A4): a person's list, never an agent token's.
+    if path == "/api/agent/vaults" {
+        return Need::Signed;
     }
     if path == "/api/mcp" || path.starts_with("/api/agent/") {
         return Need::Agent;

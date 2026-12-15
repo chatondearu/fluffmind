@@ -12,7 +12,8 @@
 //   that Linus, the member parity.ts signs in as for read-only checks, sees Handbook as owner
 //   and Archive as read). Every account's password is PASSWORD (parity.ts signs in with it).
 //   Settings (UI-9) adds the prototype's pending invitation and a second (Firefox) Ada session;
-//   solo instances get data.js's agent tokens on Handbook.
+//   every seeded instance gets data.js's agent tokens on Handbook. Instances run with
+//   FLUFFMIND_NO_OPEN (a server): an agent switch writes no credentials.toml (card A4).
 //
 // The server is a plain child (no detach): it is killed when start fails at any step, on
 // stop(), and with the runner's process group on Ctrl+C. Log: <out dir>/fluffmind.log.
@@ -67,6 +68,8 @@ export async function startInstance ({ bin, out, port, team = false, lock = 'non
   }
 
   const log = path.join(path.resolve(out), 'fluffmind.log')
+  // A server, not a desktop (card A4): an agent switch never writes the user's credentials.toml.
+  env = { FLUFFMIND_NO_OPEN: '1', ...env }
   let server, exited
   const launch = async () => {
     server = spawn(path.resolve(bin), ['serve', '--data-dir', path.join(out, 'data'), '--port', String(port)], {
@@ -212,6 +215,8 @@ async function seed (base) {
   // The prototype's pins, for both people the tests sign in as.
   await seedPins(base, cookie)
   await seedPins(base, linus)
+  // Settings → Agents (card A4): Handbook's agent access and tokens, as on the solo instances.
+  await seedTokens(base, cookie)
   // Settings (UI-9): the prototype's pending invitation (team core · Handbook write, in 6 d)
   // and Ada's other session (Firefox on Linux).
   await api('POST', '/api/admin/invitations', { team: teamId.core, vault: 'handbook', role: 'write', expiresInHours: 144 })

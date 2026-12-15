@@ -1,6 +1,6 @@
 ---
 title: "feat(web, server): app-wide Settings → Agents lists every vault with its agent-access switch"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-15
 blocked_by: [agents-3-cli-commands]
@@ -38,10 +38,17 @@ all off by default; on a desktop, switching a vault on also connects the command
 
 ## Acceptance
 
-- [ ] Page lists every owned vault, all off on a fresh data dir; a switch round-trips.
-- [ ] Desktop: switch on writes one `credentials.toml` entry (0600), switch off revokes and removes it.
-- [ ] Route rows in `tests/solo_lock.rs` / `tests/team_mode.rs`; parity suite green on `app`.
-- [ ] `apps/docs/guide/agents.md` § Settings → Agents.
+- [x] Page lists every owned vault, all off on a fresh data dir; a switch round-trips.
+- [x] Desktop: switch on writes one `credentials.toml` entry (0600), switch off revokes and removes it.
+- [x] Route rows in `tests/solo_lock.rs` / `tests/team_mode.rs`; parity suite green on `app`
+  (the prototype's Agents screen changed with the app; its `settings-agents` baselines are
+  re-rendered in CI).
+- [x] `apps/docs/guide/agents.md` § Settings → Agents.
+
+Shipped: `GET /api/agent/vaults` answers `{ desktop, vaults }` (the page needs `desktop`);
+`FLUFFMIND_NO_OPEN` also marks a server (no CLI link), so the parity instances never write the
+runner's `credentials.toml`. Tests: `tests/agent_settings.rs`, `tests/cli.rs`
+(`agent_login_desktop_*`).
 
 ## Guard tests
 

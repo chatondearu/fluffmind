@@ -2,6 +2,8 @@
 //! reads and writes a vault of a named server through its agent API (`/api/agent/*`), and
 //! `fluffmind agent login|status|logout` keeps that server's agent token. No Node, and it never
 //! opens the data dir (`fluffmind.db`, deploy keys): only `<config dir>/fluffmind/credentials.toml`.
+//! The one exception is `agent login --desktop`, typed by the user (card A4): it issues the
+//! credential on this computer's instance as its Settings → Agents switch does.
 //!
 //! Target: `--server <origin> --vault <id>` with the token stored by `agent login` for exactly
 //! that origin and vault, or `FLUFFMIND_URL` + `FLUFFMIND_TOKEN` (both, or neither; the env token
@@ -22,10 +24,12 @@ use reqwest::{Method, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use crate::agent::{AGENT_API, TOKEN_PREFIX};
+use crate::agent::{CliLink, AGENT_API, TOKEN_PREFIX};
 use crate::config::is_valid_id;
 use crate::remote::{parse_origin, Client, Failure, LIMITS};
 
+/// `fluffmind serve`'s default address, for `agent login --desktop`.
+const DESKTOP_ORIGIN: &str = "http://127.0.0.1:8788";
 const OK: u8 = 0;
 const BUSINESS: u8 = 1;
 const CONFIG: u8 = 2;
@@ -159,6 +163,14 @@ enum AgentCommand {
         /// Refused: a token on the command line leaks through `ps` and the shell history
         #[arg(hide = true)]
         token: Option<String>,
+        /// This computer's Fluffmind (solo): turn agent access on for --vault and store a new
+        /// `cli@<hostname>` token for it, as its switch in Settings → Agents does (opens the data
+        /// dir; --server defaults to http://127.0.0.1:8788)
+        #[arg(long)]
+        desktop: bool,
+        /// With --desktop: directory holding fluffmind.toml and fluffmind.db [default: ~/.fluffmind]
+        #[arg(long, env = "FLUFFMIND_DATA_DIR")]
+        data_dir: Option<PathBuf>,
     },
     /// The target's vault and scope as the server sees the token; with no target, the stored
     /// credentials (origins and vaults, never tokens)
@@ -347,10 +359,52 @@ impl Credentials {
     }
 }
 
+/// `<config dir>/fluffmind/credentials.toml`, if there is a config dir.
+pub fn credentials_file() -> Option<PathBuf> {
+    dirs::config_dir().map(|dir| dir.join("fluffmind").join("credentials.toml"))
+}
+
 fn credentials_path() -> Result<PathBuf, Exit> {
-    dirs::config_dir()
-        .map(|dir| dir.join("fluffmind").join("credentials.toml"))
-        .ok_or_else(|| Exit::config("No config directory (HOME is not set)"))
+    credentials_file().ok_or_else(|| Exit::config("No config directory (HOME is not set)"))
+}
+
+fn exit_message(exit: Exit) -> String {
+    exit.1["error"].as_str().unwrap_or_default().to_string()
+}
+
+/// Stores `token` for `origin` + `vault` in `path` (the desktop switch, `agent::CliLink`); answers
+/// the token it replaced there.
+pub(crate) fn put_credential(
+    path: &Path,
+    origin: &str,
+    vault: &str,
+    token: &str,
+) -> Result<Option<String>, String> {
+    let mut credentials = load_credentials(path).map_err(exit_message)?;
+    let old = credentials.find(origin, vault).map(|c| c.token.clone());
+    credentials.put(Credential {
+        origin: origin.into(),
+        vault: vault.into(),
+        token: token.into(),
+    });
+    save_credentials(path, &credentials).map_err(exit_message)?;
+    Ok(old)
+}
+
+/// Removes the entry of `origin` + `vault` from `path`, other entries untouched; answers its
+/// token. No entry (or no file) writes nothing.
+pub(crate) fn remove_credential(
+    path: &Path,
+    origin: &str,
+    vault: &str,
+) -> Result<Option<String>, String> {
+    let mut credentials = load_credentials(path).map_err(exit_message)?;
+    let Some(old) = credentials.find(origin, vault).map(|c| c.token.clone()) else {
+        return Ok(None);
+    };
+    credentials.remove(origin, vault);
+    save_credentials(path, &credentials).map_err(exit_message)?;
+    Ok(Some(old))
 }
 
 fn load_credentials(path: &Path) -> Result<Credentials, Exit> {
@@ -645,10 +699,44 @@ fn read_token() -> Result<String, Exit> {
 
 async fn run_agent(args: AgentArgs) -> Outcome {
     match args.command {
-        AgentCommand::Login { token: Some(_) } => Err(Exit::config(
+        AgentCommand::Login { token: Some(_), .. } => Err(Exit::config(
             "The token is never read from the command line: run `fluffmind agent login --server <origin> --vault <id>` and type or pipe it",
         )),
-        AgentCommand::Login { token: None } => {
+        AgentCommand::Login {
+            desktop: true,
+            data_dir,
+            ..
+        } => {
+            let vault = args
+                .target
+                .vault
+                .clone()
+                .filter(|v| is_valid_id(v))
+                .ok_or_else(|| Exit::config("agent login --desktop needs --vault <id>"))?;
+            let origin = origin(args.target.server.as_deref().unwrap_or(DESKTOP_ORIGIN))?;
+            // `parse_origin` allows http:// only to a loopback IP.
+            if !origin.starts_with("http://") {
+                return Err(Exit::config(
+                    "--desktop is this computer's Fluffmind: --server must be http:// to a loopback IP",
+                ));
+            }
+            let data_dir = data_dir
+                .or_else(|| dirs::home_dir().map(|home| home.join(".fluffmind")))
+                .ok_or_else(|| Exit::config("Set --data-dir or FLUFFMIND_DATA_DIR"))?;
+            let link = CliLink {
+                origin: origin.clone(),
+                credentials: credentials_path()?,
+                name: CliLink::token_name().await,
+            };
+            crate::agent::link_desktop(&data_dir, &vault, &link).map_err(Exit::config)?;
+            Ok(json!({
+                "origin": origin,
+                "vault": vault,
+                "scope": "write",
+                "stored": link.credentials.display().to_string(),
+            }))
+        }
+        AgentCommand::Login { token: None, .. } => {
             let (origin, vault) = flag_target(&args.target)?
                 .ok_or_else(|| Exit::config("agent login needs --server <origin> and --vault <id>"))?;
             let path = credentials_path()?;

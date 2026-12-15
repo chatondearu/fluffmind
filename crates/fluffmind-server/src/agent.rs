@@ -16,8 +16,14 @@
 //! `POST …/notes/{*id}/move`.
 //! Vault owners: `GET|PATCH /api/vaults/{vault}/agent` (`{ agentEnabled }`),
 //! `POST /api/vaults/{vault}/agent/tokens` (`{ name, scope }`),
-//! `DELETE /api/vaults/{vault}/agent/tokens/{id}` (the UI-9 Agents screen will call them).
+//! `DELETE /api/vaults/{vault}/agent/tokens/{id}`, and app-wide Settings → Agents' list
+//! `GET /api/agent/vaults` (a session, never an agent token: card A4).
 //! On the machine: `fluffmind token create|list|revoke` (`issue`, `list`, `revoke`).
+//!
+//! Desktop (ADR-034 § 8, card A4): on a solo loopback instance outside a container
+//! (`AppState::cli_link`), turning a vault on also issues `cli@<hostname>` (write) and stores it
+//! in the user's `credentials.toml` for this origin; turning it off revokes it and removes the
+//! entry (`CliLink`). `fluffmind agent login --desktop` does the same for one vault.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -255,6 +261,17 @@ impl Store {
         Ok(found)
     }
 
+    /// Revokes the live token of `vault` whose secret is `token`; `false` when there is none.
+    pub fn revoke_agent_secret(&self, vault: &str, token: &str) -> Result<bool, ApiError> {
+        self.conn()
+            .execute(
+                "UPDATE agent_token SET revoked_at = ?1 WHERE vault = ?2 AND hash = ?3 AND revoked_at IS NULL",
+                params![unix_now(), vault, token_key(token)],
+            )
+            .map(|n| n > 0)
+            .map_err(db)
+    }
+
     /// The live token `token` names; stamps its last use (at most once a minute).
     fn resolve_agent_token(&self, token: &str) -> Result<Option<Found>, ApiError> {
         let conn = self.conn();
@@ -414,6 +431,7 @@ pub(crate) fn routes() -> Router<Shared> {
                 .post(move_note)
                 .patch(patch_frontmatter),
         )
+        .route("/api/agent/vaults", get(owned_vaults))
         .route("/api/vaults/{vault}/agent", get(status).patch(enable))
         .route("/api/vaults/{vault}/agent/tokens", post(create_token))
         .route(
@@ -668,6 +686,35 @@ async fn status(
     agent_status(store(&state)?, &vault)
 }
 
+/// App-wide Settings → Agents (card A4): `{ desktop, vaults: [{ id, name, agentEnabled, role }] }`,
+/// the local vaults the caller owns (every one for the solo owner and team admins), in
+/// `fluffmind.toml` order. `desktop`: a switch also connects the command line (`CliLink`).
+async fn owned_vaults(
+    State(state): State<Shared>,
+    member: Option<Extension<Member>>,
+) -> Result<Json<Value>, ApiError> {
+    let store = store(&state)?;
+    let mut vaults = Vec::new();
+    for entry in state.vault_entries() {
+        let role = match (&state.team, &member) {
+            (Some(team), Some(Extension(m))) => team.store.role(m, &entry.id),
+            _ => Some(Role::Owner),
+        };
+        if role != Some(Role::Owner) {
+            continue;
+        }
+        vaults.push(json!({
+            "agentEnabled": store.agent_enabled(&entry.id)?,
+            "name": entry.name.as_deref().unwrap_or(&entry.id),
+            "id": entry.id,
+            "role": Role::Owner,
+        }));
+    }
+    Ok(Json(
+        json!({ "desktop": state.cli_link().is_some(), "vaults": vaults }),
+    ))
+}
+
 async fn enable(
     State(state): State<Shared>,
     UrlPath(vault): UrlPath<String>,
@@ -680,7 +727,71 @@ async fn enable(
         .ok_or_else(|| ApiError::bad_request("\"agentEnabled\" boolean is required"))?;
     let store = store(&state)?;
     store.set_agent_enabled(&vault, enabled)?;
+    if let Some(link) = state.cli_link() {
+        let linked = match enabled {
+            true => link.connect(store, &vault),
+            false => link.disconnect(store, &vault),
+        };
+        linked.map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
+    }
     agent_status(store, &vault)
+}
+
+/// The command line's credential for this desktop instance (ADR-034 § 8, PRD-052 § 2, card A4):
+/// no token to copy, the vault's switch issues and stores it.
+#[derive(Clone, Debug)]
+pub struct CliLink {
+    /// This instance's loopback origin (`http://127.0.0.1:8788`), the credential's key.
+    pub origin: String,
+    /// The user's `<config dir>/fluffmind/credentials.toml` (`cli::credentials_file`).
+    pub credentials: std::path::PathBuf,
+    /// The token's name: `cli@<hostname>`.
+    pub name: String,
+}
+
+/// One `credentials.toml` edit at a time (two switches flipped at once).
+static CREDENTIALS_EDIT: Mutex<()> = Mutex::new(());
+
+impl CliLink {
+    /// `cli@<hostname>` (at most 100 characters, as a token name).
+    pub async fn token_name() -> String {
+        let host = crate::remote::hostname(96)
+            .await
+            .unwrap_or_else(|| "this-computer".into());
+        format!("cli@{host}")
+    }
+
+    /// Issues a write token for `vault` (agent access on) and stores it for `origin`; the token
+    /// it replaces there, if any, is revoked. The new one is revoked again if the file cannot
+    /// be written.
+    pub fn connect(&self, store: &Store, vault: &str) -> Result<(), String> {
+        let _edit = CREDENTIALS_EDIT.lock().unwrap_or_else(|e| e.into_inner());
+        let (_, token) = store
+            .create_agent_token(vault, &self.name, Role::Write, None)
+            .map_err(|e| e.1)?;
+        match crate::cli::put_credential(&self.credentials, &self.origin, vault, &token) {
+            Ok(old) => {
+                if let Some(old) = old {
+                    store.revoke_agent_secret(vault, &old).map_err(|e| e.1)?;
+                }
+                Ok(())
+            }
+            Err(e) => {
+                let _ = store.revoke_agent_secret(vault, &token);
+                Err(e)
+            }
+        }
+    }
+
+    /// Removes `vault`'s entry for `origin` and revokes its token; other entries stay.
+    pub fn disconnect(&self, store: &Store, vault: &str) -> Result<(), String> {
+        let _edit = CREDENTIALS_EDIT.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(token) = crate::cli::remove_credential(&self.credentials, &self.origin, vault)?
+        {
+            store.revoke_agent_secret(vault, &token).map_err(|e| e.1)?;
+        }
+        Ok(())
+    }
 }
 
 /// The row of the new token plus `token`, its plaintext: the only time it is shown. In team
@@ -752,21 +863,7 @@ pub fn issue(
     if !(1..=100).contains(&name.chars().count()) || name.chars().any(char::is_control) {
         return Err("--name must have 1 to 100 characters".into());
     }
-    let vaults: Vec<String> = load_entries(data_dir)?.into_iter().map(|e| e.id).collect();
-    // No `[[vaults]]`: `serve --vault <folder>` serves it as `default`.
-    let known = match vaults.is_empty() {
-        true => vault == DEFAULT_VAULT_ID,
-        false => vaults.iter().any(|v| v == vault),
-    };
-    if !known {
-        return Err(format!(
-            "Unknown vault \"{vault}\": use an id of fluffmind.toml ({})",
-            match vaults.is_empty() {
-                true => DEFAULT_VAULT_ID.to_string(),
-                false => vaults.join(", "),
-            }
-        ));
-    }
+    check_vault(data_dir, vault)?;
     let store = Store::open(data_dir)?;
     let by = match (load_auth(data_dir)?, user) {
         (Auth::Users, Some(email)) => {
@@ -790,6 +887,41 @@ pub fn issue(
         .create_agent_token(vault, name, scope, by)
         .map_err(|e| e.1)?;
     Ok(token)
+}
+
+/// `vault` is an id of the data dir's `fluffmind.toml`.
+fn check_vault(data_dir: &Path, vault: &str) -> Result<(), String> {
+    let vaults: Vec<String> = load_entries(data_dir)?.into_iter().map(|e| e.id).collect();
+    // No `[[vaults]]`: `serve --vault <folder>` serves it as `default`.
+    let known = match vaults.is_empty() {
+        true => vault == DEFAULT_VAULT_ID,
+        false => vaults.iter().any(|v| v == vault),
+    };
+    match known {
+        true => Ok(()),
+        false => Err(format!(
+            "Unknown vault \"{vault}\": use an id of fluffmind.toml ({})",
+            match vaults.is_empty() {
+                true => DEFAULT_VAULT_ID.to_string(),
+                false => vaults.join(", "),
+            }
+        )),
+    }
+}
+
+/// `fluffmind agent login --desktop` (card A4): what the vault's switch does on a desktop, for
+/// one vault of this data dir: agent access on, `cli@<hostname>` issued and stored for
+/// `link.origin`. A team-mode instance uses `agent login --server` with a token instead.
+pub fn link_desktop(data_dir: &Path, vault: &str, link: &CliLink) -> Result<(), String> {
+    check_vault(data_dir, vault)?;
+    if matches!(load_auth(data_dir)?, Auth::Users) {
+        return Err(
+            "Team mode: an owner creates a token in Settings → Agents, then `fluffmind agent login --server <origin> --vault <id>`".into(),
+        );
+    }
+    let store = Store::open(data_dir)?;
+    store.set_agent_enabled(vault, true).map_err(|e| e.1)?;
+    link.connect(&store, vault)
 }
 
 /// `fluffmind token list`: the token rows (never a secret or a hash).

@@ -377,6 +377,23 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         (None, false) => None,
     };
     let url = desktop::app_url(&args.host, args.port);
+    let listener = tokio::net::TcpListener::bind((args.host.as_str(), args.port))
+        .await
+        .map_err(|e| format!("Cannot listen on {}:{}: {e}", args.host, args.port))?;
+    // Desktop (card A4): a vault's agent switch also connects the command line, to the address
+    // bound (`localhost` is never a credential's origin). Not in a container, nor where
+    // FLUFFMIND_NO_OPEN marks a server; `AppState::cli_link` checks the rest (solo, loopback).
+    let server_only = launch.container || launch.env_no_open;
+    let cli_link = match (server_only, cli::credentials_file(), listener.local_addr()) {
+        (false, Some(credentials), Ok(addr)) => Some(agent::CliLink {
+            origin: desktop::app_url(&addr.ip().to_string(), addr.port())
+                .trim_end_matches('/')
+                .to_string(),
+            credentials,
+            name: agent::CliLink::token_name().await,
+        }),
+        _ => None,
+    };
     let app = router(Config {
         vaults: vaults.clone(),
         token,
@@ -406,10 +423,8 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         sync_manual_gap: None,
         // A `fluffmind mcp` refused on one of these vaults is told this address.
         folder_locks: folder_locks(url.clone()),
+        cli_link,
     })?;
-    let listener = tokio::net::TcpListener::bind((args.host.as_str(), args.port))
-        .await
-        .map_err(|e| format!("Cannot listen on {}:{}: {e}", args.host, args.port))?;
 
     // Status lines only: a reader that went away (a closed pipe or terminal) must not stop the
     // server and free its vault locks, as `println!`'s panic on a broken pipe would.

@@ -15,4 +15,5 @@ The prototype's vault menu marks neomind "agents" (data.js `note`). On the binar
 ## Acceptance
 
 - [ ] `GET /api/vaults` says whether agent access is on for each vault the caller can read (a field, no token data), with a Rust test.
-- [ ] The vault menu shows the "agents" hint (EN/FR) on those vaults, as the prototype does.
+- [ ] The vault menu shows the "agents" hint (EN/FR) on those vaults, as the prototype does; it
+  links to the app-wide Settings → Agents ([[agents-4-settings-page]]), where agent access is set.
