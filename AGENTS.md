@@ -195,8 +195,15 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   stops this server, closes its vaults (`server::Handle`), waits for their folder locks
   (`writer::holds_any`) and only then runs the OS start; the window then attaches and serves
   again once no fluffmind answers and ours is not registered (or silent past `GRACE`). Off
-  unregisters (from the service: after it stopped serving, then it exits 0). A Homebrew
-  plist / unit is shown, never written (409 `homebrew`). Credentials of this origin get
+  unregisters (from the service: after it stopped serving, then it exits 0); a window that
+  cannot bind or build while a service is registered waits and retries, never exits. A Homebrew
+  plist / unit (`sh.brew.fluffmind` or `homebrew.mxcl.fluffmind` / `homebrew.fluffmind`, the
+  user's folder or the system's, `service::homebrew_files`) is shown, never written (409
+  `homebrew`); another process answering `/health` on the address (header
+  `x-fluffmind-process`, `service::process_id`) is a 409 `running`. Windows asks `schtasks
+  /Query` for the state, quotes `<Command>`, and the service frees its console; a Homebrew
+  binary is registered by its `opt/` path (`stable_binary`); the macOS log is emptied at a
+  service start once over 1 MiB. Credentials of this origin get
   `service = true|false`. OS commands go through `service::Runner`: tests use a fake, never a
   real `launchctl` / `schtasks` / `systemctl` (`tests/agent_service.rs`, whose handover test
   runs the real binary as the service). Every tool goes through the vault guards; answers over 1 MiB

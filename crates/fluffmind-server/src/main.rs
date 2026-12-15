@@ -272,6 +272,10 @@ async fn set_secret(secret: Secret, args: SecretArgs) -> Result<(), String> {
 }
 
 async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
+    if args.agent_service {
+        // Windows: no console window for the service's life.
+        service::detach_console();
+    }
     let launch = desktop::Launch {
         bare,
         open: args.open,
@@ -288,6 +292,9 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         println!("not opening the app: {why}");
     }
     let dir = data_dir(args.data_dir.as_ref())?;
+    if args.agent_service {
+        service::trim_log(&dir);
+    }
     // Before anything is written: a second double-click only brings the app up again. A window
     // attaches to the running one (the agent service, the brew service) and serves itself once
     // it goes (`service::supervise`).
@@ -386,7 +393,8 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
 /// This machine's agent service (card A5): `serve` of this binary on `dir` and the bound
 /// address; `None` on another OS, without a home or a path to this binary.
 fn agent_service(args: &ServeArgs, dir: &Path) -> Option<service::Setup> {
-    let binary = std::env::current_exe().ok()?;
+    // A Homebrew install by its `opt/` path: the service survives `brew upgrade`.
+    let binary = service::stable_binary(&std::env::current_exe().ok()?, Path::exists);
     let user = match (std::env::var("USERDOMAIN"), std::env::var("USERNAME")) {
         _ if !cfg!(windows) => String::new(),
         (Ok(domain), Ok(user)) => format!("{domain}\\{user}"),

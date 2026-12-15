@@ -566,6 +566,7 @@
         "running": "Activé : Fluffmind tourne en arrière-plan pour les agents et démarre à l’ouverture de session. Cette fenêtre l’utilise.",
         "stopped": "Enregistré, mais pas démarré. Désactivez-le puis réactivez-le.",
         "switching": "Bascule en cours… l’application se reconnecte dans un instant.",
+        "taken": "Un autre Fluffmind sert déjà cette adresse (un service Homebrew ?) : arrêtez-le d’abord.",
         "title": "Service agents",
         "unreadable": "L’enregistrement du service est illisible. Désactivez-le puis réactivez-le."
       },

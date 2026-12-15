@@ -566,6 +566,7 @@
         "running": "On: Fluffmind keeps running in the background for agents and starts when you log in. This window uses it.",
         "stopped": "Registered, but not running. Turn it off and on again.",
         "switching": "Switching… the app reconnects in a moment.",
+        "taken": "Another Fluffmind already serves this address (a Homebrew service?): stop it first.",
         "title": "Agent service",
         "unreadable": "The service’s registration cannot be read. Turn it off and on again."
       },

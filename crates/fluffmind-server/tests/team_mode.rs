@@ -116,7 +116,7 @@ fn agent_service(root: &std::path::Path) -> std::sync::Arc<AgentService> {
         os: Os::MacOs,
         paths: Paths {
             ours: root.join("agent.plist"),
-            homebrew: None,
+            homebrew: Vec::new(),
         },
         program: Program {
             binary: root.join("fluffmind"),

@@ -61,9 +61,19 @@ impl Desktop {
         &self.paths.ours
     }
 
+    /// Homebrew's current label in the user's LaunchAgents (the owner's Mac).
     fn homebrew(&self) -> &Path {
-        self.paths.homebrew.as_deref().unwrap()
+        &self.paths.homebrew[0]
     }
+}
+
+/// A port nothing listens on (bound, then let go).
+fn closed_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
 }
 
 fn program(root: &Path) -> Program {
@@ -72,7 +82,8 @@ fn program(root: &Path) -> Program {
         binary: PathBuf::from(env!("CARGO_BIN_EXE_fluffmind")),
         data_dir: root.join("data"),
         host: "127.0.0.1".into(),
-        port: 8788,
+        // Never this machine's 8788: no other fluffmind answers there.
+        port: closed_port(),
         path: None,
         user: String::new(),
     }
@@ -81,6 +92,17 @@ fn program(root: &Path) -> Program {
 /// An open solo desktop instance (macOS files, in a temporary home); `itself`: it is the
 /// service; `tweak` changes its config (a server install, an open one).
 fn desktop(itself: bool, tweak: impl FnOnce(&mut Config)) -> Desktop {
+    desktop_on(Os::MacOs, itself, Arc::new(Fake::default()), |_| {}, tweak)
+}
+
+/// `desktop` on `os`, with `runner` playing it and `program` changed by `change`.
+fn desktop_on(
+    os: Os,
+    itself: bool,
+    fake: Arc<Fake>,
+    change: impl FnOnce(&mut Program),
+    tweak: impl FnOnce(&mut Config),
+) -> Desktop {
     let root = tempfile::tempdir().unwrap();
     let data = root.path().join("data");
     let vault = root.path().join("vaults/notes");
@@ -89,13 +111,18 @@ fn desktop(itself: bool, tweak: impl FnOnce(&mut Config)) -> Desktop {
     let agents = root.path().join("home/Library/LaunchAgents");
     let paths = Paths {
         ours: agents.join("io.github.chatondearu.fluffmind.agent.plist"),
-        homebrew: Some(agents.join("homebrew.mxcl.fluffmind.plist")),
+        homebrew: fluffmind_server::service::homebrew_files(
+            Os::MacOs,
+            &agents,
+            &root.path().join("Library/LaunchDaemons"),
+        ),
     };
-    let fake = Arc::new(Fake::default());
+    let mut program = program(root.path());
+    change(&mut program);
     let (service, handovers) = AgentService::new(Setup {
-        os: Os::MacOs,
+        os,
         paths: paths.clone(),
-        program: program(root.path()),
+        program,
         uid: 501,
         itself,
         runner: fake.clone(),
@@ -362,6 +389,172 @@ async fn only_a_desktop_page_of_this_machine_reaches_it() {
     }
 }
 
+/// Review of #354: Homebrew's current label (`sh.brew.fluffmind`, the owner's Mac) and its older
+/// one, in the user's LaunchAgents and in /Library/LaunchDaemons (`sudo brew services`).
+#[tokio::test]
+async fn every_homebrew_label_and_folder_counts() {
+    let d = desktop(false, |_| {});
+    assert_eq!(d.paths.homebrew.len(), 4);
+    for file in &d.paths.homebrew {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "<plist/>").unwrap();
+        let (_, status) = call(&d.app, Method::GET, None).await;
+        assert_eq!(status["managedBy"], "homebrew", "{}", file.display());
+        let (code, body) = call(&d.app, Method::PUT, Some(json!({ "on": true }))).await;
+        assert_eq!(
+            (code, &body["reason"]),
+            (StatusCode::CONFLICT, &json!("homebrew"))
+        );
+        std::fs::remove_file(file).unwrap();
+    }
+    assert!(!d.plist().exists());
+}
+
+/// Review of #354: another fluffmind on the service's address (an unknown label, a terminal
+/// `serve`) is never doubled: 409 `running`, nothing registered.
+#[tokio::test]
+async fn another_fluffmind_on_the_address_is_never_doubled() {
+    use std::io::{BufRead, BufReader};
+    // Another process (this one's own server is "us": same process id on `/health`).
+    let other = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(other.path().join("notes")).unwrap();
+    let port = closed_port();
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_fluffmind"))
+        .env_clear()
+        .env("HOME", other.path())
+        .env("XDG_STATE_HOME", other.path().join("state"))
+        .args(["serve", "--port", &port.to_string(), "--vault"])
+        .arg(other.path().join("notes"))
+        .arg("--data-dir")
+        .arg(other.path().join("data"))
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    assert!(
+        lines
+            .map_while(Result::ok)
+            .any(|l| l.starts_with("fluffmind listening")),
+        "the other fluffmind did not start"
+    );
+    // The service would serve `port`, where that other one answers.
+    let d = desktop_on(
+        Os::MacOs,
+        false,
+        Arc::new(Fake::default()),
+        |p| p.port = port,
+        |_| {},
+    );
+    let (code, body) = call(&d.app, Method::PUT, Some(json!({ "on": true }))).await;
+    assert_eq!(code, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["reason"], "running");
+    assert!(!d.plist().exists());
+    assert_eq!(d.fake.ran(), Vec::<String>::new());
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Review of #354: on Windows the state comes from the Task Scheduler, not only from the task's
+/// XML record (`schtasks /Query`).
+#[tokio::test]
+async fn windows_asks_the_task_scheduler() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let task = Arc::new(AtomicBool::new(true));
+    let hook: Hook = {
+        let task = task.clone();
+        Box::new(
+            move |cmd: &Cmd| match cmd.args.first().map(String::as_str) {
+                Some("/Query") if !task.load(Ordering::SeqCst) => Err("no such task".into()),
+                _ => Ok(()),
+            },
+        )
+    };
+    let fake = Arc::new(Fake {
+        ran: Mutex::default(),
+        hook: Some(hook),
+    });
+    let d = desktop_on(
+        Os::Windows,
+        false,
+        fake.clone(),
+        |p| p.user = r"LAPTOP\ada".into(),
+        |_| {},
+    );
+    // A task without its record: registered, broken.
+    let (_, status) = call(&d.app, Method::GET, None).await;
+    assert_eq!(
+        (&status["on"], &status["state"]),
+        (&json!(true), &json!("broken"))
+    );
+    assert_eq!(fake.ran(), ["schtasks /Query /TN Fluffmind Agent"]);
+    // Neither: off.
+    task.store(false, Ordering::SeqCst);
+    let (_, status) = call(&d.app, Method::GET, None).await;
+    assert_eq!(status["on"], false);
+    // A record whose task is gone: broken.
+    let (code, _) = call(&d.app, Method::PUT, Some(json!({ "on": true }))).await;
+    assert_eq!(code, StatusCode::OK);
+    let (_, status) = call(&d.app, Method::GET, None).await;
+    assert_eq!(
+        (&status["on"], &status["state"]),
+        (&json!(true), &json!("broken"))
+    );
+}
+
+/// Review of #354: while a service is registered, a window that cannot take the address (the
+/// service slow or restarting) waits and tries again instead of exiting with an error.
+#[tokio::test]
+async fn a_window_waits_for_a_slow_service_instead_of_exiting() {
+    use fluffmind_server::service::{supervise, Build, Supervise};
+    // Something else holds the address, and no fluffmind answers there.
+    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = held.local_addr().unwrap().port();
+    let d = desktop_on(
+        Os::MacOs,
+        false,
+        Arc::new(Fake::default()),
+        |p| p.port = port,
+        |_| {},
+    );
+    std::fs::create_dir_all(d.plist().parent().unwrap()).unwrap();
+    let mut registered = program(d.root.path());
+    registered.port = port;
+    std::fs::write(
+        d.plist(),
+        fluffmind_server::service::render(Os::MacOs, &registered),
+    )
+    .unwrap();
+    let (service, handovers) = AgentService::new(Setup {
+        os: Os::MacOs,
+        paths: d.paths.clone(),
+        program: registered,
+        uid: 501,
+        itself: false,
+        runner: Arc::new(Fake::default()),
+    });
+    let build: Build = Box::new(|_| Box::pin(async { Err("never built".to_string()) }));
+    let quit = Arc::new(tokio::sync::Notify::new());
+    let window = tokio::spawn(supervise(
+        Supervise {
+            host: "127.0.0.1".into(),
+            port,
+            service: Some((service, handovers)),
+            attach: false,
+            quit: quit.clone(),
+            poll: std::time::Duration::from_millis(50),
+            grace: std::time::Duration::from_millis(100),
+            ready: None,
+        },
+        build,
+    ));
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+    assert!(!window.is_finished(), "the window exited");
+    quit.notify_one();
+    window.await.unwrap().unwrap();
+    drop(held);
+}
+
 /// The handover (ADR-034 § 5 and § 9): the window's server stops and lets its vault locks go
 /// before the service starts; the real binary then serves as the service, and a second `serve`
 /// on the folder is refused. Once the service is gone, the window serves again.
@@ -455,7 +648,7 @@ async fn the_window_hands_its_vaults_to_the_service_and_takes_them_back() {
         os: Os::Linux,
         paths: Paths {
             ours: units.join("fluffmind-agent.service"),
-            homebrew: None,
+            homebrew: Vec::new(),
         },
         program: registered.clone(),
         uid: 501,

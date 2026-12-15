@@ -1180,16 +1180,21 @@ const PWA_FILES: [&str; 4] = [
 /// `attachmentWrites` that attachment uploads (with `folder=`), moves and deletes may be relayed
 /// here (ADR-026 § 8, ADR-029); `agentApi` the agent API's version (2: content hashes, create,
 /// frontmatter patch, query and move, PRD-052 § 1), so a CLI can name an older server.
-async fn health(State(state): State<Shared>) -> Json<Value> {
+/// The header names this process (a random id, `service::process_id`): the agent service switch
+/// tells another fluffmind on its address from itself.
+async fn health(State(state): State<Shared>) -> impl IntoResponse {
     let sign_in = match (state.solo_secret(), &state.team) {
         (Some(secret), _) => secret.name(),
         (None, Some(_)) => "email-password",
         (None, None) => "none",
     };
-    Json(json!({
-        "ok": true, "app": "fluffmind", "api": REMOTE_API, "signIn": sign_in, "relink": true,
-        "attachmentWrites": true, "agentApi": agent::AGENT_API,
-    }))
+    (
+        [(crate::service::PROCESS_HEADER, crate::service::process_id())],
+        Json(json!({
+            "ok": true, "app": "fluffmind", "api": REMOTE_API, "signIn": sign_in, "relink": true,
+            "attachmentWrites": true, "agentApi": agent::AGENT_API,
+        })),
+    )
 }
 
 /// A note or folder move with its follow-ups (pins, events), run as its own task: a caller that
