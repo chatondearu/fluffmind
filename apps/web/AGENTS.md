@@ -356,7 +356,8 @@ a class in `server.rs::need` and a row in its route-table tests.
   team mode, admins or vault owners) and picks the vault Vault shows (current, else last
   visited, else first). Agents is app-wide (card agents-4, PRD-052 § 5): `GET /api/agent/vaults`,
   one "Allow agents on <vault>" switch per owned vault, each on vault's endpoint and tokens in
-  `SettingsAgentTokens`. On a desktop its first switch is the agent service (card agents-5,
+  `SettingsAgentTokens`; a remote server's vault (`server` set, card agents-10) gets "Allow agents
+  on <vault> (<server>)" and its tokens without the MCP endpoint (`remote`). On a desktop its first switch is the agent service (card agents-5,
   `GET|PUT /api/system/agent-service`, hidden on a 404): a switch that hands over (on, or off
   from the service) asks the status every second until the other server answers
   (`utils/settings.ts` `serviceSettled`), then reloads the page so the event streams reconnect;

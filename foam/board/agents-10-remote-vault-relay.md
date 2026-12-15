@@ -1,6 +1,6 @@
 ---
 title: "feat(server): the desktop relays the agent API for a remote vault (server~vault)"
-status: backlog
+status: in-progress
 priority: P2
 updated: 2026-12-15
 blocked_by: [agents-6-cli-resolution]

@@ -41,7 +41,7 @@ pub const MAX_QUERY: usize = 1000;
 const QUERY_BYTES: usize = 64 * 1024 * 1024;
 const MAX_ERROR: usize = 4096;
 const DEFAULT_TASK_NOTE: &str = "inbox/tasks";
-const READ_ONLY: &str =
+pub(crate) const READ_ONLY: &str =
     "This agent token is read-only: create a write-scoped token to modify notes.";
 const INSTRUCTIONS: &str = "Fluffmind vault MCP server. Notes are markdown files in a vault.
 Use search_notes or query_notes to find notes, read_note for full content, write_note to persist changes.
@@ -186,7 +186,7 @@ pub(crate) async fn write_note(
         .write_note(id, content, expected)
         .await?;
     let change = if created { "created" } else { "changed" };
-    state.emit(&auth.vault, change, Some(id));
+    state.emit_agent(&auth.vault, change, Some(id));
     Ok(content_hash(&raw))
 }
 
@@ -266,7 +266,7 @@ pub(crate) async fn create_note(
         ),
         e => e.into(),
     })?;
-    state.emit(&auth.vault, "created", Some(id));
+    state.emit_agent(&auth.vault, "created", Some(id));
     Ok(json!({ "id": id, "contentHash": content_hash(&raw) }))
 }
 
@@ -291,7 +291,7 @@ pub(crate) async fn patch_frontmatter(
     let raw = server::vault(state, &auth.vault)?
         .patch_frontmatter(id, set, unset, expected)
         .await?;
-    state.emit(&auth.vault, "changed", Some(id));
+    state.emit_agent(&auth.vault, "changed", Some(id));
     Ok(content_hash(&raw))
 }
 
@@ -341,8 +341,14 @@ pub(crate) async fn move_note(
 ) -> Result<Value, ApiError> {
     require_write(auth)?;
     let vault = server::vault(state, &auth.vault)?;
-    let (landed, links) =
-        server::move_item(state, (&auth.vault, vault), id.trim(), to.trim(), false).await?;
+    let (landed, links) = server::move_item(
+        state,
+        (&auth.vault, vault),
+        (id.trim(), to.trim()),
+        false,
+        true,
+    )
+    .await?;
     Ok(json!({ "id": landed, "links": links.answer() }))
 }
 
@@ -388,7 +394,7 @@ pub(crate) async fn create_task(
         .append_task(note, &format!("- [ ] {text}"))
         .await?;
     let change = if created { "created" } else { "changed" };
-    state.emit(&auth.vault, change, Some(note));
+    state.emit_agent(&auth.vault, change, Some(note));
     Ok(json!({ "noteId": note, "content": body }))
 }
 

@@ -8,7 +8,8 @@ import { isoDay, span, toMillis } from '../../utils/settings'
 // A4): the MCP endpoint and the vault's tokens on the R6 API (vault owners). A new token's
 // secret is shown once, in the dialog, never in a toast (a live region would read it out).
 // `version` changes when the switch issued or revoked a token (the desktop's `cli@<host>`).
-const props = defineProps<{ vault: string, name: string, version: number }>()
+// `remote`: a remote server's vault (card A10): its tokens reach the agent API only, never MCP.
+const props = defineProps<{ vault: string, name: string, version: number, remote?: boolean }>()
 
 const { t } = useI18n()
 const toast = useToast()
@@ -87,7 +88,7 @@ async function create() {
 
 <template>
   <div>
-    <div class="field">
+    <div v-if="!remote" class="field">
       <span class="setting-title">{{ t('settings.agents.endpoint') }}</span>
       <FluffmindSecretBox
         :value="endpoint"

@@ -8,11 +8,12 @@ import { cliHelp, cliRefusal, serviceHelp, serviceSettled } from '../../utils/se
 // each with its agent-access switch (off by default, ADR-010 `agent_vault`) and, once on, its
 // MCP endpoint and tokens (`SettingsAgentTokens`). On a desktop the switch also connects the
 // fluffmind command line (`desktop`: the binary issues `cli@<host>` and stores it), and the
-// agent service switch (card A5) keeps Fluffmind serving agents with the window closed.
+// agent service switch (card A5) keeps Fluffmind serving agents with the window closed. A remote
+// server's vault (`server` set, card A10) is relayed with this app's sign-in to that server.
 const { t } = useI18n()
 const toast = useToast()
 
-interface Row { id: string, name: string, agentEnabled: boolean, version: number }
+interface Row { id: string, name: string, agentEnabled: boolean, version: number, server?: { name: string } }
 const list = await $fetch<{ desktop: boolean, vaults: Omit<Row, 'version'>[] }>('/api/agent/vaults').catch(() => null)
 const desktop = list?.desktop ?? false
 const rows = ref<Row[]>(list?.vaults.map(v => ({ ...v, version: 0 })) ?? [])
@@ -160,13 +161,21 @@ async function setAccess(row: Row, agentEnabled: boolean) {
     <section v-for="row in rows" :key="row.id" :aria-label="row.name">
       <div class="setting">
         <FluffmindCheckbox
+          v-if="row.server"
+          :model-value="row.agentEnabled"
+          :label="t('settings.agents.enableRemote', { name: row.name, server: row.server.name })"
+          :help="t(row.agentEnabled ? 'settings.agents.remoteOnHelp' : 'settings.agents.remoteHelp', { server: row.server.name })"
+          @update:model-value="setAccess(row, $event)"
+        />
+        <FluffmindCheckbox
+          v-else
           :model-value="row.agentEnabled"
           :label="t('settings.agents.enable', { name: row.name })"
           :help="row.agentEnabled ? t('settings.agents.onHelp') : t('settings.agents.enableHelp')"
           @update:model-value="setAccess(row, $event)"
         />
       </div>
-      <SettingsAgentTokens v-if="row.agentEnabled" class="agent-tokens" :vault="row.id" :name="row.name" :version="row.version" />
+      <SettingsAgentTokens v-if="row.agentEnabled" class="agent-tokens" :vault="row.id" :name="row.name" :version="row.version" :remote="!!row.server" />
     </section>
   </div>
 </template>

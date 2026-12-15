@@ -24,6 +24,10 @@
 //! (`AppState::cli_link`), turning a vault on also issues `cli@<hostname>` (write) and stores it
 //! in the user's `credentials.toml` for this origin; turning it off revokes it and removes the
 //! entry (`CliLink`). `fluffmind agent login --desktop` does the same for one vault.
+//!
+//! Remote vaults (ADR-034 § 6, card A10): where this instance relays to remote servers, a token
+//! may name `<server>~<vault>` (`remote::proxy` relays its calls); on the remote, a device
+//! credential opens the agent routes of a vault whose agent access is on (`authenticate_device`).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -33,7 +37,7 @@ use std::time::{Duration, Instant};
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{Path as UrlPath, Query, Request, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Extension, Json, Router};
@@ -44,7 +48,7 @@ use crate::auth::{client_key, locked_out, random_token, token_key, unix_now, Lim
 use crate::config::{load_auth, load_entries, Auth, DEFAULT_VAULT_ID};
 use crate::forward::client_ip;
 use crate::mcp::{self, ToolError};
-use crate::server::{json_body, required_str, ApiError, AppState, Shared};
+use crate::server::{json_body, requested_vault, required_str, ApiError, AppState, Shared};
 use crate::team::{db, Member, Role};
 
 pub(crate) const TOKEN_PREFIX: &str = "fm_agent_";
@@ -448,6 +452,62 @@ pub(crate) fn authenticate(state: &AppState, request: &Request) -> Result<AgentA
     })
 }
 
+/// A device credential (`fm_device_…`, ADR-025 § 3) on an agent route, `?vault=<id>`: another
+/// machine's app relaying its agents' calls (ADR-034 § 6, card A10). Taken only while that
+/// vault's agent access is on here, as the device's account: the solo owner writes, a team
+/// member gets their role on the vault, at most `write`. A device whose row is gone is a 401
+/// (the app reads it as `signed-out`); anything else refused is a 403.
+#[allow(clippy::result_large_err)]
+pub(crate) fn authenticate_device(
+    state: &AppState,
+    request: &Request,
+    token: &str,
+) -> Result<AgentAuth, Response> {
+    let forbidden = || ApiError::new(StatusCode::FORBIDDEN, "Forbidden").into_response();
+    let account = match (&state.team, &state.solo) {
+        (Some(team), _) => team.device(token).map(Some),
+        (None, Some(solo)) => solo.session(request.headers(), Some(token)).map(|_| None),
+        (None, None) => None,
+    };
+    let (Some(account), Some(store)) = (account, state.store()) else {
+        return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Unauthorized").into_response());
+    };
+    let vault = requested_vault(request.uri())
+        .filter(|id| state.vault_ids().contains(id))
+        .ok_or_else(forbidden)?;
+    let role = match &account {
+        Some(member) => store.role(member, &vault),
+        None => Some(Role::Owner),
+    };
+    let scope = role.ok_or_else(forbidden)?.min(Role::Write);
+    if !store
+        .agent_enabled(&vault)
+        .map_err(IntoResponse::into_response)?
+    {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "Agent access is disabled for this vault".into(),
+            Some(AGENT_OFF),
+        )
+        .into_response());
+    }
+    if let Err(wait) = state.agents.allow(&token_key(token), Instant::now()) {
+        return Err(locked_out(wait));
+    }
+    if !matches!(*request.method(), Method::GET | Method::HEAD) {
+        eprintln!(
+            "agent write {} {} on vault {vault} through a device credential",
+            request.method(),
+            request.uri().path()
+        );
+    }
+    Ok(AgentAuth {
+        vault,
+        scope,
+        token: None,
+    })
+}
+
 // --- HTTP ------------------------------------------------------------------------------------
 
 pub(crate) fn routes() -> Router<Shared> {
@@ -711,17 +771,35 @@ fn agent_status(store: &Store, vault: &str) -> Result<Json<Value>, ApiError> {
     })))
 }
 
+/// A vault an agent switch or token may name: a local one, or a remote server's vault
+/// `<server>~<vault>` in its last list, where this instance relays (card A10).
+fn known_vault(state: &AppState, vault: &str) -> Result<(), ApiError> {
+    if !vault.contains('~') {
+        return crate::server::vault(state, vault).map(|_| ());
+    }
+    let listed = state.remotes_on()
+        && state
+            .store()
+            .is_some_and(|store| crate::remote::listed(store, vault));
+    match listed {
+        true => Ok(()),
+        false => Err(ApiError::not_found("Unknown vault")),
+    }
+}
+
 async fn status(
     State(state): State<Shared>,
     UrlPath(vault): UrlPath<String>,
 ) -> Result<Json<Value>, ApiError> {
-    crate::server::vault(&state, &vault)?;
+    known_vault(&state, &vault)?;
     agent_status(store(&state)?, &vault)
 }
 
 /// App-wide Settings → Agents (card A4): `{ desktop, vaults: [{ id, name, agentEnabled, role }] }`,
 /// the local vaults the caller owns (every one for the solo owner and team admins), in
 /// `fluffmind.toml` order. `desktop`: a switch also connects the command line (`CliLink`).
+/// Where this instance relays to remote servers, then each server's vaults (card A10), with
+/// `role` the device's there and `server: { id, name, … }`.
 async fn owned_vaults(
     State(state): State<Shared>,
     member: Option<Extension<Member>>,
@@ -743,6 +821,18 @@ async fn owned_vaults(
             "role": Role::Owner,
         }));
     }
+    if state.remotes_on() {
+        for vault in crate::remote::stored(store) {
+            let id = vault["id"].as_str().unwrap_or_default();
+            vaults.push(json!({
+                "agentEnabled": store.agent_enabled(id)?,
+                "name": vault["name"],
+                "id": id,
+                "role": vault["role"],
+                "server": vault["server"],
+            }));
+        }
+    }
     Ok(Json(
         json!({ "desktop": state.cli_link().is_some(), "vaults": vaults }),
     ))
@@ -753,7 +843,7 @@ async fn enable(
     UrlPath(vault): UrlPath<String>,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    crate::server::vault(&state, &vault)?;
+    known_vault(&state, &vault)?;
     let enabled = json_body(body)?
         .get("agentEnabled")
         .and_then(Value::as_bool)
@@ -857,7 +947,7 @@ async fn create_token(
     member: Option<Extension<Member>>,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    crate::server::vault(&state, &vault)?;
+    known_vault(&state, &vault)?;
     let by = match (&state.team, member) {
         (Some(_), Some(Extension(member))) => Some(member.id),
         (Some(_), None) => {
@@ -893,7 +983,7 @@ async fn revoke_token(
     State(state): State<Shared>,
     UrlPath((vault, id)): UrlPath<(String, String)>,
 ) -> Result<Json<Value>, ApiError> {
-    crate::server::vault(&state, &vault)?;
+    known_vault(&state, &vault)?;
     if !store(&state)?.revoke_agent_token(Some(&vault), &id)? {
         return Err(ApiError::not_found("Agent token not found for this vault"));
     }
@@ -944,8 +1034,17 @@ pub fn issue(
     Ok(token)
 }
 
-/// `vault` is an id of the data dir's `fluffmind.toml`.
+/// `vault` is an id of the data dir's `fluffmind.toml`, or a remote server's vault
+/// `<server>~<vault>` in its last list (card A10: the desktop relays its agents' calls).
 fn check_vault(data_dir: &Path, vault: &str) -> Result<(), String> {
+    if vault.contains('~') {
+        return match crate::remote::listed(&Store::open(data_dir)?, vault) {
+            true => Ok(()),
+            false => Err(format!(
+                "Unknown remote vault \"{vault}\": add its server in Settings → Servers, then use an id it lists (<server>~<vault>)"
+            )),
+        };
+    }
     let vaults: Vec<String> = load_entries(data_dir)?.into_iter().map(|e| e.id).collect();
     // No `[[vaults]]`: `serve --vault <folder>` serves it as `default`.
     let known = match vaults.is_empty() {

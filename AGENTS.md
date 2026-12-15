@@ -286,8 +286,9 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   (≤ 100 characters; same limiters) answers `{ token: "fm_device_…", api, version }` and no
   cookie: a `session` row of kind `device` (`label`; 90 days idle, renewed on use, 1 year at
   most). The gate takes it only as `Authorization: Bearer fm_device_…` and only on
-  `server.rs::device_route` (`Need::Ui`, pins, `/api/vaults`, `/api/session`, `/logout`; 403
-  elsewhere, pages and agent routes included, in both modes; next to `REMOTE_API`); a cookie
+  `server.rs::device_route` (`Need::Ui`, pins, `/api/vaults`, `/api/session`, `/logout`, and since
+  A10 `/api/agent/*` of a vault with agent access on; 403 elsewhere, pages, MCP and token routes
+  included, in both modes; next to `REMOTE_API`, 2 since A10); a cookie
   never opens a device row. Event streams remember their session (solo too) and end at the next
   revoke tick (`state.revoked`, or `session_recheck` for a `set-pin` from another process).
   `/health` adds `api` and `signIn`; team `GET /api/sessions` adds `kind` and `label`; the solo
@@ -369,6 +370,21 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   text (kept, documented). User guide: `apps/docs/guide/remote-servers.md`. The e2e
   group "edits and live updates (RS6)" of `e2e/parity/remote.spec.ts` restarts the remote with
   `instances.mjs` `restart()`.
+  Agents on a remote vault (card agents-10, ADR-034 § 6, ADR-025 § 3, 8, 9 amended): remote side,
+  `agent::authenticate_device` takes `Bearer fm_device_…` on `/api/agent/*` with `?vault=` only
+  while that vault's `agent_vault` is on (`403 agent-off`), as its account (solo owner: write;
+  team: its role, capped at write; a gone device 401), never `/api/mcp` or token routes; agent
+  writes (token or device) emit `VaultEvent.agent` (`/api/events` `agent: true`,
+  `AppState::emit_agent`, `move_item`'s `agent`), device writes log a line. Local side (where
+  `remotes_on`): an agent token may name `<server>~<vault>` in that server's stored list
+  (`remote::listed`; `agent::known_vault` for the switch and token routes, `check_vault` for
+  `token create` / `agent login --desktop`; `GET /api/agent/vaults` lists the stored remote
+  vaults with `server`, the SPA's remote rows hide the MCP endpoint). `remote::proxy` relays
+  `/api/agent/*` for such a token (`AgentAuth`'s vault, never `?vault=`; a read token's write
+  403 locally; MCP 404; `proxied_route`), the relayed `workspace` answers the local id
+  (`local_workspace`). The CLI takes `<server>~<vault>` ids (`config::is_vault_ref`); a relay's
+  502 is already an outage for the outbox. Tests: `tests/remote_proxy.rs` (the CLI against two
+  instances), `tests/solo_lock.rs`, `tests/team_mode.rs`.
   GitHub vaults (`github.rs`, ADR-024): an entry with `remote` + `branch` (+ `update = "auto" |
   "notify"`, `update_interval` minutes; a `remote` alone is migrate-from-v1's note, ignored) is
   cloned by `POST /api/admin/vaults/{id}/clone` over SSH with a per-vault deploy key

@@ -208,7 +208,7 @@ async fn round_trip(remote: &Instance, email: Option<&str>, secret: &str, vaults
     assert_eq!(added.status, StatusCode::CREATED, "{}", added.text);
     assert_eq!(
         added.json(),
-        json!({ "id": "dedibox", "name": "Dedibox", "origin": origin, "account": email, "status": "online", "api": 1 })
+        json!({ "id": "dedibox", "name": "Dedibox", "origin": origin, "account": email, "status": "online", "api": 2 })
     );
     answers.push(added.text);
     let (token, listed) = stored(&local.data, "dedibox");
@@ -366,31 +366,45 @@ async fn an_open_server_or_another_api_is_refused_before_any_login() {
         json!({ "reason": "no-lock", "error": "This server has no lock: set a password on it first" })
     );
 
-    let logins = Arc::new(AtomicUsize::new(0));
-    let counted = logins.clone();
-    let newer = Router::new()
-        .route(
-            "/health",
-            get(|| async {
-                Json(json!({ "ok": true, "app": "fluffmind", "api": 2, "signIn": "password" }))
-            }),
+    // A newer server, and an older one (API 1: no agent relay, card A10).
+    for api in [3, 1] {
+        let logins = Arc::new(AtomicUsize::new(0));
+        let counted = logins.clone();
+        let other = Router::new()
+            .route(
+                "/health",
+                get(move || async move {
+                    Json(
+                        json!({ "ok": true, "app": "fluffmind", "api": api, "signIn": "password" }),
+                    )
+                }),
+            )
+            .route(
+                "/login",
+                post(move || {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    async move { Json(json!({ "token": "fm_device_x", "api": api })) }
+                }),
+            );
+        let origin = serve(other).await;
+        let body = json!({ "url": origin, "secret": PASSWORD });
+        let answer = call(
+            &local.app,
+            request(Method::POST, "/api/remotes", Some(body)),
         )
-        .route(
-            "/login",
-            post(move || {
-                counted.fetch_add(1, Ordering::SeqCst);
-                async { Json(json!({ "token": "fm_device_x", "api": 2 })) }
-            }),
+        .await;
+        assert_eq!(
+            answer.json()["reason"],
+            "incompatible",
+            "{api}: {}",
+            answer.text
         );
-    let origin = serve(newer).await;
-    let body = json!({ "url": origin, "secret": PASSWORD });
-    let answer = call(
-        &local.app,
-        request(Method::POST, "/api/remotes", Some(body)),
-    )
-    .await;
-    assert_eq!(answer.json()["reason"], "incompatible", "{}", answer.text);
-    assert_eq!(logins.load(Ordering::SeqCst), 0, "a login was attempted");
+        assert_eq!(
+            logins.load(Ordering::SeqCst),
+            0,
+            "{api}: a login was attempted"
+        );
+    }
 
     // An SSO proxy answers its own sign-in page.
     let proxy = Router::new().fallback(|| async {
@@ -611,7 +625,7 @@ async fn assert_no_registry(local: &Instance, cookie: Option<&str>) {
     }
 }
 
-/// A fake remote (FluffMind, API 1, a password) whose `/login` answer `login` makes from its
+/// A fake remote (FluffMind, API 2, a password) whose `/login` answer `login` makes from its
 /// `mode`; `/logout` records the bearer it got.
 async fn fake_remote(
     mode: Arc<AtomicUsize>,
@@ -623,7 +637,7 @@ async fn fake_remote(
         .route(
             "/health",
             get(|| async {
-                Json(json!({ "ok": true, "app": "fluffmind", "api": 1, "signIn": "password" }))
+                Json(json!({ "ok": true, "app": "fluffmind", "api": 2, "signIn": "password" }))
             }),
         )
         .route(
@@ -655,8 +669,8 @@ async fn a_credential_that_is_not_kept_is_signed_out_of_the_remote() {
         let conn = rusqlite::Connection::open(&db).unwrap();
         let origin = at.lock().unwrap().clone();
         let token = match mode {
-            1 => return json!({ "token": "fm_device_newer", "api": 2 }),
-            2 => return json!({ "token": "not-a-device", "api": 1 }),
+            1 => return json!({ "token": "fm_device_newer", "api": 3 }),
+            2 => return json!({ "token": "not-a-device", "api": 2 }),
             // Added meanwhile (another tab): the insert fails.
             3 => {
                 conn.execute(
@@ -673,7 +687,7 @@ async fn a_credential_that_is_not_kept_is_signed_out_of_the_remote() {
             }
             _ => "fm_device_kept",
         };
-        json!({ "token": token, "api": 1 })
+        json!({ "token": token, "api": 2 })
     })
     .await;
     *origin.lock().unwrap() = url.clone();

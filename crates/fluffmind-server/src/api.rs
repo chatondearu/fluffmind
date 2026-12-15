@@ -229,7 +229,8 @@ async fn rename_note(
             "Missing \"newId\" or \"folder\" in request body",
         ));
     }
-    let (target, links) = move_item(&state, (&vault_id, vault), &id, &target, false).await?;
+    let (target, links) =
+        move_item(&state, (&vault_id, vault), (&id, &target), false, false).await?;
     Ok(written(json!({ "id": target, "links": links.answer() })))
 }
 
@@ -272,7 +273,8 @@ async fn rename_folder(
         return Err(ApiError::bad_request("Missing \"newPath\" in request body"));
     }
     let from = folder_path(&path);
-    let (new_path, links) = move_item(&state, (&vault_id, vault), from, new_path, true).await?;
+    let (new_path, links) =
+        move_item(&state, (&vault_id, vault), (from, new_path), true, false).await?;
     Ok(written(
         json!({ "path": new_path, "links": links.answer() }),
     ))
@@ -355,6 +357,8 @@ async fn events(
     let stream = ticks(&state)
         .map(move |item| {
             let mut event = json!({ "type": "vault-invalidate", "workspaceId": vault_id });
+            // Made through the agent API (card A10).
+            let agent = matches!(&item, Some(Ok(change)) if change.agent);
             match item {
                 // A session ended somewhere: is it this one?
                 None => match delivery(&state, member.as_ref(), solo.as_ref(), None) {
@@ -394,6 +398,9 @@ async fn events(
                     }
                 }
                 Some(Err(BroadcastStreamRecvError::Lagged(_))) => event["reason"] = "index".into(),
+            }
+            if agent {
+                event["agent"] = true.into();
             }
             Some(Some(Event::default().json_data(event)))
         })

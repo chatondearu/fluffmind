@@ -42,6 +42,15 @@ fluffmind agent login --desktop --vault notes
 On a server (any other install) the switch only turns access on or off: create a token, copy it
 once, and give it to `fluffmind agent login` on the machine that uses it.
 
+**A remote server's vaults** ([Connect to a remote server](/guide/remote-servers)) are listed
+after yours, as **Allow agents on _vault_ (_server_)**. Their switch works the same way, and on a
+desktop it connects the command line to `<server>~<vault>` (or, from a terminal, `fluffmind agent
+login --desktop --vault <server>~<vault>`; `fluffmind token create --vault <server>~<vault>` also
+takes one of them). The app relays those tokens' calls to the server with its own sign-in there,
+on the agent API only (no MCP endpoint is shown): the server must have agent access on for that
+vault, and its agents act as you there, at most `write`. See [Agents on a server's
+vault](/guide/remote-servers#agents-on-a-servers-vault).
+
 ### Agent service
 
 Without it, agents reach a desktop's vaults only while Fluffmind is open. The **Agent service**
@@ -221,7 +230,8 @@ Each command goes to the first match:
    travel.
 3. A server's token you stored for the vault (`agent login`). Two servers with a token for the
    same vault id: exit 2, give `--server`.
-4. This computer's Fluffmind: the entry Settings → Agents wrote when you turned the vault on.
+4. This computer's Fluffmind: the entry Settings → Agents wrote when you turned the vault on. A
+   remote server's vault, `<server>~<vault>`, goes this way too: the app relays it.
 5. Else exit 2: "Settings → Agents: turn on agent access for `<vault>`".
 
 The CLI only reads `credentials.toml` and talks HTTP: it never opens the data dir and never
@@ -375,6 +385,11 @@ Writes that change an existing note take the `contentHash` you read:
   "exists" }`; it answers `{ id, links }`.
 
 `GET /health` says `agentApi: 2` on a server with these routes.
+
+These routes also take a desktop's device credential (`Authorization: Bearer fm_device_…`, the
+one a [remote server](/guide/remote-servers) sign-in gives) with `?vault=<id>`, while that vault's
+agent access is on, at the device account's role (at most `write`); never `/api/mcp` or the token
+routes. That is how a desktop relays its agents' calls; `/health` says `api: 2` on such a server.
 
 See [PRD-052](https://github.com/chatondearu/fluffmind/blob/main/foam/prd/PRD-052-agents-through-fluffmind.md)
 and [ADR-034](https://github.com/chatondearu/fluffmind/blob/main/foam/decisions/ADR-034-agents-through-fluffmind-single-git-writer.md).

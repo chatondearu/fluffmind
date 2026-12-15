@@ -11,6 +11,10 @@
 //! RS4 (ADR-025 § 2, 6–7): `GET /api/events` on such a vault opens one stream of the remote's
 //! events per local subscriber (`stream`), their `workspaceId` set to the local id.
 //!
+//! Card A10 (ADR-034 § 6): a local agent token of vault `<server>~<vault>` (minted by Settings →
+//! Agents, never by an agent) has its `/api/agent/*` calls relayed the same way; the remote takes
+//! the device credential there only while that vault's agent access is on, at the device's role.
+//!
 //! `GET|POST /api/remotes` · `PATCH|DELETE /api/remotes/{id}` · `POST /api/remotes/{id}/sign-in`:
 //! the owner's, routed only where `AppState::remotes_on` holds, and answered only to a loopback
 //! `Host` without `Sec-Fetch-Site: cross-site`, whatever the lock (`local_only`). The secret
@@ -43,6 +47,7 @@ use tokio_stream::{Stream, StreamExt};
 use tokio_util::sync::CancellationToken;
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::agent::AgentAuth;
 use crate::attachments::{sniff, type_of_name, MAX_UPLOAD};
 use crate::auth::{device_token, unix_now, Store, DEVICE_PREFIX, LOGIN_BODY_LIMIT};
 use crate::config::is_valid_id;
@@ -50,6 +55,7 @@ use crate::server::{
     content_type_is, delivery, is_loopback_host, json_body, path_vault, proxied_route,
     requested_vault, ticks, ApiError, Delivery, Shared, SoloSession, BODY_LIMIT, REMOTE_API,
 };
+use crate::team::Role;
 
 /// What one call to a remote may take (ADR-025 § 6). A relayed request body is the server's
 /// own `BODY_LIMIT`.
@@ -1384,6 +1390,11 @@ pub(crate) async fn vaults(state: &Shared) -> Vec<Value> {
         }
     })
     .await;
+    stored(store)
+}
+
+/// `vaults` as stored, with no probe.
+pub(crate) fn stored(store: &Store) -> Vec<Value> {
     let mut items = Vec::new();
     for row in rows(store).unwrap_or_default() {
         let list: Vec<Value> = serde_json::from_str(&row.vaults).unwrap_or_default();
@@ -1413,9 +1424,23 @@ pub(crate) async fn vaults(state: &Shared) -> Vec<Value> {
     items
 }
 
+/// `id` (`<server>~<vault>`) is in that server's last vault list (card A10: an agent switch or
+/// token may name it).
+pub(crate) fn listed(store: &Store, id: &str) -> bool {
+    stored(store).iter().any(|vault| vault["id"] == id)
+}
+
 /// After the gate (local lock, JSON writes): a call on vault `<server>~<vault>` (`?vault=`, or
 /// a `path_vault` segment) leaves for that server (`relay`), never for the local handlers.
 pub(crate) async fn proxy(State(state): State<Shared>, request: Request, next: Next) -> Response {
+    // An agent call's vault is its token's, never one its query names (card A10).
+    if let Some(auth) = request.extensions().get::<AgentAuth>() {
+        let (vault, scope) = (auth.vault.clone(), auth.scope);
+        return match vault.contains('~') {
+            true => relay(&state, request, &vault, None, Some(scope)).await,
+            false => next.run(request).await,
+        };
+    }
     // The vault named in the path, with what follows it.
     let in_path =
         path_vault(request.uri().path()).map(|(vault, rest)| (vault.to_string(), rest.to_string()));
@@ -1424,15 +1449,22 @@ pub(crate) async fn proxy(State(state): State<Shared>, request: Request, next: N
         None => (requested_vault(request.uri()), None),
     };
     match vault.filter(|id| id.contains('~')) {
-        Some(id) => relay(&state, request, &id, rest).await,
+        Some(id) => relay(&state, request, &id, rest, None).await,
         None => next.run(request).await,
     }
 }
 
 /// `<origin><path>?<query, vault=<vault>>` with the device credential, method and body kept
 /// (ADR-025 § 6). The answer's status, `KEPT` headers and body come back, nothing else; a
-/// failure is a 502 (`judge`).
-async fn relay(state: &Shared, request: Request, local: &str, rest: Option<String>) -> Response {
+/// failure is a 502 (`judge`). `agent`: the scope of the local agent token that made the call
+/// (an agent route, card A10), else `None` (a UI call).
+async fn relay(
+    state: &Shared,
+    request: Request,
+    local: &str,
+    rest: Option<String>,
+    agent: Option<Role>,
+) -> Response {
     let refuse = |status, message: &str| ApiError::new(status, message).into_response();
     // As `/api/remotes*` (ADR-025 § 5); and another machine's app (its device credential)
     // never relays through this one.
@@ -1440,14 +1472,20 @@ async fn relay(state: &Shared, request: Request, local: &str, rest: Option<Strin
         return refuse(StatusCode::FORBIDDEN, "Forbidden");
     }
     let path = request.uri().path();
-    if !proxied_route(path) {
+    // Agent routes only for an agent token (MCP never reaches a remote vault).
+    let agent_route = path.starts_with("/api/agent/");
+    if !proxied_route(path) || agent_route != agent.is_some() {
         return refuse(StatusCode::NOT_FOUND, "Not found");
+    }
+    // A read token's changes stop here; the remote caps the rest at the device's role.
+    let read = request.method() == Method::GET || request.method() == Method::HEAD;
+    if agent == Some(Role::Read) && !read {
+        return refuse(StatusCode::FORBIDDEN, crate::mcp::READ_ONLY);
     }
     let attachment = path == "/api/attachments" || path.starts_with("/api/attachments/");
     let file = attachment && path != "/api/attachments";
     let events = path == "/api/events";
     let method = request.method().clone();
-    let read = method == Method::GET || method == Method::HEAD;
     // An attachment write is an upload (POST on the list), a move (PATCH) or a delete of a file.
     let attachment_write = attachment
         && !read
@@ -1517,6 +1555,7 @@ async fn relay(state: &Shared, request: Request, local: &str, rest: Option<Strin
     }
     // The type an attachment file's name promises (`None`: no allowed extension).
     let promised = path.rsplit('/').next().and_then(type_of_name);
+    let workspace = agent.filter(|_| path == "/api/agent/workspace");
     let (parts, body) = request.into_parts();
     let head = parts.method == Method::HEAD;
     let Ok(body) = axum::body::to_bytes(body, BODY_LIMIT).await else {
@@ -1544,10 +1583,29 @@ async fn relay(state: &Shared, request: Request, local: &str, rest: Option<Strin
                 None => unavailable(&row, "bad-attachment"),
             }
         }
+        (Ok(answer), None) if answer.status == 200 && workspace.is_some() => {
+            relayed(local_workspace(answer, local, workspace), false)
+        }
         // A move's or a delete's answer is JSON, not the file.
         (Ok(answer), None) => relayed(answer, file && read),
         (_, reason) => unavailable(&row, reason.unwrap_or("offline")),
     }
+}
+
+/// A relayed `GET /api/agent/workspace` as the local token sees it (card A10): the local id
+/// (`agent login` checks it), its scope capped at `scope`, no MCP (never relayed).
+fn local_workspace(mut answer: Answer, local: &str, scope: Option<Role>) -> Answer {
+    let mut value = answer.json();
+    if let Some(map) = value.as_object_mut() {
+        map.insert("id".into(), local.into());
+        map.insert("slug".into(), local.into());
+        map.insert("mcpEnabled".into(), false.into());
+        if scope == Some(Role::Read) {
+            map.insert("scope".into(), json!(Role::Read));
+        }
+        answer.body = value.to_string().into_bytes();
+    }
+    answer
 }
 
 /// `POST /api/attachments` on a remote vault (ADR-026 § 8): the raw file streamed to the remote
@@ -1957,6 +2015,9 @@ mod tests {
             "/api/vaults/notes/templates/files",
             "/api/vaults/notes/templates/files/templates/a.md",
             "/api/events",
+            // Card A10: for a local agent token of a remote vault.
+            "/api/agent/workspace",
+            "/api/agent/notes/a/b",
         ] {
             assert!(proxied_route(path), "{path}");
             for method in [Method::GET, Method::PUT] {
@@ -1968,6 +2029,8 @@ mod tests {
             "/api/session",
             "/api/remotes",
             "/api/notesx",
+            "/api/mcp",
+            "/api/agent/vaults",
             "/api/vaults/notes/agent",
             "/api/vaults/notes/templates",
             "/api/vaults/notes/templates/filesx",
@@ -1978,6 +2041,10 @@ mod tests {
             "/",
         ] {
             assert!(!proxied_route(path), "{path}");
+        }
+        // MCP and Settings → Agents' list never open to a device credential.
+        for path in ["/api/mcp", "/api/agent/vaults"] {
+            assert!(!device_route(&need(&Method::GET, path), path), "{path}");
         }
     }
 

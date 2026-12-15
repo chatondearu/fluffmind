@@ -5,6 +5,7 @@
 - **Tags**: #architecture #auth #desktop #security
 - **PRD**: [[../prd/PRD-045-remote-servers|PRD-045]] · Board: [[../board/epic-remote-servers|epic-remote-servers]]
 - **Amends**: [[ADR-021-rust-core-single-binary|ADR-021]] § 5 (a session can also be a per-device bearer credential; a solo instance can hold credentials for other servers)
+- **Amended by**: [[ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] § 6 (owner D5, 2026-12-15; card A10): § 3 (the device credential also opens the agent routes of a vault whose agent access is on), § 8 (`api` 2) and § 9 (the desktop relays its agents' calls to a remote vault)
 - **Unaffected**: [[ADR-011-agent-tokens-and-cli|ADR-011]] (agent tokens and MCP stay per server), [[ADR-024-github-vault-deploy-keys|ADR-024]]
 
 ## Context
@@ -44,7 +45,12 @@ no offline cache (R1a, R2b, R3a, R4). What exists:
    the browser login's limiters and lockouts apply unchanged. The remote accepts it only as
    `Authorization: Bearer` and only on the proxied allowlist (+ `/api/vaults`, `/api/session`,
    `/logout`): admin, account, lock, session-management, agent-token and `/core/v1` routes answer
-   403 to a device credential, whatever the account's role. This scoping is new code in solo mode:
+   403 to a device credential, whatever the account's role. **Amended (ADR-034 § 6, card A10):**
+   it also opens `/api/agent/*` (never `/api/mcp`, never the agent-token routes) with
+   `?vault=<id>` while that vault's agent access is on there (`agent_vault`), as its account: the
+   solo owner writes, a team member gets their role on the vault, at most `write`; agent access
+   off is `403 agent-off`, a revoked device `401`. Writes made through it are agent writes (a
+   log line, SSE `agent: true`). This scoping is new code in solo mode:
    today the solo gate never classifies routes (`need` only feeds team `authorize`), so the gate
    applies the device allowlist in both modes. A revoke ends the device's open event streams at
    once (today `delivery` never ends a solo stream, and a team stream only through its member
@@ -93,7 +99,17 @@ no offline cache (R1a, R2b, R3a, R4). What exists:
 8. **API version handshake.** `/health` answers `{ ok, api, signIn }`; the device login and the
    status probe answer `api`. The local binary proxies only to the same `api` (starts at 1). A
    breaking change to a proxied route bumps it; the allowlist and the constant live together.
-9. **MCP and agents stay per server.** The local MCP and agent API never see remote vaults.
+   `api` is 2 since card A10 (the device allowlist gained the agent routes): a remote at 1 is
+   `incompatible`, never relayed to.
+9. **MCP stays per server; agents reach a remote vault through the desktop** (amended by
+   ADR-034 § 6, owner D5, card A10; was "MCP and agents stay per server"). The local MCP never
+   sees remote vaults. A local agent token may name `<server>~<vault>` when that vault is in the
+   server's stored list; Settings → Agents' switch on that row mints it (never an agent's call).
+   Its `/api/agent/*` calls are relayed like UI calls (§ 6–7: the device credential, `?vault=`
+   from the token, never from the caller's query; a read token's changes stop locally; the
+   remote's 401 is `502 signed-out`, no answer `502 offline`), and the relayed `workspace` names
+   the local id. So the user keeps one secret per server and revoking the laptop revokes its
+   agents.
 
 ## Alternatives considered
 

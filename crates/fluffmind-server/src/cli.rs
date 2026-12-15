@@ -33,7 +33,7 @@ use serde_json::{json, Map, Value};
 
 use crate::agent::{CliLink, AGENT_API, AGENT_OFF, TOKEN_PREFIX};
 use crate::auth::DEVICE_PREFIX;
-use crate::config::is_valid_id;
+use crate::config::is_vault_ref;
 use crate::remote::{parse_origin, Client, Failure, LIMITS};
 pub use outbox::{outbox, OutboxArgs};
 use outbox::{Change, Op, Outbox, Which};
@@ -609,7 +609,7 @@ fn parse_mapping(text: &str, file: PathBuf) -> Result<Mapping, Exit> {
     for (key, value) in &table {
         match (key.as_str(), value.as_str()) {
             ("token", _) => return Err(refuse(&format!("has a `token` key, {no_token}"))),
-            ("vault", Some(vault)) if is_valid_id(vault) => mapping.vault = Some(vault.into()),
+            ("vault", Some(vault)) if is_vault_ref(vault) => mapping.vault = Some(vault.into()),
             ("vault", _) => return Err(refuse("`vault` must be a vault id")),
             ("folder", Some(folder)) => {
                 let folder = folder.trim_end_matches('/');
@@ -670,7 +670,7 @@ fn resolve(
         .vault
         .clone()
         .or_else(|| mapping.and_then(|m| m.vault.clone()));
-    if let Some(vault) = vault.as_deref().filter(|v| !is_valid_id(v)) {
+    if let Some(vault) = vault.as_deref().filter(|v| !is_vault_ref(v)) {
         return Err(Exit::config(format!("--vault {vault:?} is not a vault id")));
     }
     if let Some(server) = &target.server {
@@ -751,7 +751,7 @@ fn origin(input: &str) -> Result<String, Exit> {
 fn flag_target(target: &Target) -> Result<Option<(String, String)>, Exit> {
     match (&target.server, &target.vault) {
         (Some(server), Some(vault)) => {
-            if !is_valid_id(vault) {
+            if !is_vault_ref(vault) {
                 return Err(Exit::config(format!("--vault {vault:?} is not a vault id")));
             }
             Ok(Some((origin(server)?, vault.clone())))
@@ -1085,7 +1085,7 @@ async fn run_agent(args: AgentArgs) -> Outcome {
                 .target
                 .vault
                 .clone()
-                .filter(|v| is_valid_id(v))
+                .filter(|v| is_vault_ref(v))
                 .ok_or_else(|| Exit::config("agent login --desktop needs --vault <id>"))?;
             let origin = origin(args.target.server.as_deref().unwrap_or(DESKTOP_ORIGIN))?;
             // `parse_origin` allows http:// only to a loopback IP.

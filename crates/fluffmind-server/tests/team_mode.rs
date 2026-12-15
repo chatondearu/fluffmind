@@ -2190,7 +2190,7 @@ async fn a_device_credential_gets_the_ui_vault_routes_only() {
     let app = &fixture.app;
     let health = call(app, request(&Method::GET, "/health", None, None)).await;
     assert_eq!(health.json()["signIn"], "email-password");
-    assert_eq!(health.json()["api"], 1);
+    assert_eq!(health.json()["api"], 2);
     use Class::*;
     for who in ["writer", "admin"] {
         let token = device_of(app, who).await;
@@ -2277,6 +2277,66 @@ async fn a_device_credential_gets_the_ui_vault_routes_only() {
     // Never as a cookie.
     let cookie = format!("fm_session={reader}");
     assert_eq!(status_of(app, &cookie).await, StatusCode::UNAUTHORIZED);
+}
+
+/// Card A10 (ADR-034 § 6): a device credential reaches the agent routes of `?vault=` while its
+/// agent access is on, at its account's role there (at most `write`); never MCP or the token
+/// routes, even for an owner.
+#[tokio::test]
+async fn a_device_credential_reaches_agent_routes_at_its_role() {
+    let fixture = team();
+    let app = &fixture.app;
+    let store = Store::open(&fixture.data).unwrap();
+    store.set_agent_enabled("handbook", true).unwrap();
+    let read = "/api/agent/notes/welcome?vault=handbook";
+    let patch = "/api/agent/notes/welcome/frontmatter?vault=handbook";
+    let (writer, reader, owner) = (
+        device_of(app, "writer").await,
+        device_of(app, "reader").await,
+        device_of(app, "owner").await,
+    );
+    let got = call(app, bearer(&Method::GET, read, None, &reader)).await;
+    assert_eq!(got.status, StatusCode::OK, "{}", got.text);
+    let hash = got.json()["contentHash"].as_str().unwrap().to_string();
+    let body = json!({ "set": { "status": "ready" }, "expectedContentHash": hash });
+    // A reader's device cannot change a note; a writer's can.
+    let refused = call(
+        app,
+        bearer(&Method::PATCH, patch, Some(body.clone()), &reader),
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.text);
+    let text =
+        json!({ "content": "---\nstatus: ready\n---\n# welcome\n", "expectedContentHash": hash });
+    let written = call(app, bearer(&Method::PUT, read, Some(text), &writer)).await;
+    assert_eq!(written.status, StatusCode::OK, "{}", written.text);
+    // The owner's device is capped at `write`.
+    let workspace = "/api/agent/workspace?vault=handbook";
+    let answer = call(app, bearer(&Method::GET, workspace, None, &owner)).await;
+    assert_eq!(answer.json()["scope"], "write", "{}", answer.text);
+    // `archive`: not granted to the writer; agent access off for the admin.
+    let admin = device_of(app, "admin").await;
+    let archive = "/api/agent/workspace?vault=archive";
+    let answer = call(app, bearer(&Method::GET, archive, None, &writer)).await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    let answer = call(app, bearer(&Method::GET, archive, None, &admin)).await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN);
+    assert_eq!(answer.json()["reason"], "agent-off");
+    for (method, uri) in [
+        (Method::POST, "/api/mcp?vault=handbook"),
+        (Method::GET, "/api/vaults/handbook/agent"),
+        (Method::POST, "/api/vaults/handbook/agent/tokens"),
+        (Method::GET, "/api/agent/vaults"),
+    ] {
+        let body = (method == Method::POST).then(|| json!({ "name": "x", "scope": "write" }));
+        let answer = call(app, bearer(&method, uri, body, &owner)).await;
+        assert_eq!(
+            answer.status,
+            StatusCode::FORBIDDEN,
+            "{method} {uri}: {}",
+            answer.text
+        );
+    }
 }
 
 #[tokio::test]
