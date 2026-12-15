@@ -27,6 +27,7 @@ use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
 use serde_json::{json, Map, Value};
 
 use crate::agent::AgentAuth;
+use crate::index::MAX_NOTE_BYTES;
 use crate::server::{self, ApiError, AppState, Config, Shared, BODY_LIMIT};
 use crate::team::Role;
 use crate::templates::{render, without_foam_template, Moment};
@@ -36,6 +37,8 @@ use crate::vault::{content_hash, Save, VaultError, STALE};
 pub const MAX_OUTPUT: usize = 1024 * 1024;
 /// The most rows of a `query_notes` answer (and its default).
 pub const MAX_QUERY: usize = 1000;
+/// The note bytes one `query_notes` re-reads at most: past it the answer is `truncated`.
+const QUERY_BYTES: usize = 64 * 1024 * 1024;
 const MAX_ERROR: usize = 4096;
 const DEFAULT_TASK_NOTE: &str = "inbox/tasks";
 const READ_ONLY: &str =
@@ -234,6 +237,17 @@ pub(crate) async fn create_note(
             let text = vault.template_file(&folder, &format!("{folder}/{rel}")).await?;
             let title = id.rsplit('/').next().unwrap_or(id);
             rendered = without_foam_template(render(&text, title, &Moment::now()));
+            // `{{title}}` repeated can grow a template past what the index reads back.
+            if rendered.len() as u64 > MAX_NOTE_BYTES {
+                return Err(ApiError(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    format!(
+                        "The rendered template is {} bytes, over the {MAX_NOTE_BYTES}-byte limit of a note",
+                        rendered.len()
+                    ),
+                    Some("too-large"),
+                ));
+            }
             &rendered
         }
     };
@@ -302,7 +316,7 @@ pub(crate) async fn query_notes(
         }
     };
     let (rows, truncated) = server::vault(state, &auth.vault)?
-        .query_notes(folder, filter, limit.clamp(1, MAX_QUERY))
+        .query_notes(folder, filter, limit.clamp(1, MAX_QUERY), QUERY_BYTES)
         .await?;
     let notes: Vec<Value> = rows
         .into_iter()

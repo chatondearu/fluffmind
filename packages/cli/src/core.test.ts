@@ -93,8 +93,9 @@ describe.skipIf(!existsSync(bin))('the CLI against the Rust core', () => {
   })
 
   it('write and task change the files', async () => {
-    expect(await runCommand('write', ['notes/hello world', '# Hello\n\n[[alpha]]\n'], client(), {}))
-      .toEqual({ committed: false, pushed: false })
+    const written = await runCommand('write', ['notes/hello world', '# Hello\n\n[[alpha]]\n'], client(), {}) as { contentHash: string }
+    expect(written).toMatchObject({ committed: false, pushed: false })
+    expect(written.contentHash).toMatch(/^[0-9a-f]{64}$/)
     expect(readFileSync(join(vault, 'notes/hello world.md'), 'utf-8')).toBe('# Hello\n\n[[alpha]]\n')
     expect(await runCommand('read', ['notes/hello world'], client(), {})).toMatchObject({ title: 'Hello' })
     expect(await runCommand('backlinks', ['alpha'], client(), {})).toEqual([{ id: 'notes/hello world', title: 'Hello' }])

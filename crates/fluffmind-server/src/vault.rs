@@ -187,12 +187,13 @@ pub fn content_hash(raw: &str) -> String {
 }
 
 /// An agent write's precondition (PRD-052 § 1): the file must exist (`409 gone`) and still have
-/// the hash `expected` (`Stale`, with the hash it has).
+/// the hash `expected` (`Stale`, with the hash it has). Hashed as reads hash it (`read_lossy`), so
+/// a file that is not UTF-8 matches the hash its read answered.
 fn check_hash(existing: Option<&[u8]>, expected: &str) -> Result<(), VaultError> {
     let Some(raw) = existing else {
         return Err(refused(409, "gone", "The note was moved or deleted"));
     };
-    let hash = bytes_hash(raw);
+    let hash = content_hash(&String::from_utf8_lossy(raw));
     match hash.eq_ignore_ascii_case(expected) {
         true => Ok(()),
         false => Err(VaultError::Stale(hash)),
@@ -1402,14 +1403,15 @@ impl Vault {
 
     /// The agents' `query_notes` (PRD-052 § 1): indexed notes under `folder` (`""`: all) whose
     /// frontmatter `key` is `value` (a scalar written as that text, or a list holding one), by
-    /// id, each re-read from disk with the hash of the file read; at most `limit`, and whether
-    /// more matched. The index's rules apply: content roots, no symlink, a frontmatter that
-    /// does not parse (`---js`) is no note.
+    /// id, each re-read from disk with the hash of the file read; at most `limit` notes or
+    /// `max_bytes` read, and whether more matched. The index's rules apply: content roots, no
+    /// symlink, a frontmatter that does not parse (`---js`) is no note.
     pub async fn query_notes(
         &self,
         folder: &str,
         filter: Option<(String, String)>,
         limit: usize,
+        max_bytes: usize,
     ) -> Result<(Vec<(NoteSummary, String)>, bool), VaultError> {
         let folder = folder.trim().trim_end_matches('/');
         if !folder.is_empty() {
@@ -1428,8 +1430,9 @@ impl Vault {
         found.sort_by(|a, b| a.id.cmp(&b.id));
         let root = self.root.clone();
         let mut rows = Vec::new();
+        let mut read = 0;
         for note in found {
-            if rows.len() == limit {
+            if rows.len() == limit || read >= max_bytes {
                 return Ok((rows, true));
             }
             let path = root.join(format!("{}.md", note.id));
@@ -1438,6 +1441,7 @@ impl Vault {
                 .map_err(std::io::Error::other)?;
             // Changed or gone since the index saw it: answered as it is now, or left out.
             let Ok(raw) = raw else { continue };
+            read += raw.len();
             let Ok(parsed) = parse_note(&raw) else {
                 continue;
             };
@@ -2569,5 +2573,44 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(read("new.md"), "\u{feff}New\n");
+    }
+
+    #[tokio::test]
+    async fn a_query_stops_at_its_byte_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        for name in ["a", "b", "c"] {
+            std::fs::write(root.join(format!("{name}.md")), "# Note of ten\n").unwrap();
+        }
+        let vault = Vault::open(&root, Vec::new(), MoveOptions::default(), None).unwrap();
+        let ids = |rows: &[(NoteSummary, String)]| -> Vec<String> {
+            rows.iter().map(|(n, _)| n.id.clone()).collect()
+        };
+        // Two files (14 bytes each) reach 20 bytes: the third is not read.
+        let (rows, truncated) = vault.query_notes("", None, 1000, 20).await.unwrap();
+        assert_eq!(
+            (ids(&rows), truncated),
+            (vec!["a".into(), "b".into()], true)
+        );
+        let (rows, truncated) = vault.query_notes("", None, 1000, 1 << 20).await.unwrap();
+        assert_eq!((rows.len(), truncated), (3, false));
+    }
+
+    #[tokio::test]
+    async fn an_agent_hash_of_a_non_utf8_note_is_the_hash_its_read_answered() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join("latin.md"), b"# Caf\xe9\n").unwrap();
+        let vault = Vault::open(&root, Vec::new(), MoveOptions::default(), None).unwrap();
+        let read = vault.read_note("latin").await.unwrap();
+        assert_eq!(read.content_hash, content_hash("# Caf\u{fffd}\n"));
+        vault
+            .write_note("latin", "# Café\n", Some(&read.content_hash))
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join("latin.md")).unwrap(),
+            "# Café\n"
+        );
     }
 }

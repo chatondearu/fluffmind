@@ -121,7 +121,9 @@ Writes that change an existing note take the `contentHash` you read:
 - `PATCH …/frontmatter` sets and removes properties in place: the body, the other properties and
   their comments keep their bytes. A frontmatter it cannot edit that way (JSON, one-line `{…}`,
   indented keys, none at all) is `400 { reason: "frontmatter-style" }` and nothing is written;
-  use `PUT` with the whole file instead.
+  use `PUT` with the whole file instead. Keys are literal top-level keys: `a.b` is a key named
+  `a.b`, not a path into `a`. Unsetting every key would leave no frontmatter block to keep, so it
+  is `400 frontmatter-style` too.
 - `GET /api/agent/notes` answers `{ notes: [{ id, title, contentHash, frontmatter }], truncated }`:
   notes under `folder` whose property equals `value` (or is a list holding it), at most `limit`
   (default and maximum 1 000), `frontmatter` holding only the `keys` asked for.

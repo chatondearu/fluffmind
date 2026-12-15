@@ -68,7 +68,6 @@ use axum::routing::{get, patch, post, put};
 use axum::{Extension, Json, Router};
 use serde::Serialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 use tokio_stream::wrappers::{BroadcastStream, IntervalStream};
@@ -1402,7 +1401,8 @@ async fn put_note(
             "Body must include string \"content\"",
         ));
     };
-    let (created, _) = vault.write_note(&id, content, None).await?;
+    // The hash of the file written (a BOM it had is kept).
+    let (created, raw) = vault.write_note(&id, content, None).await?;
     let (status, change) = if created {
         (StatusCode::CREATED, "created")
     } else {
@@ -1413,7 +1413,7 @@ async fn put_note(
         status,
         Json(json!({
             "id": id,
-            "contentHash": format!("{:x}", Sha256::digest(content.as_bytes())),
+            "contentHash": crate::vault::content_hash(&raw),
             "created": created,
         })),
     )

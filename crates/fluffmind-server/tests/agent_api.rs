@@ -839,6 +839,45 @@ async fn create_note_never_overwrites_and_renders_templates() {
         .unwrap_err();
     assert!(both.contains("excludes"), "{both}");
     assert!(!root.join("t.md").exists());
+
+    // A long title repeated: the note would be past what the index reads back.
+    write(root, "templates/big.md", &"{{title}}".repeat(100_000));
+    let long = "x".repeat(200);
+    let error = mcp
+        .call("create_note", json!({ "id": long, "template": "big" }))
+        .await
+        .unwrap_err();
+    assert!(error.contains("over the"), "{error}");
+    assert!(!root.join(format!("{long}.md")).exists());
+}
+
+#[tokio::test]
+async fn a_rendered_template_over_the_note_cap_is_a_413_too_large() {
+    let fixture = solo();
+    let app = &fixture.app;
+    let cookie = session(app).await;
+    let token = token(app, &cookie, "a", "write").await;
+    write(
+        &fixture.root,
+        "a/templates/big.md",
+        &"{{title}}".repeat(100_000),
+    );
+    let long = "x".repeat(200);
+    let answer = send(
+        app,
+        Method::POST,
+        "/api/agent/notes",
+        json!({ "id": long, "template": "big.md" }),
+        &token,
+    )
+    .await;
+    assert_eq!(
+        answer.status,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "{}",
+        answer.text
+    );
+    assert_eq!(answer.json()["reason"], "too-large");
 }
 
 #[tokio::test]
@@ -1123,8 +1162,15 @@ async fn query_notes_over_rest_takes_its_query_string() {
         answer.json()["notes"][0]["frontmatter"],
         json!({ "owner": "ann", "status": "ready" })
     );
-    let bad = get(app, "/api/agent/notes?folder=../a", &token).await;
-    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    for uri in [
+        "/api/agent/notes?folder=../a",
+        "/api/agent/notes?limit=0",
+        "/api/agent/notes?limit=1001",
+        "/api/agent/notes?limit=ten",
+    ] {
+        let bad = get(app, uri, &token).await;
+        assert_eq!(bad.status, StatusCode::BAD_REQUEST, "{uri}");
+    }
 }
 
 #[tokio::test]
