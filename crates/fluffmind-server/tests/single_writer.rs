@@ -168,6 +168,34 @@ fn mcp_on_a_folder_serve_holds_is_refused_until_serve_stops() {
     machine.mcp_serves(&machine.vault());
 }
 
+/// A `serve` whose stdout reader went away (as `serve` above once its first line is read) keeps
+/// serving and keeps the folder: its status lines never panic on the broken pipe.
+#[test]
+fn serve_keeps_its_vault_when_its_stdout_closes() {
+    let machine = Machine::new();
+    let port = free_port();
+    let mut child = machine
+        .command()
+        .args(["serve", "--port", &port.to_string(), "--data-dir"])
+        .arg(machine.data_dir("data"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let mut serve = Running(child);
+    // Listening: the status lines were written (to the closed pipe) by then.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+        assert!(std::time::Instant::now() < deadline, "serve did not start");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(serve.0.try_wait().unwrap().is_none(), "serve exited");
+    machine.mcp_refused(&machine.vault());
+    stop(serve);
+}
+
 #[test]
 fn a_second_data_dir_naming_the_same_folder_does_not_serve_it() {
     let machine = Machine::new();
