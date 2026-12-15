@@ -1,0 +1,55 @@
+---
+title: "feat(server): agent API with content hashes, create from template, frontmatter patch, query and move"
+status: backlog
+priority: P1
+updated: 2026-12-15
+---
+
+Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 1 ·
+ADR [[../decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] § 3. Size **M**.
+
+## Goal
+
+An agent can do every foam-protocol step through `/api/agent/*` and MCP without overwriting a
+change it did not read.
+
+## Scope
+
+Same name on REST and MCP for each new tool (R6 rule); same handlers.
+
+- `read_note` / `GET /api/agent/notes/{*id}` adds `contentHash` (`vault::content_hash`).
+- `write_note` / `PUT …` takes optional `expectedContentHash` (MCP `expected_content_hash`):
+  mismatch `409 { error, reason: "conflict", contentHash }`, missing note with a hash `409 gone`.
+  Answers `contentHash`. No hash = today's behaviour.
+- `create_note` / `POST /api/agent/notes` `{ id, content?, frontmatter?, template? }`: create-only
+  (`409 exists`). `template` = a path under the vault's templates folder (`VaultEntry::templates_folder`),
+  rendered with the SPA's variables (`apps/web/app/utils/templates.ts`) ported to Rust, both run on
+  one fixture table `apps/web/app/utils/fixtures/template-render.json` (`vitest` + `cargo test`).
+- `patch_frontmatter` / `PATCH /api/agent/notes/{*id}/frontmatter` `{ set?, unset?, expectedContentHash }`:
+  through `patch_note_file` (body bytes and untouched keys kept); answers `contentHash`.
+- `query_notes` / `GET /api/agent/notes?folder=&where=key=value&keys=a,b&limit=`: notes under
+  `folder` whose frontmatter `key` equals `value` (or a list holding it); `[{ id, title, contentHash,
+  frontmatter: { <keys> } }]`, `truncated`; ≤ 1 000 rows, the 1 MiB answer cap kept.
+- `move_note` / `POST /api/agent/notes/{*id}/move` `{ to }`: `server.rs::move_item` (ADR-028 job,
+  links rewritten), same refusals; answers `{ id, links }`. Write scope.
+- `create_task`: read and save under one vault lock (removes R6's `shortcut:` in `mcp.rs`).
+- `/health` adds `agentApi: 2` so a CLI can tell an older server (A2 says "upgrade the server").
+
+## Acceptance
+
+- [ ] Each tool above on REST and MCP; `read` scope refused on every write (403 / tool error).
+- [ ] Routes listed in `tests/solo_lock.rs` and `tests/team_mode.rs` (agent class, device 403).
+- [ ] `AGENTS.md` route paragraph and `apps/docs/guide/agents.md` / `mcp.md` updated.
+- [ ] `cargo fmt/clippy/test`, `pnpm test` (fixture table) green.
+
+## Guard tests
+
+- `tests/agent_api.rs`: stale hash → 409 `conflict` and file unchanged; hash on a moved note →
+  409 `gone`, nothing created; create on an existing id → 409, file unchanged.
+- Patch keeps body bytes, comments and untouched keys byte for byte; a patch that would not parse
+  back → 400, file unchanged.
+- Query: `where=status=ready` in `foam/board` returns only those cards; a `---js` frontmatter note
+  is skipped; a path outside the content roots is never listed.
+- Move: links rewritten as M1b; a move onto a taken id → 409 `exists`.
+- Template: an absolute or `..` template path → 400; the fixture table passes in both languages.
+- Team mode: a token whose issuer dropped to `read` cannot patch, move or create.

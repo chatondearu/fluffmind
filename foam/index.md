@@ -62,6 +62,7 @@ Index: [[decisions/index|All ADRs]]
 | [[prd/PRD-049-templates|PRD-049 Note templates]] | [[plans/PLAN-049-templates|PLAN-049]] | approved (owner 2026-12-10); T1…T3 on [[board/epic-templates|epic card]] |
 | [[prd/PRD-050-sync-backends|PRD-050 Sync backends (WebDAV, S3)]] | [[plans/PLAN-050-sync-backends|PLAN-050]] | shipped 2026-12-14 (PRs #325–#342); modules-0, sync-0…sync-6 `done` on [[board/epic-sync-modules|epic card]]; ADR-031 accepted |
 | [[prd/PRD-051-html-pages-and-sharing|PRD-051 HTML pages and sharing]] | _(slices on the epic card)_ | approved (maintainer 2026-12-14); viewer, edit, share, bridge on [[board/epic-html-pages|epic card]]; [[decisions/ADR-033-html-pages-sandbox|ADR-033]] proposed |
+| [[prd/PRD-052-agents-through-fluffmind|PRD-052 Agents through Fluffmind]] | _(slices on the epic card)_ | approved for D1–D3 (owner 2026-12-15), Q1–Q3 open; A1…A7 on [[board/epic-agent-vault-access|epic card]]; [[decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] proposed |
 
 **Next / resume (2026-12-07):** direction B decided — [[board/epic-rust-core|epic Rust core]], first slice [[board/rust-core-r0-no-nested-git-init|R0]] is ready. Mesh (daemon + iroh) is frozen.
 
