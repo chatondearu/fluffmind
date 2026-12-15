@@ -19,8 +19,10 @@
 //!   `<id>.conflict-agent-<YYYYMMDD-HHMMSS>`), then its branch is deleted while it still points at
 //!   the fallback commit.
 
+use std::fs::{File, OpenOptions, TryLockError};
+use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clap::{ArgGroup, Args, Subcommand};
 use reqwest::Method;
@@ -29,7 +31,8 @@ use serde_json::{json, Map, Value};
 
 use super::{
     agent_path, check_id, client, credentials_file, finish, load_credentials, note_path,
-    process_env_target, Credentials, Exit, Mapping, Outcome, Server, BUSINESS, CONFIG, QUEUED,
+    process_env_target, warn, Credentials, Exit, Mapping, Outcome, Server, BUSINESS, CONFIG,
+    QUEUED,
 };
 use crate::vault::{content_hash, fold_path, patch_text, MoveOptions, Save, Vault, VaultError};
 
@@ -39,6 +42,16 @@ const MAX_ENTRIES: usize = 500;
 const MAX_TOTAL: u64 = 256 * 1024 * 1024;
 /// The waits between the attempts of one command.
 const RETRY_SECS: [u64; 3] = [1, 2, 4];
+/// All the attempts of one command, waits included: an agent never waits minutes on a server
+/// that hangs.
+const RETRY_BUDGET: Duration = Duration::from_secs(15);
+/// One attempt (`/health` and the request).
+// shortcut: a 16 MiB note over a slow link may need longer; raise it if uploads time out.
+const ATTEMPT: Duration = Duration::from_secs(5);
+/// One entry of a flush (its reads, the change, a conflict copy).
+const FLUSH_ENTRY: Duration = Duration::from_secs(10);
+/// A flush before a `note` command skips another origin that failed this recently.
+const QUIET_SECS: i64 = 60;
 /// `outbox list` flags an entry older than this.
 const OLD_SECS: i64 = 30 * 24 * 3600;
 const BRANCH_PREFIX: &str = "fluffmind-outbox/";
@@ -178,6 +191,9 @@ struct Entry {
     status: Status,
     /// Unix seconds.
     created_at: i64,
+    /// When its origin last did not answer (unix seconds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    failed_at: Option<i64>,
     /// The checkout whose `.fluffmind.toml` maps the note (the `--git` fallback).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     repo: Option<PathBuf>,
@@ -304,6 +320,29 @@ impl Outbox {
         self.dir.join(format!("{id}.json"))
     }
 
+    /// `outbox/.lock`, exclusive: one process at a time flushes, applies or drops, so an entry
+    /// is never replayed twice nor saved back after another process settled it. `None`: held
+    /// elsewhere and `wait` is false.
+    fn lock(&self, wait: bool) -> Result<Option<File>, Exit> {
+        let path = self.dir.join(".lock");
+        let failed = |e: std::io::Error| Exit::config(format!("{}: {e}", path.display()));
+        crate::fsio::create_private_dir(&self.dir).map_err(failed)?;
+        let mut options = OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, crate::fsio::PRIVATE_FILE);
+        let file = options.open(&path).map_err(failed)?;
+        if wait {
+            file.lock().map_err(failed)?;
+            return Ok(Some(file));
+        }
+        match file.try_lock() {
+            Ok(()) => Ok(Some(file)),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(e)) => Err(failed(e)),
+        }
+    }
+
     /// Every readable entry, oldest first.
     fn entries(&self) -> Vec<Entry> {
         let Ok(files) = std::fs::read_dir(&self.dir) else {
@@ -393,10 +432,11 @@ impl Outbox {
                 QUEUED,
                 json!({
                     "error": format!(
-                        "A change to {} waits in the outbox ({}): it goes first. `fluffmind outbox retry {}` sends it, `fluffmind outbox drop {}` forgets it",
+                        "This change was NOT kept: an earlier change to {} waits in the outbox ({}). Run this one again once that one is sent (`fluffmind outbox retry {}`) or dropped (`fluffmind outbox drop {}`)",
                         entry.change.note, entry.id, entry.id, entry.id
                     ),
                     "reason": "pending",
+                    "kept": false,
                     "queued": entry.id,
                     "path": self.path(&entry.id).display().to_string(),
                 }),
@@ -428,6 +468,7 @@ impl Outbox {
             last_error: Some(message(outage)),
             status: Status::Queued,
             created_at,
+            failed_at: Some(created_at),
             repo,
             branch: None,
             commit: None,
@@ -453,6 +494,7 @@ impl Outbox {
             json!({
                 "error": error,
                 "reason": "queued",
+                "kept": true,
                 "queued": id,
                 "path": path.display().to_string(),
                 "fallbacks": fallbacks.iter().map(|f| f.name()).collect::<Vec<_>>(),
@@ -460,9 +502,19 @@ impl Outbox {
         ))
     }
 
-    /// Sends entries again, oldest first; an origin that does not answer is skipped for the rest
-    /// of the run.
-    pub async fn flush(&self, which: Which<'_>) {
+    /// Sends entries again, oldest first, under the outbox lock (`Waiting`: skipped while another
+    /// process holds it); an origin that does not answer is skipped for the rest of the run.
+    /// `Waiting` also skips an origin other than `current` (the command's own) that failed in the
+    /// last `QUIET_SECS`.
+    pub async fn flush(&self, which: Which<'_>, current: Option<&str>) -> Result<(), Exit> {
+        // No outbox yet: nothing to send, and nothing is created.
+        if !self.dir.is_dir() {
+            return Ok(());
+        }
+        let waiting = matches!(which, Which::Waiting);
+        let Some(_lock) = self.lock(!waiting)? else {
+            return Ok(());
+        };
         let env = process_env_target().ok().flatten();
         let stored = credentials_file()
             .and_then(|path| load_credentials(&path).ok())
@@ -477,7 +529,10 @@ impl Outbox {
                 Which::All => entry.pending(),
                 Which::One(id) => entry.id == id && entry.pending(),
             };
-            if !wanted || down.contains(&entry.origin) {
+            let quiet = waiting
+                && current != Some(entry.origin.as_str())
+                && entry.failed_at.is_some_and(|at| now() - at < QUIET_SECS);
+            if !wanted || quiet || down.contains(&entry.origin) {
                 continue;
             }
             let Some(server) = target(&entry, env.as_ref(), &stored) else {
@@ -491,18 +546,27 @@ impl Outbox {
                 }
                 continue;
             };
-            match replay(&server, &entry).await {
+            let replayed = within(FLUSH_ENTRY, &entry.origin, replay(&server, &entry)).await;
+            let (id, note) = (entry.id.clone(), entry.change.note.clone());
+            match replayed {
                 Err(outage) => {
                     entry.attempts += 1;
                     entry.last_error = Some(message(&outage));
+                    entry.failed_at = Some(now());
                     down.push(entry.origin.clone());
                 }
                 Ok(Replayed::Done) => {
                     entry.status = Status::Settled;
                     entry.last_error = None;
                     settle_branch(&mut entry);
+                    if let Some(notice) = &entry.notice {
+                        warn(&format!(
+                            "Outbox entry {id} ({note}) is in Fluffmind. {notice}"
+                        ));
+                    }
                 }
                 Ok(Replayed::Copied(copy)) => {
+                    warn(&format!("Outbox entry {id}: {note} changed in Fluffmind since the agent read it; the agent's text is kept next to it as {copy}: merge them, then `fluffmind outbox drop {id}`"));
                     entry.status = Status::Conflict;
                     entry.last_error = None;
                     entry.conflict = Some(copy);
@@ -513,6 +577,7 @@ impl Outbox {
                     // A permission state (A6) waits for the user to fix it; any other refusal
                     // would come back the same.
                     if exit.0 != CONFIG {
+                        warn(&format!("Outbox entry {id} ({note}) was refused: {}. `fluffmind outbox retry {id}` or `fluffmind outbox drop {id}`", message(&exit)));
                         entry.status = Status::Failed;
                     }
                 }
@@ -524,6 +589,7 @@ impl Outbox {
                 false => self.save(&entry).map(|_| ()),
             };
         }
+        Ok(())
     }
 
     fn listed(&self, entry: &Entry, now: i64) -> Value {
@@ -562,22 +628,51 @@ impl Outbox {
     }
 }
 
-/// `attempt`, again after 1 s, 2 s and 4 s while the target is out. `Err`: still out.
-async fn attempt_retrying(
-    server: &Server,
-    method: Method,
-    path: &str,
-    body: &Value,
-) -> Result<Outcome, Exit> {
-    let mut result = server.attempt(method.clone(), path, Some(body)).await;
-    for secs in RETRY_SECS {
-        if result.is_ok() {
-            break;
+/// `future` within `limit`; past it, an outage (`timeout`) of `origin`.
+async fn within<T>(
+    limit: Duration,
+    origin: &str,
+    future: impl Future<Output = Result<T, Exit>>,
+) -> Result<T, Exit> {
+    tokio::time::timeout(limit, future)
+        .await
+        .unwrap_or_else(|_| {
+            Err(Exit::network(
+                format!("{origin} answered too slowly"),
+                "timeout",
+            ))
+        })
+}
+
+/// `change`'s request, again after 1 s, 2 s and 4 s while the target is out, all within
+/// `RETRY_BUDGET` (each attempt within `ATTEMPT`). Before sending it again, the note is read: an
+/// attempt whose answer never came back (a timeout, a gateway's 504) may have landed, and is
+/// then never sent twice. `Err`: still out.
+async fn attempt_retrying(server: &Server, change: &Change) -> Result<Outcome, Exit> {
+    let (method, path, body) = change.request();
+    let started = Instant::now();
+    let left = || RETRY_BUDGET.saturating_sub(started.elapsed()).min(ATTEMPT);
+    let origin = server.origin.as_str();
+    let mut waits = RETRY_SECS.iter().map(|secs| Duration::from_secs(*secs));
+    loop {
+        let sent = server.attempt(method.clone(), &path, Some(&body));
+        let outage = match within(left(), origin, sent).await {
+            Ok(outcome) => return Ok(outcome),
+            Err(outage) => outage,
+        };
+        match waits.next() {
+            Some(wait) if started.elapsed() + wait < RETRY_BUDGET => tokio::time::sleep(wait).await,
+            _ => return Err(outage),
         }
-        tokio::time::sleep(Duration::from_secs(secs)).await;
-        result = server.attempt(method.clone(), path, Some(body)).await;
+        if let Ok(true) = within(left(), origin, landed(server, change, None)).await {
+            let mut answer =
+                json!({ "id": change.to.as_ref().unwrap_or(&change.note), "landed": true });
+            if let Some(text) = &change.text {
+                answer["contentHash"] = json!(content_hash(text));
+            }
+            return Ok(Ok(answer));
+        }
     }
-    result
 }
 
 /// A `note` change: sent (retried through an outage), else kept in the outbox (exit 4). A note
@@ -591,8 +686,7 @@ pub async fn send(
     if let Some(outbox) = outbox {
         outbox.pending(server, &change)?;
     }
-    let (method, path, body) = change.request();
-    match attempt_retrying(server, method, &path, &body).await {
+    match attempt_retrying(server, &change).await {
         Ok(outcome) => outcome,
         // No state dir: nowhere to keep it, the outage as it is.
         Err(outage) => match outbox {
@@ -633,10 +727,10 @@ enum Replayed {
     Refused(Exit),
 }
 
-/// The note already as the entry leaves it: the text (its hash), a patch's keys, a move's
-/// target there and its source gone. `Err`: an outage.
-async fn landed(server: &Server, entry: &Entry) -> Result<bool, Exit> {
-    let change = &entry.change;
+/// The note already as `change` leaves it: the text (`applied`, the hash a fallback wrote, else
+/// the change's text), a patch's keys, a move's target there and its source gone. `Err`: an
+/// outage.
+async fn landed(server: &Server, change: &Change, applied: Option<&str>) -> Result<bool, Exit> {
     let read = |id: &str| {
         let path = note_path(id, None);
         async move { server.attempt(Method::GET, &path, None).await }
@@ -648,7 +742,7 @@ async fn landed(server: &Server, entry: &Entry) -> Result<bool, Exit> {
         return Ok(false);
     };
     let text_hash = change.text.as_deref().map(content_hash);
-    if let Some(hash) = entry.applied.clone().or(text_hash) {
+    if let Some(hash) = applied.map(str::to_string).or(text_hash) {
         return Ok(note["contentHash"] == hash.as_str());
     }
     let keys = &note["frontmatter"];
@@ -659,10 +753,11 @@ async fn landed(server: &Server, entry: &Entry) -> Result<bool, Exit> {
 
 /// One entry through Fluffmind, with its base hash. `Err`: an outage.
 async fn replay(server: &Server, entry: &Entry) -> Result<Replayed, Exit> {
-    if landed(server, entry).await? {
+    let change = &entry.change;
+    let applied = entry.applied.as_deref();
+    if landed(server, change, applied).await? {
         return Ok(Replayed::Done);
     }
-    let change = &entry.change;
     let (method, path, body) = change.request();
     let exit = match server.attempt(method, &path, Some(&body)).await? {
         Ok(_) => return Ok(Replayed::Done),
@@ -679,6 +774,10 @@ async fn replay(server: &Server, entry: &Entry) -> Result<Replayed, Exit> {
     else {
         return Ok(Replayed::Refused(exit));
     };
+    // The 409 may be this very text, landed since the first read (another writer): no copy.
+    if landed(server, change, applied).await? {
+        return Ok(Replayed::Done);
+    }
     let copy = format!("{}.conflict-agent-{}", change.note, stamp(now()));
     let body = json!({ "id": copy, "content": text });
     Ok(
@@ -907,22 +1006,30 @@ async fn apply_local(entry: &mut Entry, data_dir: Option<PathBuf>) -> Result<Val
                 data_dir.join("fluffmind.toml").display()
             ))
         })?;
+    let root = std::fs::canonicalize(&vault_entry.path)
+        .map_err(|e| Exit::config(format!("Vault {}: {e}", vault_entry.path.display())))?;
     let locks = crate::writer::FolderLocks::new("fluffmind outbox apply --local".into());
+    // The lock first, on its own: only another process holding the folder is `vault-in-use`
+    // (`Vault::open` then shares this process's lock).
+    let _held = match &locks {
+        Some(locks) => locks.acquire(&root).map_err(|e| {
+            Exit(
+                CONFIG,
+                json!({
+                    "error": format!("{e}: `fluffmind outbox retry {}` sends it through it", entry.id),
+                    "reason": "vault-in-use",
+                }),
+            )
+        })?,
+        None => None,
+    };
     let vault = Vault::open(
-        &vault_entry.path,
+        &root,
         vault_entry.content_roots.clone(),
         MoveOptions::default(),
         locks.as_ref(),
     )
-    .map_err(|e| {
-        Exit(
-            CONFIG,
-            json!({
-                "error": format!("{e}: `fluffmind outbox retry {}` sends it through it", entry.id),
-                "reason": "vault-in-use",
-            }),
-        )
-    })?;
+    .map_err(Exit::config)?;
     let change = &entry.change;
     let file = vault_entry.path.join(format!("{}.md", change.note));
     let note = change.note.as_str();
@@ -1007,6 +1114,26 @@ pub async fn outbox(args: OutboxArgs) -> std::process::ExitCode {
     finish(run(args.command).await, args.pretty)
 }
 
+/// `entry` when `how` is offered for it (`Entry::fallbacks`), else why not.
+fn offered(entry: Entry, how: Fallback) -> Result<Entry, Exit> {
+    if entry.fallbacks().contains(&how) {
+        return Ok(entry);
+    }
+    let why = if !entry.change.has_text() {
+        "a template create or a move carries no text of its own: it waits for Fluffmind (retry) or is dropped"
+    } else if !matches!(entry.status, Status::Queued | Status::Failed) || entry.applied.is_some() {
+        "it was applied or settled already"
+    } else if how == Fallback::Git {
+        "it was not made in a checkout of the repository whose .fluffmind.toml maps the note"
+    } else {
+        "its vault is not served from this computer"
+    };
+    Err(Exit(
+        BUSINESS,
+        json!({ "error": format!("--{} is not offered for {}: {why}", how.name(), entry.id), "reason": "no-fallback" }),
+    ))
+}
+
 /// A yes on stdin (the question on a terminal only: stderr carries JSON otherwise).
 fn confirm(question: &str) -> Result<(), Exit> {
     use std::io::IsTerminal;
@@ -1033,13 +1160,15 @@ async fn run(command: OutboxCommand) -> Outcome {
             match &id {
                 Some(id) => {
                     outbox.load(id)?;
-                    outbox.flush(Which::One(id)).await;
+                    outbox.flush(Which::One(id), None).await?;
                 }
-                None => outbox.flush(Which::All).await,
+                None => outbox.flush(Which::All, None).await?,
             }
             Ok(outbox.list())
         }
         OutboxCommand::Drop { id } => {
+            outbox.load(&id)?;
+            let _lock = outbox.lock(true)?;
             let mut entry = outbox.load(&id)?;
             if entry.status != Status::Settled {
                 settle_branch(&mut entry);
@@ -1050,29 +1179,12 @@ async fn run(command: OutboxCommand) -> Outcome {
             Ok(json!({ "dropped": id, "notice": entry.notice }))
         }
         OutboxCommand::Apply(apply) => {
-            let mut entry = outbox.load(&apply.id)?;
             let how = if apply.git {
                 Fallback::Git
             } else {
                 Fallback::Local
             };
-            if !entry.fallbacks().contains(&how) {
-                let why = if !entry.change.has_text() {
-                    "a template create or a move carries no text of its own: it waits for Fluffmind (retry) or is dropped"
-                } else if !matches!(entry.status, Status::Queued | Status::Failed)
-                    || entry.applied.is_some()
-                {
-                    "it was applied or settled already"
-                } else if how == Fallback::Git {
-                    "it was not made in a checkout of the repository whose .fluffmind.toml maps the note"
-                } else {
-                    "its vault is not served from this computer"
-                };
-                return Err(Exit(
-                    BUSINESS,
-                    json!({ "error": format!("--{} is not offered for {}: {why}", how.name(), entry.id), "reason": "no-fallback" }),
-                ));
-            }
+            let entry = offered(outbox.load(&apply.id)?, how)?;
             // The file was written by this user, but it is read back as data: the same guard.
             check_id(&entry.change.note, "Note id")?;
             if !apply.yes {
@@ -1087,6 +1199,9 @@ async fn run(command: OutboxCommand) -> Outcome {
                     ),
                 })?;
             }
+            // Read again under the lock: a flush may have settled it while the user answered.
+            let _lock = outbox.lock(true)?;
+            let mut entry = offered(outbox.load(&apply.id)?, how)?;
             let mut answer = match how {
                 Fallback::Git => apply_git(&outbox.dir, &mut entry)?,
                 Fallback::Local => apply_local(&mut entry, apply.data_dir).await?,
@@ -1114,6 +1229,24 @@ mod tests {
         for bad in ["", "../x", "a/b", "a.json", &"a".repeat(65)] {
             assert!(!valid_entry_id(bad), "{bad}");
         }
+    }
+
+    /// One process (here: one open file) at a time holds the outbox; a flush that cannot get it
+    /// skips, the user's commands wait.
+    #[test]
+    fn the_outbox_lock_is_exclusive() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = Outbox {
+            dir: dir.path().join("outbox"),
+        };
+        let held = outbox.lock(false).unwrap();
+        assert!(held.is_some());
+        assert!(
+            outbox.lock(false).unwrap().is_none(),
+            "held elsewhere: skipped"
+        );
+        drop(held);
+        assert!(outbox.lock(true).unwrap().is_some());
     }
 
     #[test]

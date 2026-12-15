@@ -133,7 +133,8 @@ pub fn touch_private(path: &Path) -> std::io::Result<()> {
 }
 
 /// `write_atomic` for a file holding a secret: the temp file is owner-only from its
-/// creation, and the directory too.
+/// creation, and the directory too. Durable once it returns: the file is synced before the
+/// rename and the folder after it (a crash never leaves an empty file under `path`).
 pub fn write_private(path: &Path, content: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let dir = path.parent().unwrap_or(Path::new("."));
@@ -145,12 +146,19 @@ pub fn write_private(path: &Path, content: &[u8]) -> std::io::Result<()> {
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, PRIVATE_FILE);
     let written = options
         .open(&tmp)
-        .and_then(|mut file| file.write_all(content))
+        .and_then(|mut file| {
+            file.write_all(content)?;
+            file.sync_all()
+        })
         .and_then(|()| std::fs::rename(&tmp, path));
     if written.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
-    written
+    written?;
+    // The rename itself (a folder cannot be opened this way on Windows).
+    #[cfg(unix)]
+    std::fs::File::open(dir)?.sync_all()?;
+    Ok(())
 }
 
 #[cfg(test)]

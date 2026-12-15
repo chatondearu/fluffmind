@@ -235,10 +235,14 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   timeout, too large, a 3xx, a 429, 5xx), 4 queued. Outbox (card agents-7, ADR-034 § 7,
   `cli/outbox.rs`): a change (`write`, `create`, `patch`, `move`) that meets an outage (no answer
   but from a `service = false` entry, or a 502–504: `Server::request`'s outer `Err`) is retried
-  after 1, 2, 4 s, then kept as `<state dir>/fluffmind/outbox/<entry>.json` (0600, no token; ≤ 500
+  after 1, 2, 4 s (5 s an attempt, 15 s in all; the note is read before a resend: landed =
+  done), then kept as `<state dir>/fluffmind/outbox/<entry>.json` (0600, no token; ≤ 500
   entries, 256 MiB, 16 MiB each, else exit 2 `outbox-full`) and exits 4 `{ queued, path,
-  fallbacks }`; every `note` command sends waiting entries first (oldest first, an origin still
-  down skipped); one waiting change per note (vault + id NFC, case-folded: exit 4 `pending`).
+  fallbacks }`; every `note` command sends waiting entries first (oldest first, under the
+  exclusive `outbox/.lock`, skipped when held; an origin still down skipped, another origin
+  failed < 60 s ago too; 10 s an entry); one waiting change per note (vault + id NFC,
+  case-folded: exit 4 `pending`, `kept: false`, the change not saved). `apply`, `drop` and
+  `retry` wait for the lock.
   `fluffmind outbox list|retry [id]|drop <id>|apply <id> --git|--local [--yes]`: `--git` commits on
   a local branch `fluffmind-outbox/<entry>` with plumbing on a temporary index (never the user's
   branch, index or tree; never pushed), `--local` opens the data dir's vault with `Vault::open`
