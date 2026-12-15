@@ -19,7 +19,7 @@ that schema cost once, for every server (e.g. Cursor's own MCP panel).
 ## Settings → Agents
 
 **Settings → Agents** lists every vault you own (team mode: the vaults you own; admins own
-every vault), each with its own **Allow agents on <vault>** switch. Agent access is **off for
+every vault), each with its own **Allow agents on _vault name_** switch. Agent access is **off for
 every vault** until its owner turns it on; while it is off, every token of that vault is
 refused (403). Under a vault that is on: its MCP endpoint and its tokens (create one, shown
 once; revoke one). A vault's own settings page only links here.
