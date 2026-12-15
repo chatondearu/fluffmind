@@ -12,6 +12,7 @@ use axum::Router;
 use fluffmind_server::auth::{hash_secret, Store};
 use fluffmind_server::config::load_entries;
 use fluffmind_server::server::{router, Config};
+use fluffmind_server::service::{AgentService, Cmd, Os, Paths, Program, Runner, Setup};
 use fluffmind_server::team::{bootstrap_admin, Role, Subject};
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
@@ -89,6 +90,8 @@ fn team_with(token: Option<&str>) -> Fixture {
         spa_dir: Some(spa),
         token: token.map(str::to_string),
         test_module: true,
+        // Card A5: given, as `serve` gives it on a desktop; team mode never offers it.
+        agent_service: Some(agent_service(root.path())),
         ..Default::default()
     })
     .unwrap();
@@ -99,6 +102,35 @@ fn team_with(token: Option<&str>) -> Fixture {
         ids,
         writers,
     }
+}
+
+/// An agent service whose OS must never be called; its plist would be `<root>/agent.plist`.
+fn agent_service(root: &std::path::Path) -> std::sync::Arc<AgentService> {
+    struct Never;
+    impl Runner for Never {
+        fn run(&self, cmd: &Cmd) -> Result<(), String> {
+            panic!("a team instance ran {cmd:?}");
+        }
+    }
+    AgentService::new(Setup {
+        os: Os::MacOs,
+        paths: Paths {
+            ours: root.join("agent.plist"),
+            homebrew: None,
+        },
+        program: Program {
+            binary: root.join("fluffmind"),
+            data_dir: root.join("data"),
+            host: "127.0.0.1".into(),
+            port: 8788,
+            path: None,
+            user: String::new(),
+        },
+        uid: 501,
+        itself: false,
+        runner: std::sync::Arc::new(Never),
+    })
+    .0
 }
 
 struct Answer {
@@ -802,6 +834,13 @@ async fn every_route_but_health_login_and_invitations_needs_an_account() {
             Some(json!({ "url": "http://127.0.0.1:1", "secret": "x" })),
         ),
         (Method::DELETE, "/api/remotes/x", None),
+        // Card A5: the agent service switch (none in team mode).
+        (Method::GET, "/api/system/agent-service", None),
+        (
+            Method::PUT,
+            "/api/system/agent-service",
+            Some(json!({ "on": true })),
+        ),
         (
             Method::PUT,
             "/api/lock",
@@ -906,12 +945,19 @@ async fn every_route_but_health_login_and_invitations_needs_an_account() {
 }
 
 /// RS2 (ADR-025 § 5): a team server never relays to other servers. `/api/remotes*` is an
-/// unknown route: 404 to an admin, 403 to anyone else (as every unknown `/api/*`).
+/// unknown route: 404 to an admin, 403 to anyone else (as every unknown `/api/*`). So is the
+/// agent service switch (card A5): a desktop's.
 #[tokio::test]
 async fn a_team_instance_has_no_remote_servers() {
     let fixture = team();
     let app = &fixture.app;
     let routes = [
+        (Method::GET, "/api/system/agent-service", None),
+        (
+            Method::PUT,
+            "/api/system/agent-service",
+            Some(json!({ "on": true })),
+        ),
         (Method::GET, "/api/remotes", None),
         (
             Method::POST,
@@ -940,6 +986,7 @@ async fn a_team_instance_has_no_remote_servers() {
             assert_eq!(answer.status, expected, "{who} {method} {uri}");
         }
     }
+    assert!(!fixture.root.path().join("agent.plist").exists());
 }
 
 /// Reads SSE `data:` lines from an open event stream until `count` arrived or `wait` ran

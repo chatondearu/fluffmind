@@ -141,6 +141,15 @@ impl FolderLocks {
     }
 }
 
+/// This process still holds a vault folder lock (a server handing its vaults to the agent
+/// service waits for none, `service::supervise`).
+pub fn holds_any() -> bool {
+    HELD.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .any(|lock| lock.strong_count() > 0)
+}
+
 fn open_lock_file(dir: &Path, path: &Path) -> std::io::Result<File> {
     create_private_dir(dir)?;
     let mut options = OpenOptions::new();

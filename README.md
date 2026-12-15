@@ -117,9 +117,16 @@ no `serve` command) hides the server when `~/.local/bin` comes first in `PATH`
    window); keep the terminal open while you use it, Ctrl+C stops it.
 
    Running it again while it runs just opens the app on it (a window on a running `fluffmind`,
-   a Homebrew service for instance, closes without stopping it). `--no-open` (or
+   a Homebrew service for instance, closes without stopping it, and serves again itself once that
+   one stops). `--no-open` (or
    `FLUFFMIND_NO_OPEN` set to anything but empty or `0`) opens nothing; `fluffmind serve` is the
    same server without it, for scripts and services.
+
+   **Agents with the window closed:** Settings → Agents → **Agent service** keeps Fluffmind
+   serving AI agents in the background and starts it at login (a macOS LaunchAgent, a Windows
+   logon task or a Linux systemd user unit, registered as you; off by default; a Homebrew
+   service counts as one). The window then uses it. See
+   [Agent access](apps/docs/guide/agents.md#agent-service).
 
 **Install it as an app (browser):** in Chrome or Edge, the install icon in the address bar (or
 menu → Cast, save and share → Install page as app); in Safari on macOS, File → Add to Dock.

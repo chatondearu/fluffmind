@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { device, filterPeople, isoDay, parseRoots, pickVault, span, toMillis, vaultsOfTeam } from './settings'
+import type { AgentService } from './settings'
+import { device, filterPeople, isoDay, parseRoots, pickVault, serviceHelp, serviceSettled, span, toMillis, vaultsOfTeam } from './settings'
 
 describe('toMillis', () => {
   it('reads unix seconds and ISO strings', () => {
@@ -57,6 +58,33 @@ describe('pickVault', () => {
     expect(pickVault(['handbook', 'archive'], ['default', 'archive'])).toBe('archive')
     expect(pickVault(['handbook'], [null, 'gone'])).toBe('handbook')
     expect(pickVault([], ['x'])).toBeNull()
+  })
+})
+
+describe('agent service', () => {
+  const off: AgentService = { on: false, managedBy: null, state: 'stopped', binary: '/a/fluffmind', homebrew: false }
+  const ours = (state: AgentService['state'], more: Partial<AgentService> = {}): AgentService =>
+    ({ on: true, managedBy: 'fluffmind', state, binary: '/a/fluffmind', homebrew: false, ...more })
+
+  it('words each state', () => {
+    expect(serviceHelp(off)).toBe('off')
+    expect(serviceHelp(ours('running'))).toBe('running')
+    expect(serviceHelp(ours('stopped'))).toBe('stopped')
+    expect(serviceHelp(ours('broken'))).toBe('broken')
+    expect(serviceHelp(ours('broken', { binary: null }))).toBe('unreadable')
+    expect(serviceHelp(ours('broken', { homebrew: true }))).toBe('both')
+    expect(serviceHelp({ on: true, managedBy: 'homebrew', state: 'running', binary: null, homebrew: true })).toBe('homebrew')
+  })
+
+  it('waits for the server the switch hands over to', () => {
+    expect(serviceSettled(true, null)).toBe('wait')
+    expect(serviceSettled(true, ours('stopped'))).toBe('wait')
+    expect(serviceSettled(true, ours('running'))).toBe('done')
+    expect(serviceSettled(true, ours('broken'))).toBe('done')
+    expect(serviceSettled(true, off)).toBe('failed')
+    expect(serviceSettled(false, null)).toBe('wait')
+    expect(serviceSettled(false, ours('running'))).toBe('wait')
+    expect(serviceSettled(false, off)).toBe('done')
   })
 })
 

@@ -76,3 +76,33 @@ export function pickVault(ids: string[], candidates: (string | null | undefined)
 export function vaultsOfTeam(team: number, grants: Record<string, { teams: { id: number }[] }>, order: string[]): string[] {
   return order.filter(v => grants[v]?.teams.some(t => t.id === team))
 }
+
+/** `GET /api/system/agent-service` (card A5). */
+export interface AgentService {
+  on: boolean
+  managedBy: 'fluffmind' | 'homebrew' | null
+  state: 'running' | 'stopped' | 'broken'
+  binary: string | null
+  homebrew: boolean
+}
+
+/** The `settings.agents.service.*` help key of a status: its state and who runs it. */
+export function serviceHelp(s: AgentService): string {
+  if (s.managedBy === 'homebrew') return 'homebrew'
+  if (!s.on) return 'off'
+  if (s.homebrew) return 'both'
+  if (s.state === 'broken') return s.binary ? 'broken' : 'unreadable'
+  return s.state
+}
+
+/**
+ * After the switch, the server that answers the next status call (card A5): `done` once the
+ * one asked for answers (the service on, this app off), `failed` when on came back off (the
+ * service did not start), else `wait` (nobody answers during the handover: `null`).
+ */
+export function serviceSettled(on: boolean, now: AgentService | null): 'done' | 'failed' | 'wait' {
+  if (!now) return 'wait'
+  if (!on) return now.on ? 'wait' : 'done'
+  if (!now.on) return 'failed'
+  return now.state === 'stopped' ? 'wait' : 'done'
+}

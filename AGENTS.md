@@ -185,7 +185,21 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   token of the vault and removes the entry when it holds one (a token given to `agent login` by
   hand is never revoked); tests give `Config::cli_link` a
   temporary file (`tests/agent_settings.rs`); `fluffmind agent login --desktop --vault <id>` does
-  the same from a terminal. Every tool goes through the vault guards; answers over 1 MiB
+  the same from a terminal. The agent service (card agents-5, ADR-034 § 9, `service.rs`): on the
+  same desktops (and not for `serve --vault`), `GET|PUT /api/system/agent-service` `{ on }` →
+  `{ on, managedBy: "fluffmind"|"homebrew"|null, state: running|stopped|broken, binary,
+  homebrew }` (`AppState::agent_service`, else an unknown route; `remote::local_only`); on
+  writes `serve --agent-service --data-dir --host --port` of this binary as a LaunchAgent plist,
+  a task XML (`schtasks`, UTF-16) or a systemd user unit (`service::render`, fixtures in
+  `tests/fixtures/agent-service/`), then `service::supervise` (the process loop of `serve`)
+  stops this server, closes its vaults (`server::Handle`), waits for their folder locks
+  (`writer::holds_any`) and only then runs the OS start; the window then attaches and serves
+  again once no fluffmind answers and ours is not registered (or silent past `GRACE`). Off
+  unregisters (from the service: after it stopped serving, then it exits 0). A Homebrew
+  plist / unit is shown, never written (409 `homebrew`). Credentials of this origin get
+  `service = true|false`. OS commands go through `service::Runner`: tests use a fake, never a
+  real `launchctl` / `schtasks` / `systemctl` (`tests/agent_service.rs`, whose handover test
+  runs the real binary as the service). Every tool goes through the vault guards; answers over 1 MiB
   are refused (MCP tool error, REST 422). The agent CLI is the binary (card agents-3, ADR-034
   § 2, `cli.rs`; `packages/cli` and `scripts/install-cli.sh` are gone): `fluffmind note
   read|write|create|patch|query|search|move` and `fluffmind agent login|status|logout` call

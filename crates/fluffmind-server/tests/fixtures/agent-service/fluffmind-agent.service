@@ -1,0 +1,11 @@
+[Unit]
+Description=Fluffmind agent service (Settings → Agents)
+
+[Service]
+ExecStart="/home/ada/bin/fluffmind" "serve" "--agent-service" "--data-dir" "/home/ada/.fluffmind" "--host" "127.0.0.1" "--port" "8788"
+Environment="PATH=/usr/bin:/bin"
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

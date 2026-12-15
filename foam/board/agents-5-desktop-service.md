@@ -1,6 +1,6 @@
 ---
 title: "feat(desktop): opt-in always-on agent service, registered the OS way from Settings → Agents"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-15
 blocked_by: [agents-1-single-writer, agents-4-settings-page]
@@ -50,10 +50,21 @@ calls (CLI and local MCP) after the window closes; the window reuses it, so it i
 ## Acceptance
 
 - [ ] macOS, Windows, Linux by hand: switch on → window closed → `fluffmind note read` answers;
-      reboot / re-login → answers again; switch off → nothing left registered.
-- [ ] With `brew services start fluffmind` running, the page shows Homebrew and registers nothing.
-- [ ] Route rows in `tests/solo_lock.rs` / `tests/team_mode.rs` (404 off desktop installs).
-- [ ] `apps/docs/guide/agents.md` § Agent service (per OS, Homebrew), README desktop paragraph.
+      reboot / re-login → answers again; switch off → nothing left registered. **Owner, by hand**
+      (a worker never registers a real service on its host).
+- [x] With `brew services start fluffmind` running, the page shows Homebrew and registers nothing
+      (`tests/agent_service.rs` `a_homebrew_service_is_shown_and_never_doubled`; by hand: owner).
+- [x] Route rows in `tests/solo_lock.rs` / `tests/team_mode.rs` (404 off desktop installs).
+- [x] `apps/docs/guide/agents.md` § Agent service (per OS, Homebrew), README desktop paragraph.
+
+Shipped: `service.rs` (files, OS steps, `Runner`, routes, `supervise`, the process loop `serve`
+now runs), `server::Handle` / `router_with_handle`, `writer::holds_any`, `credentials.toml`
+`service`, `serve --agent-service` (hidden). The page asks the status every second after a
+handover and reloads once the other server answers. Not for `serve --vault` (the service serves
+the data dir). Known limits, for the hand checks: Windows runs the console binary from the logon
+task (a console window may show; untested on Windows); a LaunchAgent's `PATH` is the
+registering process's (`git`, `ssh` for GitHub vaults); the macOS log is `agent-service.log` in
+the data dir.
 
 ## Guard tests
 

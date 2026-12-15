@@ -1,8 +1,8 @@
-use std::future::IntoFuture;
 use std::io::IsTerminal;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::{Args, Parser, Subcommand};
 use fluffmind_server::auth::{tighten_data_dir, Lock, Secret, Store};
@@ -11,7 +11,8 @@ use fluffmind_server::config::{
     load_forward_auth, save_lock, start_auth, Auth, CONTAINER_VAULTS, DEFAULT_VAULT_ID,
     FIRST_VAULT_ID,
 };
-use fluffmind_server::server::{router, Config};
+use fluffmind_server::server::{router_with_handle, Config, Handle};
+use fluffmind_server::service::{self, AgentService, Build, Supervise};
 use fluffmind_server::snapshot::{find_git, GitMode, DEFAULT_IDLE};
 use fluffmind_server::team::{bootstrap_admin, issue_password_link, Role};
 use fluffmind_server::writer::FolderLocks;
@@ -178,7 +179,7 @@ struct SecretArgs {
     data_dir: Option<PathBuf>,
 }
 
-#[derive(Args)]
+#[derive(Args, Clone)]
 struct ServeArgs {
     /// Serve this one folder as vault "default" instead of the vaults in fluffmind.toml
     #[arg(long)]
@@ -207,6 +208,9 @@ struct ServeArgs {
     /// macOS, Windows)
     #[arg(long)]
     browser: bool,
+    /// This process is the agent service Settings → Agents registered (ADR-034 § 9)
+    #[arg(long = "agent-service", hide = true)]
+    agent_service: bool,
 }
 
 fn env_token() -> Option<String> {
@@ -284,24 +288,131 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         println!("not opening the app: {why}");
     }
     let dir = data_dir(args.data_dir.as_ref())?;
-    // Before anything is written: a second double-click only brings the app up again (a
-    // window on the running one, e.g. the brew service, ends with this process alone).
-    let reused = match show {
-        desktop::Show::Window => {
-            desktop::reuse_running(&args.host, args.port, |url| {
-                let close = window_signals(|| std::process::exit(130));
-                desktop::open_window(url, &dir, Box::new(|| {}), close)
-            })
-            .await
-        }
+    // Before anything is written: a second double-click only brings the app up again. A window
+    // attaches to the running one (the agent service, the brew service) and serves itself once
+    // it goes (`service::supervise`).
+    let window = show == desktop::Show::Window;
+    let attach = match show {
+        desktop::Show::Window => desktop::is_fluffmind(&args.host, args.port).await,
         desktop::Show::Browser => {
-            desktop::reuse_running(&args.host, args.port, desktop::open_in_browser).await
+            if desktop::reuse_running(&args.host, args.port, desktop::open_in_browser).await {
+                return Ok(());
+            }
+            false
         }
         desktop::Show::Skip | desktop::Show::Refuse(_) => false,
     };
-    if reused {
-        return Ok(());
+    if attach {
+        println!("Fluffmind is already running: opening it");
     }
+    // Desktop (card A5): the agent service switch, not where FLUFFMIND_NO_OPEN marks a server
+    // nor in a container (`AppState::agent_service` checks the rest), nor for `--vault` (the
+    // service serves the data dir's vaults).
+    let server_only = launch.container || launch.env_no_open;
+    let agent_service = if server_only || args.vault.is_some() {
+        None
+    } else {
+        agent_service(&args, &dir).map(AgentService::new)
+    };
+    let quit = Arc::new(tokio::sync::Notify::new());
+    if !window {
+        let quit = quit.clone();
+        tokio::spawn(async move {
+            shutdown_signal().await;
+            quit.notify_one();
+        });
+    }
+    let url = desktop::app_url(&args.host, args.port);
+    let (ready, listening) = tokio::sync::oneshot::channel();
+    let supervise = Supervise {
+        host: args.host.clone(),
+        port: args.port,
+        service: agent_service,
+        attach,
+        quit: quit.clone(),
+        poll: service::POLL,
+        grace: service::GRACE,
+        ready: Some(ready),
+    };
+    let build: Build = {
+        let (args, dir, svc) = (
+            Arc::new(args),
+            Arc::new(dir.clone()),
+            supervise.service.as_ref().map(|(svc, _)| svc.clone()),
+        );
+        Box::new(move |addr| {
+            let (args, dir, svc) = (args.clone(), dir.clone(), svc.clone());
+            Box::pin(async move { build_app(&args, &dir, server_only, svc, addr).await })
+        })
+    };
+    // Off this thread: the window holds it until it closes (and closing ends the process).
+    let serving = tokio::spawn(async move {
+        let result = service::supervise(supervise, build).await;
+        // With a window open (Ctrl+C, or its close once drained) nothing else ends the process.
+        if window {
+            if let Err(e) = &result {
+                eprintln!("{e}");
+            }
+            std::process::exit(i32::from(result.is_err()));
+        }
+        result
+    });
+    // Listening (or attached) first; an error ends the task instead.
+    if listening.await.is_err() {
+        return serving.await.map_err(|e| e.to_string())?;
+    }
+    match show {
+        desktop::Show::Window => {
+            // No window after all (the browser opened instead): Ctrl+C drains at once.
+            let fallback = quit.clone();
+            let close = window_signals(move || fallback.notify_one());
+            desktop::open_window(
+                &url,
+                &dir,
+                Box::new(move || {
+                    quit.notify_one();
+                    // The drain ends the process (`service::DRAIN`); this only bounds a stuck one.
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                }),
+                close,
+            )
+        }
+        desktop::Show::Browser => desktop::open_in_browser(&url),
+        desktop::Show::Skip | desktop::Show::Refuse(_) => {}
+    }
+    serving.await.map_err(|e| e.to_string())?
+}
+
+/// This machine's agent service (card A5): `serve` of this binary on `dir` and the bound
+/// address; `None` on another OS, without a home or a path to this binary.
+fn agent_service(args: &ServeArgs, dir: &Path) -> Option<service::Setup> {
+    let binary = std::env::current_exe().ok()?;
+    let user = match (std::env::var("USERDOMAIN"), std::env::var("USERNAME")) {
+        _ if !cfg!(windows) => String::new(),
+        (Ok(domain), Ok(user)) => format!("{domain}\\{user}"),
+        (_, user) => user.unwrap_or_default(),
+    };
+    let program = service::Program {
+        binary,
+        data_dir: std::path::absolute(dir).ok()?,
+        host: args.host.clone(),
+        port: args.port,
+        path: std::env::var("PATH").ok().filter(|p| !p.is_empty()),
+        user,
+    };
+    AgentService::here(program, args.agent_service)
+}
+
+/// The server on `addr`, built each time this process serves (a window serves again after the
+/// agent service is turned off: the lock and the vaults are read again).
+async fn build_app(
+    args: &ServeArgs,
+    dir: &Path,
+    server_only: bool,
+    agent_service: Option<Arc<AgentService>>,
+    addr: SocketAddr,
+) -> Result<(axum::Router, Handle), String> {
+    let dir = dir.to_path_buf();
     let token = env_token();
     // Exactly "1", as the Node server's S0 guard.
     let allow_open = std::env::var("FLUFFMIND_ALLOW_OPEN").is_ok_and(|v| v == "1");
@@ -377,15 +488,11 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         (None, false) => None,
     };
     let url = desktop::app_url(&args.host, args.port);
-    let listener = tokio::net::TcpListener::bind((args.host.as_str(), args.port))
-        .await
-        .map_err(|e| format!("Cannot listen on {}:{}: {e}", args.host, args.port))?;
     // Desktop (card A4): a vault's agent switch also connects the command line, to the address
     // bound (`localhost` is never a credential's origin). Not in a container, nor where
     // FLUFFMIND_NO_OPEN marks a server; `AppState::cli_link` checks the rest (solo, loopback).
-    let server_only = launch.container || launch.env_no_open;
-    let cli_link = match (server_only, cli::credentials_file(), listener.local_addr()) {
-        (false, Some(credentials), Ok(addr)) => Some(agent::CliLink {
+    let cli_link = match (server_only, cli::credentials_file()) {
+        (false, Some(credentials)) => Some(agent::CliLink {
             origin: desktop::app_url(&addr.ip().to_string(), addr.port())
                 .trim_end_matches('/')
                 .to_string(),
@@ -394,7 +501,7 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         }),
         _ => None,
     };
-    let app = router(Config {
+    let (app, handle) = router_with_handle(Config {
         vaults: vaults.clone(),
         token,
         allow_open,
@@ -424,6 +531,7 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         // A `fluffmind mcp` refused on one of these vaults is told this address.
         folder_locks: folder_locks(url.clone()),
         cli_link,
+        agent_service,
     })?;
 
     // Status lines only: a reader that went away (a closed pipe or terminal) must not stop the
@@ -444,61 +552,7 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         ));
     }
     say(format_args!("Press Ctrl+C to stop."));
-    // An open event stream never ends by itself: give connections 1 s after the signal.
-    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let window = show == desktop::Show::Window;
-    // With a window, the drain waits for its close (the page saves first; Ctrl+C goes there
-    // too, `window_signals`), not for the signal itself.
-    let quit = std::sync::Arc::new(tokio::sync::Notify::new());
-    let quit_rx = quit.clone();
-    // The peer address keys the per-client login limiter.
-    let app = app.into_make_service_with_connect_info::<SocketAddr>();
-    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
-        if window {
-            quit_rx.notified().await;
-        } else {
-            shutdown_signal().await;
-        }
-        let _ = stop.send(());
-    });
-    // Off this thread: the window holds it until it closes (and closing ends the process).
-    let serving = tokio::spawn(async move {
-        let result = tokio::select! {
-            result = server.into_future() => result.map_err(|e| e.to_string()),
-            _ = async {
-                let _ = stopped.await;
-                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-            } => Ok(()),
-        };
-        // With a window open (Ctrl+C, or its close once drained) nothing else ends the process.
-        if window {
-            if let Err(e) = &result {
-                eprintln!("{e}");
-            }
-            std::process::exit(i32::from(result.is_err()));
-        }
-        result
-    });
-    match show {
-        desktop::Show::Window => {
-            // No window after all (the browser opened instead): Ctrl+C drains at once.
-            let fallback = quit.clone();
-            let close = window_signals(move || fallback.notify_one());
-            desktop::open_window(
-                &url,
-                &dir,
-                Box::new(move || {
-                    quit.notify_one();
-                    // The drain ends the process (above, ≤ 1 s); this only bounds a stuck one.
-                    std::thread::sleep(std::time::Duration::from_secs(2));
-                }),
-                close,
-            )
-        }
-        desktop::Show::Browser => desktop::open_in_browser(&url),
-        desktop::Show::Skip | desktop::Show::Refuse(_) => {}
-    }
-    serving.await.map_err(|e| e.to_string())?
+    Ok((app, handle))
 }
 
 fn token(args: TokenArgs) -> Result<(), String> {

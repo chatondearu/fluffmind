@@ -556,6 +556,19 @@
       "scopeRead": "Lecture",
       "scopeWrite": "Lecture et écriture",
       "secretOnce": "Montré une seule fois. Enregistrez-le maintenant dans la configuration de votre agent.",
+      "service": {
+        "both": "Le service agents de Fluffmind et le service fluffmind de Homebrew sont tous deux enregistrés : un seul peut servir. Désactivez celui-ci, ou lancez « brew services stop fluffmind ».",
+        "broken": "L’application que ce service lance ({binary}) n’existe plus. Désactivez-le puis réactivez-le.",
+        "failed": "Le service agents n’a pas démarré.",
+        "homebrew": "Activé, géré par Homebrew. Pour le désactiver, lancez « brew services stop fluffmind ».",
+        "label": "Service agents : continuer à servir les agents quand la fenêtre est fermée",
+        "off": "Désactivé : les agents n’atteignent les vaults de cet ordinateur que lorsque Fluffmind est ouvert.",
+        "running": "Activé : Fluffmind tourne en arrière-plan pour les agents et démarre à l’ouverture de session. Cette fenêtre l’utilise.",
+        "stopped": "Enregistré, mais pas démarré. Désactivez-le puis réactivez-le.",
+        "switching": "Bascule en cours… l’application se reconnecte dans un instant.",
+        "title": "Service agents",
+        "unreadable": "L’enregistrement du service est illisible. Désactivez-le puis réactivez-le."
+      },
       "title": "Agents",
       "tokenCopied": "Jeton copié.",
       "tokens": "Jetons · {name}"

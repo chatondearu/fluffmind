@@ -556,6 +556,19 @@
       "scopeRead": "Read",
       "scopeWrite": "Read and write",
       "secretOnce": "Shown once. Store it in your agent’s config now.",
+      "service": {
+        "both": "Fluffmind’s agent service and Homebrew’s fluffmind service are both registered: only one can serve. Turn this off, or run “brew services stop fluffmind”.",
+        "broken": "The app this service runs ({binary}) is gone. Turn it off and on again.",
+        "failed": "The agent service did not start.",
+        "homebrew": "On, managed by Homebrew. To turn it off, run “brew services stop fluffmind”.",
+        "label": "Agent service: keep serving agents when the window is closed",
+        "off": "Off: agents reach this computer’s vaults only while Fluffmind is open.",
+        "running": "On: Fluffmind keeps running in the background for agents and starts when you log in. This window uses it.",
+        "stopped": "Registered, but not running. Turn it off and on again.",
+        "switching": "Switching… the app reconnects in a moment.",
+        "title": "Agent service",
+        "unreadable": "The service’s registration cannot be read. Turn it off and on again."
+      },
       "title": "Agents",
       "tokenCopied": "Token copied.",
       "tokens": "Tokens · {name}"

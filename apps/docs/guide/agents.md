@@ -41,6 +41,35 @@ fluffmind agent login --desktop --vault notes
 On a server (any other install) the switch only turns access on or off: create a token, copy it
 once, and give it to `fluffmind agent login` on the machine that uses it.
 
+### Agent service
+
+Without it, agents reach a desktop's vaults only while Fluffmind is open. The **Agent service**
+switch at the top of Settings → Agents (a desktop only, off by default) keeps a background
+`fluffmind serve` running for them after you close the window, and starts it again when you log
+in. Turning it on registers that service the way your system does it, as you, with no admin
+rights (your system may show a notice or ask once):
+
+| System | What is registered | Turning it off |
+| ------ | ------------------ | -------------- |
+| macOS | a LaunchAgent, `~/Library/LaunchAgents/io.github.chatondearu.fluffmind.agent.plist` (restarted if it fails; its log is `agent-service.log` in the data dir) | the plist is removed and unloaded |
+| Windows | a scheduled task "Fluffmind Agent" at your logon (restarted if it fails) | the task is deleted |
+| Linux | a systemd user unit, `~/.config/systemd/user/fluffmind-agent.service` (`Restart=on-failure`; its log: `journalctl --user -u fluffmind-agent`) | the unit is disabled and removed |
+
+It runs this same app (its path at the time you turned it on) on the same data dir and address.
+The window's own server stops first, then the service starts and the window uses it: only one
+Fluffmind writes your vaults at a time. Turning it off hands the vaults back to the window. While
+it is on, the command line's entries for this computer in `credentials.toml` say `service =
+true`: no answer from it then means it is down, not that agents are turned off.
+
+**Homebrew.** `brew services start fluffmind` already runs an always-on `fluffmind serve`: the
+switch shows it as **On, managed by Homebrew** and registers nothing. Turn it off with `brew
+services stop fluffmind`; the app never edits Homebrew's files. If both end up registered, only
+the first one serves (the second cannot take the address or the vaults) and the switch says so:
+turn one off.
+
+If the app was moved or deleted after you turned the service on, the switch says the service is
+broken: turn it off and on again from the app where it is now.
+
 ## 1. Create an agent token
 
 In Settings → Agents (above), or on the machine that runs `fluffmind` (team mode: add
