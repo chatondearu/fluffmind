@@ -51,6 +51,8 @@ pub(crate) const TOKEN_PREFIX: &str = "fm_agent_";
 /// The agent API's version, in `/health` `agentApi` (2: content hashes, create, frontmatter
 /// patch, query and move, PRD-052 § 1); the CLI refuses an older server.
 pub(crate) const AGENT_API: u64 = 2;
+/// The `reason` of the 403 for a token of a vault whose agent access is off.
+pub(crate) const AGENT_OFF: &str = "agent-off";
 /// Active tokens per vault: far more than anyone hands out.
 const MAX_TOKENS: i64 = 100;
 /// Requests per token per minute (`Agents::allow`).
@@ -406,10 +408,13 @@ pub(crate) fn authenticate(state: &AppState, request: &Request) -> Result<AgentA
         return Err(locked_out(wait));
     }
     if !found.enabled {
-        return Err(refused(
+        // `agent-off`: the CLI tells this permission state from an outage (card A6).
+        return Err(ApiError(
             StatusCode::FORBIDDEN,
-            "Agent access is disabled for this vault",
-        ));
+            "Agent access is disabled for this vault".into(),
+            Some(AGENT_OFF),
+        )
+        .into_response());
     }
     let scope =
         match (&state.team, found.created_by) {

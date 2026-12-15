@@ -5,14 +5,19 @@
 //! The one exception is `agent login --desktop`, typed by the user (card A4): it issues the
 //! credential on this computer's instance as its Settings → Agents switch does.
 //!
-//! Target: `--server <origin> --vault <id>` with the token stored by `agent login` for exactly
-//! that origin and vault, or `FLUFFMIND_URL` + `FLUFFMIND_TOKEN` (both, or neither; the env token
-//! is never sent to a `--server`). Origins as ADR-025 § 6 (`remote::parse_origin`), one hardened
+//! Target (D1, card A6, `resolve`): `--server <origin>` with `--vault <id>` (or the repo's
+//! `.fluffmind.toml` vault) and the token stored by `agent login` for exactly that origin and
+//! vault; else `FLUFFMIND_URL` + `FLUFFMIND_TOKEN` (both, or neither; the env token is never sent
+//! to a `--server` or a mapping file's `server`); else a token stored for the vault: the mapping
+//! file's `server` (that origin only), else a server's, else this computer's agent service (an
+//! entry Settings → Agents wrote). Origins as ADR-025 § 6 (`remote::parse_origin`), one hardened
 //! client (`remote::Client`: OS trust store, no redirect followed, no proxy).
 //!
 //! JSON on stdout (`--pretty`), errors as `{ error, reason? }` on stderr (a 409 adds the server's
-//! `contentHash`). Exit codes: 0 ok, 1 business (404, 409, 400…), 2 config or auth, 3 network
-//! (a redirect included), 4 queued (reserved for the outbox, card A7).
+//! `contentHash`). Exit codes: 0 ok, 1 business (404, 409, 400…), 2 config or auth, and a
+//! permission state named with where to fix it (PRD-052 P2: `no-credential`, `service-off`,
+//! `agent-off`; never retried, never queued), 3 network (a redirect included), 4 queued
+//! (reserved for the outbox, card A7).
 
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -24,7 +29,8 @@ use reqwest::{Method, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-use crate::agent::{CliLink, AGENT_API, TOKEN_PREFIX};
+use crate::agent::{CliLink, AGENT_API, AGENT_OFF, TOKEN_PREFIX};
+use crate::auth::DEVICE_PREFIX;
 use crate::config::is_valid_id;
 use crate::remote::{parse_origin, Client, Failure, LIMITS};
 
@@ -34,15 +40,19 @@ const OK: u8 = 0;
 const BUSINESS: u8 = 1;
 const CONFIG: u8 = 2;
 const NETWORK: u8 = 3;
+/// The repo's mapping file (PRD-052 § 2), committed at its root, never a secret.
+const MAPPING_FILE: &str = ".fluffmind.toml";
 
-/// Where the target comes from: these flags, else `FLUFFMIND_URL` + `FLUFFMIND_TOKEN`.
+/// Where the target comes from: these flags, else `FLUFFMIND_URL` + `FLUFFMIND_TOKEN`, else a
+/// token stored for the vault (`resolve`).
 #[derive(Args, Debug, Default)]
 pub struct Target {
     /// Server origin (`https://…`, or `http://` to a loopback IP), with --vault; the token is the
     /// one `fluffmind agent login` stored for both
     #[arg(long, global = true, id = "target_server")]
     server: Option<String>,
-    /// Vault id on that server, with --server
+    /// Vault id (default: the `vault` of the repo's .fluffmind.toml); alone, the token stored for
+    /// it picks the server
     // Its own id: the bare run's `--vault` (a folder, `ServeArgs`) is another argument.
     #[arg(long, global = true, id = "target_vault")]
     vault: Option<String>,
@@ -464,13 +474,237 @@ struct Server {
     client: Client,
     origin: String,
     token: String,
+    /// The vault, when the target names it (not `FLUFFMIND_TOKEN`'s), for messages.
+    vault: Option<String>,
+    /// The credential's `service` mark (card A5): `Some(false)` is an agent service turned off.
+    service: Option<bool>,
+}
+
+/// Where a command goes: an origin, the token for it and what its credential says.
+#[derive(Debug, PartialEq)]
+struct Route {
+    origin: String,
+    token: String,
+    vault: Option<String>,
+    service: Option<bool>,
+}
+
+impl From<&Credential> for Route {
+    fn from(c: &Credential) -> Self {
+        Self {
+            origin: c.origin.clone(),
+            token: c.token.clone(),
+            vault: Some(c.vault.clone()),
+            service: c.service,
+        }
+    }
+}
+
+/// A permission state (PRD-052 P2): exit 2 at once, never retried or queued, `error` naming
+/// where to fix it.
+fn permission(message: String, reason: &str) -> Exit {
+    Exit(CONFIG, json!({ "error": message, "reason": reason }))
+}
+
+/// `{ warning }` on stderr; the command goes on.
+fn warn(message: &str) {
+    let _ = writeln!(std::io::stderr(), "{}", json!({ "warning": message }));
+}
+
+// --- Repo mapping file -----------------------------------------------------------------------
+
+/// `.fluffmind.toml` (PRD-052 § 2): which vault holds this repo's project docs, under which
+/// folder, and maybe on which server.
+#[derive(Debug, Default, PartialEq)]
+struct Mapping {
+    /// The file, for messages.
+    file: PathBuf,
+    vault: Option<String>,
+    /// The vault folder of the docs, no trailing `/` (`""`: the vault root). The vault holds it
+    /// at the same path as the repo.
+    folder: String,
+    /// A hint: used only with a token stored for exactly this origin.
+    server: Option<String>,
+}
+
+/// The first `.fluffmind.toml` from `dir` up to its repository's root (the folder holding
+/// `.git`).
+fn find_mapping(dir: &Path) -> Result<Option<Mapping>, Exit> {
+    for dir in dir.ancestors() {
+        let file = dir.join(MAPPING_FILE);
+        if file.is_file() {
+            let text = std::fs::read_to_string(&file)
+                .map_err(|e| Exit::config(format!("Cannot read {}: {e}", file.display())))?;
+            return parse_mapping(&text, file).map(Some);
+        }
+        if dir.join(".git").exists() {
+            break;
+        }
+    }
+    Ok(None)
+}
+
+/// The mapping file of the working directory's repository, if any.
+fn mapping_here() -> Result<Option<Mapping>, Exit> {
+    match std::env::current_dir() {
+        Ok(dir) => find_mapping(&dir),
+        Err(_) => Ok(None),
+    }
+}
+
+fn parse_mapping(text: &str, file: PathBuf) -> Result<Mapping, Exit> {
+    let name = file.display().to_string();
+    let refuse = |why: &str| Exit::config(format!("{name}: {why}"));
+    let no_token = "a token is never committed: remove it (and revoke it); `fluffmind agent login` stores one outside the repo";
+    // The raw text: a token in a comment is committed all the same.
+    if text.contains(TOKEN_PREFIX) || text.contains(DEVICE_PREFIX) {
+        return Err(refuse(&format!(
+            "holds a token (fm_agent_… or fm_device_…), {no_token}"
+        )));
+    }
+    let table: toml::Table = text
+        .parse()
+        .map_err(|e| refuse(&format!("does not parse: {e}")))?;
+    let mut mapping = Mapping {
+        file,
+        ..Default::default()
+    };
+    for (key, value) in &table {
+        match (key.as_str(), value.as_str()) {
+            ("token", _) => return Err(refuse(&format!("has a `token` key, {no_token}"))),
+            ("vault", Some(vault)) if is_valid_id(vault) => mapping.vault = Some(vault.into()),
+            ("vault", _) => return Err(refuse("`vault` must be a vault id")),
+            ("folder", Some(folder)) => {
+                let folder = folder.trim_end_matches('/');
+                if !folder.is_empty() {
+                    check_id(folder, "`folder`").map_err(|e| refuse(&exit_message(e)))?;
+                }
+                mapping.folder = folder.into();
+            }
+            ("server", Some(server)) => {
+                mapping.server = Some(origin(server).map_err(|e| refuse(&exit_message(e)))?)
+            }
+            ("folder" | "server", _) => return Err(refuse(&format!("`{key}` must be a string"))),
+            _ => warn(&format!("{name}: unknown key `{key}`, ignored")),
+        }
+    }
+    Ok(mapping)
+}
+
+/// A repo path (`foam/board/x.md`, from the repo root) as its note id (`foam/board/x`), when
+/// under the mapped folder; any other id as given.
+fn note_id<'a>(mapping: Option<&Mapping>, id: &'a str) -> Result<&'a str, Exit> {
+    let (Some(mapping), Some(stem)) = (mapping, id.strip_suffix(".md")) else {
+        return check_id(id, "Note id");
+    };
+    let inside = mapping.folder.is_empty()
+        || stem
+            .strip_prefix(mapping.folder.as_str())
+            .is_some_and(|rest| rest.starts_with('/'));
+    match inside {
+        true => check_id(stem, "Note id"),
+        false => Err(Exit::config(format!(
+            "{id} is not under {}/, the folder {} maps to the vault",
+            mapping.folder,
+            mapping.file.display()
+        ))),
+    }
+}
+
+// --- Resolution (D1) -------------------------------------------------------------------------
+
+/// Where a command goes (D1, PRD-052 § 2), first match wins:
+/// 1. `--server` with `--vault` (or the mapping's vault): the token stored for both;
+///    `FLUFFMIND_URL` + `FLUFFMIND_TOKEN` (`env`);
+/// 2. when the mapping names a `server`: the token stored for it, else a permission state (a
+///    repo never makes a stored token travel to another origin);
+/// 3. a server's token stored for the vault (an entry without a `service` mark);
+/// 4. this computer's agent service: the entry Settings → Agents wrote (`service` set);
+/// 5. else a permission state naming Settings → Agents.
+///
+/// `stored` is read only when needed (`FLUFFMIND_*` needs no config dir).
+fn resolve(
+    target: &Target,
+    env: Option<(String, String)>,
+    mapping: Option<&Mapping>,
+    stored: impl FnOnce() -> Result<Credentials, Exit>,
+) -> Result<Route, Exit> {
+    let vault = target
+        .vault
+        .clone()
+        .or_else(|| mapping.and_then(|m| m.vault.clone()));
+    if let Some(vault) = vault.as_deref().filter(|v| !is_valid_id(v)) {
+        return Err(Exit::config(format!("--vault {vault:?} is not a vault id")));
+    }
+    if let Some(server) = &target.server {
+        let origin = origin(server)?;
+        let vault = vault.ok_or_else(|| {
+            Exit::config("--server needs --vault <id> (or a .fluffmind.toml naming the vault)")
+        })?;
+        return stored()?.find(&origin, &vault).map(Route::from).ok_or_else(|| {
+            Exit::config(format!(
+                "No agent token for vault {vault} on {origin}: run `fluffmind agent login --server {origin} --vault {vault}`"
+            ))
+        });
+    }
+    if let Some((origin, token)) = env {
+        if target.vault.is_some() {
+            return Err(Exit::config(
+                "FLUFFMIND_TOKEN names its vault itself: drop --vault, or give --server with it",
+            ));
+        }
+        return Ok(Route {
+            origin,
+            token,
+            vault: None,
+            service: None,
+        });
+    }
+    let vault = vault.ok_or_else(|| {
+        Exit::config("No target: give --server <origin> --vault <id>, set FLUFFMIND_URL and FLUFFMIND_TOKEN, or run in a repo whose .fluffmind.toml names the vault")
+    })?;
+    let stored = stored()?;
+    let hint = mapping
+        .filter(|m| m.vault.as_deref() == Some(vault.as_str()))
+        .and_then(|m| Some((m.file.display(), m.server.as_deref()?)));
+    if let Some((file, server)) = hint {
+        return stored.find(server, &vault).map(Route::from).ok_or_else(|| {
+            permission(
+                format!("{file} names {server} for vault {vault}, and no agent token is stored for it: run `fluffmind agent login --server {server} --vault {vault}`, or give --server with the address of an instance you hold a token for"),
+                "no-credential",
+            )
+        });
+    }
+    // A server's token first (D1), then this computer's agent service.
+    for local in [false, true] {
+        let found: Vec<&Credential> = stored
+            .entries
+            .iter()
+            .filter(|c| c.vault == vault && c.service.is_some() == local)
+            .collect();
+        match found[..] {
+            [] => continue,
+            [one] => return Ok(Route::from(one)),
+            _ => {
+                let origins: Vec<&str> = found.iter().map(|c| c.origin.as_str()).collect();
+                return Err(Exit::config(format!(
+                    "Agent tokens for vault {vault} are stored for {}: give --server <origin>",
+                    origins.join(", ")
+                )));
+            }
+        }
+    }
+    Err(permission(
+        format!("Settings → Agents: turn on agent access for `{vault}` (Fluffmind on this computer), or store a server's agent token with `fluffmind agent login --server <origin> --vault {vault}`"),
+        "no-credential",
+    ))
 }
 
 fn origin(input: &str) -> Result<String, Exit> {
     parse_origin(input).map_err(|e| Exit::config(format!("{input:?}: {e}")))
 }
 
-/// The flags' origin and vault, both or neither.
+/// The flags' origin and vault, both or neither (`agent login` and `logout`).
 fn flag_target(target: &Target) -> Result<Option<(String, String)>, Exit> {
     match (&target.server, &target.vault) {
         (Some(server), Some(vault)) => {
@@ -512,28 +746,21 @@ fn client(origin: &str) -> Result<Client, Exit> {
     Client::new(origin, LIMITS).map_err(Exit::config)
 }
 
-fn server(target: &Target) -> Result<Server, Exit> {
-    let (origin, token) = match flag_target(target)? {
-        Some((origin, vault)) => {
-            let path = credentials_path()?;
-            let token = load_credentials(&path)?
-                .find(&origin, &vault)
-                .map(|c| c.token.clone())
-                .ok_or_else(|| {
-                    Exit::config(format!(
-                        "No agent token for vault {vault} on {origin}: run `fluffmind agent login --server {origin} --vault {vault}`"
-                    ))
-                })?;
-            (origin, token)
-        }
-        None => process_env_target()?.ok_or_else(|| {
-            Exit::config("No target: give --server <origin> --vault <id>, or set FLUFFMIND_URL and FLUFFMIND_TOKEN")
-        })?,
+fn server(target: &Target, mapping: Option<&Mapping>) -> Result<Server, Exit> {
+    // `--server` never reads the environment's token.
+    let env = match target.server {
+        Some(_) => None,
+        None => process_env_target()?,
     };
+    let route = resolve(target, env, mapping, || {
+        load_credentials(&credentials_path()?)
+    })?;
     Ok(Server {
-        client: client(&origin)?,
-        origin,
-        token,
+        client: client(&route.origin)?,
+        origin: route.origin,
+        token: route.token,
+        vault: route.vault,
+        service: route.service,
     })
 }
 
@@ -576,43 +803,67 @@ fn exit_code(status: u16) -> u8 {
     }
 }
 
-/// The server must be FluffMind with agent API `AGENT_API` or later (`/health`, no token).
-async fn check_server(client: &Client, origin: &str) -> Result<(), Exit> {
-    let answer = client
-        .call(Method::GET, "/health", None, None, LIMITS.call)
-        .await
-        .map_err(|f| network(f, origin))?;
-    let health = answer.json();
-    if answer.status() != 200 || health["app"] != "fluffmind" {
-        return Err(Exit::config(format!("{origin} is not a FluffMind server")));
-    }
-    if health["agentApi"].as_u64().unwrap_or(0) < AGENT_API {
-        return Err(Exit(
-            CONFIG,
-            json!({
-                "error": format!("{origin} runs an older FluffMind (agent API {} or later needed): upgrade the server", AGENT_API),
-                "reason": "upgrade-server",
-            }),
-        ));
-    }
-    Ok(())
-}
-
 impl Server {
+    /// No answer: an outage (exit 3, retried later), except from an agent service the user
+    /// turned off (`service = false`), a permission state (PRD-052 P2).
+    fn unreachable(&self, failure: Failure) -> Exit {
+        match (failure, self.service) {
+            (Failure::Offline, Some(false)) => permission(
+                "Settings → Agents: turn on the agent service, or open Fluffmind".into(),
+                "service-off",
+            ),
+            (failure, _) => network(failure, &self.origin),
+        }
+    }
+
+    /// The server must be FluffMind with agent API `AGENT_API` or later (`/health`, no token).
+    async fn check(&self) -> Result<(), Exit> {
+        let origin = &self.origin;
+        let answer = self
+            .client
+            .call(Method::GET, "/health", None, None, LIMITS.call)
+            .await
+            .map_err(|f| self.unreachable(f))?;
+        let health = answer.json();
+        if answer.status() != 200 || health["app"] != "fluffmind" {
+            return Err(Exit::config(format!("{origin} is not a FluffMind server")));
+        }
+        if health["agentApi"].as_u64().unwrap_or(0) < AGENT_API {
+            return Err(Exit(
+                CONFIG,
+                json!({
+                    "error": format!("{origin} runs an older FluffMind (agent API {} or later needed): upgrade the server", AGENT_API),
+                    "reason": "upgrade-server",
+                }),
+            ));
+        }
+        Ok(())
+    }
+
     async fn call(&self, method: Method, path: &str, body: Option<Value>) -> Outcome {
-        check_server(&self.client, &self.origin).await?;
+        self.check().await?;
         let body = body.map(|b| Bytes::from(serde_json::to_vec(&b).unwrap_or_default()));
         let answer = self
             .client
             .call(method, path, Some(&self.token), body, LIMITS.call)
             .await
-            .map_err(|f| network(f, &self.origin))?;
+            .map_err(|f| self.unreachable(f))?;
         let (status, value) = (answer.status(), answer.json());
         match exit_code(status) {
             OK => Ok(value),
             code => Err(Exit(
                 code,
                 match value {
+                    Value::Object(map) if map.get("reason") == Some(&json!(AGENT_OFF)) => {
+                        let vault = match &self.vault {
+                            Some(vault) => format!("`{vault}`"),
+                            None => "this vault".into(),
+                        };
+                        json!({
+                            "error": format!("Settings → Agents: turn on agent access for {vault}"),
+                            "reason": AGENT_OFF,
+                        })
+                    }
                     Value::Object(map) if map.get("error").is_some_and(Value::is_string) => {
                         Value::Object(map)
                     }
@@ -627,13 +878,15 @@ impl Server {
 
 async fn run_note(args: NoteArgs) -> Outcome {
     // Every check that needs no server first: a refused command sends nothing.
+    let mapping = mapping_here()?;
+    let mapping = mapping.as_ref();
     let (method, path, body) = match &args.command {
         NoteCommand::Read { id } => {
-            let id = check_id(id, "Note id")?;
+            let id = note_id(mapping, id)?;
             (Method::GET, note_path(id, None), None)
         }
         NoteCommand::Write(write) => {
-            let id = check_id(&write.id, "Note id")?;
+            let id = note_id(mapping, &write.id)?;
             let content = read_text(write.file.as_deref(), write.stdin)?.unwrap_or_default();
             match &write.expect {
                 Some(hash) => {
@@ -648,7 +901,7 @@ async fn run_note(args: NoteArgs) -> Outcome {
             }
         }
         NoteCommand::Create(create) => {
-            let id = check_id(&create.id, "Note id")?;
+            let id = note_id(mapping, &create.id)?;
             let mut body = json!({ "id": id });
             if let Some(template) = &create.template {
                 body["template"] = json!(check_id(template, "Template")?);
@@ -659,7 +912,7 @@ async fn run_note(args: NoteArgs) -> Outcome {
             (Method::POST, agent_path(&["notes"], &[]), Some(body))
         }
         NoteCommand::Patch(patch) => {
-            let id = check_id(&patch.id, "Note id")?;
+            let id = note_id(mapping, &patch.id)?;
             let body = json!({
                 "set": parse_set(&patch.set)?,
                 "unset": patch.unset,
@@ -690,8 +943,8 @@ async fn run_note(args: NoteArgs) -> Outcome {
             (Method::GET, agent_path(&["notes", "search"], &pairs), None)
         }
         NoteCommand::Move { id, to } => {
-            let id = check_id(id, "Note id")?;
-            let to = check_id(to, "Target id")?;
+            let id = note_id(mapping, id)?;
+            let to = note_id(mapping, to)?;
             (
                 Method::POST,
                 note_path(id, Some("move")),
@@ -699,7 +952,9 @@ async fn run_note(args: NoteArgs) -> Outcome {
             )
         }
     };
-    server(&args.target)?.call(method, &path, body).await
+    server(&args.target, mapping)?
+        .call(method, &path, body)
+        .await
 }
 
 /// `/api/agent/notes/<id>[/<action>]`.
@@ -781,6 +1036,8 @@ async fn run_agent(args: AgentArgs) -> Outcome {
                 client: client(&origin)?,
                 origin: origin.clone(),
                 token,
+                vault: Some(vault.clone()),
+                service: None,
             };
             let workspace = server
                 .call(Method::GET, &agent_path(&["workspace"], &[]), None)
@@ -807,7 +1064,8 @@ async fn run_agent(args: AgentArgs) -> Outcome {
         }
         AgentCommand::Status => {
             // A blank variable counts as unset, as for every other command (`env_target`).
-            if flag_target(&args.target)?.is_none() && process_env_target()?.is_none() {
+            let named = args.target.server.is_some() || args.target.vault.is_some();
+            if !named && process_env_target()?.is_none() {
                 let path = credentials_path()?;
                 let stored: Vec<Value> = load_credentials(&path)?
                     .entries
@@ -816,7 +1074,7 @@ async fn run_agent(args: AgentArgs) -> Outcome {
                     .collect();
                 return Ok(json!({ "credentials": stored, "file": path.display().to_string() }));
             }
-            let server = server(&args.target)?;
+            let server = server(&args.target, mapping_here()?.as_ref())?;
             let mut workspace = server
                 .call(Method::GET, &agent_path(&["workspace"], &[]), None)
                 .await?;
@@ -955,6 +1213,173 @@ mod tests {
         assert!(credentials.remove("https://b.example", "v"));
         assert!(!credentials.remove("https://b.example", "v"));
         assert!(!text.contains("service"), "absent until a switch sets it");
+    }
+
+    fn mapping(text: &str) -> Result<Mapping, u8> {
+        parse_mapping(text, PathBuf::from(".fluffmind.toml")).map_err(|e| e.0)
+    }
+
+    /// Card A6: the mapping file holds no secret and only what it can be trusted with.
+    #[test]
+    fn the_mapping_file_is_checked() {
+        assert_eq!(
+            mapping("vault = \"docs\"\nfolder = \"foam/\"\nserver = \"https://A.example/\"\nother = 1\n"),
+            Ok(Mapping {
+                file: ".fluffmind.toml".into(),
+                vault: Some("docs".into()),
+                folder: "foam".into(),
+                server: Some("https://a.example".into()),
+            })
+        );
+        assert_eq!(mapping("").map(|m| m.folder), Ok(String::new()));
+        for bad in [
+            "vault = \"docs\"\ntoken = \"x\"",
+            "vault = \"docs\"\n# fm_agent_0000_secret",
+            "vault = \"fm_device_x\"",
+            "vault = \"../x\"",
+            "vault = 1",
+            "folder = \"../x\"",
+            "folder = \"/abs\"",
+            "folder = \"a/.git\"",
+            "folder = 1",
+            "server = \"http://example.com\"",
+            "server = \"https://a.example/path\"",
+            "vault = ",
+        ] {
+            assert_eq!(mapping(bad).map(|_| ()), Err(CONFIG), "{bad}");
+        }
+    }
+
+    #[test]
+    fn repo_paths_map_to_note_ids_under_the_folder() {
+        let foam = mapping("folder = \"foam\"").unwrap();
+        let root = mapping("").unwrap();
+        let id = |m: Option<&Mapping>, id| note_id(m, id).map_err(|e| e.0);
+        assert_eq!(id(Some(&foam), "foam/board/x.md"), Ok("foam/board/x"));
+        assert_eq!(id(Some(&foam), "foam/board/x"), Ok("foam/board/x"));
+        assert_eq!(id(Some(&foam), "board/x.md"), Err(CONFIG));
+        assert_eq!(id(Some(&foam), "foamy/x.md"), Err(CONFIG));
+        assert_eq!(id(Some(&foam), "foam/../x.md"), Err(CONFIG));
+        assert_eq!(id(Some(&root), "a/b.md"), Ok("a/b"));
+        assert_eq!(
+            id(None, "a/b.md"),
+            Ok("a/b.md"),
+            "no mapping: an id as given"
+        );
+        assert_eq!(id(None, "../b"), Err(CONFIG));
+    }
+
+    #[test]
+    fn the_mapping_file_is_searched_up_to_the_repo_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("outer/repo");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::create_dir_all(repo.join("sub/deeper")).unwrap();
+        std::fs::write(dir.path().join("outer/.fluffmind.toml"), "vault = \"x\"").unwrap();
+        let found = |at: &Path| find_mapping(at).unwrap().and_then(|m| m.vault);
+        assert_eq!(found(&repo.join("sub/deeper")), None, "never above .git");
+        std::fs::write(repo.join(".fluffmind.toml"), "vault = \"docs\"").unwrap();
+        assert_eq!(found(&repo.join("sub/deeper")), Some("docs".into()));
+        std::fs::write(repo.join(".fluffmind.toml"), "token = \"t\"").unwrap();
+        assert!(find_mapping(&repo).is_err());
+    }
+
+    /// Card A6 (D1): flags, then env, then a token stored for the vault: the mapping's server
+    /// only, else a server's, else the local agent service; else a permission state.
+    #[test]
+    fn resolution_takes_the_first_match() {
+        let entry = |origin: &str, vault: &str, service: Option<bool>| Credential {
+            origin: origin.into(),
+            vault: vault.into(),
+            token: format!("fm_agent_{origin}"),
+            service,
+        };
+        let local = entry("http://127.0.0.1:8788", "docs", Some(true));
+        let server = entry("https://s.example", "docs", None);
+        let other = entry("https://o.example", "docs", None);
+        let stored = |entries: &[&Credential]| {
+            let entries = entries.iter().map(|c| (*c).clone()).collect();
+            move || Ok(Credentials { entries })
+        };
+        let target = |server: Option<&str>, vault: Option<&str>| Target {
+            server: server.map(Into::into),
+            vault: vault.map(Into::into),
+            pretty: false,
+        };
+        let docs = mapping("vault = \"docs\"").unwrap();
+        let hinted = mapping("vault = \"docs\"\nserver = \"https://o.example\"").unwrap();
+        let origin =
+            |r: Result<Route, Exit>| r.map(|r| r.origin).map_err(|e| e.1["reason"].clone());
+        let env = Some(("https://e.example".to_string(), "fm_agent_env".to_string()));
+
+        // 4: only the agent service; 2: a server's token wins over it.
+        let none = target(None, None);
+        assert_eq!(
+            origin(resolve(&none, None, Some(&docs), stored(&[&local]))),
+            Ok(local.origin.clone())
+        );
+        assert_eq!(
+            origin(resolve(
+                &none,
+                None,
+                Some(&docs),
+                stored(&[&local, &server])
+            )),
+            Ok(server.origin.clone())
+        );
+        // `--vault` alone does the same without a mapping file.
+        let flag_vault = target(None, Some("docs"));
+        assert_eq!(
+            origin(resolve(&flag_vault, None, None, stored(&[&local]))),
+            Ok(local.origin.clone())
+        );
+        // Two servers: ambiguous, exit 2; 3: the mapping's server picks one.
+        let two = || stored(&[&server, &other]);
+        assert!(resolve(&none, None, Some(&docs), two()).is_err());
+        assert_eq!(
+            origin(resolve(&none, None, Some(&hinted), two())),
+            Ok(other.origin.clone())
+        );
+        // The mapping's server without a token for it: never another origin's.
+        assert_eq!(
+            origin(resolve(
+                &none,
+                None,
+                Some(&hinted),
+                stored(&[&server, &local])
+            )),
+            Err(json!("no-credential"))
+        );
+        // 1: `--server` (vault from the mapping) and the environment come first.
+        let flag = target(Some("https://o.example"), None);
+        assert_eq!(
+            origin(resolve(&flag, None, Some(&docs), two())),
+            Ok(other.origin.clone())
+        );
+        assert_eq!(
+            origin(resolve(&none, env.clone(), Some(&hinted), two())),
+            Ok("https://e.example".into())
+        );
+        // `--vault` with the environment's token (its own vault): refused.
+        assert!(resolve(&flag_vault, env, None, two()).is_err());
+        // 5: nothing stored for the vault.
+        assert_eq!(
+            origin(resolve(
+                &none,
+                None,
+                Some(&docs),
+                stored(&[&entry("https://s.example", "other", None)])
+            )),
+            Err(json!("no-credential"))
+        );
+        // No vault at all: config, credentials never read.
+        let unread = || -> Result<Credentials, Exit> { panic!("read") };
+        assert!(resolve(&none, None, None, unread).is_err());
+        let route = resolve(&none, None, Some(&docs), stored(&[&local])).unwrap();
+        assert_eq!(
+            (route.vault.as_deref(), route.service),
+            (Some("docs"), Some(true))
+        );
     }
 
     /// Card A5: the agent service switch marks its origin's entries; a new entry of that origin

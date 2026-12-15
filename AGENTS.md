@@ -214,7 +214,16 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   prompt or stdin, never argv; checked on `…/workspace`) in `<config dir>/fluffmind/credentials.toml`
   (`dirs`; 0600 in 0700, `[[credential]]` origin + vault + token, sent only to that origin), or on
   `FLUFFMIND_URL` + `FLUFFMIND_TOKEN` (both or neither; never to a `--server`). It never opens the
-  data dir. One `remote::Client` (ADR-025 § 6 origins, no redirect followed) checks `/health`
+  data dir. Resolution (card agents-6, D1, `cli::resolve`): `--vault` defaults to the `vault` of the
+  repo's `.fluffmind.toml` (the first one from the working dir up to the folder holding `.git`;
+  `vault`, `folder`, `server`; a `token` key or an `fm_agent_` / `fm_device_` string anywhere → exit
+  2; `<folder>/x.md` repo paths are ids `<folder>/x`); then `--server` (+ the stored token), else
+  the env pair, else a token stored for the vault: the mapping's `server` only when it names one
+  (no token for it → exit 2, never another origin's), else a server's (no `service` mark), else the
+  local agent service's (`service` set by Settings → Agents). Permission states exit 2 at once with
+  `reason` `no-credential`, `service-off` (a `service = false` entry that does not answer) or
+  `agent-off` (the gate's 403 for a vault with agent access off, `agent::AGENT_OFF`); an unanswered
+  `service = true` entry or server is exit 3. One `remote::Client` (ADR-025 § 6 origins, no redirect followed) checks `/health`
   `agentApi` ≥ `agent::AGENT_API` first (else exit 2 `upgrade-server`). `note write` needs
   `--expect <hash>` or `--create`, `note patch` `--expect`; ids with `..`, a leading `/`, a
   backslash, an empty or dot segment exit 2 before any request. JSON on stdout (`--pretty`),

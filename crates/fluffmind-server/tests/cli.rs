@@ -135,11 +135,18 @@ struct Run {
     stderr: String,
 }
 
-/// The binary with only `HOME` (its config dir: credentials.toml), `PATH` and `env`.
+/// The binary with only `HOME` (its config dir: credentials.toml), `PATH` and `env`, run in
+/// `home` (no `.fluffmind.toml` above it).
 async fn cli(home: &Path, env: &[(&str, &str)], args: &[&str], stdin: &str) -> Run {
+    cli_in(home, home, env, args, stdin).await
+}
+
+/// `cli`, run in `dir` (a repo with its mapping file).
+async fn cli_in(dir: &Path, home: &Path, env: &[(&str, &str)], args: &[&str], stdin: &str) -> Run {
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_fluffmind"));
     command
         .args(args)
+        .current_dir(dir)
         .env_clear()
         .env("HOME", home)
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
@@ -896,4 +903,319 @@ async fn an_older_server_is_named_and_offline_is_exit_3() {
             .code,
         2
     );
+}
+
+// --- Card A6: the mapping file and the resolution (D1) ---------------------------------------
+
+/// Writes `home`'s `credentials.toml`: `(origin, vault, token, service)` entries.
+async fn store(home: &Path, entries: &[(&str, &str, &str, Option<bool>)]) {
+    let listed = cli(home, &[], &["agent", "status"], "").await;
+    let file = PathBuf::from(listed.out["file"].as_str().unwrap());
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let text: String = entries
+        .iter()
+        .map(|(origin, vault, token, service)| {
+            let service = service.map_or(String::new(), |s| format!("service = {s}\n"));
+            format!("[[credential]]\norigin = {origin:?}\nvault = {vault:?}\ntoken = {token:?}\n{service}")
+        })
+        .collect();
+    std::fs::write(file, text).unwrap();
+}
+
+/// A repo (a `.git` folder) under `home` with `mapping` as its `.fluffmind.toml`.
+fn repo(home: &Path, mapping: &str) -> PathBuf {
+    let repo = home.join("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    std::fs::write(repo.join(".fluffmind.toml"), mapping).unwrap();
+    repo
+}
+
+/// Nothing named `outbox` anywhere under `dir` (the CLI queued nothing).
+fn no_outbox(dir: &Path) {
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        assert_ne!(entry.file_name(), "outbox", "{}", entry.path().display());
+        if entry.file_type().unwrap().is_dir() {
+            no_outbox(&entry.path());
+        }
+    }
+}
+
+/// A loopback port nothing listens on.
+async fn closed_port() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    format!("http://{}", listener.local_addr().unwrap())
+}
+
+/// D1 end to end: in a mapped repo, the local agent service's entry alone serves; a server's
+/// token wins over it; the mapping's `server` and `--server` pick theirs; repo paths are ids.
+#[tokio::test(flavor = "multi_thread")]
+async fn resolution_goes_to_a_server_else_the_local_service() {
+    let (server, local) = (instance().await, instance().await);
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let dir = repo(home, "vault = \"default\"\nfolder = \"board\"\n");
+    // The origin `agent status` reached.
+    let status = |args: Vec<&'static str>| {
+        let dir = dir.clone();
+        async move {
+            let all: Vec<&str> = ["agent", "status"].into_iter().chain(args).collect();
+            let run = cli_in(&dir, home, &[], &all, "").await;
+            assert_eq!(run.code, 0, "{}", run.stderr);
+            run.out["origin"].as_str().unwrap().to_string()
+        }
+    };
+    let local_entry = (
+        local.origin.as_str(),
+        "default",
+        local.write_token.as_str(),
+        Some(true),
+    );
+    store(home, &[local_entry]).await;
+    assert_eq!(status(vec!["--vault", "default"]).await, local.origin);
+    let card = cli_in(&dir, home, &[], &["note", "read", "board/card.md"], "").await;
+    assert_eq!(card.code, 0, "{}", card.stderr);
+    assert_eq!(card.out["id"], "board/card");
+
+    let server_entry = (
+        server.origin.as_str(),
+        "default",
+        server.write_token.as_str(),
+        None,
+    );
+    store(home, &[local_entry, server_entry]).await;
+    assert_eq!(status(vec!["--vault", "default"]).await, server.origin);
+    let hash = card.out["contentHash"].as_str().unwrap();
+    let patched = cli_in(
+        &dir,
+        home,
+        &[],
+        &[
+            "note",
+            "patch",
+            "board/card.md",
+            "--set",
+            "status=ready",
+            "--expect",
+            hash,
+        ],
+        "",
+    )
+    .await;
+    assert_eq!(patched.code, 0, "{}", patched.stderr);
+    assert!(read(&server.vault(), "board/card.md").contains("status: ready"));
+    assert!(read(&local.vault(), "board/card.md").contains("status: backlog"));
+    // A repo path outside the mapped folder: refused before any request.
+    let outside = cli_in(&dir, home, &[], &["note", "read", "alpha.md"], "").await;
+    assert_eq!(outside.code, 2, "{}", outside.stderr);
+
+    // `--server` with the mapping's vault, and the mapping's own `server`.
+    let flagged = cli_in(
+        &dir,
+        home,
+        &[],
+        &["agent", "status", "--server", &local.origin],
+        "",
+    )
+    .await;
+    assert_eq!(
+        flagged.out["origin"],
+        local.origin.as_str(),
+        "{}",
+        flagged.stderr
+    );
+    std::fs::write(
+        dir.join(".fluffmind.toml"),
+        format!("vault = \"default\"\nserver = \"{}\"\n", local.origin),
+    )
+    .unwrap();
+    assert_eq!(status(vec!["--vault", "default"]).await, local.origin);
+}
+
+/// A mapping file naming a server the user holds no token for: exit 2, and no stored token of
+/// another origin (a server's, the local service's) is sent anywhere.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mapping_server_without_a_token_sends_nothing() {
+    let (other, other_log) = fake(2, workspace).await;
+    let (service, service_log) = fake(2, workspace).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    store(
+        home,
+        &[
+            (other.as_str(), "v", "fm_agent_other", None),
+            (service.as_str(), "v", "fm_agent_local", Some(true)),
+        ],
+    )
+    .await;
+    let dir = repo(home, "vault = \"v\"\nserver = \"https://other.test\"\n");
+    let run = cli_in(&dir, home, &[], &["note", "read", "x"], "").await;
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    assert_eq!(run.err["reason"], "no-credential");
+    assert!(run.err["error"]
+        .as_str()
+        .unwrap()
+        .contains("https://other.test"));
+    assert_eq!(requests(&other_log), []);
+    assert_eq!(requests(&service_log), []);
+}
+
+/// `FLUFFMIND_TOKEN` goes to `FLUFFMIND_URL` only, never to the mapping file's `server`.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_env_token_never_goes_to_the_mapping_server() {
+    let (mapped, mapped_log) = fake(2, workspace).await;
+    let (env_url, env_log) = fake(2, workspace).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    store(home, &[(mapped.as_str(), "v", "fm_agent_stored", None)]).await;
+    let dir = repo(home, &format!("vault = \"v\"\nserver = \"{mapped}\"\n"));
+    let env = [
+        ("FLUFFMIND_URL", env_url.as_str()),
+        ("FLUFFMIND_TOKEN", "fm_agent_env"),
+    ];
+    let run = cli_in(&dir, home, &env, &["note", "read", "x"], "").await;
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(requests(&mapped_log), []);
+    let auths: Vec<_> = requests(&env_log).into_iter().map(|r| r.2).collect();
+    assert_eq!(auths, [Some("Bearer fm_agent_env".to_string())]);
+}
+
+/// A mapping file holding a token (a key, or a token string anywhere): exit 2, nothing sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mapping_file_with_a_token_is_refused() {
+    let (origin, log) = fake(2, workspace).await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let env = [
+        ("FLUFFMIND_URL", origin.as_str()),
+        ("FLUFFMIND_TOKEN", "fm_agent_x"),
+    ];
+    for mapping in [
+        "vault = \"v\"\ntoken = \"secret\"\n",
+        "vault = \"v\"\n# fm_agent_00000000_leaked\n",
+        "vault = \"v\"\nnote = \"fm_device_leaked\"\n",
+    ] {
+        let dir = repo(home, mapping);
+        let run = cli_in(&dir, home, &env, &["note", "read", "x"], "").await;
+        assert_eq!(run.code, 2, "{mapping}: {}", run.stderr);
+        assert!(run.stderr.contains("never committed"), "{}", run.stderr);
+    }
+    assert_eq!(requests(&log), []);
+}
+
+/// PRD-052 P2: the agent service turned off (`service = false`) and nothing on its port is a
+/// permission state, at once; turned on, the same silence is an outage (exit 3, retryable).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_service_turned_off_is_a_permission_state_not_an_outage() {
+    let port = closed_port().await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let dir = repo(home, "vault = \"v\"\n");
+    store(home, &[(port.as_str(), "v", "fm_agent_x", Some(false))]).await;
+    let started = std::time::Instant::now();
+    let run = cli_in(&dir, home, &[], &["note", "read", "x"], "").await;
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    assert_eq!(run.err["reason"], "service-off");
+    assert!(run.err["error"]
+        .as_str()
+        .unwrap()
+        .starts_with("Settings → Agents: turn on the agent service"));
+    no_outbox(home);
+
+    store(home, &[(port.as_str(), "v", "fm_agent_x", Some(true))]).await;
+    let run = cli_in(&dir, home, &[], &["note", "read", "x"], "").await;
+    assert_eq!((run.code, &run.err["reason"]), (3, &json!("offline")));
+
+    // No token stored for the vault at all: Settings → Agents too.
+    let none = cli_in(&dir, home, &[], &["note", "read", "x", "--vault", "w"], "").await;
+    assert_eq!(
+        (none.code, &none.err["reason"]),
+        (2, &json!("no-credential"))
+    );
+    assert!(none.err["error"]
+        .as_str()
+        .unwrap()
+        .starts_with("Settings → Agents: turn on agent access for `w`"));
+    no_outbox(home);
+}
+
+/// Agent access turned off on the vault (403 `agent-off`): exit 2 at once, naming the switch.
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_access_off_is_a_permission_state() {
+    let instance = instance().await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    store(
+        home,
+        &[(
+            instance.origin.as_str(),
+            "default",
+            instance.write_token.as_str(),
+            Some(true),
+        )],
+    )
+    .await;
+    fluffmind_server::auth::Store::open(&instance.dir.path().join("data"))
+        .unwrap()
+        .set_agent_enabled("default", false)
+        .unwrap();
+    let run = cli(
+        home,
+        &[],
+        &["note", "read", "alpha", "--vault", "default"],
+        "",
+    )
+    .await;
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    assert_eq!(run.err["reason"], "agent-off");
+    assert_eq!(
+        run.err["error"],
+        "Settings → Agents: turn on agent access for `default`"
+    );
+    no_outbox(home);
+}
+
+/// The CLI never opens the data dir: an unreadable one (the env's and the default) changes
+/// nothing.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_cli_opens_nothing_under_the_data_dir() {
+    use std::os::unix::fs::PermissionsExt;
+    let instance = instance().await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    store(
+        home,
+        &[(
+            instance.origin.as_str(),
+            "default",
+            instance.write_token.as_str(),
+            Some(true),
+        )],
+    )
+    .await;
+    let data = home.join("data");
+    let default = home.join(".fluffmind");
+    for dir in [&data, &default] {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join("fluffmind.toml"), "").unwrap();
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    let dir = repo(home, "vault = \"default\"\n");
+    let env = [("FLUFFMIND_DATA_DIR", data.to_str().unwrap())];
+    let read = cli_in(&dir, home, &env, &["note", "read", "alpha"], "").await;
+    let status = cli_in(
+        &dir,
+        home,
+        &env,
+        &["agent", "status", "--vault", "default"],
+        "",
+    )
+    .await;
+    for dir in [&data, &default] {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    assert_eq!(read.code, 0, "{}", read.stderr);
+    assert_eq!(read.out["title"], "Alpha");
+    assert_eq!(status.code, 0, "{}", status.stderr);
 }

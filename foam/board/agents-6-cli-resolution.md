@@ -1,6 +1,6 @@
 ---
 title: "feat(cli): repo mapping file and vault resolution (D1): server, else the local agent service"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-15
 blocked_by: [agents-3-cli-commands, agents-5-desktop-service]
@@ -36,9 +36,25 @@ tells a permission state (service or vault access off) from an outage at once.
 
 ## Acceptance
 
-- [ ] Resolution order tested end to end against a server and a loopback service.
-- [ ] The three permission messages, each naming Settings → Agents.
-- [ ] `apps/docs/guide/agents.md` § How the CLI finds Fluffmind.
+- [x] Resolution order tested end to end against a server and a loopback service.
+- [x] The three permission messages, each naming Settings → Agents.
+- [x] `apps/docs/guide/agents.md` § How the CLI finds Fluffmind.
+
+## Notes (implementation)
+
+- `crates/fluffmind-server/src/cli.rs` (`find_mapping`, `parse_mapping`, `note_id`, `resolve`,
+  `Server::unreachable`); tests `tests/cli.rs` (§ Card A6) and `cli.rs` unit tests.
+- A server's entry and the local service's are told apart by the `service` mark (A4/A5 always
+  write it; `agent login` leaves it unset unless its origin already has one), not by the origin's
+  scheme: a token for an SSH tunnel on `127.0.0.1` is a server's.
+- The mapping's `server` is binding when present: no token for that origin → exit 2
+  `no-credential`, never a fallback to a server's or the local service's token (guard test 1).
+- The 403 for a vault with agent access off now carries `reason: "agent-off"`
+  (`agent::AGENT_OFF`), so the CLI matches no message text.
+- `service = true` and nothing answering → exit 3 (`offline`): the in-command retry and the outbox
+  are [[agents-7-outbox]]'s.
+- A repo path is a note id only with `.md` and under `folder` (paths from the repo root); other ids
+  pass as given. `--vault` alone with `FLUFFMIND_TOKEN` set is refused (the token names its vault).
 
 ## Guard tests
 

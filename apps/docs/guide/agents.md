@@ -28,7 +28,8 @@ once; revoke one). A vault's own settings page only links here.
 container, not `FLUFFMIND_ALLOW_OPEN`, `FLUFFMIND_NO_OPEN` unset), turning a vault on also
 connects the `fluffmind` command line to it: the app issues a `write` token named
 `cli@<hostname>` and stores it in your `credentials.toml` (§ 3) for this instance's address, so
-`fluffmind note … --server http://127.0.0.1:8788 --vault <id>` works with nothing to copy.
+`fluffmind note … --vault <id>` (in a mapped repo, no flag at all, § 4) works with nothing to
+copy.
 Turning it off revokes the vault's `cli@<hostname>` tokens and removes their entry (other
 entries, and a token you gave `agent login` yourself, stay). The same from a
 terminal, for one vault (it opens the data dir, `--data-dir` as for `serve`; `--server` is the
@@ -143,10 +144,56 @@ leading `/`, a backslash or a segment starting with a dot is refused before any 
 Output is JSON on stdout (`--pretty` for humans), errors `{ error, reason? }` on stderr. Exit
 codes: `0` ok, `1` business error (not found, conflict, refused), `2` config or auth (no
 token, a bad id, a wrong flag (`reason: "usage"`), 401/403, a server older than agent API 2:
-"upgrade the server"), `3` network, worth retrying later (offline, too slow, a redirect, a 429
-rate limit, a 5xx), `4` queued (reserved for the outbox).
+"upgrade the server", a permission state, § 4), `3` network, worth retrying later (offline, too
+slow, a redirect, a 429 rate limit, a 5xx), `4` queued (reserved for the outbox).
 
-## 4. Install the skill (for coding agents)
+## 4. How the CLI finds Fluffmind
+
+In a project whose docs live in Fluffmind, commit a mapping file at the repo root,
+`.fluffmind.toml`. It names the vault and never holds a secret:
+
+```toml
+vault = "fluffmind"        # vault id on your instance
+folder = "foam"            # the folder of the project docs ("" = the vault root)
+# server = "https://notes.example.com"   # optional hint, see step 2
+```
+
+The CLI reads the first `.fluffmind.toml` from the current folder up to the repository root
+(the folder holding `.git`). A `token` key, or an `fm_agent_…` / `fm_device_…` string anywhere
+in it (comments included), is refused (exit 2): revoke that token. Other keys are ignored with a
+`{ warning }` line on stderr. Inside a mapped repo, `--vault` defaults to the mapping's vault,
+and a repo path under the folder is accepted as a note id: `fluffmind note read
+foam/board/x.md` reads `foam/board/x` (paths from the repo root; a `.md` path outside the folder
+is refused).
+
+Each command goes to the first match:
+
+1. `--server <origin>` with `--vault` (or the mapping's vault): the token `agent login` stored
+   for exactly both. Else `FLUFFMIND_URL` + `FLUFFMIND_TOKEN`: that token goes to that URL
+   only, never to a mapping file's `server`.
+2. The mapping file's `server`, when it has one: only if you stored a token for that exact
+   origin. Otherwise exit 2 (`reason: "no-credential"`): log in there, or give `--server` with
+   your own instance. A repo naming a server never makes a token you stored for another origin
+   travel.
+3. A server's token you stored for the vault (`agent login`). Two servers with a token for the
+   same vault id: exit 2, give `--server`.
+4. This computer's Fluffmind: the entry Settings → Agents wrote when you turned the vault on.
+5. Else exit 2: "Settings → Agents: turn on agent access for `<vault>`".
+
+The CLI only reads `credentials.toml` and talks HTTP: it never opens the data dir and never
+starts Fluffmind. A **permission state** exits 2 at once, is never retried or queued, and says
+where to fix it:
+
+| `reason` | Message | When |
+| -------- | ------- | ---- |
+| `no-credential` | Settings → Agents: turn on agent access for `<vault>` | no token stored for the vault |
+| `service-off` | Settings → Agents: turn on the agent service, or open Fluffmind | this computer's Fluffmind does not answer and its agent service is off |
+| `agent-off` | Settings → Agents: turn on agent access for `<vault>` | the instance refuses the token: the vault's agent access is off (403) |
+
+With the agent service on (or a server), no answer is an **outage**: exit 3, worth retrying
+later.
+
+## 5. Install the skill (for coding agents)
 
 Copy `skills/fluffmind/SKILL.md` from the
 [Fluffmind repo](https://github.com/chatondearu/fluffmind/blob/main/skills/fluffmind/SKILL.md)
