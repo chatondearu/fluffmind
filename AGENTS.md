@@ -157,8 +157,8 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `mcp.rs`) agents use the binary: MCP at `/api/mcp` (`rmcp`, stateless) and over stdio
   (`fluffmind mcp --vault <path|id>`, write scope, no token; it opens that one vault and exits
   non-zero, "Fluffmind is running on this vault: use `<url>/api/mcp`", when another process
-  holds its folder lock, card agents-1 below), and the agent REST API of
-  `packages/cli` (`/api/agent/*`), the 7 Node tools with the same names and schemas. Agent API 2
+  holds its folder lock, card agents-1 below), and the agent REST API (`/api/agent/*`), the 7
+  Node tools with the same names and schemas. Agent API 2
   (card agents-2-api-gaps, PRD-052 § 1; `/health` `agentApi: 2`): `read_note` answers
   `contentHash`; `write_note` takes `expectedContentHash` (`Vault::write_note`: mismatch `409
   conflict` + `contentHash`, `VaultError::Stale`; missing note `409 gone`); `create_note`
@@ -175,8 +175,21 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   and manages tokens at `/api/vaults/{vault}/agent[/tokens[/{id}]]` (Settings → Agents since UI-9) or
   with `fluffmind token create|list|revoke` on the machine. Team mode caps a token at its
   issuer's role on each request. Every tool goes through the vault guards; answers over 1 MiB
-  are refused (MCP tool error, REST 422). `packages/cli/src/core.test.ts` runs the
-  CLI against `target/debug/fluffmind` (skipped without it, required in CI job `parity`).
+  are refused (MCP tool error, REST 422). The agent CLI is the binary (card agents-3, ADR-034
+  § 2, `cli.rs`; `packages/cli` and `scripts/install-cli.sh` are gone): `fluffmind note
+  read|write|create|patch|query|search|move` and `fluffmind agent login|status|logout` call
+  `/api/agent/*` on `--server <origin> --vault <id>` with the token `agent login` stored (read from a
+  prompt or stdin, never argv; checked on `…/workspace`) in `<config dir>/fluffmind/credentials.toml`
+  (`dirs`; 0600 in 0700, `[[credential]]` origin + vault + token, sent only to that origin), or on
+  `FLUFFMIND_URL` + `FLUFFMIND_TOKEN` (both or neither; never to a `--server`). It never opens the
+  data dir. One `remote::Client` (ADR-025 § 6 origins, no redirect followed) checks `/health`
+  `agentApi` ≥ `agent::AGENT_API` first (else exit 2 `upgrade-server`). `note write` needs
+  `--expect <hash>` or `--create`, `note patch` `--expect`; ids with `..`, a leading `/`, a
+  backslash, an empty or dot segment exit 2 before any request. JSON on stdout (`--pretty`),
+  `{ error, reason? }` (the server's, a 409 with `contentHash`) on stderr; exit 0 ok, 1 business
+  (other 4xx), 2 config or auth (401/403), 3 network (offline, timeout, too large, a 3xx, 5xx),
+  4 queued (reserved, card agents-7). Tests: `tests/cli.rs` (the binary against an in-process
+  server and logging fakes).
   Since R7 (`migrate.rs`) `fluffmind migrate-from-v1` moves a v1 install in once: it reads a
   plain `pg_dump` (COPY format, no Postgres client in the binary) and `VAULT_PATH` /
   `WORKSPACES_ROOT`, writes vault entries (id = org slug, absolute paths, remote without
@@ -536,8 +549,8 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   before R8 deleted it. Add a fixture note for a new case (its expected answer comes from
   `node scripts/parity/run.mjs --update`, reviewed by hand), or list a known difference with
   its reason in `scripts/parity/README.md`.
-- `packages/editor-blocks` — the block editor; `packages/kanban` — board parsing;
-  `packages/cli` — the agent CLI (`/api/agent/*`).
+- `packages/editor-blocks` — the block editor; `packages/kanban` — board parsing. The agent
+  CLI is the binary's (`fluffmind note …`, `cli.rs`).
 
 ## Toolchain
 
@@ -578,9 +591,12 @@ for `serve`), then restart `serve`. Team mode (R5a): a first `serve` with
 `/login`, add vaults with `PUT /api/admin/vaults/<id>` `{ "path": … }` (a folder outside the
 data dir). Agents (R6): `mise exec -- cargo run -p fluffmind-server -- token create --vault
 default --scope write` (team mode: `--user <owner email>`; `token list`, `token revoke <id>`),
-then point MCP at `http://127.0.0.1:8788/api/mcp` with `Authorization: Bearer fm_agent_…` (or
-`FLUFFMIND_URL`/`FLUFFMIND_TOKEN` for the CLI); local stdio: `mise exec -- cargo run -p
-fluffmind-server -- mcp --vault "$VAULT_PATH"`. From v1 (R7): `pg_dump --data-only` the v1
+then point MCP at `http://127.0.0.1:8788/api/mcp` with `Authorization: Bearer fm_agent_…`;
+local stdio: `mise exec -- cargo run -p fluffmind-server -- mcp --vault "$VAULT_PATH"`. The
+agent CLI (agents-3): `mise exec -- cargo run -p fluffmind-server -- agent login --server
+http://127.0.0.1:8788 --vault default` (paste the token), then `… -- note read <id> --server
+http://127.0.0.1:8788 --vault default` (or `FLUFFMIND_URL` + `FLUFFMIND_TOKEN` instead of the
+flags). From v1 (R7): `pg_dump --data-only` the v1
 database to a file, then `mise exec -- cargo run -p fluffmind-server -- migrate-from-v1 --dump
 v1.sql --dry-run` (with `VAULT_PATH` / `WORKSPACES_ROOT` set as in v1, `--url` the new
 address), read the report, run it again without `--dry-run`.

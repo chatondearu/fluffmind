@@ -180,13 +180,6 @@ jobs:
       - name: Parity
         run: pnpm run parity
 
-      # PLAN-043 R6: the packages/cli suite against the binary (src/core.test.ts fails, never
-      # skips, when FLUFFMIND_CORE_BIN is set).
-      - name: CLI against the core
-        run: pnpm --filter @fluffmind/cli run test
-        env:
-          FLUFFMIND_CORE_BIN: ${{ github.workspace }}/target/debug/fluffmind
-
       # PRD-044 UI-5: "Today's note" on a Foam vault fixture against the binary
       # (app/utils/daily-note.core.test.ts fails, never skips, when FLUFFMIND_CORE_BIN is set).
       - name: Web app against the core

@@ -10,21 +10,9 @@
     flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = nixpkgs.legacyPackages.${system};
-        fluffmind-cli = pkgs.writeShellApplication {
-          name = "fluffmind";
-          runtimeInputs = with pkgs; [ nodejs_22 pnpm ];
-          text = ''
-            FLUFFMIND_ROOT="''${FLUFFMIND_ROOT:-${./.}}"
-            exec pnpm --dir "$FLUFFMIND_ROOT" --filter @fluffmind/cli start "$@"
-          '';
-        };
       in {
-        # Wrapper around the monorepo CLI (writeShellApplication until buildNpmPackage).
-        # Override FLUFFMIND_ROOT to your working tree when developing; default is flake source.
-        packages = {
-          default = fluffmind-cli;
-          inherit fluffmind-cli;
-        } // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+        # The agent CLI is the binary's own (`fluffmind note …`, ADR-034 § 2): no package here.
+        packages = pkgs.lib.optionalAttrs (system == "x86_64-linux") {
           # The release's Linux desktop build (native window), WebKitGTK from nixpkgs.
           fluffmind-desktop = pkgs.callPackage ./nix/fluffmind-desktop.nix { };
         };

@@ -24,6 +24,8 @@ axum = "0.8"
 # GitHub vaults: per-vault ed25519 deploy keys, written in OpenSSH's formats.
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
+# The agent CLI's credentials.toml in the user's config dir (ADR-034 § 8; already in the lock file).
+dirs = "6"
 ed25519-dalek = "3"
 getrandom = "0.4"
 # S3 sync (sync-3, ADR-031 § 2.2): SigV4 is hand-rolled on sha2 + hmac; ListObjectsV2's XML is

@@ -15,7 +15,7 @@ use fluffmind_server::server::{router, Config};
 use fluffmind_server::snapshot::{find_git, GitMode, DEFAULT_IDLE};
 use fluffmind_server::team::{bootstrap_admin, issue_password_link, Role};
 use fluffmind_server::writer::FolderLocks;
-use fluffmind_server::{agent, desktop, migrate};
+use fluffmind_server::{agent, cli, desktop, migrate};
 
 /// Fluffmind core server (ADR-021). Saves write files only; no Git on the save path.
 ///
@@ -44,8 +44,10 @@ use fluffmind_server::{agent, desktop, migrate};
 /// route except /health (the vault file API under /core/v1).
 ///
 /// Agents: `fluffmind token create --vault <id> --scope read|write` prints a token
-/// (`fm_agent_…`) for MCP at /api/mcp and the `fluffmind` CLI (/api/agent/*);
-/// `fluffmind mcp --vault …` serves MCP over stdio with no token.
+/// (`fm_agent_…`) for MCP at /api/mcp and the agent API (/api/agent/*);
+/// `fluffmind mcp --vault …` serves MCP over stdio with no token. From any machine,
+/// `fluffmind agent login --server <origin> --vault <id>` stores such a token and
+/// `fluffmind note read|write|create|patch|query|search|move` uses it.
 #[derive(Parser)]
 #[command(name = "fluffmind", version, args_conflicts_with_subcommands = true)]
 struct Cli {
@@ -80,6 +82,11 @@ enum Command {
     /// migrated account whose link was lost, or a forgotten password. Once used, it replaces
     /// the password and ends the account's sessions
     PasswordLink(PasswordLinkArgs),
+    /// Read and write notes of a server's vault through its agent API (JSON on stdout; exit 0
+    /// ok, 1 business, 2 config or auth, 3 network)
+    Note(cli::NoteArgs),
+    /// Keep a server's agent token for `fluffmind note` (login, status, logout)
+    Agent(cli::AgentArgs),
 }
 
 #[derive(Args)]
@@ -665,6 +672,9 @@ async fn main() -> ExitCode {
         Some(Command::Token(args)) => token(args),
         Some(Command::MigrateFromV1(args)) => migrate_from_v1(args),
         Some(Command::PasswordLink(args)) => password_link(args),
+        // Their own exit codes and JSON errors (`cli.rs`).
+        Some(Command::Note(args)) => return cli::note(args).await,
+        Some(Command::Agent(args)) => return cli::agent(args).await,
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -695,6 +705,40 @@ mod tests {
         assert!(create("owner").is_err(), "as the API: tokens never own");
         assert!(create("read").is_ok());
         assert!(create("write").is_ok());
+    }
+
+    #[test]
+    fn note_targets_do_not_clash_with_the_bare_vault_folder() {
+        let parse = |args: &[&str]| Cli::try_parse_from([&["fluffmind"], args].concat());
+        let note = parse(&[
+            "note",
+            "read",
+            "a",
+            "--server",
+            "https://x.example",
+            "--vault",
+            "v",
+        ]);
+        assert!(matches!(note.unwrap().command, Some(Command::Note(_))));
+        let before = parse(&["note", "--vault", "v", "--server", "https://x", "read", "a"]);
+        assert!(before.is_ok(), "the target flags are global to `note`");
+        assert!(parse(&["--vault", "/tmp/notes"])
+            .unwrap()
+            .serve
+            .vault
+            .is_some());
+        assert!(
+            parse(&["note", "write", "a", "--stdin"]).is_err(),
+            "--expect or --create"
+        );
+        assert!(
+            parse(&["note", "create", "a"]).is_err(),
+            "--template, --file or --stdin"
+        );
+        assert!(
+            parse(&["note", "patch", "a", "--expect", "h"]).is_err(),
+            "--set or --unset"
+        );
     }
 
     #[test]

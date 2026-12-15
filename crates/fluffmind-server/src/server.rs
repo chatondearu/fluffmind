@@ -1137,7 +1137,7 @@ async fn health(State(state): State<Shared>) -> Json<Value> {
     };
     Json(json!({
         "ok": true, "app": "fluffmind", "api": REMOTE_API, "signIn": sign_in, "relink": true,
-        "attachmentWrites": true, "agentApi": 2,
+        "attachmentWrites": true, "agentApi": agent::AGENT_API,
     }))
 }
 

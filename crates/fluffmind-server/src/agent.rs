@@ -1,5 +1,5 @@
 //! Agent access (PLAN-043 R6, ADR-010/011): per-vault tokens for MCP (`/api/mcp`, `mcp.rs`)
-//! and the agent REST API that `packages/cli` calls, with Node's paths and answers.
+//! and the agent REST API that `fluffmind note …` (`cli.rs`) calls, with Node's paths and answers.
 //!
 //! A token (`fm_agent_<prefix>_<secret>`) is shown once; `fluffmind.db` keeps its SHA-256,
 //! its vault and its scope (`read` or `write`). A vault accepts tokens only once its owner
@@ -41,7 +41,10 @@ use crate::mcp::{self, ToolError};
 use crate::server::{json_body, required_str, ApiError, AppState, Shared};
 use crate::team::{db, Member, Role};
 
-const TOKEN_PREFIX: &str = "fm_agent_";
+pub(crate) const TOKEN_PREFIX: &str = "fm_agent_";
+/// The agent API's version, in `/health` `agentApi` (2: content hashes, create, frontmatter
+/// patch, query and move, PRD-052 § 1); the CLI refuses an older server.
+pub(crate) const AGENT_API: u64 = 2;
 /// Active tokens per vault: far more than anyone hands out.
 const MAX_TOKENS: i64 = 100;
 /// Requests per token per minute (`Agents::allow`).

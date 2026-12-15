@@ -294,7 +294,11 @@ const KEPT: [header::HeaderName; 4] = [
 ];
 
 impl Answer {
-    fn json(&self) -> Value {
+    pub(crate) fn status(&self) -> u16 {
+        self.status
+    }
+
+    pub(crate) fn json(&self) -> Value {
         serde_json::from_slice(&self.body).unwrap_or(Value::Null)
     }
 
@@ -337,8 +341,9 @@ impl Client {
         })
     }
 
-    /// `method <origin><path>` (`path` a constant of this module, never the caller's), its whole
-    /// answer within `timeout` and `Limits::response`.
+    /// `method <origin><path>` (`path` a constant of this module, or one `cli` builds from
+    /// encoded segments; never a caller's raw text), its whole answer within `timeout` and
+    /// `Limits::response`.
     pub(crate) async fn call(
         &self,
         method: Method,
