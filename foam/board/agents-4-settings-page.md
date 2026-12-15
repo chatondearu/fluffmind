@@ -1,6 +1,6 @@
 ---
 title: "feat(web, server): app-wide Settings → Agents lists every vault with its agent-access switch"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-15
 blocked_by: [agents-3-cli-commands]
@@ -44,6 +44,8 @@ all off by default; on a desktop, switching a vault on also connects the command
   (the prototype's Agents screen changed with the app; its `settings-agents` baselines are
   re-rendered in CI).
 - [x] `apps/docs/guide/agents.md` § Settings → Agents.
+
+PR: https://github.com/chatondearu/fluffmind/pull/353
 
 Shipped: `GET /api/agent/vaults` answers `{ desktop, vaults }` (the page needs `desktop`);
 `FLUFFMIND_NO_OPEN` also marks a server (no CLI link), so the parity instances never write the
