@@ -15,14 +15,18 @@ const desktop = list?.desktop ?? false
 const rows = ref<Row[]>(list?.vaults.map(v => ({ ...v, version: 0 })) ?? [])
 
 async function setAccess(row: Row, agentEnabled: boolean) {
+  const api = `/api/vaults/${encodeURIComponent(row.id)}/agent`
   try {
-    row.agentEnabled = (await $fetch<{ agentEnabled: boolean }>(`/api/vaults/${encodeURIComponent(row.id)}/agent`, { method: 'PATCH', body: { agentEnabled } })).agentEnabled
-    // The switch may have issued or revoked the desktop's token: the list shows it.
-    row.version++
+    row.agentEnabled = (await $fetch<{ agentEnabled: boolean }>(api, { method: 'PATCH', body: { agentEnabled } })).agentEnabled
   }
   catch {
     toast.show(t('settings.saveFailed'), 'error')
+    // A refused switch may still have changed the vault (a desktop one that could not connect
+    // the command line turns it off again): show what the binary holds now.
+    row.agentEnabled = (await $fetch<{ agentEnabled: boolean }>(api).catch(() => null))?.agentEnabled ?? row.agentEnabled
   }
+  // The switch may have issued or revoked the desktop's token: the list shows it.
+  row.version++
 }
 </script>
 

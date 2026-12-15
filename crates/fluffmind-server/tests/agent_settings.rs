@@ -263,6 +263,93 @@ async fn a_server_install_writes_no_file_outside_its_data_dir() {
     assert!(!s.credentials.parent().unwrap().exists());
 }
 
+/// Review of #353: a switch that could not write `credentials.toml` stays off, with no live
+/// `cli@<host>` token left behind.
+#[tokio::test]
+async fn a_switch_that_cannot_connect_the_command_line_stays_off() {
+    let s = solo(false);
+    // `config` is a file: `config/fluffmind/` cannot be made.
+    std::fs::write(s.credentials.parent().unwrap().parent().unwrap(), "x").unwrap();
+    let on = json!({ "agentEnabled": true });
+    let (status, _) = call(
+        &s.app,
+        Method::PATCH,
+        "/api/vaults/notes/agent",
+        Some(on),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    let (_, state) = call(&s.app, Method::GET, "/api/vaults/notes/agent", None, None).await;
+    assert_eq!(state["agentEnabled"], false);
+    let tokens = state["tokens"].as_array().unwrap();
+    assert!(
+        tokens.iter().all(|t| !t["revokedAt"].is_null()),
+        "{tokens:?}"
+    );
+}
+
+/// Review of #353: the switch touches only its own `cli@<host>` tokens: a token given to
+/// `agent login` by hand stays live, and off revokes `cli@<host>` even after `agent logout`.
+#[tokio::test]
+async fn the_switch_revokes_only_its_own_tokens() {
+    let s = solo(false);
+    let store = Store::open(&s.data).unwrap();
+    store.set_agent_enabled("notes", true).unwrap();
+    let (_, mine) = store
+        .create_agent_token("notes", "laptop", Role::Write, None)
+        .unwrap();
+    std::fs::create_dir_all(s.credentials.parent().unwrap()).unwrap();
+    let file =
+        format!("[[credential]]\norigin = \"{ORIGIN}\"\nvault = \"notes\"\ntoken = \"{mine}\"\n");
+    std::fs::write(&s.credentials, &file).unwrap();
+    let live = |name: &str| {
+        store
+            .agent_tokens(Some("notes"))
+            .unwrap()
+            .into_iter()
+            .filter(|t| t["name"] == name && t["revokedAt"].is_null())
+            .count()
+    };
+
+    let set = |on: bool| {
+        call(
+            &s.app,
+            Method::PATCH,
+            "/api/vaults/notes/agent",
+            Some(json!({ "agentEnabled": on })),
+            None,
+        )
+    };
+    assert_eq!(set(true).await.0, StatusCode::OK);
+    assert_eq!(
+        (live("laptop"), live("cli@laptop")),
+        (1, 1),
+        "the hand-made token stays live"
+    );
+    let (status, _) = call(
+        &s.app,
+        Method::GET,
+        "/api/agent/workspace",
+        None,
+        Some(&mine),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // `agent logout`: the entry is gone, the token is not; off still revokes it.
+    std::fs::write(&s.credentials, "").unwrap();
+    assert_eq!(set(false).await.0, StatusCode::OK);
+    assert_eq!((live("laptop"), live("cli@laptop")), (1, 0));
+
+    // Off keeps an entry that is not one of its tokens.
+    store.set_agent_enabled("notes", true).unwrap();
+    std::fs::write(&s.credentials, &file).unwrap();
+    assert_eq!(set(false).await.0, StatusCode::OK);
+    assert_eq!(entries(&s.credentials).len(), 1);
+    assert_eq!(live("laptop"), 1);
+}
+
 #[tokio::test]
 async fn agent_login_desktop_does_what_the_switch_does_for_one_vault() {
     let s = solo(false);

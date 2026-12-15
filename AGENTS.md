@@ -181,7 +181,9 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   loopback, not open, no `[forward_auth]`, and `serve` outside a container without
   `FLUFFMIND_NO_OPEN`, which the parity instances set) the `PATCH …/agent` switch also issues
   `cli@<hostname>` (write) into the user's `credentials.toml` for the bound origin
-  (`agent::CliLink`), and off revokes it and removes that entry; tests give `Config::cli_link` a
+  (`agent::CliLink`; a failed write leaves the vault off), and off revokes every `cli@<hostname>`
+  token of the vault and removes the entry when it holds one (a token given to `agent login` by
+  hand is never revoked); tests give `Config::cli_link` a
   temporary file (`tests/agent_settings.rs`); `fluffmind agent login --desktop --vault <id>` does
   the same from a terminal. Every tool goes through the vault guards; answers over 1 MiB
   are refused (MCP tool error, REST 422). The agent CLI is the binary (card agents-3, ADR-034

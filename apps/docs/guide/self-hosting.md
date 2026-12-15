@@ -50,6 +50,7 @@ Back up both. Notes are plain files: `/vaults` alone is enough to recover them.
 | `FLUFFMIND_DEFAULT_VAULT` | Folder of vault `notes`, created on a first start with no vault ever configured; unset: `/vaults/notes` (a warning and no vault if `/vaults` is not writable). Empty: none. A folder set here that cannot be used stops the start. |
 | `FLUFFMIND_CORE_TOKEN` | Optional bearer for scripts (`/core/v1`). |
 | `FLUFFMIND_ALLOW_OPEN` | `1` lets an instance with no lock listen publicly. Avoid. |
+| `FLUFFMIND_NO_OPEN` | Set in the image. Outside a container, set `FLUFFMIND_NO_OPEN=1` for a binary behind a reverse proxy on `127.0.0.1`: otherwise it counts as a desktop, and turning a vault's agent access on writes a token to the service user's `credentials.toml`. |
 
 Without a lock (password, accounts or `[forward_auth]`) the container refuses to listen on
 its public address and exits with the reason.
