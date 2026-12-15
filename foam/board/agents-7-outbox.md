@@ -1,6 +1,6 @@
 ---
 title: "feat(cli): outbox, retry with backoff, and fallbacks for unreachable instances"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-15
 blocked_by: [agents-6-cli-resolution, agents-1-single-writer]
@@ -9,6 +9,7 @@ blocked_by: [agents-6-cli-resolution, agents-1-single-writer]
 Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 4
 (owner D2, refined by R1–R2, owner 2026-12-15) ·
 ADR [[../decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] § 7. Size **M**.
+PR: [#356](https://github.com/chatondearu/fluffmind/pull/356).
 
 ## Goal
 
