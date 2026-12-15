@@ -12,7 +12,7 @@ Agents read and write your notes through Fluffmind: switch them on per vault in 
 Agents, run the `fluffmind` command from any repository, and no change is lost when the app is
 closed. Guide: [Agent access](./apps/docs/guide/agents.md).
 
-### Breaking
+### Breaking changes and upgrade notes
 
 - **The Node agent CLI is gone** (`packages/cli`, `scripts/install-cli.sh`), and so are the flake
   packages `fluffmind-cli` and `default` (`nix run github:chatondearu/fluffmind` no longer
@@ -20,8 +20,8 @@ closed. Guide: [Agent access](./apps/docs/guide/agents.md).
   `~/.local/bin/fluffmind` wrapper (or let **Install the fluffmind command** replace it, below).
 - **One Fluffmind per vault folder** (#350). A second `fluffmind serve` on a folder another one
   has open refuses to start, and `fluffmind mcp --vault …` on a vault the app has open exits
-  with "Fluffmind is running on this vault: use `<url>/api/mcp`". Point your MCP client at that
-  URL while the app runs. `fluffmind mcp --vault <id>` now opens only that vault.
+  with "Fluffmind is running on this vault (<folder>): use `<url>/api/mcp`". Point your MCP
+  client at that URL while the app runs. `fluffmind mcp --vault <id>` now opens only that vault.
 - **Remote servers: upgrade the app and the server together** (#358). The remote API goes to
   version 2; an app on this release shows a server still on 2.0.0-beta.8 as incompatible, and
   an older app shows this server the same way.
@@ -82,7 +82,7 @@ closed. Guide: [Agent access](./apps/docs/guide/agents.md).
 - Agent access is specified in PRD-052 and ADR-034 (#349). HTML pages and sharing are researched
   and specified in PRD-051 and ADR-033; that code is not in this release (#347).
 - CI builds and lints the Windows release build on pull requests (#357).
-- The Homebrew formula and the Nix package point at 2.0.0-beta.8.
+- The Homebrew formula and the Nix package point at 2.0.0-beta.8 (#348).
 
 ## [2.0.0-beta.8] - 2026-12-14
 
