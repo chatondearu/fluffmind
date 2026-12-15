@@ -14,8 +14,8 @@ export function useMobile() {
 export type SettingsSection = 'appearance' | 'vault' | 'agents' | 'security' | 'modules' | 'servers' | 'team'
 
 /**
- * Settings (PRD-044 UI-9): the sections this session has, and the vault the Vault and
- * Agents sections show (the current one, else the last visited, else the first). Modules for
+ * Settings (PRD-044 UI-9): the sections this session has, and the vault the Vault section
+ * shows (the current one, else the last visited, else the first; Agents is app-wide). Modules for
  * admins and the solo owner, even with no module (Modules1, 2026-12-14: its empty state says so).
  * Team is for admins, and for owners of a vault (its Vault access tab), in team mode only.
  * Servers where remote servers can be added (RS5, `/api/session` `remotes`).

@@ -679,6 +679,88 @@ async fn agent_login_never_takes_the_token_from_argv() {
     assert_eq!(listed.out["credentials"], json!([]));
 }
 
+/// Card A4: `agent login --desktop` turns the vault on in the data dir and stores a new
+/// `cli@<host>` token for this computer's address; never for another origin.
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_login_desktop_stores_a_new_token_for_this_computer() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    write(
+        &data,
+        "fluffmind.toml",
+        "[[vaults]]\nid = \"notes\"\npath = \"../vaults/notes\"\n",
+    );
+    let data_dir = data.to_str().unwrap();
+    for (args, needle) in [
+        (
+            vec!["agent", "login", "--desktop", "--data-dir", data_dir],
+            "--vault",
+        ),
+        (
+            vec![
+                "agent",
+                "login",
+                "--desktop",
+                "--vault",
+                "notes",
+                "--server",
+                "https://notes.example.com",
+                "--data-dir",
+                data_dir,
+            ],
+            "loopback",
+        ),
+        (
+            vec![
+                "agent",
+                "login",
+                "--desktop",
+                "--vault",
+                "nope",
+                "--data-dir",
+                data_dir,
+            ],
+            "Unknown vault",
+        ),
+    ] {
+        let run = cli(home.path(), &[], &args, "").await;
+        assert_eq!(run.code, 2, "{args:?}: {}", run.stderr);
+        assert!(run.stderr.contains(needle), "{args:?}: {}", run.stderr);
+    }
+    let listed = cli(home.path(), &[], &["agent", "status"], "").await;
+    assert_eq!(listed.out["credentials"], json!([]));
+
+    let run = cli(
+        home.path(),
+        &[],
+        &[
+            "agent",
+            "login",
+            "--desktop",
+            "--vault",
+            "notes",
+            "--data-dir",
+            data_dir,
+        ],
+        "",
+    )
+    .await;
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.out["origin"], "http://127.0.0.1:8788");
+    let listed = cli(home.path(), &[], &["agent", "status"], "").await;
+    assert_eq!(
+        listed.out["credentials"],
+        json!([{ "origin": "http://127.0.0.1:8788", "vault": "notes" }])
+    );
+    let store = fluffmind_server::auth::Store::open(&data).unwrap();
+    assert!(store.agent_enabled("notes").unwrap());
+    let tokens = store.agent_tokens(Some("notes")).unwrap();
+    assert_eq!(tokens.len(), 1);
+    assert!(tokens[0]["name"].as_str().unwrap().starts_with("cli@"));
+    assert_eq!(tokens[0]["scope"], "write");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn bad_ids_exit_2_before_any_request() {
     let (origin, log) = fake(2, workspace).await;

@@ -56,6 +56,9 @@
 .settings-table tr.disabled td { color: var(--fm-slate); }
 .settings-table .tags { display: flex; flex-wrap: wrap; gap: var(--fm-space-xxs); }
 
+/* Settings → Agents (card A4): a vault's endpoint and tokens under its switch. */
+.agent-tokens { margin: var(--fm-space-md) 0 var(--fm-space-xl); }
+
 .settings-status { display: flex; align-items: center; gap: var(--fm-space-xs); margin-top: var(--fm-space-sm); }
 .settings-notice { margin: 0 0 var(--fm-space-md); }
 

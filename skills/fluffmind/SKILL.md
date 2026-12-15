@@ -28,7 +28,10 @@ fluffmind agent status --server https://your-fluffmind.example.com --vault <id> 
 ```
 
 Every `note` command takes the same `--server … --vault …`. In CI,
-`FLUFFMIND_URL` + `FLUFFMIND_TOKEN` (both) replace them.
+`FLUFFMIND_URL` + `FLUFFMIND_TOKEN` (both) replace them. On the user's own computer
+there is no token to type: they turn the vault on in Settings → Agents (or type
+`fluffmind agent login --desktop --vault <id>` themselves), then use
+`--server http://127.0.0.1:8788 --vault <id>`. Never turn it on for them.
 
 ## Commands
 

@@ -174,7 +174,16 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   SHA-256 in table `agent_token`, per vault, `read`/`write`; a vault owner turns agent access on
   and manages tokens at `/api/vaults/{vault}/agent[/tokens[/{id}]]` (Settings → Agents since UI-9) or
   with `fluffmind token create|list|revoke` on the machine. Team mode caps a token at its
-  issuer's role on each request. Every tool goes through the vault guards; answers over 1 MiB
+  issuer's role on each request. App-wide Settings → Agents (card agents-4, PRD-052 § 5) lists
+  `GET /api/agent/vaults` (`Need::Signed`, the one `/api/agent/*` route a session opens and a
+  token never does: `{ desktop, vaults: [{ id, name, agentEnabled, role }] }`, the local vaults
+  the caller owns) with a switch each, off by default. On a desktop (`AppState::cli_link`: solo,
+  loopback, not open, no `[forward_auth]`, and `serve` outside a container without
+  `FLUFFMIND_NO_OPEN`, which the parity instances set) the `PATCH …/agent` switch also issues
+  `cli@<hostname>` (write) into the user's `credentials.toml` for the bound origin
+  (`agent::CliLink`), and off revokes it and removes that entry; tests give `Config::cli_link` a
+  temporary file (`tests/agent_settings.rs`); `fluffmind agent login --desktop --vault <id>` does
+  the same from a terminal. Every tool goes through the vault guards; answers over 1 MiB
   are refused (MCP tool error, REST 422). The agent CLI is the binary (card agents-3, ADR-034
   § 2, `cli.rs`; `packages/cli` and `scripts/install-cli.sh` are gone): `fluffmind note
   read|write|create|patch|query|search|move` and `fluffmind agent login|status|logout` call
@@ -626,7 +635,8 @@ a data dir that never had a vault, then writes `[setup] default_vault = false`; 
 failure there only warns (starts with no vault); a set folder that fails stops the start;
 empty = off; `config::ensure_default_vault`),
 `FLUFFMIND_CORE_TOKEN`, `FLUFFMIND_ALLOW_OPEN` (exactly `1`), `FLUFFMIND_NO_OPEN` (any value
-but empty or `0`; the image sets it), and `FLUFFMIND_CORE_URL` for `nuxi dev`'s proxy.
+but empty or `0`; the image sets it; also marks a server: an agent switch writes no
+`credentials.toml`), and `FLUFFMIND_CORE_URL` for `nuxi dev`'s proxy.
 
 Desktop light mode (`desktop.rs`): `fluffmind` with no command is `serve` with its options
 plus opening the default browser (`open`, `xdg-open`, ShellExecute) once listening; never off

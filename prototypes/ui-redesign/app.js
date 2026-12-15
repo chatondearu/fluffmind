@@ -83,6 +83,8 @@
     graph: { q: '', tag: '', orphans: true, color: 'tag', zoom: 1 },
     teamTab: 'members',
     grantVault: 'handbook',
+    // Settings → Agents (card A4): agent access per vault, off by default; Handbook holds the tokens.
+    agentAccess: { handbook: true },
     menu: null,
     palette: null,
     slash: null,
@@ -691,14 +693,26 @@
     return `<h1>Modules</h1>
       <div class="empty" data-testid="empty-state">${icon('puzzle')}<h2>No modules available</h2><p>Features you can turn on one by one, such as sync with a WebDAV or S3 store, will be listed here.</p></div>`
   }
+  // App-wide (PRD-052 § 5, card A4): every vault the viewer owns (admins own every vault on the
+  // binary), each with its agent-access switch; an "on" vault shows its endpoint and tokens.
   function agentsHtml () {
-    return `<h1>Agents</h1>
-      <p class="help">Agents (Claude Code, Cursor, the fluffmind CLI) read and write this vault through MCP or the agent API, with a token. Tokens are shown once and stored hashed.</p>
-      <div class="field"><span class="label">MCP endpoint</span><div class="secret" data-testid="secret"><span style="flex:1">http://127.0.0.1:4321/api/mcp?vault=${esc(S.vaultId)}</span><button class="icon-btn" data-act="copy" data-copy="http://127.0.0.1:4321/api/mcp?vault=${esc(S.vaultId)}" aria-label="Copy MCP endpoint">${icon('copy')}</button></div></div>
-      <div class="action-list"><div class="toolbar"><h2 style="margin:0">Tokens · ${esc(vault().name)}</h2><button class="btn btn-primary" data-act="new-token">${icon('plus')}Create token</button></div>
+    const tokens = v => {
+      const url = `http://127.0.0.1:4321/api/mcp?vault=${esc(v.id)}`
+      const rows = v.id === 'handbook' ? D.tokens : []
+      return `<div class="agent-tokens"><div class="field"><span class="label">MCP endpoint</span><div class="secret" data-testid="secret"><span style="flex:1">${url}</span><button class="icon-btn" data-act="copy" data-copy="${url}" aria-label="Copy MCP endpoint">${icon('copy')}</button></div></div>
+      <div class="action-list"><div class="toolbar"><h2 style="margin:0">Tokens · ${esc(v.name)}</h2><button class="btn btn-primary" data-act="new-token">${icon('plus')}Create token</button></div>
       <table class="table"><thead><tr><th>Name</th><th>Scope</th><th>Created</th><th>Last used</th><th><span class="sr-only">Actions</span></th></tr></thead><tbody>
-      ${D.tokens.map((t, i) => `<tr><td>${esc(t.name)}</td><td><span class="tag" data-c="${t.scope === 'write' ? 'orange' : 'blue'}">${t.scope}</span></td><td>${t.created}</td><td>${t.lastUsed}</td><td style="text-align:right"><button class="btn btn-danger" data-act="revoke-token" data-i="${i}">Revoke</button></td></tr>`).join('')}
-      </tbody></table></div>`
+      ${rows.map((t, i) => `<tr><td>${esc(t.name)}</td><td><span class="tag" data-c="${t.scope === 'write' ? 'orange' : 'blue'}">${t.scope}</span></td><td>${t.created}</td><td>${t.lastUsed}</td><td style="text-align:right"><button class="btn btn-danger" data-act="revoke-token" data-i="${i}">Revoke</button></td></tr>`).join('') || '<tr><td colspan="5" class="help">No tokens yet.</td></tr>'}
+      </tbody></table></div></div>`
+    }
+    return `<h1>Agents</h1>
+      <p class="help">Agents (Claude Code, Cursor, the fluffmind CLI) read and write a vault through MCP or the agent API, with a token. Agent access is off for every vault until its owner turns it on. Tokens are shown once and stored hashed.</p>
+      ${D.vaults.map(v => {
+        const on = !!S.agentAccess[v.id]
+        return `<section aria-label="${esc(v.name)}"><div class="setting"><div class="check-field"><label><input type="checkbox" data-act="agent-access" data-id="${esc(v.id)}" ${on ? 'checked' : ''}> Allow agents on ${esc(v.name)}</label>
+          <p class="help">${on ? 'On: agents use this vault with its tokens.' : 'Off: every token of this vault is refused.'}</p></div></div>
+          ${on ? tokens(v) : ''}</section>`
+      }).join('')}`
   }
   function securityHtml () {
     if (S.mode === 'team') {
@@ -1285,6 +1299,7 @@
       'team-tab': () => { S.teamTab = t.dataset.k; render(); $('#tt-' + S.teamTab).focus() },
       'invite': inviteDialog,
       'new-token': tokenDialog,
+      'agent-access': () => { S.agentAccess[t.dataset.id] = t.checked; render() },
       'revoke-token': () => openDialog('Revoke token?', `<p>Agents using “${esc(D.tokens[+t.dataset.i].name)}” lose access at once.</p>`, [{ label: 'Cancel' }, { label: 'Revoke', cls: 'btn-danger-fill', primary: true, run: () => { D.tokens.splice(+t.dataset.i, 1); render() } }]),
       'remove-vault': () => openDialog(`Remove “${vault().name}”?`, '<p>FluffMind stops serving this vault. The folder and every file in it stay on disk; you can add it again later.</p>', [{ label: 'Cancel' }, { label: 'Remove vault', cls: 'btn-danger-fill', primary: true, run: () => toast('Removed from fluffmind.toml (prototype).') }]),
       'set-secret': () => secretDialog(t.dataset.k),

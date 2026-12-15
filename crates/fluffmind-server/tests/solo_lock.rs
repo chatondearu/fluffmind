@@ -240,6 +240,8 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
             Some(json!({ "name": "n", "scope": "write" })),
         ),
         (Method::DELETE, "/api/vaults/default/agent/tokens/x", None),
+        // Card A4: app-wide Settings → Agents (a session, never an agent token).
+        (get.clone(), "/api/agent/vaults", None),
         // PRD-049 § 6: a vault's templates folder (its owner).
         (
             Method::PUT,
@@ -489,7 +491,8 @@ async fn every_route_but_health_and_login_needs_a_session() {
         if uri == "/logout" || uri.ends_with("events") {
             continue; // ends the session / never ends
         }
-        let agent = uri == "/api/mcp" || uri.starts_with("/api/agent/");
+        let agent =
+            uri == "/api/mcp" || (uri.starts_with("/api/agent/") && uri != "/api/agent/vaults");
         let answer = call(app, request(&method, uri, body, Some(&cookie))).await;
         assert_eq!(
             answer.status == StatusCode::UNAUTHORIZED,

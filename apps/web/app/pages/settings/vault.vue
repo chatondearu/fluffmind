@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FluffmindButton, FluffmindCheckbox, FluffmindConfirmDialog, FluffmindRadioGroup, FluffmindTextField, useToast } from '@fluffmind/design-system/src/components'
+import { FluffmindButton, FluffmindConfirmDialog, FluffmindRadioGroup, FluffmindTextField, useToast } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
 
 import type { SnapshotStatus } from '../../composables/useVaults'
@@ -73,22 +73,6 @@ const removing = ref(false)
 // A GitHub vault (github.rs, vault owners): its repository, updates and deploy key. A Git
 // `sync` vault without GitHub gets a status too (`remote` null): its branch writer and Claim.
 const github = ref(owner.value ? await fetchGithubStatus(id.value) : null)
-
-// Agent access (R6, vault owners): whether this vault's agent tokens work at all.
-const agentApi = () => `/api/vaults/${encodeURIComponent(id.value)}/agent`
-const agents = ref(owner.value
-  ? (await $fetch<{ agentEnabled: boolean }>(agentApi()).catch(() => null))?.agentEnabled ?? null
-  : null)
-// Command names, not words to translate.
-const ENV = { url: 'FLUFFMIND_URL', token: 'FLUFFMIND_TOKEN' }
-async function setAgents(agentEnabled: boolean) {
-  try {
-    agents.value = (await $fetch<{ agentEnabled: boolean }>(agentApi(), { method: 'PATCH', body: { agentEnabled } })).agentEnabled
-  }
-  catch {
-    toast.show(t('settings.saveFailed'), 'error')
-  }
-}
 
 const notice = computed(() => {
   if (!owner.value) return t('settings.vault.ownerOnly')
@@ -231,15 +215,13 @@ async function remove() {
           </div>
           <SettingsSpecialFolders :vault="id" />
 
-          <!-- Agents stay on the Vault page, not a tab (PRD-050 Q7a). -->
-          <template v-if="agents !== null">
+          <!-- Agent access is app-wide since card A4 (PRD-052 § 5): this only links there. -->
+          <template v-if="owner">
             <h2>{{ t('settings.agents.title') }}</h2>
-            <FluffmindCheckbox
-              :model-value="agents"
-              :label="t('settings.agents.enable', { name: vault?.name ?? id })"
-              :help="`${t('settings.agents.enableHelp')} ${t('settings.agents.cli', { url: ENV.url, token: ENV.token })}`"
-              @update:model-value="setAgents"
-            />
+            <p class="help">
+              {{ t('settings.vault.agentsHelp') }}
+              <NuxtLink to="/settings/agents">{{ t('settings.agents.title') }}</NuxtLink>
+            </p>
           </template>
 
           <template v-if="editable">

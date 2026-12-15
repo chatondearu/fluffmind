@@ -340,6 +340,8 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
             (Method::GET, "/api/sessions".into(), None),
             // ADR-031 § 1: the modules (of the vaults one reads).
             (Method::GET, "/api/modules".into(), None),
+            // Card A4: Settings → Agents' list (the vaults one owns).
+            (Method::GET, "/api/agent/vaults".into(), None),
         ],
     }
 }

@@ -86,11 +86,13 @@ test(...item('settings.vault', 'Vault: fields, Git snapshots, Snapshot now, owne
   // Not in the prototype (PRD-049 § 6): the vault's owners set its templates folder.
   if (ui.target === 'app') {
     await expect(page.getByLabel('Templates folder')).toBeEditable()
-    // PRD-050 B9a (app only, the prototype has no tabs): General keeps the fields and Agents (Q7a),
-    // Synchronisation holds the Git block, and the tab survives a reload (`?tab=sync`).
+    // PRD-050 B9a (app only, the prototype has no tabs): General keeps the fields and links to
+    // the app-wide Agents page (card A4), Synchronisation holds the Git block, and the tab
+    // survives a reload (`?tab=sync`).
     const tabs = page.getByRole('tablist', { name: 'Vault settings' })
     await expect(tabs.getByRole('tab')).toHaveText(['General', 'Synchronisation', 'Modules'])
-    await expect(page.getByRole('checkbox', { name: /Allow agents on/ })).toBeVisible()
+    await expect(page.getByTestId('settings-content').getByRole('link', { name: 'Agents' })).toHaveAttribute('href', '/settings/agents')
+    await expect(page.getByRole('checkbox', { name: /Allow agents on/ })).toHaveCount(0)
     await expect(page.getByRole('radiogroup', { name: 'Git snapshots' })).toHaveCount(0)
     await tabs.getByRole('tab', { name: 'Synchronisation' }).click()
     await expect(page).toHaveURL(/[?&]tab=sync/)
@@ -122,8 +124,15 @@ test(...item('settings.vault', 'Vault: fields, Git snapshots, Snapshot now, owne
 })
 
 // Revokes and creates tokens: its own instance on the app (the seeded tokens stay for the others).
-test(...item('settings.agents', 'Agents: MCP endpoint, tokens table, revoke with confirm, create shows the secret once', { mutates: true }), async ({ page, ui }) => {
+test(...item('settings.agents', 'Agents: every vault with its switch; MCP endpoint, tokens table, revoke with confirm, create shows the secret once', { mutates: true }), async ({ page, ui }) => {
   await ui.open('/settings/agents')
+  // App-wide (card A4): one switch per vault, off but for Handbook (seeded).
+  const handbook = page.getByRole('checkbox', { name: 'Allow agents on Handbook' })
+  const neomind = page.getByRole('checkbox', { name: 'Allow agents on neomind' })
+  await expect(handbook).toBeChecked()
+  await expect(neomind).not.toBeChecked()
+  await expect(page.getByRole('checkbox', { name: 'Allow agents on Archive' })).not.toBeChecked()
+  await expect(page.getByTestId('secret')).toHaveCount(1)
   await expect(page.getByTestId('secret').first().getByRole('button', { name: 'Copy MCP endpoint' })).toBeVisible()
   const table = page.getByRole('table')
   const laptop = table.getByRole('row', { name: /claude-code \(laptop\)/ })
@@ -141,6 +150,20 @@ test(...item('settings.agents', 'Agents: MCP endpoint, tokens table, revoke with
   await expect(dialog.getByRole('button', { name: 'Copy token' })).toBeVisible()
   await dialog.getByRole('button', { name: 'Close' }).click()
   await expect(table.getByRole('row', { name: /ci-bot/ })).toContainText('write')
+
+  // A switch round-trips: on shows the vault's endpoint and (empty) tokens, off hides them.
+  await neomind.click()
+  await expect(neomind).toBeChecked()
+  const tokens = page.getByRole('region', { name: 'neomind' })
+  await expect(tokens.getByRole('heading', { name: 'Tokens · neomind' })).toBeVisible()
+  await expect(tokens.getByRole('table')).toContainText('No tokens yet.')
+  await neomind.click()
+  await expect(neomind).not.toBeChecked()
+  await expect(tokens.getByRole('table')).toHaveCount(0)
+  if (ui.target === 'app') {
+    await page.reload()
+    await expect(page.getByRole('checkbox', { name: 'Allow agents on neomind' })).not.toBeChecked()
+  }
 })
 
 // Two shapes (README.md § Targets): the app sets no lock from a cancelled dialog, so "Lock now"

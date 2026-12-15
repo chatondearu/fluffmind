@@ -16,9 +16,34 @@ small JSON response is far cheaper in context than loading full MCP tool schemas
 Reach for **MCP** when the client already has a native tool-calling UI that pays
 that schema cost once, for every server (e.g. Cursor's own MCP panel).
 
+## Settings → Agents
+
+**Settings → Agents** lists every vault you own (team mode: the vaults you own; admins own
+every vault), each with its own **Allow agents on <vault>** switch. Agent access is **off for
+every vault** until its owner turns it on; while it is off, every token of that vault is
+refused (403). Under a vault that is on: its MCP endpoint and its tokens (create one, shown
+once; revoke one). A vault's own settings page only links here.
+
+**On a desktop** (Fluffmind on your own computer: solo, listening on `127.0.0.1`, not in a
+container, not `FLUFFMIND_ALLOW_OPEN`, `FLUFFMIND_NO_OPEN` unset), turning a vault on also
+connects the `fluffmind` command line to it: the app issues a `write` token named
+`cli@<hostname>` and stores it in your `credentials.toml` (§ 3) for this instance's address, so
+`fluffmind note … --server http://127.0.0.1:8788 --vault <id>` works with nothing to copy.
+Turning it off revokes that token and removes its entry (other entries stay). The same from a
+terminal, for one vault (it opens the data dir, `--data-dir` as for `serve`; `--server` is the
+instance's address, `http://127.0.0.1:8788` by default):
+
+```sh
+fluffmind agent login --desktop --vault notes
+```
+
+On a server (any other install) the switch only turns access on or off: create a token, copy it
+once, and give it to `fluffmind agent login` on the machine that uses it.
+
 ## 1. Create an agent token
 
-On the machine that runs `fluffmind` (team mode: add `--user <owner email>`):
+In Settings → Agents (above), or on the machine that runs `fluffmind` (team mode: add
+`--user <owner email>`):
 
 ```sh
 fluffmind token create --vault default --scope write --name ci   # prints fm_agent_… once

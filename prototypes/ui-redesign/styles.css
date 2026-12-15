@@ -241,6 +241,12 @@ dialog::backdrop { background: var(--fm-scrim); }
 .table td { padding: 8px; border-bottom: 1px solid var(--fm-hairline); vertical-align: middle; }
 .table tr.disabled td { color: var(--fm-slate); }
 .toolbar { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; }
+/* Settings → Agents (card A4): a checkbox with its help, and a vault's endpoint and tokens under it. */
+.check-field { display: inline-grid; gap: 4px; }
+.check-field label { display: inline-flex; min-height: 32px; gap: 8px; align-items: center; }
+.check-field input { width: 16px; height: 16px; margin: 0; accent-color: var(--fm-primary); }
+.check-field .help { margin: 0; line-height: 1.4; }
+.agent-tokens { margin: 16px 0 24px; }
 .secret { display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: var(--fm-surface); border-radius: var(--fm-radius-md); font-family: var(--fm-font-mono); font-size: 13px; word-break: break-all; }
 
 .empty { text-align: center; padding: 64px 16px; color: var(--fm-slate); }
