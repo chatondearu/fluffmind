@@ -1,6 +1,6 @@
 ---
 title: "feat(server): the desktop relays the agent API for a remote vault (server~vault)"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-15
 blocked_by: [agents-6-cli-resolution]
@@ -9,6 +9,7 @@ blocked_by: [agents-6-cli-resolution]
 Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 7 ·
 ADR [[../decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] § 6. Size **M**.
 Owner D5 (2026-12-15, former Q2 (a)): this card amends ADR-025 § 3 and § 9.
+PR: [#358](https://github.com/chatondearu/fluffmind/pull/358).
 
 ## Goal
 
