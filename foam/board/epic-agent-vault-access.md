@@ -40,7 +40,7 @@ Kit side (other repo): [[agents-kit-brief]]. A7 needs its K1–K3 and K5.
 ## Acceptance
 
 - [ ] A1–A7 `done`; A8 `done` or dropped by Q2 (b).
-- [ ] ADR-034 `accepted` once A1 ships its rules.
+- [ ] ADR-034 `accepted` after the pilot (A7), once its four weeks confirm the rules.
 - [ ] PRD-052 success metrics measured after the pilot's 4 weeks.
 
 ## Deferred work

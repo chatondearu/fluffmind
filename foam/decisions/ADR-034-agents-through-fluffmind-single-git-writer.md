@@ -37,7 +37,8 @@ vendor docs on 2026-12-15.)
 1. **Fluffmind is the only writer of a mapped project's docs.** Agents read and write them through
    a Fluffmind instance's agent API. They never edit the mapped folder in a worktree and never read
    it from the git copy (it lags the update interval). The boundary is a required CI check in each
-   mapped repo that fails a PR whose net diff touches the mapped folder; the kit guard only spares
+   mapped repo that fails a PR whose net diff touches the mapped folder (judged on the base branch's
+   mapping; an owner-added label is the only override); the kit guard only spares
    guarded agents a failed PR (Cursor's hook is no boundary, people and other CLIs are unguarded).
 2. **The primary agent interface is the binary's own CLI** (`fluffmind note …`, `fluffmind agent …`,
    `fluffmind outbox …`), wrapped by a kit skill. MCP (`/api/mcp`, `fluffmind mcp`) stays for

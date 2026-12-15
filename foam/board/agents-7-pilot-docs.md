@@ -23,11 +23,19 @@ weeks, with no merge conflict on `foam/`.
 - **PR check, the boundary that does not depend on the agent.** The kit guard (K3) only covers
   guarded agents: Cursor's hook is not a boundary (kit ADR-019, Cursor section), and people and
   other CLIs are not guarded. A CI job `mapped-folder` (`scripts/check-mapped-folder.mjs`, run on
-  `pull_request`): when the base branch has `.fluffmind.toml`, it fails if the PR's net diff
-  (`git diff --name-only <merge-base>...HEAD`) touches `<folder>/`, naming the files and pointing at
-  `fluffmind note …`. A PR that adds or changes `.fluffmind.toml` itself passes. The owner can apply
-  the label `docs-through-pr` to let one PR through (e.g. a bulk import). Required check on the
-  default branch.
+  `pull_request` types `opened`, `synchronize`, `reopened`, `labeled`, `unlabeled`):
+  - The mapping is always the **base branch's** (`git show <base sha>:.fluffmind.toml`), never the
+    PR's: a PR cannot move or drop `folder` to let itself through. No mapping file on the base →
+    pass.
+  - It fails if the PR's net diff (`git diff --name-only <merge-base>...HEAD`) touches
+    `<folder>/`, naming the files and pointing at `fluffmind note …`. Only the path
+    `.fluffmind.toml` itself is exempt: a PR that also edits the mapping file is judged on its
+    other files like any PR.
+  - The label `docs-through-pr` lets one PR through (e.g. a bulk import) only when the latest
+    `labeled` event for it was made by the repository owner (the event's actor, read with the
+    workflow's read-only `GITHUB_TOKEN` from the issue events API); a label added by anyone else
+    is ignored and the job says so.
+  - Required check on the default branch.
 - `AGENTS.md` § Project memory: "cards and docs move through Fluffmind (`fluffmind note …`), never
   in a PR"; the board README's "change a card's status there" line follows.
 - `skills/fluffmind/SKILL.md` rewritten for the binary (commands, `--expect`, exit 4 → show the
@@ -46,6 +54,13 @@ weeks, with no merge conflict on `foam/`.
 
 ## Guard tests
 
-- `check-mapped-folder.mjs` (node test): no mapping file → pass; a change under `foam/` → fail with
-  the paths; a change elsewhere → pass; a commit then its revert under `foam/` (net diff empty) →
-  pass; `folder = ""` (vault root) → any doc path fails; label set → pass.
+- `check-mapped-folder.mjs` (node test, git fixtures and a stubbed events API):
+  - no mapping file on the base → pass; a change under `foam/` → fail with the paths; a change
+    elsewhere → pass; a commit then its revert under `foam/` (net diff empty) → pass;
+    `folder = ""` (vault root) → any path but `.fluffmind.toml` fails;
+  - a PR that changes `folder` in its own `.fluffmind.toml` and edits the base's `foam/` → fail
+    (judged on the base's mapping); a PR that deletes `.fluffmind.toml` and edits `foam/` → fail;
+  - a PR that edits `.fluffmind.toml` and a file under `foam/` → fail; `.fluffmind.toml` alone →
+    pass;
+  - label `docs-through-pr` added by the owner → pass; added by another collaborator → fail with
+    "label ignored: not added by the owner"; added by the owner then removed → fail.

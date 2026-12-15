@@ -157,7 +157,9 @@ New subcommands of the one binary (no Node): `fluffmind note read|write|create|p
 - **No PR edits the mapped folder.** The kit guard stops guarded agents
   ([[../board/agents-kit-brief|agents-kit-brief]] K3), but it is no boundary: Cursor's hook is not
   one (kit ADR-019), and people and other CLIs are unguarded. The boundary is a required CI check
-  in each mapped repo (`mapped-folder`, A7): a PR whose net diff touches `<folder>/` fails.
+  in each mapped repo (`mapped-folder`, A7): a PR whose net diff touches `<folder>/` fails. It
+  reads the base branch's mapping, never the PR's, exempts only `.fluffmind.toml` itself, and
+  honours the `docs-through-pr` label only when the repository owner added it.
 
 ### 4. Outbox, retry and fallbacks (D2, card A5)
 
@@ -279,11 +281,16 @@ file, outbox, fallbacks, PR check), `skills/fluffmind/SKILL.md` rewritten for th
 
 ## Open questions
 
-1. **Q1 — Desktop not running, vault local.** (a) The CLI starts `fluffmind serve --no-open
-   --idle-exit 30m` in the background on the default data dir and port and goes through it. The
-   app launched later finds it with `desktop::reuse_running` and opens it, instead of failing on
-   A1's lock; the background `serve` exits after 30 min with no request and no open event stream,
-   so it never sits on the lock. **(Recommended: one writer, no outbox needed for a local vault.)**
+1. **Q1 — Desktop not running, vault local.** (a) The CLI asks the OS to start the installed
+   desktop app, **outside the agent's sandbox**: macOS `open -a Fluffmind` (or, when the Homebrew
+   service is installed, `launchctl kickstart gui/<uid>/homebrew.mxcl.fluffmind`); Windows the
+   app's Start-menu entry through `ShellExecute`; Linux the `.desktop` entry
+   (`gtk-launch io.github.chatondearu.fluffmind`). The app runs as the user, with its own data dir,
+   exactly as if the user had opened it; the CLI waits up to 15 s for `/health` on loopback, then
+   writes through it. The CLI never starts a child `serve` and never opens the data dir (a child
+   would run inside the worker's sandbox, which denies the data dir and its deploy keys: kit K5).
+   No app installed, or not up within 15 s → the write goes to the outbox (A5).
+   **(Recommended: the one writer stays the user's app, nothing new runs in the sandbox.)**
    (b) Queue in the outbox until the user opens the app.
 2. **Q2 — Agents on a remote vault through the desktop (A8).** (a) Amend ADR-025 § 3 and § 9: a
    device credential reaches the remote's `/api/agent/*` when that vault's agent access is on,

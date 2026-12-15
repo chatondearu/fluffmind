@@ -3,13 +3,14 @@ title: "chore(kit): ai-dev-kit uses Fluffmind for project memory when a repo map
 status: backlog
 priority: P1
 updated: 2026-12-15
-blocked_by: [agents-4-cli-resolution]
+blocked_by: [agents-4-cli-resolution, agents-5-outbox]
 ---
 
 Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] ·
 ADR [[../decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]].
 **Work happens in `chatondearu/ai-dev-kit`**, not here. This card is the brief; it is `done` when
-K1–K3 and K5 have shipped there (A7 needs them) and K4, K6, K7 have kit cards.
+K1–K3 and K5 have shipped there (A7 needs them) and K4, K6, K7 have kit cards. The contract below
+needs A5 (exit 4, `outbox list|retry`); K1–K3 may start once A4 lands, against a stubbed exit 4.
 
 ## Contract the kit can rely on (from A3, A4, A5)
 
@@ -47,6 +48,13 @@ K1–K3 and K5 have shipped there (A7 needs them) and K4, K6, K7 have kit cards.
   data dir stays denied to workers** (read and write): it holds `fluffmind.db` (sessions, agent
   tokens, remote device credentials in plain) and the GitHub deploy keys
   (`<data dir>/keys/<vault>/id_ed25519`).
+  **No Fluffmind server runs inside the sandbox.** Deny `fluffmind serve`, `fluffmind mcp` and the
+  bare `fluffmind` (desktop) to workers. When the desktop is down (PRD-052 Q1 (a)), the CLI asks
+  the OS to start the user's app outside the sandbox: allow exactly that launcher call (macOS
+  `open -a Fluffmind` or `launchctl kickstart gui/<uid>/homebrew.mxcl.fluffmind`, Windows
+  `ShellExecute` of the Start-menu entry, Linux `gtk-launch io.github.chatondearu.fluffmind`), and
+  nothing else that starts a process outside it. Where the sandbox cannot allow it, the CLI's
+  launch fails and the write goes to the outbox (exit 4), which is the intended outcome.
 - **K6 install**: the kit never installs Fluffmind (kit ADR-001); the skill checks
   `command -v fluffmind` and points at the app's "Install the `fluffmind` command" (A6).
 - **K7 verifier / orchestrator**: the foam-grounded verifier reads project memory through K1 when
