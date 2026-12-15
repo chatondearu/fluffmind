@@ -6,23 +6,83 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0-beta.9] - 2026-12-16
+
+Agents read and write your notes through Fluffmind: switch them on per vault in Settings →
+Agents, run the `fluffmind` command from any repository, and no change is lost when the app is
+closed. Guide: [Agent access](./apps/docs/guide/agents.md).
+
+### Breaking
+
+- **The Node agent CLI is gone** (`packages/cli`, `scripts/install-cli.sh`), and so are the flake
+  packages `fluffmind-cli` and `default` (`nix run github:chatondearu/fluffmind` no longer
+  works) (#352). Use the `fluffmind` binary from the releases or Homebrew, and delete an old
+  `~/.local/bin/fluffmind` wrapper (or let **Install the fluffmind command** replace it, below).
+- **One Fluffmind per vault folder** (#350). A second `fluffmind serve` on a folder another one
+  has open refuses to start, and `fluffmind mcp --vault …` on a vault the app has open exits
+  with "Fluffmind is running on this vault: use `<url>/api/mcp`". Point your MCP client at that
+  URL while the app runs. `fluffmind mcp --vault <id>` now opens only that vault.
+- **Remote servers: upgrade the app and the server together** (#358). The remote API goes to
+  version 2; an app on this release shows a server still on 2.0.0-beta.8 as incompatible, and
+  an older app shows this server the same way.
+- `FLUFFMIND_NO_OPEN` now also marks the instance as a server: Settings → Agents does not
+  connect the CLI and offers neither the agent service nor the command install (#353).
+
 ### Added
 
-- **The agent CLI is the `fluffmind` binary** (#352): `fluffmind agent login --server <origin>
-  --vault <id>` stores an agent token, then `fluffmind note read|write|create|patch|query|search|move`
-  reads and writes that vault. Every write carries the hash it read. CI can set
-  `FLUFFMIND_URL` and `FLUFFMIND_TOKEN` instead.
-- **Install the `fluffmind` command from the app** (card agents-8): on a desktop, Settings →
-  Agents → **Install the fluffmind command** links `~/.local/bin/fluffmind` to the app (macOS,
-  Linux) or adds its folder to your user `PATH` (Windows), with no admin rights; **Remove** takes
-  it back. It never replaces anything but a dangling link left by a moved Fluffmind.
+- **Settings → Agents, for the whole app** (#353). One switch per vault you own, all off by
+  default. A vault that is on shows its MCP endpoint and its tokens. On a desktop, turning a vault
+  on also connects the `fluffmind` command to it (a `cli@<computer>` token stored in your user
+  `credentials.toml`); turning it off revokes that token. `fluffmind agent login --desktop --vault
+  <id>` does the same from a terminal.
+- **Agent service, opt-in** (#354). On a desktop, Settings → Agents → **Agent service** keeps
+  Fluffmind running for your agents after you close the window: a LaunchAgent on macOS, a logon
+  task on Windows, a systemd user unit on Linux, as your user, no admin rights. The window hands
+  its vaults to the service and attaches to it; turning it off hands them back. A Homebrew service
+  (`brew services start fluffmind`) shows as "managed by Homebrew" and no second service is
+  registered.
+- **The `fluffmind` command for agents** (#352, #355). `fluffmind agent login|status|logout`, then
+  `fluffmind note read|write|create|patch|query|search|move`, with JSON on stdout and exit codes an
+  agent can act on (0 ok, 1 refused, 2 configuration or permission, 3 network, 4 queued). Every
+  write carries the hash it read, so it never overwrites a change made meanwhile. A
+  `.fluffmind.toml` at the root of a repository (`vault`, `folder`, optional `server`; never a
+  token) names the vault, and `docs/x.md` in the repository is note `docs/x`. The command finds
+  the server's token, else the local agent service's, and says why when it cannot: no credential,
+  service off, or agent access off for that vault. CI can set `FLUFFMIND_URL` and
+  `FLUFFMIND_TOKEN`.
+- **No agent change lost when Fluffmind does not answer** (#356). A write that meets an outage is
+  retried for 15 s, then kept in an outbox (exit 4) and sent by the next `fluffmind note`
+  command. `fluffmind outbox list|retry|drop|apply` manages it; `apply --git` commits the change on
+  a local branch of its own (never your branch, never pushed), `apply --local` writes it into the
+  vault while Fluffmind is stopped. A change that meets an edit made meanwhile is saved as
+  `<note>.conflict-agent-<date>`.
+- **Install the `fluffmind` command from the app** (#357). On a desktop, Settings → Agents →
+  **Install the fluffmind command** links `~/.local/bin/fluffmind` to the app (macOS, Linux) or
+  adds its folder to your user `PATH` (Windows), with no admin rights; **Remove** takes it back.
+  It never replaces anything but a dangling link left by a moved Fluffmind.
+- **Agents on a remote server's vault** (#358). On a desktop signed in to a server (Settings →
+  Servers), Settings → Agents lists that server's vaults too; an agent names one as
+  `<server>~<vault>` and the desktop relays its calls with the sign-in it already holds. Signing
+  the desktop out of the server stops its agents; removing the server revokes their tokens.
+- **Agent API 2** (#351), on REST, MCP and the command: content hashes on read and write, create
+  a note (from a template too), patch the frontmatter without touching the body, query notes by
+  folder and frontmatter, move a note with its links rewritten. Agent writes are marked as such
+  in the vault's live updates (#358).
+- **One writer per Git branch** (#350). On a GitHub or Git `sync` vault, **Claim writer** (the
+  GitHub banner, Settings → Vault) records this instance as the one that pushes the branch;
+  another instance keeps its commits local and says who writes it.
 
-### Removed
+### Fixed
 
-- **The Node agent CLI** (`packages/cli`, `scripts/install-cli.sh`) and the flake packages
-  `fluffmind-cli` and `default` (`nix run github:chatondearu/fluffmind` no longer works) (#352).
-  Use the `fluffmind` binary from the releases or Homebrew; delete an old
-  `~/.local/bin/fluffmind` wrapper.
+- `fluffmind serve` no longer exits, freeing its vaults, when the terminal or pipe reading its
+  output closes.
+
+### Development
+
+- Agent access is specified in PRD-052 and ADR-034 (#349). HTML pages and sharing are researched
+  and specified in PRD-051 and ADR-033; that code is not in this release (#347).
+- CI builds and lints the Windows release build on pull requests (#357).
+- The Homebrew formula and the Nix package point at 2.0.0-beta.8.
 
 ## [2.0.0-beta.8] - 2026-12-14
 
@@ -622,7 +682,8 @@ on a copy of your notes first, and report issues on GitHub.
 - **macOS binaries are not signed** yet: the first run needs
   `xattr -d com.apple.quarantine fluffmind` (README § Laptop).
 
-[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.8...HEAD
+[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.9...HEAD
+[2.0.0-beta.9]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.8...v2.0.0-beta.9
 [2.0.0-beta.8]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.7...v2.0.0-beta.8
 [2.0.0-beta.7]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.6...v2.0.0-beta.7
 [2.0.0-beta.6]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.5...v2.0.0-beta.6
