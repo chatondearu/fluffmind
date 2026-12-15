@@ -1,6 +1,6 @@
 ---
 title: "feat(server): one writer per vault folder (process lock) and per Git branch (claimed writer marker)"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-15
 ---
@@ -8,6 +8,7 @@ updated: 2026-12-15
 Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 3 ·
 ADR [[../decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] § 5. Size **M**.
 First slice: it needs no CLI and closes a race that exists today (`serve` + `fluffmind mcp`).
+PR: https://github.com/chatondearu/fluffmind/pull/350
 
 ## Goal
 
