@@ -988,6 +988,76 @@ async fn a_vault_that_does_not_push_cannot_claim() {
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert!(!plain.join(".fluffmind").exists());
+    // No GitHub, no push: nothing for the UI either.
+    assert_eq!(f.git_status("plain", "").await, json!({ "remote": null }));
+}
+
+/// A Git `sync` vault without GitHub has a branch writer too: its owners see it and claim.
+#[tokio::test]
+async fn a_git_sync_vault_without_github_shows_and_claims_its_writer() {
+    let f = fixture();
+    let bare = f.path("origin.git");
+    std::fs::create_dir_all(&bare).unwrap();
+    git(&bare, &["init", "-q", "--bare", "-b", "main"]);
+    git(
+        f.root.path(),
+        &["clone", "-q", &bare.to_string_lossy(), "vaults/plain"],
+    );
+    let plain = f.path("vaults/plain");
+    f.ok(
+        Method::PUT,
+        "/api/admin/vaults/plain",
+        Some(json!({ "path": plain, "git": "sync" })),
+    )
+    .await;
+    let status = f.git_status("plain", "").await;
+    assert_eq!(status["remote"], Value::Null, "{status}");
+    assert_eq!(status["snapshot"]["mode"], "sync", "{status}");
+    let claimed = f.git_status("plain", "claim").await;
+    assert_eq!(claimed["snapshot"]["status"], "clean", "{claimed}");
+    assert_eq!(claimed["snapshot"]["writer"]["ours"], true, "{claimed}");
+    let marker = git(&bare, &["show", "main:.fluffmind/writer.toml"]);
+    assert!(marker.contains("instance = "), "{marker}");
+}
+
+/// The claim commit holds the marker alone: edits waiting for their snapshot go first.
+#[tokio::test]
+async fn a_claim_commits_the_marker_alone() {
+    // A long snapshot idle: nothing commits the edit before the claim does.
+    let f = fixture_with(Duration::ZERO, Some((u64::MAX, u64::MAX)));
+    f.clone("notes", "auto").await;
+    save(&f, "notes", "pending").await;
+    let claimed = f.git_status("notes", "claim").await;
+    assert_eq!(claimed["snapshot"]["status"], "clean", "{claimed}");
+    let commit = |rev: &str| -> Vec<String> {
+        git(&f.bare(), &["show", "--name-only", "--format=%s", rev])
+            .lines()
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    assert_eq!(
+        commit("main"),
+        ["fluffmind: claim writer", ".fluffmind/writer.toml"]
+    );
+    assert_eq!(commit("main~1"), ["fluffmind snapshot", "pending.md"]);
+}
+
+/// A marker over 4 KiB is never read: even one naming this instance stops its pushes.
+#[tokio::test]
+async fn an_oversized_marker_stops_pushes() {
+    let f = fixture();
+    f.clone("notes", "auto").await;
+    let claimed = f.git_status("notes", "claim").await;
+    let ours = claimed["snapshot"]["writer"]["instance"].as_str().unwrap();
+    let padding = format!("# {}\n", "x".repeat(5000));
+    f.remote_commit(
+        ".fluffmind/writer.toml",
+        &format!("{padding}instance = \"{ours}\"\n"),
+    );
+    let checked = f.git_status("notes", "check").await;
+    assert_eq!(checked["snapshot"]["status"], "foreign-writer", "{checked}");
+    assert_eq!(checked["snapshot"]["writer"]["instance"], "", "{checked}");
 }
 
 #[tokio::test]

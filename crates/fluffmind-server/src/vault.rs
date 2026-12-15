@@ -166,9 +166,9 @@ pub struct Vault {
     _folder: Option<Arc<crate::writer::FolderLock>>,
 }
 
-/// A path as the move checks and the folder lock compare it: where the file system folds case,
-/// case-folded and in one Unicode form (APFS takes NFC and NFD for one name).
-pub(crate) fn fold_path(folds_case: bool, path: &str) -> String {
+/// A path as the move checks compare it: where the file system folds case, case-folded and in
+/// one Unicode form (APFS takes NFC and NFD for one name).
+fn fold_path(folds_case: bool, path: &str) -> String {
     match folds_case {
         true => path.nfc().collect::<String>().to_lowercase(),
         false => path.to_string(),
@@ -1153,8 +1153,9 @@ fn sweep_temps(root: &Path, now: SystemTime) {
 impl Vault {
     /// Starts the vault's file watcher; the index itself is built on first use. `moves`:
     /// `MoveOptions::default()` but in tests (`folds_case` overrides the file system probe).
-    /// With `locks`, the folder is locked first (another process holding it: `Err`). A move
-    /// cut short is finished then (ADR-028 § 5), and old temp files are removed.
+    /// With `locks`, the folder is locked first, before anything is written in it (another
+    /// process holding it: `Err`). A move cut short is finished then (ADR-028 § 5), and old temp
+    /// files are removed.
     pub fn open(
         path: &Path,
         content_roots: Vec<String>,
@@ -1166,12 +1167,13 @@ impl Vault {
         if !root.is_dir() {
             return Err(format!("Vault {} is not a directory", path.display()));
         }
-        // All before the watcher starts, so it never sees their files.
-        let folds_case = moves.folds_case.unwrap_or_else(|| probe_folds_case(&root));
+        // The lock first (its key is read without writing), then the rest, all before the
+        // watcher starts, so it never sees their files.
         let folder = match locks {
-            Some(locks) => locks.acquire(&root, folds_case)?,
+            Some(locks) => locks.acquire(&root)?,
             None => None,
         };
+        let folds_case = moves.folds_case.unwrap_or_else(|| probe_folds_case(&root));
         recover_renames(&root);
         recover_move(&root);
         sweep_temps(&root, SystemTime::now());

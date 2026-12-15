@@ -287,21 +287,28 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   the program for the binary).
   One writer (ADR-034 § 5, card agents-1, `writer.rs`): `serve` and `fluffmind mcp`
   (`Config::folder_locks`; tests leave it unset) lock each vault folder they open
-  (`Vault::open`, before any recovery) with `File::try_lock` on `<state dir>/fluffmind/locks/<sha256
-  of the canonical root, case-folded by vault::fold_path>.lock` (state dir: `$XDG_STATE_HOME`, else
-  `~/Library/Application Support`, `%LOCALAPPDATA%`, `~/.local/state`; 0700, the file 0600 holding
-  the holder's URL); a second process on the folder (by id, path, symlink, case, another data
-  dir) fails to open it, one in this process shares the lock; no lock file possible → a warning.
-  Another OS user or a container on a shared volume is not excluded. A Git `sync` or GitHub vault
+  (`Vault::open`, first: nothing is written in the folder before) with `File::try_lock` on
+  `<state dir>/fluffmind/locks/<sha256 of writer::stored_path(canonical root)>.lock` (the path as
+  stored: `F_GETPATH` on macOS gives the on-disk case and Unicode form; state dir:
+  `~/Library/Application Support` on macOS, `%LOCALAPPDATA%` on Windows, else `$XDG_STATE_HOME` or
+  `~/.local/state`, only Linux reading `XDG_STATE_HOME`; 0700, files 0600, the holder's URL in
+  `<key>.holder`); a second process on the folder (by id, path, symlink, case, another data dir)
+  fails to open it (a `serve` then refuses to start), one in this process shares the lock; no
+  lock file possible → a warning. Another OS user or a container on a shared volume is not
+  excluded, nor a Linux casefold folder named in another case. A Git `sync` or GitHub vault
   may carry `.fluffmind/writer.toml` (`instance` = this data dir's random id, table `instance` of
   `fluffmind.db`; `label` = host name; `since`), written only by an owner's `POST
   /api/vaults/{vault}/git/claim` (`Snapshotter::claim`: commit + push, 409 when snapshots do not
-  push; a takeover rebases on the writer's marker first, two first claims end `diverged`). Each
-  fetch reads the marker from `origin/<branch>` (`snapshot.writer`, `{ instance, label, since,
-  ours }`); one naming another instance (or unreadable) stops the push: status
-  `foreign-writer`, commits stay local. No marker = every instance pushes. The SPA's
-  `ShellGithubBanner` shows it with Claim, Settings → Vault's GitHub section the writer and
-  "Claim writer…" (`ShellClaimWriter`). Tests: `tests/single_writer.rs` (processes),
+  push; pending edits are committed first, then a `fluffmind: claim writer` commit holding the
+  marker alone; a takeover rebases on the writer's marker first, two first claims end
+  `diverged`). Each fetch reads the marker from `origin/<branch>` (`ls-tree -l`: over
+  `writer::MAX_MARKER_BYTES`, 4 KiB, it is never read; `label` and `since` cut to 100 characters,
+  no control characters) into `snapshot.writer` (`{ instance, label, since, ours }`); one naming
+  another instance (or unreadable) stops the push: status `foreign-writer`, commits stay local.
+  No marker = every instance pushes. `GET /api/vaults/{vault}/git` of a Git `sync` vault without
+  GitHub answers `{ remote: null, snapshot }`. The SPA's `ShellGithubBanner` shows it with Claim
+  (a GitHub or Git `sync` vault), Settings → Vault the writer and "Claim writer…" (GitHub section,
+  else under Git snapshots; `ShellClaimWriter`, helpers in `useGithubStatus`). Tests: `tests/single_writer.rs` (processes),
   `tests/github_vault.rs` (`a_claimed_writer_*`, `two_first_claims_*`).
   Attachments (`attachments.rs`, ADR-026, card A1a): the index also records png, jpg/jpeg, gif,
   webp, avif, svg and pdf files with their size (same walk, content roots and no-symlink rule as
