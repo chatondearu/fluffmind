@@ -74,7 +74,7 @@ export async function endSession() {
   window.location.reload()
 }
 
-export interface SnapshotStatus { mode: string, status: 'off' | 'unavailable' | 'clean' | 'pending' | 'diverged' | 'error' }
+export interface SnapshotStatus { mode: string, status: 'off' | 'unavailable' | 'clean' | 'pending' | 'diverged' | 'foreign-writer' | 'error' }
 
 /** A vault's Git snapshot status (sidebar footer) and its words, updated by "Snapshot now". */
 export function useSnapshotStatus(vault: string) {
@@ -85,11 +85,12 @@ export function useSnapshotStatus(vault: string) {
     if (!s) return ''
     if (s.mode === 'off' || s.status === 'off') return t('sync.snapshot.off')
     return {
-      unavailable: t('sync.snapshot.unavailable'),
-      clean: t('sync.snapshot.clean'),
-      pending: t('sync.snapshot.pending'),
-      diverged: t('sync.snapshot.diverged'),
-      error: t('sync.snapshot.error'),
+      'unavailable': t('sync.snapshot.unavailable'),
+      'clean': t('sync.snapshot.clean'),
+      'pending': t('sync.snapshot.pending'),
+      'diverged': t('sync.snapshot.diverged'),
+      'foreign-writer': t('sync.snapshot.foreignWriter'),
+      'error': t('sync.snapshot.error'),
     }[s.status]
   })
   return { status, label }

@@ -58,10 +58,10 @@ export function targetTone(status: TargetStatus): Tone {
   }
 }
 
-/** The Git snapshot's tone, as the sidebar always showed it. */
+/** The Git snapshot's tone, as the sidebar always showed it; another writer (commits kept here, not pushed) waits for a person. */
 export function snapshotTone(snapshot?: { mode: string, status: string }): Tone {
   if (!snapshot || snapshot.mode === 'off') return 'off'
-  return ({ clean: 'ok', pending: 'warn', diverged: 'error', error: 'error' } as Record<string, Tone>)[snapshot.status] ?? 'off'
+  return ({ 'clean': 'ok', 'pending': 'warn', 'foreign-writer': 'warn', 'diverged': 'error', 'error': 'error' } as Record<string, Tone>)[snapshot.status] ?? 'off'
 }
 
 export function worstTone(tones: Tone[]): Tone {

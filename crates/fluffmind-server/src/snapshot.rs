@@ -6,7 +6,9 @@
 //!   or at once on "Snapshot now".
 //! - `sync` then fetches `origin`, rebases on `origin/<branch>` and pushes. A rebase
 //!   conflict or a rejected push keeps the local commit and reports `diverged`; no file is
-//!   overwritten. Only for a vault that is its repository's top level.
+//!   overwritten. Only for a vault that is its repository's top level. A writer marker on the
+//!   branch naming another instance (`writer.rs`, ADR-034 § 5) stops the push:
+//!   `foreign-writer`, commits stay local until an owner claims the writer here (`claim`).
 //!
 //! No `git` on `PATH` → `unavailable`. Never `git init` unless the entry sets
 //! `git_init = true`, and only when the folder is outside any work tree; a probe error
@@ -24,6 +26,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
+
+use crate::writer::{Marker, MARKER};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -172,17 +176,52 @@ pub fn find_git() -> Option<PathBuf> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Status {
     pub mode: GitMode,
-    /// `off`, `unavailable`, `clean`, `pending`, `diverged` or `error`.
+    /// `off`, `unavailable`, `clean`, `pending`, `diverged`, `foreign-writer` or `error`.
     pub status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     /// A GitHub vault's remote side.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote: Option<RemoteStatus>,
+    /// The writer marker of the branch at the last fetch (ADR-034 § 5); none = no marker.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub writer: Option<Writer>,
 }
 
-/// `("diverged" | "error", message)` of the last snapshot.
+/// A branch's writer marker as seen by this instance: `ours` when it names this instance; an
+/// unreadable one has an empty `instance` (and is never ours).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Writer {
+    pub instance: String,
+    pub label: String,
+    pub since: String,
+    pub ours: bool,
+}
+
+/// What a sync does with its push: the usual one (stopped by another writer), none (a claim
+/// catching up first), or a claim's (past another writer's marker).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Push {
+    Usual,
+    Never,
+    Claim,
+}
+
+/// `("diverged" | "foreign-writer" | "error", message)` of the last snapshot.
 type Problem = (&'static str, String);
+
+fn foreign_writer(writer: &Writer) -> Problem {
+    let message = match writer.instance.is_empty() {
+        true => format!("The branch's writer marker ({MARKER}) does not read: commits stay local; Claim writer here to replace it"),
+        false => format!(
+            "{} is this branch's writer (since {}): commits stay local; Claim writer here to take over",
+            if writer.label.is_empty() { "Another instance" } else { &writer.label },
+            writer.since
+        ),
+    };
+    ("foreign-writer", message)
+}
 
 fn error(message: impl Into<String>) -> Problem {
     ("error", redact(&message.into()))
@@ -219,6 +258,7 @@ struct State {
     last_fetch: Option<u64>,
     behind: u64,
     push_refused: bool,
+    writer: Option<Writer>,
 }
 
 pub struct Snapshotter {
@@ -240,6 +280,8 @@ pub struct Snapshotter {
     manual: StdMutex<[Option<std::time::Instant>; 2]>,
     /// A GitHub vault's tracked tree, for the upload cap (`tree_room`).
     tree: Mutex<Tree>,
+    /// This data dir's instance id: a writer marker naming it lets this instance push.
+    instance: Option<String>,
 }
 
 /// `(bytes, files)` of `HEAD`, counted once per commit, and the uploads since (path → size).
@@ -315,7 +357,14 @@ impl Snapshotter {
             on_change: None,
             manual: StdMutex::default(),
             tree: Mutex::default(),
+            instance: None,
         }
+    }
+
+    /// The instance a writer marker must name for this one to push (`None`: never).
+    pub fn with_instance(mut self, instance: Option<String>) -> Self {
+        self.instance = instance;
+        self
     }
 
     /// Uploads count against the tree cap (`tree_room`) only on a GitHub vault whose snapshots
@@ -495,6 +544,7 @@ impl Snapshotter {
             status,
             message,
             remote,
+            writer: state.writer.clone(),
         }
     }
 
@@ -514,13 +564,79 @@ impl Snapshotter {
         self.run_with(true).await
     }
 
+    /// "Claim writer" (ADR-034 § 5): commits `MARKER` naming this instance (`label`: its host
+    /// name, `since`: now) and pushes it past a marker naming another one. Taking over from the
+    /// writer the last fetch saw rebases on its marker first, so ours replaces it; a first claim
+    /// racing another one meets that one's marker in the rebase: `diverged`, nothing
+    /// overwritten. `Err`: this vault's snapshots do not push.
+    pub async fn claim(&self, label: &str, since: &str) -> Result<Status, &'static str> {
+        let (Some(git), Some(instance)) = (self.active_git(), &self.instance) else {
+            return Err("Claim writer needs Git snapshots and a data dir (fluffmind.db)");
+        };
+        if self.mode != GitMode::Sync {
+            return Err("Claim writer needs snapshots that push (git = \"sync\" or a GitHub repository with a deploy key)");
+        }
+        let marker = Marker {
+            instance: instance.clone(),
+            label: label.to_string(),
+            since: since.to_string(),
+        };
+        let _one = self.running.lock().await;
+        let seen = {
+            let mut state = self.state.lock().unwrap();
+            // As "Check now": a push refused before is tried again.
+            state.push_refused = false;
+            state.saves
+        };
+        let result = self.claim_with(git, &marker).await;
+        Ok(self.finish(seen, result))
+    }
+
+    async fn claim_with(&self, git: &Path, marker: &Marker) -> Result<(), Problem> {
+        let foreign = self
+            .state
+            .lock()
+            .unwrap()
+            .writer
+            .as_ref()
+            .is_some_and(|w| !w.ours);
+        if foreign {
+            self.snapshot(git, true, Push::Never).await?;
+        }
+        {
+            let _writes = self.writes.lock().await;
+            self.ensure_repo(git).await?;
+            self.check_config(git).await?;
+            crate::writer::write_marker(&self.dir, marker)
+                .await
+                .map_err(|e| error(e.to_string()))?;
+        }
+        self.snapshot(git, true, Push::Claim).await?;
+        // Its fetch read the branch before the push: the marker there is ours now.
+        let mut state = self.state.lock().unwrap();
+        if !state.push_refused {
+            state.writer = Some(Writer {
+                instance: marker.instance.clone(),
+                label: marker.label.clone(),
+                since: marker.since.clone(),
+                ours: true,
+            });
+        }
+        Ok(())
+    }
+
     async fn run_with(&self, apply: bool) -> Status {
         let Some(git) = self.active_git() else {
             return self.status();
         };
         let _one = self.running.lock().await;
         let seen = self.state.lock().unwrap().saves;
-        let result = self.snapshot(git, apply).await;
+        let result = self.snapshot(git, apply, Push::Usual).await;
+        self.finish(seen, result)
+    }
+
+    /// Records a run's outcome: the saves it covered and its problem, if any.
+    fn finish(&self, seen: u64, result: Result<(), Problem>) -> Status {
         {
             let mut state = self.state.lock().unwrap();
             state.covered = state.covered.max(seen);
@@ -529,7 +645,7 @@ impl Snapshotter {
         self.status()
     }
 
-    async fn snapshot(&self, git: &Path, apply: bool) -> Result<(), Problem> {
+    async fn snapshot(&self, git: &Path, apply: bool, push: Push) -> Result<(), Problem> {
         let identity = {
             let _writes = self.writes.lock().await;
             self.ensure_repo(git).await?;
@@ -565,7 +681,7 @@ impl Snapshotter {
         // A GitHub vault fetches in `commit` mode too (it only skips the push).
         if self.mode == GitMode::Sync || self.remote.is_some() {
             self.ensure_repo_root(git).await?;
-            self.sync(git, &identity, apply).await?;
+            self.sync(git, &identity, apply, push).await?;
         }
         Ok(())
     }
@@ -648,8 +764,15 @@ impl Snapshotter {
     }
 
     /// Fetch, rebase on `origin/<branch>`, push (`sync` only). A GitHub vault rebases only
-    /// when its branch has new commits, and in `notify` mode only on `apply`.
-    async fn sync(&self, git: &Path, identity: &[&str], apply: bool) -> Result<(), Problem> {
+    /// when its branch has new commits, and in `notify` mode only on `apply`. A writer marker
+    /// naming another instance stops the usual push (`foreign-writer`).
+    async fn sync(
+        &self,
+        git: &Path,
+        identity: &[&str],
+        apply: bool,
+        push: Push,
+    ) -> Result<(), Problem> {
         let branch = match &self.remote {
             Some(remote) => remote.branch.clone(),
             None => self
@@ -687,12 +810,22 @@ impl Snapshotter {
             }
         }
         let upstream = format!("refs/remotes/origin/{branch}");
-        // An empty remote has no branch yet: nothing to rebase on.
-        if self
+        // An empty remote has no branch yet: nothing to rebase on, no marker.
+        let has_upstream = self
             .git(git, &["rev-parse", "--verify", "-q", &upstream])
             .await
-            .is_ok()
-        {
+            .is_ok();
+        let writer = match has_upstream {
+            true => self.read_writer(git, &upstream).await,
+            false => None,
+        };
+        let pushes = self.mode == GitMode::Sync && push != Push::Never;
+        let stopped = writer
+            .as_ref()
+            .filter(|w| !w.ours && pushes && push == Push::Usual)
+            .map(foreign_writer);
+        self.state.lock().unwrap().writer = writer;
+        if has_upstream {
             let behind = match &self.remote {
                 Some(_) => self
                     .git(git, &["rev-list", "--count", &format!("HEAD..{upstream}")])
@@ -711,7 +844,7 @@ impl Snapshotter {
             if behind > 0 && notify && !apply {
                 // Neither rebased nor pushed: the remote would refuse it until "Apply".
                 self.state.lock().unwrap().behind = behind;
-                return Ok(());
+                return stopped.map_or(Ok(()), Err);
             }
             if behind > 0 {
                 if let Some(remote) = &self.remote {
@@ -748,8 +881,11 @@ impl Snapshotter {
             }
         }
         self.state.lock().unwrap().behind = 0;
-        if self.mode != GitMode::Sync || self.state.lock().unwrap().push_refused {
+        if !pushes || self.state.lock().unwrap().push_refused {
             return Ok(());
+        }
+        if let Some(stopped) = stopped {
+            return Err(stopped);
         }
         let refspec = format!("HEAD:refs/heads/{branch}");
         match self.git(git, &["push", "origin", &refspec]).await {
@@ -764,6 +900,35 @@ impl Snapshotter {
             }
             Err(e) => Err(error(e)),
         }
+    }
+
+    /// `MARKER` on the fetched branch, read from Git's objects (never the work tree). A marker
+    /// that does not read, or a listing that fails, is a writer nobody matches (fail closed).
+    async fn read_writer(&self, git: &Path, upstream: &str) -> Option<Writer> {
+        let listed = self
+            .git(git, &["ls-tree", "--name-only", upstream, "--", MARKER])
+            .await;
+        let marker = match listed {
+            Ok(out) if out.trim().is_empty() => return None,
+            Ok(_) => self
+                .git(git, &["cat-file", "blob", &format!("{upstream}:{MARKER}")])
+                .await
+                .ok()
+                .and_then(|text| Marker::parse(&text)),
+            Err(_) => None,
+        };
+        let marker = marker.unwrap_or(Marker {
+            instance: String::new(),
+            label: String::new(),
+            since: String::new(),
+        });
+        let ours = !marker.instance.is_empty() && self.instance.as_ref() == Some(&marker.instance);
+        Some(Writer {
+            instance: marker.instance,
+            label: marker.label,
+            since: marker.since,
+            ours,
+        })
     }
 
     /// stdout, or stderr as the error.

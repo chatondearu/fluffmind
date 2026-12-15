@@ -372,6 +372,8 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
         (get.clone(), "/api/vaults/default/git", None),
         (Method::POST, "/api/vaults/default/git/check", None),
         (Method::POST, "/api/vaults/default/git/apply", None),
+        // ADR-034 § 5: claim the vault's Git writer (owner).
+        (Method::POST, "/api/vaults/default/git/claim", None),
         (get.clone(), "/api/admin/invitations", None),
         (Method::DELETE, "/api/admin/invitations/1", None),
         (Method::POST, "/api/admin/users/1/password-link", None),

@@ -885,12 +885,19 @@
       "gitOff": "Désactivés",
       "gitSync": "Commit et push",
       "github": {
+        "anotherInstance": "Une autre instance",
         "applied": "Mise à jour appliquée.",
         "apply": "Appliquer",
         "behind": "À jour | 1 nouveau commit sur GitHub | {n} nouveaux commits sur GitHub",
         "branch": "Branche",
         "check": "Vérifier maintenant",
         "checked": "GitHub vérifié.",
+        "claim": "Devenir l’écrivain…",
+        "claimAction": "Devenir l’écrivain",
+        "claimConfirm": "Faire de cette instance l’écrivain de la branche ?",
+        "claimDescription": "FluffMind commite .fluffmind/writer.toml au nom de cette instance et le pousse. Les autres instances sur cette branche arrêtent alors de pousser ; leurs commits restent locaux jusqu’à une nouvelle revendication.",
+        "claimTakeOver": "{name} est l’écrivain actuel. Dès qu’il voit le nouveau marqueur, il arrête de pousser ; ses commits restent locaux.",
+        "claimed": "Cette instance est maintenant l’écrivain de la branche.",
         "deleteAction": "Supprimer la clé",
         "deleteConfirm": "Supprimer la clé de déploiement ?",
         "deleteDescription": "FluffMind ne peut plus joindre le dépôt tant qu’une nouvelle clé n’est pas créée. Retirez aussi la clé sur GitHub.",
@@ -913,7 +920,11 @@
         "state": "État",
         "title": "Dépôt GitHub",
         "upToDate": "À jour",
-        "updates": "Mises à jour depuis GitHub"
+        "updates": "Mises à jour depuis GitHub",
+        "writer": "Écrivain",
+        "writerNone": "Non revendiqué : chaque instance pousse",
+        "writerOther": "{name} (depuis {since})",
+        "writerOurs": "Cette instance"
       },
       "loadFailed": "Impossible de charger l’entrée du vault.",
       "name": "Nom",
@@ -969,6 +980,7 @@
       "applied": "Mise à jour appliquée.",
       "apply": "Appliquer",
       "failed": "La mise à jour n’a pas pu être appliquée.",
+      "foreignWriter": "{name} écrit cette branche : les modifications faites ici sont commitées mais pas poussées.",
       "newVersion": "Nouvelle version disponible sur GitHub | Nouvelle version disponible sur GitHub : 1 commit | Nouvelle version disponible sur GitHub : {n} commits"
     },
     "hint": {
@@ -1087,6 +1099,7 @@
       "clean": "Instantané enregistré",
       "diverged": "Divergé du dépôt distant",
       "error": "Échec de l’instantané",
+      "foreignWriter": "Une autre instance écrit cette branche",
       "off": "Instantanés désactivés",
       "pending": "Instantané en attente",
       "unavailable": "Instantané indisponible"

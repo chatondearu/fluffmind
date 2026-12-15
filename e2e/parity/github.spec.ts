@@ -91,6 +91,29 @@ test('github: clone a repository, apply a new version from the banner, see it in
     await expect(content.getByRole('radio', { name: 'Ask me before applying them' })).toBeChecked()
     await expect(content.getByTestId('secret')).toContainText('ssh-ed25519 ')
     await expect(content.getByRole('button', { name: 'Rotate key…' })).toBeVisible()
+    await expect(content.getByTestId('github-writer')).toHaveText('Not claimed: every instance pushes')
+
+    // ADR-034 § 5: another instance claims the branch; once this one fetches it, it commits
+    // without pushing and its owner may claim the writer back from the banner.
+    await content.getByRole('radio', { name: 'Apply new commits automatically' }).check()
+    await expect(page.getByRole('status').filter({ hasText: 'Vault settings saved.' })).toBeVisible()
+    git(work, 'fetch', '-q', 'origin')
+    git(work, 'reset', '-q', '--hard', 'origin/main')
+    mkdirSync(path.join(work, '.fluffmind'))
+    writeFileSync(path.join(work, '.fluffmind/writer.toml'), 'instance = "other"\nlabel = "laptop-b"\nsince = "2026-12-15T10:00:00.000Z"\n')
+    git(work, 'add', '-A')
+    git(work, 'commit', '-q', '-m', 'claim')
+    git(work, 'push', '-q', 'origin', 'HEAD:main')
+    const snapshot = await page.request.post(`${url}/api/sync/snapshot?vault=notes`, { data: {} })
+    expect(snapshot.ok()).toBe(true)
+    await page.goto(`${url}/v/notes`)
+    const stopped = page.getByRole('status').filter({ hasText: 'laptop-b writes this branch' })
+    await expect(stopped).toBeVisible()
+    await stopped.getByRole('button', { name: 'Claim writer' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Claim writer' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'This instance is now the writer of the branch.' })).toBeVisible()
+    await expect(stopped).toHaveCount(0)
+    expect(git(path.join(remote, 'github/o/notes.git'), 'show', 'main:.fluffmind/writer.toml')).not.toContain('laptop-b')
   }
   finally {
     await stop()

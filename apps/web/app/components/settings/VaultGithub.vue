@@ -29,10 +29,20 @@ const lastFetch = computed(() => remote.value?.lastFetch
 const state = computed(() => {
   const s = props.status.snapshot
   if (!s || !remote.value) return ''
-  if (s.status === 'diverged' || s.status === 'error') return s.message ?? s.status
+  if (s.status === 'diverged' || s.status === 'error' || s.status === 'foreign-writer') return s.message ?? s.status
   if (remote.value.behind > 0) return t('settings.vault.github.behind', remote.value.behind)
   return t('settings.vault.github.upToDate')
 })
+// ADR-034 § 5: the branch's writer marker, and "Claim writer" while this instance is not it
+// (only where snapshots push).
+const writer = computed(() => props.status.snapshot?.writer ?? null)
+const writerText = computed(() => {
+  const w = writer.value
+  if (!w) return t('settings.vault.github.writerNone')
+  if (w.ours) return t('settings.vault.github.writerOurs')
+  return t('settings.vault.github.writerOther', { name: w.label || t('settings.vault.github.anotherInstance'), since: w.since ? new Date(w.since).toLocaleString(locale.value) : '?' })
+})
+const canClaim = computed(() => props.status.snapshot?.mode === 'sync' && !writer.value?.ours)
 const errorOf = (error: unknown) => (error as { data?: { error?: string } }).data?.error ?? t('settings.saveFailed')
 const gitApi = (action = '') => `/api/vaults/${encodeURIComponent(props.vault)}/git${action}`
 const adminApi = (path: string) => `/api/admin/vaults/${encodeURIComponent(props.vault)}/${path}`
@@ -110,6 +120,10 @@ async function removeKey() {
       <dd data-testid="github-state">
         {{ state }}
       </dd>
+      <dt>{{ t('settings.vault.github.writer') }}</dt>
+      <dd data-testid="github-writer">
+        {{ writerText }}
+      </dd>
     </dl>
     <p v-if="remote?.pushRefused" class="help settings-notice" role="note">
       {{ t('settings.vault.github.pushRefused') }}
@@ -122,6 +136,14 @@ async function removeKey() {
       <FluffmindButton v-if="(remote?.behind ?? 0) > 0" :disabled="busy" @click="run('apply')">
         {{ t('settings.vault.github.apply') }}
       </FluffmindButton>
+      <ShellClaimWriter
+        v-if="canClaim"
+        :vault="vault"
+        :writer="writer"
+        :label="t('settings.vault.github.claim')"
+        variant="secondary"
+        @changed="emit('changed', $event)"
+      />
     </div>
 
     <h2>{{ t('settings.vault.github.updates') }}</h2>

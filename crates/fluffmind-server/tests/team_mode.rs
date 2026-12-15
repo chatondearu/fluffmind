@@ -442,6 +442,8 @@ async fn github_routes_refuse_members() {
         (Method::GET, "/api/vaults/handbook/git", None),
         (Method::POST, "/api/vaults/handbook/git/check", None),
         (Method::POST, "/api/vaults/handbook/git/apply", None),
+        // ADR-034 § 5: only an owner claims the vault's Git writer.
+        (Method::POST, "/api/vaults/handbook/git/claim", None),
     ];
     for who in ["reader", "writer", "owner"] {
         let cookie = sign_in(app, who).await;
@@ -455,6 +457,15 @@ async fn github_routes_refuse_members() {
             assert_eq!(answer.status, StatusCode::FORBIDDEN, "{who} {method} {uri}");
         }
     }
+    // The owner passes the gate; handbook's snapshots do not push, so there is nothing to claim.
+    let cookie = sign_in(app, "owner").await;
+    let claim = request(
+        &Method::POST,
+        "/api/vaults/handbook/git/claim",
+        None,
+        Some(&cookie),
+    );
+    assert_eq!(call(app, claim).await.status, StatusCode::CONFLICT);
     assert!(!fixture.data.join("keys/handbook/id_ed25519").exists());
 }
 
@@ -767,6 +778,7 @@ async fn every_route_but_health_login_and_invitations_needs_an_account() {
             Some(json!({ "update": "notify" })),
         ),
         (Method::POST, "/api/vaults/handbook/git/apply", None),
+        (Method::POST, "/api/vaults/handbook/git/claim", None),
         // UI-9.
         (Method::DELETE, "/api/sessions/x", None),
         (Method::POST, "/api/sessions/revoke-all", None),
@@ -2134,6 +2146,8 @@ async fn a_device_credential_gets_the_ui_vault_routes_only() {
             (Method::GET, "/api/agent/workspace"),
             (Method::POST, "/api/sessions/revoke-all"),
             (Method::GET, "/api/admin/invitations"),
+            // ADR-034 § 5: claiming the Git writer is a person's act, never a device's.
+            (Method::POST, "/api/vaults/handbook/git/claim"),
         ] {
             let answer = call(app, bearer(&method, uri, None, &token)).await;
             assert_eq!(answer.status, StatusCode::FORBIDDEN, "{who} {method} {uri}");

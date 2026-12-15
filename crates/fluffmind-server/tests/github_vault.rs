@@ -14,6 +14,7 @@ use axum::Router;
 use fluffmind_server::config::load_entries;
 use fluffmind_server::server::{router, Config};
 use fluffmind_server::snapshot::find_git;
+use fluffmind_server::writer::Marker;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -21,7 +22,9 @@ use tower::ServiceExt;
 const URL: &str = "git@github.com:o/notes.git";
 
 struct Fixture {
-    root: tempfile::TempDir,
+    /// Shared with `peer` instances: one fake GitHub.
+    root: std::sync::Arc<tempfile::TempDir>,
+    data: PathBuf,
     app: Router,
     /// Every answer's body, to prove the private key never leaves the server.
     answers: std::sync::Mutex<Vec<String>>,
@@ -33,7 +36,19 @@ impl Fixture {
     }
 
     fn data(&self) -> PathBuf {
-        self.path("data")
+        self.data.clone()
+    }
+
+    /// Another instance (its own data dir, so its own instance id) on the same fake GitHub.
+    fn peer(&self, name: &str) -> Fixture {
+        let data = self.path(name);
+        std::fs::create_dir_all(&data).unwrap();
+        Fixture {
+            root: self.root.clone(),
+            app: app(&data, &self.path("bin/ssh"), Duration::ZERO, None),
+            data,
+            answers: Default::default(),
+        }
     }
 
     fn bare(&self) -> PathBuf {
@@ -194,12 +209,21 @@ fn fixture_with(gap: Duration, tree_caps: Option<(u64, u64)>) -> Fixture {
         &["push", "-q", &bare.to_string_lossy(), "main", "main:dev"],
     );
     let ssh = fake_ssh(root.path());
-    let app = router(Config {
-        vaults: load_entries(&data).unwrap(),
-        data_dir: Some(data),
+    Fixture {
+        app: app(&data, &ssh, gap, tree_caps),
+        data,
+        root: std::sync::Arc::new(root),
+        answers: Default::default(),
+    }
+}
+
+fn app(data: &Path, ssh: &Path, gap: Duration, tree_caps: Option<(u64, u64)>) -> Router {
+    router(Config {
+        vaults: load_entries(data).unwrap(),
+        data_dir: Some(data.to_path_buf()),
         editable_vaults: true,
         git: Some(find_git().expect("these tests need git on PATH")),
-        ssh: Some(ssh),
+        ssh: Some(ssh.to_path_buf()),
         // The flows below check and apply back to back; `manual_checks_are_rate_limited`
         // keeps the default.
         github_manual_gap: Some(gap),
@@ -211,12 +235,7 @@ fn fixture_with(gap: Duration, tree_caps: Option<(u64, u64)>) -> Fixture {
         },
         ..Default::default()
     })
-    .unwrap();
-    Fixture {
-        root,
-        app,
-        answers: Default::default(),
-    }
+    .unwrap()
 }
 
 #[tokio::test]
@@ -830,6 +849,145 @@ async fn a_read_only_key_falls_back_to_commit_until_write_access() {
         git(&f.bare(), &["rev-parse", "main"]),
         git(&vault, &["rev-parse", "HEAD"])
     );
+}
+
+/// The writer marker on the fake GitHub's `main`, if any.
+fn branch_writer(f: &Fixture) -> Option<Marker> {
+    let listed = git(
+        &f.bare(),
+        &[
+            "ls-tree",
+            "--name-only",
+            "main",
+            "--",
+            ".fluffmind/writer.toml",
+        ],
+    );
+    (!listed.is_empty())
+        .then(|| Marker::parse(&git(&f.bare(), &["show", "main:.fluffmind/writer.toml"])).unwrap())
+}
+
+fn on_branch(f: &Fixture, file: &str) -> bool {
+    git(&f.bare(), &["ls-tree", "--name-only", "main"])
+        .lines()
+        .any(|l| l == file)
+}
+
+async fn save(f: &Fixture, vault: &str, id: &str) {
+    f.ok(
+        Method::PUT,
+        &format!("/core/v1/vaults/{vault}/notes/{id}"),
+        Some(json!({ "content": format!("# {id}\n") })),
+    )
+    .await;
+}
+
+/// ADR-034 § 5: without a marker both instances push; once A claims, B's fetch stops B's
+/// pushes (`foreign-writer`, its commit kept); B claims, and A stops.
+#[tokio::test]
+async fn a_claimed_writer_stops_the_other_instances_pushes() {
+    let a = fixture();
+    let b = a.peer("data-b");
+    a.clone("notes", "auto").await;
+    b.clone("peer", "auto").await;
+
+    // No marker: today's behaviour.
+    save(&b, "peer", "b1").await;
+    assert_eq!(
+        b.git_status("peer", "check").await["snapshot"]["status"],
+        "clean"
+    );
+    save(&a, "notes", "a1").await;
+    let checked = a.git_status("notes", "check").await;
+    assert_eq!(checked["snapshot"]["status"], "clean", "{checked}");
+    assert!(checked["snapshot"].get("writer").is_none(), "{checked}");
+    assert!(on_branch(&a, "a1.md") && on_branch(&a, "b1.md"));
+
+    let claimed = a.git_status("notes", "claim").await;
+    assert_eq!(claimed["snapshot"]["status"], "clean", "{claimed}");
+    assert_eq!(claimed["snapshot"]["writer"]["ours"], true, "{claimed}");
+    let a_id = claimed["snapshot"]["writer"]["instance"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(branch_writer(&a).unwrap().instance, a_id);
+
+    save(&b, "peer", "b2").await;
+    let stopped = b.git_status("peer", "check").await;
+    assert_eq!(stopped["snapshot"]["status"], "foreign-writer", "{stopped}");
+    assert_eq!(stopped["snapshot"]["writer"]["ours"], false);
+    assert_eq!(stopped["snapshot"]["writer"]["instance"], a_id.as_str());
+    assert!(stopped["snapshot"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("Claim writer"));
+    assert!(!on_branch(&a, "b2.md"), "B no longer pushes");
+    let peer = b.path("vaults/peer");
+    assert_eq!(
+        git(&peer, &["ls-files", "b2.md"]),
+        "b2.md",
+        "B's commit is kept"
+    );
+    // A, the writer, still pushes.
+    save(&a, "notes", "a2").await;
+    assert_eq!(
+        a.git_status("notes", "check").await["snapshot"]["status"],
+        "clean"
+    );
+    assert!(on_branch(&a, "a2.md"));
+
+    // B takes over: its marker replaces A's, its commits go out, and A stops.
+    let taken = b.git_status("peer", "claim").await;
+    assert_eq!(taken["snapshot"]["status"], "clean", "{taken}");
+    let b_id = taken["snapshot"]["writer"]["instance"].as_str().unwrap();
+    assert_ne!(b_id, a_id);
+    assert_eq!(branch_writer(&a).unwrap().instance, b_id);
+    assert!(on_branch(&a, "b2.md"));
+    save(&a, "notes", "a3").await;
+    let stopped = a.git_status("notes", "check").await;
+    assert_eq!(stopped["snapshot"]["status"], "foreign-writer", "{stopped}");
+    assert!(!on_branch(&a, "a3.md"));
+    assert_eq!(
+        a.git_status("notes", "").await["snapshot"]["status"],
+        "foreign-writer"
+    );
+}
+
+/// Two first claims at once: the second meets the first's marker in its rebase (add/add):
+/// `diverged`, one marker on the branch, the loser's own file left as it wrote it.
+#[tokio::test]
+async fn two_first_claims_leave_one_marker_and_the_other_diverged() {
+    let a = fixture();
+    let b = a.peer("data-b");
+    a.clone("notes", "auto").await;
+    b.clone("peer", "auto").await;
+    let first = a.git_status("notes", "claim").await;
+    assert_eq!(first["snapshot"]["status"], "clean", "{first}");
+    let a_id = first["snapshot"]["writer"]["instance"].as_str().unwrap();
+    let second = b.git_status("peer", "claim").await;
+    assert_eq!(second["snapshot"]["status"], "diverged", "{second}");
+    assert_eq!(branch_writer(&a).unwrap().instance, a_id);
+    let local = std::fs::read_to_string(b.path("vaults/peer/.fluffmind/writer.toml")).unwrap();
+    assert_ne!(Marker::parse(&local).unwrap().instance, a_id);
+}
+
+/// A vault whose snapshots do not push has no writer to claim.
+#[tokio::test]
+async fn a_vault_that_does_not_push_cannot_claim() {
+    let f = fixture();
+    let plain = f.path("vaults/plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    f.ok(
+        Method::PUT,
+        "/api/admin/vaults/plain",
+        Some(json!({ "path": plain, "git": "commit", "gitInit": true })),
+    )
+    .await;
+    let (status, body) = f
+        .send(Method::POST, "/api/vaults/plain/git/claim", Some(json!({})))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(!plain.join(".fluffmind").exists());
 }
 
 #[tokio::test]

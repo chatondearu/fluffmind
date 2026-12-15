@@ -14,6 +14,7 @@ use fluffmind_server::config::{
 use fluffmind_server::server::{router, Config};
 use fluffmind_server::snapshot::{find_git, GitMode, DEFAULT_IDLE};
 use fluffmind_server::team::{bootstrap_admin, issue_password_link, Role};
+use fluffmind_server::writer::FolderLocks;
 use fluffmind_server::{agent, desktop, migrate};
 
 /// Fluffmind core server (ADR-021). Saves write files only; no Git on the save path.
@@ -368,6 +369,7 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         (None, true) => Some("users"),
         (None, false) => None,
     };
+    let url = desktop::app_url(&args.host, args.port);
     let app = router(Config {
         vaults: vaults.clone(),
         token,
@@ -395,12 +397,13 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         test_module: false,
         sync_scheduler: true,
         sync_manual_gap: None,
+        // A `fluffmind mcp` refused on one of these vaults is told this address.
+        folder_locks: folder_locks(url.clone()),
     })?;
     let listener = tokio::net::TcpListener::bind((args.host.as_str(), args.port))
         .await
         .map_err(|e| format!("Cannot listen on {}:{}: {e}", args.host, args.port))?;
 
-    let url = desktop::app_url(&args.host, args.port);
     println!("fluffmind listening on {url}");
     if let Some(secret) = locked {
         println!("locked ({secret}): sessions in fluffmind.db");
@@ -572,20 +575,34 @@ fn password_link(args: PasswordLinkArgs) -> Result<(), String> {
     Ok(())
 }
 
-/// stdout carries the protocol: nothing else is printed there.
+/// The folder locks of this process (ADR-034 § 5), `holder` written for the processes they
+/// refuse; without a state dir, none (warned).
+fn folder_locks(holder: String) -> Option<FolderLocks> {
+    let locks = FolderLocks::new(holder);
+    if locks.is_none() {
+        eprintln!("fluffmind: WARNING: no state dir (HOME): vault folders are not locked against other processes");
+    }
+    locks
+}
+
+/// stdout carries the protocol: nothing else is printed there. The vault's folder is locked:
+/// a running `serve` (or another `mcp`) on it refuses this one (ADR-034 § 5).
 async fn mcp(args: McpArgs) -> Result<(), String> {
     let folder = PathBuf::from(&args.vault);
-    let (vaults, id) = if folder.is_dir() {
+    let (mut vaults, id) = if folder.is_dir() {
         let vaults = load(&PathBuf::new(), Some(&folder), GitMode::Off)?;
         (vaults, DEFAULT_VAULT_ID.to_string())
     } else {
         let dir = data_dir(args.data_dir.as_ref())?;
         (load(&dir, None, GitMode::Off)?, args.vault)
     };
+    // Only the vault it serves is opened (and locked).
+    vaults.retain(|v| v.id == id);
     let config = Config {
         vaults,
         git: find_git(),
         snapshot_idle: DEFAULT_IDLE,
+        folder_locks: folder_locks(format!("fluffmind mcp (pid {})", std::process::id())),
         ..Default::default()
     };
     fluffmind_server::mcp::stdio(config, &id).await

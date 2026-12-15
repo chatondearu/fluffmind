@@ -22,6 +22,16 @@ or rclone. If one of them syncs the folder both ways:
 
 One-way copies (`rclone sync` to a backup, a nightly archive) are fine next to anything.
 
+The same rule holds between FluffMind instances. On one machine, a vault folder is open in one
+FluffMind process at a time: a second `serve` or `fluffmind mcp` on it refuses to start. Across
+machines, several instances may sync one Git branch (GitHub, or Git "Commit and push"); to make
+one of them its only writer, a vault owner clicks **Claim writer** in Settings → Vault →
+Synchronisation. FluffMind then commits `.fluffmind/writer.toml` naming that instance, and every
+other instance that fetches it stops pushing (it keeps committing locally and shows "Another
+instance writes this branch" with a Claim button to take over). Without that file, every
+instance pushes, as before. Two first claims at the same time end in "Diverged" for the second
+one: nothing is overwritten.
+
 ## Syncthing
 
 [Syncthing](https://syncthing.net) syncs a folder between your devices, peer to peer.

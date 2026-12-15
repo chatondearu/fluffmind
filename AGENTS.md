@@ -155,7 +155,9 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   (`{ "pins": [...] }`), the read role is enough. A rename or delete through the API calls
   `AppState::pins_moved`; reads and writes drop ids that name no note. Since R6 (`agent.rs`,
   `mcp.rs`) agents use the binary: MCP at `/api/mcp` (`rmcp`, stateless) and over stdio
-  (`fluffmind mcp --vault <path|id>`, write scope, no token), and the agent REST API of
+  (`fluffmind mcp --vault <path|id>`, write scope, no token; it opens that one vault and exits
+  non-zero, "Fluffmind is running on this vault: use `<url>/api/mcp`", when another process
+  holds its folder lock, card agents-1 below), and the agent REST API of
   `packages/cli` (`/api/agent/*`), the 7 Node tools with the same names and schemas. Both take
   an agent token only (`fm_agent_…`, never a session: `server::Need::Agent`), stored as
   SHA-256 in table `agent_token`, per vault, `read`/`write`; a vault owner turns agent access on
@@ -283,6 +285,24 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   /api/vaults/{vault}/git/apply` (`notify`); a push refused for lack of write access falls back
   to commit. Tests run a fake GitHub `ssh` (`tests/github_vault.rs`; `FLUFFMIND_GIT_SSH` names
   the program for the binary).
+  One writer (ADR-034 § 5, card agents-1, `writer.rs`): `serve` and `fluffmind mcp`
+  (`Config::folder_locks`; tests leave it unset) lock each vault folder they open
+  (`Vault::open`, before any recovery) with `File::try_lock` on `<state dir>/fluffmind/locks/<sha256
+  of the canonical root, case-folded by vault::fold_path>.lock` (state dir: `$XDG_STATE_HOME`, else
+  `~/Library/Application Support`, `%LOCALAPPDATA%`, `~/.local/state`; 0700, the file 0600 holding
+  the holder's URL); a second process on the folder (by id, path, symlink, case, another data
+  dir) fails to open it, one in this process shares the lock; no lock file possible → a warning.
+  Another OS user or a container on a shared volume is not excluded. A Git `sync` or GitHub vault
+  may carry `.fluffmind/writer.toml` (`instance` = this data dir's random id, table `instance` of
+  `fluffmind.db`; `label` = host name; `since`), written only by an owner's `POST
+  /api/vaults/{vault}/git/claim` (`Snapshotter::claim`: commit + push, 409 when snapshots do not
+  push; a takeover rebases on the writer's marker first, two first claims end `diverged`). Each
+  fetch reads the marker from `origin/<branch>` (`snapshot.writer`, `{ instance, label, since,
+  ours }`); one naming another instance (or unreadable) stops the push: status
+  `foreign-writer`, commits stay local. No marker = every instance pushes. The SPA's
+  `ShellGithubBanner` shows it with Claim, Settings → Vault's GitHub section the writer and
+  "Claim writer…" (`ShellClaimWriter`). Tests: `tests/single_writer.rs` (processes),
+  `tests/github_vault.rs` (`a_claimed_writer_*`, `two_first_claims_*`).
   Attachments (`attachments.rs`, ADR-026, card A1a): the index also records png, jpg/jpeg, gif,
   webp, avif, svg and pdf files with their size (same walk, content roots and no-symlink rule as
   notes, plus no segment starting with `.`); `GET /api/attachments` lists them (`{ attachments:

@@ -10,6 +10,7 @@
 //! R6 adds agents: per-vault tokens, the agent REST API and MCP (HTTP and stdio).
 //! GitHub vaults: cloned over SSH with a per-vault deploy key, kept up to date.
 //! Attachments (ADR-026): images and PDFs of a vault, listed and served behind the note gate.
+//! One writer (ADR-034 § 5): a process lock per vault folder, an owner-claimed Git writer.
 
 pub mod agent;
 pub mod api;
@@ -37,3 +38,4 @@ pub mod templates;
 pub mod vault;
 #[cfg(feature = "window")]
 pub mod window;
+pub mod writer;
