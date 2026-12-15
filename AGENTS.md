@@ -187,8 +187,9 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `--expect <hash>` or `--create`, `note patch` `--expect`; ids with `..`, a leading `/`, a
   backslash, an empty or dot segment exit 2 before any request. JSON on stdout (`--pretty`),
   `{ error, reason? }` (the server's, a 409 with `contentHash`) on stderr; exit 0 ok, 1 business
-  (other 4xx), 2 config or auth (401/403), 3 network (offline, timeout, too large, a 3xx, 5xx),
-  4 queued (reserved, card agents-7). Tests: `tests/cli.rs` (the binary against an in-process
+  (other 4xx), 2 config or auth (401/403; a clap usage error is `reason: "usage"`, parsed with
+  `try_parse_from` in `main.rs`, help and version unchanged), 3 network, retryable (offline,
+  timeout, too large, a 3xx, a 429, 5xx), 4 queued (reserved, card agents-7). Tests: `tests/cli.rs` (the binary against an in-process
   server and logging fakes).
   Since R7 (`migrate.rs`) `fluffmind migrate-from-v1` moves a v1 install in once: it reads a
   plain `pg_dump` (COPY format, no Postgres client in the binary) and `VAULT_PATH` /

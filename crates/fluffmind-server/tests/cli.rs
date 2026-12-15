@@ -504,6 +504,9 @@ async fn a_write_needs_a_hash_or_create_and_sends_nothing_without() {
     )
     .await;
     assert_eq!(run.code, 2, "{}", run.stderr);
+    // A usage mistake is JSON on stderr too.
+    assert_eq!(run.err["reason"], "usage", "{}", run.stderr);
+    assert!(run.err["error"].as_str().unwrap().contains("--expect"));
     let both = cli(
         home.path(),
         &env,
@@ -519,7 +522,13 @@ async fn a_write_needs_a_hash_or_create_and_sends_nothing_without() {
         "text",
     )
     .await;
-    assert_eq!(both.code, 2);
+    assert_eq!((both.code, &both.err["reason"]), (2, &json!("usage")));
+    // Help and the version still print as text, exit 0.
+    let help = cli(home.path(), &env, &["note", "write", "--help"], "").await;
+    assert_eq!(help.code, 0);
+    assert!(help.out.is_null(), "help is not JSON");
+    let unknown = cli(home.path(), &env, &["agent", "nope"], "").await;
+    assert_eq!((unknown.code, &unknown.err["reason"]), (2, &json!("usage")));
     let bad_hash = cli(
         home.path(),
         &env,
@@ -728,6 +737,48 @@ async fn a_redirect_exits_3_and_is_never_followed() {
     assert_eq!(run.err["reason"], "redirect");
     assert_eq!(requests(&log).len(), 1);
     assert_eq!(requests(&stolen), []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rate_limit_is_retryable_exit_3() {
+    let (origin, _) = fake(2, |_| {
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({ "error": "Too many requests" })),
+        )
+            .into_response()
+    })
+    .await;
+    let home = tempfile::tempdir().unwrap();
+    let env = [
+        ("FLUFFMIND_URL", origin.as_str()),
+        ("FLUFFMIND_TOKEN", "fm_agent_x"),
+    ];
+    let run = cli(home.path(), &env, &["note", "read", "alpha"], "").await;
+    assert_eq!(run.code, 3, "{}", run.stderr);
+    assert_eq!(run.err["error"], "Too many requests");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_blank_variable_counts_as_unset_for_agent_status() {
+    let home = tempfile::tempdir().unwrap();
+    for env in [
+        [("FLUFFMIND_URL", ""), ("FLUFFMIND_TOKEN", " ")],
+        [("FLUFFMIND_URL", " "), ("FLUFFMIND_TOKEN", "")],
+    ] {
+        let run = cli(home.path(), &env, &["agent", "status"], "").await;
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        assert_eq!(run.out["credentials"], json!([]));
+    }
+    // Only one of them set is still refused.
+    let half = cli(
+        home.path(),
+        &[("FLUFFMIND_URL", ""), ("FLUFFMIND_TOKEN", "fm_agent_x")],
+        &["agent", "status"],
+        "",
+    )
+    .await;
+    assert_eq!(half.code, 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]
