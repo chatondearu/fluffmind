@@ -541,7 +541,7 @@ async fn create_note(
 }
 
 /// `GET /api/agent/notes?folder=&where=key=value&keys=a,b&limit=` (`mcp::query_notes`; `limit`
-/// defaults to 1 000 and is clamped to 1–1 000).
+/// defaults to 1 000; outside 1–1 000 it is a 400, as the MCP tool's).
 async fn query(
     State(state): State<Shared>,
     Extension(auth): Extension<AgentAuth>,
@@ -557,10 +557,15 @@ async fn query(
                 .collect()
         })
         .unwrap_or_default();
-    let limit = params
-        .get("limit")
-        .and_then(|l| l.trim().parse().ok())
-        .unwrap_or(mcp::MAX_QUERY);
+    let limit = match params.get("limit") {
+        None => mcp::MAX_QUERY,
+        Some(limit) => limit
+            .trim()
+            .parse()
+            .ok()
+            .filter(|l| (1..=mcp::MAX_QUERY).contains(l))
+            .ok_or_else(|| ApiError::bad_request("\"limit\" must be an integer from 1 to 1000"))?,
+    };
     let folder = params.get("folder").map_or("", String::as_str);
     let filter = params.get("where").map(String::as_str);
     bounded(mcp::query_notes(&state, &auth, folder, filter, &keys, limit).await?)
