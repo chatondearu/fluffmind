@@ -356,7 +356,11 @@ a class in `server.rs::need` and a row in its route-table tests.
   team mode, admins or vault owners) and picks the vault Vault shows (current, else last
   visited, else first). Agents is app-wide (card agents-4, PRD-052 § 5): `GET /api/agent/vaults`,
   one "Allow agents on <vault>" switch per owned vault, each on vault's endpoint and tokens in
-  `SettingsAgentTokens`. It runs its composables before its `await`: vue-i18n and
+  `SettingsAgentTokens`. On a desktop its first switch is the agent service (card agents-5,
+  `GET|PUT /api/system/agent-service`, hidden on a 404): a switch that hands over (on, or off
+  from the service) asks the status every second until the other server answers
+  (`utils/settings.ts` `serviceSettled`), then reloads the page so the event streams reconnect;
+  its help line is `serviceHelp`. It runs its composables before its `await`: vue-i18n and
   `useState` need the setup context. Styles: `assets/css/settings.css`.
 - Below 768px (`useMobile()`) the section strip, the Team and Vault tabs (`.settings-tabs` in a
   `.settings-tabbed` section) and each section's primary button are rendered after what they

@@ -12,6 +12,7 @@
 //! Attachments (ADR-026): images and PDFs of a vault, listed and served behind the note gate.
 //! One writer (ADR-034 § 5): a process lock per vault folder, an owner-claimed Git writer.
 //! The agent CLI (ADR-034 § 2): `fluffmind note …` and `fluffmind agent …` against a server.
+//! The agent service (ADR-034 § 9): `serve` registered the OS way from Settings → Agents.
 
 pub mod agent;
 pub mod api;
@@ -32,6 +33,7 @@ pub mod prefs;
 pub mod relink;
 pub mod remote;
 pub mod server;
+pub mod service;
 pub mod snapshot;
 pub mod spa;
 pub mod sync;

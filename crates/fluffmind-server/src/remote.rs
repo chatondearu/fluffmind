@@ -1104,7 +1104,7 @@ pub(crate) fn routes() -> Router<Shared> {
 /// a loopback `Host` (a DNS-rebinding page sends its own name), no `Sec-Fetch-Site:
 /// cross-site`, and no `Forwarded` / `X-Forwarded-For` (a reverse proxy on the same host would
 /// relay the network to a loopback bind). A missing `Host` is not a browser (in-process tests).
-async fn local_only(request: Request, next: Next) -> Response {
+pub(crate) async fn local_only(request: Request, next: Next) -> Response {
     if !from_this_machine(request.headers()) {
         return ApiError::new(StatusCode::FORBIDDEN, "Forbidden").into_response();
     }

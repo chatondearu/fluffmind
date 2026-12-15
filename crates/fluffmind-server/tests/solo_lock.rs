@@ -242,6 +242,13 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
         (Method::DELETE, "/api/vaults/default/agent/tokens/x", None),
         // Card A4: app-wide Settings → Agents (a session, never an agent token).
         (get.clone(), "/api/agent/vaults", None),
+        // Card A5: the agent service switch (a desktop only: an unknown route here).
+        (get.clone(), "/api/system/agent-service", None),
+        (
+            Method::PUT,
+            "/api/system/agent-service",
+            Some(json!({ "on": true })),
+        ),
         // PRD-049 § 6: a vault's templates folder (its owner).
         (
             Method::PUT,

@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import type { AgentService } from '../../utils/settings'
 import { FluffmindCheckbox, useToast } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
+import { serviceHelp, serviceSettled } from '../../utils/settings'
 
 // Settings → Agents, app-wide (PRD-052 § 5, owner D4; card A4): every local vault the user owns,
 // each with its agent-access switch (off by default, ADR-010 `agent_vault`) and, once on, its
 // MCP endpoint and tokens (`SettingsAgentTokens`). On a desktop the switch also connects the
-// fluffmind command line (`desktop`: the binary issues `cli@<host>` and stores it).
+// fluffmind command line (`desktop`: the binary issues `cli@<host>` and stores it), and the
+// agent service switch (card A5) keeps Fluffmind serving agents with the window closed.
 const { t } = useI18n()
 const toast = useToast()
 
@@ -13,6 +16,53 @@ interface Row { id: string, name: string, agentEnabled: boolean, version: number
 const list = await $fetch<{ desktop: boolean, vaults: Omit<Row, 'version'>[] }>('/api/agent/vaults').catch(() => null)
 const desktop = list?.desktop ?? false
 const rows = ref<Row[]>(list?.vaults.map(v => ({ ...v, version: 0 })) ?? [])
+
+// An unknown route (404) where the binary offers no agent service: the switch is not shown.
+const statusApi = '/api/system/agent-service'
+const service = ref<AgentService | null>(desktop ? await $fetch<AgentService>(statusApi).catch(() => null) : null)
+const switching = ref(false)
+const serviceText = computed(() => {
+  if (!service.value) return ''
+  if (switching.value) return t('settings.agents.service.switching')
+  return t(`settings.agents.service.${serviceHelp(service.value)}`, { binary: service.value.binary ?? '' })
+})
+
+async function setService(on: boolean) {
+  // On hands the vaults to the service; off from the service hands them back to this app.
+  const handover = on || service.value?.state === 'running'
+  switching.value = true
+  try {
+    service.value = await $fetch<AgentService>(statusApi, { method: 'PUT', body: { on } })
+  }
+  catch {
+    toast.show(t('settings.saveFailed'), 'error')
+    service.value = await $fetch<AgentService>(statusApi).catch(() => service.value)
+    switching.value = false
+    return
+  }
+  if (!handover) {
+    switching.value = false
+    return
+  }
+  // The server that answered stops; ask until the other one does, then reload so the live
+  // updates reconnect to it.
+  for (let i = 0; i < 60; i++) {
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    const now = await $fetch<AgentService>(statusApi).catch(() => null)
+    const settled = serviceSettled(on, now)
+    if (settled === 'done') {
+      window.location.reload()
+      return
+    }
+    if (settled === 'failed') {
+      // The app took the vaults back: off also clears the command line's service mark.
+      service.value = await $fetch<AgentService>(statusApi, { method: 'PUT', body: { on: false } }).catch(() => now)
+      toast.show(t('settings.agents.service.failed'), 'error')
+      break
+    }
+  }
+  switching.value = false
+}
 
 async function setAccess(row: Row, agentEnabled: boolean) {
   const api = `/api/vaults/${encodeURIComponent(row.id)}/agent`
@@ -39,6 +89,22 @@ async function setAccess(row: Row, agentEnabled: boolean) {
     <p v-if="desktop" class="help settings-intro">
       {{ t('settings.agents.desktop') }}
     </p>
+    <section v-if="service" :aria-label="t('settings.agents.service.title')">
+      <div class="setting">
+        <FluffmindCheckbox
+          :model-value="service.on"
+          :disabled="switching || service.managedBy === 'homebrew'"
+          :label="t('settings.agents.service.label')"
+          :help="serviceText"
+          @update:model-value="setService($event)"
+        />
+      </div>
+      <p class="sr-only" role="status">
+        <template v-if="switching">
+          {{ t('settings.agents.service.switching') }}
+        </template>
+      </p>
+    </section>
     <p v-if="!list" class="help settings-notice">
       {{ t('settings.loadFailed') }}
     </p>

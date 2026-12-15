@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>io.github.chatondearu.fluffmind.agent</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Applications/Fluffmind.app/Contents/MacOS/fluffmind</string>
+		<string>serve</string>
+		<string>--agent-service</string>
+		<string>--data-dir</string>
+		<string>/Users/ada/.fluffmind</string>
+		<string>--host</string>
+		<string>127.0.0.1</string>
+		<string>--port</string>
+		<string>8788</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/usr/bin:/bin</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>StandardOutPath</key>
+	<string>/Users/ada/.fluffmind/agent-service.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/ada/.fluffmind/agent-service.log</string>
+</dict>
+</plist>

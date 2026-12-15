@@ -189,6 +189,10 @@ pub struct Config {
     /// it outside a container; it acts only where `AppState::cli_link` holds. Tests set a
     /// temporary `credentials.toml`.
     pub cli_link: Option<crate::agent::CliLink>,
+    /// Desktop (card A5): the agent service switch. `serve` sets it outside a container and
+    /// without `--vault`; it acts only where `AppState::agent_service` holds. Tests give it a
+    /// fake `service::Runner` and temporary paths.
+    pub agent_service: Option<Arc<crate::service::AgentService>>,
 }
 
 /// A change made through this API, sent on `GET /core/v1/events`. `change` is
@@ -229,6 +233,7 @@ pub(crate) struct AppState {
     moves: MoveOptions,
     folder_locks: Option<crate::writer::FolderLocks>,
     cli_link: Option<crate::agent::CliLink>,
+    agent_service: Option<Arc<crate::service::AgentService>>,
     /// This data dir's instance id (`fluffmind.db`): the writer marker names it (ADR-034 § 5).
     pub(crate) instance: Option<String>,
     /// No vault may be this folder, a parent of it or inside it (`check_roots`).
@@ -310,6 +315,11 @@ impl AppState {
     /// outside its data dir.
     pub(crate) fn cli_link(&self) -> Option<&crate::agent::CliLink> {
         self.cli_link.as_ref().filter(|_| self.remotes_on())
+    }
+
+    /// The agent service switch (PRD-052 § 5, card A5): a desktop install, as `cli_link`.
+    pub(crate) fn agent_service(&self) -> Option<&crate::service::AgentService> {
+        self.agent_service.as_deref().filter(|_| self.remotes_on())
     }
 
     /// A note or folder moved (`to`) or went away (`None`) through the API: the pins follow
@@ -609,6 +619,22 @@ impl IntoResponse for ApiError {
 
 /// Opens (canonicalizes) every vault root; a missing folder fails startup.
 pub fn router(config: Config) -> Result<Router, String> {
+    router_with_handle(config).map(|(router, _)| router)
+}
+
+/// The running server's state, for the process that serves it (`service::supervise`).
+pub struct Handle(Shared);
+
+impl Handle {
+    /// Closes every vault (they go to the agent service): each folder lock goes once the
+    /// requests still holding its vault finish.
+    pub fn close_vaults(&self) {
+        self.0.install_vaults(Vaults::default());
+    }
+}
+
+/// `router`, and a `Handle` on its state.
+pub fn router_with_handle(config: Config) -> Result<(Router, Handle), String> {
     let state = state(config)?;
     let routes = api::routes()
         .merge(attachments::routes())
@@ -630,6 +656,12 @@ pub fn router(config: Config) -> Result<Router, String> {
     let remotes = state.remotes_on();
     let routes = if remotes {
         routes.merge(crate::remote::routes())
+    } else {
+        routes
+    };
+    // Elsewhere `/api/system/agent-service` is an unknown route too.
+    let routes = if state.agent_service().is_some() {
+        routes.merge(crate::service::routes())
     } else {
         routes
     };
@@ -671,9 +703,10 @@ pub fn router(config: Config) -> Result<Router, String> {
     } else {
         routes
     };
-    Ok(routes
+    let routes = routes
         .layer(middleware::from_fn_with_state(state.clone(), gate))
-        .with_state(state))
+        .with_state(state.clone());
+    Ok((routes, Handle(state)))
 }
 
 /// The server's state without its routes (`router`; `fluffmind mcp` serves it over stdio).
@@ -743,6 +776,7 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
         },
         folder_locks: config.folder_locks,
         cli_link: config.cli_link,
+        agent_service: config.agent_service,
         instance,
         data_dir: config.data_dir,
         token: config.token,

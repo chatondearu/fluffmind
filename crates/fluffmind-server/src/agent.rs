@@ -756,8 +756,9 @@ async fn enable(
     let store = store(&state)?;
     store.set_agent_enabled(&vault, enabled)?;
     if let Some(link) = state.cli_link() {
+        let service = state.agent_service().is_some_and(|s| s.on());
         let linked = match enabled {
-            true => link.connect(store, &vault),
+            true => link.connect(store, &vault, service),
             false => link.disconnect(store, &vault),
         };
         if let Err(e) = linked {
@@ -784,8 +785,8 @@ pub struct CliLink {
 /// One `credentials.toml` edit at a time (two switches flipped at once).
 // shortcut: in-process only; another process (`fluffmind agent login`, a second instance) may
 // write the file between our read and our atomic rename: worst case one lost entry and an
-// orphan token (revoked by the next switch off). Move to a file lock when the agent service
-// (A5) or the outbox (A7) also writes it.
+// orphan token (revoked by the next switch off). The agent service switch (A5) writes it
+// through `CliLink` too; move to a file lock when the outbox (A7) also writes it.
 static CREDENTIALS_EDIT: Mutex<()> = Mutex::new(());
 
 impl CliLink {
@@ -800,8 +801,8 @@ impl CliLink {
     /// Issues a write token named `name` for `vault` (agent access on) and stores it for
     /// `origin`. Earlier `name` tokens of the vault are revoked; any other token (one the user
     /// gave `agent login` by hand, maybe used elsewhere) stays live. The new one is revoked
-    /// again if the file cannot be written.
-    pub fn connect(&self, store: &Store, vault: &str) -> Result<(), String> {
+    /// again if the file cannot be written. `service`: an agent service is registered (A5).
+    pub fn connect(&self, store: &Store, vault: &str, service: bool) -> Result<(), String> {
         let _edit = CREDENTIALS_EDIT.lock().unwrap_or_else(|e| e.into_inner());
         store
             .revoke_agent_tokens_named(vault, &self.name)
@@ -809,11 +810,19 @@ impl CliLink {
         let (_, token) = store
             .create_agent_token(vault, &self.name, Role::Write, None)
             .map_err(|e| e.1)?;
-        if let Err(e) = crate::cli::put_credential(&self.credentials, &self.origin, vault, &token) {
+        let stored =
+            crate::cli::put_credential(&self.credentials, &self.origin, vault, &token, service);
+        if let Err(e) = stored {
             let _ = store.revoke_agent_secret(vault, &token);
             return Err(e);
         }
         Ok(())
+    }
+
+    /// Marks this origin's entries `service = on` (the agent service switch, card A5).
+    pub fn mark_service(&self, on: bool) -> Result<(), String> {
+        let _edit = CREDENTIALS_EDIT.lock().unwrap_or_else(|e| e.into_inner());
+        crate::cli::mark_service(&self.credentials, &self.origin, on)
     }
 
     /// Revokes every live `name` token of `vault` (even after `agent logout` dropped its entry)
@@ -962,10 +971,11 @@ pub fn link_desktop(data_dir: &Path, vault: &str, link: &CliLink) -> Result<(), 
     }
     let store = Store::open(data_dir)?;
     store.set_agent_enabled(vault, true).map_err(|e| e.1)?;
-    link.connect(&store, vault).inspect_err(|_| {
-        // As the switch: a vault the command line could not reach stays off.
-        let _ = store.set_agent_enabled(vault, false);
-    })
+    link.connect(&store, vault, crate::service::registered())
+        .inspect_err(|_| {
+            // As the switch: a vault the command line could not reach stays off.
+            let _ = store.set_agent_enabled(vault, false);
+        })
 }
 
 /// `fluffmind token list`: the token rows (never a secret or a hash).

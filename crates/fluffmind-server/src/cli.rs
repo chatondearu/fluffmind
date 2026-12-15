@@ -337,6 +337,10 @@ struct Credential {
     origin: String,
     vault: String,
     token: String,
+    /// The origin is this computer's agent service (card A5, ADR-034 § 9): no answer from it
+    /// is an outage, not a permission state (card A6). Absent: `false`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    service: Option<bool>,
 }
 
 impl Credentials {
@@ -346,8 +350,16 @@ impl Credentials {
             .find(|c| c.origin == origin && c.vault == vault)
     }
 
-    fn put(&mut self, credential: Credential) {
+    /// Replaces the pair's entry; one without `service` takes its origin's.
+    fn put(&mut self, mut credential: Credential) {
         self.remove(&credential.origin, &credential.vault);
+        if credential.service.is_none() {
+            credential.service = self
+                .entries
+                .iter()
+                .find(|c| c.origin == credential.origin)
+                .and_then(|c| c.service);
+        }
         self.entries.push(credential);
     }
 
@@ -373,20 +385,41 @@ fn exit_message(exit: Exit) -> String {
 }
 
 /// Stores `token` for `origin` + `vault` in `path` (the desktop switch, `agent::CliLink`),
-/// replacing that pair's entry.
+/// replacing that pair's entry; `service`: an agent service answers there.
 pub(crate) fn put_credential(
     path: &Path,
     origin: &str,
     vault: &str,
     token: &str,
+    service: bool,
 ) -> Result<(), String> {
     let mut credentials = load_credentials(path).map_err(exit_message)?;
     credentials.put(Credential {
         origin: origin.into(),
         vault: vault.into(),
         token: token.into(),
+        service: Some(service),
     });
     save_credentials(path, &credentials).map_err(exit_message)
+}
+
+/// Sets `service` on every entry of `origin` (the agent service switch); no entry (or no file)
+/// writes nothing.
+pub(crate) fn mark_service(path: &Path, origin: &str, service: bool) -> Result<(), String> {
+    let mut credentials = load_credentials(path).map_err(exit_message)?;
+    let mut changed = false;
+    for entry in credentials
+        .entries
+        .iter_mut()
+        .filter(|c| c.origin == origin)
+    {
+        changed |= entry.service != Some(service);
+        entry.service = Some(service);
+    }
+    if changed {
+        save_credentials(path, &credentials).map_err(exit_message)?;
+    }
+    Ok(())
 }
 
 /// The token stored in `path` for `origin` + `vault`, if any.
@@ -762,6 +795,7 @@ async fn run_agent(args: AgentArgs) -> Outcome {
                 origin: origin.clone(),
                 vault: vault.clone(),
                 token: server.token,
+                service: None,
             });
             save_credentials(&path, &credentials)?;
             Ok(json!({
@@ -902,6 +936,7 @@ mod tests {
             origin: origin.into(),
             vault: vault.into(),
             token: token.into(),
+            service: None,
         };
         let mut credentials = Credentials::default();
         credentials.put(credential("https://a.example", "v", "t1"));
@@ -919,5 +954,42 @@ mod tests {
         assert_eq!(back.entries, credentials.entries);
         assert!(credentials.remove("https://b.example", "v"));
         assert!(!credentials.remove("https://b.example", "v"));
+        assert!(!text.contains("service"), "absent until a switch sets it");
+    }
+
+    /// Card A5: the agent service switch marks its origin's entries; a new entry of that origin
+    /// (`agent login` by hand) takes the mark, others keep theirs.
+    #[test]
+    fn the_service_mark_follows_the_origin() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("credentials.toml");
+        let local = "http://127.0.0.1:8788";
+        put_credential(&path, local, "a", "t1", false).unwrap();
+        put_credential(&path, "https://x.example", "a", "t2", false).unwrap();
+        mark_service(&path, local, true).unwrap();
+        let mut credentials = load_credentials(&path).unwrap();
+        credentials.put(Credential {
+            origin: local.into(),
+            vault: "b".into(),
+            token: "t3".into(),
+            service: None,
+        });
+        let marks: Vec<_> = credentials
+            .entries
+            .iter()
+            .map(|c| (c.origin.as_str(), c.vault.as_str(), c.service))
+            .collect();
+        assert_eq!(
+            marks,
+            [
+                (local, "a", Some(true)),
+                ("https://x.example", "a", Some(false)),
+                (local, "b", Some(true)),
+            ]
+        );
+        // No file: nothing written.
+        let none = dir.path().join("none.toml");
+        mark_service(&none, local, true).unwrap();
+        assert!(!none.exists());
     }
 }
