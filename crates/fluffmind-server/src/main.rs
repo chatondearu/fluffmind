@@ -543,6 +543,12 @@ async fn build_app(
         folder_locks: folder_locks(url.clone()),
         cli_link,
         agent_service,
+        // Card A8: as `cli_link`, never on a server install.
+        cli_path: if server_only {
+            None
+        } else {
+            fluffmind_server::cli_path::CliPath::here()
+        },
     })?;
 
     // Status lines only: a reader that went away (a closed pipe or terminal) must not stop the

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { AgentService } from '../../utils/settings'
-import { FluffmindCheckbox, useToast } from '@fluffmind/design-system/src/components'
+import type { AgentService, CliPath } from '../../utils/settings'
+import { FluffmindButton, FluffmindCheckbox, useToast } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
-import { serviceHelp, serviceSettled } from '../../utils/settings'
+import { cliHelp, serviceHelp, serviceSettled } from '../../utils/settings'
 
 // Settings → Agents, app-wide (PRD-052 § 5, owner D4; card A4): every local vault the user owns,
 // each with its agent-access switch (off by default, ADR-010 `agent_vault`) and, once on, its
@@ -26,6 +26,26 @@ const serviceText = computed(() => {
   if (switching.value) return t('settings.agents.service.switching')
   return t(`settings.agents.service.${serviceHelp(service.value)}`, { binary: service.value.binary ?? '' })
 })
+
+// The fluffmind command on PATH (card A8): a desktop's too (404 elsewhere: hidden).
+const cliApi = '/api/system/cli-path'
+const cli = ref<CliPath | null>(desktop ? await $fetch<CliPath>(cliApi).catch(() => null) : null)
+const installing = ref(false)
+
+async function installCli() {
+  installing.value = true
+  try {
+    cli.value = await $fetch<CliPath>(cliApi, { method: 'POST', body: {} })
+  }
+  catch (error) {
+    // 409 `exists`: a file there that is not Fluffmind's; `translocated`: run from Downloads.
+    const reason = (error as { data?: { reason?: string } }).data?.reason
+    const known = reason === 'exists' || reason === 'translocated'
+    toast.show(t(known ? `settings.agents.cli.${reason}` : 'settings.saveFailed'), 'error')
+    cli.value = await $fetch<CliPath>(cliApi).catch(() => cli.value)
+  }
+  installing.value = false
+}
 
 async function setService(on: boolean) {
   // On hands the vaults to the service; off from the service hands them back to this app.
@@ -106,6 +126,25 @@ async function setAccess(row: Row, agentEnabled: boolean) {
           {{ t('settings.agents.service.switching') }}
         </template>
       </p>
+    </section>
+    <section v-if="cli" :aria-label="t('settings.agents.cli.title')">
+      <div class="setting">
+        <div>
+          <div class="setting-title">
+            {{ t('settings.agents.cli.title') }}
+          </div>
+          <p class="help" role="status">
+            {{ t(`settings.agents.cli.${cliHelp(cli)}`, { path: cli.path }) }}
+          </p>
+          <p v-if="cli.line && !cli.taken" class="help">
+            {{ t('settings.agents.cli.addLine') }}
+            <code class="cli-line">{{ cli.line }}</code>
+          </p>
+        </div>
+        <FluffmindButton v-if="!cli.installed" variant="secondary" :disabled="installing || cli.taken" @click="installCli">
+          {{ t('settings.agents.cli.install') }}
+        </FluffmindButton>
+      </div>
     </section>
     <p v-if="!list" class="help settings-notice">
       {{ t('settings.loadFailed') }}

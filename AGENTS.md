@@ -206,7 +206,14 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   service start once over 1 MiB. Credentials of this origin get
   `service = true|false`. OS commands go through `service::Runner`: tests use a fake, never a
   real `launchctl` / `schtasks` / `systemctl` (`tests/agent_service.rs`, whose handover test
-  runs the real binary as the service). Every tool goes through the vault guards; answers over 1 MiB
+  runs the real binary as the service). The command on `PATH` (card agents-8, PRD-052 § 6,
+  `cli_path.rs`): on the same desktops (`AppState::cli_path`, else an unknown route), `GET|POST
+  /api/system/cli-path` (`Sec-Fetch-Site: same-origin` only, else 404; `remote::local_only`) →
+  `{ installed, taken, path, onPath, line }`; POST links `~/.local/bin/fluffmind` (0755 folder) to
+  this binary, replacing only a link to a file named `fluffmind` (else 409 `exists`; an App
+  Translocation path 409 `translocated`), or on Windows appends the exe's folder to
+  `HKCU\Environment\Path` once (`cli_path::with_folder`) and broadcasts `WM_SETTINGCHANGE`
+  (`tests/cli_path.rs`; the registry calls have non-Windows stubs so they type-check here). Every tool goes through the vault guards; answers over 1 MiB
   are refused (MCP tool error, REST 422). The agent CLI is the binary (card agents-3, ADR-034
   § 2, `cli.rs`; `packages/cli` and `scripts/install-cli.sh` are gone): `fluffmind note
   read|write|create|patch|query|search|move` and `fluffmind agent login|status|logout` call

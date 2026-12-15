@@ -193,6 +193,10 @@ pub struct Config {
     /// without `--vault`; it acts only where `AppState::agent_service` holds. Tests give it a
     /// fake `service::Runner` and temporary paths.
     pub agent_service: Option<Arc<crate::service::AgentService>>,
+    /// Desktop (card A8): Settings → Agents puts the `fluffmind` command on `PATH`. `serve` sets
+    /// it outside a container; it acts only where `AppState::cli_path` holds. Tests give it a
+    /// temporary folder.
+    pub cli_path: Option<crate::cli_path::CliPath>,
 }
 
 /// A change made through this API, sent on `GET /core/v1/events`. `change` is
@@ -234,6 +238,7 @@ pub(crate) struct AppState {
     folder_locks: Option<crate::writer::FolderLocks>,
     cli_link: Option<crate::agent::CliLink>,
     agent_service: Option<Arc<crate::service::AgentService>>,
+    cli_path: Option<crate::cli_path::CliPath>,
     /// This data dir's instance id (`fluffmind.db`): the writer marker names it (ADR-034 § 5).
     pub(crate) instance: Option<String>,
     /// No vault may be this folder, a parent of it or inside it (`check_roots`).
@@ -320,6 +325,11 @@ impl AppState {
     /// The agent service switch (PRD-052 § 5, card A5): a desktop install, as `cli_link`.
     pub(crate) fn agent_service(&self) -> Option<&crate::service::AgentService> {
         self.agent_service.as_deref().filter(|_| self.remotes_on())
+    }
+
+    /// The command on `PATH` (PRD-052 § 6, card A8): a desktop install, as `cli_link`.
+    pub(crate) fn cli_path(&self) -> Option<&crate::cli_path::CliPath> {
+        self.cli_path.as_ref().filter(|_| self.remotes_on())
     }
 
     /// A note or folder moved (`to`) or went away (`None`) through the API: the pins follow
@@ -665,6 +675,12 @@ pub fn router_with_handle(config: Config) -> Result<(Router, Handle), String> {
     } else {
         routes
     };
+    // So is `/api/system/cli-path`.
+    let routes = if state.cli_path().is_some() {
+        routes.merge(crate::cli_path::routes())
+    } else {
+        routes
+    };
     let routes = routes
         .route_service("/api/mcp", mcp::http_service(state.clone()))
         .route("/api/lock", put(auth::set_lock))
@@ -777,6 +793,7 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
         folder_locks: config.folder_locks,
         cli_link: config.cli_link,
         agent_service: config.agent_service,
+        cli_path: config.cli_path,
         instance,
         data_dir: config.data_dir,
         token: config.token,

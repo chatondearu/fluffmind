@@ -1,0 +1,550 @@
+//! The `fluffmind` command on `PATH` (card A8, PRD-052 § 6, ADR-034 D3).
+//!
+//! The binary is the CLI. Homebrew and the Linux desktop archive (`bin/`) put it on `PATH`; the
+//! macOS `Fluffmind.app` of the archive and the Windows zip do not. Settings → Agents' button
+//! does, as the user and without admin rights: macOS and Linux link `~/.local/bin/fluffmind` to
+//! the running binary, Windows adds the binary's folder to the user `PATH` (`HKCU\Environment`).
+//! It never replaces a file that is not a link to a Fluffmind binary. A desktop install only
+//! (`AppState::cli_path`), from the app's own page on this machine.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use axum::extract::{Request, State};
+use axum::http::StatusCode;
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use serde_json::{json, Value};
+
+use crate::server::{ApiError, Shared};
+
+/// The command's name in the link folder (and the file name a Fluffmind binary has).
+const COMMAND: &str = "fluffmind";
+
+/// Where the command goes and what it runs.
+#[derive(Clone, Debug)]
+pub struct CliPath {
+    /// The running binary (a Homebrew one by its `opt/` path: `service::stable_binary`).
+    pub binary: PathBuf,
+    /// macOS and Linux: the link's folder (`~/.local/bin`). Windows: the binary's folder, added
+    /// to the user `PATH`.
+    pub folder: PathBuf,
+    /// The `PATH` this process started with: is `folder` on it.
+    pub path: Option<OsString>,
+}
+
+/// What `<folder>/fluffmind` is now (macOS, Linux).
+#[derive(Debug, PartialEq, Eq)]
+enum Link {
+    /// A link to this binary, or this binary itself (the Linux desktop archive unpacked in
+    /// `~/.local`).
+    Ours,
+    Missing,
+    /// A link to another Fluffmind binary (an app moved or replaced since): ours to replace.
+    Stale,
+    /// Anything else (a file, a folder, a link to another program): never touched.
+    Taken,
+}
+
+fn link_state(link: &Path, binary: &Path) -> Link {
+    let meta = match std::fs::symlink_metadata(link) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Link::Missing,
+        Err(_) => return Link::Taken,
+    };
+    let resolved = |p: &Path| std::fs::canonicalize(p).ok();
+    if resolved(link).is_some_and(|l| Some(l) == resolved(binary)) {
+        return Link::Ours;
+    }
+    if !meta.file_type().is_symlink() {
+        return Link::Taken;
+    }
+    let Ok(target) = std::fs::read_link(link) else {
+        return Link::Taken;
+    };
+    if target.file_name().is_some_and(|name| name == COMMAND) {
+        Link::Stale
+    } else {
+        Link::Taken
+    }
+}
+
+/// `current` (a `;`-separated Windows `PATH`) with `folder` appended, or `None` when an entry
+/// already names it (any case, quotes or a trailing separator aside). Every other entry is kept
+/// as written.
+pub fn with_folder(current: &str, folder: &str) -> Option<String> {
+    let norm = |s: &str| {
+        s.trim()
+            .trim_matches('"')
+            .trim_end_matches(['\\', '/'])
+            .to_lowercase()
+    };
+    let wanted = norm(folder);
+    if current.split(';').any(|entry| norm(entry) == wanted) {
+        return None;
+    }
+    let sep = if current.is_empty() || current.ends_with(';') {
+        ""
+    } else {
+        ";"
+    };
+    Some(format!("{current}{sep}{folder}"))
+}
+
+fn conflict(message: &str, reason: &'static str) -> ApiError {
+    ApiError(StatusCode::CONFLICT, message.into(), Some(reason))
+}
+
+fn failed(e: impl std::fmt::Display) -> ApiError {
+    ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string())
+}
+
+impl CliPath {
+    /// This machine's: `None` without a path to this binary or a home folder.
+    pub fn here() -> Option<Self> {
+        let exe = std::env::current_exe().ok()?;
+        let binary = crate::service::stable_binary(&exe, Path::exists);
+        let folder = if cfg!(windows) {
+            binary.parent()?.to_path_buf()
+        } else {
+            dirs::home_dir()?.join(".local").join("bin")
+        };
+        Some(Self {
+            binary,
+            folder,
+            path: std::env::var_os("PATH"),
+        })
+    }
+
+    fn link(&self) -> PathBuf {
+        self.folder.join(COMMAND)
+    }
+
+    fn on_path(&self) -> bool {
+        self.path
+            .as_ref()
+            .is_some_and(|p| std::env::split_paths(p).any(|dir| dir == self.folder))
+    }
+
+    /// The folder as a `PATH` entry (Windows).
+    fn folder_entry(&self) -> Result<&str, ApiError> {
+        self.folder
+            .to_str()
+            .filter(|f| !f.contains(';'))
+            .ok_or_else(|| {
+                conflict(
+                    "The app's folder has a name PATH cannot hold",
+                    "folder-name",
+                )
+            })
+    }
+
+    /// `{ installed, taken, path, onPath, line }`: `path` is the link (the folder on Windows),
+    /// `taken` a file there that is not ours to replace, `line` the shell line that puts the
+    /// folder on `PATH` when this process's `PATH` lacks it.
+    pub fn status(&self) -> Result<Value, ApiError> {
+        if cfg!(windows) {
+            let installed = with_folder(&windows::user_path()?.0, self.folder_entry()?).is_none();
+            return Ok(json!({
+                "installed": installed,
+                "taken": false,
+                "path": self.folder.display().to_string(),
+                "onPath": installed || self.on_path(),
+                "line": null,
+            }));
+        }
+        let state = link_state(&self.link(), &self.binary);
+        let on_path = self.on_path();
+        Ok(json!({
+            "installed": state == Link::Ours,
+            "taken": state == Link::Taken,
+            "path": self.link().display().to_string(),
+            "onPath": on_path,
+            "line": (!on_path).then(|| format!("export PATH=\"{}:$PATH\"", self.folder.display())),
+        }))
+    }
+
+    /// Links the command (macOS, Linux) or adds the folder to the user `PATH` (Windows).
+    pub fn install(&self) -> Result<(), ApiError> {
+        // An app opened from its download folder runs from a temporary read-only copy (macOS
+        // App Translocation): a link to it would break at the next launch.
+        if self
+            .binary
+            .components()
+            .any(|c| c.as_os_str() == "AppTranslocation")
+        {
+            return Err(conflict(
+                "Move Fluffmind to your Applications folder and open it from there first",
+                "translocated",
+            ));
+        }
+        if cfg!(windows) {
+            let (current, kind) = windows::user_path()?;
+            if let Some(path) = with_folder(&current, self.folder_entry()?) {
+                windows::set_user_path(&path, kind)?;
+            }
+            return Ok(());
+        }
+        let link = self.link();
+        let taken = || {
+            conflict(
+                &format!(
+                    "{} already exists and is not a Fluffmind link: remove or rename it first",
+                    link.display()
+                ),
+                "exists",
+            )
+        };
+        match link_state(&link, &self.binary) {
+            Link::Ours => return Ok(()),
+            Link::Taken => return Err(taken()),
+            Link::Stale => std::fs::remove_file(&link).map_err(failed)?,
+            Link::Missing => {
+                let mut folder = std::fs::DirBuilder::new();
+                folder.recursive(true);
+                #[cfg(unix)]
+                std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o755);
+                folder.create(&self.folder).map_err(failed)?;
+            }
+        }
+        match symlink(&self.binary, &link) {
+            // Something appeared there meanwhile: never replaced.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(taken()),
+            result => result.map_err(failed),
+        }
+    }
+}
+
+#[cfg(unix)]
+fn symlink(target: &Path, link: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+#[cfg(not(unix))]
+fn symlink(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+/// Windows: the user `PATH`, value `Path` of `HKCU\Environment`, read and written as stored
+/// (`%VAR%` entries stay unexpanded). Elsewhere the calls are stubs that fail, so this code
+/// type-checks on every OS.
+mod windows {
+    use std::ffi::c_void;
+    use std::ptr::null_mut;
+
+    use super::failed;
+    use crate::server::ApiError;
+
+    type Hkey = *mut c_void;
+    const HKEY_CURRENT_USER: isize = 0x8000_0001_u32 as i32 as isize;
+    const KEY_QUERY_VALUE: u32 = 0x0001;
+    const KEY_SET_VALUE: u32 = 0x0002;
+    const REG_SZ: u32 = 1;
+    const REG_EXPAND_SZ: u32 = 2;
+    const ERROR_FILE_NOT_FOUND: i32 = 2;
+    const HWND_BROADCAST: isize = 0xffff;
+    const WM_SETTINGCHANGE: u32 = 0x001A;
+    const SMTO_ABORTIFHUNG: u32 = 0x0002;
+
+    #[cfg(windows)]
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn RegOpenKeyExW(key: Hkey, sub: *const u16, options: u32, sam: u32, out: *mut Hkey)
+            -> i32;
+        fn RegQueryValueExW(
+            key: Hkey,
+            name: *const u16,
+            reserved: *mut u32,
+            kind: *mut u32,
+            data: *mut u8,
+            size: *mut u32,
+        ) -> i32;
+        fn RegSetValueExW(
+            key: Hkey,
+            name: *const u16,
+            reserved: u32,
+            kind: u32,
+            data: *const u8,
+            size: u32,
+        ) -> i32;
+        fn RegCloseKey(key: Hkey) -> i32;
+    }
+
+    #[cfg(windows)]
+    #[link(name = "user32")]
+    extern "system" {
+        fn SendMessageTimeoutW(
+            window: isize,
+            msg: u32,
+            wparam: usize,
+            lparam: isize,
+            flags: u32,
+            timeout: u32,
+            result: *mut usize,
+        ) -> isize;
+    }
+
+    // Same signatures, never called: `CliPath` takes the Unix branch there.
+    #[cfg(not(windows))]
+    #[allow(non_snake_case)]
+    mod stubs {
+        use super::Hkey;
+        const UNSUPPORTED: i32 = 50;
+        pub unsafe fn RegOpenKeyExW(_: Hkey, _: *const u16, _: u32, _: u32, _: *mut Hkey) -> i32 {
+            UNSUPPORTED
+        }
+        pub unsafe fn RegQueryValueExW(
+            _: Hkey,
+            _: *const u16,
+            _: *mut u32,
+            _: *mut u32,
+            _: *mut u8,
+            _: *mut u32,
+        ) -> i32 {
+            UNSUPPORTED
+        }
+        pub unsafe fn RegSetValueExW(
+            _: Hkey,
+            _: *const u16,
+            _: u32,
+            _: u32,
+            _: *const u8,
+            _: u32,
+        ) -> i32 {
+            UNSUPPORTED
+        }
+        pub unsafe fn RegCloseKey(_: Hkey) -> i32 {
+            0
+        }
+        pub unsafe fn SendMessageTimeoutW(
+            _: isize,
+            _: u32,
+            _: usize,
+            _: isize,
+            _: u32,
+            _: u32,
+            _: *mut usize,
+        ) -> isize {
+            0
+        }
+    }
+    #[cfg(not(windows))]
+    use stubs::*;
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(Some(0)).collect()
+    }
+
+    struct Key(Hkey);
+
+    impl Drop for Key {
+        fn drop(&mut self) {
+            // SAFETY: an open key, closed once.
+            unsafe {
+                RegCloseKey(self.0);
+            }
+        }
+    }
+
+    fn open(access: u32) -> Result<Key, ApiError> {
+        let mut key: Hkey = null_mut();
+        let sub = wide("Environment");
+        // SAFETY: `sub` is NUL-terminated; `key` receives the handle.
+        let status =
+            unsafe { RegOpenKeyExW(HKEY_CURRENT_USER as Hkey, sub.as_ptr(), 0, access, &mut key) };
+        match status {
+            0 => Ok(Key(key)),
+            e => Err(failed(format!("HKCU\\Environment not opened (error {e})"))),
+        }
+    }
+
+    /// The user `PATH` as stored and its type (`REG_EXPAND_SZ` when there is none yet).
+    pub fn user_path() -> Result<(String, u32), ApiError> {
+        let key = open(KEY_QUERY_VALUE)?;
+        let name = wide("Path");
+        let (mut kind, mut size) = (0u32, 0u32);
+        // SAFETY: a size query, no buffer.
+        let status = unsafe {
+            RegQueryValueExW(
+                key.0,
+                name.as_ptr(),
+                null_mut(),
+                &mut kind,
+                null_mut(),
+                &mut size,
+            )
+        };
+        if status == ERROR_FILE_NOT_FOUND {
+            return Ok((String::new(), REG_EXPAND_SZ));
+        }
+        if status != 0 {
+            return Err(failed(format!("The user PATH not read (error {status})")));
+        }
+        if kind != REG_SZ && kind != REG_EXPAND_SZ {
+            return Err(failed("The user PATH is not text"));
+        }
+        let mut data = vec![0u16; (size as usize).div_ceil(2)];
+        let mut bytes = u32::try_from(data.len() * 2).map_err(failed)?;
+        // SAFETY: `data` holds `bytes` bytes.
+        let status = unsafe {
+            RegQueryValueExW(
+                key.0,
+                name.as_ptr(),
+                null_mut(),
+                &mut kind,
+                data.as_mut_ptr().cast(),
+                &mut bytes,
+            )
+        };
+        if status != 0 {
+            return Err(failed(format!("The user PATH not read (error {status})")));
+        }
+        data.truncate(bytes as usize / 2);
+        while data.last() == Some(&0) {
+            data.pop();
+        }
+        String::from_utf16(&data)
+            .map(|text| (text, kind))
+            .map_err(|_| failed("The user PATH is not text"))
+    }
+
+    /// Writes the user `PATH` (its type kept) and tells running programs it changed, so a new
+    /// terminal started from Explorer or the Start menu has it.
+    pub fn set_user_path(value: &str, kind: u32) -> Result<(), ApiError> {
+        let key = open(KEY_SET_VALUE)?;
+        let name = wide("Path");
+        let data = wide(value);
+        let bytes = u32::try_from(data.len() * 2).map_err(failed)?;
+        // SAFETY: `data` holds `bytes` bytes, NUL included.
+        let status =
+            unsafe { RegSetValueExW(key.0, name.as_ptr(), 0, kind, data.as_ptr().cast(), bytes) };
+        if status != 0 {
+            return Err(failed(format!(
+                "The user PATH not written (error {status})"
+            )));
+        }
+        let area = wide("Environment");
+        let mut result = 0usize;
+        // SAFETY: `area` is NUL-terminated and outlives the call (bounded by its timeout).
+        unsafe {
+            SendMessageTimeoutW(
+                HWND_BROADCAST,
+                WM_SETTINGCHANGE,
+                0,
+                area.as_ptr() as isize,
+                SMTO_ABORTIFHUNG,
+                5000,
+                &mut result,
+            );
+        }
+        Ok(())
+    }
+}
+
+// --- HTTP ------------------------------------------------------------------------------------
+
+/// `GET|POST /api/system/cli-path`: only where `AppState::cli_path` holds (else an unknown
+/// route), from a page of this machine (`remote::local_only`) on the app's own origin.
+pub(crate) fn routes() -> Router<Shared> {
+    Router::new()
+        .route("/api/system/cli-path", get(status).post(install))
+        .route_layer(middleware::from_fn(same_origin))
+        .route_layer(middleware::from_fn(crate::remote::local_only))
+}
+
+/// The app's own page only (`Sec-Fetch-Site: same-origin`): a link from elsewhere or a client
+/// that does not say finds no route.
+async fn same_origin(request: Request, next: Next) -> Response {
+    let ours = request
+        .headers()
+        .get("sec-fetch-site")
+        .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"same-origin"));
+    if !ours {
+        return ApiError::not_found("Not found").into_response();
+    }
+    next.run(request).await
+}
+
+/// The desktop's `CliPath`, its work off the async runtime (Windows broadcasts and may wait).
+async fn run(
+    state: &Shared,
+    work: fn(&CliPath) -> Result<Value, ApiError>,
+) -> Result<Json<Value>, ApiError> {
+    let cli = state
+        .cli_path()
+        .cloned()
+        .ok_or_else(|| ApiError::not_found("Not found"))?;
+    tokio::task::spawn_blocking(move || work(&cli))
+        .await
+        .map_err(failed)?
+        .map(Json)
+}
+
+async fn status(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
+    run(&state, CliPath::status).await
+}
+
+async fn install(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
+    run(&state, |cli| {
+        cli.install()?;
+        cli.status()
+    })
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_windows_path_edit_appends_the_folder_once() {
+        let folder = r"C:\Users\me\Downloads\fluffmind";
+        let current = r"%USERPROFILE%\AppData\Local\Microsoft\WindowsApps;C:\tools";
+        let added = with_folder(current, folder).unwrap();
+        // Every entry kept as written (`%VAR%` unexpanded), the folder last.
+        assert_eq!(added, format!("{current};{folder}"));
+        assert_eq!(with_folder(&added, folder), None, "never a second entry");
+        // Any case, a trailing separator or quotes: the same folder.
+        for there in [
+            r"c:\users\me\downloads\FLUFFMIND",
+            r"C:\Users\me\Downloads\fluffmind\",
+            r#""C:\Users\me\Downloads\fluffmind""#,
+        ] {
+            assert_eq!(with_folder(&format!("C:\\a;{there};C:\\b"), folder), None);
+        }
+        assert_eq!(with_folder("", folder).unwrap(), folder);
+        assert_eq!(
+            with_folder(r"C:\a;", folder).unwrap(),
+            format!(r"C:\a;{folder}")
+        );
+        // A folder whose name only starts the same is another entry.
+        assert!(with_folder(r"C:\Users\me\Downloads\fluffmind-old", folder).is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_ours_stale_or_taken() {
+        let root = tempfile::tempdir().unwrap();
+        let binary = root.path().join("app/fluffmind");
+        std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        std::fs::write(&binary, "bin").unwrap();
+        let link = root.path().join("link");
+        assert_eq!(link_state(&link, &binary), Link::Missing);
+        symlink(&binary, &link).unwrap();
+        assert_eq!(link_state(&link, &binary), Link::Ours);
+        std::fs::remove_file(&link).unwrap();
+        // A moved app: a dangling link to a binary named fluffmind.
+        symlink(&root.path().join("gone/fluffmind"), &link).unwrap();
+        assert_eq!(link_state(&link, &binary), Link::Stale);
+        std::fs::remove_file(&link).unwrap();
+        symlink(&root.path().join("other-tool"), &link).unwrap();
+        assert_eq!(link_state(&link, &binary), Link::Taken);
+        std::fs::remove_file(&link).unwrap();
+        std::fs::write(&link, "a script").unwrap();
+        assert_eq!(link_state(&link, &binary), Link::Taken);
+        // The running binary is the file itself (the Linux desktop archive in ~/.local).
+        assert_eq!(link_state(&binary, &binary), Link::Ours);
+    }
+}

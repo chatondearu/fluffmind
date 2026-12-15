@@ -1,6 +1,6 @@
 ---
 title: "feat(desktop): one click puts the fluffmind command on PATH (macOS, Windows)"
-status: backlog
+status: in-progress
 priority: P2
 updated: 2026-12-15
 blocked_by: [agents-3-cli-commands]
@@ -28,10 +28,11 @@ command in a new terminal with one click; Homebrew and the Linux desktop archive
 
 ## Acceptance
 
-- [ ] Button works on macOS (archive app) and Windows (zip) by hand; status line shows the
-      shell line when `~/.local/bin` is not on `PATH`.
-- [ ] Route rows in `tests/solo_lock.rs` / `tests/team_mode.rs` (404 off loopback, team, open).
-- [ ] `apps/docs/guide/agents.md` § Install the command; README desktop paragraph.
+- [ ] Button works on macOS (archive app) and Windows (zip) by hand (owner check on a release
+      build); status line shows the shell line when `~/.local/bin` is not on `PATH` (done,
+      `tests/cli_path.rs`).
+- [x] Route rows in `tests/solo_lock.rs` / `tests/team_mode.rs` (404 off loopback, team, open).
+- [x] `apps/docs/guide/agents.md` § Install the command; README desktop paragraph.
 
 ## Guard tests
 
