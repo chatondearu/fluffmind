@@ -3,10 +3,10 @@ title: "feat(server): the desktop relays the agent API for a remote vault (serve
 status: backlog
 priority: P2
 updated: 2026-12-15
-blocked_by: [agents-4-cli-resolution]
+blocked_by: [agents-6-cli-resolution]
 ---
 
-Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 6 ·
+Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 7 ·
 ADR [[../decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] § 6. Size **M**.
 **Gated by PRD-052 Q2**: dropped if the owner picks (b).
 
@@ -26,8 +26,8 @@ laptop revokes its agents.
 - Local side: a local agent token may name a `<server>~<vault>` id of a registered remote
   (`agent::issue` checks the remote's stored vault list); `remote::proxy` relays `/api/agent/*`
   for such a token (added to `proxied_route` with the same `remote::judge` mapping: `502 offline`,
-  `signed-out`, …). A5's outbox treats those 502s as retryable. The local token is minted by the
-  user's Connect action (A4), never by an agent's call.
+  `signed-out`, …). A7's outbox treats those 502s as retryable. The local token is minted by the
+  user's switch on app-wide Settings → Agents (A4: the remote vault's row), never by an agent's call.
 - `/health` `api` bump (ADR-025 § 8) since the device allowlist changes.
 - ADR-025 § 3 and § 9 amended in this PR.
 

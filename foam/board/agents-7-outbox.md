@@ -3,7 +3,7 @@ title: "feat(cli): outbox, retry with backoff, and fallbacks for unreachable ins
 status: backlog
 priority: P1
 updated: 2026-12-15
-blocked_by: [agents-4-cli-resolution, agents-1-single-writer]
+blocked_by: [agents-6-cli-resolution, agents-1-single-writer]
 ---
 
 Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 4
@@ -23,8 +23,11 @@ command; every fallback is reconciled through Fluffmind later and leaves nothing
   No token. Caps: 16 MiB per entry, 500 entries, 256 MiB (`outbox-full`, exit 2).
 - Retry: 3 attempts (1 s, 2 s, 4 s) on a network error, 502–504, `502 offline` / `signed-out`.
   Then queue, exit 4 `{ queued, path, fallbacks }`. Other 4xx: not queued. Every CLI call flushes
-  queued entries first (oldest first, stops at the first network failure). A desktop the CLI asked
-  the OS to start (A4, Q1 (a)) and that is not up in 15 s counts as a network failure: queued.
+  queued entries first (oldest first, stops at the first network failure).
+- Only an outage is queued: a server, or a local agent service marked `service = true`, that does
+  not answer (the OS restart policy, e.g. launchd `KeepAlive`, should bring the service back). A
+  permission state (no credential, service off, agent access off: A6) exits 2 at once and is never
+  queued (D4, proposal P2).
 - One pending entry per note, keyed on the vault + the note id in NFC and case-folded (the client
   cannot know whether the server's file system folds case, so it always folds): a new write to it
   exits 4 `pending`.

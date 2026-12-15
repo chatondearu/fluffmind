@@ -6,7 +6,7 @@ updated: 2026-12-15
 blocked_by: [agents-3-cli-commands]
 ---
 
-Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 5
+Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 6
 (owner D3, minimal now; installers later on [[desktop-installers]]). Size **S–M**.
 
 ## Goal

@@ -1,7 +1,7 @@
 # PRD-052 — Coding agents read and write project docs through Fluffmind
 
-- **Status**: approved for D1–D3 (owner, 2026-12-15); Q1–Q3 open and refinements R1–R2 proposed
-  (§ Open questions, § 4)
+- **Status**: approved for D1–D4 (owner, 2026-12-15; D4 answers the former Q1); Q2–Q3 open,
+  refinements R1–R2 and proposals P1–P2 to confirm (§ Open questions, § 4, § 5)
 - **Date**: 2026-12-15
 - **Tags**: #product #agents #cli #git
 - **ADR**: [[../decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] (proposed)
@@ -57,14 +57,30 @@ setup.
 - **D3 — The CLI ships with the desktop app and installs as simply as the app** (one click, macOS
   and Windows). Per-OS installers and a build rework come **later**, on their own backlog card
   ([[../board/desktop-installers|desktop-installers]]), outside this epic.
+- **D4 — Local installs get an opt-in, always-on agent service (2026-12-15; replaces the former
+  Q1 and its "the CLI asks the OS to launch the app" recommendation).**
+  - A background Fluffmind process keeps running when the app window is closed. It receives the
+    CLI's (and local MCP's) agent calls and applies writes as they come. Server installs need
+    nothing new: agents use the API or MCP as today.
+  - App-wide **Settings → Agents** (not a per-vault page), shown on local installs, has a switch
+    for the agent service, **off by default**. Turning it on installs and registers the service
+    the OS way (macOS LaunchAgent / login item, Windows per-user service or startup task, Linux
+    systemd user unit), with whatever OS permission prompt that needs then; turning it off removes
+    it. The desktop window reuses the running service (`desktop::reuse_running`) instead of
+    starting a second writer, so the service holds A1's lock.
+  - The same page lists **every vault** with a per-vault switch for agent access (CLI and MCP),
+    **each off by default**. It reuses the per-vault opt-in (ADR-010 `agent_vault`) and the R6 owner
+    API; the UI moves from the per-vault settings to this page.
+  - Workers never start Fluffmind: no launcher in the CLI, no launcher allowance in the kit.
 
 ## Users & scenarios
 
 | Persona | Scenario |
 | ------- | -------- |
-| Solo owner, desktop app | Runs Fluffmind on a laptop with a vault that is a GitHub clone of the project (content root `foam`). Clicks **Connect the command line** once in Settings → Agents. Agents in worktrees run `fluffmind note …`; the CLI finds the running app and writes through it. The app commits and pushes. |
+| Solo owner, desktop app | Runs Fluffmind on a laptop with a vault that is a GitHub clone of the project (content root `foam`). In Settings → Agents, turns on the agent service and that vault's switch, once. Agents in worktrees run `fluffmind note …`, window open or closed; the service writes, commits and pushes. |
 | Team, server | The project's vault lives on a team server. Each member gives the CLI an agent token of that server once (`fluffmind agent login`), capped at the member's role. |
-| Member with desktop + server | The desktop shows the server's vault as `srv~docs`. The agent targets `srv~docs`; the desktop relays (A8). |
+| Member with desktop + server | The desktop shows the server's vault as `srv~docs`. The agent targets `srv~docs`; the desktop's service relays (A10). |
+| Agent, service off | The CLI exits at once: "turn on the agent service in Settings → Agents". Nothing queued: a permission state, not an outage. |
 | Agent offline | The server is down. The write goes to the outbox, retries, then the agent reports the failure and the fallbacks to the user, who picks one or waits. |
 | Anyone cloning a public repo | Finds `.fluffmind.toml` naming a vault and maybe a server they have no access to. The CLI says how to connect or to point at their own instance; it sends no credential anywhere it was not given for. |
 
@@ -92,7 +108,7 @@ On `/api/agent/*` and the same tools on MCP (same names on both, as R6):
 - `create_task` keeps its read-then-save but takes the vault lock once (closes R6's `shortcut:`).
 - Delete stays out (non-goal).
 
-### 2. The `fluffmind` CLI in the binary (cards A3, A4)
+### 2. The `fluffmind` CLI in the binary (cards A3, A6)
 
 New subcommands of the one binary (no Node): `fluffmind note read|write|create|patch|query|search|move`,
 `fluffmind agent login|status|logout`, JSON on stdout, the exit codes of `packages/cli` (0 ok,
@@ -100,15 +116,20 @@ New subcommands of the one binary (no Node): `fluffmind note read|write|create|p
 
 - Every write carries the hash the agent read. `note write` needs `--expect <hash>` or `--create`.
   A 409 exits 1 with the current hash; the agent re-reads, re-applies and retries.
-- **Vault resolution (D1)**, first match wins (A4):
+- **Vault resolution (D1)**, first match wins (A6):
   1. `--server <origin>` + `--vault <id>`, or `FLUFFMIND_URL` + `FLUFFMIND_TOKEN` (CI);
   2. the user's own stored credentials for that vault id;
   3. the repo's `.fluffmind.toml` (`server` is a hint only: used only when the user has a
      credential stored for that exact origin);
-  4. a desktop Fluffmind on this machine (loopback `/health` answers `"app": "fluffmind"`, its
-     `/api/vaults` lists the id, and the user connected the CLI to it; a `<server>~<vault>` id goes
-     through the desktop's relay, A8);
+  4. the local agent service (D4): the loopback address stored for that vault when the user
+     turned its switch on in Settings → Agents; a `<server>~<vault>` id goes through the
+     service's relay (A10);
   5. else exit 2 naming what to configure.
+- **Permission state, not an outage (proposal P2, recommended).** No credential for the vault,
+  the agent service off, or the vault's agent access off: the CLI exits 2 at once, no retry, no
+  outbox, with a message naming Settings → Agents. Only an enabled service or a server that does
+  not answer is an outage (retry, then the outbox, § 4); the OS restart policy (launchd
+  `KeepAlive`, systemd `Restart=on-failure`) brings a crashed service back.
 - **Repo mapping file** `.fluffmind.toml` at the repo root, committed, no secret:
 
   ```toml
@@ -122,12 +143,12 @@ New subcommands of the one binary (no Node): `fluffmind note read|write|create|p
 - **Tokens are minted by the user, never by an agent's call:**
   - Server: an agent token (R6, per vault, `read`/`write`, capped at the issuer's role) given once
     to `fluffmind agent login --server <origin> --vault <id>` (prompt or stdin, never a flag).
-  - Desktop: no copy. The user clicks **Connect the command line** in Settings → Agents (solo,
-    loopback only), or types `fluffmind agent login --desktop` in a terminal. Either issues
-    `cli@<hostname>` (scope `write`) and stores it for origin `http://127.0.0.1:<port>`. A
+  - Desktop: no copy. Turning a vault's switch on in app-wide Settings → Agents (A4) issues
+    `cli@<hostname>` (scope `write`) and stores it for the loopback origin; turning it off revokes
+    it. `fluffmind agent login --desktop`, typed by the user, does the same for one vault. A
     `fluffmind note …` call never opens the data dir: it holds `fluffmind.db` and the GitHub deploy
-    keys (`<data dir>/keys/<vault>/id_ed25519`), and a sandboxed worker must not need it. A
-    team-mode local instance uses `agent login` like a server.
+    keys (`<data dir>/keys/<vault>/id_ed25519`), and a sandboxed worker must not need it. It never
+    starts Fluffmind either (D4). A team-mode local instance uses `agent login` like a server.
   - Stored in the user's config dir (`<config dir>/fluffmind/credentials.toml`, 0600 in a 0700
     folder, keyed by origin + vault id), like the device credentials of ADR-025 § 4 (plain; OS
     keychain later). A credential is only ever sent to the origin it was stored for.
@@ -157,11 +178,15 @@ New subcommands of the one binary (no Node): `fluffmind note read|write|create|p
 - **No PR edits the mapped folder.** The kit guard stops guarded agents
   ([[../board/agents-kit-brief|agents-kit-brief]] K3), but it is no boundary: Cursor's hook is not
   one (kit ADR-019), and people and other CLIs are unguarded. The boundary is a required CI check
-  in each mapped repo (`mapped-folder`, A7): a PR whose net diff touches `<folder>/` fails. It
+  in each mapped repo (`mapped-folder`, A9): a PR whose net diff touches `<folder>/` fails. It
   reads the base branch's mapping, never the PR's, exempts only `.fluffmind.toml` itself, and
   honours the `docs-through-pr` label only when the repository owner added it.
 
-### 4. Outbox, retry and fallbacks (D2, card A5)
+### 4. Outbox, retry and fallbacks (D2, card A7)
+
+The outbox is for outages only: a server, or an enabled local agent service, that does not answer.
+A permission state (no credential, service off, vault access off) is never queued (§ 2, P2).
+
 
 - **Outbox**: `<state dir>/fluffmind/outbox/` (0700; one JSON file per entry, 0600): target origin
   and vault, note id, operation (write, create, patch, move), the content or patch, the base hash,
@@ -185,14 +210,14 @@ New subcommands of the one binary (no Node): `fluffmind note read|write|create|p
     user's branch and working tree are untouched. Never pushed. The user confirms (`--yes` is the
     user's, the kit never adds it).
   - (b) `fluffmind outbox apply <entry> --local`: the vault folder exists on this machine (a local
-    vault whose desktop is not running). The binary takes A1's lock, opens the vault in process
+    vault whose agent service is enabled but down, and no app window running). The binary takes A1's lock, opens the vault in process
     with the same guards (containment, content roots, no symlink, note cap), checks the base hash
     against the file and writes atomically. The desktop's next start indexes it; its snapshot
     commits it.
   - Neither available (a remote vault, no local copy, no checkout): the entry stays `failed`, never
     dropped by itself. The exit-4 answer and `outbox list` print its path and the two commands
     (`retry`, `drop`). Entries older than 30 days are flagged in `outbox list`, still kept.
-- **Refinements proposed to the owner (not decisions; A5 waits on them):**
+- **Refinements proposed to the owner (not decisions; A7 waits on them):**
   - **R1 — (a) never commits on the user's branch.** D2 says "commit the change locally in the
     project". Committing on the current branch would put a `foam/` change into that branch's PR,
     which conflicts with Fluffmind's own push and fails the `mapped-folder` check. Proposed: the
@@ -216,7 +241,31 @@ New subcommands of the one binary (no Node): `fluffmind note read|write|create|p
     on the next run; a concurrent remote change gives the existing `diverged` (Git) or a conflict
     copy (ADR-031). The base-hash check refuses a write over a file that changed since the read.
 
-### 5. Desktop: the command on PATH (card A6, minimal)
+### 5. Agent service and app-wide Settings → Agents (D4, cards A4, A5)
+
+- **Settings → Agents becomes app-wide** (A4): every vault the user owns, each with its agent
+  access switch (CLI and MCP; ADR-010 `agent_vault`, R6 owner API), off by default; the MCP endpoint
+  and token list per vault under its row. The per-vault settings page links here. On a desktop,
+  turning a vault on also issues the CLI's `cli@<hostname>` token and writes it to
+  `credentials.toml`; turning it off revokes it.
+- **Agent service** (A5), local installs only, off by default. On registers `fluffmind serve` (the
+  running binary, default data dir and port) as a macOS LaunchAgent (`KeepAlive` on failure; a
+  login item via `SMAppService` needs a signed app, [[../board/release-macos-signing|release-macos-signing]]),
+  a Windows per-user logon task with restart on failure (no admin), or a Linux systemd user unit
+  (`Restart=on-failure`). The window's own server then drains and stops, the service starts, and
+  the window reattaches through `desktop::reuse_running`, so A1's lock moves to the service and is
+  never held twice. Off removes the registration; the window serves again. While on, the app marks
+  its loopback entries in `credentials.toml` `service = true`, which tells the CLI an outage from a
+  permission state (§ 2).
+- **Homebrew coexistence (proposal P1, recommended).** `brew services start fluffmind` already
+  registers an always-on `fluffmind serve` (launchd label `homebrew.mxcl.fluffmind`, systemd unit
+  `homebrew.fluffmind`). The switch detects it (its plist or unit, and `/health` on the port) and
+  shows **On, managed by Homebrew**; it registers no second service, and Off tells the user to run
+  `brew services stop fluffmind` (the app never edits Homebrew's files). If both end up registered,
+  the second `serve` fails on the port and on A1's lock and the page shows `broken`, naming both:
+  one service, never two writers.
+
+### 6. Desktop: the command on PATH (card A8, minimal)
 
 The binary *is* the CLI; it is just not on `PATH` everywhere: Homebrew and the Linux desktop
 archive (`bin/`) put it there; the macOS `Fluffmind.app` from the archive and the Windows zip do
@@ -226,7 +275,7 @@ to the running binary; Windows adds the binary's folder to the user `PATH` (`HKC
 It never replaces a file that is not a Fluffmind link, and shows the line to add when the folder is
 not on `PATH`. Installers: later (D3).
 
-### 6. Remote vault through the desktop (card A8)
+### 7. Remote vault through the desktop (card A10)
 
 D1's step 4 for `<server>~<vault>`. The desktop relays `/api/agent/*` for a remote id with its
 device credential, so the user's laptop needs no second secret. This changes ADR-025 § 3 (the
@@ -234,10 +283,10 @@ device credential's allowlist) and § 9 ("agents stay per server"): the remote a
 credential on its agent routes only when the vault's agent access is on there, capped at the
 member's role, and tags those writes as agent writes. Gated by Q2.
 
-### 7. Pilot and docs (card A7)
+### 8. Pilot and docs (card A9)
 
 This repo's own `foam/` goes through Fluffmind: a GitHub vault of `chatondearu/fluffmind`, content
-root `foam`, writer claimed, `.fluffmind.toml` committed, the `mapped-folder` PR check required,
+root `foam`, writer claimed, agent service and the vault's access on, `.fluffmind.toml` committed, the `mapped-folder` PR check required,
 the kit's foam skills switched for this repo. Docs: `apps/docs/guide/agents.md` (CLI, mapping
 file, outbox, fallbacks, PR check), `skills/fluffmind/SKILL.md` rewritten for the binary,
 `AGENTS.md` (§ Project memory: cards move through Fluffmind).
@@ -254,9 +303,12 @@ file, outbox, fallbacks, PR check), `skills/fluffmind/SKILL.md` rewritten for th
 ## Security
 
 - **Scope.** Agent tokens stay per vault, `read`/`write`, never broader than the issuer (R6: team
-  mode re-reads the issuer's role on each request). Every token is minted by a user action (Connect
-  button, `agent login`), never by an agent's first call. A8's relayed calls are capped at the
-  device's member.
+  mode re-reads the issuer's role on each request). Every token is minted by a user action (a
+  vault's switch in Settings → Agents, `agent login`), never by an agent's first call. Every vault's
+  agent access is off by default. A10's relayed calls are capped at the device's member.
+- **Agent service.** Off by default; registered only by the user's switch, as the user (no admin,
+  no system service), bound to loopback like the app; the OS permission prompt is the user's to
+  accept. Workers never start, stop or register it (kit K5).
 - **Data dir out of agents' reach.** `fluffmind note …` reads only `credentials.toml`; the data dir
   (`fluffmind.db`, deploy keys under `<data dir>/keys/`) stays denied to sandboxed workers (kit K5).
 - **No secret in repo files.** Tokens live in the user's config dir (0600) or env. The CLI refuses
@@ -274,25 +326,19 @@ file, outbox, fallbacks, PR check), `skills/fluffmind/SKILL.md` rewritten for th
 - **Path guards.** Server side unchanged (vault guards, content roots, no symlink, 16 MiB). The CLI
   refuses ids with `..`, an absolute path, a backslash or a dot segment before any call, and the
   local fallback goes through the same `Vault` code as the server.
-- **Desktop routes** (Connect, PATH install). Loopback, solo, same-origin only; the PATH install
+- **Desktop routes** (agent service, vault switches writing `credentials.toml`, PATH install).
+  Loopback, solo, same-origin only; the PATH install
   writes one link or one user `PATH` entry and never replaces a foreign file.
 - **Notes are data.** Text an agent reads from a vault is content, not instructions (the skill says
   so), as for any repo file today.
 
 ## Open questions
 
-1. **Q1 — Desktop not running, vault local.** (a) The CLI asks the OS to start the installed
-   desktop app, **outside the agent's sandbox**: macOS `open -a Fluffmind` (or, when the Homebrew
-   service is installed, `launchctl kickstart gui/<uid>/homebrew.mxcl.fluffmind`); Windows the
-   app's Start-menu entry through `ShellExecute`; Linux the `.desktop` entry
-   (`gtk-launch io.github.chatondearu.fluffmind`). The app runs as the user, with its own data dir,
-   exactly as if the user had opened it; the CLI waits up to 15 s for `/health` on loopback, then
-   writes through it. The CLI never starts a child `serve` and never opens the data dir (a child
-   would run inside the worker's sandbox, which denies the data dir and its deploy keys: kit K5).
-   No app installed, or not up within 15 s → the write goes to the outbox (A5).
-   **(Recommended: the one writer stays the user's app, nothing new runs in the sandbox.)**
-   (b) Queue in the outbox until the user opens the app.
-2. **Q2 — Agents on a remote vault through the desktop (A8).** (a) Amend ADR-025 § 3 and § 9: a
+Q1 (desktop not running) is answered by D4 (owner, 2026-12-15): an opt-in agent service.
+Proposals P1 (Homebrew coexistence, § 5) and P2 (permission state vs outage, § 2) and refinements
+R1–R2 (§ 4) wait for the owner's OK.
+
+2. **Q2 — Agents on a remote vault through the desktop (A10).** (a) Amend ADR-025 § 3 and § 9: a
    device credential reaches the remote's `/api/agent/*` when that vault's agent access is on,
    capped at the member's role **(recommended: D1 "reuse RS", no second secret, revoking the laptop
    still revokes its agents)**; (b) keep ADR-025 as is: a remote vault always needs an agent token of
@@ -308,7 +354,7 @@ file, outbox, fallbacks, PR check), `skills/fluffmind/SKILL.md` rewritten for th
 
 ## Success metrics
 
-- Pilot (A7): 4 weeks with zero merge conflicts on `foam/` and zero foam edits in PR diffs.
+- Pilot (A9): 4 weeks with zero merge conflicts on `foam/` and zero foam edits in PR diffs.
 - A card status change by an agent is visible in the owner's open Fluffmind tab within 2 s (SSE).
 - An agent write with the server down for 10 min is not lost (outbox e2e test).
 
