@@ -32,6 +32,15 @@ struct Instance {
 /// A local solo instance with one vault `notes`; `lock` and `token` as `fluffmind serve` reads
 /// them.
 fn local(lock: Option<(Secret, &str)>, token: Option<&str>) -> Instance {
+    local_linked(lock, token, None)
+}
+
+/// `local`, a desktop whose agent switches write `cli_link`'s credentials file (card A4).
+fn local_linked(
+    lock: Option<(Secret, &str)>,
+    token: Option<&str>,
+    cli_link: Option<agent::CliLink>,
+) -> Instance {
     let dir = tempfile::tempdir().unwrap();
     let vault = dir.path().join("notes");
     let data = dir.path().join("data");
@@ -57,6 +66,7 @@ fn local(lock: Option<(Secret, &str)>, token: Option<&str>) -> Instance {
         lock,
         token: token.map(str::to_string),
         data_dir: Some(data.clone()),
+        cli_link,
         ..Default::default()
     })
     .unwrap();
@@ -1783,6 +1793,55 @@ async fn relayed_agent_calls_keep_the_tokens_vault_and_the_remotes_refusals() {
     assert_eq!(gone.status, StatusCode::BAD_GATEWAY);
     assert_eq!(gone.json()["reason"], "signed-out");
     assert_eq!(stored(&local.data, "dedibox").0, None);
+}
+
+/// Removing a server takes its vaults' agent access, tokens and command-line entries with it:
+/// the same server added again under the same id revives none of them.
+#[tokio::test]
+async fn removing_a_server_revokes_its_vaults_agent_tokens() {
+    let creds = tempfile::tempdir().unwrap();
+    let file = creds.path().join("credentials.toml");
+    let link = agent::CliLink {
+        origin: "http://127.0.0.1:8788".into(),
+        credentials: file.clone(),
+        name: "cli@test".into(),
+    };
+    let (local, remote) = (local_linked(None, None, Some(link)), team());
+    Store::open(&remote.data)
+        .unwrap()
+        .set_agent_enabled("notes", true)
+        .unwrap();
+    let origin = serve(remote.app.clone()).await;
+    add(&local, &origin, "writer@example.org").await;
+    let switch = "/api/vaults/dedibox~notes/agent";
+    let on = json!({ "agentEnabled": true });
+    let on = call(&local.app, request(Method::PATCH, switch, Some(on))).await;
+    assert_eq!(on.status, StatusCode::OK, "{}", on.text);
+    assert!(std::fs::read_to_string(&file)
+        .unwrap()
+        .contains("dedibox~notes"));
+    let token = agent::issue(&local.data, "dedibox~notes", Role::Write, "cli", None).unwrap();
+    let workspace = || agent_call(Method::GET, "/api/agent/workspace", None, &token);
+    assert_eq!(call(&local.app, workspace()).await.status, StatusCode::OK);
+
+    let removed = call(
+        &local.app,
+        request(Method::DELETE, "/api/remotes/dedibox", Some(json!({}))),
+    )
+    .await;
+    assert_eq!(removed.status, StatusCode::OK, "{}", removed.text);
+    let entries = std::fs::read_to_string(&file).unwrap_or_default();
+    assert!(!entries.contains("dedibox~notes"), "{entries}");
+
+    add(&local, &origin, "writer@example.org").await;
+    assert!(
+        stored(&local.data, "dedibox").0.is_some(),
+        "the same id again"
+    );
+    let old = call(&local.app, workspace()).await;
+    assert_eq!(old.status, StatusCode::UNAUTHORIZED, "{}", old.text);
+    let switch = call(&local.app, request(Method::GET, switch, None)).await;
+    assert_eq!(switch.json()["agentEnabled"], false, "{}", switch.text);
 }
 
 /// A reader on the remote: its device's relayed patch is refused there.

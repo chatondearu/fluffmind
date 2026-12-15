@@ -1336,10 +1336,46 @@ async fn remove(
     if let Some(token) = &current.token {
         logout(&*state.remotes.client(&current.origin)?, token).await;
     }
-    store
-        .conn()
-        .execute("DELETE FROM remote WHERE id = ?1", [&id])
+    // Its vaults' agent access and tokens go with it (card A10): a server added again under
+    // the same id, maybe another origin, never revives them.
+    let vaults = {
+        let mut conn = store.conn();
+        let tx = conn.transaction().map_err(db_error)?;
+        tx.execute("DELETE FROM remote WHERE id = ?1", [&id])
+            .map_err(db_error)?;
+        // Not `LIKE`: `_` is a valid id character.
+        let of_server = "substr(vault, 1, length(?1) + 1) = ?1 || '~'";
+        let vaults: Vec<String> = tx
+            .prepare(&format!(
+                "SELECT vault FROM agent_vault WHERE {of_server} \
+                 UNION SELECT vault FROM agent_token WHERE {of_server}"
+            ))
+            .and_then(|mut statement| {
+                statement
+                    .query_map([&id], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()
+            })
+            .map_err(db_error)?;
+        tx.execute(&format!("DELETE FROM agent_vault WHERE {of_server}"), [&id])
+            .map_err(db_error)?;
+        tx.execute(
+            &format!(
+                "UPDATE agent_token SET revoked_at = ?2 WHERE {of_server} AND revoked_at IS NULL"
+            ),
+            params![id, unix_now()],
+        )
         .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        vaults
+    };
+    // The command line's entries for them (a desktop's `cli@<hostname>` tokens).
+    if let Some(link) = state.cli_link() {
+        for vault in &vaults {
+            if let Err(e) = link.disconnect(store, vault) {
+                eprintln!("vault {vault}: command line entry not removed: {e}");
+            }
+        }
+    }
     state.remotes.forget(&current.origin);
     Ok(Json(json!({ "ok": true })))
 }

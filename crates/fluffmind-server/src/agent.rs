@@ -1038,6 +1038,15 @@ pub fn issue(
 /// `<server>~<vault>` in its last list (card A10: the desktop relays its agents' calls).
 fn check_vault(data_dir: &Path, vault: &str) -> Result<(), String> {
     if vault.contains('~') {
+        // As `AppState::remotes_on`, from the data dir (the bind address is `serve`'s, unknown
+        // here): only a solo instance without `[forward_auth]` relays.
+        let relays = !matches!(load_auth(data_dir)?, Auth::Users)
+            && crate::config::load_forward_auth(data_dir)?.is_none();
+        if !relays {
+            return Err(format!(
+                "Vault \"{vault}\" is a remote server's: only a solo desktop instance (no team mode, no [forward_auth]) relays agents to it"
+            ));
+        }
         return match crate::remote::listed(&Store::open(data_dir)?, vault) {
             true => Ok(()),
             false => Err(format!(
@@ -1124,6 +1133,20 @@ mod tests {
         assert_eq!(iso(951_782_400), "2000-02-29T00:00:00.000Z");
         assert_eq!(iso(1_700_000_000), "2023-11-14T22:13:20.000Z");
         assert_eq!(iso(-1), "1969-12-31T23:59:59.000Z");
+    }
+
+    #[test]
+    fn a_remote_vault_token_needs_a_relaying_instance() {
+        let dir = tempfile::tempdir().unwrap();
+        let unknown = check_vault(dir.path(), "srv~notes").unwrap_err();
+        assert!(unknown.contains("Unknown remote vault"), "{unknown}");
+        std::fs::write(
+            dir.path().join("fluffmind.toml"),
+            "[auth]\nmode = \"users\"\n",
+        )
+        .unwrap();
+        let team = check_vault(dir.path(), "srv~notes").unwrap_err();
+        assert!(team.contains("only a solo desktop instance"), "{team}");
     }
 
     #[test]

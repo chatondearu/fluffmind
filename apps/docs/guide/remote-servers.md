@@ -115,7 +115,9 @@ sign-in it already holds: no second secret, and signing the laptop out of the se
 
 The app relays their calls (the agent API only, never MCP) with its device credential. They act
 as you on the server, never above your role there and never above `write`: a reader's agents can
-read, not change. The server tags their writes as agent writes. When the server is offline or
+read, not change. A `read` token you create here for such a vault is enforced by this app only:
+the server sees this computer's sign-in and your role, not the token. The server tags their writes
+as agent writes. Removing the server from Settings → Servers revokes its vaults' agent tokens here. When the server is offline or
 the laptop is signed out of it, a change answers `502` (`offline`, `signed-out`): the command line
 keeps it in its outbox and sends it later. Agent access off on the server is a `403 agent-off`. A
 server older than this app's remote API version (2) shows as incompatible and is never relayed to:
