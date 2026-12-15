@@ -92,6 +92,12 @@ fn team_with(token: Option<&str>) -> Fixture {
         test_module: true,
         // Card A5: given, as `serve` gives it on a desktop; team mode never offers it.
         agent_service: Some(agent_service(root.path())),
+        // Card A8: given too; its link would be `<root>/bin/fluffmind`.
+        cli_path: Some(fluffmind_server::cli_path::CliPath {
+            binary: root.path().join("fluffmind"),
+            folder: root.path().join("bin"),
+            path: None,
+        }),
         ..Default::default()
     })
     .unwrap();
@@ -841,6 +847,9 @@ async fn every_route_but_health_login_and_invitations_needs_an_account() {
             "/api/system/agent-service",
             Some(json!({ "on": true })),
         ),
+        // Card A8: the command on PATH (none in team mode).
+        (Method::GET, "/api/system/cli-path", None),
+        (Method::POST, "/api/system/cli-path", Some(json!({}))),
         (
             Method::PUT,
             "/api/lock",
@@ -946,12 +955,14 @@ async fn every_route_but_health_login_and_invitations_needs_an_account() {
 
 /// RS2 (ADR-025 § 5): a team server never relays to other servers. `/api/remotes*` is an
 /// unknown route: 404 to an admin, 403 to anyone else (as every unknown `/api/*`). So is the
-/// agent service switch (card A5): a desktop's.
+/// agent service switch (card A5) and the command on PATH (card A8): a desktop's.
 #[tokio::test]
 async fn a_team_instance_has_no_remote_servers() {
     let fixture = team();
     let app = &fixture.app;
     let routes = [
+        (Method::GET, "/api/system/cli-path", None),
+        (Method::POST, "/api/system/cli-path", Some(json!({}))),
         (Method::GET, "/api/system/agent-service", None),
         (
             Method::PUT,
@@ -987,6 +998,7 @@ async fn a_team_instance_has_no_remote_servers() {
         }
     }
     assert!(!fixture.root.path().join("agent.plist").exists());
+    assert!(!fixture.root.path().join("bin").exists());
 }
 
 /// Reads SSE `data:` lines from an open event stream until `count` arrived or `wait` ran

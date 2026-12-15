@@ -530,6 +530,17 @@
     },
     "actions": "Actions",
     "agents": {
+      "cli": {
+        "addLine": "Si un nouveau terminal ne trouve pas fluffmind, ajoutez cette ligne au profil de votre shell (par exemple ~/.zshrc) :",
+        "exists": "Un fichier qui n’appartient pas à Fluffmind est déjà là : rien n’a été remplacé.",
+        "install": "Installer la commande fluffmind",
+        "installed": "Installée : un nouveau terminal lance fluffmind ({path}).",
+        "linked": "Installée dans {path}.",
+        "off": "Non installée : un nouveau terminal ne trouve pas la commande fluffmind. L’installation ne demande pas de droits d’administrateur.",
+        "taken": "{path} existe déjà et n’appartient pas à Fluffmind : renommez-le ou supprimez-le, puis installez.",
+        "title": "La commande fluffmind",
+        "translocated": "Déplacez d’abord Fluffmind dans votre dossier Applications et ouvrez-le depuis là."
+      },
       "copyEndpoint": "Copier le point d’accès MCP",
       "copyToken": "Copier le jeton",
       "create": "Créer un jeton",

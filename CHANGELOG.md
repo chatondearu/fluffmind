@@ -12,6 +12,10 @@ All notable changes to Fluffmind are listed here. The format follows
   --vault <id>` stores an agent token, then `fluffmind note read|write|create|patch|query|search|move`
   reads and writes that vault. Every write carries the hash it read. CI can set
   `FLUFFMIND_URL` and `FLUFFMIND_TOKEN` instead.
+- **Install the `fluffmind` command from the app** (card agents-8): on a desktop, Settings →
+  Agents → **Install the fluffmind command** links `~/.local/bin/fluffmind` to the app (macOS,
+  Linux) or adds its folder to your user `PATH` (Windows), with no admin rights. It never
+  replaces a file that is not Fluffmind's.
 
 ### Removed
 

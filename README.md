@@ -128,6 +128,12 @@ no `serve` command) hides the server when `~/.local/bin` comes first in `PATH`
    service counts as one). The window then uses it. See
    [Agent access](apps/docs/guide/agents.md#agent-service).
 
+   **The `fluffmind` command in a terminal:** Homebrew and the Linux desktop archive put it on
+   your `PATH`; for `Fluffmind.app` (moved to Applications first) or the Windows zip, click
+   Settings → Agents → **Install the fluffmind command** (no admin rights: a link
+   `~/.local/bin/fluffmind` on macOS, your user `PATH` on Windows), then open a new terminal. See
+   [Install the command](apps/docs/guide/agents.md#install-the-command).
+
 **Install it as an app (browser):** in Chrome or Edge, the install icon in the address bar (or
 menu → Cast, save and share → Install page as app); in Safari on macOS, File → Add to Dock.
 Fluffmind then opens in its own window with a Dock or taskbar icon. The window needs the server

@@ -81,6 +81,35 @@ turn one off.
 If the app was moved or deleted after you turned the service on, the switch says the service is
 broken: turn it off and on again from the app where it is now.
 
+### Install the command
+
+Homebrew and the Linux desktop archive (`bin/fluffmind`) already put `fluffmind` on your `PATH`.
+The macOS `Fluffmind.app` from a release archive and the Windows zip do not: on a desktop,
+Settings → Agents has **Install the fluffmind command**. It needs no admin rights and installs
+nothing else:
+
+| System | What the button does |
+| ------ | -------------------- |
+| macOS, Linux | links `~/.local/bin/fluffmind` to the app you are running (creating `~/.local/bin` if needed) |
+| Windows | adds the folder of `fluffmind.exe` to your user `PATH` (`HKCU\Environment`), once; terminals opened afterwards find it |
+
+Open a new terminal, then `fluffmind --version`. The status line under the button says where the
+command is. On macOS and Linux, when the app's own `PATH` lacks `~/.local/bin`, it also shows the
+line to add to your shell profile (`~/.zshrc`, `~/.bashrc`, …) if a new terminal does not find
+`fluffmind`:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+It never replaces a file that is not Fluffmind's: if `~/.local/bin/fluffmind` is already
+something else (your own script, a link to another program), the button is off and says so;
+rename or remove that file first. A link left by an older Fluffmind (an app you moved or
+replaced) is replaced. **After you move the app**, click the button again from where it is now
+(Windows: the old folder stays in your `PATH`; remove it in *Edit environment variables for your
+account*). On macOS, move `Fluffmind.app` to Applications before you click: an app opened from
+the folder it was unzipped in runs from a temporary copy, and the button refuses to link to it.
+
 ## 1. Create an agent token
 
 In Settings → Agents (above), or on the machine that runs `fluffmind` (team mode: add
@@ -100,7 +129,9 @@ there's only one token model to manage and revoke.
 ## 2. The CLI is the `fluffmind` binary
 
 There is nothing else to install: the binary that serves Fluffmind is also the CLI
-(Homebrew, the release archives and the image all ship it). No Node.
+(Homebrew, the release archives and the image all ship it). No Node. On a desktop app not
+installed by Homebrew, put it on your `PATH` with one click: [Install the
+command](#install-the-command).
 
 ## 3. Log in once, then read and write
 

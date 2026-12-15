@@ -95,6 +95,24 @@ export function serviceHelp(s: AgentService): string {
   return s.state
 }
 
+/** `GET /api/system/cli-path` (card A8): the `fluffmind` command on PATH. */
+export interface CliPath {
+  installed: boolean
+  /** A file there that is not Fluffmind's: never replaced. */
+  taken: boolean
+  /** The link (macOS, Linux) or the folder added to PATH (Windows). */
+  path: string
+  onPath: boolean
+  /** The shell line that puts the link's folder on PATH, when the app's PATH lacks it. */
+  line: string | null
+}
+
+/** The `settings.agents.cli.*` help key of a status. */
+export function cliHelp(s: CliPath): 'installed' | 'linked' | 'taken' | 'off' {
+  if (s.installed) return s.onPath ? 'installed' : 'linked'
+  return s.taken ? 'taken' : 'off'
+}
+
 /**
  * After the switch, the server that answers the next status call (card A5): `done` once the
  * one asked for answers (the service on, this app off), `failed` when on came back off (the

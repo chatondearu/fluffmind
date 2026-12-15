@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentService } from './settings'
-import { device, filterPeople, isoDay, parseRoots, pickVault, serviceHelp, serviceSettled, span, toMillis, vaultsOfTeam } from './settings'
+import type { AgentService, CliPath } from './settings'
+import { cliHelp, device, filterPeople, isoDay, parseRoots, pickVault, serviceHelp, serviceSettled, span, toMillis, vaultsOfTeam } from './settings'
 
 describe('toMillis', () => {
   it('reads unix seconds and ISO strings', () => {
@@ -85,6 +85,18 @@ describe('agent service', () => {
     expect(serviceSettled(false, null)).toBe('wait')
     expect(serviceSettled(false, ours('running'))).toBe('wait')
     expect(serviceSettled(false, off)).toBe('done')
+  })
+})
+
+describe('cliHelp', () => {
+  const status = (more: Partial<CliPath>): CliPath =>
+    ({ installed: false, taken: false, path: '/h/.local/bin/fluffmind', onPath: true, line: null, ...more })
+
+  it('words each state', () => {
+    expect(cliHelp(status({}))).toBe('off')
+    expect(cliHelp(status({ taken: true }))).toBe('taken')
+    expect(cliHelp(status({ installed: true }))).toBe('installed')
+    expect(cliHelp(status({ installed: true, onPath: false, line: 'export PATH=…' }))).toBe('linked')
   })
 })
 

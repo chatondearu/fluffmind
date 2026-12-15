@@ -14,12 +14,14 @@
 //! The agent CLI (ADR-034 § 2): `fluffmind note …` and `fluffmind agent …` against a server;
 //! `fluffmind outbox …` keeps a change through an outage (ADR-034 § 7).
 //! The agent service (ADR-034 § 9): `serve` registered the OS way from Settings → Agents.
+//! The `fluffmind` command on `PATH` from Settings → Agents (PRD-052 § 6).
 
 pub mod agent;
 pub mod api;
 pub mod attachments;
 pub mod auth;
 pub mod cli;
+pub mod cli_path;
 pub mod config;
 pub mod desktop;
 pub mod forward;
