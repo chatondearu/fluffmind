@@ -37,6 +37,8 @@ pub fn run(
     before_exit: Box<dyn FnOnce()>,
     close: tokio::sync::oneshot::Receiver<()>,
 ) -> Result<Infallible, String> {
+    // Changed only on Linux and the BSDs (below).
+    #[allow(unused_mut)]
     let mut loop_builder = EventLoopBuilder::<UserEvent>::with_user_event();
     #[cfg(any(
         target_os = "linux",
