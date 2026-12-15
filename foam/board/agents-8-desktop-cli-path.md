@@ -1,6 +1,6 @@
 ---
 title: "feat(desktop): one click puts the fluffmind command on PATH (macOS, Windows)"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2026-12-15
 blocked_by: [agents-3-cli-commands]
@@ -8,6 +8,7 @@ blocked_by: [agents-3-cli-commands]
 
 Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 6
 (owner D3, minimal now; installers later on [[desktop-installers]]). Size **S–M**.
+PR: [#357](https://github.com/chatondearu/fluffmind/pull/357).
 
 ## Goal
 
