@@ -201,11 +201,15 @@ retrying later; a change waits in the outbox (§ 5).
 
 A change (`note write`, `create`, `patch`, `move`) is never lost when its instance does not
 answer (no answer at all, or a 502–504, such as a relay's `offline` or `signed-out`). The CLI
-tries again after 1 s, 2 s and 4 s, then keeps the change in the **outbox** and exits `4`:
+tries again after 1 s, 2 s and 4 s (each attempt cut at 5 s, all of them at 15 s: a server that
+hangs holds an agent seconds, not minutes), then keeps the change in the **outbox** and exits `4`:
 
 ```json
-{ "error": "…", "reason": "queued", "queued": "<entry>", "path": "…/<entry>.json", "fallbacks": ["git", "local"] }
+{ "error": "…", "reason": "queued", "kept": true, "queued": "<entry>", "path": "…/<entry>.json", "fallbacks": ["git", "local"] }
 ```
+
+Before sending a change again, the CLI reads the note: an attempt whose answer never came back
+may have landed, and is then reported as done (`landed: true`), never sent twice.
 
 Only an outage is kept: a permission state (§ 4) exits 2 at once, and any other refusal (a
 conflict, a bad id) exits as usual. The outbox is one JSON file per change (0600, in a 0700
@@ -222,10 +226,16 @@ change goes back where it was meant to go.
 At most 500 entries and 256 MiB in all, 16 MiB each; a full outbox keeps nothing and exits 2
 (`reason: "outbox-full"`).
 
-**Every later `note` command sends the waiting changes first**, oldest first (an instance that
-still does not answer is skipped until the next command). While a change to a note waits, a new
-change to that note exits 4 `pending` at once: no second change is stacked behind the first. The
-note id is compared case-folded and in one Unicode form (`docs/A` and `docs/a` are one note).
+**Every later `note` command sends the waiting changes first**, oldest first, one process at a
+time (a lock in the outbox folder; a command that finds another one sending skips it). An instance
+that still does not answer is skipped for the rest of that command, and for a minute by commands
+aimed at another instance. A conflict copy, a refusal or a notice found then is printed on stderr
+as a `{ warning }` line.
+
+While a change to a note waits, a new change to that note exits 4 with `reason: "pending"` and
+`kept: false` at once: **that new change is not saved**; run it again once the waiting one is
+sent or dropped. No second change is stacked behind the first. The note id is compared
+case-folded and in one Unicode form (`docs/A` and `docs/a` are one note).
 
 ```sh
 fluffmind outbox list                 # every entry: status, last error, fallbacks, notices

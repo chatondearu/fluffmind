@@ -1258,9 +1258,16 @@ fn outbox_dir(home: &Path) -> PathBuf {
     state_dir(home).join("fluffmind").join("outbox")
 }
 
+/// The entry files (not the outbox's `.lock`).
 fn outbox_files(home: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(outbox_dir(home))
-        .map(|files| files.flatten().map(|f| f.path()).collect())
+        .map(|files| {
+            files
+                .flatten()
+                .map(|f| f.path())
+                .filter(|p| p.extension().is_some_and(|e| e == "json"))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -1391,6 +1398,12 @@ async fn a_note_with_a_waiting_change_takes_no_other() {
             run.stderr
         );
         assert_eq!(run.err["queued"], moved.err["queued"]);
+        // Never read as kept: the agent must run it again later.
+        assert_eq!(run.err["kept"], false);
+        assert!(run.err["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("This change was NOT kept"));
         assert!(
             started.elapsed() < std::time::Duration::from_secs(1),
             "nothing retried"
@@ -1605,6 +1618,25 @@ async fn the_local_fallback_takes_the_folder_lock_and_the_vault_guards() {
         "# Alpha\n\nLink to [[projects/beta]].\n"
     );
     drop(held);
+    // A folder that is not there is no lock held: another reason.
+    let gone = home.join("gone");
+    write(
+        &gone,
+        "fluffmind.toml",
+        "[[vaults]]\nid = \"default\"\npath = \"/nonexistent/vault\"\n",
+    );
+    let args = [
+        "outbox",
+        "apply",
+        &id,
+        "--local",
+        "--yes",
+        "--data-dir",
+        gone.to_str().unwrap(),
+    ];
+    let missing = cli(home, &[], &args, "").await;
+    assert_eq!(missing.code, 2, "{}", missing.stderr);
+    assert_ne!(missing.err["reason"], "vault-in-use", "{}", missing.stderr);
 
     let applied = apply(id.clone()).await;
     assert_eq!(applied.code, 0, "{}", applied.stderr);
@@ -1656,6 +1688,13 @@ async fn a_replay_over_a_changed_base_saves_a_conflict_copy() {
     start(app, &origin).await;
     let retry = cli(home, &[], &["outbox", "retry"], "").await;
     assert_eq!(retry.code, 0, "{}", retry.stderr);
+    assert!(
+        retry
+            .stderr
+            .contains("kept next to it as alpha.conflict-agent-"),
+        "{}",
+        retry.stderr
+    );
     let entry = &retry.out["entries"][0];
     assert_eq!(entry["status"], "conflict", "{entry}");
     let copy = entry["conflict"].as_str().unwrap();
@@ -1698,4 +1737,154 @@ async fn a_full_outbox_keeps_nothing() {
         run.stderr
     );
     assert_eq!(outbox_files(home).len(), 500);
+}
+
+/// Review of #356: commands run at once (flushes, `outbox retry`) replay an entry once, under
+/// the outbox lock: no spurious conflict copy, no entry saved back after it settled.
+#[tokio::test(flavor = "multi_thread")]
+async fn concurrent_commands_replay_an_entry_once() {
+    let origin = closed_port().await;
+    let (instance, app) = instance_app(&origin);
+    let vault = instance.vault();
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let token = instance.write_token.as_str();
+    store(home, &[(origin.as_str(), "default", token, None)]).await;
+    let base = hash_of(&vault, "alpha.md");
+    let args = [
+        "note", "write", "alpha", "--stdin", "--expect", &base, "--vault", "default",
+    ];
+    let run = cli(home, &[], &args, "# Alpha\n\nOnce.\n").await;
+    assert_eq!(run.code, 4, "{}", run.stderr);
+
+    start(app, &origin).await;
+    let reading = ["note", "read", "alpha", "--vault", "default"];
+    let retry = ["outbox", "retry"];
+    let runs = tokio::join!(
+        cli(home, &[], &reading, ""),
+        cli(home, &[], &retry, ""),
+        cli(home, &[], &reading, ""),
+        cli(home, &[], &retry, ""),
+        cli(home, &[], &reading, ""),
+        cli(home, &[], &retry, ""),
+    );
+    for run in [runs.0, runs.1, runs.2, runs.3, runs.4, runs.5] {
+        assert_eq!(run.code, 0, "{}", run.stderr);
+    }
+    assert_eq!(read(&vault, "alpha.md"), "# Alpha\n\nOnce.\n");
+    let copies: Vec<_> = std::fs::read_dir(&vault)
+        .unwrap()
+        .flatten()
+        .filter(|f| f.file_name().to_string_lossy().contains(".conflict-agent-"))
+        .collect();
+    assert!(copies.is_empty(), "{copies:?}");
+    assert_eq!(outbox_files(home), Vec::<PathBuf>::new());
+}
+
+/// A fake whose first `PUT` of note `n` lands but never answers; a second one is a 409.
+async fn lands_without_answer() -> String {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let landed = Arc::new(AtomicBool::new(false));
+    let seen = landed.clone();
+    let hash = |text: &str| fluffmind_server::vault::content_hash(text);
+    let app = Router::new()
+        .route(
+            "/health",
+            get(|| async { Json(json!({ "ok": true, "app": "fluffmind", "agentApi": 2 })) }),
+        )
+        .route(
+            "/api/agent/notes/n",
+            get(move || {
+                let text = if seen.load(Ordering::SeqCst) {
+                    "new\n"
+                } else {
+                    "old\n"
+                };
+                async move { Json(json!({ "id": "n", "contentHash": hash(text) })) }
+            })
+            .put(move || {
+                let first = !landed.swap(true, Ordering::SeqCst);
+                async move {
+                    if first {
+                        std::future::pending::<()>().await;
+                    }
+                    let body = json!({ "error": "changed", "reason": "conflict" });
+                    (StatusCode::CONFLICT, Json(body)).into_response()
+                }
+            }),
+        );
+    serve(app).await
+}
+
+/// Review of #356: a write whose answer never came back (a timeout) is read before it is sent
+/// again: it landed, so it is a success, not a 409.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_whose_answer_never_came_is_not_sent_twice() {
+    let origin = lands_without_answer().await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let env = [
+        ("FLUFFMIND_URL", origin.as_str()),
+        ("FLUFFMIND_TOKEN", "fm_agent_x"),
+    ];
+    let base = fluffmind_server::vault::content_hash("old\n");
+    let started = std::time::Instant::now();
+    let args = ["note", "write", "n", "--stdin", "--expect", &base];
+    let run = cli(home, &env, &args, "new\n").await;
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.out["landed"], true);
+    assert_eq!(
+        run.out["contentHash"],
+        fluffmind_server::vault::content_hash("new\n")
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    assert_eq!(outbox_files(home), Vec::<PathBuf>::new());
+}
+
+/// Review of #356: a server that accepts and never answers holds a write for the retry budget
+/// (15 s), not minutes, and a later command on another server does not wait on its entry.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_hangs_holds_an_agent_seconds_not_minutes() {
+    let hanging = serve(Router::new().fallback(|| async {
+        std::future::pending::<()>().await;
+        ""
+    }))
+    .await;
+    let instance = instance().await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let token = instance.write_token.as_str();
+    store(
+        home,
+        &[
+            (hanging.as_str(), "slow", "fm_agent_x", None),
+            (instance.origin.as_str(), "default", token, None),
+        ],
+    )
+    .await;
+    let started = std::time::Instant::now();
+    let args = [
+        "note", "write", "n", "--stdin", "--create", "--vault", "slow",
+    ];
+    let run = cli(home, &[], &args, "x").await;
+    assert_eq!(
+        (run.code, &run.err["reason"]),
+        (4, &json!("queued")),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(20),
+        "{:?}",
+        started.elapsed()
+    );
+    let started = std::time::Instant::now();
+    let other = ["note", "read", "alpha", "--vault", "default"];
+    let read_back = cli(home, &[], &other, "").await;
+    assert_eq!(read_back.code, 0, "{}", read_back.stderr);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
 }

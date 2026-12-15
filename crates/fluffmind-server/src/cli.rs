@@ -1028,12 +1028,13 @@ async fn run_note(args: NoteArgs) -> Outcome {
             Call::Change(change)
         }
     };
-    // Changes that waited for an outage go first, oldest first (card A7).
+    let server = server(&args.target, mapping)?;
+    // Changes that waited for an outage go first, oldest first (card A7); a failed flush never
+    // stops the command.
     let outbox = Outbox::here();
     if let Some(outbox) = &outbox {
-        outbox.flush(Which::Waiting).await;
+        let _ = outbox.flush(Which::Waiting, Some(&server.origin)).await;
     }
-    let server = server(&args.target, mapping)?;
     match call {
         Call::Read(path) => server.call(Method::GET, &path, None).await,
         Call::Change(change) => outbox::send(&server, outbox.as_ref(), change, mapping).await,
