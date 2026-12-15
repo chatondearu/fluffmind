@@ -23,7 +23,8 @@ use crate::index::{
     SearchHit, TaggedList, IGNORED_DIRS, MAX_NOTE_BYTES,
 };
 use crate::parser::{
-    frontmatter_text, parse_note, patch_note_file, serialize_note_file, title_or_file_name,
+    body_start, frontmatter_text, parse_note, patch_note_file, serialize_note_file,
+    title_or_file_name,
 };
 use crate::relink::{Kind, Move, Plan, Relink};
 
@@ -102,6 +103,8 @@ pub enum VaultError {
     Conflict(String),
     /// HTTP status, a `reason` the SPA names (ADR-028 § 6), the message.
     Refused(u16, &'static str, String),
+    /// An agent write named a `contentHash` the file no longer has: the current one (PRD-052 § 1).
+    Stale(String),
     Io(std::io::Error),
 }
 
@@ -118,10 +121,13 @@ impl VaultError {
             Self::Invalid(m) | Self::NotFound(m) | Self::Conflict(m) | Self::Refused(_, _, m) => {
                 m.clone()
             }
+            Self::Stale(_) => STALE.to_string(),
             Self::Io(e) => e.to_string(),
         }
     }
 }
+
+pub const STALE: &str = "The note changed since it was read: read it again";
 
 fn invalid(message: &str) -> VaultError {
     VaultError::Invalid(message.to_string())
@@ -178,6 +184,33 @@ fn fold_path(folds_case: bool, path: &str) -> String {
 /// sha256 hex of a file's bytes: the `contentHash` of the save API.
 pub fn content_hash(raw: &str) -> String {
     format!("{:x}", Sha256::digest(raw.as_bytes()))
+}
+
+/// An agent write's precondition (PRD-052 § 1): the file must exist (`409 gone`) and still have
+/// the hash `expected` (`Stale`, with the hash it has).
+fn check_hash(existing: Option<&[u8]>, expected: &str) -> Result<(), VaultError> {
+    let Some(raw) = existing else {
+        return Err(refused(409, "gone", "The note was moved or deleted"));
+    };
+    let hash = bytes_hash(raw);
+    match hash.eq_ignore_ascii_case(expected) {
+        true => Ok(()),
+        false => Err(VaultError::Stale(hash)),
+    }
+}
+
+/// `query_notes`' match: a scalar written as `wanted`, or a list holding one.
+fn holds(value: &Value, wanted: &str) -> bool {
+    let is = |v: &Value| match v {
+        Value::String(s) => s == wanted,
+        Value::Number(n) => n.to_string() == wanted,
+        Value::Bool(b) => b.to_string() == wanted,
+        _ => false,
+    };
+    match value {
+        Value::Array(items) => items.iter().any(is),
+        v => is(v),
+    }
 }
 
 /// The text to write over a file that `had_bom` (a UTF-8 byte order mark) or not: a save keeps
@@ -1367,6 +1400,61 @@ impl Vault {
             .ok_or_else(|| VaultError::NotFound("Note not found".into()))
     }
 
+    /// The agents' `query_notes` (PRD-052 § 1): indexed notes under `folder` (`""`: all) whose
+    /// frontmatter `key` is `value` (a scalar written as that text, or a list holding one), by
+    /// id, each re-read from disk with the hash of the file read; at most `limit`, and whether
+    /// more matched. The index's rules apply: content roots, no symlink, a frontmatter that
+    /// does not parse (`---js`) is no note.
+    pub async fn query_notes(
+        &self,
+        folder: &str,
+        filter: Option<(String, String)>,
+        limit: usize,
+    ) -> Result<(Vec<(NoteSummary, String)>, bool), VaultError> {
+        let folder = folder.trim().trim_end_matches('/');
+        if !folder.is_empty() {
+            join_relative(&self.root, folder, "Folder")?;
+        }
+        let prefix = format!("{folder}/");
+        let wanted = |frontmatter: &Value| match &filter {
+            Some((key, value)) => frontmatter.get(key).is_some_and(|v| holds(v, value)),
+            None => true,
+        };
+        let (notes, _) = self.list_notes().await?;
+        let mut found: Vec<NoteSummary> = notes
+            .into_iter()
+            .filter(|n| (folder.is_empty() || n.id.starts_with(&prefix)) && wanted(&n.frontmatter))
+            .collect();
+        found.sort_by(|a, b| a.id.cmp(&b.id));
+        let root = self.root.clone();
+        let mut rows = Vec::new();
+        for note in found {
+            if rows.len() == limit {
+                return Ok((rows, true));
+            }
+            let path = root.join(format!("{}.md", note.id));
+            let raw = tokio::task::spawn_blocking(move || read_lossy(&path))
+                .await
+                .map_err(std::io::Error::other)?;
+            // Changed or gone since the index saw it: answered as it is now, or left out.
+            let Ok(raw) = raw else { continue };
+            let Ok(parsed) = parse_note(&raw) else {
+                continue;
+            };
+            if !wanted(&parsed.frontmatter) {
+                continue;
+            }
+            let hash = content_hash(&raw);
+            let summary = NoteSummary {
+                title: title_or_file_name(parsed.title, &note.id),
+                id: note.id,
+                frontmatter: parsed.frontmatter,
+            };
+            rows.push((summary, hash));
+        }
+        Ok((rows, false))
+    }
+
     pub async fn graph(&self) -> Result<Graph, VaultError> {
         self.with_index(Index::graph).await
     }
@@ -1765,21 +1853,113 @@ impl Vault {
             .await
     }
 
-    /// Returns whether the note was created.
-    pub async fn write_note(&self, id: &str, content: &str) -> Result<bool, VaultError> {
+    /// The whole file as given. With `expected` (an agent's `contentHash`, PRD-052 § 1) the file
+    /// on disk must still have that hash (`Stale`), and a missing note is `409 gone`. Returns
+    /// whether the note was created and the text written.
+    pub async fn write_note(
+        &self,
+        id: &str,
+        content: &str,
+        expected: Option<&str>,
+    ) -> Result<(bool, String), VaultError> {
         self.writable(id)?;
         let _guard = self.lock.lock().await;
         let path = self.note_path(id).await?;
-        let had_bom = match tokio::fs::read(&path).await {
-            Ok(raw) => Some(raw.starts_with("\u{feff}".as_bytes())),
+        let existing = match tokio::fs::read(&path).await {
+            Ok(raw) => Some(raw),
             Err(e) if e.kind() == ErrorKind::NotFound => None,
             Err(e) => return Err(e.into()),
         };
+        if let Some(expected) = expected {
+            check_hash(existing.as_deref(), expected)?;
+        }
+        let had_bom = existing
+            .as_deref()
+            .map(|raw| raw.starts_with("\u{feff}".as_bytes()));
         let created = !exists(&path).await?;
         let content = keep_bom(had_bom, content.to_string());
         write_atomic(&path, content.as_bytes()).await?;
         self.index.note_changed(&path);
-        Ok(created)
+        Ok((created, content))
+    }
+
+    /// Sets and removes top-level frontmatter keys of an existing note whose file still has the
+    /// hash `expected`, through `patch_note_file` alone (PRD-052 § 1): the body and the untouched
+    /// keys keep their bytes. Never `save_note`'s fallback that writes the block anew: a block it
+    /// cannot patch in place is `400 frontmatter-style`, nothing written. Returns the text.
+    pub async fn patch_frontmatter(
+        &self,
+        id: &str,
+        set: &Map<String, Value>,
+        unset: &[String],
+        expected: &str,
+    ) -> Result<String, VaultError> {
+        self.writable(id)?;
+        let _guard = self.lock.lock().await;
+        let path = self.note_path(id).await?;
+        let raw = match tokio::fs::read(&path).await {
+            Ok(raw) => Some(raw),
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        check_hash(raw.as_deref(), expected)?;
+        let raw = String::from_utf8(raw.unwrap_or_default())
+            .map_err(|_| invalid("The note is not UTF-8 text"))?;
+        let style = |why: &str| {
+            refused(
+                400,
+                "frontmatter-style",
+                &format!("The frontmatter cannot be patched in place ({why}): write the whole note instead"),
+            )
+        };
+        let mut target = match parse_note(&raw).map(|note| note.frontmatter) {
+            Ok(Value::Object(map)) => map,
+            _ => return Err(style("it does not parse")),
+        };
+        for key in unset {
+            target.shift_remove(key);
+        }
+        for (key, value) in set {
+            target.insert(key.clone(), value.clone());
+        }
+        let patched = patch_note_file(&raw, &raw[body_start(&raw)..], Some(&target))
+            .map_err(|why| style(why.unwrap_or("it has no frontmatter block to keep")))?;
+        if patched != raw {
+            write_atomic(&path, patched.as_bytes()).await?;
+            self.index.note_changed(&path);
+        }
+        Ok(patched)
+    }
+
+    /// Appends `line` to the body of note `id` (created with a `# Tasks` heading when missing)
+    /// under one vault lock, the frontmatter kept as `save_note` keeps it. Returns whether the
+    /// note was created and the body written.
+    pub async fn append_task(&self, id: &str, line: &str) -> Result<(bool, String), VaultError> {
+        self.writable(id)?;
+        let _guard = self.lock.lock().await;
+        let path = self.note_path(id).await?;
+        let body = match tokio::fs::read_to_string(&path).await {
+            Ok(raw) => match parse_note(&raw) {
+                Ok(note) => format!("{}\n{line}\n", note.content.trim_end()),
+                // A frontmatter the parser refuses is never dropped by a task.
+                Err(_) => {
+                    return Err(invalid(
+                        "The note's frontmatter cannot be kept: fix it first",
+                    ))
+                }
+            },
+            Err(e) if e.kind() == ErrorKind::NotFound => format!("# Tasks\n\n{line}\n"),
+            Err(e) => return Err(e.into()),
+        };
+        let save = Save {
+            body: &body,
+            frontmatter: None,
+            frontmatter_text: None,
+            expected_hash: None,
+            create_only: false,
+        };
+        let (created, _) = self.save_locked(id, save).await?;
+        Ok((created, body))
     }
 
     /// Body + frontmatter into one file, checked and written under the vault lock.
@@ -1787,6 +1967,11 @@ impl Vault {
     pub async fn save_note(&self, id: &str, save: Save<'_>) -> Result<(bool, String), VaultError> {
         self.writable(id)?;
         let _guard = self.lock.lock().await;
+        self.save_locked(id, save).await
+    }
+
+    /// `save_note` for a caller that holds the vault lock.
+    async fn save_locked(&self, id: &str, save: Save<'_>) -> Result<(bool, String), VaultError> {
         let path = self.note_path(id).await?;
         let existing = match tokio::fs::read_to_string(&path).await {
             Ok(raw) => Some(raw),
@@ -2369,14 +2554,20 @@ mod tests {
         std::fs::write(root.join("bom.md"), "\u{feff}---\r\na: 1\r\n---\r\nOld\r\n").unwrap();
         std::fs::write(root.join("plain.md"), "Old\n").unwrap();
         vault
-            .write_note("bom", "---\r\na: 2\r\n---\r\nNew\r\n")
+            .write_note("bom", "---\r\na: 2\r\n---\r\nNew\r\n", None)
             .await
             .unwrap();
         assert_eq!(read("bom.md"), "\u{feff}---\r\na: 2\r\n---\r\nNew\r\n");
-        vault.write_note("plain", "\u{feff}New\n").await.unwrap();
+        vault
+            .write_note("plain", "\u{feff}New\n", None)
+            .await
+            .unwrap();
         assert_eq!(read("plain.md"), "New\n");
         // A new file is written as given.
-        vault.write_note("new", "\u{feff}New\n").await.unwrap();
+        vault
+            .write_note("new", "\u{feff}New\n", None)
+            .await
+            .unwrap();
         assert_eq!(read("new.md"), "\u{feff}New\n");
     }
 }

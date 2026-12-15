@@ -318,6 +318,23 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
         (get.clone(), "/api/agent/notes/secret", None),
         (get.clone(), "/api/agent/notes/secret/backlinks", None),
         (Method::PUT, "/api/agent/notes/secret", note),
+        // Agent API 2 (card agents-2-api-gaps).
+        (get.clone(), "/api/agent/notes?where=status%3Dready", None),
+        (
+            Method::POST,
+            "/api/agent/notes",
+            Some(json!({ "id": "pwned", "content": "pwned" })),
+        ),
+        (
+            Method::PATCH,
+            "/api/agent/notes/secret/frontmatter",
+            Some(json!({ "set": { "a": 1 }, "expectedContentHash": "0".repeat(64) })),
+        ),
+        (
+            Method::POST,
+            "/api/agent/notes/secret/move",
+            Some(json!({ "to": "pwned" })),
+        ),
         (get.clone(), "/api/agent/graph", None),
         (
             Method::POST,
@@ -1232,7 +1249,7 @@ async fn a_device_login_answers_a_bearer_and_no_cookie() {
         let health = json_of(&call(app, request(&Method::GET, "/health", None, None)).await);
         assert_eq!(
             health,
-            json!({ "ok": true, "app": "fluffmind", "api": 1, "signIn": secret.name(), "relink": true, "attachmentWrites": true })
+            json!({ "ok": true, "app": "fluffmind", "api": 1, "signIn": secret.name(), "relink": true, "attachmentWrites": true, "agentApi": 2 })
         );
         let answer = call(app, device_login(value, json!("Laptop"))).await;
         assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);

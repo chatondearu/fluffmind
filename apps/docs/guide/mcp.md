@@ -10,11 +10,18 @@ Fluffmind exposes vault tools over [Model Context Protocol](https://modelcontext
 | ---- | ----------- |
 | `get_workspace` | Confirm the bound vault + token scope |
 | `search_notes` | Search by title or id |
-| `read_note` | Read markdown + frontmatter |
-| `write_note` | Create/update a note (write scope) |
+| `read_note` | Read markdown + frontmatter, with the file's `contentHash` |
+| `write_note` | Create/update a note (write scope); with `expected_content_hash`, only over the file you read |
+| `create_note` | Create a note, never over an existing one: from `content` / `frontmatter`, or a vault `template` (write scope) |
+| `patch_frontmatter` | Set / unset properties in place, `expected_content_hash` required (write scope) |
+| `query_notes` | Notes under a `folder` matching `where: "key=value"`, with their `contentHash` |
+| `move_note` | Move or rename a note, links rewritten (write scope) |
 | `list_backlinks` | Incoming wikilinks |
 | `get_graph` | Vault link graph |
 | `create_task` | Append `- [ ]` task (write scope; default note: `inbox/tasks`) |
+
+The rules of each tool (conflicts, refusals) are the REST routes' of the same name: see
+[REST reference](/guide/agents#rest-reference).
 
 ## Remote HTTP
 

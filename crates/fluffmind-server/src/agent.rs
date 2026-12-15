@@ -10,7 +10,10 @@
 //!
 //! Agents (bearer token): `GET /api/agent/workspace`, `GET /api/agent/notes/search?q=&limit=`,
 //! `GET /api/agent/notes/{*id}` (`…/backlinks` for its backlinks), `PUT /api/agent/notes/{*id}`
-//! (`{ content }`), `GET /api/agent/graph`, `POST /api/agent/tasks` (`{ content, noteId? }`).
+//! (`{ content, expectedContentHash? }`), `GET /api/agent/graph`, `POST /api/agent/tasks`
+//! (`{ content, noteId? }`); agent API 2 (PRD-052 § 1): `POST /api/agent/notes` (create),
+//! `GET /api/agent/notes?folder=&where=&keys=&limit=` (query), `PATCH …/notes/{*id}/frontmatter`,
+//! `POST …/notes/{*id}/move`.
 //! Vault owners: `GET|PATCH /api/vaults/{vault}/agent` (`{ agentEnabled }`),
 //! `POST /api/vaults/{vault}/agent/tokens` (`{ name, scope }`),
 //! `DELETE /api/vaults/{vault}/agent/tokens/{id}` (the UI-9 Agents screen will call them).
@@ -29,13 +32,13 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Extension, Json, Router};
 use rusqlite::{params, OptionalExtension};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::auth::{client_key, locked_out, random_token, token_key, unix_now, Limiter, Store};
 use crate::config::{load_auth, load_entries, Auth, DEFAULT_VAULT_ID};
 use crate::forward::client_ip;
-use crate::mcp;
-use crate::server::{json_body, ApiError, AppState, Shared};
+use crate::mcp::{self, ToolError};
+use crate::server::{json_body, required_str, ApiError, AppState, Shared};
 use crate::team::{db, Member, Role};
 
 const TOKEN_PREFIX: &str = "fm_agent_";
@@ -400,7 +403,14 @@ pub(crate) fn routes() -> Router<Shared> {
         .route("/api/agent/graph", get(graph))
         .route("/api/agent/tasks", post(task))
         .route("/api/agent/notes/search", get(search))
-        .route("/api/agent/notes/{*id}", get(read_note).put(write_note))
+        .route("/api/agent/notes", get(query).post(create_note))
+        .route(
+            "/api/agent/notes/{*id}",
+            get(read_note)
+                .put(write_note)
+                .post(move_note)
+                .patch(patch_frontmatter),
+        )
         .route("/api/vaults/{vault}/agent", get(status).patch(enable))
         .route("/api/vaults/{vault}/agent/tokens", post(create_token))
         .route(
@@ -469,20 +479,144 @@ async fn read_note(
     }
 }
 
+/// `expectedContentHash` of a body: absent, or a string (checked by the tool).
+fn expected_hash(body: &Value) -> Result<Option<&str>, ApiError> {
+    match body.get("expectedContentHash") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(hash)) => Ok(Some(hash)),
+        Some(_) => Err(ApiError::bad_request(
+            "\"expectedContentHash\" must be a sha256 hex digest",
+        )),
+    }
+}
+
+/// `{ content, expectedContentHash? }` → `{ committed, pushed, contentHash }`.
 async fn write_note(
     State(state): State<Shared>,
     Extension(auth): Extension<AgentAuth>,
     UrlPath(id): UrlPath<String>,
     body: Result<Bytes, BytesRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, ToolError> {
     mcp::require_write(&auth)?;
     let body = json_body(body)?;
     let content = body
         .get("content")
         .and_then(Value::as_str)
         .ok_or_else(|| ApiError::bad_request("Missing \"content\" in request body"))?;
-    mcp::write_note(&state, &auth, &id, content).await?;
-    Ok(Json(json!({ "committed": false, "pushed": false })))
+    let hash = mcp::write_note(&state, &auth, &id, content, expected_hash(&body)?).await?;
+    Ok(Json(
+        json!({ "committed": false, "pushed": false, "contentHash": hash }),
+    ))
+}
+
+/// `{ id, content?, frontmatter?, template? }` → `{ id, contentHash }` (`mcp::create_note`).
+async fn create_note(
+    State(state): State<Shared>,
+    Extension(auth): Extension<AgentAuth>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    mcp::require_write(&auth)?;
+    let body = json_body(body)?;
+    let id = required_str(&body, "id")?;
+    let text = |key: &str| match body.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.as_str())),
+        Some(_) => Err(ApiError::bad_request(&format!(
+            "\"{key}\" must be a string"
+        ))),
+    };
+    let frontmatter = match body.get("frontmatter") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(map)) => Some(map),
+        Some(_) => {
+            return Err(ApiError::bad_request(
+                "\"frontmatter\" must be a plain object",
+            ))
+        }
+    };
+    let (content, template) = (text("content")?, text("template")?);
+    Ok(Json(
+        mcp::create_note(&state, &auth, id, content, frontmatter, template).await?,
+    ))
+}
+
+/// `GET /api/agent/notes?folder=&where=key=value&keys=a,b&limit=` (`mcp::query_notes`; `limit`
+/// defaults to 1 000 and is clamped to 1–1 000).
+async fn query(
+    State(state): State<Shared>,
+    Extension(auth): Extension<AgentAuth>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let keys: Vec<String> = params
+        .get("keys")
+        .map(|keys| {
+            keys.split(',')
+                .map(str::trim)
+                .filter(|k| !k.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let limit = params
+        .get("limit")
+        .and_then(|l| l.trim().parse().ok())
+        .unwrap_or(mcp::MAX_QUERY);
+    let folder = params.get("folder").map_or("", String::as_str);
+    let filter = params.get("where").map(String::as_str);
+    bounded(mcp::query_notes(&state, &auth, folder, filter, &keys, limit).await?)
+}
+
+/// `POST …/notes/{id}/move` `{ to }` → `{ id, links }` (`mcp::move_note`); other `POST`s on a
+/// note are not routes.
+async fn move_note(
+    State(state): State<Shared>,
+    Extension(auth): Extension<AgentAuth>,
+    UrlPath(id): UrlPath<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let Some(id) = id.strip_suffix("/move").filter(|note| !note.is_empty()) else {
+        return Err(ApiError::not_found("Not found"));
+    };
+    mcp::require_write(&auth)?;
+    let body = json_body(body)?;
+    let to = required_str(&body, "to")?;
+    Ok(Json(mcp::move_note(&state, &auth, id, to).await?))
+}
+
+/// `PATCH …/notes/{id}/frontmatter` `{ set?, unset?, expectedContentHash }` → `{ id, contentHash }`
+/// (`mcp::patch_frontmatter`).
+async fn patch_frontmatter(
+    State(state): State<Shared>,
+    Extension(auth): Extension<AgentAuth>,
+    UrlPath(id): UrlPath<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ToolError> {
+    let Some(id) = id
+        .strip_suffix("/frontmatter")
+        .filter(|note| !note.is_empty())
+    else {
+        return Err(ApiError::not_found("Not found").into());
+    };
+    mcp::require_write(&auth)?;
+    let body = json_body(body)?;
+    let set = match body.get("set") {
+        None | Some(Value::Null) => Map::new(),
+        Some(Value::Object(map)) => map.clone(),
+        Some(_) => return Err(ApiError::bad_request("\"set\" must be an object").into()),
+    };
+    let unset: Vec<String> = match body.get("unset") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(keys)) if keys.iter().all(Value::is_string) => keys
+            .iter()
+            .filter_map(|k| k.as_str().map(str::to_string))
+            .collect(),
+        Some(_) => return Err(ApiError::bad_request("\"unset\" must be a list of strings").into()),
+    };
+    let expected = expected_hash(&body)?.ok_or_else(|| {
+        ApiError::bad_request("\"expectedContentHash\" is required: read the note first")
+    })?;
+    let hash = mcp::patch_frontmatter(&state, &auth, id, &set, &unset, expected).await?;
+    Ok(Json(json!({ "id": id, "contentHash": hash })))
 }
 
 async fn task(

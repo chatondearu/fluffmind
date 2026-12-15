@@ -1,8 +1,8 @@
 ---
 title: "fix(server): a changed frontmatter key keeps its inline comment and list style"
-status: review
+status: done
 priority: P2
-updated: 2026-12-13
+updated: 2026-12-15
 blocked_by: []
 ---
 

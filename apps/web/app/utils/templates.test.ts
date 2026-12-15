@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { parseDocument } from 'yaml'
 
 import { fromTemplate } from './daily-note'
+import cases from './fixtures/template-render.json'
 import { expandTemplate, mergeFrontmatter, templatesOf, undoMerge, withoutTitleHeading } from './templates'
 
 // Tuesday 8 December 2026, 09:05:03 local time (ISO week 50).
@@ -76,6 +77,15 @@ describe('expandTemplate', () => {
 
   it('expands inside the frontmatter, unquoted', () => {
     expect(en('---\ndate: {{date}}\n---\n# {{title}}\n')).toBe('---\ndate: 2026-12-08\n---\n# Untitled\n')
+  })
+})
+
+describe('expandTemplate, the table shared with the binary', () => {
+  // `crates/fluffmind-server/src/templates.rs` (the agents' create_note) runs the same table;
+  // `now` is local time, `[y, m, d, h, min, s]`, 8 December 2026 09:05:03 when absent.
+  it.each(cases as { case: string, text: string, title?: string, now?: number[], expected: string }[])('$case', ({ text, title, now, expected }) => {
+    const [y, m, d, h, min, s] = now ?? [2026, 12, 8, 9, 5, 3]
+    expect(expandTemplate(text, { title: title ?? 'Untitled', now: new Date(y!, m! - 1, d, h, min, s), locale: 'en' })).toBe(expected)
   })
 })
 

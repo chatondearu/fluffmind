@@ -158,7 +158,18 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   (`fluffmind mcp --vault <path|id>`, write scope, no token; it opens that one vault and exits
   non-zero, "Fluffmind is running on this vault: use `<url>/api/mcp`", when another process
   holds its folder lock, card agents-1 below), and the agent REST API of
-  `packages/cli` (`/api/agent/*`), the 7 Node tools with the same names and schemas. Both take
+  `packages/cli` (`/api/agent/*`), the 7 Node tools with the same names and schemas. Agent API 2
+  (card agents-2-api-gaps, PRD-052 § 1; `/health` `agentApi: 2`): `read_note` answers
+  `contentHash`; `write_note` takes `expectedContentHash` (`Vault::write_note`: mismatch `409
+  conflict` + `contentHash`, `VaultError::Stale`; missing note `409 gone`); `create_note`
+  (`POST /api/agent/notes`, create-only `409 exists`, `template` under the templates folder
+  rendered by `templates.rs::render`, the SPA's `expandTemplate` on one case table,
+  `apps/web/app/utils/fixtures/template-render.json`, run by `cargo test` and `vitest`);
+  `patch_frontmatter` (`PATCH …/notes/{*id}/frontmatter`, `Vault::patch_frontmatter`:
+  `patch_note_file` only, never `save_note`'s fallback, else `400 frontmatter-style`);
+  `query_notes` (`GET /api/agent/notes?folder=&where=&keys=&limit=`, ≤ 1 000);
+  `move_note` (`POST …/notes/{*id}/move`, `server.rs::move_item`); `create_task` reads and saves
+  under one lock (`Vault::append_task`). Both take
   an agent token only (`fm_agent_…`, never a session: `server::Need::Agent`), stored as
   SHA-256 in table `agent_token`, per vault, `read`/`write`; a vault owner turns agent access on
   and manages tokens at `/api/vaults/{vault}/agent[/tokens[/{id}]]` (Settings → Agents since UI-9) or

@@ -20,6 +20,14 @@ use tower::ServiceExt;
 
 const PASSWORD: &str = "correct horse battery";
 
+fn sha256(text: &str) -> String {
+    fluffmind_server::vault::content_hash(text)
+}
+
+fn read(root: &Path, rel: &str) -> String {
+    std::fs::read_to_string(root.join(rel)).unwrap()
+}
+
 fn write(root: &Path, rel: &str, content: &str) {
     let path = root.join(rel);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -125,9 +133,10 @@ async fn write_note_persists_content() {
             json!({ "id": "gamma", "content": "# Gamma\n\nCreated via MCP.\n" }),
         )
         .await;
+    let hash = sha256("# Gamma\n\nCreated via MCP.\n");
     assert_eq!(
         written,
-        Ok(json!({ "id": "gamma", "committed": false, "pushed": false }))
+        Ok(json!({ "id": "gamma", "committed": false, "pushed": false, "contentHash": hash }))
     );
     let note = mcp
         .call("read_note", json!({ "id": "gamma" }))
@@ -271,7 +280,10 @@ fn the_binary_serves_mcp_over_stdio() {
     );
     assert_eq!(init["result"]["serverInfo"]["name"], "fluffmind");
     let list = rpc(2, "tools/list", json!({}));
-    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 7);
+    assert_eq!(
+        list["result"]["tools"].as_array().unwrap().len(),
+        tools().len()
+    );
     let written = rpc(
         3,
         "tools/call",
@@ -587,7 +599,10 @@ async fn the_rest_api_answers_like_node() {
         &token,
     )
     .await;
-    assert_eq!(put.json(), json!({ "committed": false, "pushed": false }));
+    assert_eq!(
+        put.json(),
+        json!({ "committed": false, "pushed": false, "contentHash": sha256("# New\n") })
+    );
     assert_eq!(
         std::fs::read_to_string(fixture.root.join("a/dir/new note.md")).unwrap(),
         "# New\n"
@@ -635,9 +650,40 @@ async fn a_read_token_cannot_write() {
     )
     .await;
     assert_eq!(task.status, StatusCode::FORBIDDEN);
+    let hash = sha256("# Alpha\n\nLink to [[beta]].\n");
+    for (method, uri, body) in [
+        (
+            Method::POST,
+            "/api/agent/notes",
+            json!({ "id": "new", "content": "x" }),
+        ),
+        (
+            Method::PATCH,
+            "/api/agent/notes/alpha/frontmatter",
+            json!({ "set": { "a": 1 }, "expectedContentHash": hash }),
+        ),
+        (
+            Method::POST,
+            "/api/agent/notes/alpha/move",
+            json!({ "to": "moved" }),
+        ),
+    ] {
+        let answer = send(app, method.clone(), uri, body, &read).await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN, "{method} {uri}");
+        assert!(answer.text.contains("read-only"), "{}", answer.text);
+    }
+    // Reads still answer.
+    let listed = get(app, "/api/agent/notes", &read).await;
+    assert_eq!(listed.json()["notes"].as_array().unwrap().len(), 2);
     for (name, arguments) in [
         ("write_note", json!({ "id": "alpha", "content": "pwned" })),
         ("create_task", json!({ "text": "x" })),
+        ("create_note", json!({ "id": "new" })),
+        (
+            "patch_frontmatter",
+            json!({ "id": "alpha", "set": { "a": 1 }, "expected_content_hash": hash }),
+        ),
+        ("move_note", json!({ "id": "alpha", "to": "moved" })),
     ] {
         let answer = mcp_call(
             app,
@@ -656,6 +702,485 @@ async fn a_read_token_cannot_write() {
     let alpha = std::fs::read_to_string(fixture.root.join("a/alpha.md")).unwrap();
     assert_eq!(alpha, "# Alpha\n\nLink to [[beta]].\n");
     assert!(!fixture.root.join("a/inbox").exists());
+    assert!(!fixture.root.join("a/new.md").exists() && !fixture.root.join("a/moved.md").exists());
+}
+
+// --- Agent API 2 (PRD-052 § 1, card agents-2-api-gaps) ----------------------------------------
+
+#[tokio::test]
+async fn a_stale_hash_is_a_conflict_and_a_moved_note_is_gone() {
+    let fixture = solo();
+    let (app, root) = (&fixture.app, &fixture.root);
+    let cookie = session(app).await;
+    let token = token(app, &cookie, "a", "write").await;
+
+    let note = get(app, "/api/agent/notes/beta", &token).await.json();
+    let first = note["contentHash"].as_str().unwrap().to_string();
+    assert_eq!(first, sha256("# Beta\n"));
+    let put = |content: &str, hash: &str| {
+        send(
+            app,
+            Method::PUT,
+            "/api/agent/notes/beta",
+            json!({ "content": content, "expectedContentHash": hash }),
+            &token,
+        )
+    };
+    let saved = put("# Beta\n\nv2\n", &first).await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.text);
+    let second = saved.json()["contentHash"].as_str().unwrap().to_string();
+    assert_eq!(second, sha256("# Beta\n\nv2\n"));
+
+    // The hash read before that save is stale now: refused, the file kept as it is.
+    let stale = put("# Beta\n\nlost\n", &first).await;
+    assert_eq!(stale.status, StatusCode::CONFLICT, "{}", stale.text);
+    assert_eq!(stale.json()["reason"], "conflict");
+    assert_eq!(stale.json()["contentHash"], second.as_str());
+    assert_eq!(read(root, "a/beta.md"), "# Beta\n\nv2\n");
+    let bad = put("x", "not-a-hash").await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+
+    // MCP names the current hash in its error.
+    let error = mcp(&root.join("a"), Role::Write)
+        .call(
+            "write_note",
+            json!({ "id": "beta", "content": "lost", "expected_content_hash": first }),
+        )
+        .await
+        .unwrap_err();
+    assert!(error.contains(&second), "{error}");
+
+    // Moved: a write with a hash never recreates the old note.
+    let moved = send(
+        app,
+        Method::POST,
+        "/api/agent/notes/beta/move",
+        json!({ "to": "archive/beta" }),
+        &token,
+    )
+    .await;
+    assert_eq!(moved.status, StatusCode::OK, "{}", moved.text);
+    let gone = put("# Beta\n\nlost\n", &second).await;
+    assert_eq!(gone.status, StatusCode::CONFLICT, "{}", gone.text);
+    assert_eq!(gone.json()["reason"], "gone");
+    assert!(!root.join("a/beta.md").exists());
+    // Without a hash a write still creates (R6 behaviour).
+    let plain = send(
+        app,
+        Method::PUT,
+        "/api/agent/notes/beta",
+        json!({ "content": "# Again\n" }),
+        &token,
+    )
+    .await;
+    assert_eq!(plain.status, StatusCode::OK);
+    assert_eq!(read(root, "a/beta.md"), "# Again\n");
+}
+
+#[tokio::test]
+async fn create_note_never_overwrites_and_renders_templates() {
+    let dir = vault();
+    let root = dir.path();
+    write(
+        root,
+        "templates/card.md",
+        "---\nstatus: backlog # new cards\ncreated: {{date:YYYY}}\nfoam_template:\n  name: Card\n---\n# {{title}}\n\n$FOAM_SLUG\n",
+    );
+    let mcp = mcp(root, Role::Write);
+
+    let taken = mcp
+        .call("create_note", json!({ "id": "alpha", "content": "pwned" }))
+        .await
+        .unwrap_err();
+    assert!(taken.contains("already exists"), "{taken}");
+    assert_eq!(read(root, "alpha.md"), "# Alpha\n\nLink to [[beta]].\n");
+
+    let created = mcp
+        .call(
+            "create_note",
+            json!({ "id": "notes/plain", "content": "Body\n", "frontmatter": { "status": "ready" } }),
+        )
+        .await
+        .unwrap();
+    let raw = read(root, "notes/plain.md");
+    assert_eq!(raw, "---\nstatus: ready\n---\nBody\n");
+    assert_eq!(created["contentHash"], sha256(&raw));
+
+    mcp.call(
+        "create_note",
+        json!({ "id": "board/My Card", "template": "card" }),
+    )
+    .await
+    .unwrap();
+    let year = fluffmind_server::templates::Moment::now().year;
+    assert_eq!(
+        read(root, "board/My Card.md"),
+        format!("---\nstatus: backlog # new cards\ncreated: {year}\n---\n# My Card\n\nmy-card\n")
+    );
+
+    for template in ["/etc/passwd", "../alpha.md", "a/../../b", "a\\b", ""] {
+        let error = mcp
+            .call("create_note", json!({ "id": "t", "template": template }))
+            .await
+            .unwrap_err();
+        assert!(error.contains("templates folder"), "{template}: {error}");
+    }
+    let missing = mcp
+        .call("create_note", json!({ "id": "t", "template": "nope.md" }))
+        .await
+        .unwrap_err();
+    assert!(missing.contains("Template not found"), "{missing}");
+    let both = mcp
+        .call(
+            "create_note",
+            json!({ "id": "t", "template": "card.md", "content": "x" }),
+        )
+        .await
+        .unwrap_err();
+    assert!(both.contains("excludes"), "{both}");
+    assert!(!root.join("t.md").exists());
+}
+
+#[tokio::test]
+async fn a_create_on_an_existing_id_is_a_409_exists_over_rest() {
+    let fixture = solo();
+    let app = &fixture.app;
+    let cookie = session(app).await;
+    let token = token(app, &cookie, "a", "write").await;
+    let taken = send(
+        app,
+        Method::POST,
+        "/api/agent/notes",
+        json!({ "id": "beta", "content": "pwned" }),
+        &token,
+    )
+    .await;
+    assert_eq!(taken.status, StatusCode::CONFLICT);
+    assert_eq!(taken.json()["reason"], "exists");
+    assert_eq!(read(&fixture.root, "a/beta.md"), "# Beta\n");
+    let created = send(
+        app,
+        Method::POST,
+        "/api/agent/notes",
+        json!({ "id": "gamma", "content": "# Gamma\n" }),
+        &token,
+    )
+    .await;
+    assert_eq!(
+        created.json(),
+        json!({ "id": "gamma", "contentHash": sha256("# Gamma\n") })
+    );
+}
+
+#[tokio::test]
+async fn a_frontmatter_patch_keeps_every_other_byte() {
+    let dir = vault();
+    let root = dir.path();
+    let card = "---\ntitle: Card # shown\nstatus: ready   # moved by agents\ntags: [a, b]\nowner: ann\n---\n\nBody with  odd   spacing\r\n[[beta]]\n";
+    write(root, "card.md", card);
+    let mcp = mcp(root, Role::Write);
+    let patch = |args: Value| mcp.call("patch_frontmatter", args);
+
+    let answer = patch(json!({
+        "id": "card",
+        "set": { "status": "in-review", "pr": 12 },
+        "unset": ["owner"],
+        "expected_content_hash": sha256(card),
+    }))
+    .await
+    .unwrap();
+    let patched = read(root, "card.md");
+    assert_eq!(
+        patched,
+        "---\ntitle: Card # shown\nstatus: in-review   # moved by agents\ntags: [a, b]\npr: 12\n---\n\nBody with  odd   spacing\r\n[[beta]]\n"
+    );
+    assert_eq!(answer["contentHash"], sha256(&patched));
+
+    // The old hash is stale: nothing written.
+    let stale = patch(
+        json!({ "id": "card", "set": { "status": "x" }, "expected_content_hash": sha256(card) }),
+    )
+    .await
+    .unwrap_err();
+    assert!(stale.contains("changed since"), "{stale}");
+    assert_eq!(read(root, "card.md"), patched);
+
+    // A patch that would not read back (an alias of the changed anchor): refused.
+    let aliased = "---\na: &x 1\nb: *x\n---\nBody\n";
+    write(root, "aliased.md", aliased);
+    let error = patch(
+        json!({ "id": "aliased", "set": { "a": 2 }, "expected_content_hash": sha256(aliased) }),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.contains("cannot be patched in place"), "{error}");
+    assert_eq!(read(root, "aliased.md"), aliased);
+
+    for (key, value) in [("set", json!({})), ("unset", json!([]))] {
+        let mut args = json!({ "id": "card", "expected_content_hash": sha256(&patched) });
+        args[key] = value;
+        assert!(patch(args).await.is_err(), "nothing to patch");
+    }
+    let both = patch(json!({ "id": "card", "set": { "a": 1 }, "unset": ["a"], "expected_content_hash": sha256(&patched) }))
+        .await
+        .unwrap_err();
+    assert!(both.contains("both"), "{both}");
+}
+
+/// The cases `save_note` would write anew (its fallback drops comments and styles): the strict
+/// path answers `400 frontmatter-style` and leaves the file as it was.
+#[tokio::test]
+async fn a_frontmatter_the_patch_cannot_keep_is_a_400_frontmatter_style() {
+    let fixture = solo();
+    let (app, root) = (&fixture.app, &fixture.root);
+    let cookie = session(app).await;
+    let token = token(app, &cookie, "a", "write").await;
+    for (id, raw) in [
+        (
+            "flow",
+            "---\n{status: draft, owner: ann} # one line\n---\nBody\n",
+        ),
+        ("json", "---json\n{ \"status\": \"draft\" }\n---\nBody\n"),
+        (
+            "indented",
+            "---\n  status: draft\n  owner: ann\n---\nBody\n",
+        ),
+        ("none", "# No frontmatter\n"),
+    ] {
+        write(root, &format!("a/{id}.md"), raw);
+        let answer = send(
+            app,
+            Method::PATCH,
+            &format!("/api/agent/notes/{id}/frontmatter"),
+            json!({ "set": { "status": "ready" }, "expectedContentHash": sha256(raw) }),
+            &token,
+        )
+        .await;
+        assert_eq!(
+            answer.status,
+            StatusCode::BAD_REQUEST,
+            "{id}: {}",
+            answer.text
+        );
+        assert_eq!(answer.json()["reason"], "frontmatter-style", "{id}");
+        assert_eq!(read(root, &format!("a/{id}.md")), raw, "{id}");
+    }
+    let stale = send(
+        app,
+        Method::PATCH,
+        "/api/agent/notes/beta/frontmatter",
+        json!({ "set": { "a": 1 }, "expectedContentHash": sha256("old") }),
+        &token,
+    )
+    .await;
+    assert_eq!(stale.status, StatusCode::CONFLICT);
+    assert_eq!(stale.json()["contentHash"], sha256("# Beta\n"));
+    let no_hash = send(
+        app,
+        Method::PATCH,
+        "/api/agent/notes/beta/frontmatter",
+        json!({ "set": { "a": 1 } }),
+        &token,
+    )
+    .await;
+    assert_eq!(no_hash.status, StatusCode::BAD_REQUEST);
+    let missing = send(
+        app,
+        Method::PATCH,
+        "/api/agent/notes/nope/frontmatter",
+        json!({ "set": { "a": 1 }, "expectedContentHash": sha256("x") }),
+        &token,
+    )
+    .await;
+    assert_eq!(missing.json()["reason"], "gone");
+    assert!(!root.join("a/nope.md").exists());
+    let not_a_route = send(
+        app,
+        Method::PATCH,
+        "/api/agent/notes/beta",
+        json!({}),
+        &token,
+    )
+    .await;
+    assert_eq!(not_a_route.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn query_notes_lists_matching_cards_inside_the_content_roots() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(
+        root,
+        "foam/board/a.md",
+        "---\nstatus: ready\npriority: P1\n---\n# Card A\n",
+    );
+    write(
+        root,
+        "foam/board/b.md",
+        "---\nstatus: backlog\n---\n# Card B\n",
+    );
+    write(
+        root,
+        "foam/board/c.md",
+        "---\nstatus: [ready, blocked]\n---\n# Card C\n",
+    );
+    write(
+        root,
+        "foam/board/d.md",
+        "---js\n{ status: 'ready' }\n---\n# Evil\n",
+    );
+    write(
+        root,
+        "foam/other/e.md",
+        "---\nstatus: ready\n---\n# Elsewhere\n",
+    );
+    write(
+        root,
+        "outside/board/f.md",
+        "---\nstatus: ready\n---\n# Outside\n",
+    );
+    let mut entry = entry("default", root);
+    entry.content_roots = vec!["foam".into()];
+    let mcp = mcp_with(entry, Role::Read);
+
+    let ready = mcp
+        .call(
+            "query_notes",
+            json!({ "folder": "foam/board", "where": "status=ready", "keys": ["priority", "nope"] }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        ready,
+        json!({
+            "notes": [
+                { "id": "foam/board/a", "title": "Card A", "contentHash": sha256("---\nstatus: ready\npriority: P1\n---\n# Card A\n"), "frontmatter": { "priority": "P1" } },
+                { "id": "foam/board/c", "title": "Card C", "contentHash": sha256("---\nstatus: [ready, blocked]\n---\n# Card C\n"), "frontmatter": {} },
+            ],
+            "truncated": false,
+        })
+    );
+    // The whole vault: never a note outside the content roots, never the `---js` one.
+    let all = mcp
+        .call("query_notes", json!({ "where": "status=ready" }))
+        .await
+        .unwrap();
+    let ids: Vec<&str> = all["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["foam/board/a", "foam/board/c", "foam/other/e"]);
+    let first = mcp
+        .call(
+            "query_notes",
+            json!({ "folder": "foam/board/", "limit": 1 }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(first["notes"].as_array().unwrap().len(), 1);
+    assert_eq!(first["truncated"], true);
+    for args in [
+        json!({ "folder": "../x" }),
+        json!({ "folder": "/etc" }),
+        json!({ "where": "status" }),
+        json!({ "limit": 0 }),
+        json!({ "keys": "a,b" }),
+    ] {
+        assert!(
+            mcp.call("query_notes", args.clone()).await.is_err(),
+            "{args}"
+        );
+    }
+    let outside = mcp
+        .call("query_notes", json!({ "folder": "outside" }))
+        .await
+        .unwrap();
+    assert_eq!(outside["notes"], json!([]));
+}
+
+#[tokio::test]
+async fn query_notes_over_rest_takes_its_query_string() {
+    let fixture = solo();
+    let app = &fixture.app;
+    let cookie = session(app).await;
+    let token = token(app, &cookie, "a", "read").await;
+    write(
+        &fixture.root,
+        "a/board/x.md",
+        "---\nstatus: ready\nowner: ann\n---\n# X\n",
+    );
+    let answer = get(
+        app,
+        "/api/agent/notes?folder=board&where=status%3Dready&keys=owner,status&limit=5",
+        &token,
+    )
+    .await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    assert_eq!(answer.json()["notes"][0]["id"], "board/x");
+    assert_eq!(
+        answer.json()["notes"][0]["frontmatter"],
+        json!({ "owner": "ann", "status": "ready" })
+    );
+    let bad = get(app, "/api/agent/notes?folder=../a", &token).await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn move_note_rewrites_links_and_refuses_a_taken_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "index.md", "# Index\n\nSee [[notes/beta]].\n");
+    write(root, "notes/beta.md", "# Beta\n");
+    write(root, "taken.md", "# Taken\n");
+    let mcp = mcp(root, Role::Write);
+
+    let taken = mcp
+        .call("move_note", json!({ "id": "notes/beta", "to": "taken" }))
+        .await
+        .unwrap_err();
+    assert!(taken.contains("already there"), "{taken}");
+    assert_eq!(read(root, "taken.md"), "# Taken\n");
+
+    let moved = mcp
+        .call(
+            "move_note",
+            json!({ "id": "notes/beta", "to": "archive/beta" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(moved["id"], "archive/beta");
+    assert_eq!(moved["links"]["links"], 1, "{moved}");
+    assert_eq!(read(root, "index.md"), "# Index\n\nSee [[archive/beta]].\n");
+    assert!(!root.join("notes/beta.md").exists());
+}
+
+#[tokio::test]
+async fn a_move_over_rest_answers_409_exists_on_a_taken_id() {
+    let fixture = solo();
+    let app = &fixture.app;
+    let cookie = session(app).await;
+    let token = token(app, &cookie, "a", "write").await;
+    let taken = send(
+        app,
+        Method::POST,
+        "/api/agent/notes/beta/move",
+        json!({ "to": "alpha" }),
+        &token,
+    )
+    .await;
+    assert_eq!(taken.status, StatusCode::CONFLICT);
+    assert_eq!(taken.json()["reason"], "exists");
+    let not_a_route = send(
+        app,
+        Method::POST,
+        "/api/agent/notes/beta",
+        json!({}),
+        &token,
+    )
+    .await;
+    assert_eq!(not_a_route.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -801,7 +1326,7 @@ async fn forged_tokens_lock_the_client_out() {
 }
 
 #[tokio::test]
-async fn mcp_over_http_lists_the_seven_tools_and_calls_them() {
+async fn mcp_over_http_lists_the_tools_and_calls_them() {
     let fixture = solo();
     let app = &fixture.app;
     let cookie = session(app).await;
@@ -843,6 +1368,10 @@ async fn mcp_over_http_lists_the_seven_tools_and_calls_them() {
             "search_notes",
             "read_note",
             "write_note",
+            "create_note",
+            "patch_frontmatter",
+            "query_notes",
+            "move_note",
             "list_backlinks",
             "get_graph",
             "create_task"
@@ -866,6 +1395,11 @@ async fn mcp_over_http_lists_the_seven_tools_and_calls_them() {
     assert_eq!(schema("write_note")["required"], json!(["id", "content"]));
     assert_eq!(schema("create_task")["required"], json!(["text"]));
     assert!(schema("create_task")["properties"]["note_id"].is_object());
+    assert_eq!(
+        schema("patch_frontmatter")["required"],
+        json!(["id", "expected_content_hash"])
+    );
+    assert_eq!(schema("move_note")["required"], json!(["id", "to"]));
     assert_eq!(listed.as_array().unwrap().len(), tools().len());
 
     let found = mcp_call(
@@ -1098,6 +1632,29 @@ async fn a_team_token_follows_its_issuers_role() {
     // The issuer drops to read: the token reads, no longer writes.
     grant(Role::Read);
     assert_eq!(put("# Again\n").await, StatusCode::FORBIDDEN);
+    let hash = sha256("# By the agent\n");
+    for (method, uri, body) in [
+        (
+            Method::POST,
+            "/api/agent/notes",
+            json!({ "id": "new", "content": "x" }),
+        ),
+        (
+            Method::PATCH,
+            "/api/agent/notes/welcome/frontmatter",
+            json!({ "set": { "a": 1 }, "expectedContentHash": hash }),
+        ),
+        (
+            Method::POST,
+            "/api/agent/notes/welcome/move",
+            json!({ "to": "moved" }),
+        ),
+    ] {
+        let answer = send(&app, method.clone(), uri, body, &token).await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN, "{method} {uri}");
+    }
+    assert!(!root.path().join("vaults/handbook/new.md").exists());
+    assert!(!root.path().join("vaults/handbook/moved.md").exists());
     let workspace = get(&app, "/api/agent/workspace", &token).await;
     assert_eq!(workspace.json()["scope"], "read");
     // No grant at all, or a disabled account: nothing.

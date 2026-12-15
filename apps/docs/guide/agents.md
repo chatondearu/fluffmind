@@ -97,11 +97,38 @@ tools, Bearer-only (no session-cookie fallback):
 | ------ | ---- | --------- |
 | GET | `/api/agent/workspace` | read |
 | GET | `/api/agent/notes/search?q=&limit=` | read |
-| GET | `/api/agent/notes/:id` | read |
-| PUT | `/api/agent/notes/:id` (`{ content }`) | write |
+| GET | `/api/agent/notes/:id` (answers `contentHash`) | read |
+| PUT | `/api/agent/notes/:id` (`{ content, expectedContentHash? }`) | write |
+| POST | `/api/agent/notes` (`{ id, content?, frontmatter?, template? }`) | write |
+| PATCH | `/api/agent/notes/:id/frontmatter` (`{ set?, unset?, expectedContentHash }`) | write |
+| GET | `/api/agent/notes?folder=&where=key=value&keys=a,b&limit=` | read |
+| POST | `/api/agent/notes/:id/move` (`{ to }`) | write |
 | GET | `/api/agent/notes/:id/backlinks` | read |
 | GET | `/api/agent/graph` | read |
 | POST | `/api/agent/tasks` (`{ content, noteId? }`) | write |
+
+Writes that change an existing note take the `contentHash` you read:
+
+- `PUT` with `expectedContentHash` writes only over that file. If the note changed since, the
+  answer is `409 { reason: "conflict", contentHash }` (read it again, apply your change, retry);
+  if it was moved or deleted, `409 { reason: "gone" }`. Without the hash `PUT` overwrites, as
+  before.
+- `POST /api/agent/notes` never overwrites (`409 { reason: "exists" }`). `content` is the whole
+  file, or the body when `frontmatter` is given. `template` names a file under the vault's
+  templates folder (`card` or `card.md`), filled like the app's "New note from template"
+  (`{{title}}` is the last part of the id; dates in the server's time zone) and excludes
+  `content` and `frontmatter`.
+- `PATCH …/frontmatter` sets and removes properties in place: the body, the other properties and
+  their comments keep their bytes. A frontmatter it cannot edit that way (JSON, one-line `{…}`,
+  indented keys, none at all) is `400 { reason: "frontmatter-style" }` and nothing is written;
+  use `PUT` with the whole file instead.
+- `GET /api/agent/notes` answers `{ notes: [{ id, title, contentHash, frontmatter }], truncated }`:
+  notes under `folder` whose property equals `value` (or is a list holding it), at most `limit`
+  (default and maximum 1 000), `frontmatter` holding only the `keys` asked for.
+- `…/move` is the app's move: links to the note are rewritten, a taken id is `409 { reason:
+  "exists" }`; it answers `{ id, links }`.
+
+`GET /health` says `agentApi: 2` on a server with these routes.
 
 See [PRD-037](https://github.com/chatondearu/fluffmind/blob/main/prd/PRD-037-agent-access-cli-skill.md)
 and [ADR-011](https://github.com/chatondearu/fluffmind/blob/main/foam/decisions/ADR-011-agent-tokens-and-cli.md).
