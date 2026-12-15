@@ -33,9 +33,14 @@ desktop user connects the CLI with one click, without a sandboxed agent ever tou
     data dir as `fluffmind token create` does).
   So `fluffmind note …` itself only reads `credentials.toml`; workers need no access to the data
   dir (`fluffmind.db`, deploy keys `<data dir>/keys/`).
-- Q1 (a), if chosen: the CLI starts `fluffmind serve --no-open --idle-exit 30m` on the default data
-  dir and port; the app launched later finds it through `desktop::reuse_running`; a CLI-started
-  `serve` exits after 30 min with no request and no open event stream, so it never sits on A1's lock.
+- Q1 (a), if chosen: when the vault's stored credential is a loopback origin (the user connected
+  the CLI to a desktop) and nothing answers there, the CLI asks the OS to start the installed app
+  **outside the sandbox** (macOS `open -a Fluffmind`, or `launchctl kickstart
+  gui/<uid>/homebrew.mxcl.fluffmind` when that Homebrew service exists; Windows the Start-menu
+  entry via `ShellExecute`; Linux `gtk-launch io.github.chatondearu.fluffmind`), waits up to 15 s
+  for `/health`, then writes through it. Never a child `serve`, never the data dir. Not installed
+  or not up in time → exit 3 in this card, the outbox once A5 lands (A5 wires it). The kit's
+  sandbox must allow exactly that launcher call (K5).
 
 ## Acceptance
 
@@ -53,5 +58,7 @@ desktop user connects the CLI with one click, without a sandboxed agent ever tou
 - `fluffmind note read` with a desktop running and no stored credential → exit 2 naming "Connect the
   command line"; `fluffmind.db` mtime unchanged (no token issued by the agent's call).
 - The Connect route on a team or non-loopback instance → 404; cross-site → 403.
-- Q1 (a): background `serve` exits after the idle time; launching the app meanwhile opens the
-  running instance, no second `serve`.
+- Q1 (a): with a test launcher injected (as `desktop::reuse_running` injects its opener; never a
+  real app from a test), the CLI calls the launcher once and never spawns `fluffmind serve`; the
+  data dir is never opened (no file under it read or written by the CLI process); launcher fails or
+  `/health` silent for 15 s → exit 3 (exit 4 and an outbox entry after A5).

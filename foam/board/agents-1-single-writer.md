@@ -57,4 +57,5 @@ without someone deciding it.
   pushing (`foreign-writer`, B's commit kept); B claims → A stops.
 - A and B claim concurrently → one marker on the branch, the other instance `diverged`, no file
   overwritten.
-- A `read` member gets 403 on claim; a device credential 403.
+- Claim is owner-only: a `read` member → 403; a `write` member who is not an owner → 403; a
+  device credential → 403; an owner → 200.
