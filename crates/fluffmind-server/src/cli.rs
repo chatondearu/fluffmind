@@ -372,39 +372,41 @@ fn exit_message(exit: Exit) -> String {
     exit.1["error"].as_str().unwrap_or_default().to_string()
 }
 
-/// Stores `token` for `origin` + `vault` in `path` (the desktop switch, `agent::CliLink`); answers
-/// the token it replaced there.
+/// Stores `token` for `origin` + `vault` in `path` (the desktop switch, `agent::CliLink`),
+/// replacing that pair's entry.
 pub(crate) fn put_credential(
     path: &Path,
     origin: &str,
     vault: &str,
     token: &str,
-) -> Result<Option<String>, String> {
+) -> Result<(), String> {
     let mut credentials = load_credentials(path).map_err(exit_message)?;
-    let old = credentials.find(origin, vault).map(|c| c.token.clone());
     credentials.put(Credential {
         origin: origin.into(),
         vault: vault.into(),
         token: token.into(),
     });
-    save_credentials(path, &credentials).map_err(exit_message)?;
-    Ok(old)
+    save_credentials(path, &credentials).map_err(exit_message)
 }
 
-/// Removes the entry of `origin` + `vault` from `path`, other entries untouched; answers its
-/// token. No entry (or no file) writes nothing.
-pub(crate) fn remove_credential(
+/// The token stored in `path` for `origin` + `vault`, if any.
+pub(crate) fn find_credential(
     path: &Path,
     origin: &str,
     vault: &str,
 ) -> Result<Option<String>, String> {
+    let credentials = load_credentials(path).map_err(exit_message)?;
+    Ok(credentials.find(origin, vault).map(|c| c.token.clone()))
+}
+
+/// Removes the entry of `origin` + `vault` from `path`, other entries untouched. No entry (or
+/// no file) writes nothing.
+pub(crate) fn remove_credential(path: &Path, origin: &str, vault: &str) -> Result<(), String> {
     let mut credentials = load_credentials(path).map_err(exit_message)?;
-    let Some(old) = credentials.find(origin, vault).map(|c| c.token.clone()) else {
-        return Ok(None);
-    };
-    credentials.remove(origin, vault);
-    save_credentials(path, &credentials).map_err(exit_message)?;
-    Ok(Some(old))
+    if credentials.remove(origin, vault) {
+        save_credentials(path, &credentials).map_err(exit_message)?;
+    }
+    Ok(())
 }
 
 fn load_credentials(path: &Path) -> Result<Credentials, Exit> {

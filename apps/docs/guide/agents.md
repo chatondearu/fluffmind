@@ -29,7 +29,8 @@ container, not `FLUFFMIND_ALLOW_OPEN`, `FLUFFMIND_NO_OPEN` unset), turning a vau
 connects the `fluffmind` command line to it: the app issues a `write` token named
 `cli@<hostname>` and stores it in your `credentials.toml` (§ 3) for this instance's address, so
 `fluffmind note … --server http://127.0.0.1:8788 --vault <id>` works with nothing to copy.
-Turning it off revokes that token and removes its entry (other entries stay). The same from a
+Turning it off revokes the vault's `cli@<hostname>` tokens and removes their entry (other
+entries, and a token you gave `agent login` yourself, stay). The same from a
 terminal, for one vault (it opens the data dir, `--data-dir` as for `serve`; `--server` is the
 instance's address, `http://127.0.0.1:8788` by default):
 
