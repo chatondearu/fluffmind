@@ -1,6 +1,6 @@
 ---
 title: "feat(cli): fluffmind note and agent subcommands in the binary against an explicit server"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-15
 blocked_by: [agents-2-api-gaps]
@@ -8,6 +8,7 @@ blocked_by: [agents-2-api-gaps]
 
 Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 2 ·
 ADR [[../decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] § 2, 3, 8. Size **M**.
+PR: [#352](https://github.com/chatondearu/fluffmind/pull/352).
 First half of the CLI; the app-wide Settings → Agents page that writes desktop credentials is
 [[agents-4-settings-page]], the mapping file and vault resolution are [[agents-6-cli-resolution]].
 
