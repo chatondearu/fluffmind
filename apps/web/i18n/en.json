@@ -531,15 +531,18 @@
     "actions": "Actions",
     "agents": {
       "cli": {
-        "addLine": "If a new terminal does not find fluffmind, add this line to your shell profile (such as ~/.zshrc):",
-        "exists": "A file that is not Fluffmind’s is already there: nothing was replaced.",
+        "addLine": "If a new terminal does not find fluffmind, add the line for your shell to its profile once (~/.zshrc, ~/.bashrc, fish’s config.fish):",
+        "exists": "Something that is not a link to this app is already there: nothing was replaced.",
         "install": "Install the fluffmind command",
         "installed": "Installed: a new terminal runs fluffmind ({path}).",
-        "linked": "Installed at {path}.",
+        "linked": "Installed at {path}. This app does not see your shell’s PATH, so it cannot tell whether a terminal finds it.",
+        "notOurs": "Only the link this app made is removed: the file there is not it.",
         "off": "Not installed: a new terminal does not find the fluffmind command. Installing needs no admin rights.",
-        "taken": "{path} already exists and is not Fluffmind’s: rename or remove it, then install.",
-        "title": "The fluffmind command",
-        "translocated": "Move Fluffmind to your Applications folder and open it from there first."
+        "pathTooLong": "Your user PATH is too long to take another folder.",
+        "remove": "Remove",
+        "taken": "{path} already exists and is not a link to this app (your own file, or another fluffmind such as Homebrew’s): rename or remove it, then install.",
+        "temporary": "Fluffmind runs from a temporary place (a disk image, a zip, its download folder): copy it to a lasting folder (Applications on macOS) and open it from there first.",
+        "title": "The fluffmind command"
       },
       "copyEndpoint": "Copy MCP endpoint",
       "copyToken": "Copy token",

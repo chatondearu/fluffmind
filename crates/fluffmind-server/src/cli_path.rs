@@ -4,8 +4,9 @@
 //! macOS `Fluffmind.app` of the archive and the Windows zip do not. Settings → Agents' button
 //! does, as the user and without admin rights: macOS and Linux link `~/.local/bin/fluffmind` to
 //! the running binary, Windows adds the binary's folder to the user `PATH` (`HKCU\Environment`).
-//! It never replaces a file that is not a link to a Fluffmind binary. A desktop install only
-//! (`AppState::cli_path`), from the app's own page on this machine.
+//! It never replaces anything but a dangling link left by a moved Fluffmind, and Remove only
+//! takes back what it made. A desktop install only (`AppState::cli_path`), from the app's own
+//! page on this machine.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -23,6 +24,9 @@ use crate::server::{ApiError, Shared};
 /// The command's name in the link folder (and the file name a Fluffmind binary has).
 const COMMAND: &str = "fluffmind";
 
+/// The longest environment value Windows takes, in UTF-16 units, its NUL aside.
+const MAX_PATH_VALUE: usize = 32_766;
+
 /// Where the command goes and what it runs.
 #[derive(Clone, Debug)]
 pub struct CliPath {
@@ -38,13 +42,17 @@ pub struct CliPath {
 /// What `<folder>/fluffmind` is now (macOS, Linux).
 #[derive(Debug, PartialEq, Eq)]
 enum Link {
-    /// A link to this binary, or this binary itself (the Linux desktop archive unpacked in
-    /// `~/.local`).
+    /// A link to this binary (the one the button makes; Remove takes it back).
     Ours,
+    /// This binary itself (the Linux desktop archive unpacked in `~/.local`): installed, never
+    /// removed.
+    Itself,
     Missing,
-    /// A link to another Fluffmind binary (an app moved or replaced since): ours to replace.
+    /// A dangling link to a binary named `fluffmind` (an app moved or deleted since): ours to
+    /// replace.
     Stale,
-    /// Anything else (a file, a folder, a link to another program): never touched.
+    /// Anything else (a file, a folder, a link to a program that is there, another Fluffmind
+    /// included): never touched.
     Taken,
 }
 
@@ -54,35 +62,49 @@ fn link_state(link: &Path, binary: &Path) -> Link {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Link::Missing,
         Err(_) => return Link::Taken,
     };
+    let symlink = meta.file_type().is_symlink();
     let resolved = |p: &Path| std::fs::canonicalize(p).ok();
     if resolved(link).is_some_and(|l| Some(l) == resolved(binary)) {
-        return Link::Ours;
+        return if symlink { Link::Ours } else { Link::Itself };
     }
-    if !meta.file_type().is_symlink() {
+    // A link to something that is there (Homebrew's binary, a dev build, a wrapper) is someone's.
+    if !symlink || link.exists() {
         return Link::Taken;
     }
-    let Ok(target) = std::fs::read_link(link) else {
-        return Link::Taken;
-    };
-    if target.file_name().is_some_and(|name| name == COMMAND) {
-        Link::Stale
-    } else {
-        Link::Taken
+    match std::fs::read_link(link) {
+        Ok(target) if target.file_name().is_some_and(|name| name == COMMAND) => Link::Stale,
+        _ => Link::Taken,
     }
 }
 
-/// `current` (a `;`-separated Windows `PATH`) with `folder` appended, or `None` when an entry
-/// already names it (any case, quotes or a trailing separator aside). Every other entry is kept
-/// as written.
-pub fn with_folder(current: &str, folder: &str) -> Option<String> {
+/// A binary run from a place that goes away: a macOS App Translocation copy (an app opened from
+/// its download folder), a mounted disk image (`/Volumes`), or the temporary folder (a Windows
+/// exe run from inside its zip). A link or a `PATH` entry to it would break.
+fn temporary(binary: &Path, temp: &Path) -> bool {
+    binary
+        .components()
+        .any(|c| c.as_os_str() == "AppTranslocation")
+        || binary.starts_with("/Volumes")
+        || binary.starts_with(temp)
+        || std::fs::canonicalize(temp).is_ok_and(|t| binary.starts_with(t))
+}
+
+/// Does a Windows `PATH` entry name `folder`: any case, quotes or a trailing separator aside,
+/// `%VAR%`s expanded by `expand`.
+fn names_folder(entry: &str, folder: &str, expand: &dyn Fn(&str) -> String) -> bool {
     let norm = |s: &str| {
         s.trim()
             .trim_matches('"')
             .trim_end_matches(['\\', '/'])
             .to_lowercase()
     };
-    let wanted = norm(folder);
-    if current.split(';').any(|entry| norm(entry) == wanted) {
+    !entry.trim().is_empty() && norm(&expand(entry)) == norm(folder)
+}
+
+/// `current` (a `;`-separated Windows `PATH`) with `folder` appended, or `None` when an entry
+/// already names it. Every other entry is kept as written.
+pub fn with_folder(current: &str, folder: &str, expand: &dyn Fn(&str) -> String) -> Option<String> {
+    if current.split(';').any(|e| names_folder(e, folder, expand)) {
         return None;
     }
     let sep = if current.is_empty() || current.ends_with(';') {
@@ -91,6 +113,37 @@ pub fn with_folder(current: &str, folder: &str) -> Option<String> {
         ";"
     };
     Some(format!("{current}{sep}{folder}"))
+}
+
+/// `current` without the entries naming `folder`, or `None` when none does. Every other entry is
+/// kept as written.
+pub fn without_folder(
+    current: &str,
+    folder: &str,
+    expand: &dyn Fn(&str) -> String,
+) -> Option<String> {
+    let kept: Vec<&str> = current
+        .split(';')
+        .filter(|e| !names_folder(e, folder, expand))
+        .collect();
+    (kept.len() != current.split(';').count()).then(|| kept.join(";"))
+}
+
+/// The lines that put `folder` on `PATH`, one per shell family.
+fn shell_lines(folder: &Path) -> Value {
+    let text = folder.display().to_string();
+    let sh: String = text
+        .chars()
+        .flat_map(|c| match c {
+            '\\' | '"' | '$' | '`' => vec!['\\', c],
+            c => vec![c],
+        })
+        .collect();
+    let fish = text.replace('\\', "\\\\").replace('\'', "\\'");
+    json!([
+        { "shell": "bash, zsh", "line": format!("export PATH=\"{sh}:$PATH\"") },
+        { "shell": "fish", "line": format!("fish_add_path '{fish}'") },
+    ])
 }
 
 fn conflict(message: &str, reason: &'static str) -> ApiError {
@@ -141,64 +194,68 @@ impl CliPath {
             })
     }
 
-    /// `{ installed, taken, path, onPath, line }`: `path` is the link (the folder on Windows),
-    /// `taken` a file there that is not ours to replace, `line` the shell line that puts the
-    /// folder on `PATH` when this process's `PATH` lacks it.
+    /// `{ installed, removable, taken, path, onPath, lines }`: `path` is the link (the folder on
+    /// Windows), `removable` what Remove takes back, `taken` a file there that is not ours to
+    /// replace, `lines` the shell lines that put the folder on `PATH` when this process's `PATH`
+    /// lacks it.
     pub fn status(&self) -> Result<Value, ApiError> {
         if cfg!(windows) {
-            let installed = with_folder(&windows::user_path()?.0, self.folder_entry()?).is_none();
+            let current = windows::user_path()?.0;
+            let installed = with_folder(&current, self.folder_entry()?, &windows::expand).is_none();
             return Ok(json!({
                 "installed": installed,
+                "removable": installed,
                 "taken": false,
                 "path": self.folder.display().to_string(),
                 "onPath": installed || self.on_path(),
-                "line": null,
+                "lines": null,
             }));
         }
         let state = link_state(&self.link(), &self.binary);
         let on_path = self.on_path();
         Ok(json!({
-            "installed": state == Link::Ours,
+            "installed": state == Link::Ours || state == Link::Itself,
+            "removable": state == Link::Ours,
             "taken": state == Link::Taken,
             "path": self.link().display().to_string(),
             "onPath": on_path,
-            "line": (!on_path).then(|| format!("export PATH=\"{}:$PATH\"", self.folder.display())),
+            "lines": if on_path { Value::Null } else { shell_lines(&self.folder) },
         }))
     }
 
     /// Links the command (macOS, Linux) or adds the folder to the user `PATH` (Windows).
     pub fn install(&self) -> Result<(), ApiError> {
-        // An app opened from its download folder runs from a temporary read-only copy (macOS
-        // App Translocation): a link to it would break at the next launch.
-        if self
-            .binary
-            .components()
-            .any(|c| c.as_os_str() == "AppTranslocation")
-        {
+        if temporary(&self.binary, &std::env::temp_dir()) {
             return Err(conflict(
-                "Move Fluffmind to your Applications folder and open it from there first",
-                "translocated",
+                "Fluffmind runs from a temporary place (a disk image, a zip, its download folder): copy it to a lasting folder (Applications on macOS) and open it from there first",
+                "temporary",
             ));
         }
         if cfg!(windows) {
             let (current, kind) = windows::user_path()?;
-            if let Some(path) = with_folder(&current, self.folder_entry()?) {
-                windows::set_user_path(&path, kind)?;
+            let Some(path) = with_folder(&current, self.folder_entry()?, &windows::expand) else {
+                return Ok(());
+            };
+            if path.encode_utf16().count() > MAX_PATH_VALUE {
+                return Err(conflict(
+                    "Your user PATH is too long to take another folder",
+                    "path-too-long",
+                ));
             }
-            return Ok(());
+            return windows::set_user_path(&path, kind);
         }
         let link = self.link();
         let taken = || {
             conflict(
                 &format!(
-                    "{} already exists and is not a Fluffmind link: remove or rename it first",
+                    "{} already exists and is not a link to this app: remove or rename it first",
                     link.display()
                 ),
                 "exists",
             )
         };
         match link_state(&link, &self.binary) {
-            Link::Ours => return Ok(()),
+            Link::Ours | Link::Itself => return Ok(()),
             Link::Taken => return Err(taken()),
             Link::Stale => std::fs::remove_file(&link).map_err(failed)?,
             Link::Missing => {
@@ -215,6 +272,26 @@ impl CliPath {
             result => result.map_err(failed),
         }
     }
+
+    /// Takes back what `install` made: the link to this binary (never anything else), or the
+    /// folder's entries in the user `PATH` (Windows).
+    pub fn remove(&self) -> Result<(), ApiError> {
+        if cfg!(windows) {
+            let (current, kind) = windows::user_path()?;
+            return match without_folder(&current, self.folder_entry()?, &windows::expand) {
+                Some(path) => windows::set_user_path(&path, kind),
+                None => Ok(()),
+            };
+        }
+        match link_state(&self.link(), &self.binary) {
+            Link::Ours => std::fs::remove_file(self.link()).map_err(failed),
+            Link::Missing => Ok(()),
+            _ => Err(conflict(
+                "Only the link this app made is removed: this one is not it",
+                "not-ours",
+            )),
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -228,8 +305,8 @@ fn symlink(_: &Path, _: &Path) -> std::io::Result<()> {
 }
 
 /// Windows: the user `PATH`, value `Path` of `HKCU\Environment`, read and written as stored
-/// (`%VAR%` entries stay unexpanded). Elsewhere the calls are stubs that fail, so this code
-/// type-checks on every OS.
+/// (`%VAR%` entries stay unexpanded; `expand` reads them for comparisons only). Elsewhere the
+/// calls are stubs that fail, so this code type-checks on every OS.
 mod windows {
     use std::ffi::c_void;
     use std::ptr::null_mut;
@@ -286,6 +363,12 @@ mod windows {
         ) -> isize;
     }
 
+    #[cfg(windows)]
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn ExpandEnvironmentStringsW(src: *const u16, dst: *mut u16, size: u32) -> u32;
+    }
+
     // Same signatures, never called: `CliPath` takes the Unix branch there.
     #[cfg(not(windows))]
     #[allow(non_snake_case)]
@@ -329,12 +412,33 @@ mod windows {
         ) -> isize {
             0
         }
+        pub unsafe fn ExpandEnvironmentStringsW(_: *const u16, _: *mut u16, _: u32) -> u32 {
+            0
+        }
     }
     #[cfg(not(windows))]
     use stubs::*;
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(Some(0)).collect()
+    }
+
+    /// `s` with its `%VAR%`s expanded (as written when that fails).
+    pub fn expand(s: &str) -> String {
+        let src = wide(s);
+        // SAFETY: a size query, no buffer.
+        let size = unsafe { ExpandEnvironmentStringsW(src.as_ptr(), null_mut(), 0) };
+        if size == 0 {
+            return s.to_string();
+        }
+        let mut out = vec![0u16; size as usize];
+        // SAFETY: `out` holds `size` units; the answer counts the NUL.
+        let written = unsafe { ExpandEnvironmentStringsW(src.as_ptr(), out.as_mut_ptr(), size) };
+        if written == 0 || written > size {
+            return s.to_string();
+        }
+        out.truncate(written as usize - 1);
+        String::from_utf16(&out).unwrap_or_else(|_| s.to_string())
     }
 
     struct Key(Hkey);
@@ -445,11 +549,14 @@ mod windows {
 
 // --- HTTP ------------------------------------------------------------------------------------
 
-/// `GET|POST /api/system/cli-path`: only where `AppState::cli_path` holds (else an unknown
-/// route), from a page of this machine (`remote::local_only`) on the app's own origin.
+/// `GET|POST|DELETE /api/system/cli-path`: only where `AppState::cli_path` holds (else an
+/// unknown route), from a page of this machine (`remote::local_only`) on the app's own origin.
 pub(crate) fn routes() -> Router<Shared> {
     Router::new()
-        .route("/api/system/cli-path", get(status).post(install))
+        .route(
+            "/api/system/cli-path",
+            get(status).post(install).delete(remove),
+        )
         .route_layer(middleware::from_fn(same_origin))
         .route_layer(middleware::from_fn(crate::remote::local_only))
 }
@@ -494,33 +601,93 @@ async fn install(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
     .await
 }
 
+async fn remove(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
+    run(&state, |cli| {
+        cli.remove()?;
+        cli.status()
+    })
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `%USERPROFILE%` is `C:\Users\me`; nothing else expands.
+    fn expand(s: &str) -> String {
+        s.replace("%USERPROFILE%", r"C:\Users\me")
+    }
 
     #[test]
     fn the_windows_path_edit_appends_the_folder_once() {
         let folder = r"C:\Users\me\Downloads\fluffmind";
         let current = r"%USERPROFILE%\AppData\Local\Microsoft\WindowsApps;C:\tools";
-        let added = with_folder(current, folder).unwrap();
+        let added = with_folder(current, folder, &expand).unwrap();
         // Every entry kept as written (`%VAR%` unexpanded), the folder last.
         assert_eq!(added, format!("{current};{folder}"));
-        assert_eq!(with_folder(&added, folder), None, "never a second entry");
-        // Any case, a trailing separator or quotes: the same folder.
+        assert_eq!(
+            with_folder(&added, folder, &expand),
+            None,
+            "never a second entry"
+        );
+        // Any case, a trailing separator, quotes or a `%VAR%`: the same folder.
         for there in [
             r"c:\users\me\downloads\FLUFFMIND",
             r"C:\Users\me\Downloads\fluffmind\",
             r#""C:\Users\me\Downloads\fluffmind""#,
+            r"%USERPROFILE%\Downloads\fluffmind",
         ] {
-            assert_eq!(with_folder(&format!("C:\\a;{there};C:\\b"), folder), None);
+            let current = format!("C:\\a;{there};C:\\b");
+            assert_eq!(with_folder(&current, folder, &expand), None, "{there}");
         }
-        assert_eq!(with_folder("", folder).unwrap(), folder);
+        assert_eq!(with_folder("", folder, &expand).unwrap(), folder);
         assert_eq!(
-            with_folder(r"C:\a;", folder).unwrap(),
+            with_folder(r"C:\a;", folder, &expand).unwrap(),
             format!(r"C:\a;{folder}")
         );
         // A folder whose name only starts the same is another entry.
-        assert!(with_folder(r"C:\Users\me\Downloads\fluffmind-old", folder).is_some());
+        assert!(with_folder(r"C:\Users\me\Downloads\fluffmind-old", folder, &expand).is_some());
+    }
+
+    #[test]
+    fn the_windows_path_removal_takes_only_the_folder() {
+        let folder = r"C:\Users\me\Downloads\fluffmind";
+        let current = r"%USERPROFILE%\bin;%USERPROFILE%\Downloads\fluffmind;C:\tools;c:\users\me\downloads\fluffmind\";
+        assert_eq!(
+            without_folder(current, folder, &expand).unwrap(),
+            r"%USERPROFILE%\bin;C:\tools"
+        );
+        assert_eq!(without_folder(r"C:\tools", folder, &expand), None);
+    }
+
+    #[test]
+    fn a_temporary_place_is_refused() {
+        let temp = Path::new("/tmp/t");
+        for path in [
+            "/private/var/folders/x/AppTranslocation/1/d/Fluffmind.app/Contents/MacOS/fluffmind",
+            "/Volumes/Fluffmind/Fluffmind.app/Contents/MacOS/fluffmind",
+            "/tmp/t/Temp1_fluffmind-win-x64.zip/fluffmind",
+        ] {
+            assert!(temporary(Path::new(path), temp), "{path}");
+        }
+        assert!(!temporary(
+            Path::new("/Applications/Fluffmind.app/Contents/MacOS/fluffmind"),
+            temp
+        ));
+        // A folder whose name only starts the same.
+        assert!(!temporary(Path::new("/Volumes2/fluffmind"), temp));
+    }
+
+    #[test]
+    fn the_shell_lines_quote_the_folder() {
+        let lines = shell_lines(Path::new("/Users/Jo $x/.local/bin"));
+        assert_eq!(
+            lines,
+            json!([
+                { "shell": "bash, zsh", "line": "export PATH=\"/Users/Jo \\$x/.local/bin:$PATH\"" },
+                { "shell": "fish", "line": "fish_add_path '/Users/Jo $x/.local/bin'" },
+            ])
+        );
     }
 
     #[cfg(unix)]
@@ -539,12 +706,19 @@ mod tests {
         symlink(&root.path().join("gone/fluffmind"), &link).unwrap();
         assert_eq!(link_state(&link, &binary), Link::Stale);
         std::fs::remove_file(&link).unwrap();
+        // Another fluffmind that is there (Homebrew's, a dev build): someone's.
+        let other = root.path().join("opt/homebrew/bin/fluffmind");
+        std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+        std::fs::write(&other, "brew").unwrap();
+        symlink(&other, &link).unwrap();
+        assert_eq!(link_state(&link, &binary), Link::Taken);
+        std::fs::remove_file(&link).unwrap();
         symlink(&root.path().join("other-tool"), &link).unwrap();
         assert_eq!(link_state(&link, &binary), Link::Taken);
         std::fs::remove_file(&link).unwrap();
         std::fs::write(&link, "a script").unwrap();
         assert_eq!(link_state(&link, &binary), Link::Taken);
         // The running binary is the file itself (the Linux desktop archive in ~/.local).
-        assert_eq!(link_state(&binary, &binary), Link::Ours);
+        assert_eq!(link_state(&binary, &binary), Link::Itself);
     }
 }

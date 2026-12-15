@@ -58,8 +58,10 @@
 
 /* Settings → Agents (card A4): a vault's endpoint and tokens under its switch. */
 .agent-tokens { margin: var(--fm-space-md) 0 var(--fm-space-xl); }
-/* The shell line that puts the command's folder on PATH (card A8). */
-.settings-content .cli-line { display: block; margin-top: var(--fm-space-xxs); font-family: var(--fm-font-mono); font-size: var(--fm-text-caption); overflow-wrap: anywhere; user-select: all; }
+/* The shell lines that put the command's folder on PATH, one per shell (card A8). */
+.settings-content .cli-line { margin: var(--fm-space-xxs) 0 0; }
+.settings-content .cli-shell { display: block; color: var(--fm-slate); }
+.settings-content .cli-line code { font-family: var(--fm-font-mono); font-size: var(--fm-text-caption); overflow-wrap: anywhere; user-select: all; }
 
 .settings-status { display: flex; align-items: center; gap: var(--fm-space-xs); margin-top: var(--fm-space-sm); }
 .settings-notice { margin: 0 0 var(--fm-space-md); }

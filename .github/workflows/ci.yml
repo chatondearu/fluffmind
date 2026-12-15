@@ -142,6 +142,31 @@ jobs:
           for _ in $(seq 1 100); do curl -fs http://127.0.0.1:8787/health >/dev/null && break; sleep 0.2; done
           node scripts/daemon-contract-smoke.mjs http://127.0.0.1:8787 --vault "$vault"
 
+  # Windows code (the `fluffmind` command on PATH's registry calls, the service's task, the
+  # window) is otherwise compiled only by release-portable.yml on a tag: check the release's
+  # build (feature `window`) on every PR. No tests: several test files are Unix-only.
+  windows:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        shell: bash
+        run: rustup toolchain install 1.99.1 --profile minimal --component clippy && rustup default 1.99.1
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-windows-${{ hashFiles('Cargo.lock') }}
+
+      - name: Clippy (release build)
+        run: cargo clippy -p fluffmind-server --features window --locked -- -D warnings
+
   # PLAN-043 parity gate: the Rust core must answer as the Node server did on the fixture
   # vault (answers recorded in scripts/parity/expected.json before R8 removed Node).
   parity:

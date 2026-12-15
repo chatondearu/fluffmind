@@ -14,8 +14,8 @@ All notable changes to Fluffmind are listed here. The format follows
   `FLUFFMIND_URL` and `FLUFFMIND_TOKEN` instead.
 - **Install the `fluffmind` command from the app** (card agents-8): on a desktop, Settings →
   Agents → **Install the fluffmind command** links `~/.local/bin/fluffmind` to the app (macOS,
-  Linux) or adds its folder to your user `PATH` (Windows), with no admin rights. It never
-  replaces a file that is not Fluffmind's.
+  Linux) or adds its folder to your user `PATH` (Windows), with no admin rights; **Remove** takes
+  it back. It never replaces anything but a dangling link left by a moved Fluffmind.
 
 ### Removed
 

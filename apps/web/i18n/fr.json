@@ -531,15 +531,18 @@
     "actions": "Actions",
     "agents": {
       "cli": {
-        "addLine": "Si un nouveau terminal ne trouve pas fluffmind, ajoutez cette ligne au profil de votre shell (par exemple ~/.zshrc) :",
-        "exists": "Un fichier qui n’appartient pas à Fluffmind est déjà là : rien n’a été remplacé.",
+        "addLine": "Si un nouveau terminal ne trouve pas fluffmind, ajoutez une fois la ligne de votre shell à son profil (~/.zshrc, ~/.bashrc, config.fish de fish) :",
+        "exists": "Quelque chose qui n’est pas un lien vers cette app est déjà là : rien n’a été remplacé.",
         "install": "Installer la commande fluffmind",
         "installed": "Installée : un nouveau terminal lance fluffmind ({path}).",
-        "linked": "Installée dans {path}.",
+        "linked": "Installée dans {path}. Cette app ne voit pas le PATH de votre shell : elle ne peut pas savoir si un terminal la trouve.",
+        "notOurs": "Seul le lien créé par cette app est retiré : le fichier présent n’est pas celui-là.",
         "off": "Non installée : un nouveau terminal ne trouve pas la commande fluffmind. L’installation ne demande pas de droits d’administrateur.",
-        "taken": "{path} existe déjà et n’appartient pas à Fluffmind : renommez-le ou supprimez-le, puis installez.",
-        "title": "La commande fluffmind",
-        "translocated": "Déplacez d’abord Fluffmind dans votre dossier Applications et ouvrez-le depuis là."
+        "pathTooLong": "Votre PATH utilisateur est trop long pour accueillir un autre dossier.",
+        "remove": "Retirer",
+        "taken": "{path} existe déjà et n’est pas un lien vers cette app (votre propre fichier, ou un autre fluffmind comme celui de Homebrew) : renommez-le ou supprimez-le, puis installez.",
+        "temporary": "Fluffmind s’exécute depuis un emplacement temporaire (une image disque, un zip, son dossier de téléchargement) : copiez-le dans un dossier durable (Applications sur macOS) et ouvrez-le depuis là d’abord.",
+        "title": "La commande fluffmind"
       },
       "copyEndpoint": "Copier le point d’accès MCP",
       "copyToken": "Copier le jeton",

@@ -98,13 +98,21 @@ export function serviceHelp(s: AgentService): string {
 /** `GET /api/system/cli-path` (card A8): the `fluffmind` command on PATH. */
 export interface CliPath {
   installed: boolean
-  /** A file there that is not Fluffmind's: never replaced. */
+  /** What Remove takes back: the link this app made (the PATH entry on Windows). */
+  removable: boolean
+  /** A file there that is not this app's link: never replaced. */
   taken: boolean
   /** The link (macOS, Linux) or the folder added to PATH (Windows). */
   path: string
   onPath: boolean
-  /** The shell line that puts the link's folder on PATH, when the app's PATH lacks it. */
-  line: string | null
+  /** One line per shell family that puts the link's folder on PATH, when the app's PATH lacks it. */
+  lines: { shell: string, line: string }[] | null
+}
+
+/** The `settings.agents.cli.*` message of a refusal `reason`, else `null`. */
+export function cliRefusal(reason: string | undefined): string | null {
+  const keys: Record<string, string> = { 'exists': 'exists', 'temporary': 'temporary', 'not-ours': 'notOurs', 'path-too-long': 'pathTooLong' }
+  return reason && keys[reason] ? `settings.agents.cli.${keys[reason]}` : null
 }
 
 /** The `settings.agents.cli.*` help key of a status. */

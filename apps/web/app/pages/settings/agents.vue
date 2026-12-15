@@ -2,7 +2,7 @@
 import type { AgentService, CliPath } from '../../utils/settings'
 import { FluffmindButton, FluffmindCheckbox, useToast } from '@fluffmind/design-system/src/components'
 import { useI18n } from 'vue-i18n'
-import { cliHelp, serviceHelp, serviceSettled } from '../../utils/settings'
+import { cliHelp, cliRefusal, serviceHelp, serviceSettled } from '../../utils/settings'
 
 // Settings → Agents, app-wide (PRD-052 § 5, owner D4; card A4): every local vault the user owns,
 // each with its agent-access switch (off by default, ADR-010 `agent_vault`) and, once on, its
@@ -32,16 +32,15 @@ const cliApi = '/api/system/cli-path'
 const cli = ref<CliPath | null>(desktop ? await $fetch<CliPath>(cliApi).catch(() => null) : null)
 const installing = ref(false)
 
-async function installCli() {
+/** Install (POST) or Remove (DELETE); a refusal (409 `reason`) is worded, then the status read again. */
+async function changeCli(method: 'POST' | 'DELETE') {
   installing.value = true
   try {
-    cli.value = await $fetch<CliPath>(cliApi, { method: 'POST', body: {} })
+    cli.value = await $fetch<CliPath>(cliApi, { method, body: {} })
   }
   catch (error) {
-    // 409 `exists`: a file there that is not Fluffmind's; `translocated`: run from Downloads.
     const reason = (error as { data?: { reason?: string } }).data?.reason
-    const known = reason === 'exists' || reason === 'translocated'
-    toast.show(t(known ? `settings.agents.cli.${reason}` : 'settings.saveFailed'), 'error')
+    toast.show(t(cliRefusal(reason) ?? 'settings.saveFailed'), 'error')
     cli.value = await $fetch<CliPath>(cliApi).catch(() => cli.value)
   }
   installing.value = false
@@ -136,13 +135,19 @@ async function setAccess(row: Row, agentEnabled: boolean) {
           <p class="help" role="status">
             {{ t(`settings.agents.cli.${cliHelp(cli)}`, { path: cli.path }) }}
           </p>
-          <p v-if="cli.line && !cli.taken" class="help">
+          <div v-if="cli.lines && !cli.taken" class="help">
             {{ t('settings.agents.cli.addLine') }}
-            <code class="cli-line">{{ cli.line }}</code>
-          </p>
+            <p v-for="l in cli.lines" :key="l.shell" class="cli-line">
+              <span class="cli-shell">{{ l.shell }}</span>
+              <code>{{ l.line }}</code>
+            </p>
+          </div>
         </div>
-        <FluffmindButton v-if="!cli.installed" variant="secondary" :disabled="installing || cli.taken" @click="installCli">
+        <FluffmindButton v-if="!cli.installed" variant="secondary" :disabled="installing || cli.taken" @click="changeCli('POST')">
           {{ t('settings.agents.cli.install') }}
+        </FluffmindButton>
+        <FluffmindButton v-else-if="cli.removable" variant="secondary" :disabled="installing" @click="changeCli('DELETE')">
+          {{ t('settings.agents.cli.remove') }}
         </FluffmindButton>
       </div>
     </section>

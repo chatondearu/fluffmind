@@ -207,13 +207,16 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `service = true|false`. OS commands go through `service::Runner`: tests use a fake, never a
   real `launchctl` / `schtasks` / `systemctl` (`tests/agent_service.rs`, whose handover test
   runs the real binary as the service). The command on `PATH` (card agents-8, PRD-052 § 6,
-  `cli_path.rs`): on the same desktops (`AppState::cli_path`, else an unknown route), `GET|POST
+  `cli_path.rs`): on the same desktops (`AppState::cli_path`, else an unknown route), `GET|POST|DELETE
   /api/system/cli-path` (`Sec-Fetch-Site: same-origin` only, else 404; `remote::local_only`) →
-  `{ installed, taken, path, onPath, line }`; POST links `~/.local/bin/fluffmind` (0755 folder) to
-  this binary, replacing only a link to a file named `fluffmind` (else 409 `exists`; an App
-  Translocation path 409 `translocated`), or on Windows appends the exe's folder to
-  `HKCU\Environment\Path` once (`cli_path::with_folder`) and broadcasts `WM_SETTINGCHANGE`
-  (`tests/cli_path.rs`; the registry calls have non-Windows stubs so they type-check here). Every tool goes through the vault guards; answers over 1 MiB
+  `{ installed, removable, taken, path, onPath, lines }`; POST links `~/.local/bin/fluffmind` (0755
+  folder) to this binary, replacing only a dangling link to a file named `fluffmind` (a live one,
+  Homebrew's included, or anything else: 409 `exists`; a binary under App Translocation,
+  `/Volumes` or the temp dir: 409 `temporary`), or on Windows appends the exe's folder to
+  `HKCU\Environment\Path` once (`cli_path::with_folder`, `%VAR%`s expanded to compare, 409
+  `path-too-long` past 32 767) and broadcasts `WM_SETTINGCHANGE`; DELETE removes only that link
+  (else 409 `not-ours`) or the folder's entries (`tests/cli_path.rs`; the registry calls have
+  non-Windows stubs so they type-check here, and CI job `windows` checks the release build). Every tool goes through the vault guards; answers over 1 MiB
   are refused (MCP tool error, REST 422). The agent CLI is the binary (card agents-3, ADR-034
   § 2, `cli.rs`; `packages/cli` and `scripts/install-cli.sh` are gone): `fluffmind note
   read|write|create|patch|query|search|move` and `fluffmind agent login|status|logout` call

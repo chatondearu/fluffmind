@@ -95,20 +95,30 @@ nothing else:
 
 Open a new terminal, then `fluffmind --version`. The status line under the button says where the
 command is. On macOS and Linux, when the app's own `PATH` lacks `~/.local/bin`, it also shows the
-line to add to your shell profile (`~/.zshrc`, `~/.bashrc`, …) if a new terminal does not find
-`fluffmind`:
+line to add to your shell's profile once, if a new terminal does not find `fluffmind`:
 
 ```sh
-export PATH="$HOME/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"   # bash (~/.bashrc), zsh (~/.zshrc)
+fish_add_path ~/.local/bin             # fish (once, from a fish prompt)
 ```
 
-It never replaces a file that is not Fluffmind's: if `~/.local/bin/fluffmind` is already
-something else (your own script, a link to another program), the button is off and says so;
-rename or remove that file first. A link left by an older Fluffmind (an app you moved or
-replaced) is replaced. **After you move the app**, click the button again from where it is now
-(Windows: the old folder stays in your `PATH`; remove it in *Edit environment variables for your
-account*). On macOS, move `Fluffmind.app` to Applications before you click: an app opened from
-the folder it was unzipped in runs from a temporary copy, and the button refuses to link to it.
+**macOS:** an app opened from the Finder or the Dock never sees your shell's `PATH`, so the
+status always says "Installed at …" with those lines, even when your terminal already finds the
+command. A stock macOS zsh does not have `~/.local/bin` on its `PATH`: add the zsh line once.
+With Homebrew, if `/opt/homebrew/bin` comes before `~/.local/bin` on your `PATH`, `fluffmind`
+runs Homebrew's copy: the same program, possibly another version (`which -a fluffmind` lists
+both).
+
+It never replaces a file that is not a link to this app: if `~/.local/bin/fluffmind` is already
+something else (your own script, a link to another program, another `fluffmind` that is there,
+such as Homebrew's or a build of your own), the button is off and says so; rename or remove that
+file first. Only a link left dangling by a Fluffmind you moved or deleted is replaced. **Remove**
+takes back the link the button made (Windows: the folder's entry in your user `PATH`), and
+nothing else. **After you move the app**, click the button again from where it is now (Windows:
+remove the old folder first, or in *Edit environment variables for your account*). Run the app
+from a lasting place: the button refuses an app opened from a disk image (`/Volumes`), from the
+folder it was unzipped in on macOS (a temporary copy), or a Windows `fluffmind.exe` run from
+inside its zip.
 
 ## 1. Create an agent token
 

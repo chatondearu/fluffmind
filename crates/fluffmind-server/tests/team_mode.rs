@@ -850,6 +850,7 @@ async fn every_route_but_health_login_and_invitations_needs_an_account() {
         // Card A8: the command on PATH (none in team mode).
         (Method::GET, "/api/system/cli-path", None),
         (Method::POST, "/api/system/cli-path", Some(json!({}))),
+        (Method::DELETE, "/api/system/cli-path", Some(json!({}))),
         (
             Method::PUT,
             "/api/lock",
@@ -963,6 +964,7 @@ async fn a_team_instance_has_no_remote_servers() {
     let routes = [
         (Method::GET, "/api/system/cli-path", None),
         (Method::POST, "/api/system/cli-path", Some(json!({}))),
+        (Method::DELETE, "/api/system/cli-path", Some(json!({}))),
         (Method::GET, "/api/system/agent-service", None),
         (
             Method::PUT,
