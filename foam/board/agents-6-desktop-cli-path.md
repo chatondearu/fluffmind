@@ -3,7 +3,7 @@ title: "feat(desktop): one click puts the fluffmind command on PATH (macOS, Wind
 status: backlog
 priority: P2
 updated: 2026-12-15
-blocked_by: [agents-2-cli]
+blocked_by: [agents-3-cli-commands]
 ---
 
 Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 5

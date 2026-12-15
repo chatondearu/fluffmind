@@ -35,8 +35,10 @@ vendor docs on 2026-12-15.)
 ## Decision
 
 1. **Fluffmind is the only writer of a mapped project's docs.** Agents read and write them through
-   a Fluffmind instance's agent API. They never edit the mapped folder in a worktree (a kit guard)
-   and never read it from the git copy (it lags the update interval).
+   a Fluffmind instance's agent API. They never edit the mapped folder in a worktree and never read
+   it from the git copy (it lags the update interval). The boundary is a required CI check in each
+   mapped repo that fails a PR whose net diff touches the mapped folder; the kit guard only spares
+   guarded agents a failed PR (Cursor's hook is no boundary, people and other CLIs are unguarded).
 2. **The primary agent interface is the binary's own CLI** (`fluffmind note …`, `fluffmind agent …`,
    `fluffmind outbox …`), wrapped by a kit skill. MCP (`/api/mcp`, `fluffmind mcp`) stays for
    shell-less clients with the same tools. Both call the same handlers. Reasons: works in every
@@ -49,11 +51,16 @@ vendor docs on 2026-12-15.)
    credential for), then a desktop on loopback that lists the vault. No hard-coded instance. The
    committed mapping file holds `vault`, `folder` and an optional `server`, never a secret.
 5. **Single writer is enforced, not assumed.**
-   - One process per vault on a machine: an advisory lock `<data dir>/locks/<vault>.lock` taken by
-     `serve`, `fluffmind mcp` (stdio) and the CLI's local fallback.
-   - One instance per Git branch: a GitHub or Git-`sync` vault keeps `.fluffmind/writer.toml`
-     (instance id per data dir) in the repository; a fetch that finds another id stops pushing
-     (`foreign-writer`) until someone takes over.
+   - One process per vault folder on a machine: an advisory lock keyed on the vault root's
+     canonical path (case-folded where the file system folds case), in the user's state dir, taken
+     by `serve`, `fluffmind mcp` (stdio) and the CLI's local fallback. Keyed on the folder, not the
+     vault id or the data dir, so the same folder opened by id and by path, or from two data dirs,
+     is excluded.
+   - One instance per Git branch, by an explicit owner claim: a GitHub or Git-`sync` vault may keep
+     `.fluffmind/writer.toml` (instance id per data dir) in the repository, written only when an
+     owner claims the writer for the instance D1 names. No marker = today's behaviour. A fetch that
+     finds another id stops pushing (`foreign-writer`) until someone claims again. Concurrent first
+     claims end in ADR-024's `diverged` (add/add on the marker), never an overwrite.
 6. **A remote vault through the desktop reuses the RS relay** (Q2 (a)): the desktop relays
    `/api/agent/*` for `<server>~<vault>` with its device credential; the remote accepts a device
    credential on its agent routes only when that vault's agent access is on, capped at the
@@ -61,12 +68,15 @@ vendor docs on 2026-12-15.)
    a remote vault needs an agent token of that server.
 7. **A write is never lost (D2).** A client-side outbox (user state dir, 0600, no credential)
    holds a write the instance did not take; retries with backoff; fallbacks (commit in the local
-   checkout, or write the local vault folder in process) only on the user's choice, each
-   reconciled through Fluffmind with the base hash later (PRD-052 § 4).
-8. **Credentials stay out of repos.** Server: an agent token given once to `fluffmind agent login`.
-   Desktop: the CLI issues its own token on the machine (as `fluffmind token create`) once the
-   vault's agent access is on. Stored in the user's config dir (0600), keyed by origin + vault,
-   sent only to that origin.
+   checkout, or write the local vault folder in process) only on the user's command, each
+   reconciled through Fluffmind with the base hash later. A git fallback commit lives on its own
+   local branch and is deleted once reconciled, so it never reaches a PR (PRD-052 § 4, R1–R2
+   proposed to the owner).
+8. **Credentials stay out of repos and agents never mint them.** Server: an agent token given once
+   to `fluffmind agent login`. Desktop: the user clicks Connect the command line (or types
+   `fluffmind agent login --desktop`), which issues a token and stores it. Stored in the user's
+   config dir (0600), keyed by origin + vault, sent only to that origin. `fluffmind note …` never
+   opens the data dir (`fluffmind.db`, deploy keys), which stays denied to sandboxed workers.
 
 ## Alternatives considered
 
@@ -81,6 +91,10 @@ vendor docs on 2026-12-15.)
 | Agents pick a fallback themselves when offline | A second writer chosen silently; D2 makes it the user's choice. |
 | Server-side outbox | The outbox exists because the server is unreachable. |
 | Detect two GitHub writers by commit authors | Authors are configurable and shared; an instance id in a file only Fluffmind writes is exact. |
+| Writer marker written by the first push | First pusher wins, not the instance the user configured (D1); two first pushes race. An owner claim is explicit. |
+| Lock file per data dir and vault id | The same folder opened by path (`mcp --vault <folder>`) or from a second data dir escapes it. |
+| CLI mints its desktop token on an agent's first call | The agent's process would need the data dir, which also holds deploy keys; a user action keeps the data dir out of workers' sandboxes. |
+| Git fallback commits on the agent's branch | Puts a `foam/` change into that branch's PR: a conflict with Fluffmind's push and a failed PR check. |
 
 ## Consequences
 
@@ -90,6 +104,11 @@ vendor docs on 2026-12-15.)
 - **Negative**: doc commits land on the default branch from Fluffmind, outside PR review (Q3:
   branch protection); agents need a reachable instance or the outbox; a fallback brings a second
   writer back for that one change; the user's config dir now holds agent tokens in plain.
+- **Negative (Q3 (a))**: letting the vault's deploy key bypass the default branch's protection is
+  per actor, not per path (GitHub rulesets): the key can then push any file to the default branch,
+  so a copy of the instance's data dir (`<data dir>/keys/`) can rewrite the project's code, not
+  only its docs. Acceptable for a solo-owned repo whose owner accepts it; team repos should keep
+  their docs in a repository of their own (Q3 (c)).
 - **Constraint**: new agent routes need rows in `tests/solo_lock.rs` / `tests/team_mode.rs` and an
   MCP tool of the same name; the CLI's exit codes and JSON shapes are a contract for the kit; the
   template variables have one fixture table for the SPA and Rust.

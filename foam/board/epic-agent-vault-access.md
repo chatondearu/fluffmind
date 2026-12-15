@@ -7,7 +7,7 @@ updated: 2026-12-15
 
 PRD: [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] · ADR:
 [[../decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] (proposed) · Owner
-decisions D1–D3 (2026-12-15) in PRD-052 § Decisions.
+decisions D1–D3 (2026-12-15) in PRD-052 § Decisions; refinements R1–R2 proposed there.
 
 ## Goal
 
@@ -17,8 +17,8 @@ to Git, so owner and agent edits never conflict. Local desktop and server alike.
 
 ## Gate
 
-Q1–Q3 in PRD-052 § Open questions. Q1 changes A2's desktop step, Q2 gates A7, Q3 gates A6's
-push to the default branch. A1 starts without them.
+Q1–Q3 and R1–R2 in PRD-052. Q1 changes A4's background-start step, Q2 gates A8, Q3 gates A7's
+push to the default branch, R1–R2 shape A5's fallbacks. A1 and A2 start without them.
 
 ## Slices, in order
 
@@ -26,20 +26,21 @@ Sizes: S ≤ 1 day, M 2–5 days, L 1–2 weeks.
 
 | # | Card | Size | Blocked by | Side |
 | - | ---- | ---- | ---------- | ---- |
-| A1 | [[agents-1-api-gaps]] | M | — | server: hash, create (template), patch, query, move on REST + MCP |
-| A2 | [[agents-2-cli]] | M–L | A1, Q1 | binary: `fluffmind note` and `fluffmind agent`, resolution D1, mapping file, tokens; Node CLI removed |
-| A3 | [[agents-3-single-writer]] | M | A2 | binary: per-vault process lock, `mcp` stdio refusal, GitHub writer marker |
-| A4 | [[agents-4-outbox]] | M | A2, A3 | binary: outbox, retry, fallbacks `--git` / `--local`, reconciliation |
-| A5 | [[agents-5-desktop-cli-path]] | S–M | A2 | server + SPA: "Install the `fluffmind` command" (macOS, Windows) |
-| A6 | [[agents-6-pilot-docs]] | S | A4, A5, Q3, kit K1–K3 | this repo's `foam/` through Fluffmind; docs, skill, AGENTS.md |
-| A7 | [[agents-7-remote-vault-relay]] | M | A2, Q2 | server: desktop relays `/api/agent/*` for `<server>~<vault>` |
+| A1 | [[agents-1-single-writer]] | M | — | server: process lock on the canonical vault root, `mcp` stdio refusal, owner-claimed writer marker (closes today's `serve` + `mcp` race) |
+| A2 | [[agents-2-api-gaps]] | M | note-frontmatter-patch-style | server: hash, create (template), strict frontmatter patch, query, move on REST + MCP |
+| A3 | [[agents-3-cli-commands]] | M | A2 | binary: `fluffmind note` and `fluffmind agent login` against an explicit server; Node CLI removed |
+| A4 | [[agents-4-cli-resolution]] | M | A3, A1, Q1 | binary + SPA: `.fluffmind.toml`, D1 resolution, Connect the command line (user action) |
+| A5 | [[agents-5-outbox]] | M | A4, A1, R1–R2 | binary: outbox, retry, fallbacks `--git` / `--local`, reconciliation, settle |
+| A6 | [[agents-6-desktop-cli-path]] | S–M | A3 | server + SPA: "Install the `fluffmind` command" (macOS, Windows) |
+| A7 | [[agents-7-pilot-docs]] | S | A5, A6, Q3, kit K1–K3, K5 | this repo's `foam/` through Fluffmind; `mapped-folder` PR check; docs, skill, AGENTS.md |
+| A8 | [[agents-8-remote-vault-relay]] | M | A4, Q2 | server: desktop relays `/api/agent/*` for `<server>~<vault>` |
 
-Kit side (other repo, not cards of this board's code): [[agents-kit-brief]]. A6 needs its K1–K3.
+Kit side (other repo): [[agents-kit-brief]]. A7 needs its K1–K3 and K5.
 
 ## Acceptance
 
-- [ ] A1–A6 `done`; A7 `done` or dropped by Q2 (b).
-- [ ] ADR-034 `accepted` once A3 ships its rules.
+- [ ] A1–A7 `done`; A8 `done` or dropped by Q2 (b).
+- [ ] ADR-034 `accepted` once A1 ships its rules.
 - [ ] PRD-052 success metrics measured after the pilot's 4 weeks.
 
 ## Deferred work
