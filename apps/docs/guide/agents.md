@@ -159,9 +159,11 @@ folder = "foam"            # the folder of the project docs ("" = the vault root
 ```
 
 The CLI reads the first `.fluffmind.toml` from the current folder up to the repository root
-(the folder holding `.git`). A `token` key, or an `fm_agent_…` / `fm_device_…` string anywhere
-in it (comments included), is refused (exit 2): revoke that token. Other keys are ignored with a
-`{ warning }` line on stderr. Inside a mapped repo, `--vault` defaults to the mapping's vault,
+(the folder holding `.git`), only inside a repository and never from above your home folder. It
+must be a regular file (not a symlink) of at most 64 KiB. A `token` key, or an `fm_agent_…` /
+`fm_device_…` string anywhere in it (comments included), is refused (exit 2): revoke that token.
+Other keys are ignored with a `{ warning }` line on stderr, as is the mapping's vault when
+`FLUFFMIND_URL` + `FLUFFMIND_TOKEN` are set (the token names its own vault). Inside a mapped repo, `--vault` defaults to the mapping's vault,
 and a repo path under the folder is accepted as a note id: `fluffmind note read
 foam/board/x.md` reads `foam/board/x` (paths from the repo root; a `.md` path outside the folder
 is refused).
@@ -187,6 +189,7 @@ where to fix it:
 | `reason` | Message | When |
 | -------- | ------- | ---- |
 | `no-credential` | Settings → Agents: turn on agent access for `<vault>` | no token stored for the vault |
+| `no-credential` | Settings → Agents on `<server>`: create an agent token for `<vault>` and give it to `fluffmind agent login …` | the mapping file names a `server` you stored no token for (step 2) |
 | `service-off` | Settings → Agents: turn on the agent service, or open Fluffmind | this computer's Fluffmind does not answer and its agent service is off |
 | `agent-off` | Settings → Agents: turn on agent access for `<vault>` | the instance refuses the token: the vault's agent access is off (403) |
 

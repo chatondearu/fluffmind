@@ -126,6 +126,10 @@ vendor docs on 2026-12-15.)
   to the default branch, so a copy of the instance's data dir (`<data dir>/keys/`) can rewrite the
   project's code, not only its docs. The owner accepted this for solo-owned repos (D6); team repos
   keep their docs in a repository of their own.
+- **Negative (§ 9, local service)**: the CLI's `/health` check does not authenticate the
+  instance: once the app and its service are closed, another local process bound to the
+  loopback port can answer `app: fluffmind` and receive the stored `cli@<hostname>` token
+  (pre-existing since A5; same-user processes are in the trust boundary).
 - **Constraint**: new agent routes need rows in `tests/solo_lock.rs` / `tests/team_mode.rs` and an
   MCP tool of the same name; the CLI's exit codes and JSON shapes are a contract for the kit; the
   template variables have one fixture table for the SPA and Rust.
