@@ -37,7 +37,7 @@
 | [[ADR-031-modules-and-sync-engine|ADR-031]] | Built-in modules (registry, enablement, schema settings) and one sync engine for WebDAV and S3 | accepted 2026-12-14 (§ 1.1 amended by ADR-032) |
 | [[ADR-032-plugin-runtime-wasm-components|ADR-032]] | Third-party plugins run as WASM components (wasmtime + our WIT world), plugged into the module registry | accepted (T1a–T7a, P1–P5); implementation gated on demand |
 | [[ADR-033-html-pages-sandbox|ADR-033]] | Vault HTML runs in an app-origin iframe sandboxed without `allow-same-origin`, with the same sandbox on the response CSP. A public page runs at a single-use view id, not on the long-lived token | proposed (H1a–H14a 2026-12-14, H15b 2026-12-15) |
-| [[ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] | Agents read and write project docs through Fluffmind (the binary's CLI first, MCP kept); Fluffmind is the single Git writer: process lock per vault folder, owner-claimed writer marker per branch, conditional writes, client outbox, PR check on the mapped folder | proposed (owner D1–D3 2026-12-15; § 6 waits on PRD-052 Q2) |
+| [[ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] | Agents read and write project docs through Fluffmind (the binary's CLI first, MCP kept); Fluffmind is the single Git writer: process lock per vault folder, owner-claimed writer marker per branch, conditional writes, client outbox, PR check on the mapped folder, opt-in local agent service | proposed (owner D1–D4 2026-12-15; § 6 waits on PRD-052 Q2) |
 
 "Superseded" ADRs describe the v1 code that [[../plans/PLAN-043-rust-core|PLAN-043]] slice R8 deleted (kept for history). "Frozen" ADRs describe code kept in the tree but not developed (owner D4).
 

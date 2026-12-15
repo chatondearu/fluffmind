@@ -20,7 +20,7 @@ without someone deciding it.
   vault root's canonical path (`canonicalize`, then `Vault::fold` where the file system folds
   case). Lock file `<user state dir>/fluffmind/locks/<key>.lock` (0700 folder), exclusive advisory
   lock (`flock` / `LockFileEx`, e.g. `fs4`), held while the vault is open by `serve`,
-  `fluffmind mcp --vault <path|id>` and the CLI's `--local` fallback (A5). So `serve` by id and
+  `fluffmind mcp --vault <path|id>` and the CLI's `--local` fallback (A7). So `serve` by id and
   `mcp --vault <same folder>`, or two data dirs naming one folder, exclude each other.
   `fluffmind mcp` on a held vault exits non-zero with "Fluffmind is running on this vault: use
   `<url>/api/mcp`". Closes the race noted in `vault.rs` ("a second process on the same vault").

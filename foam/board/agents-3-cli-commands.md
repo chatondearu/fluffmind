@@ -8,7 +8,8 @@ blocked_by: [agents-2-api-gaps]
 
 Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 2 ·
 ADR [[../decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] § 2, 3, 8. Size **M**.
-First half of the CLI; vault resolution, the mapping file and the desktop are [[agents-4-cli-resolution]].
+First half of the CLI; the app-wide Settings → Agents page that writes desktop credentials is
+[[agents-4-settings-page]], the mapping file and vault resolution are [[agents-6-cli-resolution]].
 
 ## Goal
 
@@ -21,7 +22,7 @@ every write carries the hash it read.
   `agent login|status|logout`. Target: `--server <origin> --vault <id>`, or `FLUFFMIND_URL` +
   `FLUFFMIND_TOKEN` (both, or neither). JSON on stdout (`--pretty`), errors as `{ error, reason? }`
   on stderr. Exit codes: 0 ok, 1 business (404, 409 with the current hash), 2 config/auth,
-  3 network, 4 queued (reserved for A5).
+  3 network, 4 queued (reserved for A7).
 - `note write <id> (--file f | --stdin) (--expect <hash> | --create)`; `note patch <id> --set k=v
   --unset k --expect <hash>`; `note query --folder f --where k=v [--keys a,b]`; `note move <id> <to>`;
   `note create <id> [--template t] (--file | --stdin)`.

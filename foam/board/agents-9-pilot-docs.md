@@ -3,10 +3,10 @@ title: "ci, docs: pilot — this repo's foam goes through Fluffmind; PR check, a
 status: backlog
 priority: P1
 updated: 2026-12-15
-blocked_by: [agents-5-outbox, agents-6-desktop-cli-path, agents-kit-brief]
+blocked_by: [agents-7-outbox, agents-8-desktop-cli-path, agents-kit-brief]
 ---
 
-Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 7.
+Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 8.
 Size **S**. Needs PRD-052 Q3 (protected default branch) answered and kit K1–K3 shipped.
 
 ## Goal
@@ -17,7 +17,8 @@ weeks, with no merge conflict on `foam/`.
 ## Scope
 
 - Owner setup (documented, not scripted): a GitHub vault of this repository, content root `foam`,
-  `update = "auto"`, writer claimed (A1); Q3's branch rule applied.
+  `update = "auto"`, writer claimed (A1), agent service on and the vault's agent access on
+  (Settings → Agents, A4–A5); Q3's branch rule applied.
 - Commit `.fluffmind.toml` (`vault`, `folder = "foam"`; no `server`, the owner's instance stays
   the owner's).
 - **PR check, the boundary that does not depend on the agent.** The kit guard (K3) only covers

@@ -7,7 +7,7 @@ updated: 2026-12-15
 
 Owner D3 (2026-12-15, [[../prd/PRD-052-agents-through-fluffmind|PRD-052]]): **later**, outside
 [[epic-agent-vault-access]]. Related: [[release-macos-signing]], [[homebrew-tap]],
-[[agents-6-desktop-cli-path]] (the minimal one-click step this replaces).
+[[agents-8-desktop-cli-path]] (the minimal one-click step this replaces).
 
 ## Goal
 

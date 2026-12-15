@@ -1,6 +1,6 @@
 # ADR-034 — Agents access vaults through Fluffmind; Fluffmind is the single Git writer
 
-- **Status**: proposed (owner D1–D3 2026-12-15 in [[../prd/PRD-052-agents-through-fluffmind|PRD-052]]; § 6 waits on Q2)
+- **Status**: proposed (owner D1–D4 2026-12-15 in [[../prd/PRD-052-agents-through-fluffmind|PRD-052]]; § 6 waits on Q2)
 - **Date**: 2026-12-15
 - **Tags**: #architecture #agents #cli #git #security
 - **PRD**: [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] · Board: [[../board/epic-agent-vault-access|epic-agent-vault-access]]
@@ -49,7 +49,8 @@ vendor docs on 2026-12-15.)
    (`expectedContentHash`); a 409 means re-read, re-apply, retry. A create is create-only.
 4. **The instance is the one the user configured (D1).** Resolution: explicit flag or env, the
    user's client config, the repo's `.fluffmind.toml` hint (only for an origin the user holds a
-   credential for), then a desktop on loopback that lists the vault. No hard-coded instance. The
+   credential for), then the local agent service's loopback address stored for that vault (§ 9).
+   No hard-coded instance. The
    committed mapping file holds `vault`, `folder` and an optional `server`, never a secret.
 5. **Single writer is enforced, not assumed.**
    - One process per vault folder on a machine: an advisory lock keyed on the vault root's
@@ -74,10 +75,19 @@ vendor docs on 2026-12-15.)
    local branch and is deleted once reconciled, so it never reaches a PR (PRD-052 § 4, R1–R2
    proposed to the owner).
 8. **Credentials stay out of repos and agents never mint them.** Server: an agent token given once
-   to `fluffmind agent login`. Desktop: the user clicks Connect the command line (or types
-   `fluffmind agent login --desktop`), which issues a token and stores it. Stored in the user's
-   config dir (0600), keyed by origin + vault, sent only to that origin. `fluffmind note …` never
-   opens the data dir (`fluffmind.db`, deploy keys), which stays denied to sandboxed workers.
+   to `fluffmind agent login`. Desktop: the user turns a vault's switch on in app-wide Settings →
+   Agents (or types `fluffmind agent login --desktop`), which issues a token and stores it; off
+   revokes it. Stored in the user's config dir (0600), keyed by origin + vault, sent only to that
+   origin. `fluffmind note …` never opens the data dir (`fluffmind.db`, deploy keys), which stays
+   denied to sandboxed workers.
+9. **Local installs serve agents from an opt-in agent service (owner D4).** App-wide Settings →
+   Agents has an agent-service switch (local installs only, off by default) and one agent-access
+   switch per vault (every vault off by default, ADR-010 `agent_vault`). The service is `fluffmind
+   serve` registered the OS way (LaunchAgent, per-user logon task, systemd user unit) by the user's
+   switch; the window reuses it (`desktop::reuse_running`), so the service alone holds § 5's lock.
+   An existing Homebrew service counts as that service; never two. Workers never start, stop or
+   register Fluffmind; with the service or a vault's access off the CLI fails at once with a
+   message naming Settings → Agents (a permission state, not queued; PRD-052 P2).
 
 ## Alternatives considered
 
@@ -95,6 +105,8 @@ vendor docs on 2026-12-15.)
 | Writer marker written by the first push | First pusher wins, not the instance the user configured (D1); two first pushes race. An owner claim is explicit. |
 | Lock file per data dir and vault id | The same folder opened by path (`mcp --vault <folder>`) or from a second data dir escapes it. |
 | CLI mints its desktop token on an agent's first call | The agent's process would need the data dir, which also holds deploy keys; a user action keeps the data dir out of workers' sandboxes. |
+| The CLI asks the OS to launch the app when it is down | Owner D4: workers never start Fluffmind; an opt-in service kept up by the OS replaces it. |
+| A CLI-started background `serve` | Would run inside the worker's sandbox, which denies the data dir and its deploy keys. |
 | Git fallback commits on the agent's branch | Puts a `foam/` change into that branch's PR: a conflict with Fluffmind's push and a failed PR check. |
 
 ## Consequences
