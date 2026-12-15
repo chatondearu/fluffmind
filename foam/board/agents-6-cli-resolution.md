@@ -1,6 +1,6 @@
 ---
 title: "feat(cli): repo mapping file and vault resolution (D1): server, else the local agent service"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-15
 blocked_by: [agents-3-cli-commands, agents-5-desktop-service]
@@ -9,6 +9,7 @@ blocked_by: [agents-3-cli-commands, agents-5-desktop-service]
 Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 2
 (owner D1, D4) · ADR [[../decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] § 4, 8, 9.
 Size **M**.
+PR: [#355](https://github.com/chatondearu/fluffmind/pull/355).
 
 ## Goal
 
