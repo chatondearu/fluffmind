@@ -1,7 +1,6 @@
 # PRD-052 — Coding agents read and write project docs through Fluffmind
 
-- **Status**: approved for D1–D4 (owner, 2026-12-15; D4 answers the former Q1); Q2–Q3 open,
-  refinements R1–R2 and proposals P1–P2 to confirm (§ Open questions, § 4, § 5)
+- **Status**: approved (owner, 2026-12-15: D1–D6, R1–R2, P1–P2; no open question)
 - **Date**: 2026-12-15
 - **Tags**: #product #agents #cli #git
 - **ADR**: [[../decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] (proposed)
@@ -72,6 +71,19 @@ setup.
     **each off by default**. It reuses the per-vault opt-in (ADR-010 `agent_vault`) and the R6 owner
     API; the UI moves from the per-vault settings to this page.
   - Workers never start Fluffmind: no launcher in the CLI, no launcher allowance in the kit.
+- **D5 — Agents on a remote vault go through the desktop's relay (former Q2 (a), 2026-12-15).**
+  ADR-025 § 3 and § 9 are amended (in A10's PR): the remote accepts the desktop's device
+  credential on its `/api/agent/*` only when that vault's agent access is on there, capped at the
+  member's role. No second secret; revoking the laptop revokes its agents.
+- **D6 — Protected default branch (former Q3, 2026-12-15).** A solo-owned repo, the pilot
+  included, lets the vault's deploy key bypass the default branch's protection and skips CI for
+  `foam/`-only commits (option a), knowing a ruleset bypass is per actor, not per path: the key
+  can then write any file to the default branch. A team repo keeps its project docs in a
+  repository of their own (option c). The bot-PR branch (option b) is not used.
+- **Refinements and proposals accepted (2026-12-15):** R1 and R2 (§ 4: the git fallback commits on
+  its own local branch, never the user's; `--local` is offered even when `--git` is), P1 (§ 5: a
+  Homebrew service counts as the agent service, never a second one), P2 (§ 2: service or vault
+  access off is a permission state, exit 2 at once, never queued).
 
 ## Users & scenarios
 
@@ -125,7 +137,7 @@ New subcommands of the one binary (no Node): `fluffmind note read|write|create|p
      turned its switch on in Settings → Agents; a `<server>~<vault>` id goes through the
      service's relay (A10);
   5. else exit 2 naming what to configure.
-- **Permission state, not an outage (proposal P2, recommended).** No credential for the vault,
+- **Permission state, not an outage (P2, owner 2026-12-15).** No credential for the vault,
   the agent service off, or the vault's agent access off: the CLI exits 2 at once, no retry, no
   outbox, with a message naming Settings → Agents. Only an enabled service or a server that does
   not answer is an outage (retry, then the outbox, § 4); the OS restart policy (launchd
@@ -217,15 +229,15 @@ A permission state (no credential, service off, vault access off) is never queue
   - Neither available (a remote vault, no local copy, no checkout): the entry stays `failed`, never
     dropped by itself. The exit-4 answer and `outbox list` print its path and the two commands
     (`retry`, `drop`). Entries older than 30 days are flagged in `outbox list`, still kept.
-- **Refinements proposed to the owner (not decisions; A7 waits on them):**
+- **Refinements of D2 (owner, 2026-12-15: accepted):**
   - **R1 — (a) never commits on the user's branch.** D2 says "commit the change locally in the
     project". Committing on the current branch would put a `foam/` change into that branch's PR,
-    which conflicts with Fluffmind's own push and fails the `mapped-folder` check. Proposed: the
-    dedicated local branch above, deleted once the change is settled. **Recommended.**
-  - **R2 — the user may pick (b) even when (a) is available.** D2 reads "(a), else (b)". Proposed:
-    offer both when both exist, (a) listed first. Both exist only when the vault is on this
-    machine, and then (b) puts the text where the app serves it on its next start, while (a) only
-    keeps it in git. **Recommended.**
+    which conflicts with Fluffmind's own push and fails the `mapped-folder` check. So (a) uses the
+    dedicated local branch above, deleted once the change is settled.
+  - **R2 — the user may pick (b) even when (a) is available.** D2 read "(a), else (b)". Both are
+    offered when both exist, (a) listed first. Both exist only when the vault is on this machine,
+    and then (b) puts the text where the app serves it on its next start, while (a) only keeps it
+    in git.
 - **Conflict risk and reconciliation.** (a) and (b) are a second writer by design:
   - Every applied entry is replayed through Fluffmind when it answers, with its base hash.
     Fluffmind already holds that text → done. Base hash matches → applied. Base differs → 409: the
@@ -257,7 +269,7 @@ A permission state (no credential, service off, vault access off) is never queue
   never held twice. Off removes the registration; the window serves again. While on, the app marks
   its loopback entries in `credentials.toml` `service = true`, which tells the CLI an outage from a
   permission state (§ 2).
-- **Homebrew coexistence (proposal P1, recommended).** `brew services start fluffmind` already
+- **Homebrew coexistence (P1, owner 2026-12-15).** `brew services start fluffmind` already
   registers an always-on `fluffmind serve` (launchd label `homebrew.mxcl.fluffmind`, systemd unit
   `homebrew.fluffmind`). The switch detects it (its plist or unit, and `/health` on the port) and
   shows **On, managed by Homebrew**; it registers no second service, and Off tells the user to run
@@ -281,7 +293,7 @@ D1's step 4 for `<server>~<vault>`. The desktop relays `/api/agent/*` for a remo
 device credential, so the user's laptop needs no second secret. This changes ADR-025 § 3 (the
 device credential's allowlist) and § 9 ("agents stay per server"): the remote accepts a device
 credential on its agent routes only when the vault's agent access is on there, capped at the
-member's role, and tags those writes as agent writes. Gated by Q2.
+member's role, and tags those writes as agent writes. Owner D5.
 
 ### 8. Pilot and docs (card A9)
 
@@ -320,8 +332,8 @@ file, outbox, fallbacks, PR check), `skills/fluffmind/SKILL.md` rewritten for th
   under the user's state dir, never in a repo or vault, no credential inside, capped (§ 4).
 - **Fallback commits.** Only on the user's command and confirmation; on a dedicated local branch
   (R1), the mapped path only, never pushed, deleted once settled.
-- **Deploy key reach.** With Q3 (a), the vault's deploy key may push to the default branch past its
-  protection: a GitHub ruleset bypass is per actor, not per path, so whoever holds that key (the
+- **Deploy key reach.** On a solo-owned repo (D6 (a)), the vault's deploy key may push to the
+  default branch past its protection: a GitHub ruleset bypass is per actor, not per path, so whoever holds that key (the
   instance's data dir) can push anything to the default branch (ADR-034 § Consequences).
 - **Path guards.** Server side unchanged (vault guards, content roots, no symlink, 16 MiB). The CLI
   refuses ids with `..`, an absolute path, a backslash or a dot segment before any call, and the
@@ -334,23 +346,8 @@ file, outbox, fallbacks, PR check), `skills/fluffmind/SKILL.md` rewritten for th
 
 ## Open questions
 
-Q1 (desktop not running) is answered by D4 (owner, 2026-12-15): an opt-in agent service.
-Proposals P1 (Homebrew coexistence, § 5) and P2 (permission state vs outage, § 2) and refinements
-R1–R2 (§ 4) wait for the owner's OK.
-
-2. **Q2 — Agents on a remote vault through the desktop (A10).** (a) Amend ADR-025 § 3 and § 9: a
-   device credential reaches the remote's `/api/agent/*` when that vault's agent access is on,
-   capped at the member's role **(recommended: D1 "reuse RS", no second secret, revoking the laptop
-   still revokes its agents)**; (b) keep ADR-025 as is: a remote vault always needs an agent token of
-   that server (`agent login`), and the desktop step only serves local vaults.
-3. **Q3 — Protected default branch.** Fluffmind pushes doc commits straight to the default branch
-   with its deploy key; branch protection (required PR or checks) refuses that push and the vault
-   falls back to commit only. (a) Let the deploy key bypass the rule and skip CI for `foam/`-only
-   commits. A ruleset bypass is per actor, not per path: the key can then push any file to the
-   default branch. (b) Fluffmind pushes a `fluffmind/docs` branch merged by a bot PR (merges
-   again). (c) Move project docs to their own repository, whose vault has no protection to bypass.
-   **Recommended: (a) for a solo-owned repo whose owner accepts that key reach (the pilot); (c) for
-   team repos.**
+None. Q1 was answered by D4, Q2 by D5, Q3 by D6; R1–R2 and P1–P2 were accepted (owner,
+2026-12-15, § Decisions).
 
 ## Success metrics
 

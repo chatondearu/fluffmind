@@ -7,7 +7,7 @@ blocked_by: [agents-6-cli-resolution, agents-1-single-writer]
 ---
 
 Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 4
-(owner D2; refinements R1–R2 there are proposals to the owner) ·
+(owner D2, refined by R1–R2, owner 2026-12-15) ·
 ADR [[../decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] § 7. Size **M**.
 
 ## Goal
@@ -27,13 +27,13 @@ command; every fallback is reconciled through Fluffmind later and leaves nothing
 - Only an outage is queued: a server, or a local agent service marked `service = true`, that does
   not answer (the OS restart policy, e.g. launchd `KeepAlive`, should bring the service back). A
   permission state (no credential, service off, agent access off: A6) exits 2 at once and is never
-  queued (D4, proposal P2).
+  queued (D4, P2).
 - One pending entry per note, keyed on the vault + the note id in NFC and case-folded (the client
   cannot know whether the server's file system folds case, so it always folds): a new write to it
   exits 4 `pending`.
 - `fluffmind outbox list|retry [id]|drop <id>|apply <id> (--git|--local) [--yes]`.
-- `fallbacks` lists what is available here, in D2's order: `git` when the repo of `.fluffmind.toml`
-  is checked out, else `local` when the vault folder exists. With R2 accepted, both are listed.
+- `fallbacks` lists every fallback available here, `git` first (R2): `git` when the repo of
+  `.fluffmind.toml` is checked out, `local` when the vault folder exists; both when both exist.
 - `--git` (D2 (a), R1 shape): never touches the user's branch or working tree. With git plumbing
   (`hash-object`, a temporary index, `write-tree`, `commit-tree`, `update-ref`) it creates the local
   branch `fluffmind-outbox/<entry>` from `origin/<default>` (else the local default branch) holding

@@ -33,7 +33,7 @@ calls (CLI and local MCP) after the window closes; the window reuses it, so it i
   reattaches to it (`desktop::reuse_running`): A1's lock passes to the service, never two writers.
 - **Off** stops and removes the registration; the window starts its own server again. Vault
   switches are kept.
-- **Homebrew coexistence** (proposal, PRD-052 P1): a `brew services` registration
+- **Homebrew coexistence** (PRD-052 P1, owner 2026-12-15): a `brew services` registration
   (`homebrew.mxcl.fluffmind` launchd label, `homebrew.fluffmind` systemd unit; formula `service do
   run [opt_bin/"fluffmind", "serve"]`) already is an always-on `serve`. The switch detects it
   (its plist or unit file, and `/health` on the port) and shows **On, managed by Homebrew**: it
