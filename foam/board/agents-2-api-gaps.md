@@ -1,6 +1,6 @@
 ---
 title: "feat(server): agent API with content hashes, create from template, frontmatter patch, query and move"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-15
 blocked_by: [note-frontmatter-patch-style]
@@ -8,8 +8,8 @@ blocked_by: [note-frontmatter-patch-style]
 
 Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 1 ·
 ADR [[../decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] § 3. Size **M**.
-Waits on [[note-frontmatter-patch-style]] (in review): the strict patch below relies on it keeping
-a changed key's comment and list style.
+Built on [[note-frontmatter-patch-style]] (done, cd3e2b5): the strict patch below relies on it
+keeping a changed key's comment and list style.
 
 ## Goal
 
@@ -44,10 +44,16 @@ Same name on REST and MCP for each new tool (R6 rule); same handlers.
 
 ## Acceptance
 
-- [ ] Each tool above on REST and MCP; `read` scope refused on every write (403 / tool error).
-- [ ] Routes listed in `tests/solo_lock.rs` and `tests/team_mode.rs` (agent class, device 403).
-- [ ] `AGENTS.md` route paragraph and `apps/docs/guide/agents.md` / `mcp.md` updated.
-- [ ] `cargo fmt/clippy/test`, `pnpm test` (fixture table) green.
+- [x] Each tool above on REST and MCP; `read` scope refused on every write (403 / tool error).
+- [x] Routes listed in `tests/solo_lock.rs` and `tests/team_mode.rs` (agent class, device 403).
+- [x] `AGENTS.md` route paragraph and `apps/docs/guide/agents.md` / `mcp.md` updated.
+- [x] `cargo fmt/clippy/test`, `pnpm test` (fixture table) green.
+
+Built choices (within the PRD): `template` is a path relative to the templates folder (`.md`
+optional), excludes `content` / `frontmatter` (patch after create), `{{title}}` is the id's last
+segment, dates in the server's local time (UTC on Windows), English names; `foam_template` is
+dropped as the SPA's `fromTemplate` does. `query_notes` without `keys` answers `frontmatter: {}`.
+A note without a frontmatter block is `400 frontmatter-style` on a patch (strict path).
 
 ## Guard tests
 

@@ -815,6 +815,23 @@ async fn every_route_but_health_login_and_invitations_needs_an_account() {
             "/api/agent/notes/welcome",
             Some(json!({ "content": "x" })),
         ),
+        // Agent API 2 (card agents-2-api-gaps).
+        (Method::GET, "/api/agent/notes?where=status%3Dready", None),
+        (
+            Method::POST,
+            "/api/agent/notes",
+            Some(json!({ "id": "x", "content": "x" })),
+        ),
+        (
+            Method::PATCH,
+            "/api/agent/notes/welcome/frontmatter",
+            Some(json!({ "set": { "a": 1 }, "expectedContentHash": "0".repeat(64) })),
+        ),
+        (
+            Method::POST,
+            "/api/agent/notes/welcome/move",
+            Some(json!({ "to": "x" })),
+        ),
         (Method::GET, "/api/agent/graph", None),
         (
             Method::POST,
@@ -2144,6 +2161,10 @@ async fn a_device_credential_gets_the_ui_vault_routes_only() {
         for (method, uri) in [
             (Method::GET, "/core/v1/events"),
             (Method::GET, "/api/agent/workspace"),
+            (Method::GET, "/api/agent/notes"),
+            (Method::POST, "/api/agent/notes"),
+            (Method::PATCH, "/api/agent/notes/welcome/frontmatter"),
+            (Method::POST, "/api/agent/notes/welcome/move"),
             (Method::POST, "/api/sessions/revoke-all"),
             (Method::GET, "/api/admin/invitations"),
             // ADR-034 § 5: claiming the Git writer is a person's act, never a device's.

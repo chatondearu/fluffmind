@@ -580,6 +580,11 @@ impl From<VaultError> for ApiError {
                 m,
                 Some(reason),
             ),
+            VaultError::Stale(_) => Self(
+                StatusCode::CONFLICT,
+                crate::vault::STALE.into(),
+                Some("conflict"),
+            ),
             VaultError::Io(e) => Self::new(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
         }
     }
@@ -1123,7 +1128,8 @@ const PWA_FILES: [&str; 4] = [
 /// `api` and `signIn` tell another machine's app whether and how it can sign in here
 /// (ADR-025 § 8); `relink` that a move here rewrites links (ADR-028 § 9, PRD-047 Q1);
 /// `attachmentWrites` that attachment uploads (with `folder=`), moves and deletes may be relayed
-/// here (ADR-026 § 8, ADR-029).
+/// here (ADR-026 § 8, ADR-029); `agentApi` the agent API's version (2: content hashes, create,
+/// frontmatter patch, query and move, PRD-052 § 1), so a CLI can name an older server.
 async fn health(State(state): State<Shared>) -> Json<Value> {
     let sign_in = match (state.solo_secret(), &state.team) {
         (Some(secret), _) => secret.name(),
@@ -1132,7 +1138,7 @@ async fn health(State(state): State<Shared>) -> Json<Value> {
     };
     Json(json!({
         "ok": true, "app": "fluffmind", "api": REMOTE_API, "signIn": sign_in, "relink": true,
-        "attachmentWrites": true,
+        "attachmentWrites": true, "agentApi": 2,
     }))
 }
 
@@ -1396,7 +1402,7 @@ async fn put_note(
             "Body must include string \"content\"",
         ));
     };
-    let created = vault.write_note(&id, content).await?;
+    let (created, _) = vault.write_note(&id, content, None).await?;
     let (status, change) = if created {
         (StatusCode::CREATED, "created")
     } else {
