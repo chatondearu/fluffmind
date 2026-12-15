@@ -10,6 +10,7 @@ use axum::body::Body;
 use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::response::IntoResponse;
 use axum::{Json, Router};
+use fluffmind_server::agent;
 use fluffmind_server::auth::{hash_secret, Lock, Secret, Store};
 use fluffmind_server::config::VaultEntry;
 use fluffmind_server::server::{router, Config};
@@ -509,7 +510,7 @@ async fn only_allowlisted_routes_on_a_valid_registered_vault_leave() {
         (Method::GET, "/api/admin/vaults?vault=fake~notes"),
         (Method::GET, "/api/devices?vault=fake~notes"),
         (Method::GET, "/api/nope?vault=fake~notes"),
-        (Method::GET, "/api/vaults/fake~notes/agent"),
+        (Method::GET, "/api/vaults/nope~notes/agent"),
         (Method::GET, "/core/v1/vaults/fake~notes/notes"),
         (Method::GET, "/api/notes?vault=a~b~c"),
         (Method::GET, "/api/notes?vault=~notes"),
@@ -539,6 +540,15 @@ async fn only_allowlisted_routes_on_a_valid_registered_vault_leave() {
         );
         assert!(seen.lock().unwrap().is_empty(), "{method} {uri} left");
     }
+    // A remote vault's agent switch is this app's own (card A10): answered here.
+    let switch = call(
+        app,
+        request(Method::GET, "/api/vaults/fake~notes/agent", None),
+    )
+    .await;
+    assert_eq!(switch.status, StatusCode::OK, "{}", switch.text);
+    assert_eq!(switch.json()["agentEnabled"], false);
+    assert!(seen.lock().unwrap().is_empty());
     for method in [
         Method::OPTIONS,
         Method::TRACE,
@@ -1586,4 +1596,211 @@ async fn a_locked_instance_relays_only_its_own_signed_in_pages() {
         assert_eq!(answer.status, expected, "{headers:?}: {}", answer.text);
     }
     assert_eq!(seen.lock().unwrap().len(), 1);
+}
+
+// --- Agents on a remote vault (card A10, ADR-034 § 6) --------------------------------------------
+
+struct Run {
+    code: i32,
+    out: Value,
+    err: Value,
+    stderr: String,
+}
+
+/// The `fluffmind` binary with only `HOME` (its config and state dirs) and `PATH`, `stdin` piped.
+async fn cli(home: &Path, args: &[&str], stdin: &str) -> Run {
+    use tokio::io::AsyncWriteExt;
+    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_fluffmind"))
+        .args(args)
+        .current_dir(home)
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    // A command that exits before reading stdin closes the pipe: not a failure.
+    let _ = input.write_all(stdin.as_bytes()).await;
+    drop(input);
+    let output = child.wait_with_output().await.unwrap();
+    let json = |bytes: &[u8]| serde_json::from_slice(bytes).unwrap_or(Value::Null);
+    Run {
+        code: output.status.code().unwrap_or(-1),
+        out: json(&output.stdout),
+        err: json(&output.stderr),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    }
+}
+
+/// A desktop (`local`, served) holding remote `dedibox` (the team server, served, signed in as
+/// `email`), with agent access on for the server's `notes`. Answers the desktop's origin.
+async fn desktop_of(local: &Instance, remote: &Instance, email: &str) -> String {
+    Store::open(&remote.data)
+        .unwrap()
+        .set_agent_enabled("notes", true)
+        .unwrap();
+    add(local, &serve(remote.app.clone()).await, email).await;
+    serve(local.app.clone()).await
+}
+
+/// `uri` on the desktop with agent token `token`.
+fn agent_call(method: Method, uri: &str, body: Option<Value>, token: &str) -> Request<Body> {
+    let auth = format!("Bearer {token}");
+    with(request(method, uri, body), &[("authorization", &auth)])
+}
+
+#[tokio::test]
+async fn the_cli_reads_and_writes_a_remote_vault_through_the_desktop() {
+    let (local, remote) = (local(None, None), team());
+    let origin = desktop_of(&local, &remote, "writer@example.org").await;
+    let notes = remote.data.parent().unwrap().join("notes");
+    // Settings → Agents' switch on `dedibox~notes` (`fluffmind token create` here); `private` is
+    // not in the writer's list.
+    let token = agent::issue(&local.data, "dedibox~notes", Role::Write, "cli", None).unwrap();
+    assert!(agent::issue(&local.data, "dedibox~private", Role::Write, "cli", None).is_err());
+
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let target = ["--server", origin.as_str(), "--vault", "dedibox~notes"];
+    let run = |args: &[&str], stdin: &str| {
+        let all: Vec<String> = args.iter().chain(&target).map(|s| s.to_string()).collect();
+        let stdin = stdin.to_string();
+        async move {
+            let all: Vec<&str> = all.iter().map(String::as_str).collect();
+            cli(home, &all, &stdin).await
+        }
+    };
+    let login = run(&["agent", "login"], &token).await;
+    assert_eq!(login.code, 0, "{}", login.stderr);
+    assert_eq!(login.out["scope"], "write");
+
+    let read = run(&["note", "read", "welcome"], "").await;
+    assert_eq!(read.code, 0, "{}", read.stderr);
+    assert_eq!(read.out["title"], "Welcome");
+    let hash = read.out["contentHash"].as_str().unwrap().to_string();
+    let text = "---\ntags: [start]\n---\n# Welcome\n\nSee [[guide]]. Edited.\n";
+    let write = run(
+        &["note", "write", "welcome", "--stdin", "--expect", &hash],
+        text,
+    )
+    .await;
+    assert_eq!(write.code, 0, "{}", write.stderr);
+    assert_eq!(
+        std::fs::read_to_string(notes.join("welcome.md")).unwrap(),
+        text
+    );
+    let hash = write.out["contentHash"].as_str().unwrap().to_string();
+    let patch = [
+        "note",
+        "patch",
+        "welcome",
+        "--set",
+        "status=ready",
+        "--expect",
+        &hash,
+    ];
+    let patched = run(&patch, "").await;
+    assert_eq!(patched.code, 0, "{}", patched.stderr);
+    let query = run(&["note", "query", "--where", "status=ready"], "").await;
+    assert_eq!(query.code, 0, "{}", query.stderr);
+    assert_eq!(query.out["notes"][0]["id"], "welcome", "{}", query.out);
+    let moved = run(&["note", "move", "guide", "manual"], "").await;
+    assert_eq!(moved.code, 0, "{}", moved.stderr);
+    assert!(notes.join("manual.md").exists());
+    let welcome = std::fs::read_to_string(notes.join("welcome.md")).unwrap();
+    assert!(welcome.contains("[[manual]]"), "{welcome}");
+
+    // The remote owner turns agent access off: its 403 comes back, a permission state.
+    Store::open(&remote.data)
+        .unwrap()
+        .set_agent_enabled("notes", false)
+        .unwrap();
+    let off = run(&["note", "read", "welcome"], "").await;
+    assert_eq!(off.code, 2, "{}", off.stderr);
+    assert_eq!(off.err["reason"], "agent-off");
+}
+
+#[tokio::test]
+async fn relayed_agent_calls_keep_the_tokens_vault_and_the_remotes_refusals() {
+    let (local, remote) = (local(None, None), team());
+    desktop_of(&local, &remote, "admin@example.org").await;
+    let issue = |vault, scope| agent::issue(&local.data, vault, scope, "cli", None).unwrap();
+    let (notes, reader) = (
+        issue("dedibox~notes", Role::Write),
+        issue("dedibox~notes", Role::Read),
+    );
+    let read = |uri: &str, token: &str| call(&local.app, agent_call(Method::GET, uri, None, token));
+    // A token for `dedibox~notes` never reaches `dedibox~private` (nor a local vault), whatever
+    // its query names.
+    for uri in [
+        "/api/agent/workspace",
+        "/api/agent/workspace?vault=dedibox~private",
+        "/api/agent/workspace?vault=private",
+        "/api/agent/workspace?vault=notes",
+    ] {
+        let answer = read(uri, &notes).await;
+        assert_eq!(answer.status, StatusCode::OK, "{uri}: {}", answer.text);
+        assert_eq!(answer.json()["id"], "dedibox~notes", "{uri}");
+        assert_eq!(answer.json()["mcpEnabled"], false);
+    }
+    // …and a local vault's token stays local.
+    let store = Store::open(&local.data).unwrap();
+    store.set_agent_enabled("notes", true).unwrap();
+    let local_token = store
+        .create_agent_token("notes", "cli", Role::Write, None)
+        .unwrap()
+        .1;
+    let local_read = read("/api/agent/notes/local?vault=dedibox~notes", &local_token).await;
+    assert_eq!(local_read.status, StatusCode::OK, "{}", local_read.text);
+    // A read token's change stops at the desktop; MCP is never relayed.
+    let body = json!({ "content": "x", "expectedContentHash": "0".repeat(64) });
+    let put = agent_call(Method::PUT, "/api/agent/notes/welcome", Some(body), &reader);
+    assert_eq!(call(&local.app, put).await.status, StatusCode::FORBIDDEN);
+    let scope = read("/api/agent/workspace", &reader).await.json()["scope"].clone();
+    assert_eq!(scope, "read");
+    let mcp = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    let mcp = agent_call(Method::POST, "/api/mcp", Some(mcp), &notes);
+    assert_eq!(call(&local.app, mcp).await.status, StatusCode::NOT_FOUND);
+
+    // An older remote is never relayed to.
+    let conn = rusqlite::Connection::open(local.data.join("fluffmind.db")).unwrap();
+    conn.execute("UPDATE remote SET status = 'incompatible'", [])
+        .unwrap();
+    let old = read("/api/agent/workspace", &notes).await;
+    assert_eq!(old.status, StatusCode::BAD_GATEWAY);
+    assert_eq!(old.json()["reason"], "incompatible");
+    conn.execute("UPDATE remote SET status = 'online'", [])
+        .unwrap();
+    // The device revoked on the remote: `signed-out`, the credential dropped.
+    rusqlite::Connection::open(remote.data.join("fluffmind.db"))
+        .unwrap()
+        .execute("DELETE FROM session", [])
+        .unwrap();
+    let gone = read("/api/agent/workspace", &notes).await;
+    assert_eq!(gone.status, StatusCode::BAD_GATEWAY);
+    assert_eq!(gone.json()["reason"], "signed-out");
+    assert_eq!(stored(&local.data, "dedibox").0, None);
+}
+
+/// A reader on the remote: its device's relayed patch is refused there.
+#[tokio::test]
+async fn a_remote_reader_cannot_patch_through_the_desktop() {
+    let (local, remote) = (local(None, None), team());
+    desktop_of(&local, &remote, "reader@example.org").await;
+    let token = agent::issue(&local.data, "dedibox~notes", Role::Write, "cli", None).unwrap();
+    let get = agent_call(Method::GET, "/api/agent/notes/welcome", None, &token);
+    let got = call(&local.app, get).await;
+    assert_eq!(got.status, StatusCode::OK, "{}", got.text);
+    let hash = got.json()["contentHash"].as_str().unwrap().to_string();
+    let body = json!({ "set": { "status": "ready" }, "expectedContentHash": hash });
+    let uri = "/api/agent/notes/welcome/frontmatter";
+    let refused = call(
+        &local.app,
+        agent_call(Method::PATCH, uri, Some(body), &token),
+    )
+    .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.text);
 }

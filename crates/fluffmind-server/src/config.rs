@@ -389,6 +389,15 @@ pub(crate) fn is_valid_id(id: &str) -> bool {
         && id != ".."
 }
 
+/// A vault id as an agent names it: a local one, or a remote server's `<server>~<vault>`
+/// (ADR-025 § 2), which a desktop relays (card A10).
+pub(crate) fn is_vault_ref(id: &str) -> bool {
+    is_valid_id(id)
+        || id
+            .split_once('~')
+            .is_some_and(|(server, vault)| is_valid_id(server) && is_valid_id(vault))
+}
+
 /// Parse `fluffmind.toml` text; relative vault paths resolve against `base` (the data dir),
 /// so only a `../…` one can pass `check_roots` (no vault inside the data dir).
 pub fn parse(text: &str, base: &Path) -> Result<Vec<VaultEntry>, String> {
@@ -1290,6 +1299,18 @@ pub fn check_bind(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agent_names_a_local_or_a_remote_vault() {
+        for id in ["notes", "dedibox~notes", "a.b~c-d"] {
+            assert!(is_vault_ref(id), "{id}");
+        }
+        for id in [
+            "", "~notes", "srv~", "a~b~c", "srv~..", "srv~a/b", "srv%7Ea",
+        ] {
+            assert!(!is_vault_ref(id), "{id}");
+        }
+    }
 
     #[test]
     fn parses_vaults_and_resolves_relative_paths() {

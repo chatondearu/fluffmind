@@ -25,7 +25,9 @@
 //! mode, for anyone who can read the vault.
 //!
 //! R6, agents (`agent.rs`, `mcp.rs`): `/api/mcp` and `/api/agent/*` take an agent token only;
-//! vault owners manage the tokens under `/api/vaults/{vault}/agent`.
+//! vault owners manage the tokens under `/api/vaults/{vault}/agent`. Card A10: `/api/agent/*`
+//! also takes a device credential on a vault whose agent access is on (another machine's app
+//! relaying its agents).
 //!
 //! UI-9, settings: `PUT /api/lock` (the solo owner sets or changes the lock, `auth.rs`); in
 //! team mode a member's own sessions and password, admins' invitation list and per-user
@@ -90,23 +92,30 @@ use crate::vault::{MoveOptions, Relinked, Vault, VaultError};
 pub(crate) const BODY_LIMIT: usize = 16 * 1024 * 1024;
 
 /// The version of the routes a device credential opens (`device_route`, ADR-025 § 8): on
-/// `/health` and in the device login's answer. A breaking change to one of them bumps it.
-pub(crate) const REMOTE_API: u32 = 1;
+/// `/health` and in the device login's answer. A breaking change to one of them bumps it
+/// (2: the agent routes, card A10).
+pub(crate) const REMOTE_API: u32 = 2;
 
 /// The routes a device credential (RS1, ADR-025 § 3) opens, in every mode: the UI vault
-/// routes (`Need::Ui`), the `path_vault` routes, `/api/vaults`, `/api/session` and `/logout`.
-/// Everything else (admin, lock, account, sessions, agent tokens, GitHub, `/core/v1`, MCP,
-/// agents, pages) answers 403 to it, whatever the account's role.
+/// routes (`Need::Ui`), the `path_vault` routes, `/api/vaults`, `/api/session`, `/logout`, and
+/// the agent routes (not MCP) of a vault whose agent access is on (`agent::authenticate_device`,
+/// card A10). Everything else (admin, lock, account, sessions, agent tokens, GitHub,
+/// `/core/v1`, MCP, pages) answers 403 to it, whatever the account's role.
 pub(crate) fn device_route(need: &Need, path: &str) -> bool {
     matches!(need, Need::Ui(_))
         || path_vault(path).is_some()
         || matches!(path, "/api/vaults" | "/api/session" | "/logout")
+        || (*need == Need::Agent && path.starts_with("/api/agent/"))
 }
 
 /// The routes the local binary relays to a remote vault (RS3, ADR-025 § 1–2): the UI vault
-/// routes a device credential opens there, on one vault; `/api/events` as a stream (RS4).
+/// routes a device credential opens there, on one vault; `/api/events` as a stream (RS4); the
+/// agent routes for a local agent token of a remote vault (card A10).
 pub(crate) fn proxied_route(path: &str) -> bool {
-    path_vault(path).is_some() || matches!(need(&Method::GET, path), Need::Ui(_))
+    let need = need(&Method::GET, path);
+    path_vault(path).is_some()
+        || matches!(need, Need::Ui(_))
+        || (need == Need::Agent && path.starts_with("/api/agent/"))
 }
 
 /// `(vault, rest)` of the routes that name their vault in the path and only need to read it:
@@ -202,8 +211,9 @@ pub struct Config {
 /// A change made through this API, sent on `GET /core/v1/events`. `change` is
 /// `created`, `changed` or `deleted` (with the note `id`), `tree` after a folder
 /// change, or `moved` (`id` the old path, `to` the new one, `folder`; ADR-028 § 7). Like
-/// Node's vault invalidate events, edits made outside the API send nothing.
-#[derive(Clone, Debug, Serialize)]
+/// Node's vault invalidate events, edits made outside the API send nothing. `agent`: made
+/// through the agent API (card A10).
+#[derive(Clone, Debug, Default, Serialize)]
 pub(crate) struct VaultEvent {
     pub(crate) vault: String,
     pub(crate) change: &'static str,
@@ -213,6 +223,8 @@ pub(crate) struct VaultEvent {
     pub(crate) to: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) folder: Option<bool>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) agent: bool,
 }
 
 /// Events buffered per subscriber; a slower one gets `{ "change": "lagged" }` and should
@@ -436,9 +448,7 @@ impl AppState {
                     let _ = events.send(VaultEvent {
                         vault: id.clone(),
                         change: "tree",
-                        id: None,
-                        to: None,
-                        folder: None,
+                        ..Default::default()
                     });
                 });
                 snapshot = snapshot.with_remote(
@@ -486,25 +496,35 @@ impl AppState {
 
     /// Every successful change goes through here: it also schedules the vault's snapshot.
     pub(crate) fn emit(&self, vault: &str, change: &'static str, id: Option<&str>) {
+        self.emit_by(vault, change, id, false);
+    }
+
+    /// `emit` for a change made through the agent API (event `agent: true`, card A10).
+    pub(crate) fn emit_agent(&self, vault: &str, change: &'static str, id: Option<&str>) {
+        self.emit_by(vault, change, id, true);
+    }
+
+    fn emit_by(&self, vault: &str, change: &'static str, id: Option<&str>, agent: bool) {
         self.send(VaultEvent {
             vault: vault.to_string(),
             change,
             id: id.map(|id| id.trim().to_string()),
-            to: None,
-            folder: None,
+            agent,
+            ..Default::default()
         });
     }
 
     /// A note or folder moved from `from` to `to` (ADR-028 § 7): one `moved`, then the events
     /// today's listeners know (`deleted` + `created` for a note, `tree` for a folder), then
     /// `changed` for each note whose links it rewrote (`rewritten`, ids after the move).
+    /// `agent`: moved through the agent API.
     pub(crate) fn emit_moved(
         &self,
         vault: &str,
-        from: &str,
-        to: &str,
+        (from, to): (&str, &str),
         folder: bool,
         rewritten: &[String],
+        agent: bool,
     ) {
         self.send(VaultEvent {
             vault: vault.to_string(),
@@ -512,15 +532,16 @@ impl AppState {
             id: Some(from.trim().to_string()),
             to: Some(to.trim().to_string()),
             folder: Some(folder),
+            agent,
         });
         if folder {
-            self.emit(vault, "tree", None);
+            self.emit_by(vault, "tree", None, agent);
         } else {
-            self.emit(vault, "deleted", Some(from));
-            self.emit(vault, "created", Some(to));
+            self.emit_by(vault, "deleted", Some(from), agent);
+            self.emit_by(vault, "created", Some(to), agent);
         }
         for id in rewritten {
-            self.emit(vault, "changed", Some(id));
+            self.emit_by(vault, "changed", Some(id), agent);
         }
     }
 
@@ -533,6 +554,7 @@ impl AppState {
             id: Some(from.trim().to_string()),
             to: Some(to.trim().to_string()),
             folder: Some(false),
+            ..Default::default()
         });
         self.emit(vault, "attachment", Some(to));
         for id in rewritten {
@@ -553,8 +575,7 @@ impl AppState {
             vault: vault.to_string(),
             change,
             id: id.map(str::to_string),
-            to: None,
-            folder: None,
+            ..Default::default()
         });
     }
 
@@ -1095,11 +1116,16 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
         || (need == Need::Public && state.team.is_some());
     let locked = state.token.is_some() || secret.is_some() || state.team.is_some();
     if agent {
-        // A device credential is never an agent token (ADR-025 § 9).
-        if auth::device_token(request.headers()).is_some() {
-            return ApiError(StatusCode::FORBIDDEN, "Forbidden".into(), None).into_response();
-        }
-        match agent::authenticate(&state, &request) {
+        // A device credential is never an agent token: it reaches the agent routes (not MCP)
+        // of a vault whose agent access is on, as its account (ADR-034 § 6, card A10).
+        let auth = match auth::device_token(request.headers()) {
+            Some(_) if !device_route(&need, path) => {
+                return ApiError(StatusCode::FORBIDDEN, "Forbidden".into(), None).into_response()
+            }
+            Some(token) => agent::authenticate_device(&state, &request, &token),
+            None => agent::authenticate(&state, &request),
+        };
+        match auth {
             Ok(auth) => {
                 request.extensions_mut().insert(auth);
             }
@@ -1216,13 +1242,14 @@ async fn health(State(state): State<Shared>) -> impl IntoResponse {
 
 /// A note or folder move with its follow-ups (pins, events), run as its own task: a caller that
 /// goes away (a closed tab, the relay's 30 s deadline) never cuts it between its swaps and its
-/// events (ADR-028 § 5). Returns where the item landed and the links it rewrote.
+/// events (ADR-028 § 5). Returns where the item landed and the links it rewrote. `agent`: a
+/// move through the agent API (its events say so).
 pub(crate) async fn move_item(
     state: &Shared,
     (vault_id, vault): (&str, Arc<Vault>),
-    from: &str,
-    to: &str,
+    (from, to): (&str, &str),
     folder: bool,
+    agent: bool,
 ) -> Result<(String, Relinked), ApiError> {
     let (state, vault_id) = (state.clone(), vault_id.to_string());
     let (from, to) = (from.to_string(), to.to_string());
@@ -1232,7 +1259,7 @@ pub(crate) async fn move_item(
             false => vault.rename_note(&from, &to).await?,
         };
         state.pins_moved(&vault_id, &from, Some(&landed), folder);
-        state.emit_moved(&vault_id, &from, &landed, folder, &links.notes);
+        state.emit_moved(&vault_id, (&from, &landed), folder, &links.notes, agent);
         Ok((landed, links))
     })
     .await
@@ -1501,7 +1528,8 @@ async fn rename_note(
     let vault = vault(&state, &vault_id)?;
     let body = json_body(body)?;
     let new_id = required_str(&body, "newId")?.trim();
-    let (new_id, links) = move_item(&state, (&vault_id, vault), &id, new_id, false).await?;
+    let (new_id, links) =
+        move_item(&state, (&vault_id, vault), (&id, new_id), false, false).await?;
     Ok(Json(json!({ "id": new_id, "links": links.answer() })))
 }
 
@@ -1538,7 +1566,8 @@ async fn rename_folder(
     let vault = vault(&state, &vault_id)?;
     let body = json_body(body)?;
     let new_path = required_str(&body, "newPath")?.trim();
-    let (new_path, links) = move_item(&state, (&vault_id, vault), &path, new_path, true).await?;
+    let (new_path, links) =
+        move_item(&state, (&vault_id, vault), (&path, new_path), true, false).await?;
     Ok(Json(json!({ "path": new_path, "links": links.answer() })))
 }
 

@@ -101,12 +101,32 @@ and tokens are stored hashed), a copy or backup of the data dir opens those serv
 sign the device out there. Treat such backups like a password, or sign the device out when a
 backup leaves your hands.
 
+## Agents on a server's vault
+
+Coding agents on your computer can read and write a server's vault through this app, with the
+sign-in it already holds: no second secret, and signing the laptop out of the server stops them.
+
+1. On the server, its owner turns agent access on for the vault (its Settings → Agents).
+2. On your computer, Settings → Agents lists the server's vaults under yours: turn **Allow agents
+   on _vault_ (_server_)** on. On a desktop this also connects the `fluffmind` command line, as
+   for a local vault ([Agent access](/guide/agents#settings-agents)).
+3. Agents name the vault by its id here, `<server>~<vault>` (the id in its URL, `/v/<id>`):
+   `fluffmind note read foam/board/x --vault dedibox~docs`.
+
+The app relays their calls (the agent API only, never MCP) with its device credential. They act
+as you on the server, never above your role there and never above `write`: a reader's agents can
+read, not change. The server tags their writes as agent writes. When the server is offline or
+the laptop is signed out of it, a change answers `502` (`offline`, `signed-out`): the command line
+keeps it in its outbox and sends it later. Agent access off on the server is a `403 agent-off`. A
+server older than this app's remote API version (2) shows as incompatible and is never relayed to:
+update it.
+
 ## Not available on a server's vault
 
 - Vault settings (access, agents, GitHub, snapshots): the vault's settings link to the server
   ("Manage on &lt;server&gt;").
-- MCP and the agent API of your computer see its own vaults only. Give an agent a token of the
-  server's own `/api/mcp` instead.
+- MCP on your computer sees its own vaults only. Give an MCP client a token of the server's own
+  `/api/mcp` instead.
 - Attachments of a server older than 2.0.0-beta.7 are read-only: its images and PDFs list and
   open, but uploading, renaming, moving or deleting one needs a server that says so (its
   `/health` gives `attachmentWrites: true`; the binary answers 405 otherwise). Update the server,

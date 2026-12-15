@@ -1263,13 +1263,13 @@ async fn a_device_login_answers_a_bearer_and_no_cookie() {
         let health = json_of(&call(app, request(&Method::GET, "/health", None, None)).await);
         assert_eq!(
             health,
-            json!({ "ok": true, "app": "fluffmind", "api": 1, "signIn": secret.name(), "relink": true, "attachmentWrites": true, "agentApi": 2 })
+            json!({ "ok": true, "app": "fluffmind", "api": 2, "signIn": secret.name(), "relink": true, "attachmentWrites": true, "agentApi": 2 })
         );
         let answer = call(app, device_login(value, json!("Laptop"))).await;
         assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
         assert!(answer.headers.get(header::SET_COOKIE).is_none());
         let body = json_of(&answer);
-        assert_eq!(body["api"], 1);
+        assert_eq!(body["api"], 2);
         assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
         let token = body["token"].as_str().unwrap();
         assert!(token.starts_with("fm_device_"), "{token}");
@@ -1343,6 +1343,61 @@ async fn a_device_credential_opens_the_ui_vault_routes_only() {
         StatusCode::OK,
         "the core's bearer is unchanged"
     );
+}
+
+/// Card A10 (ADR-034 § 6): a device credential reaches the agent routes of a vault named with
+/// `?vault=` while its agent access is on, as the solo owner; never MCP or the token routes.
+#[tokio::test]
+async fn a_device_credential_reaches_the_agent_routes_of_a_vault_with_agent_access_on() {
+    let fixture = locked(Secret::Password, PASSWORD, None, false);
+    let app = &fixture.app;
+    let token = device_token(app, PASSWORD, "Laptop").await;
+    let read = "/api/agent/notes/secret?vault=default";
+    let off = call(app, bearer(&Method::GET, read, None, &token)).await;
+    assert_eq!(off.status, StatusCode::FORBIDDEN, "{}", off.text);
+    assert_eq!(json_of(&off)["reason"], "agent-off");
+    fluffmind_server::auth::Store::open(fixture.data.path())
+        .unwrap()
+        .set_agent_enabled("default", true)
+        .unwrap();
+    let on = call(app, bearer(&Method::GET, read, None, &token)).await;
+    assert_eq!(on.status, StatusCode::OK, "{}", on.text);
+    let hash = json_of(&on)["contentHash"].as_str().unwrap().to_string();
+    let mut stream = device_stream(app, &token).await;
+    let body = json!({ "content": "# Secret note\n\nBy an agent.\n", "expectedContentHash": hash });
+    let write = bearer(&Method::PUT, read, Some(body), &token);
+    assert_eq!(call(app, write).await.status, StatusCode::OK);
+    assert_eq!(
+        std::fs::read_to_string(fixture.vault.path().join("secret.md")).unwrap(),
+        "# Secret note\n\nBy an agent.\n"
+    );
+    // The app's live update says an agent made it.
+    let events = next_events(&mut stream, 1, TICK).await.unwrap();
+    assert_eq!(events[0]["noteId"], "secret", "{events:?}");
+    assert_eq!(events[0]["agent"], true, "{events:?}");
+    for (method, uri) in [
+        // No vault, an unknown one, MCP, the owner's token routes: refused.
+        (Method::GET, "/api/agent/workspace"),
+        (Method::GET, "/api/agent/workspace?vault=other"),
+        (Method::POST, "/api/mcp?vault=default"),
+        (Method::GET, "/api/vaults/default/agent"),
+        (Method::POST, "/api/vaults/default/agent/tokens"),
+        (Method::GET, "/api/agent/vaults"),
+    ] {
+        let body = (method == Method::POST).then(|| json!({ "name": "x", "scope": "write" }));
+        let answer = call(app, bearer(&method, uri, body, &token)).await;
+        assert_eq!(
+            answer.status,
+            StatusCode::FORBIDDEN,
+            "{method} {uri}: {}",
+            answer.text
+        );
+    }
+    // Revoked: a 401 (the relaying app reads `signed-out`).
+    let logout = bearer(&Method::POST, "/logout", Some(json!({})), &token);
+    call(app, logout).await;
+    let gone = call(app, bearer(&Method::GET, read, None, &token)).await;
+    assert_eq!(gone.status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

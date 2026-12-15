@@ -7,7 +7,7 @@
 - **Amends**: [[ADR-011-agent-tokens-and-cli|ADR-011]] (the CLI moves into the Rust binary; `packages/cli` goes),
   [[ADR-002-server-side-git-sync|ADR-002]] (single writer per vault, now across processes and instances),
   [[ADR-024-github-vault-deploy-keys|ADR-024]] (a writer marker in the repository),
-  and [[ADR-025-remote-servers-local-proxy|ADR-025]] § 3 and § 9 (owner D5; the amendment lands with card A10)
+  and [[ADR-025-remote-servers-local-proxy|ADR-025]] § 3, § 8 (`api` 2) and § 9 (owner D5; amended in card A10's PR)
 - **Unaffected**: [[ADR-021-rust-core-single-binary|ADR-021]] § 3–4 (save path, snapshots), [[ADR-028-link-rewrite-on-move|ADR-028]], [[ADR-031-modules-and-sync-engine|ADR-031]]
 
 ## Context
@@ -66,7 +66,9 @@ vendor docs on 2026-12-15.)
 6. **A remote vault through the desktop reuses the RS relay** (owner D5, 2026-12-15): the desktop
    relays `/api/agent/*` for `<server>~<vault>` with its device credential; the remote accepts a
    device credential on its agent routes only when that vault's agent access is on, capped at the
-   member's role. This amends ADR-025 § 3 (allowlist) and § 9, in card A10's PR.
+   member's role. This amends ADR-025 § 3 (allowlist) and § 9, in card A10's PR (done: § 3, § 8
+   with `api` 2, § 9 rewritten there; the local token for `<server>~<vault>` comes from Settings →
+   Agents' row of that vault, its calls carry the token's vault only).
 7. **A write is never lost (D2).** A client-side outbox (user state dir, 0600, no credential)
    holds a write the instance did not take; retries with backoff; fallbacks (commit in the local
    checkout, or write the local vault folder in process) only on the user's command, each
