@@ -17,7 +17,12 @@
 ![](attachments/pasted-20261215-141258.png)
 
 - Pour tout type de sessions et plus uniquement les orchestrateurs on affiche un chat de session, pour les terminaux on affiche le terminal et on doit pouvoir interagir avec si le body cible en a donné l'autorisation.
+
+![](attachments/pasted-20261215-142705.png)
+
 - le bouton +nouveau pour ajouter une session chat ou une session Fleet doit ouvrir une modal avec les selecteurs de choix et non faire découvrir un formulaire écrasé dans le panel de navigation.
+
+![](attachments/pasted-20261215-142310.png)
 
 ![](attachments/pasted-20261215-141228.png)
 
@@ -37,4 +42,14 @@
 
 ![](attachments/pasted-20261215-141835.png)
 
-- je n'ai pas compris pourquoi je peux Discuter avec un corps depuis les settings, je pense qu'on peut supprim
+- je n'ai pas compris pourquoi je peux Discuter avec un corps depuis les settings, je pense qu'on peut supprimé les bouton discuter ou alors que quand on clique dessus ća ouvre un nouveau chat dans l'onglet Chats. Et le bouton Activité devrais passer en onglet a entre les onglets Réwglagfes et Logs.
+
+![](attachments/pasted-20261215-142046.png)
+
+- je ne comprans pas non plus pourquoi je n'ai pas le bouton discuter avec le body local ?
+
+![](attachments/pasted-20261215-142216.png)
+
+dans une session ochestrateur, je recoit un ask d'un worker, l'orchestrateur s'occupe de lui répondre et ou me repose la question plus tard. les formulaire ask devrait apparaitre seulement si une action humaine est vraiment attendu et elle devrait etre affiché dans la session qui l'a posé. si elle recoit une réponse soit de l'IA soit d'un agent orchestrateur il ne faut plus compte le ask comme en attente mais en répondu et en indiquand par qui. si il faut corrigé cdamux ou orch on peut
+
+![](attachments/pasted-20261215-142638.png)
