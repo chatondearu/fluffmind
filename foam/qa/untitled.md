@@ -1,6 +1,9 @@
 # qa-20261215
 
 - j'aimerais pouvoir sauter a la ligne quand je maintient shift et que j'appuis sur enter dans l'input de chat et des sessions.
+
+![](attachments/pasted-20261215-141502.png)
+
 - j'aimerais que quand une session ou un agent ou l'ia me de memdande de dire quelque chose pour lancer une action ou un choix on fasse apparaitre des boutons avec les possibilités en dessous du messagece qui enverra l'option choisi en message.
 
 ![](attachments/pasted-20261215-141445.png)
@@ -26,4 +29,12 @@
 
 ![](attachments/pasted-20261215-141205.png)
 
--
+- pour les select de manière générale on doit pouvoir faire plue beau ? ou tuliser des drpdown peut etre ? 
+
+![](attachments/pasted-20261215-141632.png)
+
+- Pour la selection du Corps dans les fleets il manque le master avec les devbox ? Aussi si on a beaucoup de copr ća risque de prendre de la place je pense que ce serait mieux de créer un dropdown pour la selection des corps que l'on pourra réutilisé ailleurs dans l'app et les consoles.
+
+![](attachments/pasted-20261215-141835.png)
+
+- je n'ai pas compris pourquoi je peux Discuter avec un corps depuis les settings, je pense qu'on peut supprim
