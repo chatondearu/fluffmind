@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, Weak};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::fsio::{create_private_dir, write_private, PRIVATE_FILE};
+use crate::fsio::{create_private_dir, write_private};
 
 /// Where this process locks vault folders, and what it tells a process it refuses.
 #[derive(Clone, Debug)]
@@ -155,7 +155,7 @@ fn open_lock_file(dir: &Path, path: &Path) -> std::io::Result<File> {
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
     #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, PRIVATE_FILE);
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, crate::fsio::PRIVATE_FILE);
     options.open(path)
 }
 
