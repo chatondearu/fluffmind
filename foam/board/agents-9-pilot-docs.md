@@ -7,7 +7,9 @@ blocked_by: [agents-7-outbox, agents-8-desktop-cli-path, agents-kit-brief]
 ---
 
 Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 8.
-Size **S**. Needs PRD-052 Q3 (protected default branch) answered and kit K1–K3 shipped.
+Size **S**. Needs kit K1–K3 and K5 shipped. Branch rule: owner D6 (2026-12-15), this repo is
+solo-owned: the vault's deploy key bypasses the default branch's protection, CI skips
+`foam/`-only commits.
 
 ## Goal
 
@@ -18,7 +20,8 @@ weeks, with no merge conflict on `foam/`.
 
 - Owner setup (documented, not scripted): a GitHub vault of this repository, content root `foam`,
   `update = "auto"`, writer claimed (A1), agent service on and the vault's agent access on
-  (Settings → Agents, A4–A5); Q3's branch rule applied.
+  (Settings → Agents, A4–A5); D6 applied: a ruleset bypass for the deploy key on the default
+  branch, and `paths-ignore: ['foam/**']` on the CI workflows' `push` trigger.
 - Commit `.fluffmind.toml` (`vault`, `folder = "foam"`; no `server`, the owner's instance stays
   the owner's).
 - **PR check, the boundary that does not depend on the agent.** The kit guard (K3) only covers

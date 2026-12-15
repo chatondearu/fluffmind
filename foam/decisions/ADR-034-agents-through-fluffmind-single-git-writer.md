@@ -1,13 +1,13 @@
 # ADR-034 — Agents access vaults through Fluffmind; Fluffmind is the single Git writer
 
-- **Status**: proposed (owner D1–D4 2026-12-15 in [[../prd/PRD-052-agents-through-fluffmind|PRD-052]]; § 6 waits on Q2)
+- **Status**: proposed; every choice decided by the owner (2026-12-15: D1–D6, R1–R2, P1–P2 in [[../prd/PRD-052-agents-through-fluffmind|PRD-052]]); accepted after the pilot (A9)
 - **Date**: 2026-12-15
 - **Tags**: #architecture #agents #cli #git #security
 - **PRD**: [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] · Board: [[../board/epic-agent-vault-access|epic-agent-vault-access]]
 - **Amends**: [[ADR-011-agent-tokens-and-cli|ADR-011]] (the CLI moves into the Rust binary; `packages/cli` goes),
   [[ADR-002-server-side-git-sync|ADR-002]] (single writer per vault, now across processes and instances),
   [[ADR-024-github-vault-deploy-keys|ADR-024]] (a writer marker in the repository),
-  and, if Q2 (a) is chosen, [[ADR-025-remote-servers-local-proxy|ADR-025]] § 3 and § 9
+  and [[ADR-025-remote-servers-local-proxy|ADR-025]] § 3 and § 9 (owner D5; the amendment lands with card A10)
 - **Unaffected**: [[ADR-021-rust-core-single-binary|ADR-021]] § 3–4 (save path, snapshots), [[ADR-028-link-rewrite-on-move|ADR-028]], [[ADR-031-modules-and-sync-engine|ADR-031]]
 
 ## Context
@@ -63,17 +63,16 @@ vendor docs on 2026-12-15.)
      owner claims the writer for the instance D1 names. No marker = today's behaviour. A fetch that
      finds another id stops pushing (`foreign-writer`) until someone claims again. Concurrent first
      claims end in ADR-024's `diverged` (add/add on the marker), never an overwrite.
-6. **A remote vault through the desktop reuses the RS relay** (Q2 (a)): the desktop relays
-   `/api/agent/*` for `<server>~<vault>` with its device credential; the remote accepts a device
-   credential on its agent routes only when that vault's agent access is on, capped at the
-   member's role. This amends ADR-025 § 3 (allowlist) and § 9. With Q2 (b) the step is dropped and
-   a remote vault needs an agent token of that server.
+6. **A remote vault through the desktop reuses the RS relay** (owner D5, 2026-12-15): the desktop
+   relays `/api/agent/*` for `<server>~<vault>` with its device credential; the remote accepts a
+   device credential on its agent routes only when that vault's agent access is on, capped at the
+   member's role. This amends ADR-025 § 3 (allowlist) and § 9, in card A10's PR.
 7. **A write is never lost (D2).** A client-side outbox (user state dir, 0600, no credential)
    holds a write the instance did not take; retries with backoff; fallbacks (commit in the local
    checkout, or write the local vault folder in process) only on the user's command, each
    reconciled through Fluffmind with the base hash later. A git fallback commit lives on its own
-   local branch and is deleted once reconciled, so it never reaches a PR (PRD-052 § 4, R1–R2
-   proposed to the owner).
+   local branch and is deleted once reconciled, so it never reaches a PR; both fallbacks are
+   offered when both exist (PRD-052 § 4, R1–R2, owner 2026-12-15).
 8. **Credentials stay out of repos and agents never mint them.** Server: an agent token given once
    to `fluffmind agent login`. Desktop: the user turns a vault's switch on in app-wide Settings →
    Agents (or types `fluffmind agent login --desktop`), which issues a token and stores it; off
@@ -85,9 +84,14 @@ vendor docs on 2026-12-15.)
    switch per vault (every vault off by default, ADR-010 `agent_vault`). The service is `fluffmind
    serve` registered the OS way (LaunchAgent, per-user logon task, systemd user unit) by the user's
    switch; the window reuses it (`desktop::reuse_running`), so the service alone holds § 5's lock.
-   An existing Homebrew service counts as that service; never two. Workers never start, stop or
-   register Fluffmind; with the service or a vault's access off the CLI fails at once with a
-   message naming Settings → Agents (a permission state, not queued; PRD-052 P2).
+   An existing Homebrew service counts as that service; never two (P1). Workers never start, stop
+   or register Fluffmind; with the service or a vault's access off the CLI fails at once with a
+   message naming Settings → Agents (a permission state, not queued; P2). P1 and P2: owner,
+   2026-12-15.
+10. **Protected default branch (owner D6, 2026-12-15).** A solo-owned repo (the pilot included)
+    lets the vault's deploy key bypass its default branch's protection and skips CI for
+    docs-only commits; a team repo keeps its project docs in a repository of its own. No bot-PR
+    branch.
 
 ## Alternatives considered
 
@@ -114,14 +118,14 @@ vendor docs on 2026-12-15.)
 - **Positive**: no merge conflicts on project docs; card moves are instant (no PR); the owner sees
   agent edits live; one binary is the app, the server and the CLI; the cross-process race of
   `fluffmind mcp` is closed.
-- **Negative**: doc commits land on the default branch from Fluffmind, outside PR review (Q3:
-  branch protection); agents need a reachable instance or the outbox; a fallback brings a second
+- **Negative**: doc commits land on the default branch from Fluffmind, outside PR review (§ 10);
+  agents need a reachable instance or the outbox; a fallback brings a second
   writer back for that one change; the user's config dir now holds agent tokens in plain.
-- **Negative (Q3 (a))**: letting the vault's deploy key bypass the default branch's protection is
-  per actor, not per path (GitHub rulesets): the key can then push any file to the default branch,
-  so a copy of the instance's data dir (`<data dir>/keys/`) can rewrite the project's code, not
-  only its docs. Acceptable for a solo-owned repo whose owner accepts it; team repos should keep
-  their docs in a repository of their own (Q3 (c)).
+- **Negative (§ 10, solo-owned repos)**: letting the vault's deploy key bypass the default
+  branch's protection is per actor, not per path (GitHub rulesets): the key can then push any file
+  to the default branch, so a copy of the instance's data dir (`<data dir>/keys/`) can rewrite the
+  project's code, not only its docs. The owner accepted this for solo-owned repos (D6); team repos
+  keep their docs in a repository of their own.
 - **Constraint**: new agent routes need rows in `tests/solo_lock.rs` / `tests/team_mode.rs` and an
   MCP tool of the same name; the CLI's exit codes and JSON shapes are a contract for the kit; the
   template variables have one fixture table for the SPA and Rust.

@@ -25,7 +25,7 @@ tells a permission state (service or vault access off) from an outage at once.
   Agents (A4) → exit 2 naming the step.
 - The CLI only reads `credentials.toml` and talks HTTP; it never opens the data dir and never
   starts Fluffmind (D4: the service's lifecycle is the user's).
-- **Permission state, not an outage** (proposal P2 in PRD-052, recommended): exit 2 at once, no
+- **Permission state, not an outage** (PRD-052 P2, owner 2026-12-15): exit 2 at once, no
   retry, no outbox, with the place to fix it:
   - no credential for the vault → "Settings → Agents: turn on agent access for `<vault>`";
   - the loopback entry says `service = false` and nothing answers → "Settings → Agents: turn on the
