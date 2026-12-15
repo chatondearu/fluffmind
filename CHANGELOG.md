@@ -6,6 +6,20 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **The agent CLI is the `fluffmind` binary** (#352): `fluffmind agent login --server <origin>
+  --vault <id>` stores an agent token, then `fluffmind note read|write|create|patch|query|search|move`
+  reads and writes that vault. Every write carries the hash it read. CI can set
+  `FLUFFMIND_URL` and `FLUFFMIND_TOKEN` instead.
+
+### Removed
+
+- **The Node agent CLI** (`packages/cli`, `scripts/install-cli.sh`) and the flake packages
+  `fluffmind-cli` and `default` (`nix run github:chatondearu/fluffmind` no longer works) (#352).
+  Use the `fluffmind` binary from the releases or Homebrew; delete an old
+  `~/.local/bin/fluffmind` wrapper.
+
 ## [2.0.0-beta.8] - 2026-12-14
 
 Sync a vault to WebDAV or S3, and a link that names a note by its path now opens that note.

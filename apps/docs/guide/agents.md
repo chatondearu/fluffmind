@@ -48,7 +48,7 @@ folder):
 fluffmind agent login --server https://notes.example.com --vault default
 fluffmind agent status --server https://notes.example.com --vault default   # vault and scope
 fluffmind agent status                                                     # stored origins and vaults
-fluffmind agent logout --server https://notes.example.com --vault default  # forgets it (revoke it on the server too)
+fluffmind agent logout --server https://notes.example.com --vault default  # forgets it here; revoke it on the server separately
 ```
 
 Every `note` command then takes the same `--server` and `--vault`. A stored token is only ever
@@ -77,8 +77,9 @@ leading `/`, a backslash or a segment starting with a dot is refused before any 
 
 Output is JSON on stdout (`--pretty` for humans), errors `{ error, reason? }` on stderr. Exit
 codes: `0` ok, `1` business error (not found, conflict, refused), `2` config or auth (no
-token, a bad id, 401/403, a server older than agent API 2: "upgrade the server"), `3`
-network (offline, too slow, a redirect, a 5xx), `4` queued (reserved for the outbox).
+token, a bad id, a wrong flag (`reason: "usage"`), 401/403, a server older than agent API 2:
+"upgrade the server"), `3` network, worth retrying later (offline, too slow, a redirect, a 429
+rate limit, a 5xx), `4` queued (reserved for the outbox).
 
 ## 4. Install the skill (for coding agents)
 

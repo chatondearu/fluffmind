@@ -163,7 +163,7 @@ enum AgentCommand {
     /// The target's vault and scope as the server sees the token; with no target, the stored
     /// credentials (origins and vaults, never tokens)
     Status,
-    /// Forget the token stored for --server and --vault (revoke it on the server too)
+    /// Forget the token stored for --server and --vault (the server keeps it until revoked there)
     Logout,
 }
 
@@ -207,6 +207,41 @@ fn finish(outcome: Outcome, pretty: bool) -> ExitCode {
             ExitCode::from(code)
         }
     }
+}
+
+/// `fluffmind note …` or `fluffmind agent …` (a subcommand comes first: the bare run's flags
+/// conflict with subcommands).
+pub fn is_agent_command(first: Option<&std::ffi::OsString>) -> bool {
+    first.is_some_and(|arg| arg == "note" || arg == "agent")
+}
+
+/// A mistake in the arguments, not a request for help or the version (those print as usual).
+pub fn is_usage_error(error: &clap::Error) -> bool {
+    use clap::error::ErrorKind;
+    !matches!(
+        error.kind(),
+        ErrorKind::DisplayHelp
+            | ErrorKind::DisplayVersion
+            | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
+    )
+}
+
+/// `{ error, reason: "usage" }` on stderr, exit 2: clap's message without its usage block.
+pub fn usage_error(error: &clap::Error) -> ExitCode {
+    let text = error.render().to_string();
+    let message = text
+        .split("\n\n")
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .trim_start_matches("error: ");
+    finish(
+        Err(Exit(
+            CONFIG,
+            json!({ "error": format!("{message} (see --help)"), "reason": "usage" }),
+        )),
+        false,
+    )
 }
 
 pub async fn note(args: NoteArgs) -> ExitCode {
@@ -377,6 +412,13 @@ fn env_target(
     }
 }
 
+fn process_env_target() -> Result<Option<(String, String)>, Exit> {
+    env_target(
+        std::env::var("FLUFFMIND_URL").ok(),
+        std::env::var("FLUFFMIND_TOKEN").ok(),
+    )
+}
+
 fn client(origin: &str) -> Result<Client, Exit> {
     Client::new(origin, LIMITS).map_err(Exit::config)
 }
@@ -395,11 +437,7 @@ fn server(target: &Target) -> Result<Server, Exit> {
                 })?;
             (origin, token)
         }
-        None => env_target(
-            std::env::var("FLUFFMIND_URL").ok(),
-            std::env::var("FLUFFMIND_TOKEN").ok(),
-        )?
-        .ok_or_else(|| {
+        None => process_env_target()?.ok_or_else(|| {
             Exit::config("No target: give --server <origin> --vault <id>, or set FLUFFMIND_URL and FLUFFMIND_TOKEN")
         })?,
     };
@@ -437,11 +475,13 @@ fn network(failure: Failure, origin: &str) -> Exit {
     }
 }
 
-/// The exit code of an HTTP status: 401/403 config or auth, another 4xx business, else network.
+/// The exit code of an HTTP status: 401/403 config or auth, a 429 (the rate limit: retry later)
+/// network, another 4xx business, else network.
 fn exit_code(status: u16) -> u8 {
     match status {
         200..=299 => OK,
         401 | 403 => CONFIG,
+        429 => NETWORK,
         400..=499 => BUSINESS,
         _ => NETWORK,
     }
@@ -642,10 +682,8 @@ async fn run_agent(args: AgentArgs) -> Outcome {
             }))
         }
         AgentCommand::Status => {
-            let flags = flag_target(&args.target)?;
-            let env = std::env::var_os("FLUFFMIND_URL").is_some()
-                || std::env::var_os("FLUFFMIND_TOKEN").is_some();
-            if flags.is_none() && !env {
+            // A blank variable counts as unset, as for every other command (`env_target`).
+            if flag_target(&args.target)?.is_none() && process_env_target()?.is_none() {
                 let path = credentials_path()?;
                 let stored: Vec<Value> = load_credentials(&path)?
                     .entries
@@ -718,8 +756,11 @@ mod tests {
     #[test]
     fn statuses_map_to_exit_codes() {
         assert_eq!(
-            [200, 401, 403, 404, 409, 400, 422, 500, 502].map(exit_code),
-            [OK, CONFIG, CONFIG, BUSINESS, BUSINESS, BUSINESS, BUSINESS, NETWORK, NETWORK]
+            [200, 401, 403, 404, 409, 400, 422, 429, 500, 502].map(exit_code),
+            [
+                OK, CONFIG, CONFIG, BUSINESS, BUSINESS, BUSINESS, BUSINESS, NETWORK, NETWORK,
+                NETWORK
+            ]
         );
     }
 

@@ -660,9 +660,17 @@ async fn shutdown_signal() {
 #[tokio::main]
 async fn main() -> ExitCode {
     // Finder may pass `-psn_<n>` to Fluffmind.app's executable (a first launch): not ours.
-    let cli = Cli::parse_from(
-        std::env::args_os().filter(|arg| !arg.to_string_lossy().starts_with("-psn_")),
-    );
+    let args: Vec<_> = std::env::args_os()
+        .filter(|arg| !arg.to_string_lossy().starts_with("-psn_"))
+        .collect();
+    let cli = match Cli::try_parse_from(&args) {
+        Ok(cli) => cli,
+        // The agent CLI's callers read JSON on stderr, usage mistakes included (`cli.rs`).
+        Err(e) if cli::is_agent_command(args.get(1)) && cli::is_usage_error(&e) => {
+            return cli::usage_error(&e)
+        }
+        Err(e) => e.exit(),
+    };
     let result = match cli.command {
         None => serve(cli.serve, true).await,
         Some(Command::Serve(args)) => serve(args, false).await,
