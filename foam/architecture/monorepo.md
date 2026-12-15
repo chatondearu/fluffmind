@@ -3,14 +3,13 @@
 #architecture
 
 ```
-crates/fluffmind-server/  The `fluffmind` binary: API, index, auth, MCP, embedded SPA (ADR-021)
+crates/fluffmind-server/  The `fluffmind` binary: API, index, auth, MCP, agent CLI, embedded SPA (ADR-021, ADR-034)
 crates/fluffmind-daemon/  iroh mesh daemon, frozen (ADR-020, owner D4); not in the image or releases
 apps/web/                 Nuxt SPA source only (`nuxt generate`); no server code since PLAN-043 R8
 apps/docs/                VitePress docs site
 packages/design-system/   Reka UI + UnoCSS tokens and components
 packages/editor-blocks/   Custom block editor
 packages/kanban/          Kanban board parsing
-packages/cli/             Agent CLI over /api/agent/*
 scripts/parity/           Parity runner: the binary vs answers recorded from the Node server
 ```
 

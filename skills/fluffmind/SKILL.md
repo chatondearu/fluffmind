@@ -1,10 +1,9 @@
 ---
 name: fluffmind
 description: >-
-  Search, read, write notes, list backlinks, get the link graph, and create
-  tasks in a remote Fluffmind vault via the `fluffmind` CLI. Use when the user
-  asks to search, read, edit, or create notes/tasks in a Fluffmind workspace,
-  or mentions FLUFFMIND_URL/FLUFFMIND_TOKEN.
+  Search, query, read, write, create, patch and move notes in a Fluffmind vault
+  via the `fluffmind note` CLI. Use when the user asks to search, read, edit, or
+  create notes in a Fluffmind workspace, or mentions FLUFFMIND_URL/FLUFFMIND_TOKEN.
 ---
 
 # Fluffmind agent access
@@ -19,52 +18,42 @@ far cheaper in context than loading MCP tool schemas. Only reach for MCP (see
 
 ## Setup
 
-Requires two environment variables. The vault owner creates the token once on the
-server (`fluffmind token create --vault <id> --scope read|write`, shown once):
+The CLI is the `fluffmind` binary itself (no Node). The user gives it a token once
+(the vault owner creates it with `fluffmind token create --vault <id> --scope
+read|write`); never ask for the token or pass it on a command line:
 
 ```sh
-export FLUFFMIND_URL=https://your-fluffmind.example.com
-export FLUFFMIND_TOKEN=fm_agent_...
+fluffmind agent login --server https://your-fluffmind.example.com --vault <id>   # the user types the token
+fluffmind agent status --server https://your-fluffmind.example.com --vault <id>  # vault + token scope
 ```
 
-If `fluffmind` isn't on `PATH` yet, install it first — don't hand-roll HTTP calls.
-Requires **Node 22.6+**; if the install script can't find its own repo checkout
-(e.g. curl-piped with no local clone), set `FLUFFMIND_ROOT` to a clone of the
-repo:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/chatondearu/fluffmind/main/scripts/install-cli.sh | bash
-```
-
-Verify setup:
-
-```sh
-fluffmind whoami
-```
+Every `note` command takes the same `--server … --vault …`. In CI,
+`FLUFFMIND_URL` + `FLUFFMIND_TOKEN` (both) replace them.
 
 ## Commands
 
-All commands print JSON to stdout by default (add `--pretty` for human-readable
-output) and use stable exit codes: `0` ok, `1` business error (e.g. 404), `2`
-missing/invalid config or auth (401/403), `3` network/server error.
+All commands print JSON to stdout (`--pretty` for humans), errors `{ error,
+reason? }` to stderr, and use stable exit codes: `0` ok, `1` business error
+(404, 409 conflict), `2` config or auth (no token, bad id, 401/403, server too
+old), `3` network, `4` queued (reserved).
 
 ```sh
-fluffmind whoami                                   # confirm workspace + token scope
-fluffmind search "<query>" [--limit N]              # search by title/id
-fluffmind read <note-id>                            # read markdown + frontmatter
-fluffmind write <note-id> [--file path | --stdin]   # create/update (needs write scope)
-fluffmind backlinks <note-id>                       # incoming wikilinks
-fluffmind graph                                     # vault link graph
-fluffmind task "<text>" [--note inbox/tasks]        # append a task (needs write scope)
-fluffmind config                                    # show resolved url/token (redacted)
+fluffmind note search "<query>" [--limit N]
+fluffmind note read <id>                                     # { …, content, contentHash }
+fluffmind note write <id> (--file f | --stdin) (--expect <contentHash> | --create)
+fluffmind note create <id> (--template t | --file f | --stdin)
+fluffmind note patch <id> --set key=value --unset key --expect <contentHash>
+fluffmind note query --folder f --where key=value [--keys a,b]
+fluffmind note move <id> <new-id>
 ```
 
 Note ids are vault-relative paths without extension (e.g. `projects/roadmap`, not
-`projects/roadmap.md`). `write` content precedence is `--file` > `--stdin` >
-positional argument — pipe large content instead of quoting it inline:
+`projects/roadmap.md`). Every write carries the `contentHash` read: on exit `1`
+with `reason: "conflict"`, read the note again, re-apply the change, retry.
+Pipe large content instead of quoting it inline:
 
 ```sh
-echo "# New note" | fluffmind write projects/new-note --stdin
+echo "# New note" | fluffmind note write projects/new-note --stdin --create --server … --vault …
 ```
 
 ## Hard rules
@@ -73,9 +62,9 @@ echo "# New note" | fluffmind write projects/new-note --stdin
   say so instead of guessing at an undocumented `/api/agent/*` route or CLI flag.
 - **Never commit, print in a PR/issue, or paste into chat logs** the value of
   `FLUFFMIND_TOKEN` or any `fm_agent_…`/`fm_mcp_…` string. Treat it like a
-  password — env var or local config file only.
-- All writes go through the server's `writeToWorkspace` — there is no local git
-  step for the agent to perform.
+  password — env var or `fluffmind agent login` only.
+- All writes go through the server — there is no local git step for the agent
+  to perform.
 
 ## When MCP is appropriate
 

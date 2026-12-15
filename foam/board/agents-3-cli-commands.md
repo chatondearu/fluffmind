@@ -1,6 +1,6 @@
 ---
 title: "feat(cli): fluffmind note and agent subcommands in the binary against an explicit server"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-15
 blocked_by: [agents-2-api-gaps]
@@ -37,9 +37,18 @@ every write carries the hash it read.
 
 ## Acceptance
 
-- [ ] Every command above against a test server, with a token from `agent login` and from env.
-- [ ] `AGENTS.md` (Commands, R6 paragraph), `apps/docs/guide/agents.md` updated; Node CLI gone.
-- [ ] cargo checks and `pnpm lint typecheck test build` green.
+- [x] Every command above against a test server, with a token from `agent login` and from env.
+- [x] `AGENTS.md` (Commands, R6 paragraph), `apps/docs/guide/agents.md` updated; Node CLI gone.
+- [x] cargo checks and `pnpm lint typecheck test build` green.
+
+## Notes (implementation)
+
+- `crates/fluffmind-server/src/cli.rs`; tests `tests/cli.rs` (the binary against an in-process
+  server, guards against logging fake servers). Every command checks `/health` `agentApi` first.
+- The old Node commands `backlinks`, `graph` and `task` have no `note` subcommand (not in this
+  card's scope); they stay on MCP and `/api/agent/*`. `--set` values are strings.
+- `skills/fluffmind/SKILL.md` got the new commands (its install line pointed at the removed
+  script); the full rewrite stays with [[agents-9-pilot-docs]].
 
 ## Guard tests
 

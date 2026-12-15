@@ -8,7 +8,7 @@ matches your client, not a different capability set.
 | Surface | Best for | Auth | Docs |
 | ------- | -------- | ---- | ---- |
 | **MCP** (`/api/mcp`, stdio) | Native MCP tool-calling clients (Cursor, Claude Code) | Bearer agent token (stdio: none) | [MCP for AI agents](/guide/mcp) |
-| **CLI** (`fluffmind`) | Shell scripts, CI, agents that shell out | `FLUFFMIND_URL` + `FLUFFMIND_TOKEN` | below |
+| **CLI** (`fluffmind note …`) | Shell scripts, CI, agents that shell out | `fluffmind agent login`, or `FLUFFMIND_URL` + `FLUFFMIND_TOKEN` | below |
 | **Skill** (`skills/fluffmind/SKILL.md`) | Coding agents that read skills and prefer low-context tool use | same as CLI (it just invokes the CLI) | below |
 
 Prefer the **CLI or skill** for agent workflows — a single process call with a
@@ -31,53 +31,54 @@ re-issued.
 The same token authenticates MCP, the REST `/api/agent/*` routes, and the CLI —
 there's only one token model to manage and revoke.
 
-## 2. Install the CLI
+## 2. The CLI is the `fluffmind` binary
+
+There is nothing else to install: the binary that serves Fluffmind is also the CLI
+(Homebrew, the release archives and the image all ship it). No Node.
+
+## 3. Log in once, then read and write
+
+Give the CLI the token once, for one server and one vault. It reads the token from a prompt
+(no echo) or from stdin, never from the command line, checks it against the server, and
+stores it in `<config dir>/fluffmind/credentials.toml` (`~/.config` on Linux,
+`~/Library/Application Support` on macOS, `%APPDATA%` on Windows; the file is 0600 in a 0700
+folder):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/chatondearu/fluffmind/main/scripts/install-cli.sh | bash
+fluffmind agent login --server https://notes.example.com --vault default
+fluffmind agent status --server https://notes.example.com --vault default   # vault and scope
+fluffmind agent status                                                     # stored origins and vaults
+fluffmind agent logout --server https://notes.example.com --vault default  # forgets it (revoke it on the server too)
 ```
 
-`@fluffmind/cli` is not published on npm yet (still a private workspace
-package), so this writes a `~/.local/bin/fluffmind` wrapper against a local
-monorepo checkout instead — set `FLUFFMIND_ROOT` if the script can't detect it
-(e.g. when piped through `curl | bash`, which can't see its own path on disk).
-See `scripts/install-cli.sh` for override env vars (`FLUFFMIND_INSTALL_MODE`,
-`FLUFFMIND_BIN_DIR`). A Nix flake package is also available:
-`nix run github:chatondearu/fluffmind#fluffmind-cli`.
-
-The wrapper shares its name with the server binary: if `~/.local/bin` comes before the
-Homebrew prefix in `PATH`, it hides a `brew install fluffmind` server (`which -a fluffmind`
-lists both); set `FLUFFMIND_BIN_DIR` to a folder later in `PATH`, or reorder `PATH`.
-
-The CLI requires **Node 22.6+** (for `--experimental-strip-types`, since the
-package ships TypeScript source directly). Its shebang uses `env -S`, which
-Alpine's default busybox `env` doesn't support — on Alpine, either install GNU
-coreutils' `env`, or run it via `pnpm --filter @fluffmind/cli start` instead of
-the `fluffmind` binary directly.
-
-## 3. Configure and use it
+Every `note` command then takes the same `--server` and `--vault`. A stored token is only ever
+sent to the origin it was stored for. In CI, set `FLUFFMIND_URL` and `FLUFFMIND_TOKEN`
+instead (both, or neither: the env token is never sent to a `--server`). The address is an
+origin: `https://…`, or `http://` to a loopback IP such as `127.0.0.1` (an SSH tunnel); a
+redirect is never followed.
 
 ```sh
-export FLUFFMIND_URL=https://your-fluffmind.example.com
-export FLUFFMIND_TOKEN=fm_agent_...
-fluffmind whoami
+T="--server https://notes.example.com --vault default"
+fluffmind note read foam/board/x $T                                  # { id, title, frontmatter, content, contentHash }
+fluffmind note write foam/board/x --file x.md --expect <contentHash> $T
+fluffmind note write foam/board/new --stdin --create $T              # never over an existing note
+fluffmind note create foam/board/new --template card $T              # or --file / --stdin
+fluffmind note patch foam/board/x --set status=ready --unset owner --expect <contentHash> $T
+fluffmind note query --folder foam/board --where status=ready --keys status,title $T
+fluffmind note search "<query>" [--limit N] $T
+fluffmind note move foam/board/x foam/archive/x $T                   # links to it are rewritten
 ```
 
-Config precedence: `--url`/`--token` flags > `FLUFFMIND_URL`/`FLUFFMIND_TOKEN` env
-vars > `~/.config/fluffmind/config.json`.
+Every write carries the hash it read: `note write` needs `--expect <contentHash>` (from `note
+read`) or `--create`, and `note patch` needs `--expect`. A note that changed since is exit `1`
+with `{ error, reason: "conflict", contentHash }` on stderr: read it again, apply the change,
+retry. `--set` values are strings. Note ids are vault paths without `.md`; an id with `..`, a
+leading `/`, a backslash or a segment starting with a dot is refused before any request.
 
-```sh
-fluffmind search "<query>" [--limit N]
-fluffmind read <note-id>
-fluffmind write <note-id> [--file path | --stdin]
-fluffmind backlinks <note-id>
-fluffmind graph
-fluffmind task "<text>" [--note inbox/tasks]
-fluffmind config
-```
-
-Output is JSON by default (`--pretty` for humans). Exit codes: `0` ok, `1`
-business error, `2` auth/config, `3` network/server error.
+Output is JSON on stdout (`--pretty` for humans), errors `{ error, reason? }` on stderr. Exit
+codes: `0` ok, `1` business error (not found, conflict, refused), `2` config or auth (no
+token, a bad id, 401/403, a server older than agent API 2: "upgrade the server"), `3`
+network (offline, too slow, a redirect, a 5xx), `4` queued (reserved for the outbox).
 
 ## 4. Install the skill (for coding agents)
 
@@ -132,5 +133,5 @@ Writes that change an existing note take the `contentHash` you read:
 
 `GET /health` says `agentApi: 2` on a server with these routes.
 
-See [PRD-037](https://github.com/chatondearu/fluffmind/blob/main/prd/PRD-037-agent-access-cli-skill.md)
-and [ADR-011](https://github.com/chatondearu/fluffmind/blob/main/foam/decisions/ADR-011-agent-tokens-and-cli.md).
+See [PRD-052](https://github.com/chatondearu/fluffmind/blob/main/foam/prd/PRD-052-agents-through-fluffmind.md)
+and [ADR-034](https://github.com/chatondearu/fluffmind/blob/main/foam/decisions/ADR-034-agents-through-fluffmind-single-git-writer.md).

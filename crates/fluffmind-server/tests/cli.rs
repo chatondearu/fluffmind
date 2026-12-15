@@ -1,0 +1,763 @@
+//! The agent CLI (card A3, ADR-034 § 2, 3, 8): `fluffmind note …` and `fluffmind agent …` run as
+//! the binary against an in-process server on a loopback port (the old `packages/cli`
+//! `core.test.ts` cases, ported), and its guards against fake servers that log every request.
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, Mutex};
+
+use axum::extract::Request;
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use fluffmind_server::agent;
+use fluffmind_server::config::VaultEntry;
+use fluffmind_server::server::{router, Config};
+use fluffmind_server::team::Role;
+use serde_json::{json, Value};
+use tokio::io::AsyncWriteExt;
+
+fn write(root: &Path, rel: &str, content: &str) {
+    let path = root.join(rel);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, content).unwrap();
+}
+
+fn read(root: &Path, rel: &str) -> String {
+    std::fs::read_to_string(root.join(rel)).unwrap()
+}
+
+async fn serve(app: Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let service = app.into_make_service_with_connect_info::<SocketAddr>();
+    tokio::spawn(async move { axum::serve(listener, service).await });
+    origin
+}
+
+/// An open instance serving vault `default`, with a write and a read agent token.
+struct Instance {
+    dir: tempfile::TempDir,
+    origin: String,
+    write_token: String,
+    read_token: String,
+}
+
+impl Instance {
+    fn vault(&self) -> PathBuf {
+        self.dir.path().join("vault")
+    }
+}
+
+async fn instance() -> Instance {
+    let dir = tempfile::tempdir().unwrap();
+    let (vault, data) = (dir.path().join("vault"), dir.path().join("data"));
+    write(
+        &vault,
+        "alpha.md",
+        "# Alpha\n\nLink to [[projects/beta]].\n",
+    );
+    write(&vault, "projects/beta.md", "# Beta\n\nBacklink target.\n");
+    write(
+        &vault,
+        "board/card.md",
+        "---\nstatus: backlog\n---\n# Card\n",
+    );
+    write(&vault, "templates/card.md", "# {{title}}\n\nNew card.\n");
+    std::fs::create_dir_all(&data).unwrap();
+    let app = router(Config {
+        vaults: vec![VaultEntry {
+            id: "default".into(),
+            path: vault,
+            ..Default::default()
+        }],
+        data_dir: Some(data.clone()),
+        ..Default::default()
+    })
+    .unwrap();
+    let write_token = agent::issue(&data, "default", Role::Write, "cli", None).unwrap();
+    let read_token = agent::issue(&data, "default", Role::Read, "reader", None).unwrap();
+    Instance {
+        origin: serve(app).await,
+        dir,
+        write_token,
+        read_token,
+    }
+}
+
+/// Every request a fake server got: method, path and query, `Authorization`.
+type Log = Arc<Mutex<Vec<(String, String, Option<String>)>>>;
+
+/// A fake FluffMind: `/health` with `agent_api`, every other request logged and answered by
+/// `answer`.
+async fn fake(agent_api: u64, answer: fn(&str) -> Response) -> (String, Log) {
+    let log: Log = Arc::default();
+    let logged = log.clone();
+    let app = Router::new()
+        .route(
+            "/health",
+            get(move || async move {
+                Json(json!({ "ok": true, "app": "fluffmind", "agentApi": agent_api }))
+            }),
+        )
+        .fallback(move |request: Request| {
+            let log = logged.clone();
+            async move {
+                let path = request.uri().to_string();
+                let auth = request
+                    .headers()
+                    .get(header::AUTHORIZATION)
+                    .map(|v| v.to_str().unwrap().to_string());
+                log.lock()
+                    .unwrap()
+                    .push((request.method().to_string(), path.clone(), auth));
+                answer(&path)
+            }
+        });
+    (serve(app).await, log)
+}
+
+/// A workspace answer for vault `v`.
+fn workspace(_: &str) -> Response {
+    Json(json!({ "id": "v", "scope": "write" })).into_response()
+}
+
+fn requests(log: &Log) -> Vec<(String, String, Option<String>)> {
+    log.lock().unwrap().clone()
+}
+
+struct Run {
+    code: i32,
+    out: Value,
+    err: Value,
+    stderr: String,
+}
+
+/// The binary with only `HOME` (its config dir: credentials.toml), `PATH` and `env`.
+async fn cli(home: &Path, env: &[(&str, &str)], args: &[&str], stdin: &str) -> Run {
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_fluffmind"));
+    command
+        .args(args)
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .envs(env.iter().copied())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(stdin.as_bytes()).await.unwrap();
+    drop(input);
+    let output = child.wait_with_output().await.unwrap();
+    let json = |bytes: &[u8]| serde_json::from_slice(bytes).unwrap_or(Value::Null);
+    Run {
+        code: output.status.code().unwrap_or(-1),
+        out: json(&output.stdout),
+        err: json(&output.stderr),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    }
+}
+
+/// One CLI user: a home, an environment and target flags added to every command.
+struct Ctx<'a> {
+    home: &'a Path,
+    env: &'a [(&'a str, &'a str)],
+    target: &'a [&'a str],
+}
+
+impl Ctx<'_> {
+    async fn run(&self, args: &[&str], stdin: &str) -> Run {
+        let all: Vec<&str> = args.iter().chain(self.target).copied().collect();
+        cli(self.home, self.env, &all, stdin).await
+    }
+}
+
+/// Runs every command on `instance` with `target` (flags) and `env`: the old `core.test.ts`
+/// cases plus agent API 2's.
+async fn every_command(instance: &Instance, home: &Path, env: &[(&str, &str)], target: &[&str]) {
+    let vault = instance.vault();
+    let ctx = Ctx { home, env, target };
+    let ok = |run: &Run| assert_eq!(run.code, 0, "{}", run.stderr);
+
+    let status = ctx.run(&["agent", "status"], "").await;
+    ok(&status);
+    assert_eq!(status.out["id"], "default");
+    assert_eq!(status.out["scope"], "write");
+    assert_eq!(status.out["origin"], instance.origin.as_str());
+
+    let search = ctx.run(&["note", "search", "alp"], "").await;
+    ok(&search);
+    assert_eq!(search.out, json!([{ "id": "alpha", "title": "Alpha" }]));
+
+    let read_beta = ctx.run(&["note", "read", "projects/beta"], "").await;
+    ok(&read_beta);
+    assert_eq!(read_beta.out["title"], "Beta");
+    assert_eq!(read_beta.out["content"], "# Beta\n\nBacklink target.\n");
+
+    // A write over the hash read.
+    let hash = read_beta.out["contentHash"].as_str().unwrap();
+    let written = ctx
+        .run(
+            &[
+                "note",
+                "write",
+                "projects/beta",
+                "--stdin",
+                "--expect",
+                hash,
+            ],
+            "# Beta\n\nEdited.\n",
+        )
+        .await;
+    ok(&written);
+    assert!(written.out["contentHash"].is_string());
+    assert_eq!(read(&vault, "projects/beta.md"), "# Beta\n\nEdited.\n");
+
+    // A create through `write --create`, from a file.
+    let file = home.join("hello.md");
+    std::fs::write(&file, "# Hello\n\n[[alpha]]\n").unwrap();
+    let file = file.to_str().unwrap();
+    let created = ctx
+        .run(
+            &[
+                "note",
+                "write",
+                "notes/hello world",
+                "--file",
+                file,
+                "--create",
+            ],
+            "",
+        )
+        .await;
+    ok(&created);
+    assert_eq!(created.out["id"], "notes/hello world");
+    assert_eq!(
+        read(&vault, "notes/hello world.md"),
+        "# Hello\n\n[[alpha]]\n"
+    );
+
+    let from_stdin = ctx
+        .run(&["note", "create", "inbox/idea", "--stdin"], "An idea\n")
+        .await;
+    ok(&from_stdin);
+    assert_eq!(read(&vault, "inbox/idea.md"), "An idea\n");
+    let from_template = ctx
+        .run(&["note", "create", "board/new", "--template", "card"], "")
+        .await;
+    ok(&from_template);
+    assert_eq!(read(&vault, "board/new.md"), "# new\n\nNew card.\n");
+    let again = ctx
+        .run(&["note", "create", "inbox/idea", "--stdin"], "Again\n")
+        .await;
+    assert_eq!((again.code, &again.err["reason"]), (1, &json!("exists")));
+
+    // Frontmatter patch over the hash read, then a query that finds it.
+    let card = ctx.run(&["note", "read", "board/card"], "").await;
+    ok(&card);
+    let hash = card.out["contentHash"].as_str().unwrap();
+    let patched = ctx
+        .run(
+            &[
+                "note",
+                "patch",
+                "board/card",
+                "--set",
+                "status=ready",
+                "--set",
+                "owner=me",
+                "--expect",
+                hash,
+            ],
+            "",
+        )
+        .await;
+    ok(&patched);
+    assert_eq!(
+        read(&vault, "board/card.md"),
+        "---\nstatus: ready\nowner: me\n---\n# Card\n"
+    );
+    let query = ctx
+        .run(
+            &[
+                "note",
+                "query",
+                "--folder",
+                "board",
+                "--where",
+                "status=ready",
+                "--keys",
+                "status,owner",
+            ],
+            "",
+        )
+        .await;
+    ok(&query);
+    assert_eq!(
+        query.out["notes"],
+        json!([{
+            "id": "board/card",
+            "title": "Card",
+            "contentHash": patched.out["contentHash"],
+            "frontmatter": { "status": "ready", "owner": "me" },
+        }])
+    );
+
+    // A move rewrites the links to the note.
+    let moved = ctx
+        .run(&["note", "move", "projects/beta", "archive/beta"], "")
+        .await;
+    ok(&moved);
+    assert_eq!(moved.out["id"], "archive/beta");
+    assert!(read(&vault, "alpha.md").contains("[[archive/beta]]"));
+
+    let missing = ctx.run(&["note", "read", "nope"], "").await;
+    assert_eq!(missing.code, 1);
+    assert_eq!(missing.err["error"], "Note not found: nope");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_command_with_a_token_from_agent_login() {
+    let instance = instance().await;
+    let home = tempfile::tempdir().unwrap();
+    let origin = instance.origin.as_str();
+    let target = ["--server", origin, "--vault", "default"];
+    let login = cli(
+        home.path(),
+        &[],
+        &["agent", "login", "--server", origin, "--vault", "default"],
+        &format!("{}\n", instance.write_token),
+    )
+    .await;
+    assert_eq!(login.code, 0, "{}", login.stderr);
+    assert_eq!(login.out["scope"], "write");
+    let stored = PathBuf::from(login.out["stored"].as_str().unwrap());
+    assert!(stored.starts_with(home.path()), "{}", stored.display());
+    let text = std::fs::read_to_string(&stored).unwrap();
+    assert!(text.contains(&instance.write_token) && text.contains(origin));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&stored), 0o600);
+        assert_eq!(mode(stored.parent().unwrap()), 0o700);
+    }
+
+    every_command(&instance, home.path(), &[], &target).await;
+
+    // Stored credentials are listed without their token.
+    let listed = cli(home.path(), &[], &["agent", "status"], "").await;
+    assert_eq!(listed.code, 0, "{}", listed.stderr);
+    assert_eq!(
+        listed.out["credentials"],
+        json!([{ "origin": origin, "vault": "default" }])
+    );
+    assert!(!listed.out.to_string().contains("fm_agent_"));
+
+    let logout = cli(
+        home.path(),
+        &[],
+        &["agent", "logout", "--server", origin, "--vault", "default"],
+        "",
+    )
+    .await;
+    assert_eq!((logout.code, &logout.out["removed"]), (0, &json!(true)));
+    assert!(!std::fs::read_to_string(&stored)
+        .unwrap()
+        .contains("fm_agent_"));
+    let gone = cli(
+        home.path(),
+        &[],
+        &[
+            "note", "read", "alpha", "--server", origin, "--vault", "default",
+        ],
+        "",
+    )
+    .await;
+    assert_eq!(gone.code, 2);
+    assert!(gone.err["error"].as_str().unwrap().contains("agent login"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_command_with_a_token_from_the_environment() {
+    let instance = instance().await;
+    let home = tempfile::tempdir().unwrap();
+    let env = [
+        ("FLUFFMIND_URL", instance.origin.as_str()),
+        ("FLUFFMIND_TOKEN", instance.write_token.as_str()),
+    ];
+    every_command(&instance, home.path(), &env, &[]).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn scopes_and_bad_tokens_map_to_exit_codes() {
+    let instance = instance().await;
+    let home = tempfile::tempdir().unwrap();
+    let as_reader = [
+        ("FLUFFMIND_URL", instance.origin.as_str()),
+        ("FLUFFMIND_TOKEN", instance.read_token.as_str()),
+    ];
+    let status = cli(home.path(), &as_reader, &["agent", "status"], "").await;
+    assert_eq!((status.code, &status.out["scope"]), (0, &json!("read")));
+    let refused = cli(
+        home.path(),
+        &as_reader,
+        &["note", "write", "alpha", "--stdin", "--create"],
+        "pwned",
+    )
+    .await;
+    assert_eq!(
+        refused.code, 2,
+        "a read token cannot write: {}",
+        refused.stderr
+    );
+    assert_eq!(
+        read(&instance.vault(), "alpha.md"),
+        "# Alpha\n\nLink to [[projects/beta]].\n"
+    );
+    let forged = [
+        ("FLUFFMIND_URL", instance.origin.as_str()),
+        ("FLUFFMIND_TOKEN", "fm_agent_00000000_forged"),
+    ];
+    let bad = cli(home.path(), &forged, &["note", "read", "alpha"], "").await;
+    assert_eq!(bad.code, 2);
+    assert_eq!(bad.err["error"], "Invalid or revoked agent token");
+    // A login with a token the server refuses stores nothing.
+    let login = cli(
+        home.path(),
+        &[],
+        &[
+            "agent",
+            "login",
+            "--server",
+            &instance.origin,
+            "--vault",
+            "default",
+        ],
+        "fm_agent_00000000_forged\n",
+    )
+    .await;
+    assert_eq!(login.code, 2);
+    let listed = cli(home.path(), &[], &["agent", "status"], "").await;
+    assert_eq!(listed.out["credentials"], json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conflict_exits_1_with_the_current_hash() {
+    let instance = instance().await;
+    let home = tempfile::tempdir().unwrap();
+    let env = [
+        ("FLUFFMIND_URL", instance.origin.as_str()),
+        ("FLUFFMIND_TOKEN", instance.write_token.as_str()),
+    ];
+    let stale = "0".repeat(64);
+    let run = cli(
+        home.path(),
+        &env,
+        &["note", "write", "alpha", "--stdin", "--expect", &stale],
+        "lost update\n",
+    )
+    .await;
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    assert_eq!(run.err["reason"], "conflict");
+    let current = fluffmind_server::vault::content_hash(&read(&instance.vault(), "alpha.md"));
+    assert_eq!(run.err["contentHash"], current.as_str());
+    assert_eq!(
+        read(&instance.vault(), "alpha.md"),
+        "# Alpha\n\nLink to [[projects/beta]].\n"
+    );
+    // A patch too.
+    let patch = cli(
+        home.path(),
+        &env,
+        &[
+            "note",
+            "patch",
+            "board/card",
+            "--set",
+            "status=done",
+            "--expect",
+            &stale,
+        ],
+        "",
+    )
+    .await;
+    assert_eq!((patch.code, &patch.err["reason"]), (1, &json!("conflict")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_needs_a_hash_or_create_and_sends_nothing_without() {
+    let (origin, log) = fake(2, workspace).await;
+    let home = tempfile::tempdir().unwrap();
+    let env = [
+        ("FLUFFMIND_URL", origin.as_str()),
+        ("FLUFFMIND_TOKEN", "fm_agent_x"),
+    ];
+    let run = cli(
+        home.path(),
+        &env,
+        &["note", "write", "alpha", "--stdin"],
+        "text",
+    )
+    .await;
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    let both = cli(
+        home.path(),
+        &env,
+        &[
+            "note",
+            "write",
+            "alpha",
+            "--stdin",
+            "--create",
+            "--expect",
+            &"a".repeat(64),
+        ],
+        "text",
+    )
+    .await;
+    assert_eq!(both.code, 2);
+    let bad_hash = cli(
+        home.path(),
+        &env,
+        &["note", "write", "alpha", "--stdin", "--expect", "abc"],
+        "text",
+    )
+    .await;
+    assert_eq!(bad_hash.code, 2);
+    assert_eq!(requests(&log), []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_env_token_goes_only_with_its_url() {
+    let (origin, log) = fake(2, workspace).await;
+    let home = tempfile::tempdir().unwrap();
+    let alone = cli(
+        home.path(),
+        &[("FLUFFMIND_TOKEN", "fm_agent_env")],
+        &["note", "read", "alpha"],
+        "",
+    )
+    .await;
+    assert_eq!(alone.code, 2);
+    assert!(alone.err["error"]
+        .as_str()
+        .unwrap()
+        .contains("FLUFFMIND_URL"));
+    let url_alone = cli(
+        home.path(),
+        &[("FLUFFMIND_URL", origin.as_str())],
+        &["note", "read", "alpha"],
+        "",
+    )
+    .await;
+    assert_eq!(url_alone.code, 2);
+    // `--server` never takes the env token: it needs a stored one.
+    let flagged = cli(
+        home.path(),
+        &[
+            ("FLUFFMIND_URL", "https://elsewhere.example"),
+            ("FLUFFMIND_TOKEN", "fm_agent_env"),
+        ],
+        &["note", "read", "alpha", "--server", &origin, "--vault", "v"],
+        "",
+    )
+    .await;
+    assert_eq!(flagged.code, 2);
+    assert_eq!(requests(&log), []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_credential_is_only_sent_to_its_origin() {
+    let (a, log_a) = fake(2, workspace).await;
+    let (b, log_b) = fake(2, workspace).await;
+    let home = tempfile::tempdir().unwrap();
+    let login = cli(
+        home.path(),
+        &[],
+        &["agent", "login", "--server", &a, "--vault", "v"],
+        "fm_agent_for_a\n",
+    )
+    .await;
+    assert_eq!(login.code, 0, "{}", login.stderr);
+    let on_b = cli(
+        home.path(),
+        &[],
+        &["note", "read", "x", "--server", &b, "--vault", "v"],
+        "",
+    )
+    .await;
+    assert_eq!(on_b.code, 2);
+    // B named with A's token in the environment instead: still not A's stored one.
+    let env = [
+        ("FLUFFMIND_URL", b.as_str()),
+        ("FLUFFMIND_TOKEN", "fm_agent_for_b"),
+    ];
+    let with_env = cli(home.path(), &env, &["note", "read", "x"], "").await;
+    assert_eq!(with_env.code, 0, "{}", with_env.stderr);
+    let on_a = cli(
+        home.path(),
+        &env,
+        &["note", "read", "x", "--server", &a, "--vault", "v"],
+        "",
+    )
+    .await;
+    assert_eq!(on_a.code, 0, "{}", on_a.stderr);
+    let auths =
+        |log: &Log| -> Vec<Option<String>> { requests(log).into_iter().map(|r| r.2).collect() };
+    assert!(auths(&log_b)
+        .iter()
+        .all(|a| a.as_deref() == Some("Bearer fm_agent_for_b")));
+    assert_eq!(auths(&log_b).len(), 1);
+    assert!(auths(&log_a)
+        .iter()
+        .all(|a| a.as_deref() == Some("Bearer fm_agent_for_a")));
+    assert_eq!(auths(&log_a).len(), 2, "the login's check and the read");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agent_login_never_takes_the_token_from_argv() {
+    let (origin, log) = fake(2, workspace).await;
+    let home = tempfile::tempdir().unwrap();
+    for args in [
+        vec![
+            "agent",
+            "login",
+            "--server",
+            &origin,
+            "--vault",
+            "v",
+            "fm_agent_argv",
+        ],
+        vec![
+            "agent",
+            "login",
+            "--server",
+            &origin,
+            "--vault",
+            "v",
+            "--token",
+            "fm_agent_argv",
+        ],
+    ] {
+        let run = cli(home.path(), &[], &args, "").await;
+        assert_eq!(run.code, 2, "{args:?}: {}", run.stderr);
+    }
+    // Not an agent token on stdin either.
+    let run = cli(
+        home.path(),
+        &[],
+        &["agent", "login", "--server", &origin, "--vault", "v"],
+        "hunter2\n",
+    )
+    .await;
+    assert_eq!(run.code, 2);
+    assert_eq!(requests(&log), []);
+    // A token the server accepts for another vault (`v`) is not stored for `w`.
+    let other = cli(
+        home.path(),
+        &[],
+        &["agent", "login", "--server", &origin, "--vault", "w"],
+        "fm_agent_for_v\n",
+    )
+    .await;
+    assert_eq!(other.code, 2, "{}", other.stderr);
+    assert!(other.err["error"].as_str().unwrap().contains("not w"));
+    let listed = cli(home.path(), &[], &["agent", "status"], "").await;
+    assert_eq!(listed.out["credentials"], json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bad_ids_exit_2_before_any_request() {
+    let (origin, log) = fake(2, workspace).await;
+    let home = tempfile::tempdir().unwrap();
+    let env = [
+        ("FLUFFMIND_URL", origin.as_str()),
+        ("FLUFFMIND_TOKEN", "fm_agent_x"),
+    ];
+    let hash = "a".repeat(64);
+    for id in [
+        "../secret",
+        "/etc/passwd",
+        "a\\b",
+        "a/./b",
+        ".git/config",
+        "a/.hidden",
+    ] {
+        for args in [
+            vec!["note", "read", id],
+            vec!["note", "write", id, "--stdin", "--expect", &hash],
+            vec!["note", "create", id, "--stdin"],
+            vec!["note", "patch", id, "--set", "a=b", "--expect", &hash],
+            vec!["note", "move", "ok", id],
+            vec!["note", "move", id, "ok"],
+            vec!["note", "query", "--folder", id],
+            vec!["note", "create", "ok", "--template", id],
+        ] {
+            let run = cli(home.path(), &env, &args, "x").await;
+            assert_eq!(run.code, 2, "{args:?}: {}", run.stderr);
+        }
+    }
+    assert_eq!(requests(&log), []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_redirect_exits_3_and_is_never_followed() {
+    let (elsewhere, stolen) = fake(2, workspace).await;
+    // `fn` pointers capture nothing: the target is read back from a static.
+    static TO: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    TO.set(format!("{elsewhere}/stolen")).unwrap();
+    let (origin, log) = fake(2, |_| {
+        (
+            StatusCode::FOUND,
+            [(header::LOCATION, TO.get().unwrap().as_str())],
+        )
+            .into_response()
+    })
+    .await;
+    let home = tempfile::tempdir().unwrap();
+    let env = [
+        ("FLUFFMIND_URL", origin.as_str()),
+        ("FLUFFMIND_TOKEN", "fm_agent_x"),
+    ];
+    let run = cli(home.path(), &env, &["note", "read", "alpha"], "").await;
+    assert_eq!(run.code, 3, "{}", run.stderr);
+    assert_eq!(run.err["reason"], "redirect");
+    assert_eq!(requests(&log).len(), 1);
+    assert_eq!(requests(&stolen), []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_server_is_named_and_offline_is_exit_3() {
+    let (origin, log) = fake(1, workspace).await;
+    let home = tempfile::tempdir().unwrap();
+    let env = [
+        ("FLUFFMIND_URL", origin.as_str()),
+        ("FLUFFMIND_TOKEN", "fm_agent_x"),
+    ];
+    let run = cli(home.path(), &env, &["note", "read", "alpha"], "").await;
+    assert_eq!(run.code, 2);
+    assert_eq!(run.err["reason"], "upgrade-server");
+    assert_eq!(requests(&log), [], "the token is not sent to it");
+    // Nothing listens on port 1.
+    let offline = [
+        ("FLUFFMIND_URL", "http://127.0.0.1:1"),
+        ("FLUFFMIND_TOKEN", "fm_agent_x"),
+    ];
+    let run = cli(home.path(), &offline, &["note", "read", "alpha"], "").await;
+    assert_eq!((run.code, &run.err["reason"]), (3, &json!("offline")));
+    // Not an origin of ADR-025 § 6.
+    let plain = [
+        ("FLUFFMIND_URL", "http://example.com"),
+        ("FLUFFMIND_TOKEN", "fm_agent_x"),
+    ];
+    assert_eq!(
+        cli(home.path(), &plain, &["note", "read", "alpha"], "")
+            .await
+            .code,
+        2
+    );
+}

@@ -55,11 +55,10 @@ hand. It restarts after a crash, not after a clean stop. Logs:
 (`/health`) and only opens your browser on it. After `brew upgrade fluffmind`, run
 `brew services restart fluffmind` to serve the new version.
 
-Name clash: the agent CLI's `scripts/install-cli.sh` writes `~/.local/bin/fluffmind` (no
-`serve` command). If `~/.local/bin` comes before the Homebrew prefix in `PATH`, it hides the
-server: `which -a fluffmind` lists both. Fix: put the Homebrew prefix first in `PATH`, or
-reinstall the wrapper into a folder later in `PATH` (`FLUFFMIND_BIN_DIR`), or call
-`"$(brew --prefix)/bin/fluffmind"`.
+An older `~/.local/bin/fluffmind` from the retired Node agent CLI (`scripts/install-cli.sh`,
+no `serve` command) hides the server when `~/.local/bin` comes first in `PATH`
+(`which -a fluffmind` lists both): delete it. The binary is the agent CLI now
+(`fluffmind note …`).
 
 ### Laptop (2 steps, 1 file)
 
@@ -369,7 +368,9 @@ Then point your client at `/api/mcp` with it:
 }
 ```
 
-The `fluffmind` CLI in `packages/cli` uses the same token (`FLUFFMIND_URL`, `FLUFFMIND_TOKEN`).
+The binary's own agent CLI uses the same token: `fluffmind agent login --server <origin> --vault
+<id>` stores it, then `fluffmind note read|write|create|patch|query|search|move` (or
+`FLUFFMIND_URL` + `FLUFFMIND_TOKEN`); see `apps/docs/guide/agents.md`.
 
 ### Local (stdio)
 
