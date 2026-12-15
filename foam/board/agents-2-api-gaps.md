@@ -1,9 +1,10 @@
 ---
 title: "feat(server): agent API with content hashes, create from template, frontmatter patch, query and move"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-15
 blocked_by: [note-frontmatter-patch-style]
+pr: https://github.com/chatondearu/fluffmind/pull/351
 ---
 
 Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 1 ·
