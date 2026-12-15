@@ -38,9 +38,10 @@ pub const UNIT: &str = "fluffmind-agent.service";
 pub const TASK: &str = "Fluffmind Agent";
 /// `serve`'s hidden flag: this process is the registered service.
 pub const FLAG: &str = "--agent-service";
-/// `brew services`' files for formula `fluffmind`.
-const HOMEBREW_PLIST: &str = "homebrew.mxcl.fluffmind.plist";
-const HOMEBREW_UNIT: &str = "homebrew.fluffmind.service";
+/// `brew services`' files for formula `fluffmind`: its current labels (`sh.brew.<formula>`)
+/// and the older ones (`homebrew.mxcl.<formula>`, `homebrew.<formula>`).
+const HOMEBREW_PLISTS: &[&str] = &["sh.brew.fluffmind.plist", "homebrew.mxcl.fluffmind.plist"];
+const HOMEBREW_UNITS: &[&str] = &["sh.brew.fluffmind.service", "homebrew.fluffmind.service"];
 /// The service's stdout and stderr (macOS; systemd has the journal), in the data dir.
 const LOG: &str = "agent-service.log";
 
@@ -106,6 +107,67 @@ impl Program {
             return Err("No Windows account to run the logon task as (USERNAME)".into());
         }
         Ok(())
+    }
+}
+
+/// The path to register for `binary`: a binary Homebrew installed,
+/// `<prefix>/Cellar/<formula>/<version>/<rest>`, by its stable `<prefix>/opt/<formula>/<rest>`
+/// when that exists (`brew upgrade` and its cleanup remove the versioned folder); any other path
+/// as is.
+pub fn stable_binary(binary: &Path, exists: impl Fn(&Path) -> bool) -> PathBuf {
+    let parts: Vec<_> = binary.components().collect();
+    let Some(cellar) = parts.iter().position(|c| c.as_os_str() == "Cellar") else {
+        return binary.to_path_buf();
+    };
+    if parts.len() < cellar + 4 {
+        return binary.to_path_buf();
+    }
+    let opt: PathBuf = parts[..cellar]
+        .iter()
+        .chain(std::iter::once(&std::path::Component::Normal(
+            "opt".as_ref(),
+        )))
+        .chain(std::iter::once(&parts[cellar + 1]))
+        .chain(&parts[cellar + 3..])
+        .collect();
+    match exists(&opt) {
+        true => opt,
+        false => binary.to_path_buf(),
+    }
+}
+
+/// The service's log (macOS: `agent-service.log` in the data dir) once over this at its start
+/// is emptied: a restart loop never fills the disk.
+pub const LOG_CAP: u64 = 1024 * 1024;
+
+/// Empties the service's log when it is over `LOG_CAP` (`serve --agent-service` at its start).
+pub fn trim_log(data_dir: &Path) {
+    let path = data_dir.join(LOG);
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > LOG_CAP) {
+        let emptied = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .and_then(|file| file.set_len(0));
+        if let Err(e) = emptied {
+            eprintln!("agent service: {} not emptied: {e}", path.display());
+        }
+    }
+}
+
+/// Windows: the logon task starts the console binary, whose console window would stay open for
+/// the service's life (closing it would end the service). The service leaves it at its start;
+/// its output then goes nowhere. Elsewhere nothing.
+pub fn detach_console() {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn FreeConsole() -> i32;
+        }
+        // SAFETY: no arguments; it only detaches this process from its console.
+        unsafe {
+            FreeConsole();
+        }
     }
 }
 
@@ -206,7 +268,8 @@ pub fn render(os: Os, program: &Program) -> String {
 </Task>
 "#,
                 user = xml(&program.user),
-                binary = xml(&binary),
+                // Quoted: a folder name with a space must not split the program's path.
+                binary = xml(&format!("\"{binary}\"")),
                 args = xml(&args.join(" ")),
             )
         }
@@ -225,7 +288,10 @@ pub fn binary_of(os: Os, text: &str) -> Option<PathBuf> {
             let args = &text[text.find("<key>ProgramArguments</key>")?..];
             between(args, "<string>", "</string>")?
         }
-        Os::Windows => between(text, "<Command>", "</Command>")?,
+        Os::Windows => {
+            let command = between(text, "<Command>", "</Command>")?;
+            command.trim_matches('"').to_string()
+        }
         Os::Linux => {
             let exec = text
                 .lines()
@@ -347,8 +413,22 @@ fn file_text(os: Os, bytes: &[u8]) -> Option<String> {
 pub struct Paths {
     /// Ours: the plist, the unit, or (Windows) the task's XML, kept as its record.
     pub ours: PathBuf,
-    /// Homebrew's (`brew services`), on macOS and Linux.
-    pub homebrew: Option<PathBuf>,
+    /// Homebrew's (`brew services`), on macOS and Linux: any of them registered counts.
+    pub homebrew: Vec<PathBuf>,
+}
+
+/// Homebrew's registration files of formula `fluffmind` in the user's folder and the system's
+/// (`sudo brew services`), under its current label and its older one.
+pub fn homebrew_files(os: Os, user: &Path, system: &Path) -> Vec<PathBuf> {
+    let names = match os {
+        Os::MacOs => HOMEBREW_PLISTS,
+        Os::Linux => HOMEBREW_UNITS,
+        Os::Windows => return Vec::new(),
+    };
+    [user, system]
+        .iter()
+        .flat_map(|dir| names.iter().map(|name| dir.join(name)))
+        .collect()
 }
 
 impl Paths {
@@ -359,23 +439,27 @@ impl Paths {
                 let agents = dirs::home_dir()?.join("Library/LaunchAgents");
                 Self {
                     ours: agents.join(format!("{LABEL}.plist")),
-                    homebrew: Some(agents.join(HOMEBREW_PLIST)),
+                    homebrew: homebrew_files(os, &agents, Path::new("/Library/LaunchDaemons")),
                 }
             }
             Os::Linux => {
                 let units = dirs::config_dir()?.join("systemd/user");
                 Self {
                     ours: units.join(UNIT),
-                    homebrew: Some(units.join(HOMEBREW_UNIT)),
+                    homebrew: homebrew_files(os, &units, Path::new("/etc/systemd/system")),
                 }
             }
             Os::Windows => Self {
                 ours: crate::writer::state_dir()?
                     .join("fluffmind")
                     .join("agent-task.xml"),
-                homebrew: None,
+                homebrew: Vec::new(),
             },
         })
+    }
+
+    fn homebrew(&self) -> bool {
+        self.homebrew.iter().any(|p| p.exists())
     }
 }
 
@@ -384,7 +468,30 @@ impl Paths {
 pub fn registered() -> bool {
     Os::current()
         .and_then(Paths::of)
-        .is_some_and(|p| p.ours.exists() || p.homebrew.is_some_and(|h| h.exists()))
+        .is_some_and(|p| p.ours.exists() || p.homebrew())
+}
+
+/// This process, as `/health` names it (header `PROCESS_HEADER`): the switch tells another
+/// fluffmind on its address from itself.
+pub fn process_id() -> &'static str {
+    static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ID.get_or_init(|| {
+        let mut bytes = [0u8; 16];
+        let _ = getrandom::fill(&mut bytes);
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    })
+}
+
+pub const PROCESS_HEADER: &str = "x-fluffmind-process";
+
+/// A fluffmind other than this process answers `/health` on `host:port` (a Homebrew service
+/// under a label not known here, a `fluffmind serve` in a terminal).
+pub async fn another_fluffmind(host: &str, port: u16) -> bool {
+    let Some(answer) = crate::desktop::health(host, port).await else {
+        return false;
+    };
+    let ours = format!("{PROCESS_HEADER}: {}", process_id());
+    !answer.to_ascii_lowercase().contains(&ours)
 }
 
 /// One OS command.
@@ -575,11 +682,18 @@ impl AgentService {
     }
 
     fn homebrew(&self) -> bool {
-        self.setup
-            .paths
-            .homebrew
-            .as_ref()
-            .is_some_and(|p| p.exists())
+        self.setup.paths.homebrew()
+    }
+
+    /// Windows: the task itself, not only its XML record (`schtasks /Query`); elsewhere `None`.
+    fn task_registered(&self) -> Option<bool> {
+        let query = Cmd {
+            program: "schtasks",
+            args: vec!["/Query".into(), "/TN".into(), TASK.into()],
+            required: false,
+            detach: false,
+        };
+        (self.setup.os == Os::Windows).then(|| self.setup.runner.run(&query).is_ok())
     }
 
     /// A service is registered (ours or Homebrew's): credentials say `service = true`.
@@ -596,12 +710,19 @@ impl AgentService {
     }
 
     /// `{ on, managedBy, state, binary, homebrew }` (`homebrew`: Homebrew's is registered too).
+    /// On Windows it asks the Task Scheduler (blocking): a task gone, or one without its record,
+    /// is `broken`.
     pub fn status(&self) -> Value {
         let homebrew = self.homebrew();
+        let task = self.task_registered();
+        if task == Some(true) && !self.setup.paths.ours.exists() {
+            return json!({ "on": true, "managedBy": "fluffmind", "state": "broken", "binary": null, "homebrew": homebrew });
+        }
         match self.ours() {
             Some(text) => {
                 let binary = binary_of(self.setup.os, &text);
-                let state = if homebrew || !binary.as_ref().is_some_and(|b| b.exists()) {
+                let gone = task == Some(false) || !binary.as_ref().is_some_and(|b| b.exists());
+                let state = if homebrew || gone {
                     "broken"
                 } else if self.setup.itself {
                     "running"
@@ -694,8 +815,18 @@ fn service(state: &Shared) -> Result<&AgentService, ApiError> {
         .ok_or_else(|| ApiError::not_found("Not found"))
 }
 
+/// `AgentService::status` off the async runtime (Windows asks the Task Scheduler).
+async fn current(state: &Shared) -> Result<Json<Value>, ApiError> {
+    service(state)?;
+    let state = state.clone();
+    tokio::task::spawn_blocking(move || state.agent_service().expect("checked").status())
+        .await
+        .map(Json)
+        .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()))
+}
+
 async fn status(State(state): State<Shared>) -> Result<Json<Value>, ApiError> {
-    Ok(Json(service(&state)?.status()))
+    current(&state).await
 }
 
 /// `{ on }`. On writes our registration and hands over (`Handover::On`): the answer comes from
@@ -733,19 +864,32 @@ async fn switch(
                 .await
                 .map_err(failed)?;
         }
-        return Ok(Json(service.status()));
+        return current(&state).await;
     }
     if !on && !ours {
         mark(&state, false);
-        return Ok(Json(service.status()));
+        return current(&state).await;
     }
     if on {
+        // Another fluffmind on the service's address (a Homebrew service under a label not
+        // known here, a `serve` in a terminal): a second one would only fail on it.
+        let program = &service.setup.program;
+        if another_fluffmind(&program.host, program.port).await {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                format!(
+                    "Another Fluffmind already serves {}:{} (a Homebrew service?): stop it first",
+                    program.host, program.port
+                ),
+                Some("running"),
+            ));
+        }
         blocking(state.clone(), AgentService::register)
             .await
             .map_err(failed)?;
         mark(&state, true);
         let _ = service.handovers.send(Handover::On);
-        return Ok(Json(service.status()));
+        return current(&state).await;
     }
     mark(&state, false);
     if service.itself() {
@@ -755,7 +899,7 @@ async fn switch(
     blocking(state.clone(), |s| s.unregister(false))
         .await
         .map_err(failed)?;
-    Ok(Json(service.status()))
+    current(&state).await
 }
 
 /// The command line's entries for this instance say whether a service answers there (card A6:
@@ -829,20 +973,32 @@ pub async fn supervise(mut s: Supervise, mut build: Build) -> Result<(), String>
             attached = false;
             println!("No fluffmind answers on the port: serving here");
         }
-        let listener = TcpListener::bind((s.host.as_str(), s.port))
-            .await
-            .map_err(|e| format!("Cannot listen on {}:{}: {e}", s.host, s.port))?;
-        let addr = listener.local_addr().map_err(|e| e.to_string())?;
-        let (app, handle) = match build(addr).await {
+        let built = match TcpListener::bind((s.host.as_str(), s.port)).await {
+            Ok(listener) => match listener.local_addr() {
+                Ok(addr) => build(addr).await.map(|built| (listener, built)),
+                Err(e) => Err(e.to_string()),
+            },
+            Err(e) => Err(format!("Cannot listen on {}:{}: {e}", s.host, s.port)),
+        };
+        let (listener, (app, handle)) = match built {
             Ok(built) => {
                 if let Some(ready) = s.ready.take() {
                     let _ = ready.send(());
                 }
                 built
             }
-            // The service took the vaults meanwhile (A1's lock): use it.
-            Err(e) if s.service.as_ref().is_some_and(|(svc, _)| svc.awaited()) => {
-                eprintln!("{e}");
+            // A service is registered (slow, restarting, or it took the address or the vaults
+            // meanwhile): the window waits for it and tries again, never exits.
+            Err(e)
+                if s.service
+                    .as_ref()
+                    .is_some_and(|(svc, _)| !svc.itself() && svc.on()) =>
+            {
+                eprintln!("{e}: waiting for the agent service");
+                tokio::select! {
+                    _ = s.quit.notified() => return Ok(()),
+                    _ = tokio::time::sleep(s.poll) => {}
+                }
                 attached = true;
                 continue;
             }
@@ -1020,6 +1176,70 @@ mod tests {
             [0xff, 0xfe, b'<', 0],
             "UTF-16LE with its byte order mark"
         );
+        // The task's program is quoted: a space in a folder name does not split it.
+        assert!(render(Os::Windows, &windows).contains(
+            r"<Command>&quot;C:\Users\Ada Lovelace\Fluffmind\fluffmind.exe&quot;</Command>"
+        ));
+    }
+
+    #[test]
+    fn homebrew_is_looked_for_under_both_labels_in_both_folders() {
+        let (user, system) = (Path::new("/u"), Path::new("/s"));
+        let shown = |os| -> Vec<String> {
+            homebrew_files(os, user, system)
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect()
+        };
+        assert_eq!(
+            shown(Os::MacOs),
+            [
+                "/u/sh.brew.fluffmind.plist",
+                "/u/homebrew.mxcl.fluffmind.plist",
+                "/s/sh.brew.fluffmind.plist",
+                "/s/homebrew.mxcl.fluffmind.plist",
+            ]
+        );
+        assert_eq!(
+            shown(Os::Linux),
+            [
+                "/u/sh.brew.fluffmind.service",
+                "/u/homebrew.fluffmind.service",
+                "/s/sh.brew.fluffmind.service",
+                "/s/homebrew.fluffmind.service",
+            ]
+        );
+        assert!(shown(Os::Windows).is_empty());
+    }
+
+    #[test]
+    fn a_homebrew_binary_is_registered_by_its_opt_path() {
+        let cellar = Path::new("/home/linuxbrew/.linuxbrew/Cellar/fluffmind/2.0.0/bin/fluffmind");
+        let opt = Path::new("/home/linuxbrew/.linuxbrew/opt/fluffmind/bin/fluffmind");
+        assert_eq!(stable_binary(cellar, |p| p == opt), opt);
+        // No opt link: the path as it is; not Homebrew's: as is too.
+        assert_eq!(stable_binary(cellar, |_| false), cellar);
+        let plain = Path::new("/Applications/Fluffmind.app/Contents/MacOS/fluffmind");
+        assert_eq!(stable_binary(plain, |_| true), plain);
+        let short = Path::new("/opt/homebrew/Cellar/fluffmind");
+        assert_eq!(stable_binary(short, |_| true), short);
+    }
+
+    #[test]
+    fn a_log_over_the_cap_is_emptied_at_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join(LOG);
+        trim_log(dir.path()); // no log: nothing
+        std::fs::write(&log, vec![b'x'; LOG_CAP as usize]).unwrap();
+        trim_log(dir.path());
+        assert_eq!(
+            std::fs::metadata(&log).unwrap().len(),
+            LOG_CAP,
+            "at the cap: kept"
+        );
+        std::fs::write(&log, vec![b'x'; LOG_CAP as usize + 1]).unwrap();
+        trim_log(dir.path());
+        assert_eq!(std::fs::metadata(&log).unwrap().len(), 0);
     }
 
     #[test]
@@ -1065,7 +1285,7 @@ mod tests {
     fn on_and_off_run_the_os_commands_in_order() {
         let paths = Paths {
             ours: "/home/ada/.config/systemd/user/fluffmind-agent.service".into(),
-            homebrew: None,
+            homebrew: Vec::new(),
         };
         let shown = |steps: Vec<Step>| -> Vec<String> {
             steps
@@ -1110,7 +1330,7 @@ mod tests {
         let plist = Paths {
             ours: "/Users/ada/Library/LaunchAgents/io.github.chatondearu.fluffmind.agent.plist"
                 .into(),
-            homebrew: None,
+            homebrew: Vec::new(),
         };
         assert_eq!(
             shown(on_steps(Os::MacOs, &plist, 501)),
@@ -1128,7 +1348,7 @@ mod tests {
         );
         let task = Paths {
             ours: r"C:\Users\ada\AppData\Local\fluffmind\agent-task.xml".into(),
-            homebrew: None,
+            homebrew: Vec::new(),
         };
         assert_eq!(
             shown(on_steps(Os::Windows, &task, 0)),

@@ -34,8 +34,10 @@ async function setService(on: boolean) {
   try {
     service.value = await $fetch<AgentService>(statusApi, { method: 'PUT', body: { on } })
   }
-  catch {
-    toast.show(t('settings.saveFailed'), 'error')
+  catch (error) {
+    // 409 `running`: another Fluffmind already serves this address (it would only fail there).
+    const running = (error as { data?: { reason?: string } }).data?.reason === 'running'
+    toast.show(t(running ? 'settings.agents.service.taken' : 'settings.saveFailed'), 'error')
     service.value = await $fetch<AgentService>(statusApi).catch(() => service.value)
     switching.value = false
     return

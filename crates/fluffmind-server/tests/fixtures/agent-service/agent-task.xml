@@ -28,7 +28,7 @@
   </Settings>
   <Actions Context="Author">
     <Exec>
-      <Command>C:\Users\Ada Lovelace\Fluffmind\fluffmind.exe</Command>
+      <Command>&quot;C:\Users\Ada Lovelace\Fluffmind\fluffmind.exe&quot;</Command>
       <Arguments>serve --agent-service --data-dir &quot;C:\Users\Ada Lovelace\.fluffmind&quot; --host 127.0.0.1 --port 8788</Arguments>
     </Exec>
   </Actions>

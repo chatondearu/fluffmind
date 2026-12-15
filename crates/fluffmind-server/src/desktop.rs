@@ -320,8 +320,14 @@ pub fn open_in_browser(url: &str) {
 }
 
 /// Whether a fluffmind answers `GET /health` on `host:port` (not just any program on the
-/// port). HTTP/1.0 by hand: the server answers and closes.
+/// port).
 pub async fn is_fluffmind(host: &str, port: u16) -> bool {
+    health(host, port).await.is_some()
+}
+
+/// The raw answer (head and body) of a fluffmind's `GET /health` on `host:port`, if one
+/// answers. HTTP/1.0 by hand: the server answers and closes.
+pub async fn health(host: &str, port: u16) -> Option<String> {
     let probe = async {
         let mut stream = tokio::net::TcpStream::connect((host, port)).await.ok()?;
         let request = format!(
@@ -333,14 +339,13 @@ pub async fn is_fluffmind(host: &str, port: u16) -> bool {
         stream.write_all(request.as_bytes()).await.ok()?;
         let mut answer = Vec::new();
         stream.take(4096).read_to_end(&mut answer).await.ok()?;
-        let answer = String::from_utf8_lossy(&answer);
-        Some(answer.starts_with("HTTP/1.") && answer.contains(r#""app":"fluffmind""#))
+        let answer = String::from_utf8_lossy(&answer).into_owned();
+        (answer.starts_with("HTTP/1.") && answer.contains(r#""app":"fluffmind""#)).then_some(answer)
     };
     tokio::time::timeout(Duration::from_secs(2), probe)
         .await
         .ok()
         .flatten()
-        .unwrap_or(false)
 }
 
 /// Single instance: when a fluffmind already serves `host:port`, open it and return true
