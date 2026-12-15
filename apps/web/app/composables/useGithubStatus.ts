@@ -3,7 +3,10 @@ import type { SnapshotStatus } from './useVaults'
 /** The branch's writer marker at the last fetch (ADR-034 § 5): `instance` empty = unreadable. */
 export interface BranchWriter { instance: string, label: string, since: string, ours: boolean }
 
-/** `GET /api/vaults/{vault}/git` (github.rs, vault owners): `remote` is null for a plain vault. */
+/**
+ * `GET /api/vaults/{vault}/git` (github.rs, vault owners): `remote` is null for a vault without
+ * GitHub, which has a `snapshot` only in Git `sync` mode (its branch writer, ADR-034 § 5).
+ */
 export interface GithubStatus {
   remote: string | null
   publicKey?: string | null
@@ -33,10 +36,28 @@ export function foreignWriter(status: GithubStatus | null): BranchWriter | null 
   return writer && !writer.ours ? writer : null
 }
 
-/** A GitHub vault's status, `null` for a plain vault or a caller who does not own it. */
+/** "Claim writer" applies: snapshots push and this instance is not the branch's writer. */
+export function canClaimWriter(status: GithubStatus | null): boolean {
+  return status?.snapshot?.mode === 'sync' && !status.snapshot.writer?.ours
+}
+
+/** The branch writer in words: none, this instance, or another one with since when. */
+export function writerSummary(writer: BranchWriter | null | undefined, t: (key: string, values?: Record<string, string>) => string, locale: string): string {
+  if (!writer) return t('settings.vault.github.writerNone')
+  if (writer.ours) return t('settings.vault.github.writerOurs')
+  const since = writer.since && !Number.isNaN(Date.parse(writer.since)) ? new Date(writer.since).toLocaleString(locale) : '?'
+  return t('settings.vault.github.writerOther', { name: writer.label || t('settings.vault.github.anotherInstance'), since })
+}
+
+/** A status worth showing: a GitHub vault's, or a Git `sync` vault's (no `remote`, a `snapshot`). */
+export function shownGitStatus(status: GithubStatus): GithubStatus | null {
+  return status.remote || status.snapshot ? status : null
+}
+
+/** A GitHub or Git `sync` vault's status, `null` for a plain vault or a caller who does not own it. */
 export function fetchGithubStatus(vault: string): Promise<GithubStatus | null> {
   return $fetch<GithubStatus>(`/api/vaults/${encodeURIComponent(vault)}/git`)
-    .then(s => (s.remote ? s : null), () => null)
+    .then(shownGitStatus, () => null)
 }
 
 /** Commits waiting for "Apply" (`update = "notify"`): the banner shows them. */

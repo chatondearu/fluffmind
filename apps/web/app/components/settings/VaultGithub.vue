@@ -3,6 +3,7 @@ import { FluffmindButton, FluffmindConfirmDialog, FluffmindRadioGroup, Fluffmind
 import { useI18n } from 'vue-i18n'
 
 import type { GithubStatus } from '../../composables/useGithubStatus'
+import { canClaimWriter, writerSummary } from '../../composables/useGithubStatus'
 
 // Settings → Vault, a GitHub vault (github.rs; not in the prototype: app-only parity item
 // `settings.vault-github`): its repository, branch, updates, last fetch and state for the
@@ -36,13 +37,8 @@ const state = computed(() => {
 // ADR-034 § 5: the branch's writer marker, and "Claim writer" while this instance is not it
 // (only where snapshots push).
 const writer = computed(() => props.status.snapshot?.writer ?? null)
-const writerText = computed(() => {
-  const w = writer.value
-  if (!w) return t('settings.vault.github.writerNone')
-  if (w.ours) return t('settings.vault.github.writerOurs')
-  return t('settings.vault.github.writerOther', { name: w.label || t('settings.vault.github.anotherInstance'), since: w.since ? new Date(w.since).toLocaleString(locale.value) : '?' })
-})
-const canClaim = computed(() => props.status.snapshot?.mode === 'sync' && !writer.value?.ours)
+const writerText = computed(() => writerSummary(writer.value, t, locale.value))
+const canClaim = computed(() => canClaimWriter(props.status))
 const errorOf = (error: unknown) => (error as { data?: { error?: string } }).data?.error ?? t('settings.saveFailed')
 const gitApi = (action = '') => `/api/vaults/${encodeURIComponent(props.vault)}/git${action}`
 const adminApi = (path: string) => `/api/admin/vaults/${encodeURIComponent(props.vault)}/${path}`

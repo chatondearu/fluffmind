@@ -72,9 +72,11 @@ Fluffmind is running on this vault (/Users/me/notes): use `http://127.0.0.1:8788
 ```
 
 Point your client at that address with an agent token instead (above). The lock lives in your
-state folder (`$XDG_STATE_HOME`, else `~/Library/Application Support` on macOS,
-`%LOCALAPPDATA%` on Windows, `~/.local/state` elsewhere) under `fluffmind/locks/`. Another OS
-user, or a container on a shared volume, uses another state folder and is not stopped by it.
+state folder under `fluffmind/locks/`: `~/Library/Application Support` on macOS,
+`%LOCALAPPDATA%` on Windows, `$XDG_STATE_HOME` or `~/.local/state` on Linux (only Linux reads
+`XDG_STATE_HOME`, which an app started from the desktop does not get). Another OS user, or a
+container on a shared volume, uses another state folder and is not stopped by it; on Linux, a
+case-insensitive folder (ext4 casefold) named in another case is not either.
 
 See [ADR-010](https://github.com/chatondearu/fluffmind/blob/main/foam/decisions/ADR-010-mcp-workspace-tokens.md)
 and [ADR-021](https://github.com/chatondearu/fluffmind/blob/main/foam/decisions/ADR-021-rust-core-single-binary.md).

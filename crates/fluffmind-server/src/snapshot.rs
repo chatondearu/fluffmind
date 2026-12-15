@@ -27,7 +27,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
-use crate::writer::{Marker, MARKER};
+use crate::writer::{listed_blob_size, Marker, MARKER, MAX_MARKER_BYTES};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -111,6 +111,8 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(60);
 /// A GitHub vault's fetch may download up to `MAX_DOWNLOAD_BYTES`: more time than a local call.
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const COMMIT_MESSAGE: &str = "fluffmind snapshot";
+/// The commit of a "Claim writer": the marker alone.
+const CLAIM_MESSAGE: &str = "fluffmind: claim writer";
 /// The core's temp files (`fsio::temp_path`, an upload being streamed outside the write lock)
 /// never make the vault look dirty nor get committed (ADR-026 § 7).
 const EXCLUDE_TEMP: &str = ":(exclude,glob)**/.fluffmind-*.tmp";
@@ -600,16 +602,40 @@ impl Snapshotter {
             .writer
             .as_ref()
             .is_some_and(|w| !w.ours);
-        if foreign {
-            self.snapshot(git, true, Push::Never).await?;
-        }
+        // Pending edits go in a snapshot of their own first. A first claim does not fetch here:
+        // one racing it must meet its marker in the rebase below (`diverged`).
+        let identity = match foreign {
+            true => {
+                self.snapshot(git, true, Push::Never).await?;
+                self.identity(git).await
+            }
+            false => self.commit_pending(git).await?,
+        };
         {
             let _writes = self.writes.lock().await;
-            self.ensure_repo(git).await?;
-            self.check_config(git).await?;
             crate::writer::write_marker(&self.dir, marker)
                 .await
                 .map_err(|e| error(e.to_string()))?;
+            let changed = self
+                .git(git, &["status", "--porcelain", "--", MARKER])
+                .await
+                .map_err(error)?;
+            if !changed.trim().is_empty() {
+                self.git(git, &["add", "--", MARKER]).await.map_err(error)?;
+                // Only the marker: a save landing meanwhile waits for the snapshot below.
+                let commit = [
+                    "commit",
+                    "-q",
+                    "--no-verify",
+                    "-m",
+                    CLAIM_MESSAGE,
+                    "--",
+                    MARKER,
+                ];
+                self.git(git, &[&identity[..], &commit[..]].concat())
+                    .await
+                    .map_err(error)?;
+            }
         }
         self.snapshot(git, true, Push::Claim).await?;
         // Its fetch read the branch before the push: the marker there is ours now.
@@ -645,39 +671,43 @@ impl Snapshotter {
         self.status()
     }
 
-    async fn snapshot(&self, git: &Path, apply: bool, push: Push) -> Result<(), Problem> {
-        let identity = {
-            let _writes = self.writes.lock().await;
-            self.ensure_repo(git).await?;
-            self.check_config(git).await?;
-            let identity = self.identity(git).await;
-            let dirty = self
-                .git(git, &["status", "--porcelain", "--", ".", EXCLUDE_TEMP])
+    /// Commits whatever changed in the vault's subtree (no network); the identity flags to
+    /// commit with.
+    async fn commit_pending(&self, git: &Path) -> Result<Vec<&'static str>, Problem> {
+        let _writes = self.writes.lock().await;
+        self.ensure_repo(git).await?;
+        self.check_config(git).await?;
+        let identity = self.identity(git).await;
+        let dirty = self
+            .git(git, &["status", "--porcelain", "--", ".", EXCLUDE_TEMP])
+            .await
+            .map_err(error)?;
+        if !dirty.trim().is_empty() {
+            self.git(git, &["add", "-A", "--", ".", EXCLUDE_TEMP])
                 .await
                 .map_err(error)?;
-            if !dirty.trim().is_empty() {
-                self.git(git, &["add", "-A", "--", ".", EXCLUDE_TEMP])
-                    .await
-                    .map_err(error)?;
-                // A pathspec commits only this subtree, never what else is staged in an
-                // enclosing repository.
-                let commit = [
-                    "commit",
-                    "-q",
-                    "--no-verify",
-                    "-m",
-                    COMMIT_MESSAGE,
-                    "--",
-                    ".",
-                ];
-                self.git(git, &[&identity[..], &commit[..]].concat())
-                    .await
-                    .map_err(error)?;
-                // The uploads are in `HEAD` now: counted from it at the next upload.
-                *self.tree.lock().await = Tree::default();
-            }
-            identity
-        };
+            // A pathspec commits only this subtree, never what else is staged in an
+            // enclosing repository.
+            let commit = [
+                "commit",
+                "-q",
+                "--no-verify",
+                "-m",
+                COMMIT_MESSAGE,
+                "--",
+                ".",
+            ];
+            self.git(git, &[&identity[..], &commit[..]].concat())
+                .await
+                .map_err(error)?;
+            // The uploads are in `HEAD` now: counted from it at the next upload.
+            *self.tree.lock().await = Tree::default();
+        }
+        Ok(identity)
+    }
+
+    async fn snapshot(&self, git: &Path, apply: bool, push: Push) -> Result<(), Problem> {
+        let identity = self.commit_pending(git).await?;
         // A GitHub vault fetches in `commit` mode too (it only skips the push).
         if self.mode == GitMode::Sync || self.remote.is_some() {
             self.ensure_repo_root(git).await?;
@@ -903,19 +933,20 @@ impl Snapshotter {
     }
 
     /// `MARKER` on the fetched branch, read from Git's objects (never the work tree). A marker
-    /// that does not read, or a listing that fails, is a writer nobody matches (fail closed).
+    /// that does not read, is not a blob, is over `MAX_MARKER_BYTES` (never read then), or a
+    /// listing that fails, is a writer nobody matches (fail closed).
     async fn read_writer(&self, git: &Path, upstream: &str) -> Option<Writer> {
         let listed = self
-            .git(git, &["ls-tree", "--name-only", upstream, "--", MARKER])
+            .git(git, &["ls-tree", "-l", upstream, "--", MARKER])
             .await;
         let marker = match listed {
             Ok(out) if out.trim().is_empty() => return None,
-            Ok(_) => self
+            Ok(out) if listed_blob_size(out.trim()).is_some_and(|n| n <= MAX_MARKER_BYTES) => self
                 .git(git, &["cat-file", "blob", &format!("{upstream}:{MARKER}")])
                 .await
                 .ok()
                 .and_then(|text| Marker::parse(&text)),
-            Err(_) => None,
+            Ok(_) | Err(_) => None,
         };
         let marker = marker.unwrap_or(Marker {
             instance: String::new(),

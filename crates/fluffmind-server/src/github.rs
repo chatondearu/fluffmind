@@ -738,8 +738,9 @@ async fn patch_git(
     ))
 }
 
-/// `{ remote: null }`, or the GitHub side of a vault: its URL, the snapshot status (with
-/// `remote`: branch, update, last fetch, commits behind, a refused push) and its public key.
+/// `{ remote: null }` (with `snapshot` for a Git `sync` vault), or the GitHub side of a vault:
+/// its URL, the snapshot status (with `remote`: branch, update, last fetch, commits behind, a
+/// refused push) and its public key.
 async fn git_status(
     State(state): State<Shared>,
     UrlPath(vault): UrlPath<String>,
@@ -756,7 +757,11 @@ fn describe(state: &Shared, vault: &str, status: &crate::snapshot::Status) -> Va
         .and_then(|e| e.remote)
         .map(|r| r.url);
     let Some(url) = url else {
-        return json!({ "remote": null });
+        // A Git `sync` vault has a branch writer too (ADR-034 § 5): its owners see it and claim.
+        return match status.mode == GitMode::Sync || status.writer.is_some() {
+            true => json!({ "remote": null, "snapshot": status }),
+            false => json!({ "remote": null }),
+        };
     };
     let key = state.data_dir().and_then(|dir| public_key(dir, vault));
     json!({ "remote": url, "snapshot": status, "publicKey": key })

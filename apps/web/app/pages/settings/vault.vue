@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 
 import type { SnapshotStatus } from '../../composables/useVaults'
 import type { Tone } from '../../utils/sync'
-import { fetchGithubStatus } from '../../composables/useGithubStatus'
+import { canClaimWriter, fetchGithubStatus, foreignWriter, writerSummary } from '../../composables/useGithubStatus'
 import { loadVaults } from '../../composables/useVaults'
 import { modulesRefusal } from '../../utils/modules'
 import { parseRoots } from '../../utils/settings'
@@ -12,7 +12,7 @@ import { parseRoots } from '../../utils/settings'
 // Settings → Vault (UI-9, prototype vaultSettingsHtml): the vault's `[[vaults]]` entry through
 // `/api/admin/vaults` (admins, the solo owner: R5a / UI-8), Git snapshots, "Snapshot now", and
 // "Remove vault…", which drops the entry and never deletes the folder.
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const toast = useToast()
 const route = useRoute()
 const router = useRouter()
@@ -70,7 +70,8 @@ const justNow = ref(false)
 const snapshotting = ref(false)
 const removing = ref(false)
 
-// A GitHub vault (github.rs, vault owners): its repository, updates and deploy key.
+// A GitHub vault (github.rs, vault owners): its repository, updates and deploy key. A Git
+// `sync` vault without GitHub gets a status too (`remote` null): its branch writer and Claim.
 const github = ref(owner.value ? await fetchGithubStatus(id.value) : null)
 
 // Agent access (R6, vault owners): whether this vault's agent tokens work at all.
@@ -279,7 +280,7 @@ async function remove() {
           :role="vault?.role"
           :remote="!!server"
           :git="{ tone: statusTone, label: statusText, mode: git }"
-          :github="!!github"
+          :github="!!github?.remote"
         >
           <template #git>
             <h2>{{ t('settings.vault.git') }}</h2>
@@ -309,12 +310,23 @@ async function remove() {
             </div>
 
             <SettingsVaultGithub
-              v-if="github"
+              v-if="github?.remote"
               :vault="id"
               :status="github"
               :can-edit="editable"
               @changed="(next) => { github = next; snapshot = next.snapshot }"
             />
+            <div v-else-if="github" class="settings-status" data-testid="git-writer">
+              <span>{{ t('settings.vault.github.writer') }} · {{ writerSummary(github.snapshot?.writer, t, locale) }}</span>
+              <ShellClaimWriter
+                v-if="canClaimWriter(github)"
+                :vault="id"
+                :writer="foreignWriter(github)"
+                :label="t('settings.vault.github.claim')"
+                variant="secondary"
+                @changed="(next) => { github = next; snapshot = next.snapshot }"
+              />
+            </div>
           </template>
         </SettingsVaultSync>
       </div>

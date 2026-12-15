@@ -18,15 +18,22 @@ without someone deciding it.
 ## Scope
 
 - **Process lock keyed on the vault folder, not on its id or data dir.** Key = SHA-256 of the
-  vault root's canonical path (`canonicalize`, then `Vault::fold` where the file system folds
-  case). Lock file `<user state dir>/fluffmind/locks/<key>.lock` (0700 folder), exclusive advisory
-  lock (`flock` / `LockFileEx`, e.g. `fs4`), held while the vault is open by `serve`,
-  `fluffmind mcp --vault <path|id>` and the CLI's `--local` fallback (A7). So `serve` by id and
-  `mcp --vault <same folder>`, or two data dirs naming one folder, exclude each other.
+  vault root's canonical path as the file system stores it (`writer::stored_path`: `F_GETPATH` on
+  macOS gives the on-disk case and Unicode form, Windows' canonical path has them; read without
+  writing, so the lock comes before anything `Vault::open` writes). Lock file `<user state
+  dir>/fluffmind/locks/<key>.lock` (0700 folder), the holder's URL in `<key>.holder`, exclusive
+  advisory lock (`File::try_lock`: `flock` / `LockFileEx`), held while the vault is open by
+  `serve`, `fluffmind mcp --vault <path|id>` and the CLI's `--local` fallback (A7). So `serve` by
+  id and `mcp --vault <same folder>`, or two data dirs naming one folder, exclude each other.
   `fluffmind mcp` on a held vault exits non-zero with "Fluffmind is running on this vault: use
-  `<url>/api/mcp`". Closes the race noted in `vault.rs` ("a second process on the same vault").
-  Limit (documented): another OS user or a container on a shared volume uses another state dir
-  and is not excluded.
+  `<url>/api/mcp`". A `serve` whose configured vaults include a held folder refuses to start
+  (the same message), as it does for a missing folder; a vault added while running is refused
+  alone (the admin edit fails). Closes the race noted in `vault.rs` ("a second process on the
+  same vault"). State dir: `~/Library/Application Support` (macOS), `%LOCALAPPDATA%` (Windows),
+  `$XDG_STATE_HOME` or `~/.local/state` (Linux only reads `XDG_STATE_HOME`: a desktop-launched
+  client never has the shell's). Limits (documented): another OS user or a container on a shared
+  volume uses another state dir and is not excluded; on Linux a case-insensitive folder (ext4
+  casefold) is keyed by the case it is named in.
 - **Writer marker, claimed by the owner only.** A GitHub vault or Git `sync` vault may carry
   `.fluffmind/writer.toml` at the vault root (`instance` = a random id stored once per data dir in
   `fluffmind.db`, `label` = hostname, `since`). Fluffmind never writes it by itself: an owner
@@ -52,7 +59,8 @@ without someone deciding it.
 
 - `serve` opened by vault id, then `fluffmind mcp --vault <the same folder by path>` → refused;
   after `serve` stops it opens.
-- Two data dirs whose `fluffmind.toml` name one folder → the second `serve` refuses that vault.
+- Two data dirs whose `fluffmind.toml` name one folder → the second `serve` refuses to start,
+  naming the folder and the first one's `/api/mcp`.
 - The same folder through a symlink or (case-folding FS) another case → same key, refused.
 - Fake GitHub (`tests/github_vault.rs`): no marker → pushes as today; A claims → B's fetch stops B
   pushing (`foreign-writer`, B's commit kept); B claims → A stops.
