@@ -404,14 +404,24 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
         .await
         .map_err(|e| format!("Cannot listen on {}:{}: {e}", args.host, args.port))?;
 
-    println!("fluffmind listening on {url}");
+    // Status lines only: a reader that went away (a closed pipe or terminal) must not stop the
+    // server and free its vault locks, as `println!`'s panic on a broken pipe would.
+    let say = |line: std::fmt::Arguments| {
+        use std::io::Write;
+        let _ = writeln!(std::io::stdout(), "{line}");
+    };
+    say(format_args!("fluffmind listening on {url}"));
     if let Some(secret) = locked {
-        println!("locked ({secret}): sessions in fluffmind.db");
+        say(format_args!("locked ({secret}): sessions in fluffmind.db"));
     }
     for vault in &vaults {
-        println!("vault {} = {}", vault.id, vault.path.display());
+        say(format_args!(
+            "vault {} = {}",
+            vault.id,
+            vault.path.display()
+        ));
     }
-    println!("Press Ctrl+C to stop.");
+    say(format_args!("Press Ctrl+C to stop."));
     // An open event stream never ends by itself: give connections 1 s after the signal.
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let window = show == desktop::Show::Window;
