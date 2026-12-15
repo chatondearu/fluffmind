@@ -1381,10 +1381,12 @@ async fn a_device_credential_reaches_the_agent_routes_of_a_vault_with_agent_acce
         (Method::GET, "/api/agent/workspace?vault=other"),
         (Method::POST, "/api/mcp?vault=default"),
         (Method::GET, "/api/vaults/default/agent"),
+        (Method::PATCH, "/api/vaults/default/agent"),
         (Method::POST, "/api/vaults/default/agent/tokens"),
         (Method::GET, "/api/agent/vaults"),
     ] {
-        let body = (method == Method::POST).then(|| json!({ "name": "x", "scope": "write" }));
+        let body = (method != Method::GET)
+            .then(|| json!({ "name": "x", "scope": "write", "agentEnabled": false }));
         let answer = call(app, bearer(&method, uri, body, &token)).await;
         assert_eq!(
             answer.status,
@@ -1393,6 +1395,28 @@ async fn a_device_credential_reaches_the_agent_routes_of_a_vault_with_agent_acce
             answer.text
         );
     }
+    // A device never revokes an agent token, and never turned agent access off above.
+    let store = fluffmind_server::auth::Store::open(fixture.data.path()).unwrap();
+    let (row, _) = store
+        .create_agent_token(
+            "default",
+            "cursor",
+            fluffmind_server::team::Role::Read,
+            None,
+        )
+        .unwrap();
+    let uri = format!(
+        "/api/vaults/default/agent/tokens/{}",
+        row["id"].as_str().unwrap()
+    );
+    let answer = call(app, bearer(&Method::DELETE, &uri, Some(json!({})), &token)).await;
+    assert_eq!(answer.status, StatusCode::FORBIDDEN, "{}", answer.text);
+    let tokens = store.agent_tokens(Some("default")).unwrap();
+    assert!(
+        tokens.iter().all(|t| t["revokedAt"].is_null()),
+        "{tokens:?}"
+    );
+    assert!(store.agent_enabled("default").unwrap());
     // Revoked: a 401 (the relaying app reads `signed-out`).
     let logout = bearer(&Method::POST, "/logout", Some(json!({})), &token);
     call(app, logout).await;

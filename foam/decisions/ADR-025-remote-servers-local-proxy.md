@@ -106,9 +106,12 @@ no offline cache (R1a, R2b, R3a, R4). What exists:
    sees remote vaults. A local agent token may name `<server>~<vault>` when that vault is in the
    server's stored list; Settings → Agents' switch on that row mints it (never an agent's call).
    Its `/api/agent/*` calls are relayed like UI calls (§ 6–7: the device credential, `?vault=`
-   from the token, never from the caller's query; a read token's changes stop locally; the
+   from the token, never from the caller's query; a read token's changes stop locally, the only
+   place its scope is enforced: the remote sees the device's role, not the token's; the
    remote's 401 is `502 signed-out`, no answer `502 offline`), and the relayed `workspace` names
-   the local id. So the user keeps one secret per server and revoking the laptop revokes its
+   the local id. Removing the server revokes its vaults' local agent tokens and access rows and
+   their command-line entries (a server added again under the same id revives none). So the user
+   keeps one secret per server and revoking the laptop revokes its
    agents.
 
 ## Alternatives considered

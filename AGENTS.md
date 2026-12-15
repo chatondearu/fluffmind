@@ -379,7 +379,10 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `remotes_on`): an agent token may name `<server>~<vault>` in that server's stored list
   (`remote::listed`; `agent::known_vault` for the switch and token routes, `check_vault` for
   `token create` / `agent login --desktop`; `GET /api/agent/vaults` lists the stored remote
-  vaults with `server`, the SPA's remote rows hide the MCP endpoint). `remote::proxy` relays
+  vaults with `server`, the SPA's remote rows hide the MCP endpoint; `remote::remove` deletes the
+  server's `<id>~*` `agent_vault` rows and revokes their tokens in its transaction, then
+  `CliLink::disconnect`s them, so a server re-added under the same id revives nothing; a read
+  token's scope is enforced on the desktop only). `remote::proxy` relays
   `/api/agent/*` for such a token (`AgentAuth`'s vault, never `?vault=`; a read token's write
   403 locally; MCP 404; `proxied_route`), the relayed `workspace` answers the local id
   (`local_workspace`). The CLI takes `<server>~<vault>` ids (`config::is_vault_ref`); a relay's
