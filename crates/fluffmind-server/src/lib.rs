@@ -11,7 +11,8 @@
 //! GitHub vaults: cloned over SSH with a per-vault deploy key, kept up to date.
 //! Attachments (ADR-026): images and PDFs of a vault, listed and served behind the note gate.
 //! One writer (ADR-034 § 5): a process lock per vault folder, an owner-claimed Git writer.
-//! The agent CLI (ADR-034 § 2): `fluffmind note …` and `fluffmind agent …` against a server.
+//! The agent CLI (ADR-034 § 2): `fluffmind note …` and `fluffmind agent …` against a server;
+//! `fluffmind outbox …` keeps a change through an outage (ADR-034 § 7).
 //! The agent service (ADR-034 § 9): `serve` registered the OS way from Settings → Agents.
 
 pub mod agent;

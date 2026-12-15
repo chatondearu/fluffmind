@@ -52,6 +52,15 @@ impl Instance {
 }
 
 async fn instance() -> Instance {
+    let (instance, app) = instance_app("");
+    Instance {
+        origin: serve(app).await,
+        ..instance
+    }
+}
+
+/// An instance and its app, not served yet (`origin` as given).
+fn instance_app(origin: &str) -> (Instance, Router) {
     let dir = tempfile::tempdir().unwrap();
     let (vault, data) = (dir.path().join("vault"), dir.path().join("data"));
     write(
@@ -79,12 +88,13 @@ async fn instance() -> Instance {
     .unwrap();
     let write_token = agent::issue(&data, "default", Role::Write, "cli", None).unwrap();
     let read_token = agent::issue(&data, "default", Role::Read, "reader", None).unwrap();
-    Instance {
-        origin: serve(app).await,
+    let instance = Instance {
+        origin: origin.into(),
         dir,
         write_token,
         read_token,
-    }
+    };
+    (instance, app)
 }
 
 /// Every request a fake server got: method, path and query, `Authorization`.
@@ -1232,4 +1242,460 @@ async fn the_cli_opens_nothing_under_the_data_dir() {
     assert_eq!(read.code, 0, "{}", read.stderr);
     assert_eq!(read.out["title"], "Alpha");
     assert_eq!(status.code, 0, "{}", status.stderr);
+}
+
+// --- Outbox (card A7) -------------------------------------------------------------------------
+
+/// The CLI's state dir with only `HOME` set (`writer::state_dir`): its outbox and folder locks.
+fn state_dir(home: &Path) -> PathBuf {
+    match cfg!(target_os = "macos") {
+        true => home.join("Library/Application Support"),
+        false => home.join(".local/state"),
+    }
+}
+
+fn outbox_dir(home: &Path) -> PathBuf {
+    state_dir(home).join("fluffmind").join("outbox")
+}
+
+fn outbox_files(home: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(outbox_dir(home))
+        .map(|files| files.flatten().map(|f| f.path()).collect())
+        .unwrap_or_default()
+}
+
+/// Serves `app` on `origin` (a port `closed_port` gave): the server comes back.
+async fn start(app: Router, origin: &str) {
+    let listener = tokio::net::TcpListener::bind(origin.trim_start_matches("http://"))
+        .await
+        .unwrap();
+    let service = app.into_make_service_with_connect_info::<SocketAddr>();
+    tokio::spawn(async move { axum::serve(listener, service).await });
+}
+
+/// `git -C dir args`: its stdout, `None` when it fails.
+fn git(dir: &Path, args: &[&str]) -> Option<String> {
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8(output.stdout).unwrap())
+}
+
+fn hash_of(root: &Path, rel: &str) -> String {
+    fluffmind_server::vault::content_hash(&read(root, rel))
+}
+
+/// An entry file as the CLI writes one (for a full outbox, or one edited by hand).
+fn entry_file(home: &Path, id: &str, origin: &str, note: &str, status: &str) {
+    let entry = json!({
+        "id": id, "origin": origin, "vault": "default", "op": "create", "note": note,
+        "text": "x", "attempts": 1, "status": status, "createdAt": 0,
+    });
+    write(&outbox_dir(home), &format!("{id}.json"), &entry.to_string());
+}
+
+/// Guard: a write to a server that does not answer waits in the outbox (exit 4, 0600, no
+/// token in it) and reaches the note once the server is back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_waits_in_the_outbox_until_the_server_answers() {
+    let origin = closed_port().await;
+    let (instance, app) = instance_app(&origin);
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let token = instance.write_token.as_str();
+    store(home, &[(origin.as_str(), "default", token, None)]).await;
+    let base = hash_of(&instance.vault(), "alpha.md");
+    let started = std::time::Instant::now();
+    let args = [
+        "note", "write", "alpha", "--stdin", "--expect", &base, "--vault", "default",
+    ];
+    let run = cli(home, &[], &args, "# Alpha\n\nQueued.\n").await;
+    assert_eq!(run.code, 4, "{}", run.stderr);
+    assert!(
+        started.elapsed() >= std::time::Duration::from_secs(7),
+        "1 s, 2 s, 4 s"
+    );
+    assert_eq!(run.err["reason"], "queued");
+    assert_eq!(run.err["fallbacks"], json!(["local"]), "no checkout here");
+    let path = PathBuf::from(run.err["path"].as_str().unwrap());
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        text.contains("Queued.") && !text.contains("fm_agent_"),
+        "{text}"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(path.parent().unwrap()), 0o700);
+    }
+    assert_eq!(
+        read(&instance.vault(), "alpha.md"),
+        "# Alpha\n\nLink to [[projects/beta]].\n"
+    );
+
+    start(app, &origin).await;
+    let read_back = cli(
+        home,
+        &[],
+        &["note", "read", "alpha", "--vault", "default"],
+        "",
+    )
+    .await;
+    assert_eq!(read_back.code, 0, "{}", read_back.stderr);
+    assert_eq!(
+        read_back.out["content"], "# Alpha\n\nQueued.\n",
+        "flushed first"
+    );
+    assert_eq!(read(&instance.vault(), "alpha.md"), "# Alpha\n\nQueued.\n");
+    assert!(!path.exists(), "a settled entry goes");
+}
+
+/// Guard: one waiting change per note, keyed on the id case-folded and in NFC.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_note_with_a_waiting_change_takes_no_other() {
+    let origin = closed_port().await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    store(home, &[(origin.as_str(), "default", "fm_agent_x", None)]).await;
+    let target = ["--vault", "default"];
+    let moved = cli(
+        home,
+        &[],
+        &[&["note", "move", "docs/A", "Café"][..], &target].concat(),
+        "",
+    )
+    .await;
+    assert_eq!(
+        (moved.code, &moved.err["reason"]),
+        (4, &json!("queued")),
+        "{}",
+        moved.stderr
+    );
+    assert_eq!(moved.err["fallbacks"], json!([]), "a move carries no text");
+    for id in ["docs/a", "DOCS/A", "cafe\u{301}"] {
+        let args = [&["note", "write", id, "--stdin", "--create"][..], &target].concat();
+        let started = std::time::Instant::now();
+        let run = cli(home, &[], &args, "x").await;
+        assert_eq!(
+            (run.code, &run.err["reason"]),
+            (4, &json!("pending")),
+            "{id}: {}",
+            run.stderr
+        );
+        assert_eq!(run.err["queued"], moved.err["queued"]);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "nothing retried"
+        );
+    }
+    assert_eq!(outbox_files(home).len(), 1);
+}
+
+/// Guard: `--git` commits on a local branch of its own with plumbing (the user's branch, HEAD,
+/// index and working tree untouched, a dirty tree included; nothing pushed); the replay deletes
+/// it, unless the user moved it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_git_fallback_keeps_the_users_branch_and_is_settled_by_the_replay() {
+    let origin = closed_port().await;
+    let (instance, app) = instance_app(&origin);
+    let vault = instance.vault();
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let token = instance.write_token.as_str();
+    store(home, &[(origin.as_str(), "default", token, None)]).await;
+    let repo = home.join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    let ok = |args: &[&str]| git(&repo, args).unwrap_or_else(|| panic!("git {args:?}"));
+    ok(&["init", "-q", "-b", "main"]);
+    ok(&["config", "user.email", "dev@example.com"]);
+    ok(&["config", "user.name", "Dev"]);
+    ok(&["config", "commit.gpgsign", "false"]);
+    write(
+        &repo,
+        ".fluffmind.toml",
+        "vault = \"default\"\nfolder = \"board\"\n",
+    );
+    write(&repo, "board/card.md", &read(&vault, "board/card.md"));
+    ok(&["add", "-A"]);
+    ok(&["commit", "-q", "-m", "init"]);
+    let main = ok(&["rev-parse", "main"]);
+    ok(&["checkout", "-q", "-b", "feature"]);
+    write(&repo, "board/card.md", "dirty\n");
+    write(&repo, "scratch.txt", "untracked\n");
+    let before = (ok(&["rev-parse", "HEAD"]), ok(&["status", "--porcelain"]));
+
+    let base = hash_of(&vault, "board/card.md");
+    let card_text = "---\nstatus: ready\n---\n# Card\n";
+    let args = [
+        "note",
+        "write",
+        "board/card.md",
+        "--stdin",
+        "--expect",
+        &base,
+    ];
+    let card = cli_in(&repo, home, &[], &args, card_text).await;
+    assert_eq!(card.code, 4, "{}", card.stderr);
+    assert_eq!(
+        card.err["fallbacks"],
+        json!(["git", "local"]),
+        "git first (R2)"
+    );
+    let args = ["note", "write", "board/other.md", "--stdin", "--create"];
+    let other = cli_in(&repo, home, &[], &args, "# Other\n").await;
+    assert_eq!(other.code, 4, "{}", other.stderr);
+    let (card_id, other_id) = (
+        card.err["queued"].as_str().unwrap(),
+        other.err["queued"].as_str().unwrap(),
+    );
+
+    // The user's confirmation, else nothing.
+    let no = cli_in(
+        &repo,
+        home,
+        &[],
+        &["outbox", "apply", card_id, "--git"],
+        "n\n",
+    )
+    .await;
+    assert_eq!((no.code, &no.err["reason"]), (1, &json!("not-confirmed")));
+    assert_eq!(
+        git(&repo, &["branch", "--list", "fluffmind-outbox/*"]).unwrap(),
+        ""
+    );
+    for id in [card_id, other_id] {
+        let run = cli_in(&repo, home, &[], &["outbox", "apply", id, "--git"], "y\n").await;
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        assert_eq!(run.out["status"], "applied-git");
+    }
+    assert_eq!(
+        (ok(&["rev-parse", "HEAD"]), ok(&["status", "--porcelain"])),
+        before
+    );
+    assert_eq!(ok(&["symbolic-ref", "HEAD"]), "refs/heads/feature\n");
+    assert_eq!(read(&repo, "board/card.md"), "dirty\n");
+    let card_branch = format!("fluffmind-outbox/{card_id}");
+    let other_branch = format!("fluffmind-outbox/{other_id}");
+    for (branch, path, text) in [
+        (&card_branch, "board/card.md", card_text),
+        (&other_branch, "board/other.md", "# Other\n"),
+    ] {
+        let changed = ok(&["diff-tree", "--no-commit-id", "--name-only", "-r", branch]);
+        assert_eq!(changed, format!("{path}\n"), "only the mapped path");
+        assert_eq!(ok(&["rev-parse", &format!("{branch}^")]), main);
+        assert_eq!(ok(&["show", &format!("{branch}:{path}")]), text);
+    }
+    let message = ok(&["log", "-1", "--format=%B", &card_branch]);
+    assert!(
+        message.contains(&format!("Fluffmind-Outbox: {card_id} base={base}")),
+        "{message}"
+    );
+    assert_eq!(ok(&["remote"]), "", "nothing pushed anywhere");
+    // Not twice.
+    let again = cli_in(
+        &repo,
+        home,
+        &[],
+        &["outbox", "apply", card_id, "--git", "--yes"],
+        "",
+    )
+    .await;
+    assert_eq!(
+        (again.code, &again.err["reason"]),
+        (1, &json!("no-fallback"))
+    );
+
+    // The user moves one branch; the server comes back.
+    ok(&["branch", "-f", &other_branch, "main"]);
+    start(app, &origin).await;
+    let retry = cli_in(&repo, home, &[], &["outbox", "retry"], "").await;
+    assert_eq!(retry.code, 0, "{}", retry.stderr);
+    assert_eq!(read(&vault, "board/card.md"), card_text);
+    assert_eq!(read(&vault, "board/other.md"), "# Other\n");
+    assert!(
+        git(&repo, &["rev-parse", "--verify", "-q", &card_branch]).is_none(),
+        "deleted"
+    );
+    assert!(
+        git(&repo, &["rev-parse", "--verify", "-q", &other_branch]).is_some(),
+        "kept"
+    );
+    let list = cli_in(&repo, home, &[], &["outbox", "list"], "").await;
+    let entries = list.out["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    assert_eq!(entries[0]["id"], other_id);
+    assert_eq!(entries[0]["status"], "settled");
+    assert!(
+        entries[0]["notice"].as_str().unwrap().contains("was moved"),
+        "{entries:?}"
+    );
+}
+
+/// Guard: `--local` is refused while an instance holds the vault folder (A1's lock); without
+/// one it writes through the vault guards (a `..` id, a symlinked folder: refused), and the
+/// replay finds the text there.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn the_local_fallback_takes_the_folder_lock_and_the_vault_guards() {
+    let origin = closed_port().await;
+    let (instance, app) = instance_app(&origin);
+    let vault = instance.vault();
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let token = instance.write_token.as_str();
+    store(home, &[(origin.as_str(), "default", token, None)]).await;
+    let base = hash_of(&vault, "alpha.md");
+    let args = [
+        "note", "write", "alpha", "--stdin", "--expect", &base, "--vault", "default",
+    ];
+    let run = cli(home, &[], &args, "# Alpha\n\nLocal.\n").await;
+    assert_eq!(run.code, 4, "{}", run.stderr);
+    let id = run.err["queued"].as_str().unwrap().to_string();
+    let data = home.join("data");
+    write(
+        &data,
+        "fluffmind.toml",
+        &format!(
+            "[[vaults]]\nid = \"default\"\npath = {:?}\n",
+            vault.to_str().unwrap()
+        ),
+    );
+    let data = data.to_str().unwrap().to_string();
+    let apply = |id: String| {
+        let data = data.clone();
+        async move {
+            let args = [
+                "outbox",
+                "apply",
+                &id,
+                "--local",
+                "--yes",
+                "--data-dir",
+                &data,
+            ];
+            cli(home, &[], &args, "").await
+        }
+    };
+
+    let locks = fluffmind_server::writer::FolderLocks {
+        dir: state_dir(home).join("fluffmind").join("locks"),
+        holder: "http://127.0.0.1:8788".into(),
+    };
+    let held = locks
+        .acquire(&std::fs::canonicalize(&vault).unwrap())
+        .unwrap();
+    assert!(held.is_some());
+    let refused = apply(id.clone()).await;
+    assert_eq!(
+        (refused.code, &refused.err["reason"]),
+        (2, &json!("vault-in-use")),
+        "{}",
+        refused.stderr
+    );
+    assert_eq!(
+        read(&vault, "alpha.md"),
+        "# Alpha\n\nLink to [[projects/beta]].\n"
+    );
+    drop(held);
+
+    let applied = apply(id.clone()).await;
+    assert_eq!(applied.code, 0, "{}", applied.stderr);
+    assert_eq!(applied.out["status"], "applied-local");
+    assert_eq!(read(&vault, "alpha.md"), "# Alpha\n\nLocal.\n");
+
+    // Entries edited by hand go through the same guards.
+    let outside = home.join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, vault.join("linked")).unwrap();
+    for (bad, note) in [
+        ("19700101-000000-0000000a", "../escape"),
+        ("19700101-000000-0000000b", "linked/x"),
+    ] {
+        entry_file(home, bad, &origin, note, "queued");
+        let run = apply(bad.into()).await;
+        assert_ne!(run.code, 0, "{note}");
+    }
+    assert!(!instance.dir.path().join("escape.md").exists());
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+
+    // The instance is back: the text is there already, the entry is settled.
+    start(app, &origin).await;
+    let retry = cli(home, &[], &["outbox", "retry", &id], "").await;
+    assert_eq!(retry.code, 0, "{}", retry.stderr);
+    assert!(!outbox_dir(home).join(format!("{id}.json")).exists());
+    assert_eq!(read(&vault, "alpha.md"), "# Alpha\n\nLocal.\n");
+}
+
+/// Guard: a replay over a changed base keeps the agent's text as a conflict copy, made through
+/// the API; the note keeps its new text.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_replay_over_a_changed_base_saves_a_conflict_copy() {
+    let origin = closed_port().await;
+    let (instance, app) = instance_app(&origin);
+    let vault = instance.vault();
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let token = instance.write_token.as_str();
+    store(home, &[(origin.as_str(), "default", token, None)]).await;
+    let base = hash_of(&vault, "alpha.md");
+    let args = [
+        "note", "write", "alpha", "--stdin", "--expect", &base, "--vault", "default",
+    ];
+    let run = cli(home, &[], &args, "# Alpha\n\nAgent.\n").await;
+    assert_eq!(run.code, 4, "{}", run.stderr);
+    write(&vault, "alpha.md", "# Alpha\n\nOwner, meanwhile.\n");
+
+    start(app, &origin).await;
+    let retry = cli(home, &[], &["outbox", "retry"], "").await;
+    assert_eq!(retry.code, 0, "{}", retry.stderr);
+    let entry = &retry.out["entries"][0];
+    assert_eq!(entry["status"], "conflict", "{entry}");
+    let copy = entry["conflict"].as_str().unwrap();
+    assert!(copy.starts_with("alpha.conflict-agent-"), "{copy}");
+    assert_eq!(read(&vault, &format!("{copy}.md")), "# Alpha\n\nAgent.\n");
+    assert_eq!(read(&vault, "alpha.md"), "# Alpha\n\nOwner, meanwhile.\n");
+    // The note takes changes again.
+    let base = hash_of(&vault, "alpha.md");
+    let args = [
+        "note", "write", "alpha", "--stdin", "--expect", &base, "--vault", "default",
+    ];
+    let next = cli(home, &[], &args, "# Alpha\n\nMerged.\n").await;
+    assert_eq!(next.code, 0, "{}", next.stderr);
+}
+
+/// Guard: a full outbox keeps nothing (exit 2 `outbox-full`).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_outbox_keeps_nothing() {
+    let origin = closed_port().await;
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    store(home, &[(origin.as_str(), "default", "fm_agent_x", None)]).await;
+    for i in 0..500 {
+        entry_file(
+            home,
+            &format!("19700101-000000-{i:08x}"),
+            &origin,
+            &format!("n{i}"),
+            "conflict",
+        );
+    }
+    let args = [
+        "note", "write", "alpha", "--stdin", "--create", "--vault", "default",
+    ];
+    let run = cli(home, &[], &args, "x").await;
+    assert_eq!(
+        (run.code, &run.err["reason"]),
+        (2, &json!("outbox-full")),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(outbox_files(home).len(), 500);
 }
