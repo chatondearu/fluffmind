@@ -162,6 +162,17 @@ pub struct Vault {
     moves: MoveOptions,
     /// Set once this vault's file system refused a no-replace rename (warned once).
     racy: Arc<AtomicBool>,
+    /// No other process writes this folder while it is open (ADR-034 § 5).
+    _folder: Option<Arc<crate::writer::FolderLock>>,
+}
+
+/// A path as the move checks and the folder lock compare it: where the file system folds case,
+/// case-folded and in one Unicode form (APFS takes NFC and NFD for one name).
+pub(crate) fn fold_path(folds_case: bool, path: &str) -> String {
+    match folds_case {
+        true => path.nfc().collect::<String>().to_lowercase(),
+        false => path.to_string(),
+    }
 }
 
 /// sha256 hex of a file's bytes: the `contentHash` of the save API.
@@ -600,8 +611,8 @@ fn rename_via_temp(
 /// Finishes the renames a crash cut between their two steps (`rename_via_temp`): an item still
 /// under its temp name goes where its journal says when that name is free; otherwise it stays,
 /// logged, and its journal is kept for the next start.
-// shortcut: a second process on the same vault (`fluffmind mcp`) mid-rename at that instant would
-// race this; neither replaces anything (`rename_noreplace`), the loser fails and logs.
+// Runs under the folder lock (`Vault::open`, ADR-034 § 5) when the caller locks: `serve` and
+// `fluffmind mcp` do, so no second process is mid-rename here.
 fn recover_renames(root: &Path) {
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
@@ -1142,11 +1153,13 @@ fn sweep_temps(root: &Path, now: SystemTime) {
 impl Vault {
     /// Starts the vault's file watcher; the index itself is built on first use. `moves`:
     /// `MoveOptions::default()` but in tests (`folds_case` overrides the file system probe).
-    /// A move cut short is finished first (ADR-028 § 5), then old temp files are removed.
+    /// With `locks`, the folder is locked first (another process holding it: `Err`). A move
+    /// cut short is finished then (ADR-028 § 5), and old temp files are removed.
     pub fn open(
         path: &Path,
         content_roots: Vec<String>,
         moves: MoveOptions,
+        locks: Option<&crate::writer::FolderLocks>,
     ) -> Result<Self, String> {
         let root =
             std::fs::canonicalize(path).map_err(|e| format!("Vault {}: {e}", path.display()))?;
@@ -1155,6 +1168,10 @@ impl Vault {
         }
         // All before the watcher starts, so it never sees their files.
         let folds_case = moves.folds_case.unwrap_or_else(|| probe_folds_case(&root));
+        let folder = match locks {
+            Some(locks) => locks.acquire(&root, folds_case)?,
+            None => None,
+        };
         recover_renames(&root);
         recover_move(&root);
         sweep_temps(&root, SystemTime::now());
@@ -1166,16 +1183,13 @@ impl Vault {
             content_roots,
             moves,
             racy: Arc::default(),
+            _folder: folder,
         })
     }
 
-    /// A path as the move checks compare it: where the file system folds case, case-folded
-    /// and in one Unicode form (APFS takes NFC and NFD for one name).
+    /// `fold_path` on this vault's file system.
     fn fold(&self, path: &str) -> String {
-        match self.folds_case {
-            true => path.nfc().collect::<String>().to_lowercase(),
-            false => path.to_string(),
-        }
+        fold_path(self.folds_case, path)
     }
 
     /// One name for this file system (`fold`). Only names compare here, never files: two
@@ -2250,7 +2264,7 @@ mod tests {
             folds_case: Some(false),
             ..MoveOptions::default()
         };
-        let vault = Vault::open(&root, vec!["notes".into()], options).unwrap();
+        let vault = Vault::open(&root, vec!["notes".into()], options, None).unwrap();
         let held = vault.write_lock().lock_owned().await;
         // Outside the content roots, any file type.
         let file = vault
@@ -2319,7 +2333,7 @@ mod tests {
             folds_case: Some(false),
             ..MoveOptions::default()
         };
-        let vault = Vault::open(&root, Vec::new(), options).unwrap();
+        let vault = Vault::open(&root, Vec::new(), options, None).unwrap();
         EDITS_BEFORE_SWAP
             .lock()
             .unwrap()
@@ -2348,7 +2362,7 @@ mod tests {
     async fn a_raw_write_keeps_the_files_bom_and_never_adds_one() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
-        let vault = Vault::open(&root, Vec::new(), MoveOptions::default()).unwrap();
+        let vault = Vault::open(&root, Vec::new(), MoveOptions::default(), None).unwrap();
         let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
         std::fs::write(root.join("bom.md"), "\u{feff}---\r\na: 1\r\n---\r\nOld\r\n").unwrap();
         std::fs::write(root.join("plain.md"), "Old\n").unwrap();

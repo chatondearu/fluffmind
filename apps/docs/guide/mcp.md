@@ -63,5 +63,18 @@ No token (write scope); `--vault` takes a folder or a vault id of `fluffmind.tom
 }
 ```
 
+**One process per vault folder.** `fluffmind mcp` writes the vault itself, so it refuses a
+folder that a running FluffMind (`serve`, the app, or another `fluffmind mcp`) already has open,
+however that one named it (by id, by path, through a symlink, from another data dir):
+
+```text
+Fluffmind is running on this vault (/Users/me/notes): use `http://127.0.0.1:8788/api/mcp`
+```
+
+Point your client at that address with an agent token instead (above). The lock lives in your
+state folder (`$XDG_STATE_HOME`, else `~/Library/Application Support` on macOS,
+`%LOCALAPPDATA%` on Windows, `~/.local/state` elsewhere) under `fluffmind/locks/`. Another OS
+user, or a container on a shared volume, uses another state folder and is not stopped by it.
+
 See [ADR-010](https://github.com/chatondearu/fluffmind/blob/main/foam/decisions/ADR-010-mcp-workspace-tokens.md)
 and [ADR-021](https://github.com/chatondearu/fluffmind/blob/main/foam/decisions/ADR-021-rust-core-single-binary.md).

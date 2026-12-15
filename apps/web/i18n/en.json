@@ -885,12 +885,19 @@
       "gitOff": "Off",
       "gitSync": "Commit and push",
       "github": {
+        "anotherInstance": "Another instance",
         "apply": "Apply",
         "applied": "Update applied.",
         "behind": "Up to date | 1 new commit on GitHub | {n} new commits on GitHub",
         "branch": "Branch",
         "check": "Check now",
         "checked": "Checked GitHub.",
+        "claim": "Claim writer…",
+        "claimAction": "Claim writer",
+        "claimConfirm": "Make this instance the writer of the branch?",
+        "claimDescription": "FluffMind commits .fluffmind/writer.toml naming this instance and pushes it. Other instances on this branch then stop pushing; their commits stay local until someone claims again.",
+        "claimTakeOver": "{name} is the writer now. Once it sees the new marker it stops pushing; its commits stay local.",
+        "claimed": "This instance is now the writer of the branch.",
         "deleteAction": "Delete key",
         "deleteConfirm": "Delete the deploy key?",
         "deleteDescription": "FluffMind can no longer reach the repository until a new key is created. Remove the key from GitHub too.",
@@ -913,7 +920,11 @@
         "state": "State",
         "title": "GitHub repository",
         "upToDate": "Up to date",
-        "updates": "Updates from GitHub"
+        "updates": "Updates from GitHub",
+        "writer": "Writer",
+        "writerNone": "Not claimed: every instance pushes",
+        "writerOther": "{name} (since {since})",
+        "writerOurs": "This instance"
       },
       "loadFailed": "Couldn’t load the vault entry.",
       "name": "Name",
@@ -969,6 +980,7 @@
       "applied": "Update applied.",
       "apply": "Apply",
       "failed": "The update could not be applied.",
+      "foreignWriter": "{name} writes this branch: changes made here are committed but not pushed.",
       "newVersion": "New version available on GitHub | New version available on GitHub: 1 commit | New version available on GitHub: {n} commits"
     },
     "hint": {
@@ -1087,6 +1099,7 @@
       "clean": "Snapshot saved",
       "diverged": "Diverged from remote",
       "error": "Snapshot failed",
+      "foreignWriter": "Another instance writes this branch",
       "off": "Snapshot off",
       "pending": "Snapshot pending",
       "unavailable": "Snapshot unavailable"

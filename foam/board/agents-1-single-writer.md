@@ -1,6 +1,6 @@
 ---
 title: "feat(server): one writer per vault folder (process lock) and per Git branch (claimed writer marker)"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-15
 ---

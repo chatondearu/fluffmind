@@ -100,12 +100,13 @@ const statusText = computed(() => justNow.value && snapshot.value?.status === 'c
   ? t('settings.vault.snapshotJustNow')
   : snapshotLabel.value)
 const statusDot = computed(() => ({
-  off: 'dot-off',
-  unavailable: 'dot-off',
-  clean: 'dot-ok',
-  pending: 'dot-warn',
-  diverged: 'dot-warn',
-  error: 'dot-error',
+  'off': 'dot-off',
+  'unavailable': 'dot-off',
+  'clean': 'dot-ok',
+  'pending': 'dot-warn',
+  'diverged': 'dot-warn',
+  'foreign-writer': 'dot-warn',
+  'error': 'dot-error',
 })[snapshot.value?.mode === 'off' ? 'off' : snapshot.value?.status ?? 'off'])
 const statusTone = computed(() => (statusDot.value ?? 'dot-off').slice(4) as Tone)
 

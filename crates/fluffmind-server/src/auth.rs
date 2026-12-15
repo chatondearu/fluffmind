@@ -169,8 +169,9 @@ pub(crate) fn random_token() -> Result<String, String> {
 /// 30: a target's remote copies in the form it had before encryption was turned on or off (T1a),
 /// deleted once re-uploaded (`left_there`: changed there, left and listed). Steps 31–34 key those
 /// rows by location too, so a change staged next to the copies left by the one before can be
-/// undone without losing them.
-const MIGRATIONS: [&str; 34] = [
+/// undone without losing them. Steps 35–36: this data dir's random instance id, which a Git
+/// writer marker names (ADR-034 § 5).
+const MIGRATIONS: [&str; 36] = [
     "CREATE TABLE session (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
     "CREATE TABLE user (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, hash TEXT, admin INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
     "CREATE TABLE team (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)",
@@ -206,6 +207,8 @@ const MIGRATIONS: [&str; 34] = [
     "INSERT INTO sync_reform_next SELECT vault, target, path, raw, tag, left_there, location FROM sync_reform",
     "DROP TABLE sync_reform",
     "ALTER TABLE sync_reform_next RENAME TO sync_reform",
+    "CREATE TABLE instance (id TEXT NOT NULL)",
+    "INSERT INTO instance (id) VALUES (lower(hex(randomblob(16))))",
 ];
 
 /// What a session row is: a browser's cookie, or a device credential (RS1), sent only as
@@ -313,6 +316,13 @@ impl Store {
         // A panic while holding the lock leaves SQLite consistent (each call is one
         // statement or one transaction).
         self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// This data dir's instance id, made once by the migration (ADR-034 § 5).
+    pub(crate) fn instance_id(&self) -> Result<String, String> {
+        self.conn()
+            .query_row("SELECT id FROM instance LIMIT 1", [], |row| row.get(0))
+            .map_err(|e| e.to_string())
     }
 
     /// A new session (`user` in team mode, none for the solo owner); also drops the expired

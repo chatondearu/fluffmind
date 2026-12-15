@@ -804,18 +804,24 @@ impl AsRef<[u8]> for Wiped {
     }
 }
 
-/// `FluffMind app on <hostname>`: the name the remote lists this device by.
-async fn device_label() -> String {
-    let host = tokio::process::Command::new("hostname")
+/// This machine's name (`hostname`), without control characters, at most `max` characters.
+pub(crate) async fn hostname(max: usize) -> Option<String> {
+    tokio::process::Command::new("hostname")
         .output()
         .await
         .ok()
         .and_then(|out| String::from_utf8(out.stdout).ok())
         .map(|name| {
             let name = name.trim().chars().filter(|c| !c.is_control());
-            name.take(MAX_NAME - 20).collect::<String>()
+            name.take(max).collect::<String>()
         })
         .filter(|name| !name.is_empty())
+}
+
+/// `FluffMind app on <hostname>`: the name the remote lists this device by.
+async fn device_label() -> String {
+    let host = hostname(MAX_NAME - 20)
+        .await
         .unwrap_or_else(|| "this computer".into());
     format!("FluffMind app on {host}")
 }

@@ -20,10 +20,14 @@
 //!   offers "Apply". Snapshots are `sync` over SSH; a push refused for lack of write access
 //!   falls back to commit only (`Snapshotter`).
 //!
+//! - **Writer** (ADR-034 § 5): an owner's "Claim writer" commits `.fluffmind/writer.toml`
+//!   naming this instance; another instance fetching it stops pushing (`foreign-writer`).
+//!
 //! Admins (the solo owner, a team admin): `GET|POST|DELETE /api/admin/vaults/{id}/key`
 //! (`POST { rotate? }`), `POST …/branches` (`{ url }`), `POST …/clone` (`{ url, branch, path,
 //! name?, update?, intervalMinutes? }`), `PATCH …/git` (`{ update?, intervalMinutes? }`). Vault
-//! owners: `GET /api/vaults/{vault}/git`, `POST …/git/check`, `POST …/git/apply`.
+//! owners: `GET /api/vaults/{vault}/git`, `POST …/git/check`, `POST …/git/apply`, `POST
+//! …/git/claim` (any vault whose snapshots push, GitHub or Git `sync`).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -490,6 +494,7 @@ pub(crate) fn vault_routes() -> Router<Shared> {
         .route("/api/vaults/{vault}/git", get(git_status))
         .route("/api/vaults/{vault}/git/check", post(check_now))
         .route("/api/vaults/{vault}/git/apply", post(apply_update))
+        .route("/api/vaults/{vault}/git/claim", post(claim_writer))
 }
 
 /// The data dir of an instance whose vault entries are editable, and a valid vault id.
@@ -782,6 +787,23 @@ async fn apply_update(
     }
     let status = snapshot.apply().await;
     Ok(Json(describe(&state, &vault, &status)).into_response())
+}
+
+/// "Claim writer" (ADR-034 § 5): commit and push the writer marker naming this instance (409
+/// when the vault's snapshots do not push). The answer's `snapshot.status` says how it went:
+/// `clean`, or `diverged` when another instance claimed first.
+async fn claim_writer(
+    State(state): State<Shared>,
+    UrlPath(vault): UrlPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    let snapshot = snapshotter(&state, &vault)?;
+    let label = crate::remote::hostname(100).await.unwrap_or_default();
+    let since = crate::agent::iso(crate::auth::unix_now());
+    let status = snapshot
+        .claim(&label, &since)
+        .await
+        .map_err(|e| ApiError::new(StatusCode::CONFLICT, e))?;
+    Ok(Json(describe(&state, &vault, &status)))
 }
 
 /// 429 with `Retry-After` (whole seconds, at least 1).

@@ -28,6 +28,7 @@ describe('status summary', () => {
     expect(snapshotTone({ mode: 'commit', status: 'clean' })).toBe('ok')
     expect(snapshotTone({ mode: 'commit', status: 'pending' })).toBe('warn')
     expect(snapshotTone({ mode: 'sync', status: 'diverged' })).toBe('error')
+    expect(snapshotTone({ mode: 'sync', status: 'foreign-writer' })).toBe('warn')
   })
 
   it('says Git alone without a target, else what needs a person first', () => {

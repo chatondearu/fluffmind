@@ -3,10 +3,12 @@ import { FluffmindButton, useToast } from '@fluffmind/design-system/src/componen
 import { useI18n } from 'vue-i18n'
 
 import type { GithubStatus } from '../../composables/useGithubStatus'
-import { fetchGithubStatus, pendingUpdate } from '../../composables/useGithubStatus'
+import { fetchGithubStatus, foreignWriter, pendingUpdate } from '../../composables/useGithubStatus'
 
 // "New version available" (owner decision 2026-12-08): a GitHub vault in `notify` mode whose
 // branch has commits the vault has not applied, for the vault's owners (who may apply them).
+// Else, another instance holds the branch's writer marker (ADR-034 § 5): this one commits
+// without pushing, and its owners may claim the writer here.
 // Not in the prototype: app-only parity item `shell.github-update`.
 const props = defineProps<{ vault: string }>()
 const { t } = useI18n()
@@ -16,6 +18,7 @@ const { vaults } = useVaults()
 const owner = computed(() => vaults.value.find(v => v.id === props.vault)?.role === 'owner')
 const status = ref<GithubStatus | null>(null)
 const behind = computed(() => pendingUpdate(status.value))
+const foreign = computed(() => status.value?.snapshot?.status === 'foreign-writer' ? foreignWriter(status.value) : null)
 const applying = ref(false)
 const POLL_MS = 60_000
 
@@ -59,6 +62,11 @@ watch(owner, () => refresh())
     <FluffmindButton size="sm" :disabled="applying" @click="apply">
       {{ t('shell.github.apply') }}
     </FluffmindButton>
+  </div>
+  <div v-else-if="foreign" class="gh-banner" role="status">
+    <span class="i-lucide-git-branch icon" aria-hidden="true" />
+    <span class="grow">{{ t('shell.github.foreignWriter', { name: foreign.label || t('settings.vault.github.anotherInstance') }) }}</span>
+    <ShellClaimWriter :vault="vault" :writer="foreign" :label="t('settings.vault.github.claimAction')" size="sm" @changed="status = $event" />
   </div>
 </template>
 

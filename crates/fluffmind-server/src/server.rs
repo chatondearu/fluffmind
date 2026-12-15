@@ -183,6 +183,9 @@ pub struct Config {
     pub sync_scheduler: bool,
     /// Least time between two Sync now of one target (`sync::schedule::MANUAL_GAP` when unset).
     pub sync_manual_gap: Option<Duration>,
+    /// Lock each vault folder against other processes (ADR-034 § 5): `serve` and `fluffmind
+    /// mcp` set it; tests leave it unset.
+    pub folder_locks: Option<crate::writer::FolderLocks>,
 }
 
 /// A change made through this API, sent on `GET /core/v1/events`. `change` is
@@ -221,6 +224,9 @@ pub(crate) struct AppState {
     github_manual_gap: Duration,
     tree_caps: (u64, u64),
     moves: MoveOptions,
+    folder_locks: Option<crate::writer::FolderLocks>,
+    /// This data dir's instance id (`fluffmind.db`): the writer marker names it (ADR-034 § 5).
+    pub(crate) instance: Option<String>,
     /// No vault may be this folder, a parent of it or inside it (`check_roots`).
     data_dir: Option<PathBuf>,
     token: Option<String>,
@@ -375,6 +381,7 @@ impl AppState {
                 &entry.path,
                 entry.content_roots.clone(),
                 self.moves.clone(),
+                self.folder_locks.as_ref(),
             )?);
             let mut snapshot = Snapshotter::new(
                 entry.git,
@@ -383,7 +390,8 @@ impl AppState {
                 entry.path.clone(),
                 self.snapshot_idle,
                 vault.write_lock(),
-            );
+            )
+            .with_instance(self.instance.clone());
             if let Some(remote) = &entry.remote {
                 let data_dir = self
                     .data_dir
@@ -689,6 +697,16 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
             .unwrap_or_default(),
         None => Vec::new(),
     };
+    let store = solo
+        .as_ref()
+        .map(|solo| &solo.store)
+        .or(team.as_ref().map(|team| &team.store));
+    let instance = store.and_then(|store| {
+        store
+            .instance_id()
+            .inspect_err(|e| eprintln!("no instance id (writer claims off): {e}"))
+            .ok()
+    });
     let state: Shared = Arc::new(AppState {
         vaults: RwLock::default(),
         git: config.git,
@@ -707,6 +725,8 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
             budget: config.move_budget.unwrap_or(crate::vault::MOVE_BUDGET),
             fail_swap_at: config.move_fail_swap_at,
         },
+        folder_locks: config.folder_locks,
+        instance,
         data_dir: config.data_dir,
         token: config.token,
         allow_open: config.allow_open,
