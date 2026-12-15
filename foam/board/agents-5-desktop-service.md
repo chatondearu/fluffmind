@@ -1,6 +1,6 @@
 ---
 title: "feat(desktop): opt-in always-on agent service, registered the OS way from Settings → Agents"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-15
 blocked_by: [agents-1-single-writer, agents-4-settings-page]
@@ -8,7 +8,7 @@ blocked_by: [agents-1-single-writer, agents-4-settings-page]
 
 Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 5
 (owner D4, 2026-12-15) · ADR [[../decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] § 5, 9.
-Size **M–L** (three OS back-ends).
+Size **M–L** (three OS back-ends). PR: [#354](https://github.com/chatondearu/fluffmind/pull/354).
 
 ## Goal
 
