@@ -149,7 +149,10 @@ async fn cli(home: &Path, env: &[(&str, &str)], args: &[&str], stdin: &str) -> R
         .stderr(Stdio::piped());
     let mut child = command.spawn().unwrap();
     let mut input = child.stdin.take().unwrap();
-    input.write_all(stdin.as_bytes()).await.unwrap();
+    // A command that exits before reading stdin (a refused id) closes the pipe: not a failure.
+    if let Err(e) = input.write_all(stdin.as_bytes()).await {
+        assert_eq!(e.kind(), std::io::ErrorKind::BrokenPipe, "{e}");
+    }
     drop(input);
     let output = child.wait_with_output().await.unwrap();
     let json = |bytes: &[u8]| serde_json::from_slice(bytes).unwrap_or(Value::Null);
