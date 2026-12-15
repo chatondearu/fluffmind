@@ -1074,6 +1074,14 @@ async fn the_env_token_never_goes_to_the_mapping_server() {
     ];
     let run = cli_in(&dir, home, &env, &["note", "read", "x"], "").await;
     assert_eq!(run.code, 0, "{}", run.stderr);
+    // The mapping's vault is not the env token's: said, not silently used.
+    assert!(
+        run.err["warning"]
+            .as_str()
+            .is_some_and(|w| w.contains("vault `v` ignored")),
+        "{}",
+        run.stderr
+    );
     assert_eq!(requests(&mapped_log), []);
     let auths: Vec<_> = requests(&env_log).into_iter().map(|r| r.2).collect();
     assert_eq!(auths, [Some("Bearer fm_agent_env".to_string())]);
@@ -1100,6 +1108,12 @@ async fn a_mapping_file_with_a_token_is_refused() {
         assert!(run.stderr.contains("never committed"), "{}", run.stderr);
     }
     assert_eq!(requests(&log), []);
+    // Outside a repository (no `.git`), a planted mapping file is not read at all.
+    let planted = home.join("planted");
+    std::fs::create_dir(&planted).unwrap();
+    std::fs::write(planted.join(".fluffmind.toml"), "token = \"x\"\n").unwrap();
+    let run = cli_in(&planted, home, &env, &["note", "read", "x"], "").await;
+    assert_eq!(run.code, 0, "{}", run.stderr);
 }
 
 /// PRD-052 P2: the agent service turned off (`service = false`) and nothing on its port is a

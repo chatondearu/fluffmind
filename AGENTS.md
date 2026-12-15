@@ -215,7 +215,9 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   (`dirs`; 0600 in 0700, `[[credential]]` origin + vault + token, sent only to that origin), or on
   `FLUFFMIND_URL` + `FLUFFMIND_TOKEN` (both or neither; never to a `--server`). It never opens the
   data dir. Resolution (card agents-6, D1, `cli::resolve`): `--vault` defaults to the `vault` of the
-  repo's `.fluffmind.toml` (the first one from the working dir up to the folder holding `.git`;
+  repo's `.fluffmind.toml` (the first one from the working dir up to the folder holding `.git`,
+  only inside a repository and never above the home folder; a regular file ≤ 64 KiB, no symlink,
+  errors never quote it;
   `vault`, `folder`, `server`; a `token` key or an `fm_agent_` / `fm_device_` string anywhere → exit
   2; `<folder>/x.md` repo paths are ids `<folder>/x`); then `--server` (+ the stored token), else
   the env pair, else a token stored for the vault: the mapping's `server` only when it names one

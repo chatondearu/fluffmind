@@ -527,18 +527,24 @@ struct Mapping {
     server: Option<String>,
 }
 
-/// The first `.fluffmind.toml` from `dir` up to its repository's root (the folder holding
-/// `.git`).
-fn find_mapping(dir: &Path) -> Result<Option<Mapping>, Exit> {
+/// A mapping file is a few lines; more is not one.
+const MAPPING_MAX: u64 = 64 * 1024;
+
+/// The first `.fluffmind.toml` from `dir` up to its repository's root (the first folder holding
+/// `.git`). Only inside a repository, and never from above `home`: a file planted in `/tmp` or a
+/// parent folder picks nothing.
+fn find_mapping(dir: &Path, home: Option<&Path>) -> Result<Option<Mapping>, Exit> {
+    let mut found = None;
     for dir in dir.ancestors() {
+        if home.is_some_and(|home| home != dir && home.starts_with(dir)) {
+            break;
+        }
         let file = dir.join(MAPPING_FILE);
-        if file.is_file() {
-            let text = std::fs::read_to_string(&file)
-                .map_err(|e| Exit::config(format!("Cannot read {}: {e}", file.display())))?;
-            return parse_mapping(&text, file).map(Some);
+        if found.is_none() && std::fs::symlink_metadata(&file).is_ok() {
+            found = Some(file);
         }
         if dir.join(".git").exists() {
-            break;
+            return found.map(read_mapping).transpose();
         }
     }
     Ok(None)
@@ -547,9 +553,28 @@ fn find_mapping(dir: &Path) -> Result<Option<Mapping>, Exit> {
 /// The mapping file of the working directory's repository, if any.
 fn mapping_here() -> Result<Option<Mapping>, Exit> {
     match std::env::current_dir() {
-        Ok(dir) => find_mapping(&dir),
+        Ok(dir) => find_mapping(&dir, dirs::home_dir().as_deref()),
         Err(_) => Ok(None),
     }
+}
+
+/// A regular file (never a symlink: it could name any file of the user's) of at most
+/// `MAPPING_MAX` bytes.
+fn read_mapping(file: PathBuf) -> Result<Mapping, Exit> {
+    let refuse = |why: &str| Exit::config(format!("{}: {why}", file.display()));
+    let meta = std::fs::symlink_metadata(&file).map_err(|e| refuse(&e.to_string()))?;
+    if !meta.is_file() {
+        return Err(refuse("must be a regular file, not a symlink"));
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(&file)
+        .and_then(|f| f.take(MAPPING_MAX + 1).read_to_end(&mut bytes))
+        .map_err(|e| refuse(&e.to_string()))?;
+    if bytes.len() as u64 > MAPPING_MAX {
+        return Err(refuse("is over 64 KiB"));
+    }
+    let text = String::from_utf8(bytes).map_err(|_| refuse("is not UTF-8 text"))?;
+    parse_mapping(&text, file)
 }
 
 fn parse_mapping(text: &str, file: PathBuf) -> Result<Mapping, Exit> {
@@ -562,9 +587,16 @@ fn parse_mapping(text: &str, file: PathBuf) -> Result<Mapping, Exit> {
             "holds a token (fm_agent_… or fm_device_…), {no_token}"
         )));
     }
-    let table: toml::Table = text
-        .parse()
-        .map_err(|e| refuse(&format!("does not parse: {e}")))?;
+    // The line only, never the parser's excerpt of the file's text.
+    let table: toml::Table = text.parse().map_err(|e: toml::de::Error| {
+        let line = e
+            .span()
+            .and_then(|span| text.get(..span.start))
+            .map_or(String::new(), |before| {
+                format!(" (line {})", before.matches('\n').count() + 1)
+            });
+        refuse(&format!("is not valid TOML{line}"))
+    })?;
     let mut mapping = Mapping {
         file,
         ..Default::default()
@@ -653,6 +685,12 @@ fn resolve(
                 "FLUFFMIND_TOKEN names its vault itself: drop --vault, or give --server with it",
             ));
         }
+        if let Some((file, vault)) = mapping.and_then(|m| Some((&m.file, m.vault.as_ref()?))) {
+            warn(&format!(
+                "{}: vault `{vault}` ignored: FLUFFMIND_URL and FLUFFMIND_TOKEN name their own vault",
+                file.display()
+            ));
+        }
         return Ok(Route {
             origin,
             token,
@@ -670,7 +708,7 @@ fn resolve(
     if let Some((file, server)) = hint {
         return stored.find(server, &vault).map(Route::from).ok_or_else(|| {
             permission(
-                format!("{file} names {server} for vault {vault}, and no agent token is stored for it: run `fluffmind agent login --server {server} --vault {vault}`, or give --server with the address of an instance you hold a token for"),
+                format!("Settings → Agents on {server}: create an agent token for `{vault}` and give it to `fluffmind agent login --server {server} --vault {vault}` ({file} names that server; no token is stored for it), or give --server with the address of an instance you hold a token for"),
                 "no-credential",
             )
         });
@@ -1276,12 +1314,59 @@ mod tests {
         std::fs::create_dir_all(repo.join(".git")).unwrap();
         std::fs::create_dir_all(repo.join("sub/deeper")).unwrap();
         std::fs::write(dir.path().join("outer/.fluffmind.toml"), "vault = \"x\"").unwrap();
-        let found = |at: &Path| find_mapping(at).unwrap().and_then(|m| m.vault);
+        let found = |at: &Path| find_mapping(at, None).unwrap().and_then(|m| m.vault);
         assert_eq!(found(&repo.join("sub/deeper")), None, "never above .git");
+        // Outside any repository (no `.git` up to `/`): a planted file picks nothing.
+        assert_eq!(found(&dir.path().join("outer")), None);
         std::fs::write(repo.join(".fluffmind.toml"), "vault = \"docs\"").unwrap();
         assert_eq!(found(&repo.join("sub/deeper")), Some("docs".into()));
+        // Never above the home folder, even inside a repository.
+        let home = repo.join("sub");
+        let in_home = find_mapping(&home.join("deeper"), Some(&home)).unwrap();
+        assert_eq!(in_home, None);
+        std::fs::write(home.join(".fluffmind.toml"), "vault = \"mine\"").unwrap();
+        std::fs::create_dir(home.join(".git")).unwrap();
+        let in_home = find_mapping(&home.join("deeper"), Some(&home)).unwrap();
+        assert_eq!(in_home.and_then(|m| m.vault), Some("mine".into()));
         std::fs::write(repo.join(".fluffmind.toml"), "token = \"t\"").unwrap();
-        assert!(find_mapping(&repo).is_err());
+        assert!(find_mapping(&repo, None).is_err());
+    }
+
+    /// A symlink (to any file of the user's), a huge file or bad TOML: refused, and the error
+    /// never quotes the file's text.
+    #[test]
+    fn the_mapping_file_is_a_small_regular_file_never_quoted() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        std::fs::create_dir(repo.join(".git")).unwrap();
+        let file = repo.join(".fluffmind.toml");
+        let error = || match find_mapping(repo, None) {
+            Err(Exit(code, error)) => (code, error["error"].as_str().unwrap().to_string()),
+            other => panic!("{other:?}"),
+        };
+        std::fs::write(
+            &file,
+            "vault = \"docs\"\naws_secret_access_key = wJalr XUtn\n",
+        )
+        .unwrap();
+        let (code, message) = error();
+        assert_eq!(code, CONFIG);
+        assert!(message.ends_with("is not valid TOML (line 2)"), "{message}");
+        assert!(!message.contains("wJalr"), "{message}");
+        std::fs::write(
+            &file,
+            format!("vault = \"docs\"\n#{}\n", "x".repeat(64 * 1024)),
+        )
+        .unwrap();
+        assert!(error().1.ends_with("is over 64 KiB"));
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(&file).unwrap();
+            let secret = dir.path().join("credentials");
+            std::fs::write(&secret, "vault = \"docs\"\n").unwrap();
+            std::os::unix::fs::symlink(&secret, &file).unwrap();
+            assert!(error().1.ends_with("not a symlink"));
+        }
     }
 
     /// Card A6 (D1): flags, then env, then a token stored for the vault: the mapping's server
