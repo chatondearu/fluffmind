@@ -232,8 +232,20 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `{ error, reason? }` (the server's, a 409 with `contentHash`) on stderr; exit 0 ok, 1 business
   (other 4xx), 2 config or auth (401/403; a clap usage error is `reason: "usage"`, parsed with
   `try_parse_from` in `main.rs`, help and version unchanged), 3 network, retryable (offline,
-  timeout, too large, a 3xx, a 429, 5xx), 4 queued (reserved, card agents-7). Tests: `tests/cli.rs` (the binary against an in-process
-  server and logging fakes).
+  timeout, too large, a 3xx, a 429, 5xx), 4 queued. Outbox (card agents-7, ADR-034 § 7,
+  `cli/outbox.rs`): a change (`write`, `create`, `patch`, `move`) that meets an outage (no answer
+  but from a `service = false` entry, or a 502–504: `Server::request`'s outer `Err`) is retried
+  after 1, 2, 4 s, then kept as `<state dir>/fluffmind/outbox/<entry>.json` (0600, no token; ≤ 500
+  entries, 256 MiB, 16 MiB each, else exit 2 `outbox-full`) and exits 4 `{ queued, path,
+  fallbacks }`; every `note` command sends waiting entries first (oldest first, an origin still
+  down skipped); one waiting change per note (vault + id NFC, case-folded: exit 4 `pending`).
+  `fluffmind outbox list|retry [id]|drop <id>|apply <id> --git|--local [--yes]`: `--git` commits on
+  a local branch `fluffmind-outbox/<entry>` with plumbing on a temporary index (never the user's
+  branch, index or tree; never pushed), `--local` opens the data dir's vault with `Vault::open`
+  under A1's lock (held → refused) and its guards; only changes carrying their text have them.
+  Replay: text there → done, else the op with its base, a 409 → `<id>.conflict-agent-<stamp>`
+  through the API; then the branch goes with `update-ref -d <branch> <commit>` (moved → kept,
+  noticed). Tests: `tests/cli.rs` (the binary against an in-process server and logging fakes).
   Since R7 (`migrate.rs`) `fluffmind migrate-from-v1` moves a v1 install in once: it reads a
   plain `pg_dump` (COPY format, no Postgres client in the binary) and `VAULT_PATH` /
   `WORKSPACES_ROOT`, writes vault entries (id = org slug, absolute paths, remote without

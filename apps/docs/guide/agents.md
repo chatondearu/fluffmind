@@ -145,7 +145,8 @@ Output is JSON on stdout (`--pretty` for humans), errors `{ error, reason? }` on
 codes: `0` ok, `1` business error (not found, conflict, refused), `2` config or auth (no
 token, a bad id, a wrong flag (`reason: "usage"`), 401/403, a server older than agent API 2:
 "upgrade the server", a permission state, § 4), `3` network, worth retrying later (offline, too
-slow, a redirect, a 429 rate limit, a 5xx), `4` queued (reserved for the outbox).
+slow, a redirect, a 429 rate limit, a 5xx), `4` queued: a change kept in the outbox while
+Fluffmind does not answer (§ 5).
 
 ## 4. How the CLI finds Fluffmind
 
@@ -193,10 +194,85 @@ where to fix it:
 | `service-off` | Settings → Agents: turn on the agent service, or open Fluffmind | this computer's Fluffmind does not answer and its agent service is off |
 | `agent-off` | Settings → Agents: turn on agent access for `<vault>` | the instance refuses the token: the vault's agent access is off (403) |
 
-With the agent service on (or a server), no answer is an **outage**: exit 3, worth retrying
-later.
+With the agent service on (or a server), no answer is an **outage**: a read exits 3, worth
+retrying later; a change waits in the outbox (§ 5).
 
-## 5. Install the skill (for coding agents)
+## 5. When Fluffmind is unreachable
+
+A change (`note write`, `create`, `patch`, `move`) is never lost when its instance does not
+answer (no answer at all, or a 502–504, such as a relay's `offline` or `signed-out`). The CLI
+tries again after 1 s, 2 s and 4 s, then keeps the change in the **outbox** and exits `4`:
+
+```json
+{ "error": "…", "reason": "queued", "queued": "<entry>", "path": "…/<entry>.json", "fallbacks": ["git", "local"] }
+```
+
+Only an outage is kept: a permission state (§ 4) exits 2 at once, and any other refusal (a
+conflict, a bad id) exits as usual. The outbox is one JSON file per change (0600, in a 0700
+folder, never in a repo or a vault), holding the text or the patch, the hash it was made over
+and the last error. It holds **no token**: it names the credential by origin and vault, so a
+change goes back where it was meant to go.
+
+| System | Outbox |
+| ------ | ------ |
+| macOS | `~/Library/Application Support/fluffmind/outbox/` |
+| Linux | `$XDG_STATE_HOME/fluffmind/outbox/` (default `~/.local/state/fluffmind/outbox/`) |
+| Windows | `%LOCALAPPDATA%\fluffmind\outbox\` |
+
+At most 500 entries and 256 MiB in all, 16 MiB each; a full outbox keeps nothing and exits 2
+(`reason: "outbox-full"`).
+
+**Every later `note` command sends the waiting changes first**, oldest first (an instance that
+still does not answer is skipped until the next command). While a change to a note waits, a new
+change to that note exits 4 `pending` at once: no second change is stacked behind the first. The
+note id is compared case-folded and in one Unicode form (`docs/A` and `docs/a` are one note).
+
+```sh
+fluffmind outbox list                 # every entry: status, last error, fallbacks, notices
+fluffmind outbox retry [<entry>]      # send now (failed entries too)
+fluffmind outbox drop <entry>         # forget it
+fluffmind outbox apply <entry> --git    [--yes]   # fallback (a), below
+fluffmind outbox apply <entry> --local  [--yes] [--data-dir <dir>]   # fallback (b)
+```
+
+Statuses: `queued` (waits), `failed` (the instance answered with a refusal: `retry` or `drop`),
+`applied-git` / `applied-local` (a fallback holds it; waits to be replayed), `conflict` (replayed
+into a conflict copy, below: merge it, then `drop`), `settled` (done; listed only while a notice
+remains). `outbox list` flags an entry older than 30 days; the CLI never removes one by itself.
+
+### Fallbacks: on your command only
+
+An agent never picks a fallback: it shows you the exit-4 answer. Each fallback asks before it
+does anything (`--yes` is for you to type, never for an agent). Both bring a **second writer**
+back for that one change, so each is replayed through Fluffmind later. Only a change that carries
+its own text has them (`write`, `create` from text, `patch`): a create from a template or a move
+waits for Fluffmind.
+
+- **`--git`** (offered when the change was made in a checkout of the repo whose `.fluffmind.toml`
+  maps the note): commits the text on a new local branch `fluffmind-outbox/<entry>`, from
+  `origin/<default branch>` (else your local `main` / `master`), one commit changing only that
+  note's path, with the trailer `Fluffmind-Outbox: <entry> base=<hash>`. It uses git plumbing: your
+  branch, HEAD, index and working tree are never touched (a dirty tree included), and **nothing is
+  pushed**. Do not push it or open a pull request from it: the branch is a holding place, deleted
+  once Fluffmind has the change. Risk: if you push it anyway, its PR touches the mapped folder
+  (the `mapped-folder` check fails it) and races Fluffmind's own push; `outbox list` then tells you
+  to close that PR and delete the remote branch (the CLI never touches a remote).
+- **`--local`** (offered for this computer's Fluffmind): writes the vault folder on this computer
+  directly, found in the data dir's `fluffmind.toml` (`--data-dir`, `FLUFFMIND_DATA_DIR`, else
+  `~/.fluffmind`). It is refused while a Fluffmind holds that folder (the agent service or the
+  window is running: `retry` instead), goes through the same guards as the server (inside the
+  vault and its content roots, no symlink, no `..`), and writes only over the hash the change was
+  made over. Risk: the file changes with no Fluffmind running; its next start indexes it and a Git
+  snapshot commits it. A Git vault changed elsewhere meanwhile gives the usual `diverged`, a sync
+  target a conflict copy.
+
+**Reconciliation.** Once the instance answers, an applied change is replayed with its base hash:
+the text already there is done; the note unchanged since takes it; a note changed since keeps its
+text and the agent's goes next to it as `<id>.conflict-agent-<YYYYMMDD-HHMMSS>` (status
+`conflict`: merge them, then `outbox drop`). Then the `--git` branch is deleted, if it still points
+at the fallback commit; a branch you moved is kept and `outbox list` says so.
+
+## 6. Install the skill (for coding agents)
 
 Copy `skills/fluffmind/SKILL.md` from the
 [Fluffmind repo](https://github.com/chatondearu/fluffmind/blob/main/skills/fluffmind/SKILL.md)

@@ -16,8 +16,10 @@
 //! JSON on stdout (`--pretty`), errors as `{ error, reason? }` on stderr (a 409 adds the server's
 //! `contentHash`). Exit codes: 0 ok, 1 business (404, 409, 400…), 2 config or auth, and a
 //! permission state named with where to fix it (PRD-052 P2: `no-credential`, `service-off`,
-//! `agent-off`; never retried, never queued), 3 network (a redirect included), 4 queued
-//! (reserved for the outbox, card A7).
+//! `agent-off`; never retried, never queued), 3 network (a redirect included), 4 queued: a
+//! change the target did not take through an outage waits in the outbox (`outbox.rs`, card A7).
+
+mod outbox;
 
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -33,6 +35,8 @@ use crate::agent::{CliLink, AGENT_API, AGENT_OFF, TOKEN_PREFIX};
 use crate::auth::DEVICE_PREFIX;
 use crate::config::is_valid_id;
 use crate::remote::{parse_origin, Client, Failure, LIMITS};
+pub use outbox::{outbox, OutboxArgs};
+use outbox::{Change, Op, Outbox, Which};
 
 /// `fluffmind serve`'s default address, for `agent login --desktop`.
 const DESKTOP_ORIGIN: &str = "http://127.0.0.1:8788";
@@ -40,6 +44,7 @@ const OK: u8 = 0;
 const BUSINESS: u8 = 1;
 const CONFIG: u8 = 2;
 const NETWORK: u8 = 3;
+const QUEUED: u8 = 4;
 /// The repo's mapping file (PRD-052 § 2), committed at its root, never a secret.
 const MAPPING_FILE: &str = ".fluffmind.toml";
 
@@ -231,10 +236,10 @@ fn finish(outcome: Outcome, pretty: bool) -> ExitCode {
     }
 }
 
-/// `fluffmind note …` or `fluffmind agent …` (a subcommand comes first: the bare run's flags
+/// `fluffmind note …`, `agent …` or `outbox …` (a subcommand comes first: the bare run's flags
 /// conflict with subcommands).
 pub fn is_agent_command(first: Option<&std::ffi::OsString>) -> bool {
-    first.is_some_and(|arg| arg == "note" || arg == "agent")
+    first.is_some_and(|arg| arg == "note" || arg == "agent" || arg == "outbox")
 }
 
 /// A mistake in the arguments, not a request for help or the version (those print as usual).
@@ -854,16 +859,42 @@ impl Server {
         }
     }
 
-    /// The server must be FluffMind with agent API `AGENT_API` or later (`/health`, no token).
-    async fn check(&self) -> Result<(), Exit> {
-        let origin = &self.origin;
-        let answer = self
+    /// No answer from a server, or from an agent service not turned off: an outage, which a
+    /// write retries and then queues (card A7). A redirect or an answer too large is not one.
+    fn outage(&self, failure: &Failure) -> bool {
+        matches!(failure, Failure::Offline | Failure::Timeout) && self.service != Some(false)
+    }
+
+    /// One request. `Err`: an outage (no answer, or a gateway's 502–504, a relay's `offline` or
+    /// `signed-out` included); `Ok(Err)`: no answer that is not one.
+    async fn request(
+        &self,
+        method: Method,
+        path: &str,
+        token: Option<&str>,
+        body: Option<&Value>,
+    ) -> Result<Result<(u16, Value), Exit>, Exit> {
+        let body = body.map(|b| Bytes::from(serde_json::to_vec(b).unwrap_or_default()));
+        let answer = match self
             .client
-            .call(Method::GET, "/health", None, None, LIMITS.call)
+            .call(method, path, token, body, LIMITS.call)
             .await
-            .map_err(|f| self.unreachable(f))?;
-        let health = answer.json();
-        if answer.status() != 200 || health["app"] != "fluffmind" {
+        {
+            Ok(answer) => answer,
+            Err(failure) if self.outage(&failure) => return Err(network(failure, &self.origin)),
+            Err(failure) => return Ok(Err(self.unreachable(failure))),
+        };
+        let (status, value) = (answer.status(), answer.json());
+        match status {
+            502..=504 => Err(self.error(status, value)),
+            _ => Ok(Ok((status, value))),
+        }
+    }
+
+    /// The server must be FluffMind with agent API `AGENT_API` or later (`/health`, no token).
+    fn check(&self, status: u16, health: &Value) -> Result<(), Exit> {
+        let origin = &self.origin;
+        if status != 200 || health["app"] != "fluffmind" {
             return Err(Exit::config(format!("{origin} is not a FluffMind server")));
         }
         if health["agentApi"].as_u64().unwrap_or(0) < AGENT_API {
@@ -878,89 +909,100 @@ impl Server {
         Ok(())
     }
 
-    async fn call(&self, method: Method, path: &str, body: Option<Value>) -> Outcome {
-        self.check().await?;
-        let body = body.map(|b| Bytes::from(serde_json::to_vec(&b).unwrap_or_default()));
-        let answer = self
-            .client
-            .call(method, path, Some(&self.token), body, LIMITS.call)
-            .await
-            .map_err(|f| self.unreachable(f))?;
-        let (status, value) = (answer.status(), answer.json());
-        match exit_code(status) {
-            OK => Ok(value),
-            code => Err(Exit(
-                code,
-                match value {
-                    Value::Object(map) if map.get("reason") == Some(&json!(AGENT_OFF)) => {
-                        let vault = match &self.vault {
-                            Some(vault) => format!("`{vault}`"),
-                            None => "this vault".into(),
-                        };
-                        json!({
-                            "error": format!("Settings → Agents: turn on agent access for {vault}"),
-                            "reason": AGENT_OFF,
-                        })
-                    }
-                    Value::Object(map) if map.get("error").is_some_and(Value::is_string) => {
-                        Value::Object(map)
-                    }
-                    _ => json!({ "error": format!("{} answered HTTP {status}", self.origin) }),
-                },
-            )),
+    /// `/health`, then the request with the token. `Err`: an outage (`request`).
+    async fn attempt(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Outcome, Exit> {
+        let checked = match self.request(Method::GET, "/health", None, None).await? {
+            Ok((status, health)) => self.check(status, &health),
+            Err(exit) => Err(exit),
+        };
+        if let Err(exit) = checked {
+            return Ok(Err(exit));
         }
+        Ok(
+            match self.request(method, path, Some(&self.token), body).await? {
+                Ok((status, value)) => match exit_code(status) {
+                    OK => Ok(value),
+                    _ => Err(self.error(status, value)),
+                },
+                Err(exit) => Err(exit),
+            },
+        )
+    }
+
+    async fn call(&self, method: Method, path: &str, body: Option<Value>) -> Outcome {
+        self.attempt(method, path, body.as_ref())
+            .await
+            .unwrap_or_else(Err)
+    }
+
+    /// The exit of an HTTP status other than a success: the server's `{ error, reason? }`, or one
+    /// naming where agent access is turned off.
+    fn error(&self, status: u16, value: Value) -> Exit {
+        Exit(
+            exit_code(status),
+            match value {
+                Value::Object(map) if map.get("reason") == Some(&json!(AGENT_OFF)) => {
+                    let vault = match &self.vault {
+                        Some(vault) => format!("`{vault}`"),
+                        None => "this vault".into(),
+                    };
+                    json!({
+                        "error": format!("Settings → Agents: turn on agent access for {vault}"),
+                        "reason": AGENT_OFF,
+                    })
+                }
+                Value::Object(map) if map.get("error").is_some_and(Value::is_string) => {
+                    Value::Object(map)
+                }
+                _ => json!({ "error": format!("{} answered HTTP {status}", self.origin) }),
+            },
+        )
     }
 }
 
 // --- Commands --------------------------------------------------------------------------------
 
+/// What a `note` command sends: a read, or a change the outbox keeps through an outage.
+enum Call {
+    Read(String),
+    Change(Change),
+}
+
 async fn run_note(args: NoteArgs) -> Outcome {
     // Every check that needs no server first: a refused command sends nothing.
     let mapping = mapping_here()?;
     let mapping = mapping.as_ref();
-    let (method, path, body) = match &args.command {
-        NoteCommand::Read { id } => {
-            let id = note_id(mapping, id)?;
-            (Method::GET, note_path(id, None), None)
-        }
+    let call = match &args.command {
+        NoteCommand::Read { id } => Call::Read(note_path(note_id(mapping, id)?, None)),
         NoteCommand::Write(write) => {
             let id = note_id(mapping, &write.id)?;
             let content = read_text(write.file.as_deref(), write.stdin)?.unwrap_or_default();
-            match &write.expect {
-                Some(hash) => {
-                    let hash = check_hash(hash)?;
-                    let body = json!({ "content": content, "expectedContentHash": hash });
-                    (Method::PUT, note_path(id, None), Some(body))
-                }
-                None => {
-                    let body = json!({ "id": id, "content": content });
-                    (Method::POST, agent_path(&["notes"], &[]), Some(body))
-                }
-            }
+            let mut change = match &write.expect {
+                Some(hash) => Change::new(Op::Write, id).base(check_hash(hash)?),
+                None => Change::new(Op::Create, id),
+            };
+            change.text = Some(content);
+            Call::Change(change)
         }
         NoteCommand::Create(create) => {
-            let id = note_id(mapping, &create.id)?;
-            let mut body = json!({ "id": id });
+            let mut change = Change::new(Op::Create, note_id(mapping, &create.id)?);
             if let Some(template) = &create.template {
-                body["template"] = json!(check_id(template, "Template")?);
+                change.template = Some(check_id(template, "Template")?.to_string());
             }
-            if let Some(content) = read_text(create.file.as_deref(), create.stdin)? {
-                body["content"] = json!(content);
-            }
-            (Method::POST, agent_path(&["notes"], &[]), Some(body))
+            change.text = read_text(create.file.as_deref(), create.stdin)?;
+            Call::Change(change)
         }
         NoteCommand::Patch(patch) => {
-            let id = note_id(mapping, &patch.id)?;
-            let body = json!({
-                "set": parse_set(&patch.set)?,
-                "unset": patch.unset,
-                "expectedContentHash": check_hash(&patch.expect)?,
-            });
-            (
-                Method::PATCH,
-                note_path(id, Some("frontmatter")),
-                Some(body),
-            )
+            let mut change = Change::new(Op::Patch, note_id(mapping, &patch.id)?)
+                .base(check_hash(&patch.expect)?);
+            change.set = Some(parse_set(&patch.set)?);
+            change.unset = patch.unset.clone();
+            Call::Change(change)
         }
         NoteCommand::Query(query) => {
             let folder = query.folder.trim_end_matches('/');
@@ -972,27 +1014,30 @@ async fn run_note(args: NoteArgs) -> Outcome {
             pairs.extend(query.filter.as_deref().map(|w| ("where", w)));
             pairs.extend(query.keys.as_deref().map(|k| ("keys", k)));
             pairs.extend(limit.as_deref().map(|l| ("limit", l)));
-            (Method::GET, agent_path(&["notes"], &pairs), None)
+            Call::Read(agent_path(&["notes"], &pairs))
         }
         NoteCommand::Search { query, limit } => {
             let limit = limit.map(|l| l.to_string());
             let mut pairs = vec![("q", query.as_str())];
             pairs.extend(limit.as_deref().map(|l| ("limit", l)));
-            (Method::GET, agent_path(&["notes", "search"], &pairs), None)
+            Call::Read(agent_path(&["notes", "search"], &pairs))
         }
         NoteCommand::Move { id, to } => {
-            let id = note_id(mapping, id)?;
-            let to = note_id(mapping, to)?;
-            (
-                Method::POST,
-                note_path(id, Some("move")),
-                Some(json!({ "to": to })),
-            )
+            let mut change = Change::new(Op::Move, note_id(mapping, id)?);
+            change.to = Some(note_id(mapping, to)?.to_string());
+            Call::Change(change)
         }
     };
-    server(&args.target, mapping)?
-        .call(method, &path, body)
-        .await
+    // Changes that waited for an outage go first, oldest first (card A7).
+    let outbox = Outbox::here();
+    if let Some(outbox) = &outbox {
+        outbox.flush(Which::Waiting).await;
+    }
+    let server = server(&args.target, mapping)?;
+    match call {
+        Call::Read(path) => server.call(Method::GET, &path, None).await,
+        Call::Change(change) => outbox::send(&server, outbox.as_ref(), change, mapping).await,
+    }
 }
 
 /// `/api/agent/notes/<id>[/<action>]`.

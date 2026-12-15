@@ -38,7 +38,10 @@ there is no token to type: they turn the vault on in Settings → Agents (or typ
 All commands print JSON to stdout (`--pretty` for humans), errors `{ error,
 reason? }` to stderr, and use stable exit codes: `0` ok, `1` business error
 (404, 409 conflict), `2` config or auth (no token, bad id, 401/403, server too
-old), `3` network, `4` queued (reserved).
+old), `3` network, `4` queued: Fluffmind did not answer and the change waits in the
+outbox (`reason: "queued"`, or `"pending"` when an earlier change to that note still
+waits). On exit `4`, show the user the answer (its `fallbacks`) and stop; later
+commands send it first.
 
 ```sh
 fluffmind note search "<query>" [--limit N]
@@ -68,6 +71,8 @@ echo "# New note" | fluffmind note write projects/new-note --stdin --create --se
   password — env var or `fluffmind agent login` only.
 - All writes go through the server — there is no local git step for the agent
   to perform.
+- **Never run `fluffmind outbox apply` or pass `--yes`.** A fallback (`--git`,
+  `--local`) is the user's choice; `fluffmind outbox list` and `retry` are fine.
 
 ## When MCP is appropriate
 

@@ -84,10 +84,13 @@ enum Command {
     /// the password and ends the account's sessions
     PasswordLink(PasswordLinkArgs),
     /// Read and write notes of a server's vault through its agent API (JSON on stdout; exit 0
-    /// ok, 1 business, 2 config or auth, 3 network)
+    /// ok, 1 business, 2 config or auth, 3 network, 4 queued in the outbox)
     Note(cli::NoteArgs),
     /// Keep a server's agent token for `fluffmind note` (login, status, logout)
     Agent(cli::AgentArgs),
+    /// Changes `fluffmind note` could not send while Fluffmind was down (list, retry, drop,
+    /// apply)
+    Outbox(cli::OutboxArgs),
 }
 
 #[derive(Args)]
@@ -760,6 +763,7 @@ async fn main() -> ExitCode {
         // Their own exit codes and JSON errors (`cli.rs`).
         Some(Command::Note(args)) => return cli::note(args).await,
         Some(Command::Agent(args)) => return cli::agent(args).await,
+        Some(Command::Outbox(args)) => return cli::outbox(args).await,
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

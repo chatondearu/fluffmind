@@ -1,6 +1,6 @@
 ---
 title: "feat(cli): outbox, retry with backoff, and fallbacks for unreachable instances"
-status: backlog
+status: in-progress
 priority: P1
 updated: 2026-12-15
 blocked_by: [agents-6-cli-resolution, agents-1-single-writer]
@@ -53,9 +53,16 @@ command; every fallback is reconciled through Fluffmind later and leaves nothing
 
 ## Acceptance
 
-- [ ] All of the above; `apps/docs/guide/agents.md` § "When Fluffmind is unreachable" (outbox
+- [x] All of the above; `apps/docs/guide/agents.md` § "When Fluffmind is unreachable" (outbox
       path per OS, commands, the conflict risk of each fallback).
-- [ ] cargo checks green.
+- [x] cargo checks green.
+
+Shipped notes: fallbacks are offered only for a change that carries its own text (`write`,
+`create` from text, `patch`); a template create or a move waits for Fluffmind (`retry` / `drop`),
+since it holds nothing an outage could lose. `local` is offered when the entry's origin is a
+loopback `http://` instance (its vault lives here); `apply --local` then finds the folder in the
+data dir. A flush skips the rest of one origin's entries after a network failure, not every
+origin's.
 
 ## Guard tests
 

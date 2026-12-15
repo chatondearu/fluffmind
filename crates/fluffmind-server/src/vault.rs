@@ -174,11 +174,42 @@ pub struct Vault {
 
 /// A path as the move checks compare it: where the file system folds case, case-folded and in
 /// one Unicode form (APFS takes NFC and NFD for one name).
-fn fold_path(folds_case: bool, path: &str) -> String {
+pub(crate) fn fold_path(folds_case: bool, path: &str) -> String {
     match folds_case {
         true => path.nfc().collect::<String>().to_lowercase(),
         false => path.to_string(),
     }
+}
+
+/// `raw` with top-level frontmatter keys removed and set in place, through `patch_note_file`
+/// alone (`Vault::patch_frontmatter`; the CLI's git fallback, card A7): a block it cannot patch
+/// so is `400 frontmatter-style`.
+pub(crate) fn patch_text(
+    raw: &str,
+    set: &Map<String, Value>,
+    unset: &[String],
+) -> Result<String, VaultError> {
+    let style = |why: &str| {
+        refused(
+            400,
+            "frontmatter-style",
+            &format!(
+                "The frontmatter cannot be patched in place ({why}): write the whole note instead"
+            ),
+        )
+    };
+    let mut target = match parse_note(raw).map(|note| note.frontmatter) {
+        Ok(Value::Object(map)) => map,
+        _ => return Err(style("it does not parse")),
+    };
+    for key in unset {
+        target.shift_remove(key);
+    }
+    for (key, value) in set {
+        target.insert(key.clone(), value.clone());
+    }
+    patch_note_file(raw, &raw[body_start(raw)..], Some(&target))
+        .map_err(|why| style(why.unwrap_or("it has no frontmatter block to keep")))
 }
 
 /// sha256 hex of a file's bytes: the `contentHash` of the save API.
@@ -1909,25 +1940,7 @@ impl Vault {
         check_hash(raw.as_deref(), expected)?;
         let raw = String::from_utf8(raw.unwrap_or_default())
             .map_err(|_| invalid("The note is not UTF-8 text"))?;
-        let style = |why: &str| {
-            refused(
-                400,
-                "frontmatter-style",
-                &format!("The frontmatter cannot be patched in place ({why}): write the whole note instead"),
-            )
-        };
-        let mut target = match parse_note(&raw).map(|note| note.frontmatter) {
-            Ok(Value::Object(map)) => map,
-            _ => return Err(style("it does not parse")),
-        };
-        for key in unset {
-            target.shift_remove(key);
-        }
-        for (key, value) in set {
-            target.insert(key.clone(), value.clone());
-        }
-        let patched = patch_note_file(&raw, &raw[body_start(&raw)..], Some(&target))
-            .map_err(|why| style(why.unwrap_or("it has no frontmatter block to keep")))?;
+        let patched = patch_text(&raw, set, unset)?;
         if patched != raw {
             write_atomic(&path, patched.as_bytes()).await?;
             self.index.note_changed(&path);
