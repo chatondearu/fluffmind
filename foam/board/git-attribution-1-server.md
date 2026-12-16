@@ -15,6 +15,9 @@ uses the repository's identity before a pseudonym; pseudonym `Adjective Animal N
 `<slug>@users.noreply.fluffmind.invalid`; committer `FluffMind (<host label>)
 <<instance id>@fluffmind.invalid>`.
 
+R1 a (2026-12-17): remote commits come in only when nothing is pending, and never with a conflict
+in the vault (ADR-035 § 4a).
+
 ## Goal
 
 A vault's snapshots commit one group per author, after that author's pause, with a generated
@@ -33,7 +36,12 @@ message and trailers, and never with an account email.
   idle groups only), `All` (Snapshot now, Check now, Apply, claim), shutdown (`All` commits, no
   network). One commit per group: paths ∩ `git status`, `:(literal)` pathspecs, `git add -A --
   <paths>`, `git commit --author … -F - -- <paths>`, committer env; then the dirty paths nobody
-  recorded → one commit authored by the instance (G1 a); fetch / rebase / push per PRD-053 R1.
+  recorded → one commit authored by the instance (G1 a).
+- Remote side (PRD-053 R1 a, ADR-035 § 4a): fetch every run; remote not moved → push at once;
+  moved → wait until nothing is pending, then replace `git rebase` with the in-memory replay
+  (`merge-tree --write-tree --merge-base`, `commit-tree`, then `read-tree -m -u` +
+  `update-ref` only when every commit merged cleanly); a conflict changes nothing (`diverged`);
+  `git` < 2.40 → no replay, `diverged` "update Git". Same for GitHub `auto`, Apply and the claim.
 - Status: `pending` while a path waits for its commit or a commit for its push (`notify` before
   Apply included); `saves` / `covered` go.
 - `snapshot/message.rs` (pure): subject, body, `Fluffmind-Vault:`, `Fluffmind-Via:`,
@@ -61,8 +69,12 @@ message and trailers, and never with an account email.
 - [ ] A folder delete and a folder move are authored by whoever made them; a sync-engine pull
       into a quiet vault is committed after 5 min, authored by the instance.
 - [ ] Status `pending` while one of two groups waits, and while commits are not pushed;
-      `clean` only after both. A remote that moved while another author writes behaves as
-      PRD-053 R1 decides (test).
+      `clean` only after both.
+- [ ] Remote moved while one author still writes → nothing brought in, status pending; the last
+      commit brings it in and pushes. Remote not moved → pushed at once.
+- [ ] A conflicting remote commit (sync vault, GitHub `auto`, `notify` + Apply, a claim) →
+      `diverged`; HEAD, index and every file byte-identical; no `<<<<<<<` in any file at any time
+      (the watcher sees no change). A fake `git --version` below 2.40 → `diverged`, update message.
 - [ ] `git log` never contains an account email; a pseudonym (`Quiet Otter 4821` form,
       `…@users.noreply.fluffmind.invalid`) stays the same across restarts.
 - [ ] A file written outside the app → a commit authored by `FluffMind (<host label>)`; a solo

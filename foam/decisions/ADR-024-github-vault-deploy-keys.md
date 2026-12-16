@@ -1,6 +1,6 @@
 # ADR-024 — GitHub vaults: per-vault SSH deploy keys, pinned host keys
 
-- **Status**: accepted
+- **Status**: accepted — § 4 amended 2026-12-17 by [[ADR-035-snapshot-attribution|ADR-035]] § 4a (remote commits come in through a conflict-free in-memory replay, only while no change is pending)
 - **Date**: 2026-12-08
 - **Tags**: #git #security #rust-core
 

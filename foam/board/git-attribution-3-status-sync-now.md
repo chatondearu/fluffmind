@@ -34,9 +34,11 @@ when Git is off, and readers see it (403 on `POST /api/sync/snapshot`).
 - `useSnapshotStatus`: refetch on the vault's events (throttled, ≤ 1 per 2 s) and on `reason:
   "snapshot"` (snap-1).
 - `sync.snapshot.pending` → "Modified, not synced" / "Modifié, non synchronisé".
-- Click: a sync now (`POST sync/snapshot`, busy state, a 429 shows the wait, an error toasts as
-  the palette's `snapshotNow`; the tone dot stays) in the cases PRD-053 R2 decides; in the others
-  (sync-target summary, Git off, a reader) the row keeps what R2 says. "Pending" means changes not
+- Click (PRD-053 R2 a): a sync-now button (`POST sync/snapshot`, busy state, a 429 shows the
+  wait, an error toasts as the palette's `snapshotNow`; the tone dot stays) only while the row
+  shows Git's own state (`summary.label === 'git'`), Git snapshots are on and the user can write;
+  otherwise (a sync-target summary such as "1 conflict", Git off, a reader) today's link to
+  Settings → Vault → Synchronisation. "Pending" means changes not
   committed or commits not pushed (snap-1 status).
 
 ## Acceptance
@@ -47,7 +49,7 @@ when Git is off, and readers see it (403 on `POST /api/sync/snapshot`).
       the wait, no error toast.
 - [ ] Keyboard and screen reader: a named button, focus visible, status change announced
       (`aria-live` polite).
-- [ ] A reader, a vault with Git off and a row showing a sync-target summary ("1 conflict") behave
-      as R2 says (tests); `sync.spec.ts` and `tree-move.spec.ts` pass with the gap.
+- [ ] A reader, a vault with Git off and a row showing a sync-target summary ("1 conflict") keep
+      the link to Settings (tests); `sync.spec.ts` and `tree-move.spec.ts` pass with the gap.
 - [ ] `shell.footer` parity test updated and passing on the `app` target; `cda-design-loop` run;
       `pnpm lint|typecheck|test` green.
