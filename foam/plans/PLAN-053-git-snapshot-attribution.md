@@ -50,19 +50,48 @@ trailers. The sidebar shows "Modified, not synced" from the first write and sync
   `Via::{Web, Agent(String), Device(String)}`); `send_quiet` passes it with the event's path(s) and
   change to `Snapshotter::touched(actor, change)`. Handlers already know the caller (`Member`,
   `SoloSession`, `AgentAuth`, device session); the emit helpers (`emit`, `emit_moved`,
-  `emit_file_moved`, `emit_agent`) take the actor. `emit_from_sync` and the watcher pass none.
+  `emit_file_moved`, `emit_agent`) take the actor.
+- Every emit names its paths. Today folder create and delete (`api.rs` `create_folder`,
+  `delete_folder`) emit `tree` with no id: they pass the folder path, recorded as a folder entry
+  (its pathspec covers every file under it, deletions included). A folder move records `from` and
+  `to` the same way.
+- Unattributed writes: `emit_from_sync` (sync-engine pulls) passes the actor `Instance`, which is
+  an author like the others: its own 5-min timer (today these writes arm the 2-min debounce, so a
+  pull into a quiet vault still gets committed). Files changed outside the app (watcher) arm
+  nothing, as today: they are committed by the next run (G1 a).
 - `snapshot.rs`: `State` gains `pending: BTreeMap<String, Touch>` (`Touch { author, others,
-  via, kind, from }`, keyed by vault path; a move records `from` → `to` and each rewritten note
-  under the mover) and `authors: HashMap<AuthorKey, Activity>` (`last_write`, `active_since`).
-  `touched` resets that author's 5-min timer; a timer that fires checks the author's
-  `last_write` (same token pattern as today's `saves` counter); after `active_since` + 1 h the
-  timer is 30 s. `run` (Snapshot now, shutdown) commits every group; a timer commits its author's
-  group only. Each group: under the vault write lock, `git add -A -- <paths>` (with
-  `EXCLUDE_TEMP`), `git commit --author=<ident> -F -` (message on stdin) with
-  `GIT_COMMITTER_NAME/EMAIL` set; drop the group's entries after the commit; then one
-  fetch/rebase/push as today. Then any dirty path left (`git status --porcelain`, nobody
-  recorded it: edits outside the app, sync pulls, a crash) is one last commit authored by the
-  instance identity, with a generated message (G1 a; `Fluffmind-Via` omitted).
+  via, kind, from, folder }`, keyed by vault path; a move records `from` → `to` and each rewritten
+  note under the mover) and `authors: HashMap<AuthorKey, Activity>` (`last_write`,
+  `active_since`). `touched` resets that author's 5-min timer; a timer that fires checks the
+  author's `last_write` (same token pattern as today's `saves` counter); after `active_since` +
+  1 h the timer is 30 s.
+- Two run scopes, each caller named:
+  - `Due` — an author's timer and the GitHub periodic check (`start_updates`): commit only the
+    groups whose author is idle (timer elapsed); never a group of an author still writing (A5).
+  - `All` — Snapshot now (`POST /api/sync/snapshot`, `/core/v1/…/snapshot`), Check now, Apply,
+    and the claim's pending commit (`claim_with`): every group, then the unattributed rest. These
+    are explicit user actions (A6: "sync now").
+  - Shutdown (`server::Handle` drain: window close, Ctrl+C, agent-service handover) runs `All`'s
+    commits **without network** (no fetch, rebase or push: a GitHub fetch may take 10 min); the
+    status then says not synced and the next run pushes.
+- Each group, under the vault write lock: its paths are intersected with `git status --porcelain
+  -z -- . EXCLUDE_TEMP` (a note created then deleted, or an ignored path, is dropped, never an
+  error; a folder entry keeps the status paths under it); the rest is passed as literal pathspecs
+  (`:(literal)<path>`, so `[`, `*`, `?` in a name never match another author's file): `git add
+  -A -- <paths>` then `git commit -q --no-verify --author=<ident> -F - -- <paths>` (message on
+  stdin; the pathspec on the commit too, as `commit_pending` does today with `.`, so nothing
+  staged in an enclosing repository — PRD-052's `foam/` inside a project — is ever committed),
+  `GIT_COMMITTER_NAME/EMAIL` set; then drop the group's entries. Then, in every run, the dirty
+  paths no entry of `pending` names (nobody recorded them: edits outside the app, a crash; a path
+  an active author holds is never among them) are one last commit authored by the instance,
+  generated message, the same literal pathspecs (G1 a; `Fluffmind-Via` omitted).
+- Fetch, rebase and push after the commits: per PRD-053 R1 (other authors' files may still be
+  modified, and `rebase --no-autostash` refuses a dirty tree; a Git `sync` vault without GitHub
+  rebases on every run today, `snapshot.rs` `sync`).
+- Status (`Status.status`): `pending` while `pending` holds any path, the tree has a change
+  nobody recorded, or (snapshots that push) `HEAD` is ahead of `origin/<branch>` — commits not
+  pushed, `notify` mode waiting for Apply included; `clean` only when none holds. The
+  `saves` / `covered` counters go (one group's commit no longer covers everything).
 - `snapshot/message.rs` (pure): `message(group) -> String`: subject from verbs + sorted paths
   (3 named, `and N more`, ≤ 72 chars, cut on a path boundary), body listing all when cut, then
   `Fluffmind-Vault:`, `Fluffmind-Via:` (one per distinct via, token / device names stripped of
@@ -80,8 +109,6 @@ trailers. The sidebar shows "Modified, not synced" from the first write and sync
   `GIT_COMMITTER_NAME/EMAIL`; the claim commit keeps its own message.
 - After any snapshot run `AppState` emits `VaultEvent { change: "snapshot" }` → `/api/events`
   `reason: "snapshot"` (relayed by RS4 like any event).
-- Shutdown: `server::Handle` drain calls `run()` on every snapshotter before closing vaults
-  (desktop close flow, Ctrl+C, agent-service handover).
 - `fluffmind mcp` (stdio) and `/core/v1` writes: actor = the owner, via `agent stdio` /
   `web` (core bearer) — only where those processes run snapshots.
 
@@ -97,15 +124,21 @@ trailers. The sidebar shows "Modified, not synced" from the first write and sync
 
 ### snap-3 — status and Sync now
 
-- `api.rs` `snapshot_now`: a 10 s gap per vault (reuse `manual_slot` with a new `Manual::Snapshot`
-  slot, for every vault, not only GitHub ones) → `429 { retryAfter }`; the palette and Settings
-  "Snapshot now" show the wait too.
+- `api.rs` `snapshot_now`: a 10 s gap per vault → `429 { retryAfter }`; the palette and Settings
+  "Snapshot now" show the wait too. `manual_slot` returns early without a remote today and its
+  gap lives in `Remote::manual_gap`: the gap moves to the `Snapshotter` (from
+  `Config::github_manual_gap`, renamed for every vault) and `Manual::Snapshot` is a third slot.
+- Existing e2e: `e2e/parity/tree-move.spec.ts` (two `POST /api/sync/snapshot` a few seconds
+  apart, each expecting `ok()`) retries after a 429's `retryAfter`; any other spec posting it
+  twice likewise (grep `sync/snapshot` under `e2e/`).
 - `useSnapshotStatus` refreshes `GET /api/sync-status` on the vault's events (`vaultEvent`
   listener, throttled to 1 per 2 s) and on `reason: "snapshot"`.
-- `pending` reads "Modified, not synced" (`sync.snapshot.pending`, EN + FR); the row becomes a
-  button that `POST`s `sync/snapshot` (busy state, 429 → wait shown, error toast as the
-  palette's), keeping its tone dot; Settings stays reachable from the footer's Settings link and
-  the palette. `shell.footer` parity test updated to the new behaviour (app target).
+- `pending` reads "Modified, not synced" (`sync.snapshot.pending`, EN + FR): changes not committed,
+  or commits not pushed (snap-1's status).
+- The row (`VaultSidebar.vue`) also sums up sync targets ("1 conflict", read by
+  `e2e/parity/sync.spec.ts`), shows when Git is off, and readers see it (403 on the write route):
+  what a click does in each case follows PRD-053 R2. The `shell.footer` and `sync.spec.ts`
+  parity tests updated and passing (app target).
 
 ## Tasks
 
@@ -126,6 +159,11 @@ trailers. The sidebar shows "Modified, not synced" from the first write and sync
 | Author string injection (`\n`, `<`) into `--author` / trailers | Sanitized at write (profile) and at use; arguments only, message on stdin. |
 | Timers per author leak | One timer task per author at a time; entry dropped when its group commits. |
 | Rebase conflicts (GitHub `auto`) now see several commits | Same rebase path; `diverged` unchanged. |
+| Rebase refused while other authors' files are modified | PRD-053 R1; test with two authors and a moved remote. |
+| A user's staged files in an enclosing repository land in a FluffMind commit | Pathspec on every `git commit`; test with a staged file outside the vault. |
+| A name with `[`, `*`, `?` globs over another author's file; a vanished path fails the group | `:(literal)` pathspecs, intersected with `git status` first. |
+| A periodic check commits mid-typing | Only `Due` groups from timers and `start_updates`; `All` only from explicit actions. |
+| Shutdown blocked by a slow fetch | Shutdown commits without network. |
 
 ## Test plan
 
@@ -133,13 +171,19 @@ trailers. The sidebar shows "Modified, not synced" from the first write and sync
 - [ ] `tests/` snapshot integration: two users → two commits with their `--author` and the
       instance committer; shared path → `Co-authored-by`; agent token → owner + `agent <name>`;
       idle 5 min / 1 h + 30 s with test durations (`Config` overrides, as `DEFAULT_IDLE` today);
-      Snapshot now commits all; shutdown flush; a file written outside the app → instance-authored
-      commit; solo with a repo identity → that identity; pseudonym format and stability; account
-      email never in `git log`.
-- [ ] snap-3: 429 within 10 s (route test).
+      Snapshot now commits all; the GitHub periodic check commits an idle author's group but not
+      an active author's; shutdown commits without fetching; a file written outside the app →
+      instance-authored commit; a sync-engine pull in a quiet vault gets committed; folder delete
+      and folder move attributed to their author; a note created then deleted before the commit,
+      an ignored path and a name with `[` / `*` (literal pathspec) do not fail or widen the group;
+      a file staged in an enclosing repository stays out of every commit; two authors with a moved
+      remote per R1; status `pending` while one of two groups waits, and while commits are not
+      pushed (`sync`, `notify` before Apply); solo with a repo identity → that identity; pseudonym
+      format and stability; account email never in `git log`.
+- [ ] snap-3: 429 within 10 s (route test); `tree-move.spec.ts` passes with the gap.
 - [ ] snap-2: route tests, Vitest for the form helpers, app-only e2e of Settings → Account.
-- [ ] snap-3: Vitest for the label / tone, `shell.footer` parity test (pending after a save, clean
-      after a click).
+- [ ] snap-3: Vitest for the label / tone / click rule (R2), `shell.footer` parity test (pending
+      after a save, clean after a click), `sync.spec.ts` conflict row unchanged, a reader's row.
 
 ## Verification
 

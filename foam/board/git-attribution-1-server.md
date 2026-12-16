@@ -2,7 +2,7 @@
 title: "feat(server): per-author snapshot commits, generated messages, quiet idle windows"
 status: ready
 priority: P1
-updated: 2026-12-16
+updated: 2026-12-17
 github_issue: 364
 ---
 
@@ -24,19 +24,25 @@ message and trailers, and never with an account email.
 
 - `server.rs`: `Actor { user, via }` on `VaultEvent`, passed by every emit helper from the
   caller (`Member`, `SoloSession`, `AgentAuth`, device session); `send_quiet` →
-  `Snapshotter::touched(actor, change)`.
-- `snapshot.rs`: attribution map (path → last author, other authors, via, kind, move source),
-  per-author 5 min idle timer, 30 s pause after 1 h of continuous writes (durations overridable
-  in tests), one commit per group (`git add -A -- <paths>`, `--author`, committer env, message on
-  stdin), one push per run; dirty paths nobody recorded → one last commit authored by the
-  instance (G1 a).
+  `Snapshotter::touched(actor, change)`. Folder create / delete (`api.rs`, today `tree` with no
+  id) and folder moves pass their folder path; `emit_from_sync` passes the `Instance` actor (its
+  own idle timer).
+- `snapshot.rs`: attribution map (path → last author, other authors, via, kind, move source,
+  folder flag), per-author 5 min idle timer, 30 s pause after 1 h of continuous writes (durations
+  overridable in tests). Run scopes (PLAN-053 § snap-1): `Due` (timers, GitHub periodic check:
+  idle groups only), `All` (Snapshot now, Check now, Apply, claim), shutdown (`All` commits, no
+  network). One commit per group: paths ∩ `git status`, `:(literal)` pathspecs, `git add -A --
+  <paths>`, `git commit --author … -F - -- <paths>`, committer env; then the dirty paths nobody
+  recorded → one commit authored by the instance (G1 a); fetch / rebase / push per PRD-053 R1.
+- Status: `pending` while a path waits for its commit or a commit for its push (`notify` before
+  Apply included); `saves` / `covered` go.
 - `snapshot/message.rs` (pure): subject, body, `Fluffmind-Vault:`, `Fluffmind-Via:`,
   `Co-authored-by:`.
 - Migration: table `git_identity` (`NULL` user = solo owner); identity = profile field, then
   (solo) the repository's `user.name` / `user.email`, else a pseudonym + noreply email generated
   at first need (G2–G4); committer env from the instance id and host label (G3).
-- SSE `reason: "snapshot"` after every run; shutdown (`server::Handle` drain) commits every group.
-  (The 10 s gap on `POST /api/sync/snapshot` is snap-3's.)
+- SSE `reason: "snapshot"` after every run. (The 10 s gap on `POST /api/sync/snapshot` is
+  snap-3's.)
 
 ## Acceptance
 
@@ -46,8 +52,17 @@ message and trailers, and never with an account email.
 - [ ] An agent token write → author = the token's owner, `Fluffmind-Via: agent <token name>`; a
       device write → `Fluffmind-Via: device <label>`; a browser write → `web`.
 - [ ] A move commits the move and its link rewrites together, `Move a → b` in the subject.
-- [ ] No commit while an author keeps writing within 5 min; after 1 h of writes, a 30 s pause
-      commits; Snapshot now and shutdown commit every group.
+- [ ] No commit while an author keeps writing within 5 min, the GitHub periodic check included;
+      after 1 h of writes, a 30 s pause commits; Snapshot now, Check now, Apply and Claim writer
+      commit every group; shutdown commits every group without fetching or pushing.
+- [ ] A file staged in an enclosing repository never enters a commit; a note created then
+      deleted before the commit, an ignored path and a name holding `[` or `*` neither fail the
+      group nor take another author's file.
+- [ ] A folder delete and a folder move are authored by whoever made them; a sync-engine pull
+      into a quiet vault is committed after 5 min, authored by the instance.
+- [ ] Status `pending` while one of two groups waits, and while commits are not pushed;
+      `clean` only after both. A remote that moved while another author writes behaves as
+      PRD-053 R1 decides (test).
 - [ ] `git log` never contains an account email; a pseudonym (`Quiet Otter 4821` form,
       `…@users.noreply.fluffmind.invalid`) stays the same across restarts.
 - [ ] A file written outside the app → a commit authored by `FluffMind (<host label>)`; a solo

@@ -2,7 +2,7 @@
 title: "feat(web): live Git status, Modified not synced, sync now on click"
 status: ready
 priority: P1
-updated: 2026-12-16
+updated: 2026-12-17
 github_issue: 366
 blocked_by: [git-attribution-1-server]
 ---
@@ -19,18 +19,25 @@ commits (and pushes) now.
 ## Today
 
 `VaultSidebar.vue`'s status row (`data-testid="snapshot-status"`, parity item `shell.footer`)
-reads `GET /api/sync-status` once on mount and links to Settings → Vault → Synchronisation.
+reads `GET /api/sync-status` once on mount and links to Settings → Vault → Synchronisation. It
+also sums up the vault's sync targets ("1 conflict", read by `e2e/parity/sync.spec.ts`), shows
+when Git is off, and readers see it (403 on `POST /api/sync/snapshot`).
 
 ## Scope
 
-- Server: `POST /api/sync/snapshot` gets a 10 s gap per vault (`manual_slot`, new
-  `Manual::Snapshot`, every vault) → `429 { retryAfter }` (maintainer OK, 2026-12-16).
+- Server: `POST /api/sync/snapshot` gets a 10 s gap per vault → `429 { retryAfter }` (maintainer
+  OK, 2026-12-16). `manual_slot` returns early without a remote and its gap is
+  `Remote::manual_gap`: move the gap to the `Snapshotter` (config renamed for every vault) and add
+  `Manual::Snapshot`.
+- `e2e/parity/tree-move.spec.ts` posts `/api/sync/snapshot` twice a few seconds apart expecting
+  `ok()`: retry after the 429's `retryAfter`; check `e2e/parity/github.spec.ts` (one post) too.
 - `useSnapshotStatus`: refetch on the vault's events (throttled, ≤ 1 per 2 s) and on `reason:
   "snapshot"` (snap-1).
 - `sync.snapshot.pending` → "Modified, not synced" / "Modifié, non synchronisé".
-- The row becomes a button: `POST sync/snapshot`, busy state, a 429 shows the wait, an error
-  toasts as the palette's `snapshotNow`; the tone dot stays. Settings stays reachable from the
-  footer's Settings and the palette.
+- Click: a sync now (`POST sync/snapshot`, busy state, a 429 shows the wait, an error toasts as
+  the palette's `snapshotNow`; the tone dot stays) in the cases PRD-053 R2 decides; in the others
+  (sync-target summary, Git off, a reader) the row keeps what R2 says. "Pending" means changes not
+  committed or commits not pushed (snap-1 status).
 
 ## Acceptance
 
@@ -40,5 +47,7 @@ reads `GET /api/sync-status` once on mount and links to Settings → Vault → S
       the wait, no error toast.
 - [ ] Keyboard and screen reader: a named button, focus visible, status change announced
       (`aria-live` polite).
+- [ ] A reader, a vault with Git off and a row showing a sync-target summary ("1 conflict") behave
+      as R2 says (tests); `sync.spec.ts` and `tree-move.spec.ts` pass with the gap.
 - [ ] `shell.footer` parity test updated and passing on the `app` target; `cda-design-loop` run;
       `pnpm lint|typecheck|test` green.
