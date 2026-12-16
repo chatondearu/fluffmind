@@ -2,12 +2,14 @@
 title: "feat: edit a vault HTML file with CodeMirror"
 status: backlog
 priority: P2
-updated: 2026-12-14
+updated: 2026-12-17
+github_issue: 377
 blocked_by: [html-pages-view]
 ---
 
 Epic: [[epic-html-pages]] · PRD [[../prd/PRD-051-html-pages-and-sharing|PRD-051]] § edit ·
-ADR [[../decisions/ADR-033-html-pages-sandbox|ADR-033]] § Amends. Size S.
+ADR [[../decisions/ADR-033-html-pages-sandbox|ADR-033]] § Amends · Plan
+[[../plans/PLAN-051-html-pages|PLAN-051]] § 2. Size S.
 
 ## Goal
 

@@ -1,7 +1,8 @@
 # ADR-033 — Vault HTML runs sandboxed on the app origin
 
-- **Status**: proposed
+- **Status**: accepted (maintainer 2026-12-17)
 - **Date**: 2026-12-14 (H15b added 2026-12-15)
+- **Plan**: [[../plans/PLAN-051-html-pages|PLAN-051]]
 - **Tags**: #architecture #security
 - **PRD**: [[../prd/PRD-051-html-pages-and-sharing|PRD-051]] · Board: [[../board/epic-html-pages|epic-html-pages]]
 - **Research**: [[../research/html-pages-and-sharing|HTML pages and sharing]] § A.3, § A.5, § Decisions (maintainer H1a–H14a, 2026-12-14; H15b, 2026-12-15)

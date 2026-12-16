@@ -4,7 +4,9 @@
 - **GitHub**: [PR #347](https://github.com/chatondearu/fluffmind/pull/347)
 - **Date**: 2026-12-14
 - **Tags**: #product #security
-- **ADR**: [[../decisions/ADR-033-html-pages-sandbox|ADR-033]] (proposed)
+- **ADR**: [[../decisions/ADR-033-html-pages-sandbox|ADR-033]] (accepted 2026-12-17)
+- **Plan**: [[../plans/PLAN-051-html-pages|PLAN-051]]
+- **Issues**: view #376, edit #377, share #378, bridge #379, storage #380
 - **Board**: [[../board/epic-html-pages|epic-html-pages]]
 - **Research**: [[../research/html-pages-and-sharing|HTML pages and sharing]]
 
@@ -148,4 +150,5 @@ None.
 
 ## Implementation pointer
 
-Slices are the epic card. This change does not add a plan file.
+Slices are the epic card. Plan: [[../plans/PLAN-051-html-pages|PLAN-051]] (the bridge slice is
+two cards there: bridge, then storage).
