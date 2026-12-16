@@ -572,7 +572,7 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   module's schema fields, `encrypt`) run through one engine over a
   `SyncBackend` (`sync/mod.rs`; `sync::BACKENDS`: `sync/webdav.rs` (card sync-2: PROPFIND `Depth: infinity`
   else a `Depth: 1` walk, `If-None-Match: *` / `If-Match`, `MKCOL` on a missing parent (409, or
-  Apache's 403 / 500), `MOVE` with `Overwrite: F`; `tests/webdav.rs` runs an in-process fake and,
+  Apache's 403 / 500, or sabre/dav's 404 to a `PUT`), `MOVE` with `Overwrite: F`; `tests/webdav.rs` runs an in-process fake and,
   with `FLUFFMIND_TEST_WEBDAV_URL`, CI's Apache container) and `sync/s3.rs`; the `folder` test backend,
   `sync/folder.rs`, only with `Config::test_module`). A vault has one two-way source (Git `sync`, its
   GitHub repository, or one `mode = "sync"` target; `config::check_two_way`, at start and on every

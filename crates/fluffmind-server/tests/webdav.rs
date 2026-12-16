@@ -43,6 +43,8 @@ struct Dav {
     /// A missing parent folder answers 403 to a `PUT` and 500 to a `MOVE`, not 409 (Apache
     /// 2.4.37).
     apache_missing_parent: bool,
+    /// A missing parent folder answers 404 to a `PUT` (sabre/dav: Nextcloud, ownCloud).
+    sabre_missing_parent: bool,
     /// `If-None-Match: *` is ignored: a create-only PUT replaces an existing file.
     ignore_if_none_match: bool,
     /// Another device creates this path just before a `MOVE` onto it.
@@ -219,10 +221,13 @@ impl Dav {
                     return status(StatusCode::FORBIDDEN);
                 }
                 if !self.dirs.contains(parent(&path)) {
-                    return status(match self.apache_missing_parent {
-                        true => StatusCode::FORBIDDEN,
-                        false => StatusCode::CONFLICT,
-                    });
+                    return status(
+                        match (self.apache_missing_parent, self.sabre_missing_parent) {
+                            (true, _) => StatusCode::FORBIDDEN,
+                            (_, true) => StatusCode::NOT_FOUND,
+                            _ => StatusCode::CONFLICT,
+                        },
+                    );
                 }
                 if !self.preconditions(&path, headers) {
                     return status(StatusCode::PRECONDITION_FAILED);
@@ -728,6 +733,47 @@ async fn a_refused_recursive_listing_walks_folder_by_folder() {
     .await;
     round_trip(&server).await;
     assert!(server.dav().depth1 > 0);
+}
+
+/// sabre/dav's answer: a 404 (`PUT`) into a missing folder, the target's folder included.
+#[tokio::test]
+async fn round_trip_on_a_server_that_answers_404_into_a_missing_folder() {
+    round_trip(&Server::fake(|dav| dav.sabre_missing_parent = true).await).await;
+}
+
+/// Owner report 2026-12-16 (beta.9): with the target's folder already there, only the vault
+/// root synced, every note in a sub-folder failed "not found". A remote left so by beta.9 (the
+/// root synced, no sub-folder made) gets its folders on the next run.
+#[tokio::test]
+async fn notes_in_nested_folders_sync_both_ways() {
+    for sabre in [false, true] {
+        let server = Server::fake(|dav| {
+            dav.sabre_missing_parent = sabre;
+            dav.dirs.insert("vault".into());
+        })
+        .await;
+        let env = Env::new();
+        let remote = Remote::new(&server, "vault");
+        env.write("a.md", "# A\n");
+        env.write("projets/x/index.md", "# X\n");
+        env.target(&server, "vault", "sync", PASSWORD).await;
+        let outcome = env.ok().await;
+        assert_eq!(outcome["summary"]["pushed"], 2, "{sabre}: {outcome}");
+        assert_eq!(remote.get("projets/x/index.md").await.unwrap(), "# X\n");
+
+        env.write("mes projets/été/note.md", "# Été\n");
+        let outcome = env.ok().await;
+        assert_eq!(outcome["summary"]["pushed"], 1, "{sabre}: {outcome}");
+        assert_eq!(
+            remote.get("mes projets/été/note.md").await.unwrap(),
+            "# Été\n"
+        );
+
+        remote.put("d'ailleurs/très/loin.md", "there\n").await;
+        let outcome = env.ok().await;
+        assert_eq!(outcome["summary"]["pulled"], 1, "{sabre}: {outcome}");
+        assert_eq!(env.read("d'ailleurs/très/loin.md").unwrap(), "there\n");
+    }
 }
 
 #[tokio::test]

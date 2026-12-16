@@ -832,3 +832,28 @@ async fn an_encrypted_file_at_the_cap_is_pulled_whole() {
     assert!(skipped.is_none_or(Vec::is_empty), "{outcome}");
     assert!(b.read("big.pdf").unwrap() == big);
 }
+
+/// Owner report 2026-12-16 (WebDAV): notes in sub-folders never synced. S3 has no folders to
+/// make; this keeps nested keys (two levels, a space, an accent) synced both ways.
+#[tokio::test]
+async fn notes_in_nested_folders_sync_both_ways() {
+    let (fake, endpoint) = fake_store().await;
+    let env = Env::new();
+    env.write("a.md", "# A\n");
+    env.write("projets/x/index.md", "# X\n");
+    env.write("mes projets/été/note.md", "# Été\n");
+    env.fake_target("sync", &endpoint).await;
+    let outcome = env.run().await;
+    assert_eq!(outcome["status"], "ok", "{outcome}");
+    assert_eq!(outcome["summary"]["pushed"], 3, "{outcome}");
+    assert_eq!(remote(&fake, "projets/x/index.md").unwrap(), b"# X\n");
+    assert_eq!(
+        remote(&fake, "mes projets/été/note.md").unwrap(),
+        "# Été\n".as_bytes()
+    );
+
+    remote_write(&fake, "d'ailleurs/très/loin.md", b"there\n");
+    let outcome = env.run().await;
+    assert_eq!(outcome["summary"]["pulled"], 1, "{outcome}");
+    assert_eq!(env.read("d'ailleurs/très/loin.md").unwrap(), b"there\n");
+}
