@@ -101,7 +101,11 @@ gets commits nobody can read.
   ever reaches a note, not even for a moment. How (ADR-035 § 4a): the local commits are replayed
   on the remote branch in memory (`git merge-tree --write-tree`, one commit at a time, then
   `git commit-tree`), without touching the work tree; only a replay that merged every commit
-  cleanly moves the branch and updates the files (a checkout of the result onto the clean tree).
+  cleanly moves the branch and updates the files (a checkout of the result onto the clean tree),
+  and that checkout is journaled (ADR-035 § 4b): if it is cut short (disk full, crash, timeout)
+  or the branch move fails, it is finished on the spot or at the next start before anything is
+  committed; if a file was edited in between, nothing is touched or committed and the status asks
+  for attention — a half update is never committed.
   A replay that meets a conflict stops before anything changed: files, branch and index stay as
   they were, nothing is pushed, status `diverged` ("Local and remote changes conflict: local
   commits kept"), as today's message. A host `git` too old for in-memory merges (`merge-tree
@@ -140,7 +144,10 @@ gets commits nobody can read.
       events and after a snapshot (new SSE `reason: "snapshot"`); click → sync now per R2, 10 s
       gap (429 + `retryAfter`).
 - [ ] F8 No Git conflict marker ever appears in a vault file (R1 a): remote commits come in only
-      through a conflict-free in-memory replay; a conflict leaves everything as it was.
+      through a conflict-free in-memory replay; a conflict leaves everything as it was; an
+      interrupted checkout is finished or held, never committed half-done.
+- [ ] F9 A folder create, delete or move never commits another author's file under that folder:
+      each path belongs to its most specific pending entry.
 - [ ] F7 GitHub vaults, `sync` vaults, the writer marker (ADR-034 § 5), the tree caps (ADR-026 § 7)
       and the `diverged` / `foreign-writer` handling keep working per commit group; a remote that
       moved while another author is still writing follows R1.
