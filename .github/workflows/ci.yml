@@ -6,9 +6,12 @@ on:
     branches:
       - main
     # Card and doc commits Fluffmind pushes (ADR-034 § 10) run nothing; a push that also
-    # changes other files still runs. PRs always run every job.
-    paths-ignore:
-      - 'foam/**'
+    # changes other files still runs. PRs always run every job. The UI epic stays in: the
+    # parity suite's meta.spec.ts checks its checklist against e2e/parity/status.json.
+    paths:
+      - '**'
+      - '!foam/**'
+      - 'foam/board/epic-ui-redesign.md'
   pull_request:
 
 # Cancel superseded runs on the same ref (e.g. force-push to a PR branch).
