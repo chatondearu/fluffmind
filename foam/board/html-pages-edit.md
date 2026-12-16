@@ -9,7 +9,9 @@ blocked_by: [html-pages-view]
 
 Epic: [[epic-html-pages]] · PRD [[../prd/PRD-051-html-pages-and-sharing|PRD-051]] § edit ·
 ADR [[../decisions/ADR-033-html-pages-sandbox|ADR-033]] § Amends · Plan
-[[../plans/PLAN-051-html-pages|PLAN-051]] § 2. Size S.
+[[../plans/PLAN-051-html-pages|PLAN-051]] § 2. Size S. Open at intake: a file with mixed line
+endings (refuse to edit, or save with one ending). The 25 MiB cap counts the decoded text; the
+remote relay needs the same body bound (PLAN-051 § 2).
 
 ## Goal
 

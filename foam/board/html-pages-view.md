@@ -41,7 +41,8 @@ Research § D `html-pages-view`, updated for H4b, H5b and H8b:
       device-route rows (a device credential may read, `Need::Ui`).
 - [ ] A test asserts `allow-same-origin` is absent from the iframe sandbox and from the CSP.
 - [ ] A browser test (Chromium, and WebKitGTK if the window build is in CI) asserts access to
-      `parent` throws, and that a `fetch` of the vault API from the page does not send the
-      session cookie (H4b).
+      `parent` throws, and that a `fetch` of the vault API from the page does not reach it with the
+      session (H4b). On the `http://127.0.0.1` parity instances `connect-src https:` blocks that
+      fetch: assert the block and that no request arrives (PLAN-051 § 1).
 - [ ] Desktop window load of the frame (`desktop::route` unchanged).
 - [ ] Remote proxy: the browser-facing response carries the local CSP, not the upstream one.

@@ -22,7 +22,10 @@ Public pages have no bridge.
 
 PRD-051 does not answer these; grill the maintainer before coding: whose grant it is (per user, or
 for every reader of the vault), which read methods the bridge offers (note text only, or
-attachments too), and whether a grant follows a move of the page or of the granted file.
+attachments too), whether a grant follows a move of the page or of the granted file, and whether
+grants work on a remote vault (device route + relay) or stay local-only. Today a
+`/api/vaults/{vault}/pages/…` route falls to `Need::Vault(_, Owner)`, not a device route, not
+relayed: the card adds an explicit `need` branch (PLAN-051 § 4).
 
 ## Done when
 

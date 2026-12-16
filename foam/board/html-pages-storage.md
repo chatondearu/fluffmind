@@ -20,7 +20,9 @@ browser `localStorage`, and not `allow-same-origin`.
 ## Open at intake
 
 PRD-051 does not answer these; grill the maintainer before coding: the quota size, whether the
-store is per user or shared per page, and what happens to it when the page moves or is deleted.
+store is per user or shared per page, what happens to it when the page moves or is deleted, and
+whether it works on a remote vault (device route + relay) or stays local-only (PLAN-051 § 5: the
+route class is set by the card, not the `Owner` fallback).
 
 ## Done when
 

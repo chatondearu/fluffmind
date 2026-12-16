@@ -2,7 +2,7 @@
 
 #architecture #product #security
 
-- **Status**: decided 2026-12-14 (H1a–H14a) and 2026-12-15 (H15b). Maintainer answers are § Decisions below (verbatim). Recorded in [[../prd/PRD-051-html-pages-and-sharing|PRD-051]] and [[../decisions/ADR-033-html-pages-sandbox|ADR-033]] (proposed). Cards: [[../board/epic-html-pages|epic-html-pages]].
+- **Status**: decided 2026-12-14 (H1a–H14a) and 2026-12-15 (H15b). Maintainer answers are § Decisions below (verbatim). Recorded in [[../prd/PRD-051-html-pages-and-sharing|PRD-051]] and [[../decisions/ADR-033-html-pages-sandbox|ADR-033]] (accepted 2026-12-17). Plan: [[../plans/PLAN-051-html-pages|PLAN-051]]. Cards: [[../board/epic-html-pages|epic-html-pages]].
 - **Date**: 2026-12-14
 - **Request** (maintainer): (A) open a vault `.html` file and **run** it (inline scripts and styles, a self-contained page; external imports not required), without endangering the FluffMind session. (B) share pages (HTML, maybe notes) publicly (anyone with the link) or with other users, read or write.
 - **Read**: [[../decisions/ADR-021-rust-core-single-binary|ADR-021]], [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]], [[../decisions/ADR-026-vault-attachments|ADR-026]], [[../decisions/ADR-027-native-desktop-window|ADR-027]], [[../decisions/ADR-029-attachments-next-to-notes|ADR-029]], [[../decisions/ADR-030-codemirror-markdown-source-view|ADR-030]], [[../decisions/ADR-031-modules-and-sync-engine|ADR-031]], [[../decisions/ADR-032-plugin-runtime-wasm-components|ADR-032]] § 6, [[plugin-tech-comparison|plugin technology comparison]] § 5, root `DESIGN.md` (no HTML-page pattern there).
