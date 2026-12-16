@@ -6,6 +6,7 @@ updated: 2026-12-16
 github_issue: 372
 blocked_by:
   - history-2-api-restore
+  - history-3-trash-api
 ---
 
 Epic: [[epic-note-history]] · PRD [[../prd/PRD-054-note-history-and-trash|PRD-054]] (F10, F8) ·
@@ -24,7 +25,8 @@ From a note, see who changed it and when, read or compare an old version and res
 - Restore: confirm, editor flush, `expectedContentHash`, reload; 409 shown as the editor's
   conflict; hidden for `read`.
 - Owners: "Delete this version" and "Clear history" (confirm; H8 b).
-- A remote vault whose `server.history` is not `true` (older server) shows no History entry.
+- A remote vault whose `server.history` is not `true` (older server) shows no History entry
+  (the flag ships with [[history-3-trash-api]]).
 - Settings → Vault → History: retention (30 / 90 / 365 days / Unlimited / custom), owners only.
 - i18n EN + FR, DESIGN.md tokens, mobile primary controls at the bottom.
 
