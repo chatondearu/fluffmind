@@ -18,7 +18,7 @@ remote relay needs the same body bound (PLAN-051 § 2).
 A writer saves a vault `.html` / `.htm` file from a CodeMirror HTML mode. That PR amends ADR-030
 (H7b). A reader does not see the editor.
 
-## Done when
+## Acceptance
 
 Research § D `html-pages-edit`, with H7b instead of a textarea, and the 25 MiB cap (H8b):
 

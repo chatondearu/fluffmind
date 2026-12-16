@@ -18,7 +18,7 @@ An owner publishes one HTML file with a revocable read-only link. The stranger h
 The page never runs at a URL that holds the long-lived token (H15b). Anonymous write does not
 exist (H11a).
 
-## Done when
+## Acceptance
 
 Research § D `html-pages-share`, with H10 a+b (expiry is a choice, including "until revoked")
 and H15b:

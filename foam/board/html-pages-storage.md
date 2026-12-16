@@ -24,7 +24,7 @@ store is per user or shared per page, what happens to it when the page moves or 
 whether it works on a remote vault (device route + relay) or stays local-only (PLAN-051 § 5: the
 route class is set by the card, not the `Owner` fallback).
 
-## Done when
+## Acceptance
 
 - [ ] Bridge methods for get, set, remove and list keys. The parent calls the server with the
       session; the page never receives it.
