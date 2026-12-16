@@ -14,7 +14,8 @@ PRD: [[../prd/PRD-053-git-snapshot-attribution|PRD-053]] · Plan:
 
 Every snapshot commit names one author and how the change came in, says what changed, and never
 lands while that author is still writing; the app shows unsynced changes and syncs on click
-(maintainer decisions A1, A2, A5, A6, Q1–Q4, G1–G4, 2026-12-16; no open question).
+(maintainer decisions A1, A2, A5, A6, Q1–Q4, G1–G4, 2026-12-16; R1–R2, 2026-12-17: remote commits
+never bring a conflict into the vault; no open question).
 
 ## Slices, in order
 

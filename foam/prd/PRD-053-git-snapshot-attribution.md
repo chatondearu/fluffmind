@@ -1,6 +1,6 @@
 # PRD-053 — Git snapshot attribution and quiet commits
 
-- **Status**: approved (maintainer, 2026-12-16: A1, A2, A5/Q2, Q2-bis a, Q1, Q1-bis a, Q3 a, Q4 a, A6, G1 a–G4 a; no open question)
+- **Status**: approved (maintainer, 2026-12-16: A1, A2, A5/Q2, Q2-bis a, Q1, Q1-bis a, Q3 a, Q4 a, A6, G1 a–G4 a; 2026-12-17: R1 a, R2 a; no open question)
 - **GitHub**: [#363](https://github.com/chatondearu/fluffmind/issues/363) (cards #364, #365, #366)
 - **Date**: 2026-12-16
 - **Tags**: #product #git #sync #team
@@ -94,6 +94,23 @@ gets commits nobody can read.
   <<instance id>@fluffmind.invalid>` (`.invalid` never resolves).
 - **G4 a Pseudonym format.** `Adjective Animal NNNN`, e.g. `Quiet Otter 4821`.
 - The 10 s gap on `POST /api/sync/snapshot` is added in the status card (snap-3).
+- **R1 a Remote moved while someone writes (2026-12-17).** Fetch on every run. When the remote
+  has not moved, push the new commits at once. When it moved, bring its commits in (rebase) only
+  once no change is pending (nobody mid-writing, tree clean); until then the status stays "not
+  synced". **Condition: a rebase never leaves a Git conflict in the vault** — no conflict marker
+  ever reaches a note, not even for a moment. How (ADR-035 § 4a): the local commits are replayed
+  on the remote branch in memory (`git merge-tree --write-tree`, one commit at a time, then
+  `git commit-tree`), without touching the work tree; only a replay that merged every commit
+  cleanly moves the branch and updates the files (a checkout of the result onto the clean tree).
+  A replay that meets a conflict stops before anything changed: files, branch and index stay as
+  they were, nothing is pushed, status `diverged` ("Local and remote changes conflict: local
+  commits kept"), as today's message. A host `git` too old for in-memory merges (`merge-tree
+  --write-tree --merge-base`, Git 2.40+) never rebases automatically: status `diverged` with
+  "Update Git to 2.40 or later to bring remote changes in"; commits stay local, nothing is lost.
+- **R2 a Status row click (2026-12-17).** The row is a "sync now" button only while it shows
+  Git's own state, Git snapshots are on and the user can write the vault; otherwise (a sync-target
+  summary such as "1 conflict", Git off, a reader) it stays today's link to Settings → Vault →
+  Synchronisation.
 
 ## Requirements
 
@@ -122,6 +139,8 @@ gets commits nobody can read.
       (snapshots that push; `notify` mode before Apply included); the UI refreshes it on vault
       events and after a snapshot (new SSE `reason: "snapshot"`); click → sync now per R2, 10 s
       gap (429 + `retryAfter`).
+- [ ] F8 No Git conflict marker ever appears in a vault file (R1 a): remote commits come in only
+      through a conflict-free in-memory replay; a conflict leaves everything as it was.
 - [ ] F7 GitHub vaults, `sync` vaults, the writer marker (ADR-034 § 5), the tree caps (ADR-026 § 7)
       and the `diverged` / `foreign-writer` handling keep working per commit group; a remote that
       moved while another author is still writing follows R1.
@@ -159,15 +178,7 @@ rate limit today; only a GitHub vault's Check now / Apply have the 10 s `manual_
 
 ## Open questions
 
-G1–G4 answered by the maintainer on 2026-12-16 (§ Decisions). From the review of the planning
-PR (2026-12-17), asked:
-
-1. R1 After one author's commit, other authors' files stay modified, and the rebase
-   (`--no-autostash`) refuses a dirty tree; a Git `sync` vault rebases on every run. When the
-   remote moved while someone is still writing: defer the rebase and push until no change is
-   pending (a fast-forward push goes at once), use `--autostash`, or commit every group?
-2. R2 The sidebar status row also sums up sync targets, shows with Git off, and readers see it:
-   what does a click do in each case?
+None. G1–G4 answered 2026-12-16, R1–R2 2026-12-17 (§ Decisions).
 
 ## Success metrics
 
