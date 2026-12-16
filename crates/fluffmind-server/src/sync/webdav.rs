@@ -576,6 +576,8 @@ impl WebDav {
                 .await?;
             match response.status().as_u16() {
                 200..=299 | 405 => {}
+                // A bare "not found" would read as the file's own; the address is what's missing.
+                404 => return Err(other("MKCOL: folder missing at the WebDAV address (404)")),
                 _ => return Err(refusal(response.status(), "MKCOL")),
             }
         }
