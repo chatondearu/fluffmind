@@ -60,13 +60,14 @@ synced, snapshotted and shown to other tools.
    limits it to notes, attachments and folder markers) and store one trash entry **before**
    removing anything, under the vault lock they already hold. A store failure refuses the delete
    (500); over the cap (512 MiB of files) the delete is `413 too-large-for-trash` unless the
-   request says `permanent: true` (owners). A crash between the two leaves an entry whose files
-   still exist (a later restore is a 409 `exists`).
+   request says `permanent: true` (writers, PRD-054 H3 b). A crash between the two leaves an entry
+   whose files still exist (a later restore lands under a `(restored)` name, § 7).
 7. **Restores are writes.** A version restore is `Vault::write_note` with the caller's
    `expectedContentHash`, by the caller's actor; it ends the caller's open session on that note
    first and stores the result at once with `label`. A trash restore recreates the files with
-   `create_new` under the vault lock and the vault guards (missing folders made, a taken path 409
-   `exists`, another target path allowed), reattaches the note rows and emits the usual events.
+   `create_new` under the vault lock and the vault guards: at the original path when free (missing
+   folders made), else at `name (restored).md` / folder `name (restored)`, then `(restored 2)`, …
+   (PRD-054 H4 b'; the first free name, reserved with `create_new`, never overwriting), reattaches the note rows and emits the usual events.
    Nothing touches Git history; the next snapshot commits the restore like any change.
 8. **Retention.** `history_days` on the vault entry (`0` = unlimited; absent = 30 when the vault
    has Git snapshots or GitHub, else unlimited). A prune at start and every hour drops older
@@ -75,7 +76,11 @@ synced, snapshotted and shown to other tools.
 9. **Routes** belong to `api.rs` / a `history.rs` module under `/api/vaults/{vault}/…`, each with a
    `server.rs::need` class (read / write / owner per PRD-054 F9) and rows in `tests/solo_lock.rs`
    and `tests/team_mode.rs`; they are `path_vault` routes relayed to a remote vault
-   (`proxied_route`), so a remote vault's history is the remote's own.
+   (`proxied_route`), so a remote vault's history is the remote's own. Owners delete one version
+   or clear a note's history (rows, then unreferenced blobs at once; PRD-054 H8 b).
+10. **Agents** (PRD-054 H7 b): `list_versions` and `restore_version` join the agent tools (MCP,
+   `/api/agent/*`, the CLI) with the same scopes and the same code as the app's routes; the agent
+   API version goes up so the CLI can refuse an older server.
 
 ## Alternatives considered
 

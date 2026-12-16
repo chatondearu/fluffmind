@@ -1,9 +1,9 @@
 # PLAN-054 — Note version history, restore and Recently deleted
 
-- **Status**: draft (ready to implement once H1–H8 are answered; drafted with the recommendations)
+- **Status**: draft (ready to implement: H1–H8 answered by the maintainer 2026-12-17)
 - **PRD**: [[../prd/PRD-054-note-history-and-trash|PRD-054]]
 - **ADR**: [[../decisions/ADR-036-version-store|ADR-036]]
-- **GitHub**: [#368](https://github.com/chatondearu/fluffmind/issues/368) (hist-1 #369, hist-2 #370, hist-3 #371, hist-4 #372, hist-5 #373)
+- **GitHub**: [#368](https://github.com/chatondearu/fluffmind/issues/368) (hist-1 #369, hist-2 #370, hist-3 #371, hist-4 #372, hist-5 #373, hist-6 #375)
 - **Date**: 2026-12-16
 - **Board**: [[../board/epic-note-history|epic-note-history]]
 
@@ -32,15 +32,16 @@ page, a Recently deleted view and a retention setting.
 
 - hist-1: `history.db`, the shared session clock, version capture, baseline / outside capture,
   moves, retention setting and pruning.
-- hist-2: history routes (list, one version, restore) and their route-table rows.
+- hist-2: history routes (list, one version, restore, delete a version, clear a note's history)
+  and their route-table rows.
 - hist-3: trash capture on every delete path, trash routes, cap and `permanent`.
-- hist-4: History panel, diff, restore; Settings → Vault → History.
+- hist-4: History panel, diff, restore, delete / clear; Settings → Vault → History.
 - hist-5: Recently deleted view; user guide; ADR-036 accepted, PRD shipped, `AGENTS.md`.
+- hist-6: agent tools `list_versions` / `restore_version` (MCP, REST, CLI).
 
 ### Out of scope
 
-- Agent tools for history (H7), per-version purge (H8, backlog
-  [[../board/history-purge-version|history-purge-version]]), attachment versions, fine checkpoints.
+- Attachment versions, fine checkpoints, watcher versions, history shared between instances.
 
 ## Technical approach
 
@@ -76,6 +77,9 @@ page, a Recently deleted view and a retention setting.
   `{ version }`; 409 `conflict` / `gone` as `write_note`; restoring onto a deleted note is a 409
   `gone` (use the trash). Ends the caller's session on the note first (`session.rs::end(author,
   note)`), stores the result with `label`.
+- `DELETE …/history/{version}` and `DELETE …/history` (clear: every version of the note, the file
+  untouched) (`owner`, H8 b): rows, then unreferenced blobs in the same transaction.
+- The list / read / restore logic lives in `history.rs` functions hist-6 calls too.
 - Route-table rows (solo, team, device), `proxied_route` entries, `tests/history.rs`.
 
 ### hist-3 — trash (server)
@@ -83,14 +87,16 @@ page, a Recently deleted view and a retention setting.
 - Capture in `vault.rs` before the removal, under the lock already held: `delete_note`,
   `delete_folder(recursive)` (walk with the same rules as `holds_unknown`, markers included),
   `delete_attachment`, `sync_delete`; sum sizes first: over `TRASH_CAP` (512 MiB,
-  `Config::trash_cap` for tests) → `413 too-large-for-trash` unless `permanent` (owner, checked in
-  the handler). Store write is synchronous here (fail closed: no entry → no delete, 500).
+  `Config::trash_cap` for tests) → `413 too-large-for-trash` unless `permanent` (writers: the
+  delete's own role). Store write is synchronous here (fail closed: no entry → no delete, 500).
 - `GET /api/vaults/{vault}/trash` → `{ entries: [{ id, kind, path, at, by, files, size }], next }`
   (`read`); `GET …/trash/{id}` → its files (`[{ path, size, note }]`); `GET …/trash/{id}/files/{*path}`
   → a note's text, or an attachment's bytes through `attachments::sniff` / `safe_headers`;
-  `POST …/trash/{id}/restore` `{ path? }` (`write`) → `{ path }`, 409 `exists` (nothing written) /
-  400 guards as a create; `DELETE …/trash/{id}` and `POST …/trash/empty` (`owner`).
-- Deletes accept `permanent: true` (owners): `DELETE /api/notes/{id}`, `/api/folders/{path}`,
+  `POST …/trash/{id}/restore` `{}` (`write`) → `{ path, renamed }`: the original path when free,
+  else `name (restored).md` / folder `name (restored)`, then `(restored 2)` … (H4 b'; reserved with
+  `create_new`, never overwriting; a restored note keeps its history under the new path); 400
+  guards as a create; `DELETE …/trash/{id}` and `POST …/trash/empty` (`write`, H3 b).
+- Deletes accept `permanent: true` (writers): `DELETE /api/notes/{id}`, `/api/folders/{path}`,
   `/api/attachments/{*path}` bodies (JSON `{}` today).
 - SSE `reason: "trash"` on every trash change (relayed by RS4 like any event).
 
@@ -101,7 +107,8 @@ page, a Recently deleted view and a retention setting.
   Selecting one shows it read-only, with a toggle "Compare with current" (line diff,
   `utils/line-diff.ts`, a small Myers diff with Vitest table tests, no new dependency; notes over
   1 MiB show the text without a diff). Restore asks to confirm, sends the current
-  `expectedContentHash` (the editor flushes first), then reloads the note.
+  `expectedContentHash` (the editor flushes first), then reloads the note. Owners: "Delete this
+  version" and "Clear history" (confirm, H8 b).
 - Settings → Vault → History: retention select (30 / 90 / 365 days / Unlimited / custom), owner only.
 - i18n EN + FR, DESIGN.md tokens; not in the prototype → app-only e2e (`e2e/parity/history.spec.ts`,
   target guard as AGENTS.md) and `cda-design-loop`.
@@ -109,10 +116,21 @@ page, a Recently deleted view and a retention setting.
 ### hist-5 — Recently deleted (SPA) and wrap-up
 
 - Sidebar footer "Recently deleted" (and palette) → `pages/v/[vault]/trash.vue`: entries newest
-  first (kind icon, path, who, when, files / size), preview (a note's text, an image), Restore (a
-  409 `exists` asks for another path), Delete permanently and Empty (owners, confirm). The
-  tree's delete confirm handles `413 too-large-for-trash` (owners: "Delete permanently"; others:
-  the refusal).
+  first (kind icon, path, who, when, files / size), preview (a note's text, an image), Restore
+  (a toast names the landing path, "restored as …" when renamed), Delete permanently and Empty
+  (writers, confirm). The tree's delete confirm says the item goes to Recently deleted and
+  handles `413 too-large-for-trash` ("Delete permanently", second confirm; hidden for `read`).
+
+### hist-6 — agent tools (server + CLI)
+
+- `agent.rs` / `mcp.rs`: `list_versions { id, before?, limit? }` (read scope) and `restore_version
+  { id, version, expectedContentHash }` (write scope), same schemas on MCP and `/api/agent/*`
+  (`GET …/notes/{*id}/versions`, `POST …/notes/{*id}/versions/{version}/restore`), calling
+  hist-2's `history.rs` functions; answers ≤ 1 MiB like the other tools; relayed for a
+  `<server>~<vault>` token (`proxied_route`); `/health` `agentApi` bumped, `agent::AGENT_API` too.
+- `cli.rs`: `fluffmind note history <id>` and `fluffmind note restore <id> <version> --expect
+  <hash>` (exit codes as `note write`; restore is a change: outbox on an outage, as agents-7).
+- `skills/fluffmind/SKILL.md` and `apps/docs/guide/agents.md` list the two commands.
 - `apps/docs/guide/history.md` (EN), root `AGENTS.md` paragraph, ADR-036 `accepted`, PRD-054
   `shipped`, `CHANGELOG.md`.
 
@@ -123,19 +141,15 @@ page, a Recently deleted view and a retention setting.
 - [ ] hist-3 [[../board/history-3-trash-api|history-3-trash-api]] (after hist-1)
 - [ ] hist-4 [[../board/history-4-history-ui|history-4-history-ui]] (after hist-2)
 - [ ] hist-5 [[../board/history-5-trash-ui|history-5-trash-ui]] (after hist-3, hist-4)
+- [ ] hist-6 [[../board/history-6-agent-tools|history-6-agent-tools]] (after hist-2)
 
-## Gaps (sent to the maintainer 2026-12-16; drafted with **rec**)
+## Gaps (answered by the maintainer 2026-12-17)
 
-| # | Question | Options (rec first) |
-| - | -------- | ------------------- |
-| H1 | What goes to Recently deleted? | **a** notes, folders (all they hold) and attachments deleted alone · b notes and folders only |
-| H2 | Size cap for one delete kept in the trash | **a** 512 MiB, above: "Delete permanently" (second confirm) · b no cap · c above: delete without trash |
-| H3 | Roles | **a** read: see; write: restore; owner: delete permanently, empty, retention · b writers may also delete permanently |
-| H4 | Trash restore onto a taken path | **a** missing folders recreated, taken path 409 `exists`, user picks another · b auto-rename |
-| H5 | Edits outside FluffMind, sync pulls | **a** stored lazily before the next app write (`outside` / `sync <target>`), outside deletes not in the trash · b watcher versions too |
-| H6 | Remote vaults | **a** the remote's history and trash, relayed · b not on remote vaults in v1 |
-| H7 | Agents | **a** not in v1 (writes versioned, no history tools) · b agent tools now |
-| H8 | Per-version purge | **a** not in v1, backlog card · b owners delete a version / clear a note's history |
+H1 a (notes, folders, lone attachments) · H2 a (512 MiB cap, then Delete permanently) · H3 b
+(writers also delete permanently and empty; owners set retention) · H4 b' (original path when free,
+else auto-rename `name (restored).md`, no dialog) · H5 a (outside edits stored lazily) · H6 a (remote
+vaults relayed) · H7 b (agent tools in v1: hist-6) · H8 b (owners delete a version / clear a note's
+history in v1). Detail: PRD-054 § Decisions.
 
 ## Risks & mitigations
 
@@ -154,8 +168,11 @@ page, a Recently deleted view and a retention setting.
       edit then app save → `outside` version first; move keeps history; restore = new version with
       `label`, 409 on a stale hash; retention prunes but keeps a live note's latest; two vault
       entries on one id but other folders do not share history.
-- [ ] Trash: each delete route → an entry with the bytes; folder restore with attachments; 409
-      `exists`; cap 413 and `permanent` (owner only); sync delete → entry via `sync`.
+- [ ] Trash: each delete route → an entry with the bytes; folder restore with attachments; taken
+      path → `(restored)` then `(restored 2)`; cap 413 and `permanent` (writer yes, read no); sync
+      delete → entry via `sync`.
+- [ ] Delete a version / clear history (owner only, blobs gone); agent tools on MCP, REST, CLI
+      (`tests/history.rs`, `tests/cli.rs`, scopes).
 - [ ] Route tables (`tests/solo_lock.rs`, `tests/team_mode.rs`): roles, device rows, relayed
       (`tests/remote_proxy.rs`).
 - [ ] Vitest: `line-diff.ts` table, panel helpers; app-only e2e `history.spec.ts`, `trash.spec.ts`.

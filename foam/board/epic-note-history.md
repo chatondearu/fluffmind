@@ -20,9 +20,8 @@ panel per note (preview, diff, restore), a per-vault Recently deleted view, rete
 
 ## Gate
 
-Maintainer decisions QH1 b, QH2 a, QH3 a, QH4 a, QH5 a+c, QH5-bis a (2026-12-16). Planner gaps
-H1–H8 (PLAN-054 § Gaps) sent the same day; cards are drafted with the recommendations, an answer
-other than the recommendation changes the named card only. Shares the session clock, actor and
+Maintainer decisions QH1 b, QH2 a, QH3 a, QH4 a, QH5 a+c, QH5-bis a (2026-12-16) and planner
+gaps H1 a, H2 a, H3 b, H4 b', H5 a, H6 a, H7 b, H8 b (2026-12-17; PRD-054 § Decisions). Shares the session clock, actor and
 identity of [[epic-git-attribution]] (PRD-053): hist-1 waits for snap-1 (#364).
 
 ## Slices, in order
@@ -30,18 +29,20 @@ identity of [[epic-git-attribution]] (PRD-053): hist-1 waits for snap-1 (#364).
 | # | Card | Size | Blocked by | Side |
 | - | ---- | ---- | ---------- | ---- |
 | H1 | [[history-1-store]] (#369) | L | #364 | server: `history.db`, shared session clock, capture, retention |
-| H2 | [[history-2-api-restore]] (#370) | M | H1 | server: history routes, restore |
+| H2 | [[history-2-api-restore]] (#370) | M | H1 | server: history routes, restore, delete / clear |
 | H3 | [[history-3-trash-api]] (#371) | L | H1 | server: trash on every delete, trash routes |
 | H4 | [[history-4-history-ui]] (#372) | L | H2 | SPA: History panel, diff, retention setting |
 | H5 | [[history-5-trash-ui]] (#373) | M | H3, H4 | SPA: Recently deleted; docs, ADR accepted |
+| H6 | [[history-6-agent-tools]] (#375) | M | H2 | agents: `list_versions` / `restore_version` (MCP, REST, CLI) |
 
-H2 and H3 may run in parallel; H4 before H5 keeps the note page and Settings files out of two PRs.
+H2, H3 and H6 (after H2) may run in parallel; H4 before H5 keeps the note page and Settings files
+out of two PRs.
 
 ## Acceptance
 
-- [ ] H1–H5 `done`.
+- [ ] H1–H6 `done`.
 - [ ] ADR-036 `accepted`, PRD-054 `shipped`; root `AGENTS.md`, user guide, `CHANGELOG.md` updated.
 
 ## Deferred work
 
-- [[history-purge-version]] (backlog, P2): delete one version / clear a note's history (H8 a).
+None yet.

@@ -1,8 +1,8 @@
 # PRD-054 — Note version history, restore and Recently deleted
 
 - **Status**: approved (maintainer, 2026-12-16: QH1 b, QH2 a, QH3 a, QH4 a, QH5 a+c, QH5-bis a;
-  H1–H8 in § Decisions)
-- **GitHub**: [#368](https://github.com/chatondearu/fluffmind/issues/368) (cards #369–#373)
+  2026-12-17: H1 a, H2 a, H3 b, H4 b', H5 a, H6 a, H7 b, H8 b; no open question)
+- **GitHub**: [#368](https://github.com/chatondearu/fluffmind/issues/368) (cards #369–#373, #375)
 - **Date**: 2026-12-16
 - **Tags**: #product #editor #history #team
 - **ADR**: [[../decisions/ADR-036-version-store|ADR-036]] (amends [[../decisions/ADR-021-rust-core-single-binary|ADR-021]] § 6)
@@ -39,9 +39,6 @@ restore) and a trash. FluffMind should too, on every vault, without asking the u
 - Versions of attachments (an attachment has no history panel; deleted ones go to the trash, H1).
 - Versions of changes nobody saved through FluffMind while it was not running (H5: caught at the
   next app write only).
-- Agent tools for history (H7: later).
-- Deleting one version, or clearing one note's history (H8: backlog card
-  [[../board/history-purge-version|history-purge-version]]).
 - Sharing history between two instances that open the same folder (each instance keeps its own).
 
 ## Users & scenarios
@@ -72,8 +69,25 @@ restore) and a trash. FluffMind should too, on every vault, without asking the u
 - Versions carry an author (PRD-053 identity rules: Q1, G2–G4) and a time.
 - UI: a per-note history panel (list, preview / diff, restore) and the trash view; English and
   French; DESIGN.md tokens; the UI parity rules of the root `AGENTS.md`.
-- **H1–H8** (planner gaps, 2026-12-16): see § Open questions until answered; the slices are drafted
-  with the recommended option.
+Planner gaps, answered by the maintainer on 2026-12-17:
+
+- **H1 a Trash content.** Notes, folders (with everything they hold: notes, attachments, folder
+  markers) and attachments deleted alone.
+- **H2 a Trash cap.** One delete keeps up to 512 MiB in the trash; above it the delete is refused
+  and only an explicit "Delete permanently" (second confirm) removes it.
+- **H3 b Roles.** `read`: see history, preview, compare, see the trash; `write`: restore (versions
+  and trash), delete a trash entry permanently, empty the trash, "Delete permanently" above the
+  cap; `owner`: set retention, delete one version, clear a note's history (H8).
+- **H4 b' Trash restore target.** Back to the original path (missing parent folders recreated)
+  when it is free; only when it is taken, auto-renamed `name (restored).md` (a folder `name
+  (restored)`, then `(restored 2)`, …). No dialog, no 409.
+- **H5 a Outside edits.** No watcher versions: before the next app write of a note, a file that
+  differs from its last stored version is stored first, no author, via `outside` (or `sync
+  <target>` for a sync-engine pull). Deletes outside the app do not reach the trash.
+- **H6 a Remote vaults.** History and trash of a remote vault are the remote's, relayed.
+- **H7 b Agent tools in v1.** `list_versions` and `restore_version` on MCP, the agent REST API and
+  the CLI, with the same scopes as the other agent tools (`read` lists, `write` restores).
+- **H8 b Purge in v1.** Owners can delete one version and clear a note's history.
 
 ## Requirements
 
@@ -97,21 +111,28 @@ restore) and a trash. FluffMind should too, on every vault, without asking the u
       the deleted files' bytes in the trash before removing them, as one entry per delete: `{ id,
       kind, path, time, by, files, size }`. A note's versions stay attached to its entry.
 - [ ] F6 Trash routes: list (newest first), preview a note of an entry, restore an entry (to its
-      path, missing parent folders recreated; a taken path → 409 `exists`, the caller may pass
-      another path: H4 a), delete one entry permanently, empty the trash (owners: H3 a).
+      path, missing parent folders recreated; a taken path → `name (restored).md`, then
+      `(restored 2)`, …; the answer names where it landed: H4 b'), delete one entry permanently,
+      empty the trash (writers: H3 b).
 - [ ] F7 A delete over the trash cap (512 MiB; H2 a) is refused `413 too-large-for-trash`; the
-      SPA's confirm then offers "Delete permanently", sent with `permanent: true` (owners only).
+      SPA's confirm then offers "Delete permanently", sent with `permanent: true` (writers).
+- [ ] F7b Owners delete one version, or clear a note's history (every version but none of the
+      file; H8 b). Blobs no longer referenced go at once.
+- [ ] F7c Agents (H7 b): `list_versions` (read scope) and `restore_version` (write scope, with
+      `expectedContentHash`) on MCP, `/api/agent/*` and `fluffmind note history|restore`; agent
+      API version bumped.
 - [ ] F8 Retention: vault entry `history_days` (integer ≥ 1, or `0` = unlimited); absent = 30 with
       Git, unlimited without. Pruning drops versions and trash entries older than it, never the
       latest version of a note that still exists. Owners set it with the rest of the vault's
       settings (`PUT /api/vaults/{vault}/history/settings`).
-- [ ] F9 Roles (H3 a): `read` lists, previews and compares; `write` restores (versions and trash);
-      `owner` deletes permanently, empties the trash and sets retention. Device credentials as for
-      notes; a remote vault's history and trash are the remote's, relayed (H6 a).
+- [ ] F9 Roles (H3 b): `read` lists, previews and compares; `write` restores (versions and trash),
+      deletes trash entries permanently and empties the trash; `owner` sets retention, deletes a
+      version and clears a note's history. Device credentials as for notes; a remote vault's
+      history and trash are the remote's, relayed (H6 a).
 - [ ] F10 UI: History panel on the note page (list grouped by day, author + via, preview, diff
-      against the current text, Restore with a confirm); "Recently deleted" view per vault
-      (sidebar footer entry and palette command; list, preview, Restore, Delete permanently,
-      Empty); Settings → Vault → History (retention). EN + FR, DESIGN.md tokens, mobile primary
+      against the current text, Restore with a confirm; owners: Delete version, Clear history);
+      "Recently deleted" view per vault (sidebar footer entry and palette command; list, preview,
+      Restore, Delete permanently, Empty); Settings → Vault → History (retention). EN + FR, DESIGN.md tokens, mobile primary
       controls at the bottom.
 
 ### Non-functional
@@ -138,8 +159,7 @@ restore) and a trash. FluffMind should too, on every vault, without asking the u
 
 ## Open questions
 
-H1–H8 sent to the maintainer on 2026-12-16 (options and recommendations in the plan's § Gaps).
-Drafted with the recommendation; a different answer changes the named card only.
+None. H1–H8 answered by the maintainer on 2026-12-17 (§ Decisions).
 
 ## Success metrics
 
