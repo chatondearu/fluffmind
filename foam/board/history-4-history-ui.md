@@ -23,13 +23,15 @@ From a note, see who changed it and when, read or compare an old version and res
   new dependency, Vitest table; no diff over 1 MiB).
 - Restore: confirm, editor flush, `expectedContentHash`, reload; 409 shown as the editor's
   conflict; hidden for `read`.
+- Owners: "Delete this version" and "Clear history" (confirm; H8 b).
 - Settings → Vault → History: retention (30 / 90 / 365 days / Unlimited / custom), owners only.
 - i18n EN + FR, DESIGN.md tokens, mobile primary controls at the bottom.
 
 ## Acceptance
 
 - [ ] App-only e2e `e2e/parity/history.spec.ts` (target guard per `AGENTS.md`): two sessions →
-      two versions, preview, diff, restore, a `read` member sees no Restore, retention saved.
+      two versions, preview, diff, restore, an owner deletes a version and clears history, a
+      `read` member sees no Restore, retention saved.
 - [ ] Vitest: line diff table, grouping helpers.
 - [ ] `cda-design-loop` at 375 / 768 / 1440; `pnpm lint`, `typecheck`, `test` green.
 - [ ] Anything not shipped gets a card on [[epic-note-history]] § Deferred work in the same PR.
