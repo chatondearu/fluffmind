@@ -5,13 +5,15 @@
  * (`fluffmind note …`), never in a pull request: a PR whose net diff touches that folder fails.
  *
  * - The mapping is the **base** commit's, never the PR's: a PR cannot move or drop `folder` to let
- *   itself through. No mapping file on the base: pass.
+ *   itself through. No mapping file on the base: pass. A `folder` the CLI refuses fails.
  * - The net diff is `<merge-base>..<head>` (a change then its revert is no change); renames count
  *   on both sides. Only the path `.fluffmind.toml` itself is exempt.
  * - The label `docs-through-pr` lets a PR through only when its latest `labeled` event was made by
  *   the repository owner (read from the issue events API with the workflow's read-only token).
+ *   It covers the PR while it stays on, later commits included.
  *
- * Usage: node scripts/check-mapped-folder.mjs <base sha> [<head sha>]
+ * Usage: node scripts/check-mapped-folder.mjs <base commit or ref> [<head>]
+ * (CI passes `origin/<base branch>`: the event's base sha is stale on a `labeled` or `reopened`.)
  * Env (only read when the label is needed): GITHUB_REPOSITORY, PR_NUMBER, REPO_OWNER,
  * GITHUB_TOKEN, GITHUB_API_URL.
  */
@@ -50,7 +52,11 @@ export function mappedFolder(text) {
       throw new Error('`folder` is set twice')
     folder = tomlString(key[1])
   }
-  return (folder ?? '').replace(/^\.\//, '').replace(/\/+$/, '')
+  folder = (folder ?? '').replace(/\/+$/, '')
+  // The CLI's `check_id`: a folder it refuses would match nothing here and let every PR through.
+  if (folder !== '' && (folder.startsWith('/') || /[\\\0]/.test(folder) || folder.split('/').some(s => s === '' || s.startsWith('.'))))
+    throw new Error(`\`folder\` ${JSON.stringify(folder)} must be a vault-relative path: no leading /, no backslash, no segment starting with a dot`)
+  return folder
 }
 
 /** The base commit's mapping file text, or `null` when it has none. */
@@ -146,7 +152,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const env = process.env
   try {
     if (!base)
-      throw new Error('usage: node scripts/check-mapped-folder.mjs <base sha> [<head sha>]')
+      throw new Error('usage: node scripts/check-mapped-folder.mjs <base commit or ref> [<head>]')
     const result = await check({
       cwd: process.cwd(),
       base,

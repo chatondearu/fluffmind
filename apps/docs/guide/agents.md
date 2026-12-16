@@ -378,6 +378,9 @@ repository, rarely what you want).
        paths-ignore: ['docs/**']
    ```
 
+   If a test reads a file under the folder, keep that file in with `paths` instead (it takes
+   negations, `paths-ignore` does not): `paths: ['**', '!docs/**', 'docs/checklist.md']`.
+
 6. **The PR check.** Copy
    [`scripts/check-mapped-folder.mjs`](https://github.com/chatondearu/fluffmind/blob/main/scripts/check-mapped-folder.mjs)
    and its workflow
@@ -388,9 +391,12 @@ repository, rarely what you want).
 7. **A protected default branch.** Fluffmind pushes straight to the default branch with the
    vault's deploy key. If that branch is protected, let the deploy key bypass the rule (a GitHub
    ruleset bypass is per actor, not per path: whoever holds the key, that is the instance's data
-   dir, can then push any file), and make `mapped-folder` a required check. Without protection
-   the check is advisory: do not merge a pull request it fails. A repository shared by a team
-   keeps its docs in a repository of their own instead.
+   dir, can then push any file), and make `mapped-folder` a required check. A required check
+   still runs the pull request's own copy of the script and workflow, so a pull request can
+   weaken it: protect them with a `CODEOWNERS` line (`/scripts/check-mapped-folder.* @you` and
+   `/.github/workflows/ @you`) and "Require review from Code Owners". Without protection the
+   check is advisory: do not merge a pull request it fails. A repository shared by a team keeps
+   its docs in a repository of their own instead.
 8. **Switch on.** Commit the mapping file at the repository root, alone, on the default branch:
 
    ```toml
@@ -420,16 +426,19 @@ answer, a change waits in the outbox (§ 5); a fallback is yours to pick.
 
 On every pull request (opened, updated, reopened, labelled, unlabelled), the check:
 
-- reads the mapping of the pull request's **base** commit, never the pull request's own: a pull
-  request cannot move or delete `folder` to let itself through. No mapping file on the base:
-  pass;
+- reads the mapping of the **base branch** (its tip when the check runs), never the pull
+  request's own: a pull request cannot move or delete `folder` to let itself through. No mapping
+  file on the base: pass. A `folder` the CLI refuses (a leading `/`, `..`, a segment starting with
+  a dot) fails the check rather than matching nothing;
 - fails when the pull request's net diff (from the merge base, so a change then its revert is no
   change; a rename counts its old path) touches the folder, in any case, and lists the files. Only
   `.fluffmind.toml` itself is exempt: a pull request that changes it is judged on its other files;
 - lets one pull request through with the label `docs-through-pr` (a bulk import, say) only when
   the repository owner added it last, read from the pull request's events with the workflow's
   read-only token. A label added by anyone else is ignored and the check says so. On a repository
-  owned by an organisation no account is the owner, so the label never applies.
+  owned by an organisation no account is the owner, so the label never applies. The label covers
+  the whole pull request for as long as it stays on: files under the folder added by later
+  commits pass too. Remove it once the import is in, or re-add it after reviewing new commits.
 
 ## REST reference
 

@@ -160,8 +160,10 @@ The owner's standing decision "no GitHub branch protection for now" holds for th
   `.fluffmind.toml` exempt, label `docs-through-pr` honoured only when the owner added it last);
   the owner does not merge a red PR. Making it required needs branch protection, which comes back
   with a new decision.
-- **Unchanged:** `paths-ignore: ['foam/**']` on the `push` trigger of the CI workflows (`ci.yml`,
-  `docs.yml`), so Fluffmind's foam-only commits run nothing; PRs run every job.
+- **Unchanged:** the CI workflows skip foam-only pushes, so Fluffmind's commits run nothing; PRs
+  run every job. `docs.yml`: `paths-ignore: ['foam/**']`. `ci.yml`: `paths: ['**', '!foam/**',
+  'foam/board/epic-ui-redesign.md']`, because the parity suite's `meta.spec.ts` reads that epic
+  (a tick through Fluffmind still runs CI on the default branch).
 - **Switch-on is the owner's.** `.fluffmind.toml` is committed only after the owner's setup (a
   GitHub vault of this repository, content root `foam`, writer claimed, agent service on, the
   vault's agent access on): from that commit on, the kit guard (`cda-fluffmind`) refuses worker

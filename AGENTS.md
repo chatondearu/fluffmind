@@ -826,4 +826,5 @@ diff touches the folder the base branch maps; the label `docs-through-pr` lets o
 when the repository owner added it. Until that file lands, edit `foam/` in PRs as before. Owner
 setup and switch-on: `apps/docs/guide/agents.md` § Project docs through Fluffmind. Caveat:
 `e2e/parity/meta.spec.ts` reads `foam/board/epic-ui-redesign.md`, so a UI card's checklist tick
-(Fluffmind) and its `status.json` change (PR) can no longer land in one commit.
+(Fluffmind) and its `status.json` change (PR) can no longer land in one commit (`ci.yml`'s `push`
+filter keeps that epic in, so a tick still runs CI on `main`).

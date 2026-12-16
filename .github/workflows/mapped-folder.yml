@@ -38,11 +38,13 @@ jobs:
       - name: Self-test
         run: node scripts/check-mapped-folder.test.mjs
 
+      # The base branch's current tip, not the event's base sha: that one is stale on a
+      # `labeled` or `reopened` with no push since a mapping landed.
       - name: Check
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.base_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO_OWNER: ${{ github.repository_owner }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: node scripts/check-mapped-folder.mjs "$BASE_SHA" "$HEAD_SHA"
+        run: node scripts/check-mapped-folder.mjs "origin/$BASE_REF" "$HEAD_SHA"

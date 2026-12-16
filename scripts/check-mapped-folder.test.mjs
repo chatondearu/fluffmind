@@ -159,11 +159,30 @@ test('events that cannot be read: fail, the paths still listed', async () => {
 
 test('mappedFolder reads the CLI\'s mapping forms and refuses the rest', () => {
   assert.equal(mappedFolder('vault = "v"\nfolder = "foam/"  # docs\n'), 'foam')
-  assert.equal(mappedFolder('folder = \'./foam\'\n'), 'foam')
+  assert.equal(mappedFolder('folder = \'docs/foam\'\n'), 'docs/foam')
   assert.equal(mappedFolder('vault = "v"\n'), '')
   assert.equal(mappedFolder('vault = "v"\n[other]\nfolder = "x"\n'), '')
   assert.throws(() => mappedFolder('folder = 1\n'), /must be a string/)
   assert.throws(() => mappedFolder('folder = "a"\nfolder = "b"\n'), /twice/)
+  // What the CLI's check_id refuses fails here too, never "matches nothing".
+  for (const bad of ['/abs', '../x', 'a/.git', './foam', 'a//b', 'a\\\\b'])
+    assert.throws(() => mappedFolder(`folder = "${bad}"\n`), /vault-relative/, bad)
+})
+
+test('a folder the CLI refuses on the base fails the check', async () => {
+  await assert.rejects(run({ '.fluffmind.toml': 'folder = "../foam"\n' }, [{ 'src/a.ts': 'a\n' }]), /vault-relative/)
+})
+
+test('a base branch name reads its current tip (a stale event sha would miss a new mapping)', async () => {
+  const repo = fixture({}, [{ 'foam/board/card.md': 'ready\n' }], { baseAfter: { '.fluffmind.toml': MAPPING } })
+  try {
+    const r = await check({ cwd: repo.dir, base: 'main', head: repo.head, owner: 'owner', labelEvents: () => [] })
+    assert.equal(r.ok, false)
+    assert.match(r.lines.join('\n'), /^ {2}foam\/board\/card\.md$/m)
+  }
+  finally {
+    rmSync(repo.dir, { recursive: true, force: true })
+  }
 })
 
 test('the command reads the PR\'s events from the API (paged) with the env it is given', async () => {

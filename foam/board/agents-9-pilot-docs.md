@@ -27,8 +27,9 @@ weeks, with no merge conflict on `foam/`.
 
 - Owner setup (documented, not scripted): a GitHub vault of this repository, content root `foam`,
   `update = "auto"`, writer claimed (A1), agent service on and the vault's agent access on
-  (Settings → Agents, A4–A5); D6 as amended: no ruleset (no protection), and
-  `paths-ignore: ['foam/**']` on the CI workflows' `push` trigger (shipped in the A9 PR).
+  (Settings → Agents, A4–A5); D6 as amended: no ruleset (no protection), and the CI workflows'
+  `push` trigger skips `foam/**` (shipped in the A9 PR; `ci.yml` keeps
+  `foam/board/epic-ui-redesign.md` in, which `e2e/parity/meta.spec.ts` reads).
 - Commit `.fluffmind.toml` (`vault`, `folder = "foam"`; no `server`, the owner's instance stays
   the owner's): **the owner, after the setup, not the A9 PR.**
 - **PR check, the boundary that does not depend on the agent.** The kit guard (K3) only covers
