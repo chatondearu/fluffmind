@@ -1,6 +1,6 @@
 # PLAN-053 — Git snapshot attribution and quiet commits
 
-- **Status**: draft
+- **Status**: draft (ready to implement: every question answered 2026-12-16)
 - **PRD**: [[../prd/PRD-053-git-snapshot-attribution|PRD-053]]
 - **ADR**: [[../decisions/ADR-035-snapshot-attribution|ADR-035]]
 - **GitHub**: [#363](https://github.com/chatondearu/fluffmind/issues/363) (snap-1 #364, snap-2 #365, snap-3 #366)
@@ -31,10 +31,11 @@ trailers. The sidebar shows "Modified, not synced" from the first write and sync
 ### In scope
 
 - snap-1 (server): actor on every vault event, the attribution map, per-author commits, generated
-  messages + trailers, per-author idle timers, shutdown flush, pseudonym identities, SSE
-  `snapshot`, 10 s gap on `POST /api/sync/snapshot`.
+  messages + trailers, per-author idle timers, shutdown flush, pseudonym identities, instance
+  commits for unattributed paths, SSE `snapshot`.
 - snap-2 (server + SPA): the profile commit identity (route + Settings → Account).
-- snap-3 (SPA): live status row, "Modified, not synced", click → sync now.
+- snap-3 (SPA + one server guard): live status row, "Modified, not synced", click → sync now; 10 s
+  gap on `POST /api/sync/snapshot`.
 
 ### Out of scope
 
@@ -59,20 +60,26 @@ trailers. The sidebar shows "Modified, not synced" from the first write and sync
   group only. Each group: under the vault write lock, `git add -A -- <paths>` (with
   `EXCLUDE_TEMP`), `git commit --author=<ident> -F -` (message on stdin) with
   `GIT_COMMITTER_NAME/EMAIL` set; drop the group's entries after the commit; then one
-  fetch/rebase/push as today. Unattributed dirty paths: per PRD-053 G1.
+  fetch/rebase/push as today. Then any dirty path left (`git status --porcelain`, nobody
+  recorded it: edits outside the app, sync pulls, a crash) is one last commit authored by the
+  instance identity, with a generated message (G1 a; `Fluffmind-Via` omitted).
 - `snapshot/message.rs` (pure): `message(group) -> String`: subject from verbs + sorted paths
   (3 named, `and N more`, ≤ 72 chars, cut on a path boundary), body listing all when cut, then
   `Fluffmind-Vault:`, `Fluffmind-Via:` (one per distinct via, token / device names stripped of
   control characters), `Co-authored-by:` (sorted, deduplicated). Table-driven unit tests.
 - Identities: migration adding table `git_identity (user_id INTEGER UNIQUE REFERENCES user(id) ON
   DELETE CASCADE, name TEXT, email TEXT, pseudonym TEXT NOT NULL, pseudonym_email TEXT NOT NULL)`
-  (a `NULL` user = the solo owner, as `pref`); `identity(user) -> (name, email)`: the set fields,
-  else the pseudonym, generated at first need (format and domain per G3 / G4). Resolved once per
-  commit group, never cached across a profile change.
-- `api.rs` `snapshot_now`: a 10 s gap per vault (reuse `manual_slot` with a new `Manual::Snapshot`
-  slot, also for non-GitHub vaults) → `429 { retryAfter }`; after any snapshot run
-  `AppState` emits `VaultEvent { change: "snapshot" }` → `/api/events` `reason: "snapshot"`
-  (relayed by RS4 like any event).
+  (a `NULL` user = the solo owner, as `pref`); `identity(user) -> (name, email)`: the set fields;
+  for the solo owner then the repository's `user.name` + `user.email` (`git config --local`, both
+  set; G2 a); else the pseudonym, generated at first need: `Adjective Animal NNNN` from two
+  built-in word lists and a random 4-digit number (G4 a), email
+  `<adjective-animal-nnnn>@users.noreply.fluffmind.invalid` (G3 a). Resolved once per commit
+  group, never cached across a profile change.
+- Committer (and G1 author): `FluffMind (<host label>) <<instance id>@fluffmind.invalid>` (the
+  instance id of table `instance`, the host label of the writer marker; G3 a), set through
+  `GIT_COMMITTER_NAME/EMAIL`; the claim commit keeps its own message.
+- After any snapshot run `AppState` emits `VaultEvent { change: "snapshot" }` → `/api/events`
+  `reason: "snapshot"` (relayed by RS4 like any event).
 - Shutdown: `server::Handle` drain calls `run()` on every snapshotter before closing vaults
   (desktop close flow, Ctrl+C, agent-service handover).
 - `fluffmind mcp` (stdio) and `/core/v1` writes: actor = the owner, via `agent stdio` /
@@ -90,6 +97,9 @@ trailers. The sidebar shows "Modified, not synced" from the first write and sync
 
 ### snap-3 — status and Sync now
 
+- `api.rs` `snapshot_now`: a 10 s gap per vault (reuse `manual_slot` with a new `Manual::Snapshot`
+  slot, for every vault, not only GitHub ones) → `429 { retryAfter }`; the palette and Settings
+  "Snapshot now" show the wait too.
 - `useSnapshotStatus` refreshes `GET /api/sync-status` on the vault's events (`vaultEvent`
   listener, throttled to 1 per 2 s) and on `reason: "snapshot"`.
 - `pending` reads "Modified, not synced" (`sync.snapshot.pending`, EN + FR); the row becomes a
@@ -110,7 +120,8 @@ trailers. The sidebar shows "Modified, not synced" from the first write and sync
 | Risk | Mitigation |
 | ---- | ---------- |
 | A write route forgets its actor → unattributed commit | Route tests assert the author of a commit per write route family. |
-| Crash loses the map | Shutdown flushes; a crash's leftovers follow G1. |
+| Crash loses the map | Shutdown flushes; a crash's leftovers commit as the instance (G1 a). |
+| Solo repo identity is someone else's (a shared clone) | Only read when the profile field is empty; the field overrides it. |
 | Many authors → many commits and pushes | One push per snapshot run, after all groups. |
 | Author string injection (`\n`, `<`) into `--author` / trailers | Sanitized at write (profile) and at use; arguments only, message on stdin. |
 | Timers per author leak | One timer task per author at a time; entry dropped when its group commits. |
@@ -122,7 +133,10 @@ trailers. The sidebar shows "Modified, not synced" from the first write and sync
 - [ ] `tests/` snapshot integration: two users → two commits with their `--author` and the
       instance committer; shared path → `Co-authored-by`; agent token → owner + `agent <name>`;
       idle 5 min / 1 h + 30 s with test durations (`Config` overrides, as `DEFAULT_IDLE` today);
-      Snapshot now commits all; 429 within 10 s; shutdown flush; account email never in `git log`.
+      Snapshot now commits all; shutdown flush; a file written outside the app → instance-authored
+      commit; solo with a repo identity → that identity; pseudonym format and stability; account
+      email never in `git log`.
+- [ ] snap-3: 429 within 10 s (route test).
 - [ ] snap-2: route tests, Vitest for the form helpers, app-only e2e of Settings → Account.
 - [ ] snap-3: Vitest for the label / tone, `shell.footer` parity test (pending after a save, clean
       after a click).

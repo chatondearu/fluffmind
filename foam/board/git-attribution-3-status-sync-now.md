@@ -23,6 +23,8 @@ reads `GET /api/sync-status` once on mount and links to Settings → Vault → S
 
 ## Scope
 
+- Server: `POST /api/sync/snapshot` gets a 10 s gap per vault (`manual_slot`, new
+  `Manual::Snapshot`, every vault) → `429 { retryAfter }` (maintainer OK, 2026-12-16).
 - `useSnapshotStatus`: refetch on the vault's events (throttled, ≤ 1 per 2 s) and on `reason:
   "snapshot"` (snap-1).
 - `sync.snapshot.pending` → "Modified, not synced" / "Modifié, non synchronisé".
@@ -34,7 +36,8 @@ reads `GET /api/sync-status` once on mount and links to Settings → Vault → S
 
 - [ ] After a save the row reads "Modified, not synced" without a reload; after a click it reads
       "Snapshot saved" (or the push problem) and the commit exists.
-- [ ] A second click within 10 s shows the wait, no second request error toast.
+- [ ] A second `POST /api/sync/snapshot` within 10 s is a 429 (route test); a second click shows
+      the wait, no error toast.
 - [ ] Keyboard and screen reader: a named button, focus visible, status change announced
       (`aria-live` polite).
 - [ ] `shell.footer` parity test updated and passing on the `app` target; `cda-design-loop` run;
