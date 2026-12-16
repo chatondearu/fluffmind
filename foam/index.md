@@ -63,6 +63,7 @@ Index: [[decisions/index|All ADRs]]
 | [[prd/PRD-050-sync-backends|PRD-050 Sync backends (WebDAV, S3)]] | [[plans/PLAN-050-sync-backends|PLAN-050]] | shipped 2026-12-14 (PRs #325–#342); modules-0, sync-0…sync-6 `done` on [[board/epic-sync-modules|epic card]]; ADR-031 accepted |
 | [[prd/PRD-051-html-pages-and-sharing|PRD-051 HTML pages and sharing]] | [[plans/PLAN-051-html-pages|PLAN-051]] | approved (maintainer 2026-12-14); viewer (Ready, #376), edit, share, bridge, storage (#377–#380) on [[board/epic-html-pages|epic card]]; [[decisions/ADR-033-html-pages-sandbox|ADR-033]] accepted 2026-12-17 |
 | [[prd/PRD-052-agents-through-fluffmind|PRD-052 Agents through Fluffmind]] | _(slices on the epic card)_ | approved (owner 2026-12-15: D1–D6, R1–R2, P1–P2; no open question); A1…A10 on [[board/epic-agent-vault-access|epic card]]; [[decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] proposed |
+| [[prd/PRD-053-git-snapshot-attribution|PRD-053 Git snapshot attribution]] | [[plans/PLAN-053-git-snapshot-attribution|PLAN-053]] | approved (maintainer 2026-12-16); snap-1…3 on [[board/epic-git-attribution|epic card]] (#363); [[decisions/ADR-035-snapshot-attribution|ADR-035]] proposed |
 
 **Next / resume (2026-12-07):** direction B decided — [[board/epic-rust-core|epic Rust core]], first slice [[board/rust-core-r0-no-nested-git-init|R0]] is ready. Mesh (daemon + iroh) is frozen.
 

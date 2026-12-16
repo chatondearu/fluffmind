@@ -1,6 +1,6 @@
 # ADR-021 — Rust core: one native binary, files-first vaults, Git as optional snapshot
 
-- **Status**: accepted (owner decision 2026-12-07, D1–D5 on [[../board/refactor-direction|refactor-direction]]; same convention as [[ADR-020-rust-daemon-iroh-transport|ADR-020]])
+- **Status**: accepted (owner decision 2026-12-07, D1–D5 on [[../board/refactor-direction|refactor-direction]]; same convention as [[ADR-020-rust-daemon-iroh-transport|ADR-020]]) — § 4 amended 2026-12-16 by [[ADR-035-snapshot-attribution|ADR-035]] (one commit per author after that author's pause, generated messages)
 - **Date**: 2026-12-07
 - **Tags**: #architecture #deployment #sync #auth
 - **PRD / plan**: [[../prd/PRD-043-rust-core|PRD-043]], [[../plans/PLAN-043-rust-core|PLAN-043]]

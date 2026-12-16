@@ -38,6 +38,7 @@
 | [[ADR-032-plugin-runtime-wasm-components|ADR-032]] | Third-party plugins run as WASM components (wasmtime + our WIT world), plugged into the module registry | accepted (T1a–T7a, P1–P5); implementation gated on demand |
 | [[ADR-033-html-pages-sandbox|ADR-033]] | Vault HTML runs in an app-origin iframe sandboxed without `allow-same-origin`, with the same sandbox on the response CSP. A public page runs at a single-use view id, not on the long-lived token | accepted 2026-12-17 (H1a–H14a 2026-12-14, H15b 2026-12-15) |
 | [[ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] | Agents read and write project docs through Fluffmind (the binary's CLI first, MCP kept); Fluffmind is the single Git writer: process lock per vault folder, owner-claimed writer marker per branch, conditional writes, client outbox, PR check on the mapped folder, opt-in local agent service | proposed (all choices decided by the owner 2026-12-15, PRD-052 D1–D6; accepted after the pilot) |
+| [[ADR-035-snapshot-attribution|ADR-035]] | Snapshots commit one group per author (instance as committer, `Co-authored-by` for shared paths) after that author's 5 min pause, with a generated message and `Fluffmind-Vault` / `Fluffmind-Via` trailers; amends ADR-021 § 4 | proposed (maintainer 2026-12-16, PRD-053) |
 
 "Superseded" ADRs describe the v1 code that [[../plans/PLAN-043-rust-core|PLAN-043]] slice R8 deleted (kept for history). "Frozen" ADRs describe code kept in the tree but not developed (owner D4).
 
