@@ -76,7 +76,8 @@ trailers. The sidebar shows "Modified, not synced" from the first write and sync
     commits **without network** (no fetch, rebase or push: a GitHub fetch may take 10 min); the
     status then says not synced and the next run pushes.
 - Each group, under the vault write lock: its paths are intersected with `git status --porcelain
-  -z -- . EXCLUDE_TEMP` (its paths are relative to the repository root: strip `git rev-parse
+  -z --untracked-files=all -- . EXCLUDE_TEMP` (`--untracked-files=all`: a new folder is listed
+  file by file, never as one `x/` line, so each file still goes to its own entry; its paths are relative to the repository root: strip `git rev-parse
   --show-prefix` first, or a vault inside a project — `foam/` — would match nothing and every
   commit would turn into an instance commit; a note created then deleted, or an ignored path, is
   dropped, never an error). Each changed path belongs to the **most specific** pending entry
