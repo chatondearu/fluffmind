@@ -34,7 +34,7 @@ snap-2 and snap-3 can run in parallel once snap-1 ships.
 - [[git-identity-github-oauth]]: verified GitHub identity through OAuth (Q1-bis b), backlog.
 - Version history, restore, trash (topic B): not planned here.
 
-## Done when
+## Acceptance
 
 - [ ] snap-1…3 done; ADR-035 accepted; PRD-053 shipped; root `AGENTS.md` snapshot paragraph and
       the Git section of the user guide describe per-author commits.
