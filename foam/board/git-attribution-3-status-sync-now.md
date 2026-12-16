@@ -1,0 +1,41 @@
+---
+title: "feat(web): live Git status, Modified not synced, sync now on click"
+status: ready
+priority: P1
+updated: 2026-12-16
+github_issue: 366
+blocked_by: [git-attribution-1-server]
+---
+
+Epic: [[epic-git-attribution]] · PRD [[../prd/PRD-053-git-snapshot-attribution|PRD-053]] (A6, §
+What the indicator shows today) · Plan [[../plans/PLAN-053-git-snapshot-attribution|PLAN-053]] §
+snap-3. Size S.
+
+## Goal
+
+From the first write, the sidebar's Git status says "Modified, not synced", and clicking it
+commits (and pushes) now.
+
+## Today
+
+`VaultSidebar.vue`'s status row (`data-testid="snapshot-status"`, parity item `shell.footer`)
+reads `GET /api/sync-status` once on mount and links to Settings → Vault → Synchronisation.
+
+## Scope
+
+- `useSnapshotStatus`: refetch on the vault's events (throttled, ≤ 1 per 2 s) and on `reason:
+  "snapshot"` (snap-1).
+- `sync.snapshot.pending` → "Modified, not synced" / "Modifié, non synchronisé".
+- The row becomes a button: `POST sync/snapshot`, busy state, a 429 shows the wait, an error
+  toasts as the palette's `snapshotNow`; the tone dot stays. Settings stays reachable from the
+  footer's Settings and the palette.
+
+## Acceptance
+
+- [ ] After a save the row reads "Modified, not synced" without a reload; after a click it reads
+      "Snapshot saved" (or the push problem) and the commit exists.
+- [ ] A second click within 10 s shows the wait, no second request error toast.
+- [ ] Keyboard and screen reader: a named button, focus visible, status change announced
+      (`aria-live` polite).
+- [ ] `shell.footer` parity test updated and passing on the `app` target; `cda-design-loop` run;
+      `pnpm lint|typecheck|test` green.

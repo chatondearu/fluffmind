@@ -1,0 +1,155 @@
+# PRD-053 — Git snapshot attribution and quiet commits
+
+- **Status**: approved (maintainer, 2026-12-16: A1, A2, A5/Q2, Q2-bis a, Q1, Q1-bis a, Q3 a, Q4 a, A6)
+- **GitHub**: [#363](https://github.com/chatondearu/fluffmind/issues/363) (cards #364, #365, #366)
+- **Date**: 2026-12-16
+- **Tags**: #product #git #sync #team
+- **ADR**: [[../decisions/ADR-035-snapshot-attribution|ADR-035]] (amends [[../decisions/ADR-021-rust-core-single-binary|ADR-021]] § 4)
+- **Plan**: [[../plans/PLAN-053-git-snapshot-attribution|PLAN-053]]
+- **Board**: [[../board/epic-git-attribution|epic-git-attribution]]
+- **Builds on**: [[PRD-043-rust-core|PRD-043]] (R3 snapshots), [[PRD-052-agents-through-fluffmind|PRD-052]]
+  (agents write a vault the owner also edits; ADR-034 single Git writer)
+
+## Problem
+
+A vault with Git snapshots on (`git = "commit" | "sync"`, or a GitHub vault) commits every change
+after 2 minutes without a save (`snapshot.rs` `DEFAULT_IDLE`). Every commit:
+
+- has the message `fluffmind snapshot` (`COMMIT_MESSAGE`), whatever changed;
+- carries one Git identity (the repository's, or the one the binary sets when it has none), so
+  every member, every agent and the owner look like the same person;
+- holds everything every author changed since the last one;
+- can land in the middle of a sentence: 2 minutes of reading or thinking is enough to commit a
+  half-written paragraph.
+
+The history says nothing about who changed what, through which path (app, agent, device), and it
+is noisy. A team cannot review or blame it; a project repo whose `foam/` is a vault (PRD-052)
+gets commits nobody can read.
+
+## Goals
+
+- [ ] One commit per author: each commit names the person who made the change (`--author`); the
+      FluffMind instance is the committer.
+- [ ] A readable commit message generated from the change set, plus machine trailers saying the
+      vault and the path the change came through. No LLM.
+- [ ] Never commit while an author is still writing: a commit waits until that author is idle.
+- [ ] A person can choose the identity their commits carry (e.g. their GitHub noreply address);
+      without one, a stable pseudonym, never their account email.
+- [ ] The app shows as soon as a change is on disk but not yet committed / pushed, and lets the
+      user sync it now.
+
+## Non-goals
+
+- Rewriting pushed history; squashing commits before a push.
+- Verified GitHub identity through OAuth (Q1-bis b): later, deferred card
+  [[../board/git-identity-github-oauth|git-identity-github-oauth]].
+- Version history, restore, trash (topic B): a separate PRD.
+- Signing commits (GPG / SSH signatures).
+- Attribution for vaults without Git snapshots (nothing to attribute).
+
+## Users & scenarios
+
+| Persona | Scenario |
+| ------- | -------- |
+| Team member | Edits three notes over 20 minutes, stops: 5 minutes later one commit, author = their profile identity, `Update a.md, b.md, create c.md`. |
+| Two members | Alice edits `plan.md`, Bob edits `plan.md` after her: one commit by Bob with `Co-authored-by: Alice …`; Alice's other files are in her own commit. |
+| Agent owner | A coding agent with Alice's token moves a card: commit author Alice, trailer `Fluffmind-Via: agent claude-laptop`. |
+| Solo owner | Same as a member: one author, generated messages, commits only after a pause. |
+| Long writing session | Writes non-stop for over an hour: the first pause of 30 s or more commits what is on disk. |
+| Anyone | Sees "Modified, not synced" in the sidebar right after a save; clicks it to commit (and push) now. |
+
+## Decisions (maintainer, 2026-12-16)
+
+- **A1 One commit per author.** Between snapshots the server records each changed path → its last
+  author (the session's user in team mode; the token's owner for an agent; the owner in solo; a
+  device credential's account). At snapshot time it groups the paths by author and makes one
+  commit per group: `--author` = that author's identity, committer = the FluffMind instance. A path
+  touched by several authors since the last commit goes in its last author's commit with a
+  `Co-authored-by:` trailer per other author.
+- **Q1 Author identity.** The identity the user set in their profile (Q1-bis a: a free, unverified
+  field in Settings → Account: name + email, e.g. `…@users.noreply.github.com`); otherwise a random
+  pseudonym generated once and stored on the user, with a noreply email derived from it. Never the
+  account email. Q1-bis b (verified through GitHub OAuth): later.
+- **A2 Generated message.** Built from the change set (`Update notes/a.md, create b.md`,
+  `Move docs/a → archive/a`, `Delete x.md`), plus trailers `Fluffmind-Vault: <vault id>` and
+  `Fluffmind-Via: web | agent <token name> | device <device label>`. No LLM.
+- **Q2 / A5 Quiet commits.** Per-author idle window of 5 minutes, reset by every write of that
+  author: an author's changes are never committed mid-typing. **Q2-bis a:** after 1 hour of
+  continuous activity, commit at the author's first pause of 30 s or more.
+- **Q3 a Agents.** An agent's write is authored by the human who owns its token, with
+  `Fluffmind-Via: agent <token name>`.
+- **Q4 a Solo.** Solo mode uses the same logic (one author, generated messages, idle windows).
+- **A6 UI.** As soon as a file is written but not committed (or not pushed), the Git status
+  indicator says "Modified, not synced"; clicking it runs a sync now (`POST /api/sync/snapshot`,
+  at most once per 10 s). English and French, DESIGN.md tokens, AGENTS.md parity rules.
+- Never rewrite pushed history; no pre-push squash.
+
+## Requirements
+
+### Functional
+
+- [ ] F1 Every write that emits a vault event (note, folder, attachment, move with its link
+      rewrites, board, template create, agent tools, MCP, `/core/v1`) records its paths with an
+      author and a "via" (web, agent + token name, device + label).
+- [ ] F2 A snapshot commits each author group on its own (`git add -A -- <paths>`, `git commit
+      --author`), the committer being the instance identity; trailers as A1 / A2.
+- [ ] F3 Message: verbs per path (create, update, delete, move `a → b`), sorted by path, the
+      first 3 named then `and N more`; subject ≤ 72 characters; the full list in the body when cut.
+- [ ] F4 Timing: a group is committed when its author has been idle 5 min, or, after 1 h of
+      continuous writes, at their first 30 s pause. "Sync now" commits every group at once. A
+      server shutdown (window close, Ctrl+C, service stop) commits every pending group first.
+- [ ] F5 Identity: a profile field per user (name + email, free, unverified, validated as an email
+      address); otherwise a pseudonym + noreply email generated at first need and stored; the
+      solo owner has the same.
+- [ ] F6 Status: `pending` from the first write; the UI refreshes it on vault events and after a
+      snapshot (new SSE `reason: "snapshot"`); click → sync now, 10 s gap (429 + `retryAfter`).
+- [ ] F7 GitHub vaults, `sync` vaults, the writer marker (ADR-034 § 5), the tree caps (ADR-026 § 7)
+      and the `diverged` / `foreign-writer` handling keep working per commit group.
+
+### Non-functional
+
+- [ ] No author email (account email) ever reaches a commit unless the user typed it in the
+      profile field.
+- [ ] The attribution map is bounded (paths of one vault since the last commit) and lost only on
+      a crash (then the files commit as unattributed: see open question G1).
+- [ ] Commit, add and push keep `snapshot::git_command`'s hardening (no global config, fixed
+      transports); author strings are passed as arguments, never through a shell, and stripped
+      of control characters and `<>` in names.
+
+## Related project memory
+
+- ADRs: [[../decisions/ADR-021-rust-core-single-binary|ADR-021]] § 4 (snapshots),
+  [[../decisions/ADR-024-github-vault-deploy-keys|ADR-024]] (GitHub vaults),
+  [[../decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] § 5 (single writer),
+  [[../decisions/ADR-035-snapshot-attribution|ADR-035]] (this change)
+- Code: `crates/fluffmind-server/src/snapshot.rs`, `server.rs` (`AppState::send_quiet` →
+  `Snapshotter::touched`), `api.rs` (`snapshot_now`), `apps/web/app/components/VaultSidebar.vue`
+  (status row), `composables/useVaults.ts` (`useSnapshotStatus`)
+
+## What the indicator shows today (A6 check, 2026-12-16)
+
+The sidebar footer row (`VaultSidebar.vue`, `data-testid="snapshot-status"`, parity item
+`shell.footer`) shows a tone dot and `sync.snapshot.*` ("Snapshot saved", "Snapshot pending", …).
+It reads `GET /api/sync-status` **once, on mount**: a later save never turns it to pending, and a
+snapshot never turns it back to saved until a reload. Clicking it opens Settings → Vault →
+Synchronisation. `POST /api/sync/snapshot` ("Snapshot now" in the palette and Settings) has **no**
+rate limit today; only a GitHub vault's Check now / Apply have the 10 s `manual_slot`.
+
+## Open questions
+
+Asked 2026-12-16, not covered by the decisions above:
+
+1. G1 Who authors a change made outside the app (watcher) or by the sync engine?
+2. G2 Solo: the repository's own `user.name` / `user.email` before a pseudonym?
+3. G3 Noreply email domain of a pseudonym, and the committer identity.
+4. G4 Pseudonym format.
+
+## Success metrics
+
+- A team vault's `git log` names one person per commit and the path it came through.
+- No commit in a test session splits a paragraph being typed (5 min idle).
+
+## Implementation pointer
+
+[[../plans/PLAN-053-git-snapshot-attribution|PLAN-053]]; cards on
+[[../board/epic-git-attribution|epic-git-attribution]].
