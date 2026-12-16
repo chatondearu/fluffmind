@@ -29,7 +29,9 @@ pause commits half-written text.
    committed, path → last author, the set of other authors, the via and the change kind (create,
    update, delete, move from). The map lives in memory.
 2. **One commit per author.** A snapshot groups the recorded paths by last author (a folder
-   create, delete or move records the folder path) and runs, per group, `git add -A -- <paths>`
+   create, delete or move records the folder path; a changed path belongs to the most specific
+   pending entry naming it, so a folder entry never takes a path another entry — a file, or a
+   deeper folder — names: Bob's new folder `x` never commits Alice's `x/a.md`) and runs, per group, `git add -A -- <paths>`
    then `git commit --author "<name> <email>" -- <paths>`: literal pathspecs (`:(literal)`),
    intersected with `git status` first, and a pathspec on the commit too, so nothing staged in an
    enclosing repository is ever committed. The committer is the instance (`GIT_COMMITTER_NAME` /
@@ -54,15 +56,42 @@ pause commits half-written text.
    on `origin/<branch>` (oldest first, `rev-list --reverse`), `git merge-tree --write-tree
    --merge-base=<C^> <onto> <C>`; exit 1 (conflict) stops the replay; else `git commit-tree
    <tree> -p <onto>` with `C`'s author, date and message (committer = the instance) becomes the
-   next `onto`. Only when every commit replayed cleanly: under the vault write lock, with no
-   pending change, `git read-tree -m -u HEAD <onto>` updates the files of the clean tree (it
-   refuses rather than overwrite a modified file) and `git update-ref HEAD <onto> <old HEAD>`
-   moves the branch. A conflict, or any failure before `update-ref`, changes nothing: files,
-   index and branch as they were, nothing pushed, status `diverged`. No local commit (a plain
-   fast-forward) is the same path with nothing to replay. A host `git` older than 2.40 (no
-   `merge-tree --merge-base`) never brings remote commits in automatically: `diverged` with an
-   "update Git" message. The tree caps (`check_tree`) are checked on the result before the
-   checkout; GitHub `notify` mode runs the same replay on Apply.
+   next `onto`; a replayed tree equal to its `onto`'s (the change is already upstream) is
+   dropped, as rebase does. A local root commit (no `C^`: a `git_init` vault meeting a remote
+   with its own first commit) stops the replay: `diverged`, "unrelated histories". A conflict
+   stops the replay with nothing changed: status `diverged`, nothing pushed. A host `git` older
+   than 2.40 (no `merge-tree --merge-base`) never brings remote commits in automatically:
+   `diverged` with an "update Git" message. The tree caps (`check_tree`) are checked on the result
+   before the checkout; GitHub `notify` mode runs the same replay on Apply. No local commit (a
+   plain fast-forward) is the same path with nothing to replay.
+
+4b. **The checkout is journaled: all or nothing.** Writing the files (`read-tree -m -u`) is not
+   atomic (disk full, a permission error, a crash, the `GIT_TIMEOUT` kill), and `update-ref` can
+   fail after it. So, under the vault write lock, with no pending change:
+   1. `HEAD` must still be the `<old>` the replay started from (a commit made outside the app
+      meanwhile: stop, try again next run).
+   2. Write the journal `<git dir>/fluffmind-replay` (`git rev-parse --git-path`: never in the
+      work tree, never committed): `<old> <onto>`, synced.
+   3. `git read-tree -m -u <old> <onto>` (refuses before writing anything if a file differs from
+      `<old>`), then `git update-ref HEAD <onto> <old>`, then delete the journal.
+   4. **Recovery** runs on any failure of step 3, and at vault open before anything else (no
+      snapshot, no commit, no watcher-triggered work first). With the journal present, for every
+      path `git diff-tree -r --name-only <old> <onto>` names (the only paths step 3 can touch),
+      the file must hold its `<old>` content or its `<onto>` content (absent counts when that
+      side has no such path; compared by `git hash-object`). If every path does: roll forward —
+      remove a stale `index.lock` left by our own killed child; for those paths only, set the
+      index entry to `<onto>`'s (`git update-index --index-info` from `git ls-tree <onto>`,
+      `--force-remove` where `<onto>` has none: every other index entry, an enclosing
+      repository's staged files included, is kept), then `git checkout-index -f -- <paths>`
+      (only paths already verified to hold `<old>` or `<onto>` content are written, so no edit
+      is ever overwritten) and remove the ones `<onto>` has not; `update-ref HEAD <onto>` (from
+      `<old>` or already `<onto>`); delete the journal. `HEAD` at neither `<old>` nor `<onto>`
+      counts as a third content. If any path
+      holds a third content (edited while the process was down): touch nothing, keep the journal,
+      status `error` "An interrupted update needs attention: <paths>", and no snapshot commits on
+      that vault (G1's instance commit included) until it is resolved — so a half state is never
+      turned into history.
+   Today's `rebase` has the same gap; this replaces it.
 5. **Identity.** A user's commit identity is the profile field they set (free, unverified); for
    the solo owner then the repository's `user.name` / `user.email`; else a pseudonym
    (`Adjective Animal NNNN`) with `<slug>@users.noreply.fluffmind.invalid`, generated once and

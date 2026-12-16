@@ -23,7 +23,7 @@ trailers. The sidebar shows "Modified, not synced" from the first write and sync
 | [[../decisions/ADR-035-snapshot-attribution|ADR-035]] | Per-author groups, instance committer, generated messages, per-author idle, never the account email. |
 | [[../decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] § 5 | The writer marker still gates every push; a claim commit stays `fluffmind: claim writer`. |
 | [[../decisions/ADR-024-github-vault-deploy-keys|ADR-024]] | Every git call through `snapshot::git_command` (no global config, https/ssh only); § 4's rebase replaced by ADR-035 § 4a's replay. |
-| [[../decisions/ADR-035-snapshot-attribution|ADR-035]] § 4a | No conflict marker ever in the vault: in-memory replay, a conflict changes nothing. |
+| [[../decisions/ADR-035-snapshot-attribution|ADR-035]] § 4a–4b | No conflict marker ever in the vault: in-memory replay, a conflict changes nothing; the checkout is journaled and recovered before any commit. |
 | [[../decisions/ADR-026-vault-attachments|ADR-026]] § 7 | Tree caps (`tree_room`) and `EXCLUDE_TEMP` keep holding per commit. |
 | [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]] § 8 | A move and its link rewrites land in one commit (the mover's). |
 
@@ -76,8 +76,15 @@ trailers. The sidebar shows "Modified, not synced" from the first write and sync
     commits **without network** (no fetch, rebase or push: a GitHub fetch may take 10 min); the
     status then says not synced and the next run pushes.
 - Each group, under the vault write lock: its paths are intersected with `git status --porcelain
-  -z -- . EXCLUDE_TEMP` (a note created then deleted, or an ignored path, is dropped, never an
-  error; a folder entry keeps the status paths under it); the rest is passed as literal pathspecs
+  -z -- . EXCLUDE_TEMP` (its paths are relative to the repository root: strip `git rev-parse
+  --show-prefix` first, or a vault inside a project — `foam/` — would match nothing and every
+  commit would turn into an instance commit; a note created then deleted, or an ignored path, is
+  dropped, never an error). Each changed path belongs to the **most specific** pending entry
+  naming it: its own file entry, else the deepest folder entry above it. So a folder entry takes
+  only the status paths under it that no other entry names (Bob creates folder `x`, Alice writes
+  `x/a.md`, Bob goes idle first: Bob's commit has `x`'s other changes, never `x/a.md`). A group
+  left with no path is skipped (`git add -A --` / `git commit --` with no pathspec take
+  everything). The rest is passed as literal pathspecs
   (`:(literal)<path>`, so `[`, `*`, `?` in a name never match another author's file): `git add
   -A -- <paths>` then `git commit -q --no-verify --author=<ident> -F - -- <paths>` (message on
   stdin; the pathspec on the commit too, as `commit_pending` does today with `.`, so nothing
@@ -95,11 +102,21 @@ trailers. The sidebar shows "Modified, not synced" from the first write and sync
   - `behind > 0`, nothing pending: `replay(onto = origin/<branch>)`, replacing `git rebase`:
     for each `C` of `rev-list --reverse <upstream>..HEAD`, `git merge-tree --write-tree
     --merge-base=C^ <onto> C` (exit 1 = conflict → stop, `diverged`, nothing changed; a merge
-    commit `C` → stop, `diverged`), `git commit-tree <tree> -p <onto> -F -` with `C`'s
-    `GIT_AUTHOR_*` and the instance committer → `onto`. Then `check_tree` on `onto` (GitHub
-    caps), and under the write lock, nothing pending re-checked: `git read-tree -m -u HEAD
-    <onto>` (refuses to overwrite a modified file → `error`, nothing moved), `git update-ref HEAD
-    <onto> <old HEAD>`; `on_change`. Then push.
+    commit `C` → stop, `diverged`; a root commit `C` (no `C^`) → stop, `diverged` "unrelated
+    histories"), `git commit-tree <tree> -p <onto> -F -` with `C`'s `GIT_AUTHOR_*` and the
+    instance committer → `onto`; a tree equal to `onto^{tree}` is dropped (already upstream).
+    Then `check_tree` on `onto` (GitHub caps), then the journaled checkout of ADR-035 § 4b under
+    the write lock: nothing pending and `HEAD == <old>` re-checked (else stop, next run), journal
+    `<git dir>/fluffmind-replay` (`<old> <onto>`, synced), `git read-tree -m -u <old> <onto>`,
+    `git update-ref HEAD <onto> <old>`, journal removed; `on_change`. Then push.
+  - `recover_replay` (ADR-035 § 4b step 4): on any failure of that checkout, and in
+    `Snapshotter::new` / vault open before the first run and before the watcher starts. Roll
+    forward when every `diff-tree <old> <onto>` path holds its `<old>` or `<onto>` content
+    (`hash-object`) and `HEAD` is `<old>` or `<onto>`: per-path `update-index --index-info` /
+    `--force-remove`, `checkout-index -f`, removals, `update-ref`, journal removed (a stale
+    `index.lock` from our killed child removed first). Otherwise keep the journal, status `error`
+    "An interrupted update needs attention: <paths>", and every commit of that vault (groups and
+    G1's instance commit) refuses until it is resolved.
   - `git --version` < 2.40 (probed once per snapshotter): never replay; `behind > 0` → `diverged`
     "Update Git to 2.40 or later to bring remote changes in" (commits stay local).
   - `notify` mode: unchanged gate (`behind > 0 && !apply` waits); Apply runs the replay. The
@@ -176,7 +193,10 @@ trailers. The sidebar shows "Modified, not synced" from the first write and sync
 | Many authors → many commits and pushes | One push per snapshot run, after all groups. |
 | Author string injection (`\n`, `<`) into `--author` / trailers | Sanitized at write (profile) and at use; arguments only, message on stdin. |
 | Timers per author leak | One timer task per author at a time; entry dropped when its group commits. |
-| Rebase conflicts (GitHub `auto`) now see several commits | Same rebase path; `diverged` unchanged. |
+| Remote conflicts (GitHub `auto`) now meet several commits | The replay stops at the first conflicting one; `diverged`, nothing changed. |
+| An interrupted checkout (disk full, crash, timeout kill) or a failed `update-ref` leaves a half state that G1 then commits | Journal + recovery before any commit (ADR-035 § 4b); test with a failing `update-ref` and a checkout killed half-way. |
+| A folder entry commits another author's file under it mid-typing | Each path belongs to its most specific entry; test Bob's folder / Alice's file. |
+| Status paths are repository-relative in a vault inside a project | Strip `--show-prefix`; the enclosing-repository test checks the commit author, not only the paths. |
 | Rebase refused while other authors' files are modified | R1 a: bring remote commits in only when nothing is pending; push at once when the remote did not move. |
 | A conflict leaves markers in a note (maintainer condition) | In-memory replay, work tree touched only by a clean `read-tree -m -u`; test asserts no `<<<<<<<` in any file and HEAD / files unchanged after a conflict. |
 | Host `git` < 2.40 | No automatic replay, `diverged` with an "update Git" message; CI and the image run a recent `git`; documented in the user guide. |
@@ -201,7 +221,12 @@ trailers. The sidebar shows "Modified, not synced" from the first write and sync
       pending; then the last commit brings it in and pushes; remote not moved → pushed at once;
       a conflicting remote commit → `diverged`, HEAD, index and every file byte-identical, no
       `<<<<<<<` anywhere, also with GitHub `auto`, `notify` + Apply and a claim; a fake
-      `git --version` < 2.40 → `diverged` with the update message; status `pending` while one of two groups waits, and while commits are not
+      `git --version` < 2.40 → `diverged` with the update message; a failing `update-ref` (ref
+      lock held) and a checkout cut half-way → recovery rolls forward, no instance commit of the
+      remote's files; a file edited meanwhile → `error`, journal kept, no commit; a root local
+      commit → `diverged`; a commit already upstream dropped; Bob's folder `x` and Alice's
+      `x/a.md` (Bob idle first) → Bob's commit without `x/a.md`; a vault inside a project repo →
+      commits authored by their users (prefix stripped); an empty group → no commit; status `pending` while one of two groups waits, and while commits are not
       pushed (`sync`, `notify` before Apply); solo with a repo identity → that identity; pseudonym
       format and stability; account email never in `git log`.
 - [ ] snap-3: 429 within 10 s (route test); `tree-move.spec.ts` passes with the gap.

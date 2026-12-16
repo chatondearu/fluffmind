@@ -42,6 +42,9 @@ message and trailers, and never with an account email.
   (`merge-tree --write-tree --merge-base`, `commit-tree`, then `read-tree -m -u` +
   `update-ref` only when every commit merged cleanly); a conflict changes nothing (`diverged`);
   `git` < 2.40 → no replay, `diverged` "update Git". Same for GitHub `auto`, Apply and the claim.
+  The checkout is journaled with recovery at failure and at vault open (ADR-035 § 4b).
+- Groups: each changed path belongs to its most specific pending entry (file, else deepest
+  folder); status paths stripped of `--show-prefix`; an empty group skipped.
 - Status: `pending` while a path waits for its commit or a commit for its push (`notify` before
   Apply included); `saves` / `covered` go.
 - `snapshot/message.rs` (pure): subject, body, `Fluffmind-Vault:`, `Fluffmind-Via:`,
@@ -75,6 +78,15 @@ message and trailers, and never with an account email.
 - [ ] A conflicting remote commit (sync vault, GitHub `auto`, `notify` + Apply, a claim) →
       `diverged`; HEAD, index and every file byte-identical; no `<<<<<<<` in any file at any time
       (the watcher sees no change). A fake `git --version` below 2.40 → `diverged`, update message.
+- [ ] Journaled checkout (ADR-035 § 4b): a failing `update-ref` and a checkout cut half-way are
+      rolled forward (on the spot and at the next start) before any commit, and the remote's
+      files are never committed as the instance; a file edited in between → status `error`,
+      journal kept, no commit on that vault. A root local commit → `diverged`; a commit already
+      upstream is dropped.
+- [ ] Bob creates folder `x`, Alice writes `x/a.md`, Bob idles first → Bob's commit holds `x`'s
+      other changes, never `x/a.md` (most specific entry wins). An empty group → no commit. A
+      vault inside a project repository (`foam/`) → commits authored by their users (status
+      paths' `--show-prefix` stripped).
 - [ ] `git log` never contains an account email; a pseudonym (`Quiet Otter 4821` form,
       `…@users.noreply.fluffmind.invalid`) stays the same across restarts.
 - [ ] A file written outside the app → a commit authored by `FluffMind (<host label>)`; a solo
