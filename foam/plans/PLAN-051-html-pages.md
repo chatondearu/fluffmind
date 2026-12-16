@@ -71,7 +71,8 @@ creating a new `.html` file from the app, and rename / move / delete of a page f
   `/api/pages/{*path}` drop the upstream security headers and set `pages::HEADERS` locally (H13a),
   as `attachments::safe_headers` is used today. `/api/pages` listing relays as a plain call.
 - **SPA**: `useVaultTree` fetches `GET /api/pages` (and again on the events that refetch
-  attachments) and adds page entries with their own icon; route
+  attachments) and adds page entries with their own icon (a 403 or 404 on `/api/pages` from an
+  older remote server means "no pages", never an error state); route
   `pages/v/[vault]/p/[...path].vue` renders a `ShellHtmlPage` component: a chrome label outside the
   frame (file name + "HTML page, sandboxed", tokens only), then
   `<iframe sandbox="allow-scripts allow-forms allow-downloads" allow="" referrerpolicy="no-referrer"
@@ -84,35 +85,56 @@ creating a new `.html` file from the app, and rename / move / delete of a page f
   `tests/remote_proxy.rs` (the local CSP replaces an upstream one); `desktop::route` untouched
   (existing tests); Playwright `e2e/parity/html-pages.spec.ts`, app target only: open a fixture page,
   `parent` access throws, the iframe `sandbox` has no `allow-same-origin`, a page `fetch` of
-  `/api/notes` is not authenticated (needs the app over `https`, else assert the CSP block on
-  `http`), 413 state. WebKitGTK only if the window build runs in CI.
+  `/api/notes` does not reach the vault with the session, 413 state. The parity instances serve
+  `http://127.0.0.1`, where `connect-src https:` blocks that fetch before any request: there the
+  test asserts the block (a `securitypolicyviolation` / rejected fetch) and that no request
+  reaches the server; the cookieless `https` case is ADR-033's reasoning, asserted only where a
+  CI target serves `https`. WebKitGTK only if the window build runs in CI.
 - `pnpm run parity` unchanged: the parity fixtures have no `.html`; the index's note answers do not
   change.
 
 ### 2. Edit — `html-pages-edit` (SPA + server)
 
 - **Route**: `PUT /api/pages/{*path}` JSON `{ text, expectedContentHash }` (`Need::Ui(Write)` from
-  the same `need` line) → `{ contentHash }`. Opts out of `DefaultBodyLimit` with its own 25 MiB cap
-  (the router's `BODY_LIMIT` is 16 MiB); a mismatch is `409 conflict` + `contentHash`, a missing
-  file `409 gone`, as a note save. The write uses the note write guards (containment, no symlink,
-  no dot segment, content roots) and the atomic write; bytes round-trip; no file creation. A GET
-  answers `ETag` / a hash header the editor reads as its base.
-- **Remote**: a relayed `PUT` follows the plain-call path (writes need the write role there).
+  the same `need` line) → `{ contentHash }`. The 25 MiB cap (H8b) counts the **decoded text in
+  UTF-8 bytes**, not the JSON body. The route opts out of `DefaultBodyLimit` (the router's
+  `BODY_LIMIT` is 16 MiB) for its own JSON body bound, `pages::BODY_LIMIT`, sized for JSON escaping
+  of 25 MiB of HTML; a body over it is 413 before parsing (a text dense in `\u` escapes can hit it
+  below 25 MiB: stated in the PR and the guide). A mismatch is `409 conflict` + `contentHash`, a
+  missing file `409 gone`, as a note save. The write uses the note write guards (containment, no
+  symlink, no dot segment, content roots), the atomic write and `vault.rs::keep_bom` (the file's
+  BOM kept, never added); no file creation. A save emits a vault event (reason `page`, its path)
+  so the snapshot debounce and the sync scheduler see it like a note write; on a GitHub vault it
+  checks `Snapshotter::tree_room` (`507 tree-limit`), as an upload does.
+- **Base hash**: `GET /api/pages/{*path}` answers an `ETag` (the content hash); the editor reads
+  that only, because the relay keeps `ETag` (`remote::KEPT`) and drops other headers.
+- **Byte round-trip** over a JSON string: the editor opens only a UTF-8 file (else the page stays
+  viewable and the editor says "not UTF-8", nothing saved); the BOM is kept by the server; line
+  endings are kept by setting CodeMirror's `EditorState.lineSeparator` to the file's own (`\r\n`
+  or `\n`; `SourceEditor` does not do this today). **Open at card intake**: a file with mixed line
+  endings (CodeMirror cannot keep them: refuse to edit, or save with one ending).
+- **Remote**: the relay reads a body with `axum::body::to_bytes(body, BODY_LIMIT)`
+  (`remote.rs::proxy`, 16 MiB), so a 16–25 MiB page could not be saved on a remote vault. The
+  card gives `PUT /api/pages/{*path}` the same `pages::BODY_LIMIT` in the relay (one branch next to
+  the attachment upload's); the remote enforces the text cap. Writes need the write role there.
 - **SPA**: `ShellHtmlEditor.vue` + `utils/source-view/html.ts` (`@codemirror/lang-html`), loaded
   as a lazy chunk from the page view; an Edit / View toggle shown to writers only (`vaultRights`).
   ESLint: the exception lists in `apps/web/eslint.config.mjs` and the root `eslint.config.mjs` add
   that one component. `packages/editor-blocks` does not import it.
 - **ADR-030**: amended in the same PR (CodeMirror is no longer "Markdown source view only").
-- **Tests**: route rows (write role, device follows the role), `tests/pages.rs` round-trip, 409,
-  over-cap refused with nothing written; Vitest for the lazy import and the role gate; the viewer's
-  browser assertions still pass.
+- **Tests**: route rows (write role, device follows the role), `tests/pages.rs` round-trip (BOM
+  kept, CRLF kept, LF kept), non-UTF-8 not editable, 409, over-cap text refused with nothing
+  written, the save event, the GitHub tree cap; `tests/remote_proxy.rs`: a 20 MiB save relays;
+  Vitest for the lazy import, the line separator and the role gate; the viewer's browser
+  assertions still pass.
 
 ### 3. Share — `html-pages-share` (server + SPA)
 
 - **Table** `page_link` in `fluffmind.db` (migration): `id`, `vault`, `path`, `token_key`
   (`auth::token_key` of an `auth::random_token`), `created_by`, `created_at`, `expires_at` (null =
   until revoked), `revoked_at`; table `page_view`: `key` (hashed view id), `link_id`,
-  `expires_at` (5 min). Revoke or expiry deletes the link's pending views.
+  `expires_at` (5 min). Revoke or expiry deletes the link's pending views. Removing a vault
+  (`/api/admin/vaults`) deletes its `page_link` and `page_view` rows in the same step.
 - **Owner routes**: `GET|POST /api/vaults/{vault}/pages/links`, `DELETE …/links/{id}`
   (`Need::Vault(vault, Owner)` through the existing `/api/vaults/` branch; not on `device_route`,
   not relayed; the open instance gets 404). POST `{ path, expiry: "7d" | "<n>d" (1–30) | "never" }`,
@@ -147,9 +169,16 @@ creating a new `.html` file from the app, and rename / move / delete of a page f
   table `page_grant`; routes under `/api/vaults/{vault}/pages/grants`. The grant UI states H4b's
   consequence. The parent performs the read with the session (`GET /api/notes/{id}`) only for a
   granted file.
+- **Route class**: today any `/api/vaults/{vault}/pages/…` path falls to
+  `Need::Vault(vault, Owner)` (`server.rs::need`, the "grants and invitations" line), which is not
+  a `device_route` and not `proxied_route`. The card adds an explicit `need` branch for the grant
+  routes with the role its intake settles, and their `device_route` / relay rows.
 - **Open at card intake** (grill the maintainer, PRD-051 does not answer them): whose grant it is
-  (per user or for every reader of the vault), the read methods offered (note text only, or
-  attachments too), and whether a grant survives a move of the page or of the file.
+  (per user or for every reader of the vault), so which role manages grants (read or owner); the
+  read methods offered (note text only, or attachments too); whether a grant survives a move of the
+  page or of the file; and whether grants work on a remote vault (then the routes join `path_vault`,
+  so a device credential opens them and the relay carries them) or stay local-only (the bridge is
+  then off on remote vaults).
 - **Tests**: route rows; a message from another window is ignored; an ungranted read refused; a
   browser test on the bridge plus the viewer's `parent` / sandbox assertions.
 
@@ -159,8 +188,12 @@ creating a new `.html` file from the app, and rename / move / delete of a page f
   vault + page path (+ user, per intake); routes under `/api/vaults/{vault}/pages/store`; a write
   past the quota is refused and the old value stays (one transaction). Not `localStorage`, not
   `allow-same-origin` (H6b).
+- **Route class**: like the grants, `/api/vaults/{vault}/pages/store` would fall to
+  `Need::Vault(vault, Owner)`, not a device route, not relayed; the card adds an explicit `need`
+  branch with the role its intake settles (a reader's page writing its store), plus route rows.
 - **Open at card intake**: quota size, per user or shared per page, what happens to the data when
-  the page moves or is deleted.
+  the page moves or is deleted, and whether the store works on a remote vault (`path_vault`, device
+  and relay) or stays local-only. Removing a vault drops its `page_store` rows.
 - **Tests**: quota refusal keeps the previous value; route rows; a browser round trip through the
   bridge.
 
