@@ -3,6 +3,8 @@ name: Deploy docs to GitHub Pages
 on:
   push:
     branches: [main]
+    # The site never reads foam/ (ADR-034 § 10: Fluffmind's card and doc commits).
+    paths-ignore: ['foam/**']
   workflow_dispatch:
 
 permissions:

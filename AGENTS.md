@@ -816,3 +816,14 @@ architecture decisions:
 kanban; format in `foam/board/README.md`) — change a card's `status` there, not on the
 GitHub Project. GitHub issues stay the inbound/discussion surface (linked via
 `github_issue` in card frontmatter).
+
+**Through Fluffmind (PRD-052 § 8, ADR-034):** once `.fluffmind.toml` is on the default branch,
+cards and docs under `foam/` move through Fluffmind (`fluffmind note …`; skill
+`skills/fluffmind/SKILL.md`, kit skill `cda-fluffmind`), never in a PR: read them through the CLI
+too (the checkout lags Fluffmind's pushes). The PR check `mapped-folder`
+(`scripts/check-mapped-folder.mjs`, its own workflow; advisory, not required) fails a PR whose net
+diff touches the folder the base branch maps; the label `docs-through-pr` lets one through only
+when the repository owner added it. Until that file lands, edit `foam/` in PRs as before. Owner
+setup and switch-on: `apps/docs/guide/agents.md` § Project docs through Fluffmind. Caveat:
+`e2e/parity/meta.spec.ts` reads `foam/board/epic-ui-redesign.md`, so a UI card's checklist tick
+(Fluffmind) and its `status.json` change (PR) can no longer land in one commit.

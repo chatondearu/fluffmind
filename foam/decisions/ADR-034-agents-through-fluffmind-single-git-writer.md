@@ -1,6 +1,6 @@
 # ADR-034 — Agents access vaults through Fluffmind; Fluffmind is the single Git writer
 
-- **Status**: proposed; every choice decided by the owner (2026-12-15: D1–D6, R1–R2, P1–P2 in [[../prd/PRD-052-agents-through-fluffmind|PRD-052]]); accepted after the pilot (A9)
+- **Status**: proposed; every choice decided by the owner (2026-12-15: D1–D6, R1–R2, P1–P2 in [[../prd/PRD-052-agents-through-fluffmind|PRD-052]]); accepted after the pilot (A9) — § 10 amended 2026-12-16 (owner, option 3a: no ruleset, `mapped-folder` not required)
 - **Date**: 2026-12-15
 - **Tags**: #architecture #agents #cli #git #security
 - **PRD**: [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] · Board: [[../board/epic-agent-vault-access|epic-agent-vault-access]]
@@ -93,7 +93,9 @@ vendor docs on 2026-12-15.)
 10. **Protected default branch (owner D6, 2026-12-15).** A solo-owned repo (the pilot included)
     lets the vault's deploy key bypass its default branch's protection and skips CI for
     docs-only commits; a team repo keeps its project docs in a repository of its own. No bot-PR
-    branch.
+    branch. **Amended 2026-12-16 (owner, option 3a; § Amendment below):** the pilot has no branch
+    protection, so no ruleset and no bypass; `mapped-folder` runs on every PR but is not a
+    required check.
 
 ## Alternatives considered
 
@@ -127,7 +129,9 @@ vendor docs on 2026-12-15.)
   branch's protection is per actor, not per path (GitHub rulesets): the key can then push any file
   to the default branch, so a copy of the instance's data dir (`<data dir>/keys/`) can rewrite the
   project's code, not only its docs. The owner accepted this for solo-owned repos (D6); team repos
-  keep their docs in a repository of their own.
+  keep their docs in a repository of their own. Since the 2026-12-16 amendment the pilot has no
+  protection to bypass: the deploy key (write access) can push any file to the default branch
+  anyway, the same reach, and nothing but review stops a PR that fails `mapped-folder`.
 - **Negative (§ 9, local service)**: the CLI's `/health` check does not authenticate the
   instance: once the app and its service are closed, another local process bound to the
   loopback port can answer `app: fluffmind` and receive the stored `cli@<hostname>` token
@@ -142,3 +146,24 @@ vendor docs on 2026-12-15.)
 - `packages/cli/src/*` (to remove), `skills/fluffmind/SKILL.md`, `apps/docs/guide/agents.md`
 - ai-dev-kit `foam/decisions/ADR-019-worker-permission-boundary.md` (MCP denied in workers)
 - [[../board/agents-kit-brief|agents-kit-brief]] (kit-side changes)
+- `scripts/check-mapped-folder.mjs`, `.github/workflows/mapped-folder.yml` (the PR check, A9)
+
+## Amendment (2026-12-16) — no branch protection; `mapped-folder` advisory (owner, option 3a)
+
+The owner's standing decision "no GitHub branch protection for now" holds for this repository, so
+§ 10's setup changes for the pilot:
+
+- **No ruleset, no deploy-key bypass.** With no protection on the default branch, Fluffmind's
+  deploy key pushes there as any write-access key does.
+- **`mapped-folder` runs on every PR but is not a required check.** It still fails a PR whose net
+  diff touches the mapped folder (base branch's mapping, net diff from the merge base, only
+  `.fluffmind.toml` exempt, label `docs-through-pr` honoured only when the owner added it last);
+  the owner does not merge a red PR. Making it required needs branch protection, which comes back
+  with a new decision.
+- **Unchanged:** `paths-ignore: ['foam/**']` on the `push` trigger of the CI workflows (`ci.yml`,
+  `docs.yml`), so Fluffmind's foam-only commits run nothing; PRs run every job.
+- **Switch-on is the owner's.** `.fluffmind.toml` is committed only after the owner's setup (a
+  GitHub vault of this repository, content root `foam`, writer claimed, agent service on, the
+  vault's agent access on): from that commit on, the kit guard (`cda-fluffmind`) refuses worker
+  edits under `foam/`. The steps are in `apps/docs/guide/agents.md` § Project docs through
+  Fluffmind.

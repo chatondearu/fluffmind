@@ -80,6 +80,8 @@ setup.
   `foam/`-only commits (option a), knowing a ruleset bypass is per actor, not per path: the key
   can then write any file to the default branch. A team repo keeps its project docs in a
   repository of their own (option c). The bot-PR branch (option b) is not used.
+  **Amended 2026-12-16 (owner, option 3a; ADR-034 § Amendment):** this repository keeps no branch
+  protection for now, so no ruleset and no bypass; `mapped-folder` runs on every PR, not required.
 - **Refinements and proposals accepted (2026-12-15):** R1 and R2 (§ 4: the git fallback commits on
   its own local branch, never the user's; `--local` is offered even when `--git` is), P1 (§ 5: a
   Homebrew service counts as the agent service, never a second one), P2 (§ 2: service or vault
@@ -189,8 +191,9 @@ New subcommands of the one binary (no Node): `fluffmind note read|write|create|p
 - **Agents read through Fluffmind**, never from the git copy, which lags by the update interval.
 - **No PR edits the mapped folder.** The kit guard stops guarded agents
   ([[../board/agents-kit-brief|agents-kit-brief]] K3), but it is no boundary: Cursor's hook is not
-  one (kit ADR-019), and people and other CLIs are unguarded. The boundary is a required CI check
-  in each mapped repo (`mapped-folder`, A9): a PR whose net diff touches `<folder>/` fails. It
+  one (kit ADR-019), and people and other CLIs are unguarded. The boundary is a CI check in each
+  mapped repo (`mapped-folder`, A9; required where the repo protects its default branch, advisory
+  on this one since 2026-12-16): a PR whose net diff touches `<folder>/` fails. It
   reads the base branch's mapping, never the PR's, exempts only `.fluffmind.toml` itself, and
   honours the `docs-through-pr` label only when the repository owner added it.
 
@@ -298,8 +301,9 @@ member's role, and tags those writes as agent writes. Owner D5.
 ### 8. Pilot and docs (card A9)
 
 This repo's own `foam/` goes through Fluffmind: a GitHub vault of `chatondearu/fluffmind`, content
-root `foam`, writer claimed, agent service and the vault's access on, `.fluffmind.toml` committed, the `mapped-folder` PR check required,
-the kit's foam skills switched for this repo. Docs: `apps/docs/guide/agents.md` (CLI, mapping
+root `foam`, writer claimed, agent service and the vault's access on, `.fluffmind.toml` committed, the `mapped-folder` PR check on
+every PR (not required: owner, 2026-12-16, option 3a), the kit's foam skills switched for this repo
+(`cda-fluffmind`). `.fluffmind.toml` lands only after the owner's setup, in its own commit. Docs: `apps/docs/guide/agents.md` (CLI, mapping
 file, outbox, fallbacks, PR check), `skills/fluffmind/SKILL.md` rewritten for the binary,
 `AGENTS.md` (§ Project memory: cards move through Fluffmind).
 
@@ -334,7 +338,8 @@ file, outbox, fallbacks, PR check), `skills/fluffmind/SKILL.md` rewritten for th
   (R1), the mapped path only, never pushed, deleted once settled.
 - **Deploy key reach.** On a solo-owned repo (D6 (a)), the vault's deploy key may push to the
   default branch past its protection: a GitHub ruleset bypass is per actor, not per path, so whoever holds that key (the
-  instance's data dir) can push anything to the default branch (ADR-034 § Consequences).
+  instance's data dir) can push anything to the default branch (ADR-034 § Consequences). This
+  repository has no protection (2026-12-16): a write deploy key has that reach anyway.
 - **Path guards.** Server side unchanged (vault guards, content roots, no symlink, 16 MiB). The CLI
   refuses ids with `..`, an absolute path, a backslash or a dot segment before any call, and the
   local fallback goes through the same `Vault` code as the server.

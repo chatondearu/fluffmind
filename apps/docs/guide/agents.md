@@ -342,6 +342,95 @@ into your agent's skills directory (e.g. `.cursor/skills/fluffmind/SKILL.md` or
 above, plus hard rules the agent must follow: never invent endpoints, never commit
 tokens, and when to fall back to MCP instead.
 
+## 7. Project docs through Fluffmind
+
+A repository's docs folder (cards, decisions, specs) can live in a Fluffmind vault while staying
+in the repository: Fluffmind is then the only one that commits it, agents in any worktree change
+it with `fluffmind note …`, and people edit it in the app. No pull request carries those files,
+so they never conflict between branches.
+
+### Set it up (the repository's owner, once)
+
+The example maps the folder `docs` of `you/project` (any folder works; `""` is the whole
+repository, rarely what you want).
+
+1. **A vault of the repository.** Vault menu → **Add vault…** → **Git remote** with
+   `git@github.com:you/project.git`, a deploy key **with write access**, the default branch,
+   updates `auto` ([A vault from a GitHub repository](/guide/self-hosting#a-vault-from-a-github-repository)).
+   Then, in Settings → Vault → **Content roots**, keep the docs folder only (`docs`;
+   `content_roots = ["docs"]` in `fluffmind.toml`), so the app shows and indexes the docs, not
+   the code.
+2. **Claim writer** on the instance that should push (Settings → Vault → Synchronisation): it
+   commits `.fluffmind/writer.toml`, and any other instance that fetches the branch stops pushing.
+3. **Agents.** On a desktop: Settings → Agents → **Agent service** on (agents keep working once
+   the window is closed), then **Allow agents on _vault_** for this vault, and **Install the
+   fluffmind command** if `fluffmind` is not on your `PATH` yet. On a server: turn the vault's
+   agent access on, create a token and give it to `fluffmind agent login` on each machine.
+4. **Check it from the repository**, before mapping anything:
+   `fluffmind note query --folder docs --vault <vault id> --keys title` lists the notes.
+5. **CI.** Skip the folder on the `push` trigger of your workflows, so Fluffmind's commits run
+   nothing (pull requests still run everything):
+
+   ```yaml
+   on:
+     push:
+       branches: [main]
+       paths-ignore: ['docs/**']
+   ```
+
+6. **The PR check.** Copy
+   [`scripts/check-mapped-folder.mjs`](https://github.com/chatondearu/fluffmind/blob/main/scripts/check-mapped-folder.mjs)
+   and its workflow
+   [`.github/workflows/mapped-folder.yml`](https://github.com/chatondearu/fluffmind/blob/main/.github/workflows/mapped-folder.yml)
+   into the repository (Node 22, no dependency), with its test `scripts/check-mapped-folder.test.mjs`
+   or without the workflow's Self-test step. It passes while the default branch has no mapping
+   file, so it can land first.
+7. **A protected default branch.** Fluffmind pushes straight to the default branch with the
+   vault's deploy key. If that branch is protected, let the deploy key bypass the rule (a GitHub
+   ruleset bypass is per actor, not per path: whoever holds the key, that is the instance's data
+   dir, can then push any file), and make `mapped-folder` a required check. Without protection
+   the check is advisory: do not merge a pull request it fails. A repository shared by a team
+   keeps its docs in a repository of their own instead.
+8. **Switch on.** Commit the mapping file at the repository root, alone, on the default branch:
+
+   ```toml
+   vault = "<vault id>"
+   folder = "docs"
+   ```
+
+   From that commit on, the folder moves through Fluffmind. Merge or close the open pull requests
+   that change it first: afterwards the check fails them.
+
+### Working in a mapped repository
+
+Inside the repository the CLI needs no flag: the vault comes from the mapping file, the
+credential from step 3, and a repo path is a note id.
+
+```sh
+fluffmind note query --folder docs/board --where status=ready --keys title
+fluffmind note read docs/board/login.md                     # { …, contentHash }
+fluffmind note patch docs/board/login --set status=in-progress --expect <contentHash>
+fluffmind note create docs/decisions/ADR-012-cache --template adr
+```
+
+Read through the CLI too: the checkout is behind Fluffmind until you pull. When Fluffmind does not
+answer, a change waits in the outbox (§ 5); a fallback is yours to pick.
+
+### The `mapped-folder` check
+
+On every pull request (opened, updated, reopened, labelled, unlabelled), the check:
+
+- reads the mapping of the pull request's **base** commit, never the pull request's own: a pull
+  request cannot move or delete `folder` to let itself through. No mapping file on the base:
+  pass;
+- fails when the pull request's net diff (from the merge base, so a change then its revert is no
+  change; a rename counts its old path) touches the folder, in any case, and lists the files. Only
+  `.fluffmind.toml` itself is exempt: a pull request that changes it is judged on its other files;
+- lets one pull request through with the label `docs-through-pr` (a bulk import, say) only when
+  the repository owner added it last, read from the pull request's events with the workflow's
+  read-only token. A label added by anyone else is ignored and the check says so. On a repository
+  owned by an organisation no account is the owner, so the label never applies.
+
 ## REST reference
 
 The CLI and skill call `/api/agent/*` under the hood — a JSON mirror of the MCP
