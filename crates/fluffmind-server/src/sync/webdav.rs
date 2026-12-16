@@ -10,8 +10,8 @@
 //! - Writes: `PUT` with `If-None-Match: *` (create-only) or `If-Match` (over a strong ETag);
 //!   `DELETE` with `If-Match`; a weak ETag or an `lm:` tag is checked by a `PROPFIND Depth: 0`
 //!   just before (a narrow race, never a lost byte: the next run sees the tag change).
-//! - Missing parent folders are made with `MKCOL` (on a 409, or Apache's 403 / 500) and the
-//!   request retried once.
+//! - Missing parent folders are made with `MKCOL` (on a 409, Apache's 403 / 500, or sabre/dav's
+//!   404 to a `PUT`) and the request retried once.
 //! - Moves: `MOVE` with `Overwrite: F` (a 412 is an existing destination, never replaced).
 //! - Auth: HTTP Basic with `user` and `password`; the password is never logged or answered.
 
@@ -663,7 +663,8 @@ impl WebDav {
     /// Sends a write; on a 409 (a parent folder missing) makes the parents of `path` and sends
     /// it once more. Apache `mod_dav` (2.4.37 at least) answers a missing parent with a 403 on
     /// `PUT` and a 500 on `MOVE`, so those are retried the same way: a refused `MKCOL` stops the
-    /// target, the second try's answer is the caller's.
+    /// target, the second try's answer is the caller's. sabre/dav (Nextcloud, ownCloud) answers a
+    /// `PUT` into a missing folder with a 404: retried too (a `MOVE`'s 404 is a missing source).
     async fn write(
         &self,
         method: &Method,
@@ -681,10 +682,12 @@ impl WebDav {
             )
         };
         let response = go().await?;
-        if !matches!(
-            response.status(),
+        let status = response.status();
+        let missing_parent = matches!(
+            status,
             StatusCode::CONFLICT | StatusCode::FORBIDDEN | StatusCode::INTERNAL_SERVER_ERROR
-        ) {
+        ) || (status == StatusCode::NOT_FOUND && method == Method::PUT);
+        if !missing_parent {
             return Ok(response);
         }
         self.make_parents(path).await?;
