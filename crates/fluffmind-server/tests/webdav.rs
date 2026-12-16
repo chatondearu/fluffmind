@@ -43,8 +43,13 @@ struct Dav {
     /// A missing parent folder answers 403 to a `PUT` and 500 to a `MOVE`, not 409 (Apache
     /// 2.4.37).
     apache_missing_parent: bool,
-    /// A missing parent folder answers 404 to a `PUT` (sabre/dav: Nextcloud, ownCloud).
+    /// A missing parent folder answers 404 to a `PUT`, checked after the preconditions
+    /// (sabre/dav: Nextcloud, ownCloud).
     sabre_missing_parent: bool,
+    /// A `MKCOL` into a missing folder answers 404, not 409.
+    mkcol_404: bool,
+    /// Another device deletes this folder just before a `PUT` into it.
+    race_delete_folder: Option<String>,
     /// `If-None-Match: *` is ignored: a create-only PUT replaces an existing file.
     ignore_if_none_match: bool,
     /// Another device creates this path just before a `MOVE` onto it.
@@ -220,6 +225,18 @@ impl Dav {
                 if self.forbidden_names.iter().any(|n| n == name) {
                     return status(StatusCode::FORBIDDEN);
                 }
+                if let Some(dir) = self.race_delete_folder.take() {
+                    if parent(&path) == dir {
+                        self.files.retain(|f, _| !f.starts_with(&format!("{dir}/")));
+                        self.dirs
+                            .retain(|d| *d != dir && !d.starts_with(&format!("{dir}/")));
+                    } else {
+                        self.race_delete_folder = Some(dir);
+                    }
+                }
+                if self.sabre_missing_parent && !self.preconditions(&path, headers) {
+                    return status(StatusCode::PRECONDITION_FAILED);
+                }
                 if !self.dirs.contains(parent(&path)) {
                     return status(
                         match (self.apache_missing_parent, self.sabre_missing_parent) {
@@ -261,7 +278,10 @@ impl Dav {
                     return status(StatusCode::METHOD_NOT_ALLOWED);
                 }
                 if !self.dirs.contains(parent(&path)) {
-                    return status(StatusCode::CONFLICT);
+                    return status(match self.mkcol_404 {
+                        true => StatusCode::NOT_FOUND,
+                        false => StatusCode::CONFLICT,
+                    });
                 }
                 self.dirs.insert(path);
                 status(StatusCode::CREATED)
@@ -749,6 +769,7 @@ async fn notes_in_nested_folders_sync_both_ways() {
     for sabre in [false, true] {
         let server = Server::fake(|dav| {
             dav.sabre_missing_parent = sabre;
+            dav.downgrade_infinity = sabre;
             dav.dirs.insert("vault".into());
         })
         .await;
@@ -773,7 +794,44 @@ async fn notes_in_nested_folders_sync_both_ways() {
         let outcome = env.ok().await;
         assert_eq!(outcome["summary"]["pulled"], 1, "{sabre}: {outcome}");
         assert_eq!(env.read("d'ailleurs/très/loin.md").unwrap(), "there\n");
+
+        // An `If-Match` upload into a folder another device just deleted: the folders made
+        // again never let it recreate the file; it is skipped, then pushed back create-only.
+        env.write("projets/x/index.md", "# X edited\n");
+        server.dav().race_delete_folder = Some("vault/projets/x".into());
+        let outcome = env.ok().await;
+        assert_eq!(outcome["summary"]["pushed"], 0, "{sabre}: {outcome}");
+        assert_eq!(
+            outcome["summary"]["skipped"][0]["reason"], "changed-remotely",
+            "{sabre}: {outcome}"
+        );
+        assert_eq!(remote.get("projets/x/index.md").await, None);
+        let outcome = env.ok().await;
+        assert_eq!(outcome["summary"]["pushed"], 1, "{sabre}: {outcome}");
+        assert_eq!(
+            remote.get("projets/x/index.md").await.unwrap(),
+            "# X edited\n"
+        );
     }
+}
+
+/// A `MKCOL` answered 404 (the WebDAV address itself is missing) names the cause, never a bare
+/// "not found".
+#[tokio::test]
+async fn a_missing_webdav_address_is_named_in_the_error() {
+    let mut server = Server::fake(|dav| {
+        dav.sabre_missing_parent = true;
+        dav.mkcol_404 = true;
+    })
+    .await;
+    server.url.push_str("missing/");
+    let env = Env::new();
+    env.write("a.md", "# A\n");
+    env.target(&server, "vault", "sync", PASSWORD).await;
+    let outcome = env.run().await;
+    assert_eq!(outcome["status"], "error", "{outcome}");
+    let error = outcome["summary"]["errors"][0]["error"].as_str().unwrap();
+    assert!(error.contains("MKCOL: folder missing"), "{outcome}");
 }
 
 #[tokio::test]
