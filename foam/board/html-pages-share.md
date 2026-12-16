@@ -2,13 +2,15 @@
 title: "feat: read-only public link for one HTML file"
 status: backlog
 priority: P2
-updated: 2026-12-15
+updated: 2026-12-17
+github_issue: 378
 blocked_by: [html-pages-view]
 ---
 
 Epic: [[epic-html-pages]] · PRD [[../prd/PRD-051-html-pages-and-sharing|PRD-051]] § share ·
-ADR [[../decisions/ADR-033-html-pages-sandbox|ADR-033]] § Public link. Size M. After the viewer
-(H9a). H10 a+b and H15b (2026-12-15).
+ADR [[../decisions/ADR-033-html-pages-sandbox|ADR-033]] § Public link · Plan
+[[../plans/PLAN-051-html-pages|PLAN-051]] § 3. Size M. After the viewer (H9a). H10 a+b and H15b
+(2026-12-15). Open at intake: the mint and failed-lookup rate limit values (not in PRD-051).
 
 ## Goal
 

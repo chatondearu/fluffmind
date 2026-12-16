@@ -1,12 +1,14 @@
 ---
 title: "feat: open a vault HTML file in a sandboxed iframe"
-status: backlog
+status: ready
 priority: P2
-updated: 2026-12-14
+updated: 2026-12-17
+github_issue: 376
 ---
 
 Epic: [[epic-html-pages]] · PRD [[../prd/PRD-051-html-pages-and-sharing|PRD-051]] § viewer ·
-ADR [[../decisions/ADR-033-html-pages-sandbox|ADR-033]]. Size M. First slice (H9a).
+ADR [[../decisions/ADR-033-html-pages-sandbox|ADR-033]] · Plan
+[[../plans/PLAN-051-html-pages|PLAN-051]] § 1. Size M. First slice (H9a).
 
 ## Goal
 
