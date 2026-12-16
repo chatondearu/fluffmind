@@ -1,6 +1,6 @@
 # PRD-053 — Git snapshot attribution and quiet commits
 
-- **Status**: approved (maintainer, 2026-12-16: A1, A2, A5/Q2, Q2-bis a, Q1, Q1-bis a, Q3 a, Q4 a, A6)
+- **Status**: approved (maintainer, 2026-12-16: A1, A2, A5/Q2, Q2-bis a, Q1, Q1-bis a, Q3 a, Q4 a, A6, G1 a–G4 a; no open question)
 - **GitHub**: [#363](https://github.com/chatondearu/fluffmind/issues/363) (cards #364, #365, #366)
 - **Date**: 2026-12-16
 - **Tags**: #product #git #sync #team
@@ -83,6 +83,17 @@ gets commits nobody can read.
   indicator says "Modified, not synced"; clicking it runs a sync now (`POST /api/sync/snapshot`,
   at most once per 10 s). English and French, DESIGN.md tokens, AGENTS.md parity rules.
 - Never rewrite pushed history; no pre-push squash.
+- **G1 a Unattributed changes.** A dirty path no write recorded (a file edited outside the app,
+  a sync-engine pull, a path whose attribution a crash lost) is committed with the instance
+  identity as author and committer, with a generated message like any group.
+- **G2 a Solo repository identity.** In solo mode, with no profile identity set, the repository's
+  own `user.name` / `user.email` (its `.git/config`) is the owner's identity before a pseudonym.
+- **G3 a Noreply email and committer.** A pseudonym's email is
+  `<slug>@users.noreply.fluffmind.invalid` (`<slug>` from the pseudonym, lowercase, `-`); the
+  committer (and the author of G1 commits) is `FluffMind (<host label>)
+  <<instance id>@fluffmind.invalid>` (`.invalid` never resolves).
+- **G4 a Pseudonym format.** `Adjective Animal NNNN`, e.g. `Quiet Otter 4821`.
+- The 10 s gap on `POST /api/sync/snapshot` is added in the status card (snap-3).
 
 ## Requirements
 
@@ -99,8 +110,8 @@ gets commits nobody can read.
       continuous writes, at their first 30 s pause. "Sync now" commits every group at once. A
       server shutdown (window close, Ctrl+C, service stop) commits every pending group first.
 - [ ] F5 Identity: a profile field per user (name + email, free, unverified, validated as an email
-      address); otherwise a pseudonym + noreply email generated at first need and stored; the
-      solo owner has the same.
+      address); otherwise (solo: the repository's identity first, G2) a pseudonym + noreply email
+      generated at first need and stored (G3, G4); the solo owner has the same.
 - [ ] F6 Status: `pending` from the first write; the UI refreshes it on vault events and after a
       snapshot (new SSE `reason: "snapshot"`); click → sync now, 10 s gap (429 + `retryAfter`).
 - [ ] F7 GitHub vaults, `sync` vaults, the writer marker (ADR-034 § 5), the tree caps (ADR-026 § 7)
@@ -111,7 +122,7 @@ gets commits nobody can read.
 - [ ] No author email (account email) ever reaches a commit unless the user typed it in the
       profile field.
 - [ ] The attribution map is bounded (paths of one vault since the last commit) and lost only on
-      a crash (then the files commit as unattributed: see open question G1).
+      a crash (then the files commit as the instance, G1).
 - [ ] Commit, add and push keep `snapshot::git_command`'s hardening (no global config, fixed
       transports); author strings are passed as arguments, never through a shell, and stripped
       of control characters and `<>` in names.
@@ -137,12 +148,7 @@ rate limit today; only a GitHub vault's Check now / Apply have the 10 s `manual_
 
 ## Open questions
 
-Asked 2026-12-16, not covered by the decisions above:
-
-1. G1 Who authors a change made outside the app (watcher) or by the sync engine?
-2. G2 Solo: the repository's own `user.name` / `user.email` before a pseudonym?
-3. G3 Noreply email domain of a pseudonym, and the committer identity.
-4. G4 Pseudonym format.
+None. G1–G4 answered by the maintainer on 2026-12-16 (§ Decisions).
 
 ## Success metrics
 

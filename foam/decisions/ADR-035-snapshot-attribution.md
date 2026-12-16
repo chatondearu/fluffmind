@@ -29,8 +29,8 @@ pause commits half-written text.
    group, `git add -A -- <paths>` then `git commit --author "<name> <email>"`, the committer being
    the instance (`GIT_COMMITTER_NAME` / `_EMAIL` in the child's environment, never the global
    config). A path touched by several authors goes in its last author's commit with
-   `Co-authored-by:` trailers. Dirty paths nobody recorded are handled per PRD-053 open question
-   G1.
+   `Co-authored-by:` trailers. Dirty paths nobody recorded (edits outside the app, sync-engine
+   pulls, a crash) are committed last, authored by the instance identity (PRD-053 G1 a).
 3. **Generated message + trailers.** The subject lists verbs and paths (`Update a.md, create
    b.md`, `Move docs/a → archive/a`, first 3 then `and N more`, ≤ 72 characters); trailers
    `Fluffmind-Vault:` and `Fluffmind-Via:`, then `Co-authored-by:`. No LLM, no network.
@@ -38,9 +38,11 @@ pause commits half-written text.
    expiry commits that author's group. After 1 hour of continuous writes the next pause of 30 s
    commits it. "Snapshot now" (`POST /api/sync/snapshot`, 10 s gap) and server shutdown commit
    every group. Then a `sync` / GitHub vault pushes once, as today.
-5. **Identity.** A user's commit identity is the profile field they set (free, unverified), else
-   a pseudonym + noreply email generated once and stored in `fluffmind.db` (the solo owner too).
-   The account email is never used.
+5. **Identity.** A user's commit identity is the profile field they set (free, unverified); for
+   the solo owner then the repository's `user.name` / `user.email`; else a pseudonym
+   (`Adjective Animal NNNN`) with `<slug>@users.noreply.fluffmind.invalid`, generated once and
+   stored in `fluffmind.db`. The committer is `FluffMind (<host label>)
+   <<instance id>@fluffmind.invalid>`. The account email is never used (PRD-053 G2–G4).
 6. **Status.** `pending` from the first recorded write; a snapshot emits an SSE `snapshot`
    event so the UI refreshes.
 
@@ -60,7 +62,7 @@ pause commits half-written text.
 
 - **Positive**: a readable, blameable history; agent changes visible as such; no half sentences.
 - **Negative**: more commits than today (one per author per pause); a crash loses the attribution
-  of uncommitted paths; a commit can wait up to 5 min after the last write (65 min worst case
+  of uncommitted paths (they commit as the instance); a commit can wait up to 5 min after the last write (65 min worst case
   under continuous typing without a 30 s pause).
 - **Constraint**: every new write route must emit its event with an actor (route-table tests
   check it); author strings are arguments, sanitized (no control characters, no `<` `>` in names).

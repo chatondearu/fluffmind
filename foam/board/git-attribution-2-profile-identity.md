@@ -14,7 +14,8 @@ Q1-bis a) · ADR [[../decisions/ADR-035-snapshot-attribution|ADR-035]] § 5 · P
 ## Goal
 
 Each user (the solo owner too) can set the name and email their snapshot commits carry; without
-one they see the pseudonym in use.
+one they see what is in use (solo: the repository's identity if set, else the pseudonym; PRD-053
+G2–G4).
 
 ## Scope
 
