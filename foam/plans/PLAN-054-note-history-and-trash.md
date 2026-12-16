@@ -74,8 +74,6 @@ page, a Recently deleted view and a retention setting.
   for GET; never relayed to a remote vault, like `PUT …/templates`: set it on the remote).
   Prune at start and every hour (`Op::Prune`; keeps a live note's latest version and the versions
   of notes a live trash entry holds), blobs GC, `PRAGMA incremental_vacuum`.
-- `/health` `history: true` (ADR-036 § 11); `remote.rs` keeps it from the probe (table `remote`,
-  column `history`, migration as `relink`), `/api/vaults` gives `server.history`.
 - Shutdown: the `server::Handle` drain ends every session (snap-1 already flushes snapshots there)
   and waits for the store channel to empty.
 
@@ -123,6 +121,9 @@ UI vault routes (ADR-036 § 9): add `/api/history` to the `Need::Ui` list of `se
   path); `DELETE /api/trash/{entry}` and `POST /api/trash/empty` (`write`, H3 b).
 - Deletes accept `permanent: true` (writers): `DELETE /api/notes/{id}`, `/api/folders/{path}`,
   `/api/attachments/{*path}` bodies (JSON `{}` today).
+- Capability (maintainer 2026-12-17: here, not in hist-1): `/health` `history: true` (ADR-036
+  § 11); `remote.rs` keeps it from the probe (table `remote`, column `history`, migration as
+  `relink`), `/api/vaults` gives `server.history`.
 - SSE `reason: "trash"` on every trash change (relayed by RS4 like any event).
 
 ### hist-4 — History panel (SPA)
@@ -171,7 +172,7 @@ UI vault routes (ADR-036 § 9): add `/api/history` to the `Need::Ui` list of `se
 - [ ] hist-1 [[../board/history-1-store|history-1-store]] (after snap-1 #364)
 - [ ] hist-2 [[../board/history-2-api-restore|history-2-api-restore]] (after hist-1)
 - [ ] hist-3 [[../board/history-3-trash-api|history-3-trash-api]] (after hist-1)
-- [ ] hist-4 [[../board/history-4-history-ui|history-4-history-ui]] (after hist-2)
+- [ ] hist-4 [[../board/history-4-history-ui|history-4-history-ui]] (after hist-2, hist-3: the `history` flag)
 - [ ] hist-5 [[../board/history-5-trash-ui|history-5-trash-ui]] (after hist-3, hist-4)
 - [ ] hist-6 [[../board/history-6-agent-tools|history-6-agent-tools]] (after hist-2)
 

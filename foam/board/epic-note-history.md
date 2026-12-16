@@ -31,7 +31,7 @@ identity of [[epic-git-attribution]] (PRD-053): hist-1 waits for snap-1 (#364).
 | H1 | [[history-1-store]] (#369) | L | #364 | server: `history.db`, shared session clock, capture, retention |
 | H2 | [[history-2-api-restore]] (#370) | M | H1 | server: history routes, restore, delete / clear |
 | H3 | [[history-3-trash-api]] (#371) | L | H1 | server: trash on every delete, trash routes |
-| H4 | [[history-4-history-ui]] (#372) | L | H2 | SPA: History panel, diff, retention setting |
+| H4 | [[history-4-history-ui]] (#372) | L | H2, H3 (`history` flag) | SPA: History panel, diff, retention setting |
 | H5 | [[history-5-trash-ui]] (#373) | M | H3, H4 | SPA: Recently deleted; docs, ADR accepted |
 | H6 | [[history-6-agent-tools]] (#375) | M | H2 | agents: `list_versions` / `restore_version` (MCP, REST, CLI) |
 

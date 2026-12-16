@@ -9,7 +9,7 @@ blocked_by:
 ---
 
 Epic: [[epic-note-history]] · PRD [[../prd/PRD-054-note-history-and-trash|PRD-054]] (QH3, F5–F7,
-F9; H1 a, H2 a, H3 b, H4 b') · ADR [[../decisions/ADR-036-version-store|ADR-036]] § 6, 7 · Plan
+F9, F6b; H1 a, H2 a, H3 b, H4 b') · ADR [[../decisions/ADR-036-version-store|ADR-036]] § 6, 7 · Plan
 [[../plans/PLAN-054-note-history-and-trash|PLAN-054]] § hist-3. Size L.
 
 ## Goal
@@ -32,6 +32,9 @@ No delete through FluffMind loses data: its files go to a per-vault trash first,
   recreated), else renamed before the extension (`name (restored).md`, `photo (restored).png`,
   folder `name (restored)`, then `(restored 2)` …; `create_new`, never overwriting),
   `DELETE /api/trash/{entry}` and `POST /api/trash/empty`.
+- Capability (ADR-036 § 11; maintainer 2026-12-17, moved here from history-1): `/health`
+  `history: true`, kept from a remote's probe (table `remote`, column `history`, migration as
+  `relink`), `/api/vaults` `server.history`.
 - Restored notes get their versions back; SSE `reason: "trash"`; route-table and relay rows.
 
 ## Acceptance
@@ -46,4 +49,6 @@ No delete through FluffMind loses data: its files go to a per-vault trash first,
 - [ ] Over the cap: 413; `permanent: true` by a writer deletes without an entry; by `read` 403.
 - [ ] Delete permanently / Empty (writers; `read` 403) remove entries; retention prunes old ones.
 - [ ] A store failure refuses the delete (nothing removed).
+- [ ] `/health` `history: true`; a remote's probe stores it and `/api/vaults` gives
+      `server.history` (`tests/remotes.rs`).
 - [ ] Route tables, relay, `tests/history.rs` (trash cases); fmt / clippy / test green.
