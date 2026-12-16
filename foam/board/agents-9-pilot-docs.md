@@ -1,6 +1,6 @@
 ---
 title: "ci, docs: pilot — this repo's foam goes through Fluffmind; PR check, agent guide, skill, AGENTS.md"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-16
 blocked_by: [agents-7-outbox, agents-8-desktop-cli-path, agents-kit-brief]
@@ -11,6 +11,8 @@ Size **S**. Needs kit K1–K3 and K5 shipped (ai-dev-kit #655 skill `cda-fluffmi
 guard + K5). Branch rule: owner D6 (2026-12-15), amended 2026-12-16 (option 3a, ADR-034
 § Amendment): no branch protection on this repo, so no ruleset and no deploy-key bypass;
 `mapped-folder` runs on every PR but is not required; CI skips `foam/`-only pushes.
+
+PR: [#361](https://github.com/chatondearu/fluffmind/pull/361).
 
 **Owner decisions 2026-12-16:** option 3a above; `.fluffmind.toml` is **not** committed in the
 A9 PR (switching on needs the owner's setup first, then the kit guard refuses worker edits under
