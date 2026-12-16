@@ -1,0 +1,48 @@
+# PR check `mapped-folder` (PRD-052 § 3, ADR-034 § 10, card agents-9): once the base branch's
+# `.fluffmind.toml` maps a folder to a Fluffmind vault, a PR whose net diff touches that folder
+# fails (cards and docs move through `fluffmind note …`). Passes while the base has no mapping.
+# Its own workflow: label changes re-run it without re-running CI. Not a required check (owner,
+# 2026-12-16, ADR-034 § 10 amendment).
+name: mapped-folder
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+concurrency:
+  group: mapped-folder-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+# Read only: the code, and the PR's issue events (who added the label).
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  mapped-folder:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # The merge base of the PR and its base branch.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Self-test
+        run: node scripts/check-mapped-folder.test.mjs
+
+      - name: Check
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/check-mapped-folder.mjs "$BASE_SHA" "$HEAD_SHA"

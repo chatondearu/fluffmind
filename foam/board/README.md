@@ -11,6 +11,10 @@ are not cards. Do not add a hand-edited `index.md` here.
 
 Status flow: **Backlog → Ready → In progress → In review → Done**.
 
+Change a card's `status` here. Once `.fluffmind.toml` is on the default branch, cards and docs
+move through Fluffmind (`fluffmind note …`, e.g. `fluffmind note patch foam/board/<slug>
+--set status=ready --expect <contentHash>`), never in a PR (the `mapped-folder` check fails it).
+
 ## Frontmatter
 
 Copy [_template.md](_template.md). Required: `status`, `priority`, `updated`.
