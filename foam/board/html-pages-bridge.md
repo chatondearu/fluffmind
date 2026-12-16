@@ -27,7 +27,7 @@ grants work on a remote vault (device route + relay) or stay local-only. Today a
 `/api/vaults/{vault}/pages/…` route falls to `Need::Vault(_, Owner)`, not a device route, not
 relayed: the card adds an explicit `need` branch (PLAN-051 § 4).
 
-## Done when
+## Acceptance
 
 Research § D `html-pages-bridge`, H2b part:
 

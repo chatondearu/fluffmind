@@ -15,7 +15,7 @@ ADR [[../decisions/ADR-033-html-pages-sandbox|ADR-033]] · Plan
 A read role opens a vault `.html` or `.htm` file in an app-origin iframe whose sandbox matches
 the response CSP, without `allow-same-origin`, and without a bridge or a share route.
 
-## Done when
+## Acceptance
 
 Research § D `html-pages-view`, updated for H4b, H5b and H8b:
 
