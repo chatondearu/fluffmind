@@ -24,7 +24,7 @@ page, a Recently deleted view and a retention setting.
 | [[../decisions/ADR-036-version-store|ADR-036]] | `history.db`, trash before delete, restores are conditional writes, retention per vault. |
 | [[../decisions/ADR-028-link-rewrite-on-move|ADR-028]] | History follows `moved`; the move job keeps the vault lock (store writes stay outside it). |
 | [[../decisions/ADR-031-modules-and-sync-engine|ADR-031]] § 2.5 | `sync_write` / `sync_delete` go through the same capture (via `sync <target>`). |
-| [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] | History and trash routes are `path_vault` routes relayed to a remote vault. |
+| [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] | History and trash routes are UI vault routes (`?vault=`) relayed to a remote vault; `/health` `history` says a remote has them. |
 
 ## Scope
 
@@ -48,39 +48,56 @@ page, a Recently deleted view and a retention setting.
 ### hist-1 — store and capture (server)
 
 - `history.rs` (new): `History` (one per instance, `AppState::history`) owns a `rusqlite`
-  connection on a blocking task fed by a bounded channel (`Op::Session { vault, author, notes }`,
-  `Op::Replaced { vault, path, bytes, via }`, `Op::Moved`, `Op::Prune`); migrations as
-  `auth.rs::migrate` (own `schema_version`). Tables as ADR-036 § 1. `Config::history_db` lets
-  tests use a temporary file; durations come from the shared clock's `Config` overrides.
+  connection on a blocking task fed by a bounded channel (`Op::Written { vault, path, old,
+  new_hash, actor }`, `Op::SessionEnd { vault, author }`, `Op::Moved`, `Op::Prune`); migrations
+  as `auth.rs::migrate` (own `schema_version`). Tables as ADR-036 § 1 (`note.written_*`,
+  `pending`). `Config::history_db` lets tests use a temporary file; durations come from the
+  shared clock's `Config` overrides.
 - `session.rs` (new, moved out of snap-1's `snapshot.rs`): per vault, per author
-  `{ last_write, active_since, notes }`; `touch(actor, change)` from `AppState::send_quiet`;
-  timers as ADR-035 § 4; subscribers `Snapshotter` (commits that author's group) and `History`
-  (stores each touched note). Exists for every open vault. Snap-1's tests stay green unchanged.
+  `{ last_write, active_since }`; `touch(actor)` from `AppState::send_quiet`; timers as ADR-035
+  § 4; on an author's session end it tells `Snapshotter` (commits that author's group) and
+  `History` (`Op::SessionEnd`). It keeps no note paths: `History` keeps each author's notes in
+  `pending` by note key. Exists for every open vault. Snap-1's tests stay green unchanged.
 - `vault.rs`: `save_note`, `write_note`, `patch_note_file`, relink swaps (`Job`) and `sync_write`
-  pass the replaced bytes (already in memory: `existing`) to `History::replaced` after the write.
+  send `Op::Written` with the replaced bytes (already in memory: `existing`), the new hash and the
+  actor, after the write. The store classifies them as ADR-036 § 4 (last version → nothing; last
+  app write by the same actor → nothing; by another actor → that actor's version, note leaves
+  their `pending`; else → `outside` / `sync <target>`), then updates `written_*` and `pending`.
+- `Op::SessionEnd` → ADR-036 § 3 for each of the author's `pending` notes still `written_by`
+  them.
 - `moved` events → `Op::Moved { from, to, folder }` updates `note.path` (a folder moves every
-  path under it, compared as the vault compares: `Vault::fold`).
+  path under it, compared as the vault compares: `Vault::fold`); `pending` is keyed by note, so a
+  note written then moved in one session still gets its version.
 - Retention: `VaultEntry::history_days: Option<u32>` (`config.rs`, `toml_edit` like `templates`),
   `VaultEntry::history_retention()` (absent → 30 days if `git` is set or GitHub, else unlimited);
   `GET|PUT /api/vaults/{vault}/history/settings` `{ days }` (`Need::Vault(_, Owner)` for PUT, read
   for GET; never relayed to a remote vault, like `PUT …/templates`: set it on the remote).
-  Prune at start and every hour (`Op::Prune`), blobs GC, `PRAGMA incremental_vacuum`.
+  Prune at start and every hour (`Op::Prune`; keeps a live note's latest version and the versions
+  of notes a live trash entry holds), blobs GC, `PRAGMA incremental_vacuum`.
+- `/health` `history: true` (ADR-036 § 11); `remote.rs` keeps it from the probe (table `remote`,
+  column `history`, migration as `relink`), `/api/vaults` gives `server.history`.
 - Shutdown: the `server::Handle` drain ends every session (snap-1 already flushes snapshots there)
   and waits for the store channel to empty.
 
 ### hist-2 — history routes (server)
 
-- `GET /api/vaults/{vault}/notes/{*id}/history?before=<version>&limit=` → `{ versions: [{ id, at,
-  author: { name } | null, via, size, hash, label }], next }` (≤ 100 a page; `read`).
-- `GET …/history/{version}` → `{ id, at, author, via, text }` (`read`; ≤ 16 MiB).
-- `POST …/history/{version}/restore` `{ expectedContentHash }` (`write`) → the save's answer +
+UI vault routes (ADR-036 § 9): add `/api/history` to the `Need::Ui` list of `server.rs::need`
+(GET `read`, others `write`; device credentials and `remote::proxy` follow from it), vault from
+`?vault=` (`api::Ui`). A version of another vault → 404.
+
+- `GET /api/history?id=<note>&before=<version>&limit=` → `{ versions: [{ id, at, author: { name }
+  | null, via, size, hash, label }], next }` (≤ 100 a page).
+- `GET /api/history/{version}` → `{ id, note, at, author, via, text }` (≤ 16 MiB).
+- `POST /api/history/{version}/restore` `{ expectedContentHash }` → the save's answer +
   `{ version }`; 409 `conflict` / `gone` as `write_note`; restoring onto a deleted note is a 409
-  `gone` (use the trash). Ends the caller's session on the note first (`session.rs::end(author,
-  note)`), stores the result with `label`.
-- `DELETE …/history/{version}` and `DELETE …/history` (clear: every version of the note, the file
-  untouched) (`owner`, H8 b): rows, then unreferenced blobs in the same transaction.
+  `gone` (use the trash). The write goes through `Op::Written` (another author's unversioned text
+  is kept first), then the result is stored as the caller's version with `label` and the note
+  leaves the caller's `pending`.
+- `DELETE /api/history/{version}` and `DELETE /api/history?id=<note>` (clear: every version of the
+  note, the file untouched): the handler requires the owner role (403 below; H8 b); rows, then
+  unreferenced blobs in the same transaction.
 - The list / read / restore logic lives in `history.rs` functions hist-6 calls too.
-- Route-table rows (solo, team, device), `proxied_route` entries, `tests/history.rs`.
+- Route-table rows (solo, team, device), relay in `tests/remote_proxy.rs`, `tests/history.rs`.
 
 ### hist-3 — trash (server)
 
@@ -89,13 +106,21 @@ page, a Recently deleted view and a retention setting.
   `delete_attachment`, `sync_delete`; sum sizes first: over `TRASH_CAP` (512 MiB,
   `Config::trash_cap` for tests) → `413 too-large-for-trash` unless `permanent` (writers: the
   delete's own role). Store write is synchronous here (fail closed: no entry → no delete, 500).
-- `GET /api/vaults/{vault}/trash` → `{ entries: [{ id, kind, path, at, by, files, size }], next }`
-  (`read`); `GET …/trash/{id}` → its files (`[{ path, size, note }]`); `GET …/trash/{id}/files/{*path}`
-  → a note's text, or an attachment's bytes through `attachments::sniff` / `safe_headers`;
-  `POST …/trash/{id}/restore` `{}` (`write`) → `{ path, renamed }`: the original path when free,
-  else `name (restored).md` / folder `name (restored)`, then `(restored 2)` … (H4 b'; reserved with
-  `create_new`, never overwriting; a restored note keeps its history under the new path); 400
-  guards as a create; `DELETE …/trash/{id}` and `POST …/trash/empty` (`write`, H3 b).
+- Each trashed file has a kind: `note`, `attachment`, `marker`, or `file` (anything else
+  `sync_delete` removes, any type, outside the content roots too); the entry records its origin
+  (`app` / `sync <target>`).
+- UI vault routes like hist-2 (`/api/trash` in the `Need::Ui` list, `?vault=`, relayed):
+  `GET /api/trash` → `{ entries: [{ id, kind, path, at, by, files, size }], next }`;
+  `GET /api/trash/{entry}` → its files (`[{ path, kind, size, note }]`);
+  `GET /api/trash/{entry}/files/{*path}` → a note's text, an attachment's bytes through
+  `attachments::sniff` / `safe_headers`, a `file` as a download (`application/octet-stream`,
+  `Content-Disposition: attachment`);
+  `POST /api/trash/{entry}/restore` `{}` → `{ path, renamed }`: each file through the guards of
+  the path that deleted it (app deletes: the create guards; sync deletes: `Vault::sync_write`'s),
+  at its original path when free, else the item renamed before its extension (`name
+  (restored).md`, `photo (restored).png`, folder `name (restored)`, then `(restored 2)` …; H4 b';
+  reserved with `create_new`, never overwriting; a restored note keeps its history under the new
+  path); `DELETE /api/trash/{entry}` and `POST /api/trash/empty` (`write`, H3 b).
 - Deletes accept `permanent: true` (writers): `DELETE /api/notes/{id}`, `/api/folders/{path}`,
   `/api/attachments/{*path}` bodies (JSON `{}` today).
 - SSE `reason: "trash"` on every trash change (relayed by RS4 like any event).
@@ -110,6 +135,7 @@ page, a Recently deleted view and a retention setting.
   `expectedContentHash` (the editor flushes first), then reloads the note. Owners: "Delete this
   version" and "Clear history" (confirm, H8 b).
 - Settings → Vault → History: retention select (30 / 90 / 365 days / Unlimited / custom), owner only.
+- A remote vault whose `server.history` is not `true` shows no History entry (ADR-036 § 11).
 - i18n EN + FR, DESIGN.md tokens; not in the prototype → app-only e2e (`e2e/parity/history.spec.ts`,
   target guard as AGENTS.md) and `cda-design-loop`.
 
@@ -120,19 +146,25 @@ page, a Recently deleted view and a retention setting.
   (a toast names the landing path, "restored as …" when renamed), Delete permanently and Empty
   (writers, confirm). The tree's delete confirm says the item goes to Recently deleted and
   handles `413 too-large-for-trash` ("Delete permanently", second confirm; hidden for `read`).
+  A remote vault whose `server.history` is not `true` has no Recently deleted entry and keeps
+  today's "cannot be undone" confirm (ADR-036 § 11). A `file` entry previews as a download.
+- `apps/docs/guide/history.md` (EN), root `AGENTS.md` paragraph, ADR-036 `accepted`, PRD-054
+  `shipped`, `CHANGELOG.md`.
 
 ### hist-6 — agent tools (server + CLI)
 
 - `agent.rs` / `mcp.rs`: `list_versions { id, before?, limit? }` (read scope) and `restore_version
   { id, version, expectedContentHash }` (write scope), same schemas on MCP and `/api/agent/*`
-  (`GET …/notes/{*id}/versions`, `POST …/notes/{*id}/versions/{version}/restore`), calling
-  hist-2's `history.rs` functions; answers ≤ 1 MiB like the other tools; relayed for a
-  `<server>~<vault>` token (`proxied_route`); `/health` `agentApi` bumped, `agent::AGENT_API` too.
+  (`GET /api/agent/versions?id=<note>&before=&limit=`, `POST
+  /api/agent/versions/{version}/restore`: no suffix after the `{*id}` catch-all), calling hist-2's
+  `history.rs` functions; answers ≤ 1 MiB like the other tools; relayed for a `<server>~<vault>`
+  token (`proxied_route`); `/health` `agentApi` bumped, `agent::AGENT_API` too.
 - `cli.rs`: `fluffmind note history <id>` and `fluffmind note restore <id> <version> --expect
-  <hash>` (exit codes as `note write`; restore is a change: outbox on an outage, as agents-7).
+  <hash>` (exit codes as `note write`). Outbox (agents-7): a restore that meets an outage is kept
+  with its `version` and base hash, no text; replay resends it as is; a 409 on replay is reported
+  (`note restore` `conflict`) and the entry dropped (nothing lost: the version stays in the store);
+  `outbox apply --git|--local` refuses a restore entry (exit 2 `needs-server`).
 - `skills/fluffmind/SKILL.md` and `apps/docs/guide/agents.md` list the two commands.
-- `apps/docs/guide/history.md` (EN), root `AGENTS.md` paragraph, ADR-036 `accepted`, PRD-054
-  `shipped`, `CHANGELOG.md`.
 
 ## Tasks
 
@@ -164,13 +196,17 @@ history in v1). Detail: PRD-054 § Decisions.
 
 ## Test plan
 
-- [ ] `tests/history.rs`: sessions with test durations → one version per author session; outside
-      edit then app save → `outside` version first; move keeps history; restore = new version with
+- [ ] `tests/history.rs`: sessions with test durations → one version per author session, ten
+      autosaves in one session → one version, no `outside`; Alice then Bob on one note → Alice's
+      text as her version, Bob's as his; outside edit then app save → `outside` version first;
+      a note written then moved (alone, in a folder) in one session → its version at the new path; move keeps history; restore = new version with
       `label`, 409 on a stale hash; retention prunes but keeps a live note's latest; two vault
       entries on one id but other folders do not share history.
 - [ ] Trash: each delete route → an entry with the bytes; folder restore with attachments; taken
-      path → `(restored)` then `(restored 2)`; cap 413 and `permanent` (writer yes, read no); sync
-      delete → entry via `sync`.
+      path → `(restored)` then `(restored 2)`, an image `photo (restored).png`; cap 413 and
+      `permanent` (writer yes, read no); sync delete of a non-note file outside the content roots →
+      a `file` entry, restored through the sync guards; retention keeps a trashed note's versions.
+- [ ] `/health` `history`, `remote` column, `/api/vaults` `server.history` (`tests/remotes.rs`).
 - [ ] Delete a version / clear history (owner only, blobs gone); agent tools on MCP, REST, CLI
       (`tests/history.rs`, `tests/cli.rs`, scopes).
 - [ ] Route tables (`tests/solo_lock.rs`, `tests/team_mode.rs`): roles, device rows, relayed

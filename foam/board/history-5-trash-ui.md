@@ -25,6 +25,9 @@ A per-vault Recently deleted view brings back any note, folder or file deleted i
 - The tree's delete confirm says the item goes to Recently deleted; a `413 too-large-for-trash`
   offers "Delete permanently" (second confirm).
 - Live refresh on `reason: "trash"`.
+- A remote vault whose `server.history` is not `true` (older server): no Recently deleted entry,
+  and the delete confirm keeps "cannot be undone" (ADR-036 § 11). A `file` entry previews as a
+  download.
 - Wrap-up: `apps/docs/guide/history.md`, root `AGENTS.md` paragraph, ADR-036 `accepted`, PRD-054
   `shipped`, `CHANGELOG.md`.
 
