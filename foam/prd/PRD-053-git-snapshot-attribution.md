@@ -102,20 +102,29 @@ gets commits nobody can read.
 - [ ] F1 Every write that emits a vault event (note, folder, attachment, move with its link
       rewrites, board, template create, agent tools, MCP, `/core/v1`) records its paths with an
       author and a "via" (web, agent + token name, device + label).
-- [ ] F2 A snapshot commits each author group on its own (`git add -A -- <paths>`, `git commit
-      --author`), the committer being the instance identity; trailers as A1 / A2.
+- [ ] F2 A snapshot commits each author group on its own (`git add -A` and `git commit --author`
+      both with the group's literal pathspecs, filtered by `git status`), the committer being the
+      instance identity; trailers as A1 / A2. Nothing outside the group (another author's file, a
+      file staged in an enclosing repository) ever enters the commit. Folder create, delete and
+      move are recorded with their folder path.
 - [ ] F3 Message: verbs per path (create, update, delete, move `a → b`), sorted by path, the
       first 3 named then `and N more`; subject ≤ 72 characters; the full list in the body when cut.
 - [ ] F4 Timing: a group is committed when its author has been idle 5 min, or, after 1 h of
-      continuous writes, at their first 30 s pause. "Sync now" commits every group at once. A
-      server shutdown (window close, Ctrl+C, service stop) commits every pending group first.
+      continuous writes, at their first 30 s pause; a GitHub vault's periodic check commits only
+      such idle groups. The explicit actions ("Sync now" / Snapshot now, Check now, Apply, Claim
+      writer) commit every group at once. A server shutdown (window close, Ctrl+C, service stop)
+      commits every pending group first, with no network call; the next run pushes. Sync-engine
+      pulls are authored by the instance with their own idle window (G1).
 - [ ] F5 Identity: a profile field per user (name + email, free, unverified, validated as an email
       address); otherwise (solo: the repository's identity first, G2) a pseudonym + noreply email
       generated at first need and stored (G3, G4); the solo owner has the same.
-- [ ] F6 Status: `pending` from the first write; the UI refreshes it on vault events and after a
-      snapshot (new SSE `reason: "snapshot"`); click → sync now, 10 s gap (429 + `retryAfter`).
+- [ ] F6 Status: `pending` from the first write until every path is committed **and** pushed
+      (snapshots that push; `notify` mode before Apply included); the UI refreshes it on vault
+      events and after a snapshot (new SSE `reason: "snapshot"`); click → sync now per R2, 10 s
+      gap (429 + `retryAfter`).
 - [ ] F7 GitHub vaults, `sync` vaults, the writer marker (ADR-034 § 5), the tree caps (ADR-026 § 7)
-      and the `diverged` / `foreign-writer` handling keep working per commit group.
+      and the `diverged` / `foreign-writer` handling keep working per commit group; a remote that
+      moved while another author is still writing follows R1.
 
 ### Non-functional
 
@@ -141,6 +150,8 @@ gets commits nobody can read.
 
 The sidebar footer row (`VaultSidebar.vue`, `data-testid="snapshot-status"`, parity item
 `shell.footer`) shows a tone dot and `sync.snapshot.*` ("Snapshot saved", "Snapshot pending", …).
+It sums up Git **and** the vault's sync targets (`syncSummary`: e.g. "1 conflict", read by
+`e2e/parity/sync.spec.ts`), shows "Snapshots off" when Git is off, and readers see it too.
 It reads `GET /api/sync-status` **once, on mount**: a later save never turns it to pending, and a
 snapshot never turns it back to saved until a reload. Clicking it opens Settings → Vault →
 Synchronisation. `POST /api/sync/snapshot` ("Snapshot now" in the palette and Settings) has **no**
@@ -148,7 +159,15 @@ rate limit today; only a GitHub vault's Check now / Apply have the 10 s `manual_
 
 ## Open questions
 
-None. G1–G4 answered by the maintainer on 2026-12-16 (§ Decisions).
+G1–G4 answered by the maintainer on 2026-12-16 (§ Decisions). From the review of the planning
+PR (2026-12-17), asked:
+
+1. R1 After one author's commit, other authors' files stay modified, and the rebase
+   (`--no-autostash`) refuses a dirty tree; a Git `sync` vault rebases on every run. When the
+   remote moved while someone is still writing: defer the rebase and push until no change is
+   pending (a fast-forward push goes at once), use `--autostash`, or commit every group?
+2. R2 The sidebar status row also sums up sync targets, shows with Git off, and readers see it:
+   what does a click do in each case?
 
 ## Success metrics
 
