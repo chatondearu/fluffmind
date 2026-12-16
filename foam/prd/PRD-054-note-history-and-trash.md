@@ -69,6 +69,7 @@ restore) and a trash. FluffMind should too, on every vault, without asking the u
 - Versions carry an author (PRD-053 identity rules: Q1, G2–G4) and a time.
 - UI: a per-note history panel (list, preview / diff, restore) and the trash view; English and
   French; DESIGN.md tokens; the UI parity rules of the root `AGENTS.md`.
+
 Planner gaps, answered by the maintainer on 2026-12-17:
 
 - **H1 a Trash content.** Notes, folders (with everything they hold: notes, attachments, folder
@@ -79,11 +80,13 @@ Planner gaps, answered by the maintainer on 2026-12-17:
   and trash), delete a trash entry permanently, empty the trash, "Delete permanently" above the
   cap; `owner`: set retention, delete one version, clear a note's history (H8).
 - **H4 b' Trash restore target.** Back to the original path (missing parent folders recreated)
-  when it is free; only when it is taken, auto-renamed `name (restored).md` (a folder `name
-  (restored)`, then `(restored 2)`, …). No dialog, no 409.
+  when it is free; only when it is taken, auto-renamed before the extension: `name (restored).md`,
+  `photo (restored).png`, a folder `name (restored)`, then `(restored 2)`, …. No dialog, no 409.
 - **H5 a Outside edits.** No watcher versions: before the next app write of a note, a file that
-  differs from its last stored version is stored first, no author, via `outside` (or `sync
-  <target>` for a sync-engine pull). Deletes outside the app do not reach the trash.
+  matches neither its last stored version nor the last app write is stored first, no author, via
+  `outside` (or `sync <target>` for a sync-engine pull). Deletes outside the app do not reach the
+  trash. (Wording made precise after review of PR #374, same intent: autosaves never count as
+  outside edits; ADR-036 § 4.)
 - **H6 a Remote vaults.** History and trash of a remote vault are the remote's, relayed.
 - **H7 b Agent tools in v1.** `list_versions` and `restore_version` on MCP, the agent REST API and
   the CLI, with the same scopes as the other agent tools (`read` lists, `write` restores).
@@ -93,37 +96,48 @@ Planner gaps, answered by the maintainer on 2026-12-17:
 
 ### Functional
 
-- [ ] F1 Every write that emits a vault event with an actor (PRD-053 F1) marks the note's session
-      of that author; when the session ends (QH2), the note's file as it is on disk is stored as a
-      version if it differs from the note's last stored version: `{ note, time, author, via, hash,
-      size }`. A server shutdown ends every open session first.
-- [ ] F2 Before an app write replaces a note, its current file is stored first when it differs
-      from the last stored version (the baseline of a note the store never saw, or a change made
-      outside FluffMind): author none, via `outside` (or `sync <target>` for a sync-engine pull;
-      H5 a).
-- [ ] F3 Moves and renames (ADR-028) keep a note's history: the store follows `moved` events; a
-      link rewrite by a move is a write of the mover.
+- [ ] F1 Every write that emits a vault event with an actor (PRD-053 F1) adds the note to that
+      author's open session; when the session ends (QH2), the author's text of the note is stored
+      as their version if it differs from the note's last stored version: `{ note, time, author,
+      via, hash, size }`. Autosaves within a session add nothing. A server shutdown ends every
+      open session first.
+- [ ] F2 Each app write classifies the text it replaces (ADR-036 § 4): another author's
+      unversioned write → stored as that author's version (two people on one note each keep their
+      text); neither the last version nor the last app write (a note the store never saw, a change
+      made outside FluffMind) → stored, author none, via `outside` (`sync <target>` for a
+      sync-engine pull; H5 a).
+- [ ] F3 Moves and renames (ADR-028) keep a note's history, a folder move included, also for a
+      note written then moved within one session; a link rewrite by a move is a write of the
+      mover.
 - [ ] F4 `GET` a note's versions (newest first, paginated), `GET` one version's text, `POST`
       restore one (`expectedContentHash` of the current file; 409 as any stale write). Restore
       ends the restorer's open session on that note, writes, and stores the result at once as a
       version labelled "Restored from <time>".
 - [ ] F5 Deletes through FluffMind (note, recursive folder, attachment, a sync-engine delete) keep
       the deleted files' bytes in the trash before removing them, as one entry per delete: `{ id,
-      kind, path, time, by, files, size }`. A note's versions stay attached to its entry.
-- [ ] F6 Trash routes: list (newest first), preview a note of an entry, restore an entry (to its
-      path, missing parent folders recreated; a taken path → `name (restored).md`, then
-      `(restored 2)`, …; the answer names where it landed: H4 b'), delete one entry permanently,
-      empty the trash (writers: H3 b).
+      kind, path, time, by, files, size }`. A note's versions stay attached to its entry (and are
+      kept while the entry lives). A file the sync engine deletes may be of any type, outside the
+      content roots too: kind `file`, restored through the sync engine's guards, previewed as a
+      download.
+- [ ] F6 Trash routes: list (newest first), preview a file of an entry, restore an entry (to its
+      path, missing parent folders recreated; a taken path → renamed before the extension,
+      `name (restored).md`, then `(restored 2)`, …; the answer names where it landed: H4 b'),
+      delete one entry permanently, empty the trash (writers: H3 b).
+- [ ] F6b `/health` `history: true`; a remote vault without it (an older server) shows no History
+      or Recently deleted, and its delete confirm keeps "cannot be undone".
 - [ ] F7 A delete over the trash cap (512 MiB; H2 a) is refused `413 too-large-for-trash`; the
       SPA's confirm then offers "Delete permanently", sent with `permanent: true` (writers).
 - [ ] F7b Owners delete one version, or clear a note's history (every version but none of the
       file; H8 b). Blobs no longer referenced go at once.
 - [ ] F7c Agents (H7 b): `list_versions` (read scope) and `restore_version` (write scope, with
       `expectedContentHash`) on MCP, `/api/agent/*` and `fluffmind note history|restore`; agent
-      API version bumped.
+      API version bumped. A `note restore` that meets an outage is queued and resent as is; a 409
+      on replay is reported and the entry dropped (the version stays in the store, nothing is
+      lost); `outbox apply --git|--local` refuses it (a restore needs the server).
 - [ ] F8 Retention: vault entry `history_days` (integer ≥ 1, or `0` = unlimited); absent = 30 with
       Git, unlimited without. Pruning drops versions and trash entries older than it, never the
-      latest version of a note that still exists. Owners set it with the rest of the vault's
+      latest version of a note that still exists nor a version of a note a live trash entry
+      holds. Owners set it with the rest of the vault's
       settings (`PUT /api/vaults/{vault}/history/settings`).
 - [ ] F9 Roles (H3 b): `read` lists, previews and compares; `write` restores (versions and trash),
       deletes trash entries permanently and empties the trash; `owner` sets retention, deletes a

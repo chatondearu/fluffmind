@@ -24,6 +24,7 @@ From a note, see who changed it and when, read or compare an old version and res
 - Restore: confirm, editor flush, `expectedContentHash`, reload; 409 shown as the editor's
   conflict; hidden for `read`.
 - Owners: "Delete this version" and "Clear history" (confirm; H8 b).
+- A remote vault whose `server.history` is not `true` (older server) shows no History entry.
 - Settings → Vault → History: retention (30 / 90 / 365 days / Unlimited / custom), owners only.
 - i18n EN + FR, DESIGN.md tokens, mobile primary controls at the bottom.
 

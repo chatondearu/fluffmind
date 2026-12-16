@@ -22,21 +22,31 @@ in `<data dir>/history.db`, with a per-vault retention.
 
 ## Scope
 
-- `history.rs`: store task + channel, migrations, tables (ADR-036 § 1), `Config::history_db`.
-- `session.rs`: snap-1's per-author clock moved out of `snapshot.rs`, for every vault; subscribers
-  snapshotter and history; shutdown ends every session.
+- `history.rs`: store task + channel, migrations, tables (ADR-036 § 1, `note.written_*`,
+  `pending`), `Config::history_db`.
+- `session.rs`: snap-1's per-author clock moved out of `snapshot.rs`, for every vault; on an
+  author's session end it tells the snapshotter and the history; shutdown ends every session.
 - `vault.rs` write paths (`save_note`, `write_note`, `patch_note_file`, relink swaps, `sync_write`)
-  hand the replaced bytes to the store (`outside` / `sync <target>` baseline, H5 a).
-- `moved` → note paths follow (folders by prefix, `Vault::fold`).
+  send the replaced bytes, new hash and actor; the store classifies them per ADR-036 § 4
+  (autosaves add nothing; another author's unversioned text → their version; else `outside` /
+  `sync <target>`, H5 a).
+- `moved` → note paths follow (folders by prefix, `Vault::fold`); `pending` keyed by note.
+- `/health` `history: true`, kept in `remote.history`, `/api/vaults` `server.history`
+  (ADR-036 § 11).
 - `history_days` vault field, `GET|PUT /api/vaults/{vault}/history/settings` (owner PUT), prune at
   start + hourly, blob GC, incremental vacuum. Route-table rows.
 
 ## Acceptance
 
-- [ ] Two sessions of one author on a note → two versions; two authors → one version each, author
-      name = ADR-035 identity, `via` set; no version when the text did not change.
+- [ ] Two sessions of one author on a note → two versions; ten autosaves in one session → one
+      version and no `outside` one; Alice then Bob on one note → Alice's text as her version,
+      Bob's as his (author name = ADR-035 identity, `via` set); no version when the text did not
+      change.
 - [ ] An edit outside FluffMind, then an app save → an `outside` version before the new one.
-- [ ] A note moved (alone or with its folder) keeps its versions.
+- [ ] A note moved (alone or with its folder) keeps its versions; written then moved within one
+      session → its version at the new path.
+- [ ] Prune keeps the versions of a note a live trash entry holds.
+- [ ] `/health` `history: true`; a remote's probe stores it (`tests/remotes.rs`).
 - [ ] Retention: default 30 days with Git / GitHub, unlimited without; `history_days` set by an
       owner; prune keeps a live note's latest version; a vault id re-added on another folder starts
       a new history.
