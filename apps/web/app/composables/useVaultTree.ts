@@ -134,6 +134,8 @@ export function useVaultTree(vault: MaybeRefOrGetter<string>, onEvent?: (event: 
   // Another tab, an agent or a peer wrote to the vault: refresh the tree (PRD-042 T5), or the
   // attachment list for an attachment (ADR-026: not in the tree); `index` may be either.
   useVaultInvalidate(vault, (event) => {
+    // A Git snapshot run changes no file the tree shows.
+    if (event.reason === 'snapshot') return
     if (event.reason !== 'note-write') refreshAttachments(toValue(vault))
     if (event.reason !== 'attachment') void refresh()
     onEvent?.(event)

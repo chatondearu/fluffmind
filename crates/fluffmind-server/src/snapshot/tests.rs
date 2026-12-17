@@ -356,16 +356,38 @@ async fn a_shutdown_commits_without_the_network() {
     assert_ne!(s.status().status, "error");
     let ahead = ["rev-list", "--count", "origin/main..HEAD"];
     assert_eq!(git(&vault, &ahead), "1");
-    // Next start: the unpushed commit shows.
+    // A vault edit only reports it: the unpushed commit shows, nothing runs.
+    let edited = snapshotter(&vault, data.path(), GitMode::Sync, Duration::from_secs(60));
+    edited.check_waiting(false);
+    until(&edited, "pending").await;
+    // Next start, the remote back: pushed, and what was never committed goes out too.
+    std::fs::rename(&away, &remote).unwrap();
+    write(&vault, "b.md", "b");
     let again = snapshotter(&vault, data.path(), GitMode::Sync, Duration::from_secs(60));
-    again.check_waiting();
-    for _ in 0..100 {
-        if again.status().status == "pending" {
+    again.check_waiting(true);
+    for _ in 0..200 {
+        if git(&remote, &["log", "-1", "--format=%s", "main"]) == "Create b.md" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    until(&again, "clean").await;
+    assert_eq!(git(&vault, &ahead), "0");
+    assert_eq!(git(&vault, &["status", "--porcelain"]), "");
+    assert_eq!(
+        log(&vault)[0],
+        "Create b.md|test-instance@fluffmind.invalid"
+    );
+}
+
+async fn until(s: &Snapshotter, status: &str) {
+    for _ in 0..200 {
+        if s.status().status == status {
             return;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    panic!("unpushed commit reported {}", again.status().status);
+    panic!("expected {status}, got {:?}", s.status());
 }
 
 #[tokio::test]

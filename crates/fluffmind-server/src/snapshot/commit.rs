@@ -437,7 +437,16 @@ impl Snapshotter {
         let specs = self.pathspecs(git, &paths).await?;
         // A pathspec commits only these, never what else is staged here or in an enclosing
         // repository.
-        let mut args = vec!["commit", "-q", "--no-verify", &author, "-F", "-"];
+        // Never signed: nobody answers a passphrase prompt, and a failed signature commits nothing.
+        let mut args = vec![
+            "commit",
+            "-q",
+            "--no-verify",
+            "--no-gpg-sign",
+            &author,
+            "-F",
+            "-",
+        ];
         args.extend(specs.iter().map(String::as_str));
         let committer = self.instance_identity().await;
         self.commit(git, &args, &committer, Some(message.as_bytes()))

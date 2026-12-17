@@ -488,14 +488,14 @@ impl AppState {
             // Before anything reads or writes the vault (ADR-035 § 4b). Not while a snapshotter
             // of this process is on the folder (a vault edit): its checkout may be running,
             // and every commit recovers first anyway.
-            if !current
+            let opened = !current
                 .entries
                 .iter()
-                .any(|e| e.id == entry.id && e.path == entry.path)
-            {
+                .any(|e| e.id == entry.id && e.path == entry.path);
+            if opened {
                 snapshot.recover_at_open();
             }
-            snapshot.check_waiting();
+            snapshot.check_waiting(opened);
             // A list never installed drops it, which ends its update task too.
             snapshot.start_updates();
             next.open.insert(entry.id.clone(), vault);
