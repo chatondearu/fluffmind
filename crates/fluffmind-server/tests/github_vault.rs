@@ -491,6 +491,10 @@ async fn uploads_keep_a_github_vault_within_its_tree_caps() {
     // The seed's `index.md` is 22 bytes: 1 KiB and 2 files of room.
     let f = fixture_with(Duration::ZERO, Some((22 + 1024, 3)));
     f.clone("notes", "auto").await;
+    // Waits out the run that opening the vault starts: finishing late, it would commit the files
+    // written below. The yield lets it take the run lock before "Check now" queues on it.
+    tokio::task::yield_now().await;
+    f.git_status("notes", "check").await;
     let folder = f.path("vaults/notes/attachments");
     for announced in [true, false] {
         assert_eq!(
