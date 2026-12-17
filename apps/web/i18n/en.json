@@ -227,6 +227,13 @@
     "welcome": "Welcome",
     "workspaceSettings": "workspace settings"
   },
+  "htmlPage": {
+    "label": "{name} · HTML page, sandboxed",
+    "tooLarge": {
+      "body": "{path} is larger than 25 MB, so it is not shown.",
+      "heading": "Page too large"
+    }
+  },
   "media": {
     "actions": "File actions",
     "actualSize": "Actual size",

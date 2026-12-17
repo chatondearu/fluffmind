@@ -33,6 +33,7 @@ fn locked(secret: Secret, value: &str, token: Option<&str>, secure_cookie: bool)
     std::fs::write(spa.join("manifest.webmanifest"), "{\"name\":\"Fluffmind\"}").unwrap();
     std::fs::write(vault.path().join("secret.md"), "# Secret note\n").unwrap();
     std::fs::write(vault.path().join("secret.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+    std::fs::write(vault.path().join("page.html"), "<p>page</p>").unwrap();
     // As `fluffmind serve` does: the lock comes from the data dir's fluffmind.toml.
     let lock = Lock::new(secret, value).unwrap();
     let toml = format!(
@@ -168,6 +169,10 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
         ),
         // Last of them: it removes the file the rows above read.
         (Method::DELETE, "/api/attachments/secret.png", None),
+        // ADR-033: vault HTML pages.
+        (get.clone(), "/api/pages", None),
+        (get.clone(), "/api/pages/page.html", None),
+        (Method::HEAD, "/api/pages/page.html", None),
         (get.clone(), "/api/deployment-info", None),
         (
             Method::POST,
@@ -1198,9 +1203,14 @@ async fn device_status(app: &Router, token: &str) -> StatusCode {
 /// `device_route` so that a change there shows here.
 fn device_allowed(uri: &str) -> bool {
     let path = uri.split('?').next().unwrap();
-    ["/api/notes", "/api/folders", "/api/attachments"]
-        .iter()
-        .any(|p| path == *p || path.starts_with(&format!("{p}/")))
+    [
+        "/api/notes",
+        "/api/folders",
+        "/api/attachments",
+        "/api/pages",
+    ]
+    .iter()
+    .any(|p| path == *p || path.starts_with(&format!("{p}/")))
         || matches!(
             path,
             "/api/graph"

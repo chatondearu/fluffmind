@@ -22,6 +22,7 @@ use crate::index::{
     in_content_roots, read_lossy, real_parent, Graph, GraphNode, Index, NoteRead, NoteSummary,
     SearchHit, TaggedList, IGNORED_DIRS, MAX_NOTE_BYTES,
 };
+use crate::pages::is_page;
 use crate::parser::{
     body_start, frontmatter_text, parse_note, patch_note_file, serialize_note_file,
     title_or_file_name,
@@ -1527,6 +1528,28 @@ impl Vault {
             .with_index(move |index| index.has_attachment(&rel))
             .await?
         {
+            return Err(not_found());
+        }
+        tokio::task::spawn_blocking(move || open_no_follow(&path))
+            .await
+            .map_err(std::io::Error::other)?
+            .ok_or_else(not_found)
+    }
+
+    /// Every HTML page `(path, size)` of the index, sorted by path.
+    pub async fn pages(&self) -> Result<Vec<(String, u64)>, VaultError> {
+        self.with_index(Index::pages).await
+    }
+
+    /// An indexed HTML page (ADR-033), opened once with `open_attachment`'s containment.
+    pub async fn open_page(
+        &self,
+        rel: &str,
+    ) -> Result<(std::fs::File, std::fs::Metadata), VaultError> {
+        let path = join_relative(&self.root, rel, "Page path")?;
+        let rel = rel.trim().to_string();
+        let not_found = || VaultError::NotFound("Page not found".into());
+        if !is_page(&rel) || !self.with_index(move |index| index.has_page(&rel)).await? {
             return Err(not_found());
         }
         tokio::task::spawn_blocking(move || open_no_follow(&path))

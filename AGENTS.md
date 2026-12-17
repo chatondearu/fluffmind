@@ -477,6 +477,15 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   kept); no quota. Tests: `tests/attachment_upload.rs`; in a browser against the binary
   (upload, reload, a `read` member, size and type refusals, the SVG and fake-PNG smokes, A3–A4):
   `e2e/parity/attachments.spec.ts`. User guide: `apps/docs/guide/attachments.md`.
+  HTML pages (`pages.rs`, ADR-033, card html-pages-view): the index also records `.html` / `.htm`
+  files (any case) with their size as `pages`, under the attachment walk's rules; they are neither
+  notes nor attachments. `GET /api/pages` → `{ pages: [{ path, size }], truncated }` and `GET|HEAD
+  /api/pages/{*path}`, both `Need::Ui(Read)` (device credential too, relayed to a remote vault,
+  writes 405 there). A page runs its own script, so it is only answered with `pages::HEADERS`
+  (ADR-033's CSP `sandbox allow-scripts allow-forms allow-downloads; …`, never
+  `allow-same-origin`); `remote::proxy` sets the same ones itself, never the remote's. Over 25 MiB
+  → 413 before any byte. Opened by `Vault::open_page` (indexed, `O_NOFOLLOW`). The attachment
+  route does not serve them. Tests: `tests/pages.rs`, `e2e/parity/html-pages.spec.ts`.
   Moves (ADR-028 § 6–7, card M1a; `/api` and `/core/v1` alike, `vault.rs`): `rename_note` /
   `rename_folder` refuse with `{ error, reason }` (`VaultError::Refused` → `ApiError`'s third
   field): a dot segment in the source or target `400 hidden`; a symlinked source, or a source or

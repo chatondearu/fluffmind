@@ -32,7 +32,12 @@ const { pins } = usePins(vault)
 const palette = usePalette()
 
 const activeId = computed(() => currentNote.value?.vault === vault.value ? currentNote.value.id : null)
-const activeFile = computed(() => currentFile.value?.vault === vault.value ? currentFile.value.id : null)
+/** The shown attachment, else the shown HTML page (`/v/<vault>/p/…`, ADR-033). */
+const activeFile = computed(() => {
+  if (currentFile.value?.vault === vault.value) return currentFile.value.id
+  const { page, vault: routeVault } = route.params
+  return page && routeVault === vault.value ? [page].flat().join('/') : null
+})
 watch(() => activeId.value ?? activeFile.value, path => path && expandTo(path), { immediate: true })
 
 const titleOf = (id: string) => notes.value.find(n => n.id === id)?.title ?? id.split('/').pop()!

@@ -3,6 +3,7 @@ import { computed, reactive, toValue, watch } from 'vue'
 import type { NoteSummary } from '../utils/vault-types'
 
 import { refreshAttachments, useAttachments } from './useAttachments'
+import { refreshPages, usePages } from './usePages'
 import { useSpecialFolders } from './useSpecialFolders'
 import type { VaultInvalidateClientEvent } from './useVaultInvalidate'
 import { vaultInfo } from './useVaults'
@@ -136,7 +137,10 @@ export function useVaultTree(vault: MaybeRefOrGetter<string>, onEvent?: (event: 
   useVaultInvalidate(vault, (event) => {
     // A Git snapshot run changes no file the tree shows.
     if (event.reason === 'snapshot') return
-    if (event.reason !== 'note-write') refreshAttachments(toValue(vault))
+    if (event.reason !== 'note-write') {
+      refreshAttachments(toValue(vault))
+      refreshPages(toValue(vault))
+    }
     if (event.reason !== 'attachment') void refresh()
     onEvent?.(event)
   })
@@ -147,12 +151,14 @@ export function useVaultTree(vault: MaybeRefOrGetter<string>, onEvent?: (event: 
 
   // Attachment files are rows too (MR2); "Show special folders" is this browser's choice.
   const { attachments } = useAttachments(vault)
+  const { pages } = usePages(vault)
   const showSpecial = useSpecialFolders(vault)
   const tree = computed<VaultTreeNode[]>(() => buildVaultTree(
     data.value?.notes ?? [],
     data.value?.folders ?? [],
     attachments.value ?? [],
     { show: showSpecial.value, templates: vaultInfo(toValue(vault))?.templates },
+    pages.value ?? [],
   ))
 
   function isExpanded(path: string): boolean {

@@ -49,6 +49,7 @@ fn team_with(token: Option<&str>) -> Fixture {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(format!("{note}.md")), format!("# {note}\n")).unwrap();
         std::fs::write(dir.join("pic.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        std::fs::write(dir.join("page.html"), "<p>page</p>").unwrap();
     }
     let templates = root.path().join("vaults/handbook/templates");
     std::fs::create_dir_all(&templates).unwrap();
@@ -338,6 +339,13 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
             (
                 Method::GET,
                 "/api/attachments/pic.png?vault=handbook".into(),
+                None,
+            ),
+            // ADR-033: vault HTML pages follow it too.
+            (Method::GET, "/api/pages?vault=handbook".into(), None),
+            (
+                Method::GET,
+                "/api/pages/page.html?vault=handbook".into(),
                 None,
             ),
         ],
@@ -2267,6 +2275,15 @@ async fn a_device_credential_gets_the_ui_vault_routes_only() {
     let image = call(app, image).await;
     assert_eq!(image.status, StatusCode::OK, "{}", image.text);
     assert_eq!(image.headers[header::CONTENT_TYPE], "image/png");
+    // …and its HTML pages (ADR-033), of that vault only.
+    for (vault, expected) in [
+        ("handbook", StatusCode::OK),
+        ("archive", StatusCode::FORBIDDEN),
+    ] {
+        let uri = format!("/api/pages/page.html?vault={vault}");
+        let page = bearer(&Method::GET, &uri, None, &reader);
+        assert_eq!(call(app, page).await.status, expected, "{vault}");
+    }
     let archive = bearer(
         &Method::GET,
         "/api/attachments/pic.png?vault=archive",
