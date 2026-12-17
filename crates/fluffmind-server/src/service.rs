@@ -1010,6 +1010,7 @@ pub async fn supervise(mut s: Supervise, mut build: Build) -> Result<(), String>
             rx
         });
         let ended = serve(listener, app, &s.quit, handovers).await?;
+        handle.commit_pending().await;
         let Some((service, _)) = &s.service else {
             return Ok(());
         };

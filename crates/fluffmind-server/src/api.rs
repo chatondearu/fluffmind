@@ -25,6 +25,7 @@ use crate::server::{
     delivery, json_body, move_item, required_str, ticks, ApiError, AppState, Delivery, Shared,
     SoloSession, UiVault,
 };
+use crate::snapshot::Actor;
 use crate::team::Member;
 use crate::vault::{content_hash, Save, Vault};
 
@@ -162,6 +163,7 @@ fn save_fields(body: &Value, create_only: bool) -> Result<Save<'_>, ApiError> {
 
 async fn save(
     state: &AppState,
+    actor: &Actor,
     ui: Ui,
     id: &str,
     body: &Value,
@@ -170,6 +172,7 @@ async fn save(
     let Ui(vault_id, vault) = ui;
     let (created, raw) = vault.save_note(id, save_fields(body, create_only)?).await?;
     state.emit(
+        actor,
         &vault_id,
         if created { "created" } else { "changed" },
         Some(id),
@@ -184,26 +187,29 @@ async fn save(
 /// Creates a note; an existing id is a 409 (updates go through `PUT`).
 async fn create_note(
     State(state): State<Shared>,
+    Extension(actor): Extension<Actor>,
     ui: Ui,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let body = json_body(body)?;
     let id = required_str(&body, "id")?.trim().to_string();
-    save(&state, ui, &id, &body, true).await
+    save(&state, &actor, ui, &id, &body, true).await
 }
 
 async fn save_note(
     State(state): State<Shared>,
+    Extension(actor): Extension<Actor>,
     ui: Ui,
     UrlPath(id): UrlPath<String>,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    save(&state, ui, &id, &json_body(body)?, false).await
+    save(&state, &actor, ui, &id, &json_body(body)?, false).await
 }
 
 /// `{ newId }`, or `{ folder }` to move the note under that folder with its own name.
 async fn rename_note(
     State(state): State<Shared>,
+    Extension(actor): Extension<Actor>,
     Ui(vault_id, vault): Ui,
     UrlPath(id): UrlPath<String>,
     body: Result<Bytes, BytesRejection>,
@@ -229,25 +235,28 @@ async fn rename_note(
             "Missing \"newId\" or \"folder\" in request body",
         ));
     }
+    let paths = (id.as_str(), target.as_str());
     let (target, links) =
-        move_item(&state, (&vault_id, vault), (&id, &target), false, false).await?;
+        move_item(&state, (&vault_id, vault), paths, false, &actor, false).await?;
     Ok(written(json!({ "id": target, "links": links.answer() })))
 }
 
 async fn delete_note(
     State(state): State<Shared>,
+    Extension(actor): Extension<Actor>,
     Ui(vault_id, vault): Ui,
     UrlPath(id): UrlPath<String>,
 ) -> Result<Json<Value>, ApiError> {
     if vault.delete_note(&id).await? {
         state.pins_moved(&vault_id, &id, None, false);
-        state.emit(&vault_id, "deleted", Some(&id));
+        state.emit(&actor, &vault_id, "deleted", Some(&id));
     }
     Ok(written(json!({})))
 }
 
 async fn create_folder(
     State(state): State<Shared>,
+    Extension(actor): Extension<Actor>,
     Ui(vault_id, vault): Ui,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
@@ -257,12 +266,13 @@ async fn create_folder(
         return Err(ApiError::bad_request("Folder path is required."));
     }
     vault.create_folder(path).await?;
-    state.emit(&vault_id, "tree", None);
+    state.emit_folder(&actor, &vault_id, path);
     Ok(Json(json!({ "path": path })))
 }
 
 async fn rename_folder(
     State(state): State<Shared>,
+    Extension(actor): Extension<Actor>,
     Ui(vault_id, vault): Ui,
     UrlPath(path): UrlPath<String>,
     body: Result<Bytes, BytesRejection>,
@@ -273,8 +283,9 @@ async fn rename_folder(
         return Err(ApiError::bad_request("Missing \"newPath\" in request body"));
     }
     let from = folder_path(&path);
+    let paths = (from, new_path);
     let (new_path, links) =
-        move_item(&state, (&vault_id, vault), (from, new_path), true, false).await?;
+        move_item(&state, (&vault_id, vault), paths, true, &actor, false).await?;
     Ok(written(
         json!({ "path": new_path, "links": links.answer() }),
     ))
@@ -282,6 +293,7 @@ async fn rename_folder(
 
 async fn delete_folder(
     State(state): State<Shared>,
+    Extension(actor): Extension<Actor>,
     Ui(vault_id, vault): Ui,
     UrlPath(path): UrlPath<String>,
     Query(params): Query<HashMap<String, String>>,
@@ -291,7 +303,7 @@ async fn delete_folder(
         .is_some_and(|v| v == "1" || v == "true");
     vault.delete_folder(folder_path(&path), recursive).await?;
     state.pins_moved(&vault_id, folder_path(&path), None, true);
-    state.emit(&vault_id, "tree", None);
+    state.emit_folder(&actor, &vault_id, folder_path(&path));
     Ok(written(json!({})))
 }
 
@@ -394,6 +406,8 @@ async fn events(
                             event["reason"] = "note-write".into();
                             event["noteId"] = id.into();
                         }
+                        // A snapshot ran: its status may have changed.
+                        None if change.change == "snapshot" => event["reason"] = "snapshot".into(),
                         None => event["reason"] = "index".into(),
                     }
                 }

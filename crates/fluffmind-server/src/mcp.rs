@@ -29,6 +29,7 @@ use serde_json::{json, Map, Value};
 use crate::agent::AgentAuth;
 use crate::index::MAX_NOTE_BYTES;
 use crate::server::{self, ApiError, AppState, Config, Shared, BODY_LIMIT};
+use crate::snapshot::{Actor, Author, Via};
 use crate::team::Role;
 use crate::templates::{render, without_foam_template, Moment};
 use crate::vault::{content_hash, Save, VaultError, STALE};
@@ -186,7 +187,7 @@ pub(crate) async fn write_note(
         .write_note(id, content, expected)
         .await?;
     let change = if created { "created" } else { "changed" };
-    state.emit_agent(&auth.vault, change, Some(id));
+    state.emit_agent(auth, change, Some(id));
     Ok(content_hash(&raw))
 }
 
@@ -266,7 +267,7 @@ pub(crate) async fn create_note(
         ),
         e => e.into(),
     })?;
-    state.emit_agent(&auth.vault, "created", Some(id));
+    state.emit_agent(auth, "created", Some(id));
     Ok(json!({ "id": id, "contentHash": content_hash(&raw) }))
 }
 
@@ -291,7 +292,7 @@ pub(crate) async fn patch_frontmatter(
     let raw = server::vault(state, &auth.vault)?
         .patch_frontmatter(id, set, unset, expected)
         .await?;
-    state.emit_agent(&auth.vault, "changed", Some(id));
+    state.emit_agent(auth, "changed", Some(id));
     Ok(content_hash(&raw))
 }
 
@@ -346,6 +347,7 @@ pub(crate) async fn move_note(
         (&auth.vault, vault),
         (id.trim(), to.trim()),
         false,
+        &auth.actor,
         true,
     )
     .await?;
@@ -394,7 +396,7 @@ pub(crate) async fn create_task(
         .append_task(note, &format!("- [ ] {text}"))
         .await?;
     let change = if created { "created" } else { "changed" };
-    state.emit_agent(&auth.vault, change, Some(note));
+    state.emit_agent(auth, change, Some(note));
     Ok(json!({ "noteId": note, "content": body }))
 }
 
@@ -752,6 +754,10 @@ impl Mcp {
                 vault: vault.to_string(),
                 scope,
                 token: None,
+                actor: Actor {
+                    author: Author::Owner,
+                    via: Some(Via::Agent("stdio".into())),
+                },
             }),
         })
     }

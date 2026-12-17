@@ -519,6 +519,7 @@ async fn build_app(
         spa_dir: None,
         git: find_git(),
         snapshot_idle: DEFAULT_IDLE,
+        snapshot_long: None,
         // An `ssh` elsewhere than on PATH, for GitHub vaults.
         ssh: std::env::var_os("FLUFFMIND_GIT_SSH")
             .filter(|s| !s.is_empty())
@@ -705,6 +706,7 @@ async fn mcp(args: McpArgs) -> Result<(), String> {
         vaults,
         git: find_git(),
         snapshot_idle: DEFAULT_IDLE,
+        snapshot_long: None,
         folder_locks: folder_locks(format!("fluffmind mcp (pid {})", std::process::id())),
         ..Default::default()
     };

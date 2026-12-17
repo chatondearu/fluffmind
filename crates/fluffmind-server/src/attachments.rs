@@ -19,7 +19,7 @@ use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_stream::StreamExt;
@@ -28,6 +28,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::api::Ui;
 use crate::server::{content_type_is, json_body, ApiError, Shared};
+use crate::snapshot::Actor;
 
 /// The allowed types (owner M5) by extension, matched without case.
 const TYPES: [(&str, &str); 8] = [
@@ -392,6 +393,7 @@ async fn receive(body: Body, temp: &std::path::Path, promised: &str) -> Result<u
 /// under a sanitized name that takes no existing one.
 async fn upload(
     State(state): State<Shared>,
+    Extension(actor): Extension<Actor>,
     Ui(vault_id, vault): Ui,
     Query(params): Query<HashMap<String, String>>,
     headers: HeaderMap,
@@ -456,7 +458,7 @@ async fn upload(
     snapshot.tree_uploaded(&path, size).await;
     drop(held);
     drop(temp);
-    state.emit(&vault_id, "attachment", Some(&path));
+    state.emit(&actor, &vault_id, "attachment", Some(&path));
     let saved = path.rsplit('/').next().unwrap_or(&path).to_string();
     Ok((
         StatusCode::CREATED,
@@ -469,13 +471,14 @@ async fn upload(
 /// On a GitHub vault the file stays in the repository's history.
 async fn remove(
     State(state): State<Shared>,
+    Extension(actor): Extension<Actor>,
     Ui(vault_id, vault): Ui,
     UrlPath(path): UrlPath<String>,
 ) -> Result<Json<Value>, ApiError> {
     let snapshot = crate::server::snapshotter(&state, &vault_id)?;
     vault.delete_attachment(&path).await?;
     snapshot.tree_deleted(path.trim()).await;
-    state.emit(&vault_id, "attachment", Some(&path));
+    state.emit(&actor, &vault_id, "attachment", Some(&path));
     Ok(Json(json!({ "path": path.trim(), "deleted": true })))
 }
 
@@ -485,6 +488,7 @@ async fn remove(
 /// events.
 async fn rename(
     State(state): State<Shared>,
+    Extension(actor): Extension<Actor>,
     Ui(vault_id, vault): Ui,
     UrlPath(path): UrlPath<String>,
     body: Result<Bytes, BytesRejection>,
@@ -499,7 +503,7 @@ async fn rename(
     }
     let moved = tokio::spawn(async move {
         let (landed, links) = vault.rename_attachment(&path, &new_path).await?;
-        state.emit_file_moved(&vault_id, path.trim(), &landed, &links.notes);
+        state.emit_file_moved(&actor, &vault_id, path.trim(), &landed, &links.notes);
         Ok::<_, ApiError>((landed, links))
     })
     .await

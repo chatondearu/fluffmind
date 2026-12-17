@@ -76,6 +76,7 @@ use tokio_stream::wrappers::{BroadcastStream, IntervalStream};
 use tokio_stream::{Stream, StreamExt};
 
 use crate::agent;
+use crate::agent::AgentAuth;
 use crate::api;
 use crate::attachments;
 use crate::auth::{self, Lock, Prompt, Secret, Solo, Store};
@@ -84,7 +85,7 @@ use crate::forward::ForwardAuth;
 use crate::github;
 use crate::mcp;
 use crate::prefs;
-use crate::snapshot::{Remote, Snapshotter, Status};
+use crate::snapshot::{Actor, Author, Change, Remote, Snapshotter, Status, Via};
 use crate::team::{self, Member, Role, Team};
 use crate::vault::{MoveOptions, Relinked, Vault, VaultError};
 
@@ -145,8 +146,11 @@ pub struct Config {
     pub spa_dir: Option<PathBuf>,
     /// The host `git` (`snapshot::find_git`); `None` = snapshots `unavailable`.
     pub git: Option<PathBuf>,
-    /// Idle time after the last save before a snapshot (`snapshot::DEFAULT_IDLE`).
+    /// An author's pause before their changes are committed (`snapshot::DEFAULT_IDLE`).
     pub snapshot_idle: Duration,
+    /// The writing time after which a short pause commits, and that pause
+    /// (`DEFAULT_LONG_AFTER`, `DEFAULT_LONG_PAUSE` when unset; tests shorten them).
+    pub snapshot_long: Option<(Duration, Duration)>,
     /// The `ssh` program GitHub vaults use (`FLUFFMIND_GIT_SSH`); `ssh` on `PATH` when unset.
     pub ssh: Option<PathBuf>,
     /// Least time between two "Check now" (or "Apply") of a GitHub vault
@@ -243,6 +247,9 @@ pub(crate) struct AppState {
     vaults: RwLock<Vaults>,
     git: Option<PathBuf>,
     snapshot_idle: Duration,
+    snapshot_long: Option<(Duration, Duration)>,
+    /// `fluffmind.db` for the snapshotters (table `git_identity`).
+    identities: Option<Arc<Store>>,
     ssh: PathBuf,
     github_manual_gap: Duration,
     tree_caps: (u64, u64),
@@ -434,7 +441,21 @@ impl AppState {
                 self.snapshot_idle,
                 vault.write_lock(),
             )
-            .with_instance(self.instance.clone());
+            .with_instance(self.instance.clone())
+            .with_authors(&entry.id, self.identities.clone())
+            .with_after_run({
+                let (events, id) = (self.events.clone(), entry.id.clone());
+                Box::new(move || {
+                    let _ = events.send(VaultEvent {
+                        vault: id.clone(),
+                        change: "snapshot",
+                        ..Default::default()
+                    });
+                })
+            });
+            if let Some((after, pause)) = self.snapshot_long {
+                snapshot = snapshot.with_long_writes(after, pause);
+            }
             if let Some(remote) = &entry.remote {
                 let data_dir = self
                     .data_dir
@@ -464,6 +485,8 @@ impl AppState {
                 );
             }
             let snapshot = Arc::new(snapshot);
+            // Before anything reads or writes the vault (ADR-035 § 4b).
+            snapshot.recover_at_open();
             // A list never installed drops it, which ends its update task too.
             snapshot.start_updates();
             next.open.insert(entry.id.clone(), vault);
@@ -485,7 +508,18 @@ impl AppState {
                     .map(|t| (e.id.clone(), t.id.clone(), crate::sync::engine::interval(t)))
             })
             .collect();
-        *self.vaults.write().unwrap_or_else(|e| e.into_inner()) = vaults;
+        {
+            let mut current = self.vaults.write().unwrap_or_else(|e| e.into_inner());
+            // What an edited vault had not committed yet moves to its new snapshotter.
+            for (id, snapshot) in &vaults.snapshots {
+                if let Some(old) = current.snapshots.get(id) {
+                    if !Arc::ptr_eq(old, snapshot) {
+                        snapshot.inherit(old);
+                    }
+                }
+            }
+            *current = vaults;
+        }
         self.syncs.refresh(&targets);
     }
 
@@ -494,24 +528,56 @@ impl AppState {
         self.vaults().entries.first().map(|e| e.id.clone())
     }
 
-    /// Every successful change goes through here: it also schedules the vault's snapshot.
-    pub(crate) fn emit(&self, vault: &str, change: &'static str, id: Option<&str>) {
-        self.emit_by(vault, change, id, false);
+    /// Every successful change goes through here: it also records it for the vault's
+    /// snapshot, under its author.
+    pub(crate) fn emit(&self, actor: &Actor, vault: &str, change: &'static str, id: Option<&str>) {
+        self.emit_by(actor, vault, change, id, false);
     }
 
     /// `emit` for a change made through the agent API (event `agent: true`, card A10).
-    pub(crate) fn emit_agent(&self, vault: &str, change: &'static str, id: Option<&str>) {
-        self.emit_by(vault, change, id, true);
+    pub(crate) fn emit_agent(&self, auth: &AgentAuth, change: &'static str, id: Option<&str>) {
+        self.emit_by(&auth.actor, &auth.vault, change, id, true);
     }
 
-    fn emit_by(&self, vault: &str, change: &'static str, id: Option<&str>, agent: bool) {
-        self.send(VaultEvent {
+    fn emit_by(
+        &self,
+        actor: &Actor,
+        vault: &str,
+        change: &'static str,
+        id: Option<&str>,
+        agent: bool,
+    ) {
+        let id = id.map(|id| id.trim().to_string());
+        // What the event changed on disk: a note by its id, an attachment by its path.
+        let path = id.as_deref().and_then(|id| match change {
+            "attachment" => Some(id.to_string()),
+            "created" | "changed" | "deleted" => Some(format!("{id}.md")),
+            _ => None,
+        });
+        let changes: Vec<Change> = path.into_iter().map(Change::file).collect();
+        let event = VaultEvent {
             vault: vault.to_string(),
             change,
-            id: id.map(|id| id.trim().to_string()),
+            id,
             agent,
             ..Default::default()
-        });
+        };
+        self.send(actor, &changes, event);
+    }
+
+    /// A folder created or deleted: a `tree` event.
+    pub(crate) fn emit_folder(&self, actor: &Actor, vault: &str, path: &str) {
+        let change = Change {
+            path: path.trim().trim_matches('/').to_string(),
+            from: None,
+            folder: true,
+        };
+        let event = VaultEvent {
+            vault: vault.to_string(),
+            change: "tree",
+            ..Default::default()
+        };
+        self.send(actor, &[change], event);
     }
 
     /// A note or folder moved from `from` to `to` (ADR-028 § 7): one `moved`, then the events
@@ -520,70 +586,117 @@ impl AppState {
     /// `agent`: moved through the agent API.
     pub(crate) fn emit_moved(
         &self,
+        actor: &Actor,
         vault: &str,
         (from, to): (&str, &str),
         folder: bool,
         rewritten: &[String],
         agent: bool,
     ) {
-        self.send(VaultEvent {
+        let (from, to) = (from.trim(), to.trim());
+        let path = |id: &str| match folder {
+            true => id.to_string(),
+            false => format!("{id}.md"),
+        };
+        // The target, with where it came from, then what left the source.
+        let changes = [
+            Change {
+                path: path(to),
+                from: Some(path(from)),
+                folder,
+            },
+            Change {
+                path: path(from),
+                from: None,
+                folder,
+            },
+        ];
+        let event = VaultEvent {
             vault: vault.to_string(),
             change: "moved",
-            id: Some(from.trim().to_string()),
-            to: Some(to.trim().to_string()),
+            id: Some(from.to_string()),
+            to: Some(to.to_string()),
             folder: Some(folder),
             agent,
-        });
+        };
+        self.send(actor, &changes, event);
         if folder {
-            self.emit_by(vault, "tree", None, agent);
+            self.emit_by(actor, vault, "tree", None, agent);
         } else {
-            self.emit_by(vault, "deleted", Some(from), agent);
-            self.emit_by(vault, "created", Some(to), agent);
+            self.emit_by(actor, vault, "deleted", Some(from), agent);
+            self.emit_by(actor, vault, "created", Some(to), agent);
         }
         for id in rewritten {
-            self.emit_by(vault, "changed", Some(id), agent);
+            self.emit_by(actor, vault, "changed", Some(id), agent);
         }
     }
 
     /// One attachment moved alone (ADR-029 § 3): `moved` (`folder: false`), then `attachment`
     /// (the new path: the SPA's file list), then `changed` for each note whose links it rewrote.
-    pub(crate) fn emit_file_moved(&self, vault: &str, from: &str, to: &str, rewritten: &[String]) {
-        self.send(VaultEvent {
+    pub(crate) fn emit_file_moved(
+        &self,
+        actor: &Actor,
+        vault: &str,
+        from: &str,
+        to: &str,
+        rewritten: &[String],
+    ) {
+        let (from, to) = (from.trim(), to.trim());
+        let changes = [
+            Change {
+                path: to.to_string(),
+                from: Some(from.to_string()),
+                folder: false,
+            },
+            Change::file(from.to_string()),
+        ];
+        let event = VaultEvent {
             vault: vault.to_string(),
             change: "moved",
-            id: Some(from.trim().to_string()),
-            to: Some(to.trim().to_string()),
+            id: Some(from.to_string()),
+            to: Some(to.to_string()),
             folder: Some(false),
             ..Default::default()
-        });
-        self.emit(vault, "attachment", Some(to));
+        };
+        self.send(actor, &changes, event);
+        self.emit(actor, vault, "attachment", Some(to));
         for id in rewritten {
-            self.emit(vault, "changed", Some(id));
+            self.emit(actor, vault, "changed", Some(id));
         }
     }
 
-    fn send(&self, event: VaultEvent) {
+    fn send(&self, actor: &Actor, changes: &[Change], event: VaultEvent) {
         // A local write through the app: the vault's sync targets run once it settles.
         self.syncs.touched(&event.vault);
-        self.send_quiet(event);
+        self.send_quiet(actor, changes, event);
     }
 
-    /// A change the sync engine made (ADR-031 § 2.6): the event and the snapshot debounce, but
-    /// never a new sync run (`change` `sync`: a target's status changed).
-    pub(crate) fn emit_from_sync(&self, vault: &str, change: &'static str, id: Option<&str>) {
-        self.send_quiet(VaultEvent {
+    /// A change the sync engine made to `path` (ADR-031 § 2.6): the event and the instance's
+    /// snapshot timer, but never a new sync run (`change` `sync`, no path: a target's status
+    /// changed).
+    pub(crate) fn emit_from_sync(
+        &self,
+        vault: &str,
+        change: &'static str,
+        id: Option<&str>,
+        path: Option<&str>,
+    ) {
+        let changes: Vec<Change> = path
+            .map(|p| Change::file(p.to_string()))
+            .into_iter()
+            .collect();
+        let event = VaultEvent {
             vault: vault.to_string(),
             change,
             id: id.map(str::to_string),
             ..Default::default()
-        });
+        };
+        self.send_quiet(&Actor::INSTANCE, &changes, event);
     }
 
-    fn send_quiet(&self, event: VaultEvent) {
-        if event.change != "sync" {
-            if let Some(snapshot) = self.vaults().snapshots.get(&event.vault) {
-                snapshot.touched();
-            }
+    fn send_quiet(&self, actor: &Actor, changes: &[Change], event: VaultEvent) {
+        if let Some(snapshot) = self.vaults().snapshots.get(&event.vault) {
+            snapshot.touched(actor, changes);
         }
         // No subscriber is not an error.
         let _ = self.events.send(event);
@@ -661,6 +774,14 @@ impl Handle {
     /// requests still holding its vault finish.
     pub fn close_vaults(&self) {
         self.0.install_vaults(Vaults::default());
+    }
+
+    /// The server stops: every vault's pending changes are committed, with no network call.
+    pub async fn commit_pending(&self) {
+        let snapshots: Vec<_> = self.0.vaults().snapshots.values().cloned().collect();
+        for snapshot in snapshots {
+            snapshot.shutdown().await;
+        }
     }
 }
 
@@ -793,10 +914,20 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
             .inspect_err(|e| eprintln!("no instance id (writer claims off): {e}"))
             .ok()
     });
+    // A connection of their own: snapshotters outlive no request and hold no lock of the gate.
+    let identities = match (&instance, config.data_dir.as_deref()) {
+        (Some(_), Some(dir)) => Store::open(dir)
+            .inspect_err(|e| eprintln!("no git identities: {e}"))
+            .ok()
+            .map(Arc::new),
+        _ => None,
+    };
     let state: Shared = Arc::new(AppState {
         vaults: RwLock::default(),
         git: config.git,
         snapshot_idle: config.snapshot_idle,
+        snapshot_long: config.snapshot_long,
+        identities,
         ssh: config.ssh.unwrap_or_else(|| PathBuf::from("ssh")),
         github_manual_gap: config
             .github_manual_gap
@@ -1110,6 +1241,14 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
         && !path.starts_with("/api/")
         && !path.starts_with("/core/");
     let agent = need == Need::Agent;
+    // Who a write of this request is committed as (PRD-053 A1).
+    let mut actor = Actor {
+        author: match state.team {
+            Some(_) => Author::Instance,
+            None => Author::Owner,
+        },
+        via: Some(Via::Web),
+    };
     let public = path == "/health"
         || PWA_FILES.contains(&path)
         || (path == "/login" && (secret.is_some() || state.team.is_some()))
@@ -1127,6 +1266,7 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
         };
         match auth {
             Ok(auth) => {
+                actor = auth.actor.clone();
                 request.extensions_mut().insert(auth);
             }
             Err(refused) => return refused,
@@ -1171,7 +1311,13 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
             (Some(team), false, None, None) => team.member(request.headers()),
             _ => None,
         };
+        if bearer {
+            actor.via = None;
+        } else if let (Some(token), Some(store)) = (&device, state.store()) {
+            actor.via = Some(Via::Device(store.device_label(token)));
+        }
         if let (Some(team), Some(member)) = (&state.team, member) {
+            actor.author = Author::User(member.id);
             let requested = requested_vault(request.uri());
             match authorize(&state, team, &member, &need, requested.as_deref()) {
                 Ok(ui) => {
@@ -1205,6 +1351,7 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
         )
         .into_response();
     }
+    request.extensions_mut().insert(actor);
     next.run(request).await
 }
 
@@ -1249,8 +1396,10 @@ pub(crate) async fn move_item(
     (vault_id, vault): (&str, Arc<Vault>),
     (from, to): (&str, &str),
     folder: bool,
+    actor: &Actor,
     agent: bool,
 ) -> Result<(String, Relinked), ApiError> {
+    let actor = actor.clone();
     let (state, vault_id) = (state.clone(), vault_id.to_string());
     let (from, to) = (from.to_string(), to.to_string());
     tokio::spawn(async move {
@@ -1259,7 +1408,14 @@ pub(crate) async fn move_item(
             false => vault.rename_note(&from, &to).await?,
         };
         state.pins_moved(&vault_id, &from, Some(&landed), folder);
-        state.emit_moved(&vault_id, (&from, &landed), folder, &links.notes, agent);
+        state.emit_moved(
+            &actor,
+            &vault_id,
+            (&from, &landed),
+            folder,
+            &links.notes,
+            agent,
+        );
         Ok((landed, links))
     })
     .await
@@ -1490,6 +1646,7 @@ async fn get_note(
 
 async fn put_note(
     State(state): State<Shared>,
+    Extension(actor): Extension<Actor>,
     UrlPath((vault_id, id)): UrlPath<(String, String)>,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
@@ -1508,7 +1665,7 @@ async fn put_note(
     } else {
         (StatusCode::OK, "changed")
     };
-    state.emit(&vault_id, change, Some(&id));
+    state.emit(&actor, &vault_id, change, Some(&id));
     Ok((
         status,
         Json(json!({
@@ -1522,31 +1679,35 @@ async fn put_note(
 
 async fn rename_note(
     State(state): State<Shared>,
+    Extension(actor): Extension<Actor>,
     UrlPath((vault_id, id)): UrlPath<(String, String)>,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let vault = vault(&state, &vault_id)?;
     let body = json_body(body)?;
     let new_id = required_str(&body, "newId")?.trim();
+    let paths = (id.as_str(), new_id);
     let (new_id, links) =
-        move_item(&state, (&vault_id, vault), (&id, new_id), false, false).await?;
+        move_item(&state, (&vault_id, vault), paths, false, &actor, false).await?;
     Ok(Json(json!({ "id": new_id, "links": links.answer() })))
 }
 
 async fn delete_note(
     State(state): State<Shared>,
+    Extension(actor): Extension<Actor>,
     UrlPath((vault_id, id)): UrlPath<(String, String)>,
 ) -> Result<Json<Value>, ApiError> {
     let deleted = vault(&state, &vault_id)?.delete_note(&id).await?;
     if deleted {
         state.pins_moved(&vault_id, &id, None, false);
-        state.emit(&vault_id, "deleted", Some(&id));
+        state.emit(&actor, &vault_id, "deleted", Some(&id));
     }
     Ok(Json(json!({ "id": id, "deleted": deleted })))
 }
 
 async fn create_folder(
     State(state): State<Shared>,
+    Extension(actor): Extension<Actor>,
     UrlPath(vault_id): UrlPath<String>,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Response, ApiError> {
@@ -1554,20 +1715,22 @@ async fn create_folder(
     let body = json_body(body)?;
     let path = required_str(&body, "path")?.trim();
     vault.create_folder(path).await?;
-    state.emit(&vault_id, "tree", None);
+    state.emit_folder(&actor, &vault_id, path);
     Ok((StatusCode::CREATED, Json(json!({ "path": path }))).into_response())
 }
 
 async fn rename_folder(
     State(state): State<Shared>,
+    Extension(actor): Extension<Actor>,
     UrlPath((vault_id, path)): UrlPath<(String, String)>,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let vault = vault(&state, &vault_id)?;
     let body = json_body(body)?;
     let new_path = required_str(&body, "newPath")?.trim();
+    let paths = (path.as_str(), new_path);
     let (new_path, links) =
-        move_item(&state, (&vault_id, vault), (&path, new_path), true, false).await?;
+        move_item(&state, (&vault_id, vault), paths, true, &actor, false).await?;
     Ok(Json(json!({ "path": new_path, "links": links.answer() })))
 }
 
@@ -1599,6 +1762,7 @@ async fn snapshot_now(
 
 async fn delete_folder(
     State(state): State<Shared>,
+    Extension(actor): Extension<Actor>,
     UrlPath((vault_id, path)): UrlPath<(String, String)>,
     Query(params): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, ApiError> {
@@ -1609,6 +1773,6 @@ async fn delete_folder(
         .delete_folder(&path, recursive)
         .await?;
     state.pins_moved(&vault_id, &path, None, true);
-    state.emit(&vault_id, "tree", None);
+    state.emit_folder(&actor, &vault_id, &path);
     Ok(Json(json!({ "path": path, "deleted": true })))
 }

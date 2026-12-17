@@ -49,6 +49,7 @@ use crate::config::{load_auth, load_entries, Auth, DEFAULT_VAULT_ID};
 use crate::forward::client_ip;
 use crate::mcp::{self, ToolError};
 use crate::server::{json_body, requested_vault, required_str, ApiError, AppState, Shared};
+use crate::snapshot::{Actor, Author, Via};
 use crate::team::{db, Member, Role};
 
 pub(crate) const TOKEN_PREFIX: &str = "fm_agent_";
@@ -76,6 +77,8 @@ pub struct AgentAuth {
     pub scope: Role,
     /// `None` over stdio (no token).
     pub token: Option<String>,
+    /// Who its writes are committed as.
+    pub(crate) actor: Actor,
 }
 
 /// Rate limits of the agent routes.
@@ -127,6 +130,7 @@ struct Found {
     scope: Role,
     created_by: Option<i64>,
     enabled: bool,
+    name: String,
 }
 
 /// The public fields of a token row (never its hash).
@@ -311,7 +315,7 @@ impl Store {
         let conn = self.conn();
         let found = conn
             .query_row(
-                "SELECT t.id, t.vault, t.scope, t.created_by, a.vault IS NOT NULL FROM agent_token t \
+                "SELECT t.id, t.vault, t.scope, t.created_by, a.vault IS NOT NULL, t.name FROM agent_token t \
                  LEFT JOIN agent_vault a ON a.vault = t.vault WHERE t.hash = ?1 AND t.revoked_at IS NULL",
                 [token_key(token)],
                 |row| {
@@ -321,6 +325,7 @@ impl Store {
                         scope: Role::parse(&row.get::<_, String>(2)?).unwrap_or(Role::Read),
                         created_by: row.get(3)?,
                         enabled: row.get(4)?,
+                        name: row.get(5)?,
                     })
                 },
             )
@@ -449,6 +454,10 @@ pub(crate) fn authenticate(state: &AppState, request: &Request) -> Result<AgentA
         vault: found.vault,
         scope,
         token: Some(found.id),
+        actor: Actor {
+            author: found.created_by.map_or(Author::Owner, Author::User),
+            via: Some(Via::Agent(found.name)),
+        },
     })
 }
 
@@ -505,6 +514,10 @@ pub(crate) fn authenticate_device(
         vault,
         scope,
         token: None,
+        actor: Actor {
+            author: account.map_or(Author::Owner, |member| Author::User(member.id)),
+            via: Some(Via::Device(store.device_label(token))),
+        },
     })
 }
 
