@@ -93,6 +93,14 @@ pub(super) struct Activity {
     token: u64,
 }
 
+#[cfg(test)]
+impl Activity {
+    /// As if its author had paused long enough.
+    pub(super) fn expire(&mut self) {
+        self.delay = Duration::ZERO;
+    }
+}
+
 /// Which groups a run commits: the idle authors' (timers, the periodic check) or every one
 /// (an explicit action, a shutdown).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,7 +110,7 @@ pub(super) enum Scope {
 }
 
 /// One path `git status` lists, relative to the vault (raw bytes: a name may not be UTF-8).
-struct Dirty {
+pub(super) struct Dirty {
     /// The work tree column: `b' '` when the change is staged already.
     unstaged: u8,
     path: Vec<u8>,
@@ -157,6 +165,24 @@ impl Snapshotter {
                         origin = entry.from.clone().unwrap_or(origin);
                     }
                     from = Some(origin);
+                }
+                // A folder moved or deleted takes what was pending under it: its mover's commit,
+                // the earlier authors as co-authors. A folder only created takes nothing.
+                let gone = match &change.from {
+                    Some(source) => Some(source),
+                    None => (change.folder && !self.dir.join(&change.path).exists())
+                        .then_some(&change.path),
+                };
+                if let Some(root) = gone.filter(|_| change.folder) {
+                    let prefix = format!("{root}/");
+                    state.pending.retain(|path, entry| {
+                        let under = path.starts_with(&prefix);
+                        if under {
+                            others.extend(entry.others.iter().copied());
+                            others.insert(entry.author);
+                        }
+                        !under
+                    });
                 }
                 others.remove(&actor.author);
                 state.seq += 1;
@@ -236,7 +262,7 @@ impl Snapshotter {
     }
 
     /// What `git status` lists under the vault, temp files apart.
-    async fn dirty(&self, git: &Path) -> Result<Vec<Dirty>, Problem> {
+    pub(super) async fn dirty(&self, git: &Path) -> Result<Vec<Dirty>, Problem> {
         // Status paths are relative to the repository's top level.
         let prefix = self
             .git(git, &["rev-parse", "--show-prefix"])

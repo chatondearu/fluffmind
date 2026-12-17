@@ -776,7 +776,9 @@ impl Mcp {
 /// `fluffmind mcp`: serves `vault` of `config` over stdin/stdout with the write scope, as
 /// Node's stdio server (the local user owns the files anyway), until stdin closes.
 pub async fn stdio(config: Config, vault: &str) -> Result<(), String> {
-    let running = Mcp::for_vault(config, vault, Role::Write)?
+    let mcp = Mcp::for_vault(config, vault, Role::Write)?;
+    let state = mcp.state.clone();
+    let running = mcp
         .serve(rmcp::transport::stdio())
         .await
         .map_err(|e| format!("MCP stdio: {e}"))?;
@@ -784,6 +786,8 @@ pub async fn stdio(config: Config, vault: &str) -> Result<(), String> {
         .waiting()
         .await
         .map_err(|e| format!("MCP stdio: {e}"))?;
+    // A session is often shorter than an author's pause.
+    state.commit_pending().await;
     Ok(())
 }
 

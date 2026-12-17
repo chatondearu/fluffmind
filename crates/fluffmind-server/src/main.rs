@@ -381,8 +381,9 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
                 &dir,
                 Box::new(move || {
                     quit.notify_one();
-                    // The drain ends the process (`service::DRAIN`); this only bounds a stuck one.
-                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    // The serving task ends the process once drained and committed; this only
+                    // bounds a stuck one.
+                    std::thread::sleep(std::time::Duration::from_secs(30));
                 }),
                 close,
             )

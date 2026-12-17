@@ -83,8 +83,11 @@ impl Snapshotter {
         // A new `HEAD`: counted again at the next upload.
         self.tree.lock().await.head = None;
         let journal = self.journal(git).await?;
-        write_synced(&journal, &format!("{old} {onto}\n"))
-            .map_err(|e| error(format!("Update journal not written: {e}")))?;
+        write_synced(&journal, &format!("{old} {onto}\n")).map_err(|e| {
+            // A partial journal would block every commit, and nothing was checked out.
+            let _ = std::fs::remove_file(&journal);
+            error(format!("Update journal not written: {e}"))
+        })?;
         let checkout = async {
             self.git(git, &["read-tree", "-m", "-u", &old, &onto])
                 .await?;
@@ -233,7 +236,9 @@ impl Snapshotter {
         let mut third = Vec::new();
         for delta in &deltas {
             let actual = self.content(git, &delta.path).await?;
-            if actual != delta.old && actual != delta.new {
+            // A folder where a file goes: only files the update removes may be in it.
+            let blocked = delta.new.is_some() && holds_others(&self.dir, &delta.path, &deltas);
+            if blocked || (actual != delta.old && actual != delta.new) {
                 third.push(delta.path.as_str());
             }
         }
@@ -363,6 +368,27 @@ impl Snapshotter {
         };
         Ok(Some(out.trim().to_string()))
     }
+}
+
+/// Whether `path` is a folder holding a file that is not one of `deltas`' removals.
+fn holds_others(dir: &Path, path: &str, deltas: &[Delta]) -> bool {
+    let full = dir.join(path);
+    if !full.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return false;
+    }
+    let Ok(entries) = std::fs::read_dir(&full) else {
+        return true;
+    };
+    entries.into_iter().any(|entry| {
+        let Ok(entry) = entry else {
+            return true;
+        };
+        let child = format!("{path}/{}", entry.file_name().to_string_lossy());
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            return holds_others(dir, &child, deltas);
+        }
+        !deltas.iter().any(|d| d.path == child && d.new.is_none())
+    })
 }
 
 fn write_synced(path: &Path, text: &str) -> std::io::Result<()> {

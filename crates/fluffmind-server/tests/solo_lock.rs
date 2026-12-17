@@ -1527,3 +1527,116 @@ async fn every_solo_revoke_ends_device_credentials_and_their_streams() {
     assert_eq!(device_status(app, &d).await, StatusCode::UNAUTHORIZED);
     assert_eq!(next_events(&mut stream, 1, TICK).await, None);
 }
+
+fn git_in(dir: &std::path::Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{args:?}");
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// PRD-053: every kind of write is committed as the owner, with the path it came through, and a
+/// run tells the UI.
+#[tokio::test]
+async fn each_write_path_is_committed_with_its_trailer() {
+    let vault = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let dir = vault.path();
+    git_in(dir, &["init", "-q", "-b", "main"]);
+    std::fs::write(dir.join("secret.md"), "# Secret note\n").unwrap();
+    git_in(dir, &["add", "-A"]);
+    git_in(dir, &["commit", "-q", "-m", "first"]);
+    let lock = Lock::new(Secret::Password, PASSWORD).unwrap();
+    let toml = format!("[auth]\nmode = \"password\"\nhash = \"{}\"\n", lock.hash);
+    std::fs::write(data.path().join("fluffmind.toml"), toml).unwrap();
+    let app = router(Config {
+        vaults: vec![VaultEntry {
+            id: "default".into(),
+            path: dir.to_path_buf(),
+            git: fluffmind_server::snapshot::GitMode::Commit,
+            ..Default::default()
+        }],
+        git: fluffmind_server::snapshot::find_git(),
+        snapshot_idle: std::time::Duration::from_secs(60),
+        token: Some("core-token".into()),
+        lock: Some(lock),
+        data_dir: Some(data.path().to_path_buf()),
+        ..Default::default()
+    })
+    .unwrap();
+    let cookie = session_cookie(&login(&app, PASSWORD).await);
+    let device = device_token(&app, PASSWORD, "Laptop").await;
+    let store = fluffmind_server::auth::Store::open(data.path()).unwrap();
+    store.set_agent_enabled("default", true).unwrap();
+    let role = fluffmind_server::team::Role::Write;
+    let (_, agent) = store
+        .create_agent_token("default", "cursor", role, None)
+        .unwrap();
+
+    let post = Method::POST;
+    let note = |id: &str| Some(json!({ "id": id, "content": "text" }));
+    let writes = [
+        (
+            request(&post, "/api/notes", note("web"), Some(&cookie)),
+            "Create web.md",
+            "web",
+        ),
+        (
+            bearer(&post, "/api/notes", note("dev"), &device),
+            "Create dev.md",
+            "device Laptop",
+        ),
+        (
+            bearer(&post, "/api/agent/notes", note("bot"), &agent),
+            "Create bot.md",
+            "agent cursor",
+        ),
+        (
+            bearer(
+                &Method::PUT,
+                "/core/v1/vaults/default/notes/core",
+                note("core"),
+                "core-token",
+            ),
+            "Create core.md",
+            "web",
+        ),
+        (
+            request(
+                &Method::PATCH,
+                "/api/notes/web",
+                Some(json!({ "newId": "moved" })),
+                Some(&cookie),
+            ),
+            "Move web.md → moved.md",
+            "web",
+        ),
+    ];
+    let mut stream = device_stream(&app, &device).await;
+    for (write, subject, via) in writes {
+        let answer = call(&app, write).await;
+        assert!(answer.status.is_success(), "{subject}: {}", answer.text);
+        let body = Some(json!({}));
+        let run = request(&post, "/api/sync/snapshot", body, Some(&cookie));
+        let run = call(&app, run).await;
+        let status = &json_of(&run)["snapshot"]["status"];
+        assert_eq!(status, "clean", "{}", run.text);
+        let commit = git_in(dir, &["log", "-1", "--format=%s%n%ae%n%B"]);
+        assert!(commit.starts_with(subject), "{commit}");
+        let trailer = format!("Fluffmind-Via: {via}\n");
+        assert!(commit.contains(&trailer), "{commit}");
+        assert!(
+            commit.contains("@users.noreply.fluffmind.invalid"),
+            "{commit}"
+        );
+    }
+    let events = next_events(&mut stream, 40, TICK).await.unwrap();
+    assert!(
+        events.iter().any(|e| e["reason"] == "snapshot"),
+        "{events:?}"
+    );
+}
