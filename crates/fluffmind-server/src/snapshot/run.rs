@@ -81,11 +81,15 @@ impl Snapshotter {
     }
 
     /// The server stops: commits every pending change, with no network call and without waiting
-    /// for a run in progress (its fetch may take minutes). The next run pushes.
+    /// for a run in progress (its fetch may take minutes). The next run pushes. It does wait
+    /// for a commit in progress: a `git add` killed at exit leaves `index.lock` behind.
     pub(crate) async fn shutdown(&self) {
         let Some(git) = self.active_git() else {
             return;
         };
+        // The write lock is held for a whole `add` + `commit`, never during a fetch. Waited
+        // for even with nothing pending: the run at vault open commits unrecorded files only.
+        drop(self.writes.lock().await);
         if self.state.lock().unwrap().pending.is_empty() {
             return;
         }

@@ -380,6 +380,26 @@ async fn a_shutdown_commits_without_the_network() {
     );
 }
 
+#[tokio::test]
+async fn a_shutdown_with_nothing_pending_waits_for_a_commit_in_progress() {
+    let dir = tempfile::tempdir().unwrap();
+    let writes: Arc<Mutex<()>> = Arc::default();
+    let s = Snapshotter::new(
+        GitMode::Commit,
+        find_git(),
+        false,
+        dir.path().into(),
+        Duration::from_secs(60),
+        writes.clone(),
+    );
+    // As the run at vault open holds it during its `add` and `commit`.
+    let committing = writes.lock().await;
+    let wait = Duration::from_millis(200);
+    assert!(tokio::time::timeout(wait, s.shutdown()).await.is_err());
+    drop(committing);
+    s.shutdown().await;
+}
+
 async fn until(s: &Snapshotter, status: &str) {
     for _ in 0..200 {
         if s.status().status == status {
