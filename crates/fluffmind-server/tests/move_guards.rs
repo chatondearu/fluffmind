@@ -392,6 +392,9 @@ async fn a_recursive_delete_refuses_files_the_app_does_not_show() {
     write(root, "shown/.fluffmind-folder", "{}\n");
     write(root, "shown/attachments/pic.png", "png\n");
     write(root, "shown/sub/doc.pdf", "pdf\n");
+    // HTML pages (ADR-033) are shown, so they go with the folder.
+    write(root, "shown/demo.html", "<p>demo</p>\n");
+    write(root, "shown/sub/OLD.HTM", "<p>old</p>\n");
     // What Finder and Explorer leave behind goes with the folder (`OS_JUNK`), an AppleDouble
     // file (its magic number) only next to the file it describes.
     let apple_double = "\u{0}\u{5}\u{16}\u{7}\u{0}\u{2}\u{0}\u{0}Mac OS X";

@@ -578,11 +578,13 @@ fn apple_double(path: &Path) -> bool {
 }
 
 /// Whether `dir` holds an entry the app does not show (ADR-028 § 6): a symlink, a dot entry
-/// but the folder marker and `OS_JUNK`, a file neither note nor attachment.
+/// but the folder marker and `OS_JUNK`, a file neither note, attachment nor HTML page.
 fn holds_unknown(dir: &Path) -> std::io::Result<bool> {
     let shown = |name: &str, kind: &std::fs::FileType| {
         !name.starts_with('.')
-            && (kind.is_dir() || kind.is_file() && (name.ends_with(".md") || is_attachment(name)))
+            && (kind.is_dir()
+                || kind.is_file()
+                    && (name.ends_with(".md") || is_attachment(name) || is_page(name)))
     };
     let mut stack = vec![dir.to_path_buf()];
     while let Some(dir) = stack.pop() {
