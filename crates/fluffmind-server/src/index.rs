@@ -19,6 +19,7 @@ use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::attachments::{is_attachment, type_of_name};
+use crate::pages::is_page;
 use crate::parser::{frontmatter_text, parse_note, title_or_file_name, WikiLink};
 use crate::relink::Files;
 use crate::vault::{content_hash, FOLDER_MARKER};
@@ -121,7 +122,9 @@ struct State {
     folders: BTreeSet<String>,
     /// Allowed-type files (ADR-026 § 3) by vault path, with their size.
     attachments: BTreeMap<String, u64>,
-    /// Note and attachment files changed since the last access.
+    /// HTML pages (ADR-033) by vault path, with their size. Neither notes nor attachments.
+    pages: BTreeMap<String, u64>,
+    /// Note, attachment and page files changed since the last access.
     changed: HashSet<PathBuf>,
 }
 
@@ -249,7 +252,8 @@ impl Index {
                     let name = rel.rsplit('/').next().unwrap_or(&rel);
                     if name == FOLDER_MARKER {
                         state.built = false;
-                    } else if name.ends_with(".md") || type_of_name(name).is_some() {
+                    } else if name.ends_with(".md") || type_of_name(name).is_some() || is_page(name)
+                    {
                         state.changed.insert(path);
                     } else if (name.starts_with(".fluffmind-") && name.ends_with(".tmp"))
                         || path.is_file()
@@ -328,6 +332,10 @@ impl Index {
                 if let Ok(meta) = entry.metadata() {
                     state.attachments.insert(rel, meta.len());
                 }
+            } else if kind.is_file() && is_page(&rel) {
+                if let Ok(meta) = entry.metadata() {
+                    state.pages.insert(rel, meta.len());
+                }
             }
         }
         Ok(())
@@ -338,6 +346,7 @@ impl Index {
         state.failed.clear();
         state.folders.clear();
         state.attachments.clear();
+        state.pages.clear();
         state.changed.clear();
         let dirs: Vec<PathBuf> = if self.content_roots.is_empty() {
             vec![self.root.clone()]
@@ -369,15 +378,22 @@ impl Index {
                 continue;
             };
             let Some(id) = rel.strip_suffix(".md").map(str::to_string) else {
-                if is_attachment(&rel) {
+                let files = if is_attachment(&rel) {
+                    Some(&mut state.attachments)
+                } else if is_page(&rel) {
+                    Some(&mut state.pages)
+                } else {
+                    None
+                };
+                if let Some(files) = files {
                     match std::fs::symlink_metadata(&path) {
                         Ok(meta) if meta.is_dir() => return self.rebuild(state),
                         // The walk never enters a symlinked folder: neither does a change.
                         Ok(meta) if meta.is_file() && real_parent(&path) => {
-                            state.attachments.insert(rel, meta.len());
+                            files.insert(rel, meta.len());
                         }
                         _ => {
-                            state.attachments.remove(&rel);
+                            files.remove(&rel);
                         }
                     }
                 }
@@ -433,6 +449,24 @@ impl Index {
             .iter()
             .map(|(path, size)| (path.clone(), *size))
             .collect())
+    }
+
+    /// Every HTML page `(path, size)`, sorted by path.
+    pub fn pages(&self) -> io::Result<Vec<(String, u64)>> {
+        let mut state = lock(&self.state);
+        self.refresh(&mut state)?;
+        Ok(state
+            .pages
+            .iter()
+            .map(|(path, size)| (path.clone(), *size))
+            .collect())
+    }
+
+    /// Whether `rel` is an indexed HTML page (kept by the watcher, as attachments are).
+    pub fn has_page(&self, rel: &str) -> io::Result<bool> {
+        let mut state = lock(&self.state);
+        self.refresh(&mut state)?;
+        Ok(state.pages.contains_key(rel))
     }
 
     /// What a move's link rewrite reads (ADR-028 § 5): the notes `(id, title)` in list order and

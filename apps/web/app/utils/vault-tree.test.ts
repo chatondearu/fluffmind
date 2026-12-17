@@ -87,6 +87,12 @@ describe('prefixNoteId', () => {
       expect(names(tree)).toEqual(['file:a.png', 'page:b', 'file:c.png', 'page:d'])
     })
 
+    it('shows HTML pages as their own rows, with the files (ADR-033)', () => {
+      const tree = buildVaultTree([note('site/intro')], [], [{ path: 'site/a.png', size: 1 }], { show: true }, [{ path: 'site/demo.html', size: 9 }])
+      expect(names(tree[0]!.children)).toEqual(['file:a.png', 'html:demo.html', 'page:intro'])
+      expect(tree[0]!.children[1]).toMatchObject({ path: 'site/demo.html', size: 9 })
+    })
+
     it('keeps a note and a file of the same name as two rows', () => {
       const tree = buildVaultTree([note('a.png')], [], [{ path: 'a.png', size: 1 }])
       expect(tree).toHaveLength(2)

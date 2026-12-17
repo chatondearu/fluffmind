@@ -51,6 +51,7 @@ use crate::agent::AgentAuth;
 use crate::attachments::{sniff, type_of_name, MAX_UPLOAD};
 use crate::auth::{device_token, unix_now, Store, DEVICE_PREFIX, LOGIN_BODY_LIMIT};
 use crate::config::is_valid_id;
+use crate::pages;
 use crate::server::{
     content_type_is, delivery, is_loopback_host, json_body, path_vault, proxied_route,
     requested_vault, ticks, ApiError, Delivery, Shared, SoloSession, BODY_LIMIT, REMOTE_API,
@@ -1529,8 +1530,10 @@ async fn relay(
             false => method == Method::POST,
             true => method == Method::PATCH || method == Method::DELETE,
         };
-    let refused_method =
-        (attachment && !read && !attachment_write) || (events && method != Method::GET);
+    let page = path.starts_with("/api/pages/");
+    let refused_method = (attachment && !read && !attachment_write)
+        || (events && method != Method::GET)
+        || ((page || path == "/api/pages") && !read);
     if !RELAYED_METHODS.contains(&method) || refused_method {
         return refuse(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed");
     }
@@ -1618,6 +1621,20 @@ async fn relay(
                 }
                 None => unavailable(&row, "bad-attachment"),
             }
+        }
+        // A page runs script: its headers are this binary's, never the remote's (H13a).
+        (Ok(answer), None) if page && answer.status == 200 => {
+            if answer.body.len() as u64 > pages::MAX_PAGE {
+                return pages::too_large().into_response();
+            }
+            let mut response = relayed(answer, false);
+            response.headers_mut().remove(header::CONTENT_DISPOSITION);
+            for (name, value) in pages::HEADERS {
+                response
+                    .headers_mut()
+                    .insert(name, HeaderValue::from_static(value));
+            }
+            response
         }
         (Ok(answer), None) if answer.status == 200 && workspace.is_some() => {
             relayed(local_workspace(answer, local, workspace), false)

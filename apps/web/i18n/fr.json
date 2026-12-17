@@ -227,6 +227,13 @@
     "welcome": "Bienvenue",
     "workspaceSettings": "paramètres workspace"
   },
+  "htmlPage": {
+    "label": "{name} · page HTML, isolée",
+    "tooLarge": {
+      "body": "{path} dépasse 25 Mo : la page n’est pas affichée.",
+      "heading": "Page trop volumineuse"
+    }
+  },
   "media": {
     "actions": "Actions du fichier",
     "actualSize": "Taille réelle",

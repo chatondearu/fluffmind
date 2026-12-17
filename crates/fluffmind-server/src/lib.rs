@@ -31,6 +31,7 @@ pub mod index;
 pub mod mcp;
 pub mod migrate;
 pub mod modules;
+pub mod pages;
 pub mod parser;
 pub mod prefs;
 pub mod relink;

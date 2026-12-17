@@ -6,6 +6,12 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **HTML pages** (#376). A `.html` or `.htm` file of a vault shows in the tree and opens in a
+  sandboxed frame: its script runs, but it cannot reach your session or your notes. Its own
+  network calls go to `https` addresses only. Files over 25 MB are not shown.
+
 ## [2.0.0-beta.9] - 2026-12-16
 
 Agents read and write your notes through Fluffmind: switch them on per vault in Settings →

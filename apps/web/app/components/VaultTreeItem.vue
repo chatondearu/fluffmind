@@ -31,12 +31,14 @@ const { t } = useI18n()
 const { onNoteClick, openSplit } = useShell()
 const folder = computed(() => props.node.kind === 'folder')
 const file = computed(() => props.node.kind === 'file')
+/** An HTML page row (ADR-033): a link to its frame, with no menu and no drag yet. */
+const html = computed(() => props.node.kind === 'html')
 const kind = computed(() => folder.value ? 'folder' : file.value ? 'file' : 'note')
 const open = computed(() => folder.value && props.isExpanded(props.node.path))
 const path = computed(() => props.node.kind === 'page' ? props.node.noteId! : props.node.path)
-const hasMenu = computed(() => !folder.value || rowMenu('folder', props.rights).length > 0)
+const hasMenu = computed(() => !html.value && (!folder.value || rowMenu('folder', props.rights).length > 0))
 // A file drags where its vault lets files move (never a remote vault's: its relay refuses).
-const draggable = computed(() => dragOn.value && (!file.value || props.rights.files))
+const draggable = computed(() => dragOn.value && !html.value && (!file.value || props.rights.files))
 // Name and size, always (decision 2, MR2): a hover tells what the file is even when its name fits.
 const fileTip = computed(() => file.value ? `${props.node.name} · ${fileSize(props.node.size ?? 0)}` : undefined)
 const label = computed(() => t('tree.actionsFor', { name: props.node.title }))
@@ -93,6 +95,18 @@ function focusRow(event: Event) {
             <span class="i-lucide-folder icon" aria-hidden="true" />
             <ShellRowName :text="node.name" />
           </button>
+          <template v-else-if="html">
+            <span class="spacer" />
+            <NuxtLink
+              :to="htmlPagePath(vault, node.path)"
+              class="sb-row"
+              :aria-current="node.path === activeFile ? 'page' : undefined"
+              :draggable="dragOn ? 'false' : undefined"
+            >
+              <span class="i-lucide-file-code icon" aria-hidden="true" />
+              <ShellRowName :text="node.name" />
+            </NuxtLink>
+          </template>
           <template v-else-if="file">
             <span class="spacer" />
             <a

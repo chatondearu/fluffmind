@@ -4,10 +4,11 @@ import type { AttachmentEntry } from './attachments'
 import type { NoteSummary } from './vault-types'
 
 export interface VaultTreeNode {
-  kind: 'folder' | 'page' | 'file'
+  /** `page` is a note; `html` an HTML page file (ADR-033). */
+  kind: 'folder' | 'page' | 'file' | 'html'
   /** Display label (last path segment; a file keeps its extension). */
   name: string
-  /** Folder path (no trailing slash), full note id for pages, vault path for files. */
+  /** Folder path (no trailing slash), full note id for notes, vault path for files. */
   path: string
   /** A file's size in bytes (an attachment, MR2). */
   size?: number
@@ -27,7 +28,7 @@ interface MutableFolder {
 }
 
 interface MutableFile {
-  kind: 'file'
+  kind: 'file' | 'html'
   name: string
   path: string
   size: number
@@ -71,8 +72,8 @@ function mutableToNodes(map: Entries): VaultTreeNode[] {
         title: entry.name,
         children: mutableToNodes(entry.children),
       })
-    } else if (entry.kind === 'file') {
-      nodes.push({ kind: 'file', name: entry.name, path: entry.path, size: entry.size, href: '', title: entry.name, children: [] })
+    } else if ('size' in entry) {
+      nodes.push({ kind: entry.kind, name: entry.name, path: entry.path, size: entry.size, href: '', title: entry.name, children: [] })
     } else {
       nodes.push({
         kind: 'page',
@@ -139,6 +140,7 @@ export function buildVaultTree(
   folderPaths: string[] = [],
   files: AttachmentEntry[] = [],
   special: { show: boolean, templates?: string } = { show: true },
+  pages: AttachmentEntry[] = [],
 ): VaultTreeNode[] {
   const root: Entries = new Map()
   /**
@@ -158,14 +160,18 @@ export function buildVaultTree(
     if (segments.length > 0) parentOf(segments)
   }
 
-  for (const file of files) {
+  const entries = [
+    ...files.map(f => ({ kind: 'file' as const, ...f })),
+    ...pages.map(p => ({ kind: 'html' as const, ...p })),
+  ]
+  for (const file of entries) {
     const segments = file.path.split('/').filter(Boolean)
     if (segments.length === 0) continue
     const parent = parentOf(segments.slice(0, -1))
     if (!parent) continue
     const name = segments[segments.length - 1]!
     // Its own key: a note `a.png` and the file `a.png` are two rows.
-    parent.set(`\0file:${name}`, { kind: 'file', name, path: file.path, size: file.size })
+    parent.set(`\0file:${name}`, { kind: file.kind, name, path: file.path, size: file.size })
   }
 
   for (const note of notes) {

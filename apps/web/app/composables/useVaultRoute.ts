@@ -34,6 +34,16 @@ export function filePath(vault: string, path: string) {
   return `/v/${encodeURIComponent(vault)}/f/${encodeId(path)}`
 }
 
+/** An HTML page shown in its sandboxed frame, `/v/<vault>/p/<path>` (ADR-033). */
+export function htmlPagePath(vault: string, path: string) {
+  return `/v/${encodeURIComponent(vault)}/p/${encodeId(path)}`
+}
+
+/** The raw HTML page, the frame's `src` (`GET /api/pages/<path>`). */
+export function htmlPageApi(vault: string, path: string) {
+  return vaultApi(vault, `pages/${encodeId(path)}`)
+}
+
 /** A tag's view, `/v/<vault>/tag/<tag>` (UI-4). */
 export function tagPath(vault: string, tag: string) {
   return `/v/${encodeURIComponent(vault)}/tag/${encodeURIComponent(tag)}`

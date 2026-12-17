@@ -495,6 +495,8 @@ mod tests {
             "http://127.0.0.1:8788/login",
             // An embedded attachment (a PDF in a frame) loads; a click on it goes out (LINKS_JS).
             "http://127.0.0.1:8788/api/attachments/notes/plan.pdf",
+            // An HTML page's sandboxed frame (ADR-033) loads too.
+            "http://127.0.0.1:8788/api/pages/notes/demo.html?vault=notes",
             "blob:http://127.0.0.1:8788/5f1c",
             "about:blank",
         ] {

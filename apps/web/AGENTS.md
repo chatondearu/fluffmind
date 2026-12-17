@@ -146,6 +146,16 @@ a class in `server.rs::need` and a row in its route-table tests.
   and media-6 tests of `e2e/parity/tree-move.spec.ts`; a remote vault's offline state:
   `e2e/parity/remote.spec.ts`.
 
+## HTML pages (ADR-033)
+
+- `useVaultTree` adds `usePages(vault)` (`GET /api/pages`) to the tree as `html` rows: a link to
+  `htmlPagePath` (`/v/<vault>/p/<path>`), no menu, no drag. The route param is `page`, so the shell
+  takes it for neither a note nor an attachment.
+- `components/shell/HtmlPage.vue`: the label outside the frame, then an `iframe` with
+  `utils/html-page.ts` `PAGE_SANDBOX` and `allow=""`. Never add `allow-same-origin` (it removes the
+  sandbox on the app origin); no `postMessage` listener yet. Over `MAX_PAGE_BYTES`, no frame.
+  Browser check: `e2e/parity/html-pages.spec.ts` (app only).
+
 ## Note templates (PRD-049)
 
 - "New note from template…" (folder row) and "From template…" (root "+") call

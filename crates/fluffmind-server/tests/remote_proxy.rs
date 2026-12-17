@@ -240,6 +240,43 @@ async fn fake(status: Arc<Mutex<StatusCode>>) -> (String, Seen) {
     (serve(app).await, seen)
 }
 
+/// ADR-033 / H13a: a page of a remote vault carries this binary's headers, whatever the remote
+/// sends; no write reaches it.
+#[tokio::test]
+async fn a_remote_page_carries_the_local_sandbox_headers() {
+    let app = Router::new().fallback(|| async {
+        let weak = [
+            (header::CONTENT_TYPE, "text/plain"),
+            (header::CONTENT_SECURITY_POLICY, "sandbox allow-same-origin"),
+            (header::CONTENT_DISPOSITION, "attachment"),
+        ];
+        (weak, "<p>remote</p>")
+    });
+    let origin = serve(app).await;
+    let local = local(None, None);
+    register(&local, "dedibox", &origin);
+
+    let uri = "/api/pages/a.html?vault=dedibox~notes";
+    let page = call(&local.app, request(Method::GET, uri, None)).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+    assert_eq!(page.text, "<p>remote</p>");
+    assert_eq!(page.headers["content-type"], "text/html; charset=utf-8");
+    let csp: Vec<_> = page
+        .headers
+        .get_all("content-security-policy")
+        .iter()
+        .collect();
+    assert_eq!(csp.len(), 1);
+    let csp = csp[0].to_str().unwrap();
+    assert!(csp.starts_with("sandbox allow-scripts allow-forms allow-downloads; "));
+    assert!(!csp.contains("allow-same-origin"));
+    assert_eq!(page.headers["referrer-policy"], "no-referrer");
+    assert!(!page.headers.contains_key("content-disposition"));
+
+    let write = call(&local.app, request(Method::PUT, uri, Some(json!({})))).await;
+    assert_eq!(write.status, StatusCode::METHOD_NOT_ALLOWED);
+}
+
 /// Adds `origin` to `local` through `/api/remotes` (RS2) as `email`: remote `dedibox`.
 async fn add(local: &Instance, origin: &str, email: &str) {
     let body = json!({ "url": origin, "name": "Dedibox", "email": email, "secret": PASSWORD });
