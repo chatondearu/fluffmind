@@ -1,6 +1,6 @@
 ---
 title: "feat(server): per-author snapshot commits, generated messages, quiet idle windows"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-17
 github_issue: 364
