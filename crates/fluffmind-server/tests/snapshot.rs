@@ -120,7 +120,7 @@ async fn n_saves_make_one_commit_after_the_debounce() {
     assert_eq!(git(vault, &["rev-list", "--count", "HEAD"]), "1");
     assert_eq!(
         git(vault, &["log", "-1", "--format=%s"]),
-        "fluffmind snapshot"
+        "Create a.md, b.md"
     );
     assert_eq!(git(vault, &["show", "HEAD:a.md"]), "# A2");
     assert_eq!(git(vault, &["status", "--porcelain"]), "");
@@ -166,7 +166,7 @@ async fn sync_rebases_on_the_remote_and_pushes() {
     let remote = dir.path().join("remote.git");
     assert_eq!(
         git(&remote, &["log", "-1", "--format=%s", "main"]),
-        "fluffmind snapshot"
+        "Create mine.md"
     );
     assert_eq!(git(&remote, &["show", "main:mine.md"]), "# Mine");
 }
@@ -196,10 +196,7 @@ async fn a_rejected_push_keeps_the_local_commit_as_diverged() {
     let body = snapshot_now(&app).await;
     assert_eq!(body["status"], "diverged", "{body}");
     assert!(body["message"].as_str().unwrap().contains("Push rejected"));
-    assert_eq!(
-        git(&vault, &["log", "-1", "--format=%s"]),
-        "fluffmind snapshot"
-    );
+    assert_eq!(git(&vault, &["log", "-1", "--format=%s"]), "Create mine.md");
     assert_eq!(
         std::fs::read_to_string(vault.join("mine.md")).unwrap(),
         "# Mine\n"
@@ -228,10 +225,7 @@ async fn a_conflicting_remote_keeps_the_local_commit_as_diverged() {
         std::fs::read_to_string(vault.join("note.md")).unwrap(),
         "# Ours\n"
     );
-    assert_eq!(
-        git(&vault, &["log", "-1", "--format=%s"]),
-        "fluffmind snapshot"
-    );
+    assert_eq!(git(&vault, &["log", "-1", "--format=%s"]), "Update note.md");
     assert_eq!(git(&vault, &["status", "--porcelain"]), "");
     assert!(!vault.join(".git/rebase-merge").exists());
     assert!(!vault.join(".git/rebase-apply").exists());
@@ -317,10 +311,7 @@ async fn repository_hooks_never_run() {
     let app = app(&vault, GitMode::Commit, false, host_git());
     save(&app, "n", "# N\n").await;
     assert_eq!(snapshot_now(&app).await["status"], "clean");
-    assert_eq!(
-        git(&vault, &["log", "-1", "--format=%s"]),
-        "fluffmind snapshot"
-    );
+    assert_eq!(git(&vault, &["log", "-1", "--format=%s"]), "Create n.md");
     assert!(!marker.exists(), "a repository hook ran");
 }
 

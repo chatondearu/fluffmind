@@ -129,7 +129,7 @@ pub(crate) async fn run(
         );
     }
     slot.timing().finished(Instant::now(), outcome.ended());
-    state.emit_from_sync(vault_id, "sync", Some(target_id));
+    state.emit_from_sync(vault_id, "sync", Some(target_id), None);
     Ok(outcome)
 }
 
@@ -359,14 +359,13 @@ impl Run<'_> {
 
     /// The SSE event of a local change the engine made; never schedules a run.
     fn emit(&self, path: &str, change: &'static str) {
-        match path.strip_suffix(".md") {
-            Some(id) => self.state.emit_from_sync(self.vault_id, change, Some(id)),
-            None if is_attachment(path) => {
-                self.state
-                    .emit_from_sync(self.vault_id, "attachment", Some(path))
-            }
-            None => self.state.emit_from_sync(self.vault_id, "tree", None),
-        }
+        let (change, id) = match path.strip_suffix(".md") {
+            Some(id) => (change, Some(id)),
+            None if is_attachment(path) => ("attachment", Some(path)),
+            None => ("tree", None),
+        };
+        self.state
+            .emit_from_sync(self.vault_id, change, id, Some(path));
     }
 
     /// The local file `path` if it still hashes to `expect` (streamed: any size).

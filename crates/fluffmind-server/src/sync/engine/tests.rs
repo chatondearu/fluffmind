@@ -104,7 +104,12 @@ async fn engine_writes_never_schedule_a_run() {
     let due = slot.timing().due().unwrap();
     assert!(due > Instant::now() + Duration::from_secs(240));
     // A write through the app does arm the debounce.
-    state.emit("notes", "changed", Some("a"));
+    state.emit(
+        &crate::snapshot::Actor::INSTANCE,
+        "notes",
+        "changed",
+        Some("a"),
+    );
     let due = slot.timing().due().unwrap();
     assert!(due < Instant::now() + Duration::from_secs(150));
     // And the second run has nothing to do: the pulled file is in `sync_state`.

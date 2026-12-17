@@ -656,7 +656,7 @@ async fn a_cloned_repository_becomes_a_synced_vault() {
     assert!(checked["snapshot"]["remote"]["lastFetch"].is_u64());
     assert_eq!(
         git(&f.bare(), &["log", "-1", "--format=%s", "main"]),
-        "fluffmind snapshot"
+        "Create local.md"
     );
 
     // A folder that exists already is never cloned into, nor the same id twice.
@@ -832,10 +832,7 @@ async fn a_read_only_key_falls_back_to_commit_until_write_access() {
     assert_eq!(checked["snapshot"]["remote"]["pushRefused"], true);
     assert_eq!(git(&f.bare(), &["rev-parse", "main"]), before);
     let vault = f.path("vaults/notes");
-    assert_eq!(
-        git(&vault, &["log", "-1", "--format=%s"]),
-        "fluffmind snapshot"
-    );
+    assert_eq!(git(&vault, &["log", "-1", "--format=%s"]), "Create mine.md");
 
     // Write access granted: "Check now" pushes again.
     std::fs::remove_file(f.path("github/read-only")).unwrap();
@@ -1040,7 +1037,7 @@ async fn a_claim_commits_the_marker_alone() {
         commit("main"),
         ["fluffmind: claim writer", ".fluffmind/writer.toml"]
     );
-    assert_eq!(commit("main~1"), ["fluffmind snapshot", "pending.md"]);
+    assert_eq!(commit("main~1"), ["Create pending.md", "pending.md"]);
 }
 
 /// A marker over 4 KiB is never read: even one naming this instance stops its pushes.
