@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::Arc;
 
 use super::commit::Scope;
 use super::{
@@ -32,7 +33,7 @@ impl Snapshotter {
             ),
             _ => match &state.problem {
                 Some((kind, message)) => (*kind, Some(message.clone())),
-                None if !state.pending.is_empty() || state.unpushed => ("pending", None),
+                None if !state.pending.is_empty() || state.waiting => ("pending", None),
                 None => ("clean", None),
             },
         };
@@ -160,7 +161,16 @@ impl Snapshotter {
         // Pending edits go in snapshots of their own first. A first claim does not fetch here:
         // one racing it must meet its marker in the replay below (`diverged`).
         match foreign {
-            true => drop(self.snapshot(git, true, Push::Never, Scope::All).await?),
+            true => {
+                self.snapshot(git, true, Push::Never, Scope::All).await?;
+                // A save during the fetch: the other writer's marker is not in yet, and a claim
+                // committed on the old base would conflict with it for good.
+                if self.state.lock().unwrap().behind > 0 {
+                    return Err(error(
+                        "Changes were saved while claiming: try Claim writer again",
+                    ));
+                }
+            }
             false => self.commit_groups(git, Scope::All).await?,
         }
         {
@@ -216,7 +226,7 @@ impl Snapshotter {
         let unpushed = self.unpushed(git).await;
         {
             let mut state = self.state.lock().unwrap();
-            state.unpushed = unpushed;
+            state.waiting = unpushed;
             state.problem = result.err();
         }
         if let Some(after_run) = &self.after_run {
@@ -235,6 +245,31 @@ impl Snapshotter {
                 .trim()
                 .to_string()),
         }
+    }
+
+    /// At vault open, before any run: what an earlier process left uncommitted or unpushed
+    /// shows as `pending`.
+    pub(crate) fn check_waiting(self: &Arc<Self>) {
+        if self.active_git().is_none() {
+            return;
+        }
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let this = self.clone();
+        runtime.spawn(async move {
+            let Some(git) = this.active_git() else {
+                return;
+            };
+            let _one = this.running.lock().await;
+            // Not a repository, or one refused: the next run says so.
+            if this.check_config(git).await.is_err() {
+                return;
+            }
+            let dirty = this.dirty(git).await.is_ok_and(|d| !d.is_empty());
+            let waiting = dirty || this.unpushed(git).await;
+            this.state.lock().unwrap().waiting |= waiting;
+        });
     }
 
     /// Snapshots that push have commits their remote branch does not.

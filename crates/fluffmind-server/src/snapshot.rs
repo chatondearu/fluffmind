@@ -272,8 +272,8 @@ struct State {
     pending: BTreeMap<String, commit::Touch>,
     authors: BTreeMap<Author, commit::Activity>,
     seq: u64,
-    /// Commits wait for a push (as of the last run).
-    unpushed: bool,
+    /// Commits wait for a push (as of the last run), or something was left at vault open.
+    waiting: bool,
     problem: Option<Problem>,
     last_fetch: Option<u64>,
     behind: u64,

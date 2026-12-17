@@ -485,8 +485,17 @@ impl AppState {
                 );
             }
             let snapshot = Arc::new(snapshot);
-            // Before anything reads or writes the vault (ADR-035 § 4b).
-            snapshot.recover_at_open();
+            // Before anything reads or writes the vault (ADR-035 § 4b). Not while a snapshotter
+            // of this process is on the folder (a vault edit): its checkout may be running,
+            // and every commit recovers first anyway.
+            if !current
+                .entries
+                .iter()
+                .any(|e| e.id == entry.id && e.path == entry.path)
+            {
+                snapshot.recover_at_open();
+            }
+            snapshot.check_waiting();
             // A list never installed drops it, which ends its update task too.
             snapshot.start_updates();
             next.open.insert(entry.id.clone(), vault);
@@ -778,7 +787,13 @@ impl Handle {
 
     /// The server stops: every vault's pending changes are committed, with no network call.
     pub async fn commit_pending(&self) {
-        let snapshots: Vec<_> = self.0.vaults().snapshots.values().cloned().collect();
+        self.0.commit_pending().await;
+    }
+}
+
+impl AppState {
+    pub(crate) async fn commit_pending(&self) {
+        let snapshots: Vec<_> = self.vaults().snapshots.values().cloned().collect();
         for snapshot in snapshots {
             snapshot.shutdown().await;
         }
@@ -1311,9 +1326,7 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
             (Some(team), false, None, None) => team.member(request.headers()),
             _ => None,
         };
-        if bearer {
-            actor.via = None;
-        } else if let (Some(token), Some(store)) = (&device, state.store()) {
+        if let (false, Some(token), Some(store)) = (bearer, &device, state.store()) {
             actor.via = Some(Via::Device(store.device_label(token)));
         }
         if let (Some(team), Some(member)) = (&state.team, member) {

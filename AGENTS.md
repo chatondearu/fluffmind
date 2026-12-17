@@ -82,9 +82,21 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `notify` watcher) and serves list + read. Since R2b it
   serves backlinks (on read), `…/graph`, `…/search` and an SSE stream `GET /core/v1/events`
   (one event per change made through its API). Since R3 a vault entry may set
-  `git = "commit" | "sync"` (and `git_init = true`; `--git` with `--vault`): a debounced
+  `git = "commit" | "sync"` (and `git_init = true`; `--git` with `--vault`): a
   snapshot (`snapshot.rs`, `GET|POST …/snapshot`) shells out to the host `git` if on
-  `PATH`, never `git init`s by itself, and fails closed on a probe error. Since R4a it is
+  `PATH`, never `git init`s by itself, and fails closed on a probe error. Snapshots are
+  per author (ADR-035, `snapshot/`): every emit carries an `Actor` (author + via; a new write
+  route must pass it), `commit.rs` commits one group per author after their 5 min pause (30 s
+  after 1 h of writes) with literal pathspecs, a generated message (`message.rs`) and
+  `Fluffmind-Vault:` / `Fluffmind-Via:` / `Co-authored-by:` trailers; paths nobody recorded are
+  authored by the instance, which is also every commit's committer; an author is their
+  `git_identity` profile row, else (solo) the repo's `user.name` / `user.email`, else a stored
+  pseudonym, never the account email (`identity.rs`). Timers and the periodic check commit idle
+  authors only; Snapshot now, Check now, Apply and Claim commit all; shutdown commits all with no
+  network. A `sync` / GitHub vault pushes at once when the remote did not move; else it brings
+  remote commits in only once nothing is pending, by an in-memory replay (`replay.rs`, Git ≥
+  2.40, never `git rebase`, never a conflict marker) with a journaled checkout
+  (`<git dir>/fluffmind-replay`, recovered before any commit). Every run emits SSE `snapshot`. Since R4a it is
   the front door: the Nuxt SPA (`ssr: false`, `nuxi generate` output
   embedded by `rust-embed` from `apps/web/.output/public`; debug builds read the folder)
   and the UI's `/api/*` (`api.rs`, Node's shapes, on the vault the call names with `?vault=`
@@ -394,7 +406,7 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   (`<data dir>/keys/<id>/id_ed25519`, one folder per vault, never answered; `GET|POST|DELETE …/key`, `POST …/branches`), GitHub's
   host keys pinned in the binary, `github.com` only. Every git call of such a vault adds
   https/ssh-only transports, no global config, no submodules (`snapshot::git_command`); its
-  `Snapshotter` fetches every interval and rebases (`auto`) or waits for `POST
+  `Snapshotter` fetches every interval and replays (`auto`) or waits for `POST
   /api/vaults/{vault}/git/apply` (`notify`); a push refused for lack of write access falls back
   to commit. Tests run a fake GitHub `ssh` (`tests/github_vault.rs`; `FLUFFMIND_GIT_SSH` names
   the program for the binary).
@@ -413,7 +425,7 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `fluffmind.db`; `label` = host name; `since`), written only by an owner's `POST
   /api/vaults/{vault}/git/claim` (`Snapshotter::claim`: commit + push, 409 when snapshots do not
   push; pending edits are committed first, then a `fluffmind: claim writer` commit holding the
-  marker alone; a takeover rebases on the writer's marker first, two first claims end
+  marker alone; a takeover replays on the writer's marker first, two first claims end
   `diverged`). Each fetch reads the marker from `origin/<branch>` (`ls-tree -l`: over
   `writer::MAX_MARKER_BYTES`, 4 KiB, it is never read; `label` and `since` cut to 100 characters,
   no control characters) into `snapshot.writer` (`{ instance, label, since, ours }`); one naming
