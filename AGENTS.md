@@ -485,7 +485,9 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   (ADR-033's CSP `sandbox allow-scripts allow-forms allow-downloads; …`, never
   `allow-same-origin`); `remote::proxy` sets the same ones itself, never the remote's. Over 25 MiB
   → 413 before any byte. Opened by `Vault::open_page` (indexed, `O_NOFOLLOW`). The attachment
-  route does not serve them. Tests: `tests/pages.rs`, `e2e/parity/html-pages.spec.ts`.
+  route does not serve them. A recursive folder delete takes them with the folder, as notes and
+  attachments (maintainer, 2026-12-17), and its confirm counts them among the files. Tests:
+  `tests/pages.rs`, `tests/move_guards.rs`, `e2e/parity/html-pages.spec.ts`.
   Moves (ADR-028 § 6–7, card M1a; `/api` and `/core/v1` alike, `vault.rs`): `rename_note` /
   `rename_folder` refuse with `{ error, reason }` (`VaultError::Refused` → `ApiError`'s third
   field): a dot segment in the source or target `400 hidden`; a symlinked source, or a source or
@@ -515,8 +517,8 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   bad-frontmatter` (nothing written) unless the file reads back with that text as its block and
   the index's rules parse it to a mapping (`vault.rs::typed_note_file`); every save answers the
   written `frontmatterText` next to `contentHash`. `DELETE /api/folders/{path}?recursive=1`
-  refuses a folder holding anything the app does not show (a file neither note nor attachment
-  nor folder marker, a symlink, a dot entry; or the folder itself a symlink): `409
+  refuses a folder holding anything the app does not show (a file neither note, attachment,
+  HTML page nor folder marker, a symlink, a dot entry; or the folder itself a symlink): `409
   unknown-files`; file-manager leftovers (`vault::OS_JUNK`: `.DS_Store`, `Thumbs.db`,
   `desktop.ini`, and an AppleDouble `._<name>`, magic `00 05 16 07`, next to a `<name>` the app
   shows) go with the folder (owner decision pending). A move emits `moved` (`id`, `to`, `folder`; `AppState::emit_moved`) before

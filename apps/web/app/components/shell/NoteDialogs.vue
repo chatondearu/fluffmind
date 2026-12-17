@@ -9,6 +9,7 @@ import {
 import { useI18n } from 'vue-i18n'
 
 import { useAttachments } from '../../composables/useAttachments'
+import { usePages } from '../../composables/usePages'
 import { flushNotes } from '../../composables/useOpenNotes'
 import { vaultInfo } from '../../composables/useVaults'
 import { notesOf, refreshVaultNotes, setFolderExpanded } from '../../composables/useVaultTree'
@@ -82,8 +83,11 @@ watch(() => state.value.deleting, (item) => {
   if (item) deleting.value = item
 })
 const { attachments, refresh: refreshFiles } = useAttachments(vaultId)
+const { pages, refresh: refreshHtml } = usePages(vaultId)
 watch(() => state.value.deleting?.folder, (folder) => {
-  if (folder) void refreshFiles()
+  if (!folder) return
+  void refreshFiles()
+  void refreshHtml()
 })
 /** A folder delete says what goes with it (PRD-047 § 6). */
 const deleteDescription = computed(() => {
@@ -93,7 +97,7 @@ const deleteDescription = computed(() => {
   if (!item?.folder) return t('shell.delete.description', { path: `${item?.id ?? ''}.md` })
   const prefix = `${item.id}/`
   const notes = notesOf(item.vault).filter(n => n.id.startsWith(prefix)).length
-  const files = (attachments.value ?? []).filter(a => a.path.startsWith(prefix)).length
+  const files = [...attachments.value ?? [], ...pages.value ?? []].filter(a => a.path.startsWith(prefix)).length
   return t('tree.deleteFolder.description', {
     path: item.id,
     notes: t('tree.notes', { n: notes }, notes),

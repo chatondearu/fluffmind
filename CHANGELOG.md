@@ -10,7 +10,8 @@ All notable changes to Fluffmind are listed here. The format follows
 
 - **HTML pages** (#376). A `.html` or `.htm` file of a vault shows in the tree and opens in a
   sandboxed frame: its script runs, but it cannot reach your session or your notes. Its own
-  network calls go to `https` addresses only. Files over 25 MB are not shown.
+  network calls go to `https` addresses only. Files over 25 MB are not shown. Deleting a folder
+  deletes the pages in it, like its notes and attachments.
 
 ## [2.0.0-beta.9] - 2026-12-16
 
