@@ -6,8 +6,8 @@ export interface VaultInvalidateClientEvent {
   workspaceId: string
   /**
    * `note-write` (`noteId`), `attachment` (`path`, ADR-026), `moved` (`path` to `to`, a folder
-   * when `folder`: ADR-028 § 7), `sync` (a sync target's status changed: `target`, ADR-031 § 2)
-   * or `index` (anything else).
+   * when `folder`: ADR-028 § 7), `sync` (a sync target's status changed: `target`, ADR-031 § 2),
+   * `snapshot` (a Git snapshot ran, ADR-035 § 6) or `index` (anything else).
    */
   reason: string
   noteId?: string

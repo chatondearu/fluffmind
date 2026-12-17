@@ -191,6 +191,7 @@ impl Snapshotter {
                     "commit",
                     "-q",
                     "--no-verify",
+                    "--no-gpg-sign",
                     &author,
                     "-m",
                     CLAIM_MESSAGE,
@@ -247,9 +248,11 @@ impl Snapshotter {
         }
     }
 
-    /// At vault open, before any run: what an earlier process left uncommitted or unpushed
-    /// shows as `pending`.
-    pub(crate) fn check_waiting(self: &Arc<Self>) {
+    /// What an earlier process left uncommitted or unpushed shows as `pending`. With `handle`
+    /// (the vault just opened, ADR-035 § 2) a run also deals with it at once: nobody's timer
+    /// survived, so uncommitted paths are committed as the instance. Not on a vault edit, whose
+    /// pending paths `inherit` hands over with their authors.
+    pub(crate) fn check_waiting(self: &Arc<Self>, handle: bool) {
         if self.active_git().is_none() {
             return;
         }
@@ -269,6 +272,10 @@ impl Snapshotter {
             let dirty = this.dirty(git).await.is_ok_and(|d| !d.is_empty());
             let waiting = dirty || this.unpushed(git).await;
             this.state.lock().unwrap().waiting |= waiting;
+            if waiting && handle {
+                let result = this.snapshot(git, false, Push::Usual, Scope::Due).await;
+                this.finish(git, result.map(drop)).await;
+            }
         });
     }
 

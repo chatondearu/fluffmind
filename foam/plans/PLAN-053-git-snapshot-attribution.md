@@ -75,6 +75,9 @@ trailers. The sidebar shows "Modified, not synced" from the first write and sync
   - Shutdown (`server::Handle` drain: window close, Ctrl+C, agent-service handover) runs `All`'s
     commits **without network** (no fetch, rebase or push: a GitHub fetch may take 10 min); the
     status then says not synced and the next run pushes.
+  - Vault open (`check_waiting`, not on a vault edit): uncommitted paths or unpushed commits left
+    by an earlier process start a `Due` run at once (ADR-035 § 2). Every snapshot commit, the
+    claim included, passes `--no-gpg-sign`.
 - Each group, under the vault write lock: its paths are intersected with `git status --porcelain
   -z --untracked-files=all -- . EXCLUDE_TEMP` (`--untracked-files=all`: a new folder is listed
   file by file, never as one `x/` line, so each file still goes to its own entry; its paths are relative to the repository root: strip `git rev-parse

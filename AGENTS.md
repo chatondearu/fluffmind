@@ -93,7 +93,8 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `git_identity` profile row, else (solo) the repo's `user.name` / `user.email`, else a stored
   pseudonym, never the account email (`identity.rs`). Timers and the periodic check commit idle
   authors only; Snapshot now, Check now, Apply and Claim commit all; shutdown commits all with no
-  network. A `sync` / GitHub vault pushes at once when the remote did not move; else it brings
+  network. A vault opened with uncommitted or unpushed work runs at once (not on a vault edit);
+  snapshot commits are never signed. A `sync` / GitHub vault pushes at once when the remote did not move; else it brings
   remote commits in only once nothing is pending, by an in-memory replay (`replay.rs`, Git ≥
   2.40, never `git rebase`, never a conflict marker) with a journaled checkout
   (`<git dir>/fluffmind-replay`, recovered before any commit). Every run emits SSE `snapshot`. Since R4a it is

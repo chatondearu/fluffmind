@@ -38,7 +38,11 @@ pause commits half-written text.
    `_EMAIL` in the child's environment, never the global config). A path touched by several authors goes in its last author's commit with
    `Co-authored-by:` trailers. Sync-engine pulls are recorded under the instance as their author
    (with its own idle timer); dirty paths nobody recorded (edits outside the app, a crash) are
-   committed at the end of each run, authored by the instance (PRD-053 G1 a).
+   committed at the end of each run, authored by the instance (PRD-053 G1 a). The map does not
+   survive a restart: when a vault opens (after § 4b recovery) with uncommitted paths or unpushed
+   commits, a run starts at once, committing those paths as the instance and pushing (maintainer,
+   2026-12-17). Not on a vault edit, which hands the pending map over. Snapshot commits are never
+   signed (`--no-gpg-sign`): a signing failure would commit nothing.
 3. **Generated message + trailers.** The subject lists verbs and paths (`Update a.md, create
    b.md`, `Move docs/a → archive/a`, first 3 then `and N more`, ≤ 72 characters); trailers
    `Fluffmind-Vault:` and `Fluffmind-Via:`, then `Co-authored-by:`. No LLM, no network.

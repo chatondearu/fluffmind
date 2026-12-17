@@ -36,13 +36,14 @@ impl Snapshotter {
     /// Replays `HEAD`'s commits missing from `upstream` on it, checks the result's tree and
     /// moves the branch and the files there. `false`: nothing moved, try again next run.
     pub(super) async fn replay(&self, git: &Path, upstream: &str) -> Result<bool, Problem> {
+        // A probe that fails is asked again at the next replay.
         let new_enough = *self
             .new_enough
-            .get_or_init(|| async {
-                let out = self.git(git, &["--version"]).await.unwrap_or_default();
-                version(&out).is_some_and(|v| v >= MIN_GIT)
+            .get_or_try_init(|| async {
+                let out = self.git(git, &["--version"]).await.map_err(error)?;
+                Ok::<_, Problem>(version(&out).is_some_and(|v| v >= MIN_GIT))
             })
-            .await;
+            .await?;
         if !new_enough {
             return Err(diverged(
                 "Update Git to 2.40 or later to bring remote changes in",
