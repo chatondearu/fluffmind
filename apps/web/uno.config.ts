@@ -8,7 +8,7 @@ import { fluffmindPreset } from '@fluffmind/design-system'
 export default defineConfig({
   // Icons named only in .ts files (Uno scans components): the source view's fold and search
   // controls (utils/source-view/).
-  safelist: ['i-lucide-chevron-down', 'i-lucide-chevron-right', 'i-lucide-chevron-up', 'i-lucide-x'],
+  safelist: ['i-lucide-chevron-down', 'i-lucide-chevron-right', 'i-lucide-chevron-up', 'i-lucide-user', 'i-lucide-x'],
   presets: [
     presetWind3(),
     fluffmindPreset(),

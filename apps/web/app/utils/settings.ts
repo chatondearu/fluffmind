@@ -9,6 +9,32 @@ export interface Grants {
   teams: { id: number, name: string, role: Role }[]
 }
 
+/** `GET /api/account/git-identity` (PRD-053 Q1): `name` / `email` are empty without one. */
+export interface GitIdentity {
+  name: string
+  email: string
+  pseudonym: { name: string, email: string }
+  /** Solo owner: vaults whose repository's own identity is used instead of the pseudonym. */
+  repositories: { vault: string, name: string, email: string }[]
+}
+
+/**
+ * The binary's rules for the commit identity (`snapshot/identity.rs` `profile_input`), so the
+ * form can say which field is wrong. Both empty clears it.
+ */
+export function identityErrors(name: string, email: string): { name: boolean, email: boolean } {
+  // Before trimming: a pasted newline is refused too.
+  // eslint-disable-next-line no-control-regex
+  const forbidden = /[\u0000-\u001F\u007F-\u009F<>]/
+  const bad = { name: forbidden.test(name), email: forbidden.test(email) }
+  const [n, e] = [name.trim(), email.trim()]
+  if (!n && !e) return bad
+  return {
+    name: bad.name || [...n].length > 100 || !/[\p{L}\p{N}]/u.test(n),
+    email: bad.email || e.length > 254 || !/^[^@\s]+@[^@\s]+$/.test(e),
+  }
+}
+
 /** A time from the binary: unix seconds (R5a invitations) or an ISO string (R6 tokens). */
 export function toMillis(value: string | number | null | undefined): number | null {
   if (value === null || value === undefined || value === '') return null

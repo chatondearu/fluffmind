@@ -91,7 +91,9 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `Fluffmind-Vault:` / `Fluffmind-Via:` / `Co-authored-by:` trailers; paths nobody recorded are
   authored by the instance, which is also every commit's committer; an author is their
   `git_identity` profile row, else (solo) the repo's `user.name` / `user.email`, else a stored
-  pseudonym, never the account email (`identity.rs`). Timers and the periodic check commit idle
+  pseudonym, never the account email (`identity.rs`; a user sets the profile row at `GET|PUT
+  /api/account/git-identity`, `Need::Signed`, no device credential, never relayed; Settings →
+  Account). Timers and the periodic check commit idle
   authors only; Snapshot now, Check now, Apply and Claim commit all; shutdown commits all with no
   network. A vault opened with uncommitted or unpushed work runs at once (not on a vault edit);
   snapshot commits are never signed. A `sync` / GitHub vault pushes at once when the remote did not move; else it brings

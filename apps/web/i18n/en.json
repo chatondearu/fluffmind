@@ -519,6 +519,21 @@
     }
   },
   "settings": {
+    "account": {
+      "cleared": "Commit identity cleared.",
+      "email": "Email",
+      "emailHelp": "To show your commits on GitHub without publishing your address, use your …{'@'}users.noreply.github.com address (GitHub → Settings → Emails).",
+      "emailRule": "Type an email such as name{'@'}example.org.",
+      "identity": "Commit identity",
+      "inUse": "Without one, your commits use: {identity}",
+      "inUseRepository": "In {vault}, the repository’s identity is used instead: {identity}",
+      "intro": "The name and email on the Git commits of your changes. Empty both fields to use a pseudonym. Your account email is never used.",
+      "loadFailed": "Couldn’t load your commit identity.",
+      "name": "Name",
+      "nameRule": "Type a name of at most 100 characters, without < or >.",
+      "saved": "Commit identity saved.",
+      "title": "Account"
+    },
     "access": {
       "access": "Access",
       "accessFor": "Access for {who}",

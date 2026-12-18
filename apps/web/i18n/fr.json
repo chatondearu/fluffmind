@@ -519,6 +519,21 @@
     }
   },
   "settings": {
+    "account": {
+      "cleared": "Identité de commit effacée.",
+      "email": "E-mail",
+      "emailHelp": "Pour afficher vos commits sur GitHub sans publier votre adresse, utilisez votre adresse …{'@'}users.noreply.github.com (GitHub → Settings → Emails).",
+      "emailRule": "Saisissez un e-mail comme nom{'@'}exemple.org.",
+      "identity": "Identité de commit",
+      "inUse": "Sans elle, vos commits utilisent : {identity}",
+      "inUseRepository": "Dans {vault}, l’identité du dépôt est utilisée à la place : {identity}",
+      "intro": "Le nom et l’e-mail inscrits sur les commits Git de vos modifications. Videz les deux champs pour utiliser un pseudonyme. L’e-mail de votre compte n’est jamais utilisé.",
+      "loadFailed": "Impossible de charger votre identité de commit.",
+      "name": "Nom",
+      "nameRule": "Saisissez un nom de 100 caractères au plus, sans < ni >.",
+      "saved": "Identité de commit enregistrée.",
+      "title": "Compte"
+    },
     "access": {
       "access": "Accès",
       "accessFor": "Accès de {who}",

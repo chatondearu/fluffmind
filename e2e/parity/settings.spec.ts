@@ -8,7 +8,9 @@ const TEAM_TABS = ['Members', 'Teams', 'Vault access', 'Invitations']
 test(...item('settings.layout', 'team: section list + pane, Team listed; horizontal strip at the bottom on mobile', { part: 'team' }), async ({ page, ui }) => {
   await ui.open('/settings/appearance', { mode: 'team' })
   const nav = page.getByRole('navigation', { name: 'Settings sections' })
-  await expect(nav.getByRole('link')).toHaveText(['Appearance', 'Vault', 'Agents', 'Security', 'Modules', 'Team'])
+  // The app adds Account last (PRD-053 Q1); the prototype has none.
+  const tabs = ['Appearance', 'Vault', 'Agents', 'Security', 'Modules', 'Team']
+  await expect(nav.getByRole('link')).toHaveText(ui.target === 'app' ? [...tabs, 'Account'] : tabs)
   await expect(nav.getByRole('link', { name: 'Appearance' })).toHaveAttribute('aria-current', 'page')
   const n = (await nav.boundingBox())!
   const content = (await page.getByTestId('settings-content').boundingBox())!
@@ -31,7 +33,7 @@ test(...item('settings.layout', 'solo: no Team section', { part: 'solo' }), asyn
   // The app adds Servers where remote servers can be added (RS5: solo on loopback); the prototype has none.
   // Modules for admins and the solo owner, even with no module (owner decision 2026-12-14).
   const sections = ['Appearance', 'Vault', 'Agents', 'Security', 'Modules']
-  await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link')).toHaveText(ui.target === 'app' ? [...sections, 'Servers'] : sections)
+  await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link')).toHaveText(ui.target === 'app' ? [...sections, 'Servers', 'Account'] : sections)
 })
 
 test(...item('settings.container', 'one content container: same max width and left edge everywhere'), async ({ page, ui }) => {

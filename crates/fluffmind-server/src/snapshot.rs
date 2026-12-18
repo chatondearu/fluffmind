@@ -35,7 +35,7 @@ use crate::writer::{listed_blob_size, Marker, MARKER, MAX_MARKER_BYTES};
 #[path = "snapshot/tests.rs"]
 mod attribution_tests;
 mod commit;
-mod identity;
+pub(crate) mod identity;
 mod message;
 mod replay;
 mod run;
