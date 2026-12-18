@@ -10,6 +10,7 @@ import { slugifyNoteId } from '../../utils/note-document'
 import { availableCommands, folderPaths, groupKey, paletteItems, type CommandId, type PaletteItem, type SearchHit } from '../../utils/palette'
 import { statusKey } from '../../utils/remotes'
 import { isBoard, vaultTags } from '../../utils/shell'
+import { snapshotRefusal } from '../../utils/snapshot-error'
 import { templatesOf, type Template } from '../../utils/templates'
 
 // The command palette, quick switcher, vault switcher and `[[` link picker (PRD-044 UI-4,
@@ -214,8 +215,10 @@ async function snapshotNow() {
     snapshot.value = res.snapshot
     toast.show(snapshotLabel.value)
   }
-  catch {
-    toast.show(t('sync.snapshotFailed'), 'error')
+  catch (error) {
+    const refusal = snapshotRefusal(error)
+    if (refusal.kind === 'wait') toast.show(t('sidebar.syncWait', { n: refusal.seconds }))
+    else toast.show(t('sync.snapshotFailed'), 'error')
   }
 }
 

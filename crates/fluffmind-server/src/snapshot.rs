@@ -95,8 +95,6 @@ pub struct Remote {
     pub update: UpdateMode,
     pub interval: Duration,
     pub env: RemoteEnv,
-    /// Least time between two "Check now" (or two "Apply"): `DEFAULT_MANUAL_GAP`.
-    pub manual_gap: Duration,
     /// The most bytes and files its tracked tree may reach through uploads (ADR-026 § 7):
     /// `MAX_TREE_BYTES`, `MAX_TREE_FILES`.
     pub tree_caps: (u64, u64),
@@ -306,8 +304,10 @@ pub struct Snapshotter {
     remote: Option<Remote>,
     /// Called after remote commits landed in the vault folder (the index and the UI refresh).
     on_change: Option<Box<dyn Fn() + Send + Sync>>,
-    /// The last "Check now" and "Apply" (`manual_slot`).
-    manual: StdMutex<[Option<std::time::Instant>; 2]>,
+    /// The last "Check now", "Apply" and "Snapshot now" (`manual_slot`).
+    manual: StdMutex<[Option<std::time::Instant>; 3]>,
+    /// Least time between two of the same manual action: `DEFAULT_MANUAL_GAP`.
+    manual_gap: Duration,
     /// A GitHub vault's tracked tree, for the upload cap (`tree_room`).
     tree: Mutex<Tree>,
     /// This data dir's instance id: a writer marker naming it lets this instance push.
@@ -322,13 +322,14 @@ struct Tree {
 }
 
 /// The manual actions of a GitHub vault, each rate-limited on its own.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Manual {
     Check = 0,
     Apply = 1,
+    Snapshot = 2,
 }
 
-/// Least time between two "Check now" (or two "Apply") of one GitHub vault.
+/// Least time between two of the same manual action (`Manual`) of one vault.
 pub const DEFAULT_MANUAL_GAP: Duration = Duration::from_secs(10);
 /// The longest wait between two periodic checks that keep failing.
 const MAX_BACKOFF: Duration = Duration::from_secs(6 * 60 * 60);
@@ -392,9 +393,16 @@ impl Snapshotter {
             remote: None,
             on_change: None,
             manual: StdMutex::default(),
+            manual_gap: DEFAULT_MANUAL_GAP,
             tree: Mutex::default(),
             instance: None,
         }
+    }
+
+    /// Least time between two of the same manual action (tests shorten it).
+    pub fn with_manual_gap(mut self, gap: Duration) -> Self {
+        self.manual_gap = gap;
+        self
     }
 
     /// The instance a writer marker must name for this one to push (`None`: never).
@@ -522,15 +530,16 @@ impl Snapshotter {
         });
     }
 
-    /// "Check now" and "Apply" each ask GitHub at most once per `Remote::manual_gap` per vault;
-    /// `Err` is the wait left. A vault without a remote never waits (its snapshot stays local).
+    /// "Check now", "Apply" and "Snapshot now" each run at most once per `manual_gap` per vault;
+    /// `Err` is the wait left. "Check now" and "Apply" never wait on a vault without a remote
+    /// (nothing is asked from GitHub there).
     pub fn manual_slot(&self, action: Manual) -> Result<(), Duration> {
-        let Some(remote) = &self.remote else {
+        if self.remote.is_none() && action != Manual::Snapshot {
             return Ok(());
-        };
+        }
         let mut last = self.manual.lock().unwrap();
         let slot = &mut last[action as usize];
-        if let Some(wait) = slot.and_then(|at| remote.manual_gap.checked_sub(at.elapsed())) {
+        if let Some(wait) = slot.and_then(|at| self.manual_gap.checked_sub(at.elapsed())) {
             return Err(wait);
         }
         *slot = Some(std::time::Instant::now());

@@ -1162,6 +1162,9 @@
     "signOut": "Se déconnecter",
     "signingOut": "Déconnexion…",
     "snapshotStatus": "État des instantanés Git",
+    "syncNow": "Synchroniser maintenant",
+    "syncNowTitle": "Enregistrer un instantané maintenant (commit et push)",
+    "syncWait": "Réessayez dans {n} s",
     "tags": "Tags",
     "today": "Note du jour",
     "unreadableNote": "{path} existe mais ne peut pas être lu : corrigez son frontmatter."
@@ -1180,7 +1183,7 @@
       "error": "Échec de l’instantané",
       "foreignWriter": "Une autre instance écrit cette branche",
       "off": "Instantanés désactivés",
-      "pending": "Instantané en attente",
+      "pending": "Modifié, non synchronisé",
       "unavailable": "Instantané indisponible"
     },
     "snapshotFailed": "Échec de l’instantané.",

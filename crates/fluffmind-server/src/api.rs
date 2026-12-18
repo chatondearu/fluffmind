@@ -349,9 +349,13 @@ async fn sync_status(
 async fn snapshot_now(
     State(state): State<Shared>,
     Ui(vault_id, _): Ui,
-) -> Result<Json<Value>, ApiError> {
-    let snapshot = crate::server::snapshotter(&state, &vault_id)?.run().await;
-    Ok(Json(json!({ "snapshot": snapshot })))
+) -> Result<Response, ApiError> {
+    let snapshotter = crate::server::snapshotter(&state, &vault_id)?;
+    if let Err(wait) = snapshotter.manual_slot(crate::snapshot::Manual::Snapshot) {
+        return Ok(crate::github::too_soon(wait));
+    }
+    let snapshot = snapshotter.run().await;
+    Ok(Json(json!({ "snapshot": snapshot })).into_response())
 }
 
 /// The UI vault's changes as Server-Sent Events in Node's `vault-invalidate` shape (the

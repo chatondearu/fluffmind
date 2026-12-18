@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { FluffmindIconButton, FluffmindMenu } from '@fluffmind/design-system/src/components'
+import { FluffmindIconButton, FluffmindMenu, useToast } from '@fluffmind/design-system/src/components'
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
 import { provideTreeDrag, ROOT_ZONE } from '../composables/useTreeDrag'
 import { endSession } from '../composables/useVaults'
 import { tagColor, vaultTags } from '../utils/shell'
-import { snapshotTone, syncRights, syncSummary } from '../utils/sync'
+import { snapshotRefusal } from '../utils/snapshot-error'
+import { snapshotTone, syncNowOn, syncRights, syncSummary } from '../utils/sync'
 import { vaultRights } from '../utils/tree-menu'
 
 // The sidebar landmark "Vault" (prototype sidebarHtml). On mobile it is the drawer, in the
@@ -23,6 +24,8 @@ const { effective: theme, toggle: toggleTheme } = useTheme()
 const { notes, tree, isExpanded, setExpanded, expandTo } = useVaultTree(vault, (event) => {
   vaultEvent(vault.value, event)
   if (event.reason === 'sync') loadTargets()
+  // Any change can leave Git pending, a snapshot run clears it (throttled).
+  refreshSnapshot()
 })
 const rights = computed(() => vaultRights(current.value))
 // Drag and drop (PRD-047 § 6, M3): writers who may move, with a mouse, at desktop width.
@@ -47,21 +50,55 @@ const newNote = () => void createNewNote(vault.value)
 const todaysNote = () => void createTodaysNote(vault.value)
 
 // The sidebar is mounted per vault (layouts/default.vue): its vault never changes.
-const { status: snapshot, label: snapshotLabel } = useSnapshotStatus(vault.value)
+const { status: snapshot, label: snapshotLabel, refresh: refreshSnapshot } = useSnapshotStatus(vault.value)
+const toast = useToast()
 // Sync targets (card sync-4): writers and up see them (Q6a); the dot sums up Git and them.
 const { targets, load } = useSyncTargets(vault.value)
 const seesSync = computed(() => syncRights(current.value.role, !!current.value.server).see)
 function loadTargets() {
   if (seesSync.value) void load()
 }
-onMounted(async () => {
+onMounted(() => {
   loadTargets()
-  snapshot.value = (await $fetch<{ snapshot?: SnapshotStatus }>(vaultApi(vault.value, 'sync-status')).catch(() => null))?.snapshot
+  refreshSnapshot()
 })
 const summary = computed(() => syncSummary(snapshotTone(snapshot.value), seesSync.value ? targets.value ?? [] : []))
 const summaryLabel = computed(() => summary.value.label === 'git'
   ? snapshotLabel.value
   : t(`sync.summary.${summary.value.label}`, summary.value.conflicts))
+
+// Sync now (PRD-053 R2 a): the row is a button only while it shows Git's own state, Git
+// snapshots are on and the user can write; else it links to Settings.
+const syncNowShown = computed(() => syncNowOn(summary.value.label, snapshot.value, rights.value.write))
+const syncing = ref(false)
+/** Seconds a 429 asked to wait, shown in the row for that long. */
+const waitSeconds = ref(0)
+let waitTimer: ReturnType<typeof setInterval> | undefined
+function showWait(seconds: number) {
+  waitSeconds.value = seconds
+  clearInterval(waitTimer)
+  waitTimer = setInterval(() => {
+    waitSeconds.value -= 1
+    if (waitSeconds.value <= 0) clearInterval(waitTimer)
+  }, 1000)
+}
+onBeforeUnmount(() => clearInterval(waitTimer))
+async function syncNow() {
+  if (syncing.value) return
+  syncing.value = true
+  try {
+    const res = await $fetch<{ snapshot: SnapshotStatus }>(vaultApi(vault.value, 'sync/snapshot'), { method: 'POST', body: {} })
+    snapshot.value = res.snapshot
+  }
+  catch (error) {
+    const refusal = snapshotRefusal(error)
+    if (refusal.kind === 'wait') showWait(refusal.seconds)
+    else toast.show(t('sync.snapshotFailed'), 'error')
+  }
+  finally {
+    syncing.value = false
+  }
+}
 </script>
 
 <template>
@@ -170,9 +207,14 @@ const summaryLabel = computed(() => summary.value.label === 'git'
         <span class="i-lucide-log-out icon" aria-hidden="true" />
         <span class="grow">{{ t('sidebar.signOut') }}</span>
       </button>
-      <NuxtLink v-if="snapshot || targets?.length" to="/settings/vault?tab=sync" class="sb-row sb-status" :title="t('sidebar.snapshotStatus')" data-testid="snapshot-status">
+      <button v-if="syncNowShown" type="button" class="sb-row sb-status sb-sync" :title="t('sidebar.syncNowTitle')" :aria-busy="syncing" :disabled="syncing" data-testid="snapshot-status" @click="syncNow">
         <span class="dot" :class="`dot-${summary.tone}`" aria-hidden="true" />
-        <span class="grow caption">{{ summaryLabel }}</span>
+        <span class="grow caption" role="status" aria-live="polite">{{ waitSeconds > 0 ? t('sidebar.syncWait', { n: waitSeconds }) : summaryLabel }}</span>
+        <span class="caption sb-sync-action">{{ t('sidebar.syncNow') }}</span>
+      </button>
+      <NuxtLink v-else-if="snapshot || targets?.length" to="/settings/vault?tab=sync" class="sb-row sb-status" :title="t('sidebar.snapshotStatus')" data-testid="snapshot-status">
+        <span class="dot" :class="`dot-${summary.tone}`" aria-hidden="true" />
+        <span class="grow caption" aria-live="polite">{{ summaryLabel }}</span>
       </NuxtLink>
     </div>
   </nav>

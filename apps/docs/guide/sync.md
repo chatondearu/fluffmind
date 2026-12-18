@@ -52,6 +52,11 @@ A vault has **one** two-way source: Git in "Commit and push" mode, its GitHub re
 target in **Sync both ways**. Any number of backups can sit next to it. The form says when a vault
 already has its two-way source.
 
+With Git snapshots on, the status row at the foot of the sidebar is a **Sync now** button for
+writers: it reads "Modified, not synced" right after a save, and a click saves a snapshot at once.
+A second click within 10 seconds shows "Try again in N s". Once the vault has a sync target, the
+row summarises the targets and links to Settings instead.
+
 ## What syncs
 
 Every file of the vault folder: notes, attachments, any other file, whatever the vault's content

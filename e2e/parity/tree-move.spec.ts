@@ -298,7 +298,15 @@ test('drag and drop: a note onto a folder, a folder onto the root, never into it
   const { instance } = await start(page.request, out, DRAG_NOTES, { 'dd/photo.png': PNG })
   const vault = path.join(out, 'vaults/handbook')
   const git = (...args: string[]) => spawnSync('git', ['-C', vault, ...args], { encoding: 'utf8' }).stdout.trim()
-  const snapshot = async () => expect((await page.request.post(`${instance.url}/api/sync/snapshot?vault=handbook`, { data: {} })).ok()).toBe(true)
+  // A second snapshot within the server's 10 s gap is a 429: wait its `retryAfter` and ask again.
+  const snapshot = async () => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const res = await page.request.post(`${instance.url}/api/sync/snapshot?vault=handbook`, { data: {} })
+      if (res.status() !== 429) return expect(res.ok()).toBe(true)
+      await page.waitForTimeout(((await res.json()).retryAfter ?? 10) * 1000)
+    }
+    expect(false, 'snapshot kept answering 429').toBe(true)
+  }
   const row = (p: string) => tree(page).locator(`[data-path="${p}"]`)
   try {
     const { url } = instance
@@ -974,6 +982,33 @@ test('the tree "+" menu: New folder, then New note, at the vault root; keyboard 
     await page.getByRole('menuitem', { name: 'New note' }).click()
     await expect(page).toHaveURL(/\/n\/untitled$/)
     expect(await note(page, url, 'untitled')).toContain('# ')
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
+test('the sidebar Git row: "Modified, not synced" after a save without a reload, then Sync now (PRD-053 R2 a)', async ({ page, ui }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const out = path.join(__dirname, '../../target/parity-sync-now')
+  const { instance } = await start(page.request, out)
+  try {
+    await page.goto(`${instance.url}/v/handbook/n/links`)
+    const status = tree(page).getByTestId('snapshot-status')
+    // A button for the owner with Git on (a link when it is not), named after its action.
+    await expect(status).toHaveJSProperty('tagName', 'BUTTON')
+    await expect(status).toHaveAccessibleName(/Sync now/)
+    await ui.title().click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' x')
+    await expect(status).toContainText('Modified, not synced')
+    await status.click()
+    await expect(status).toContainText('Snapshot saved')
+    // A second click within the server's gap shows the wait, never an error.
+    await status.click()
+    await expect(status).toContainText(/Try again in \d+ s|Snapshot saved/)
   }
   finally {
     await instance.stop()

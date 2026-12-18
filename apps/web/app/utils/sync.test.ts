@@ -4,7 +4,7 @@ import en from '../../i18n/en.json'
 import fr from '../../i18n/fr.json'
 import type { ModuleField, ModuleInfo } from './modules'
 import type { RunStatus, SyncTarget } from './sync'
-import { keyReady, newTargetId, snapshotTone, syncRights, syncSummary, targetBody, targetKinds, targetTone, targetValues, twoWaySource, vaultFileLink } from './sync'
+import { keyReady, newTargetId, snapshotTone, syncNowOn, syncRights, syncSummary, targetBody, targetKinds, targetTone, targetValues, twoWaySource, vaultFileLink } from './sync'
 
 function target(id: string, status: RunStatus, extra: Partial<SyncTarget> = {}, conflicts = 0): SyncTarget {
   return { id, kind: 'webdav', mode: 'backup', interval: 5, encrypt: false, settings: {}, secrets: {}, status: { status, summary: { conflicts } }, ...extra }
@@ -65,6 +65,26 @@ describe('one two-way source (B3a)', () => {
       { ...base, id: 'off', sync: true, instance: false, vaults: { notes: true } },
     ]
     expect(targetKinds(modules, 'notes').map(m => m.id)).toEqual(['webdav'])
+  })
+})
+
+describe('syncNowOn', () => {
+  const git = { mode: 'commit', status: 'pending' }
+  it('is a button for a writer with Git snapshots on', () => {
+    expect(syncNowOn('git', git, true)).toBe(true)
+  })
+  it('keeps the link for a reader', () => {
+    expect(syncNowOn('git', git, false)).toBe(false)
+  })
+  it('keeps the link when Git is off or unavailable', () => {
+    expect(syncNowOn('git', { mode: 'off', status: 'off' }, true)).toBe(false)
+    expect(syncNowOn('git', { mode: 'commit', status: 'unavailable' }, true)).toBe(false)
+    expect(syncNowOn('git', undefined, true)).toBe(false)
+  })
+  it('keeps the link while the row shows a sync-target summary', () => {
+    const summary = syncSummary('ok', [target('a', 'ok', {}, 1)])
+    expect(summary.label).toBe('conflicts')
+    expect(syncNowOn(summary.label, git, true)).toBe(false)
   })
 })
 

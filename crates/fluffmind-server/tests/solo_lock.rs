@@ -1583,6 +1583,7 @@ async fn each_write_path_is_committed_with_its_trailer() {
         }],
         git: fluffmind_server::snapshot::find_git(),
         snapshot_idle: std::time::Duration::from_secs(60),
+        manual_gap: Some(std::time::Duration::ZERO),
         token: Some("core-token".into()),
         lock: Some(lock),
         data_dir: Some(data.path().to_path_buf()),
@@ -1660,4 +1661,38 @@ async fn each_write_path_is_committed_with_its_trailer() {
         events.iter().any(|e| e["reason"] == "snapshot"),
         "{events:?}"
     );
+}
+
+/// PRD-053 snap-3: a second "Snapshot now" within the gap is a 429 with `retryAfter`.
+#[tokio::test]
+async fn a_second_snapshot_now_within_the_gap_is_a_429() {
+    let vault = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let dir = vault.path();
+    git_in(dir, &["init", "-q", "-b", "main"]);
+    std::fs::write(dir.join("a.md"), "# A\n").unwrap();
+    let lock = Lock::new(Secret::Password, PASSWORD).unwrap();
+    let toml = format!("[auth]\nmode = \"password\"\nhash = \"{}\"\n", lock.hash);
+    std::fs::write(data.path().join("fluffmind.toml"), toml).unwrap();
+    let app = router(Config {
+        vaults: vec![VaultEntry {
+            id: "default".into(),
+            path: dir.to_path_buf(),
+            git: fluffmind_server::snapshot::GitMode::Commit,
+            ..Default::default()
+        }],
+        git: fluffmind_server::snapshot::find_git(),
+        lock: Some(lock),
+        data_dir: Some(data.path().to_path_buf()),
+        ..Default::default()
+    })
+    .unwrap();
+    let cookie = session_cookie(&login(&app, PASSWORD).await);
+    let post = Method::POST;
+    let snap = || request(&post, "/api/sync/snapshot", Some(json!({})), Some(&cookie));
+    let first = call(&app, snap()).await;
+    assert!(first.status.is_success(), "{}", first.text);
+    let second = call(&app, snap()).await;
+    assert_eq!(second.status.as_u16(), 429, "{}", second.text);
+    assert!(json_of(&second)["retryAfter"].as_u64().unwrap() >= 1);
 }
