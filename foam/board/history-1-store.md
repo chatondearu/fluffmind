@@ -1,8 +1,8 @@
 ---
 title: "feat(server): version store (history.db), shared session clock, retention"
-status: ready
+status: in-progress
 priority: P1
-updated: 2026-12-16
+updated: 2026-12-18
 github_issue: 369
 blocked_by:
   - 364
