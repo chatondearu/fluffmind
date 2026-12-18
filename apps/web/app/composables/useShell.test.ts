@@ -29,6 +29,7 @@ vi.stubGlobal('folderApi', (vault: string, path: string) => `/api/folders/${path
 vi.stubGlobal('attachmentApi', (vault: string, path: string) => `/api/attachments/${path}?vault=${vault}`)
 vi.stubGlobal('notePath',(vault: string, id: string) => `/v/${vault}/n/${id}`)
 vi.stubGlobal('filePath', (vault: string, path: string) => `/v/${vault}/f/${path}`)
+vi.stubGlobal('htmlPagePath', (vault: string, path: string) => `/v/${vault}/p/${path}`)
 vi.stubGlobal('localStorage', {
   getItem: (k: string) => storage.get(k) ?? null,
   setItem: (k: string, v: string) => void storage.set(k, v),
@@ -268,6 +269,29 @@ describe('useShell moves (ADR-028 § 7)', () => {
     }
     finally {
       setFolderExpanded('handbook', 'guides/attachments', false)
+      Object.assign(route, { path: '/v/handbook/n/guides/a', params: { vault: 'handbook', slug: ['guides', 'a'] } })
+    }
+  })
+
+  it('the HTML page follows its folder: moved (list fetched first), deleted', async () => {
+    const shell = useShell()
+    const { usePages } = await import('./usePages')
+    fetch.mockResolvedValue({ pages: [{ path: 'guides/site/demo.html', size: 1 }] })
+    const { pages } = usePages('handbook')
+    await vi.waitFor(() => expect(pages.value).toHaveLength(1))
+    Object.assign(route, { path: '/v/handbook/p/guides/site/demo.html', params: { vault: 'handbook', page: ['guides', 'site', 'demo.html'] } })
+    try {
+      fetch.mockResolvedValue({ notes: [], pages: [{ path: 'archive/guides/site/demo.html', size: 1 }] })
+      navigateTo.mockImplementation(() => expect(pages.value?.[0]?.path).toBe('archive/guides/site/demo.html'))
+      shell.vaultEvent('handbook', { type: 'vault-invalidate', workspaceId: 'handbook', reason: 'moved', path: 'guides', to: 'archive/guides', folder: true })
+      await vi.waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/v/handbook/p/archive/guides/site/demo.html', { replace: true }))
+
+      navigateTo.mockReset()
+      await shell.itemMoved('handbook', 'guides', null, true)
+      expect(navigateTo).toHaveBeenCalledWith('/v/handbook', { replace: true })
+    }
+    finally {
+      setFolderExpanded('handbook', 'guides/site', false)
       Object.assign(route, { path: '/v/handbook/n/guides/a', params: { vault: 'handbook', slug: ['guides', 'a'] } })
     }
   })

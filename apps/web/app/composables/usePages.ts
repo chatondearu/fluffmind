@@ -40,6 +40,6 @@ export function usePages(vault: MaybeRefOrGetter<string>) {
 }
 
 /** A vault event said its files changed: a list already shown is fetched again. */
-export function refreshPages(vault: string) {
-  if (store[vault]) void load(vault, true)
+export function refreshPages(vault: string): Promise<void> {
+  return store[vault] ? load(vault, true) : Promise.resolve()
 }
