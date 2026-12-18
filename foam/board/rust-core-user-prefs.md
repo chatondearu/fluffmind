@@ -1,8 +1,8 @@
 ---
 title: "feat(core): per-user preferences store (pinned notes first)"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-07
+updated: 2026-12-18
 blocked_by: [rust-core-r4b-solo-lock, rust-core-r5a-team-mode]
 ---
 

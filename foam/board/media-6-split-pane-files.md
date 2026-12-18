@@ -1,8 +1,8 @@
 ---
 title: "feat(web): open a media file in the right pane (split)"
-status: review
+status: done
 priority: P2
-updated: 2026-12-13
+updated: 2026-12-18
 blocked_by: []
 ---
 

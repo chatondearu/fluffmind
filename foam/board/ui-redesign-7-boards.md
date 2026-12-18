@@ -1,8 +1,8 @@
 ---
 title: "feat(web): restyle boards, autosave and a working Markdown toggle"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-08
+updated: 2026-12-18
 blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-0-parity-suite, ui-redesign-3-app-shell]
 ---
 

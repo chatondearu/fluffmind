@@ -1,8 +1,8 @@
 ---
 title: "feat(server): move and rename rewrite links vault-wide, losslessly, in one transaction"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-09
+updated: 2026-12-18
 blocked_by: [tree-move-1a-guards]
 ---
 

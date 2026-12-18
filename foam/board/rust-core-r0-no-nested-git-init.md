@@ -1,8 +1,8 @@
 ---
 title: "fix(integrations): no automatic nested git init, fail closed on probe errors"
-status: in-review
+status: done
 priority: P0
-updated: 2026-12-07
+updated: 2026-12-18
 ---
 
 PR: https://github.com/chatondearu/fluffmind/pull/164 (docker compose check not run locally; covered by unit tests).

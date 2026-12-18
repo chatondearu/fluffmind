@@ -1,8 +1,8 @@
 ---
 title: "fix: a blocks-mode save never rewrites what the user did not edit"
-status: in-review
+status: done
 priority: P0
-updated: 2026-12-09
+updated: 2026-12-18
 ---
 
 Bug, severity high. Found in the review of #210, pre-existing on `main`. **Data loss**: saving

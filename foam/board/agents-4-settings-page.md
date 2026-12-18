@@ -1,8 +1,8 @@
 ---
 title: "feat(web, server): app-wide Settings → Agents lists every vault with its agent-access switch"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-15
+updated: 2026-12-18
 blocked_by: [agents-3-cli-commands]
 ---
 

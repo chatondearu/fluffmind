@@ -1,8 +1,8 @@
 ---
 title: "feat(server): desktop light mode — `fluffmind` alone opens the app"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-08
+updated: 2026-12-18
 ---
 
 PR: https://github.com/chatondearu/fluffmind/pull/204

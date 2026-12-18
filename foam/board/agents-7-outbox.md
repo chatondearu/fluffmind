@@ -1,8 +1,8 @@
 ---
 title: "feat(cli): outbox, retry with backoff, and fallbacks for unreachable instances"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-15
+updated: 2026-12-18
 blocked_by: [agents-6-cli-resolution, agents-1-single-writer]
 ---
 

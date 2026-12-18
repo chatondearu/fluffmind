@@ -1,8 +1,8 @@
 ---
 title: "feat(editor): editable callouts and rich quotes in blocks mode"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-09
+updated: 2026-12-18
 ---
 
 Owner, 2026-12-09: "callouts oui". Since #218 a quote holding anything but paragraphs (an

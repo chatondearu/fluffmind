@@ -1,8 +1,8 @@
 ---
 title: "feat(web): `⌘`-click a wikilink in the Markdown source view opens it"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-13
+updated: 2026-12-18
 blocked_by: []
 ---
 

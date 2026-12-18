@@ -1,8 +1,8 @@
 ---
 title: "fix: creating a named note onto a file the index cannot read never opens a 404"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-13
+updated: 2026-12-18
 blocked_by: []
 ---
 

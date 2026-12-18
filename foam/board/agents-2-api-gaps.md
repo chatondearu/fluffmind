@@ -1,8 +1,8 @@
 ---
 title: "feat(server): agent API with content hashes, create from template, frontmatter patch, query and move"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-15
+updated: 2026-12-18
 blocked_by: [note-frontmatter-patch-style]
 pr: https://github.com/chatondearu/fluffmind/pull/351
 ---

@@ -1,8 +1,8 @@
 ---
 title: "feat(server): desktop mode opens a native window (feature `window`)"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-09
+updated: 2026-12-18
 ---
 
 Owner decision 2026-12-09: "the app must open in its own window, like we already did for the

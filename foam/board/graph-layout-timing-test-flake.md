@@ -1,8 +1,8 @@
 ---
 title: "test(web): graph-layout 5 000-note timing test is reliable under load"
-status: review
+status: done
 priority: P2
-updated: 2026-12-13
+updated: 2026-12-18
 blocked_by: []
 ---
 

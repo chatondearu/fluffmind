@@ -1,8 +1,8 @@
 ---
 title: "feat(server): proxy remote vault calls (<server>~<vault>)"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-09
+updated: 2026-12-18
 blocked_by: [remote-servers-2-registry]
 ---
 

@@ -1,8 +1,8 @@
 ---
 title: "feat(server): one writer per vault folder (process lock) and per Git branch (claimed writer marker)"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-15
+updated: 2026-12-18
 ---
 
 Epic: [[epic-agent-vault-access]] · PRD [[../prd/PRD-052-agents-through-fluffmind|PRD-052]] § 3 ·

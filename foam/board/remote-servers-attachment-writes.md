@@ -1,8 +1,8 @@
 ---
 title: "feat(server, web): relay attachment upload, move and delete to a remote server's vault"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-13
+updated: 2026-12-18
 blocked_by: []
 ---
 

@@ -1,8 +1,8 @@
 ---
 title: "feat(server, web): add a vault by cloning a Git remote (onboarding)"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-08
+updated: 2026-12-18
 blocked_by: [ui-redesign-8-lock-onboarding]
 ---
 

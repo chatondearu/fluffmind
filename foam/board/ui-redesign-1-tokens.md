@@ -1,8 +1,8 @@
 ---
 title: "feat(design-system): Notion-derived tokens, Inter, Lucide icons and theme setting"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-07
+updated: 2026-12-18
 blocked_by: [rust-core-r4a-spa-front-door, ui-redesign-0-parity-suite]
 ---
 

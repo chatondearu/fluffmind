@@ -1,8 +1,8 @@
 ---
 title: "docs(dev): run Playwright (e2e parity, cda-design-loop) on the NixOS dev host"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-12
+updated: 2026-12-18
 ---
 
 Size S (docs and one host run, about 1 h). No product code, no `flake.nix` change.
