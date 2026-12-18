@@ -17,6 +17,10 @@ All notable changes to Fluffmind are listed here. The format follows
   written byte for byte: its line endings and byte order mark stay. A page that mixes line endings
   or is not UTF-8 stays viewable but is not edited. A change made elsewhere meanwhile is refused,
   never overwritten. Readers see no editor.
+- **Sync now in the sidebar** (#366). With Git snapshots on, the Git status row at the foot of the
+  sidebar is a button for writers: it reads "Modified, not synced" right after a save, and a click
+  saves a snapshot at once. Snapshot now (here, in the palette and in Settings) can run once every
+  10 seconds; a click sooner shows "Try again in N s", not an error.
 
 ## [2.0.0-beta.9] - 2026-12-16
 

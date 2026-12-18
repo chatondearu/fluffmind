@@ -1162,6 +1162,9 @@
     "signOut": "Sign out",
     "signingOut": "Signing out…",
     "snapshotStatus": "Git snapshot status",
+    "syncNow": "Sync now",
+    "syncNowTitle": "Save a snapshot now (commit and push)",
+    "syncWait": "Try again in {n} s",
     "tags": "Tags",
     "today": "Today’s note",
     "unreadableNote": "{path} exists but cannot be read: fix its frontmatter."
@@ -1180,7 +1183,7 @@
       "error": "Snapshot failed",
       "foreignWriter": "Another instance writes this branch",
       "off": "Snapshot off",
-      "pending": "Snapshot pending",
+      "pending": "Modified, not synced",
       "unavailable": "Snapshot unavailable"
     },
     "snapshotFailed": "Snapshot failed.",

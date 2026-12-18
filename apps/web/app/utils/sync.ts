@@ -87,6 +87,14 @@ export function syncSummary(git: Tone, targets: SyncTarget[]): { tone: Tone, lab
   return { tone, label, conflicts }
 }
 
+/**
+ * Sync now (PRD-053 R2 a): the sidebar row is a button only while it shows Git's own state
+ * (no target summary), Git snapshots are on and the user can write; else it links to Settings.
+ */
+export function syncNowOn(label: SummaryLabel, snapshot: { mode: string, status: string } | undefined, canWrite: boolean): boolean {
+  return label === 'git' && !!snapshot && snapshot.mode !== 'off' && snapshot.status !== 'off' && snapshot.status !== 'unavailable' && canWrite
+}
+
 /** The vault's two-way source other than target `except` (B3a: at most one per vault). */
 export type TwoWay = { kind: 'github' } | { kind: 'git' } | { kind: 'target', id: string } | null
 

@@ -136,7 +136,7 @@ test(...item('shell.footer', 'footer: Settings, theme toggle, Lock when set, sna
   await expect(sb.getByRole('link', { name: 'Settings' })).toBeVisible({ timeout: UNLOCK_TIMEOUT })
   await expect(sb.getByRole('button', { name: 'Dark theme' })).toBeVisible()
   await expect(sb.getByRole('button', { name: 'Lock' })).toBeVisible()
-  await expect(sb.getByTestId('snapshot-status')).toContainText(/Snapshot/)
+  await expect(sb.getByTestId('snapshot-status')).toContainText(/Snapshot|Modified, not synced/)
   await sb.getByRole('button', { name: 'Lock' }).click()
   await expect(page.getByRole('heading', { name: 'Unlock FluffMind' })).toBeVisible()
 })

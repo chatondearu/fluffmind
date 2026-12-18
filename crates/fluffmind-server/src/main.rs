@@ -525,7 +525,7 @@ async fn build_app(
         ssh: std::env::var_os("FLUFFMIND_GIT_SSH")
             .filter(|s| !s.is_empty())
             .map(PathBuf::from),
-        github_manual_gap: None,
+        manual_gap: None,
         tree_caps: None,
         folds_case: None,
         move_cap: None,

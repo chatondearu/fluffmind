@@ -80,6 +80,10 @@
 .sb-row .row-name.cut { mask-image: linear-gradient(to right, var(--fm-ink) calc(100% - var(--fm-space-xl)), transparent); }
 .sb-status { cursor: default; }
 .sb-status:hover { background: transparent; }
+.sb-sync { cursor: pointer; }
+.sb-sync:hover { background: var(--fm-surface-high); }
+.sb-sync:disabled { cursor: progress; }
+.sb-sync-action { color: var(--fm-ink); font-weight: 500; }
 .tree { list-style: none; margin: 0; padding: 0; }
 .tree .tree { padding-left: var(--fm-space-sm); }
 .tree-row { display: flex; align-items: center; }

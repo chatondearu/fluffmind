@@ -226,7 +226,7 @@ fn app(data: &Path, ssh: &Path, gap: Duration, tree_caps: Option<(u64, u64)>) ->
         ssh: Some(ssh.to_path_buf()),
         // The flows below check and apply back to back; `manual_checks_are_rate_limited`
         // keeps the default.
-        github_manual_gap: Some(gap),
+        manual_gap: Some(gap),
         tree_caps,
         // The tree cap test commits only on "Check now": no snapshot right after a change.
         snapshot_idle: match tree_caps {

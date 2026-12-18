@@ -8,6 +8,7 @@ import { canClaimWriter, fetchGithubStatus, foreignWriter, writerSummary } from 
 import { loadVaults } from '../../composables/useVaults'
 import { modulesRefusal } from '../../utils/modules'
 import { parseRoots } from '../../utils/settings'
+import { snapshotRefusal } from '../../utils/snapshot-error'
 
 // Settings → Vault (UI-9, prototype vaultSettingsHtml): the vault's `[[vaults]]` entry through
 // `/api/admin/vaults` (admins, the solo owner: R5a / UI-8), Git snapshots, "Snapshot now", and
@@ -147,8 +148,10 @@ async function snapshotNow() {
     justNow.value = res.snapshot.status === 'clean'
     toast.show(justNow.value ? t('settings.vault.snapshotDone') : snapshotLabel.value, res.snapshot.status === 'error' ? 'error' : undefined)
   }
-  catch {
-    toast.show(t('sync.snapshotFailed'), 'error')
+  catch (error) {
+    const refusal = snapshotRefusal(error)
+    if (refusal.kind === 'wait') toast.show(t('sidebar.syncWait', { n: refusal.seconds }))
+    else toast.show(t('sync.snapshotFailed'), 'error')
   }
   finally {
     snapshotting.value = false
