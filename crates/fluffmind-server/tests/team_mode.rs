@@ -248,6 +248,12 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
                 "/api/vaults/handbook/templates/files/templates/a.md".into(),
                 None,
             ),
+            // ADR-036 § 9: the retention of a vault.
+            (
+                Method::GET,
+                "/api/vaults/handbook/history/settings".into(),
+                None,
+            ),
         ],
         Class::VaultWrite => vec![
             (
@@ -290,6 +296,12 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
                 Method::PUT,
                 "/api/vaults/handbook/templates".into(),
                 Some(json!({ "templates": "templates" })),
+            ),
+            // ADR-036 § 9: the version retention (read row: any reader).
+            (
+                Method::PUT,
+                "/api/vaults/handbook/history/settings".into(),
+                Some(json!({ "days": 0 })),
             ),
             // ADR-031 § 1: a module's vault switch (the fixture allows the test module).
             (

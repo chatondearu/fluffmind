@@ -976,6 +976,49 @@ pub(crate) fn vault_routes() -> Router<Shared> {
             put(put_vault).delete(delete_vault),
         )
         .route("/api/vaults/{vault}/templates", put(put_templates))
+        .route(
+            "/api/vaults/{vault}/history/settings",
+            get(history_settings).put(put_history_settings),
+        )
+}
+
+/// The days versions of a vault are kept, `0` = unlimited (ADR-036 § 8).
+fn retention(state: &Shared, id: &str) -> Result<Json<Value>, ApiError> {
+    let days = state
+        .vault_entries()
+        .into_iter()
+        .find(|e| e.id == id)
+        .map(|e| e.history_retention().unwrap_or(0))
+        .ok_or_else(|| ApiError::not_found("Unknown vault"))?;
+    Ok(Json(json!({ "days": days })))
+}
+
+async fn history_settings(
+    State(state): State<Shared>,
+    UrlPath(id): UrlPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    retention(&state, &id)
+}
+
+/// `{ days }`, for the vault's owners; never relayed to a remote vault.
+async fn put_history_settings(
+    State(state): State<Shared>,
+    UrlPath(id): UrlPath<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let dir = vault_config(&state)?.ok_or_else(not_editable)?;
+    let days = json_body(body)?
+        .get("days")
+        .and_then(Value::as_u64)
+        .and_then(|days| u32::try_from(days).ok())
+        .ok_or_else(|| bad("\"days\" must be a number of days (0 = unlimited)"))?;
+    let _edit = state.config_edit();
+    let text = config::config_text(dir).map_err(server_error)?;
+    let text = config::with_history_days(&text, &id, days)
+        .map_err(|e| bad(&e))?
+        .ok_or_else(|| ApiError::not_found("Unknown vault"))?;
+    apply(&state, dir, &text, None)?;
+    retention(&state, &id)
 }
 
 fn team(state: &Shared) -> Result<&Team, ApiError> {

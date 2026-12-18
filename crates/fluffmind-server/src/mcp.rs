@@ -184,7 +184,7 @@ pub(crate) async fn write_note(
         content_hash_arg(hash)?;
     }
     let (created, raw) = server::vault(state, &auth.vault)?
-        .write_note(id, content, expected)
+        .write_note(id, content, expected, &auth.actor)
         .await?;
     let change = if created { "created" } else { "changed" };
     state.emit_agent(auth, change, Some(id));
@@ -259,14 +259,17 @@ pub(crate) async fn create_note(
         expected_hash: None,
         create_only: true,
     };
-    let (_, raw) = vault.save_note(id, save).await.map_err(|e| match e {
-        VaultError::Conflict(_) => ApiError(
-            StatusCode::CONFLICT,
-            "A note with that id already exists".into(),
-            Some("exists"),
-        ),
-        e => e.into(),
-    })?;
+    let (_, raw) = vault
+        .save_note(id, save, &auth.actor)
+        .await
+        .map_err(|e| match e {
+            VaultError::Conflict(_) => ApiError(
+                StatusCode::CONFLICT,
+                "A note with that id already exists".into(),
+                Some("exists"),
+            ),
+            e => e.into(),
+        })?;
     state.emit_agent(auth, "created", Some(id));
     Ok(json!({ "id": id, "contentHash": content_hash(&raw) }))
 }
@@ -290,7 +293,7 @@ pub(crate) async fn patch_frontmatter(
         return Err(ApiError::bad_request("A key cannot be both set and unset").into());
     }
     let raw = server::vault(state, &auth.vault)?
-        .patch_frontmatter(id, set, unset, expected)
+        .patch_frontmatter(id, set, unset, expected, &auth.actor)
         .await?;
     state.emit_agent(auth, "changed", Some(id));
     Ok(content_hash(&raw))
@@ -393,7 +396,7 @@ pub(crate) async fn create_task(
         .filter(|n| !n.is_empty())
         .unwrap_or(DEFAULT_TASK_NOTE);
     let (created, body) = server::vault(state, &auth.vault)?
-        .append_task(note, &format!("- [ ] {text}"))
+        .append_task(note, &format!("- [ ] {text}"), &auth.actor)
         .await?;
     let change = if created { "created" } else { "changed" };
     state.emit_agent(auth, change, Some(note));

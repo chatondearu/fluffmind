@@ -13,6 +13,8 @@
 //! update = "notify"      # optional: "auto" (default) | "notify"
 //! update_interval = 10   # optional: minutes between fetches (5 when absent)
 //! modules = ["webdav"]   # optional (ADR-031): modules switched on for this vault (its owners)
+//! history_days = 90   # optional (ADR-036): days note versions are kept, 0 = unlimited;
+//!                     # absent = 30 with git / GitHub, else unlimited
 //!
 //! [[vaults.sync]]        # optional (ADR-031 § 2): a sync target of the vault above
 //! id = "nas"
@@ -88,6 +90,9 @@ pub struct VaultEntry {
     pub modules: Vec<String>,
     /// Its sync targets (`[[vaults.sync]]`, ADR-031 § 2), in file order.
     pub sync: Vec<SyncTarget>,
+    /// Days note versions are kept (ADR-036 § 8), as written: `0` = unlimited, `None` = the
+    /// default (`history_retention`).
+    pub history_days: Option<u32>,
 }
 
 /// How a sync target runs (PRD-050 B1a).
@@ -221,6 +226,32 @@ impl VaultEntry {
             (None, None) => DEFAULT_TEMPLATES.into(),
         }
     }
+
+    /// The days versions are kept, `None` = all: `history_days`, else 30 with Git snapshots or
+    /// a GitHub repository, else all (PRD-054 QH5).
+    pub fn history_retention(&self) -> Option<u32> {
+        match self.history_days {
+            Some(0) => None,
+            Some(days) => Some(days),
+            None if self.git != GitMode::Off || self.remote.is_some() => Some(30),
+            None => None,
+        }
+    }
+}
+
+/// `text` with only the `history_days` key of the existing entry `id` set. `None` when there
+/// is no such entry.
+pub fn with_history_days(text: &str, id: &str, days: u32) -> Result<Option<String>, String> {
+    let mut doc = edit(text)?;
+    let tables = vault_tables(&mut doc)?;
+    let Some(table) = tables
+        .iter_mut()
+        .find(|t| t.get("id").and_then(|v| v.as_str()) == Some(id))
+    else {
+        return Ok(None);
+    };
+    table.insert("history_days", toml_edit::value(i64::from(days)));
+    Ok(Some(doc.to_string()))
 }
 
 /// A `templates` value: trimmed, trailing `/` dropped; empty = `None` (the default). Refused
@@ -317,6 +348,8 @@ struct RawVault {
     modules: Vec<String>,
     #[serde(default)]
     sync: Vec<RawSyncTarget>,
+    #[serde(default)]
+    history_days: Option<u32>,
 }
 
 impl RawVault {
@@ -463,6 +496,7 @@ pub fn parse_entries(text: &str, base: &Path) -> Result<Vec<VaultEntry>, String>
             remote,
             modules: vault.modules,
             sync,
+            history_days: vault.history_days,
         });
     }
     Ok(entries)
@@ -1333,6 +1367,7 @@ mod tests {
                     remote: None,
                     modules: vec![],
                     sync: vec![],
+                    history_days: None,
                 },
                 VaultEntry {
                     id: "b".into(),

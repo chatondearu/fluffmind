@@ -170,7 +170,9 @@ async fn save(
     create_only: bool,
 ) -> Result<Json<Value>, ApiError> {
     let Ui(vault_id, vault) = ui;
-    let (created, raw) = vault.save_note(id, save_fields(body, create_only)?).await?;
+    let (created, raw) = vault
+        .save_note(id, save_fields(body, create_only)?, actor)
+        .await?;
     state.emit(
         actor,
         &vault_id,

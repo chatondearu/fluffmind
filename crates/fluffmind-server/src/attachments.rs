@@ -502,7 +502,7 @@ async fn rename(
         return Err(ApiError::bad_request("Missing \"newPath\" in request body"));
     }
     let moved = tokio::spawn(async move {
-        let (landed, links) = vault.rename_attachment(&path, &new_path).await?;
+        let (landed, links) = vault.rename_attachment(&path, &new_path, &actor).await?;
         state.emit_file_moved(&actor, &vault_id, path.trim(), &landed, &links.notes);
         Ok::<_, ApiError>((landed, links))
     })

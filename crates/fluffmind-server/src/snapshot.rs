@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, OnceCell};
 
 use crate::auth::Store;
+use crate::session::Sessions;
 use crate::writer::{listed_blob_size, Marker, MARKER, MAX_MARKER_BYTES};
 
 #[cfg(test)]
@@ -40,7 +41,9 @@ mod message;
 mod replay;
 mod run;
 
-pub(crate) use commit::{Actor, Author, Change, Via};
+pub(crate) use commit::Change;
+pub use commit::{Actor, Author, Via};
+pub(crate) use identity::Identities;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -268,7 +271,7 @@ fn redact(text: &str) -> String {
 struct State {
     /// What waits for its commit, by vault path, and each author's writing session.
     pending: BTreeMap<String, commit::Touch>,
-    authors: BTreeMap<Author, commit::Activity>,
+    authors: Sessions,
     seq: u64,
     /// Commits wait for a push (as of the last run), or something was left at vault open.
     waiting: bool,
@@ -295,6 +298,8 @@ pub struct Snapshotter {
     new_enough: OnceCell<bool>,
     /// Called after every run.
     after_run: Option<Box<dyn Fn() + Send + Sync>>,
+    /// Called when an author's session ends (the version store), for every vault.
+    on_session_end: Option<Box<dyn Fn(Author) + Send + Sync>>,
     /// The vault's write lock: a commit or update never interleaves with a save.
     writes: Arc<Mutex<()>>,
     state: StdMutex<State>,
@@ -387,6 +392,7 @@ impl Snapshotter {
             identities: None,
             new_enough: OnceCell::new(),
             after_run: None,
+            on_session_end: None,
             writes,
             state: StdMutex::default(),
             running: Mutex::new(()),
@@ -427,6 +433,11 @@ impl Snapshotter {
 
     pub(crate) fn with_after_run(mut self, after_run: Box<dyn Fn() + Send + Sync>) -> Self {
         self.after_run = Some(after_run);
+        self
+    }
+
+    pub(crate) fn with_session_end(mut self, ended: Box<dyn Fn(Author) + Send + Sync>) -> Self {
+        self.on_session_end = Some(ended);
         self
     }
 

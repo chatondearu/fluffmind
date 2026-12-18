@@ -551,6 +551,7 @@ async fn build_app(
         } else {
             fluffmind_server::cli_path::CliPath::here()
         },
+        history_db: None,
     })?;
 
     // Status lines only: a reader that went away (a closed pipe or terminal) must not stop the

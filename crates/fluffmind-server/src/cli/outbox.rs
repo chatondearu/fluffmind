@@ -34,6 +34,7 @@ use super::{
     process_env_target, warn, Credentials, Exit, Mapping, Outcome, Server, BUSINESS, CONFIG,
     QUEUED,
 };
+use crate::snapshot::Actor;
 use crate::vault::{content_hash, fold_path, patch_text, MoveOptions, Save, Vault, VaultError};
 
 /// The note cap (`MAX_NOTE_BYTES`), for one entry's file.
@@ -1036,7 +1037,8 @@ async fn apply_local(entry: &mut Entry, data_dir: Option<PathBuf>) -> Result<Val
     let text = change.text.clone().unwrap_or_default();
     let written = match change.op {
         Op::Write => vault
-            .write_note(note, &text, change.base.as_deref())
+            // No server here: no version store either.
+            .write_note(note, &text, change.base.as_deref(), &Actor::INSTANCE)
             .await
             .map(|(_, raw)| raw),
         Op::Create => {
@@ -1047,13 +1049,16 @@ async fn apply_local(entry: &mut Entry, data_dir: Option<PathBuf>) -> Result<Val
                 expected_hash: None,
                 create_only: true,
             };
-            vault.save_note(note, save).await.map(|(_, raw)| raw)
+            vault
+                .save_note(note, save, &Actor::INSTANCE)
+                .await
+                .map(|(_, raw)| raw)
         }
         Op::Patch => {
             let set = change.set.clone().unwrap_or_default();
             let base = change.base.as_deref().unwrap_or_default();
             vault
-                .patch_frontmatter(note, &set, &change.unset, base)
+                .patch_frontmatter(note, &set, &change.unset, base, &Actor::INSTANCE)
                 .await
         }
         Op::Move => return Err(Exit::config("A move has no local fallback")),

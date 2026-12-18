@@ -1,9 +1,10 @@
-//! Who a snapshot commit names (PRD-053 Q1, G2–G4): the profile field of table `git_identity`,
-//! for the solo owner then the repository's `user.name` / `user.email`, else a pseudonym made at
-//! first need. Never an account email. Users set the profile field at
+//! Who a snapshot commit or a version names (PRD-053 Q1, G2–G4): the profile field of table
+//! `git_identity`, for the solo owner then the repository's `user.name` / `user.email`, else a
+//! pseudonym made at first need. Never an account email. Users set the profile field at
 //! `GET|PUT /api/account/git-identity` (Settings → Account).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
@@ -13,7 +14,7 @@ use axum::{Extension, Json};
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 
-use super::{Author, Snapshotter};
+use super::{run_git, Author, Snapshotter, GIT_TIMEOUT};
 use crate::auth::Store;
 use crate::server::{json_body, ApiError, Shared};
 use crate::team::Member;
@@ -117,9 +118,30 @@ impl Store {
     }
 }
 
-impl Snapshotter {
+/// What resolves an author of one vault to a name, apart from its snapshotter (the version
+/// store's thread holds one).
+#[derive(Clone)]
+pub(crate) struct Identities {
+    store: Option<Arc<Store>>,
+    instance: Option<String>,
+    /// Set for a vault with Git snapshots only.
+    git: Option<PathBuf>,
+    dir: PathBuf,
+}
+
+impl Identities {
+    #[cfg(test)]
+    pub(crate) fn none(dir: PathBuf) -> Self {
+        Self {
+            store: None,
+            instance: None,
+            git: None,
+            dir,
+        }
+    }
+
     /// The committer of every commit, and the author of what nobody recorded (G3).
-    pub(super) async fn instance_identity(&self) -> Identity {
+    async fn instance_identity(&self) -> Identity {
         let host = crate::remote::hostname(100).await.unwrap_or_default();
         let name = match clean(&host) {
             host if host.is_empty() => "FluffMind".to_string(),
@@ -132,26 +154,24 @@ impl Snapshotter {
     /// The repository's own `user.name` / `user.email`, which the solo owner's commits carry
     /// without a profile identity; none when snapshots are off.
     async fn repository_identity(&self) -> Option<Identity> {
-        self.repository_identity_with(self.active_git()?).await
-    }
-
-    async fn repository_identity_with(&self, git: &Path) -> Option<Identity> {
+        let git = self.git.as_deref()?;
         let get = |key| async move {
-            self.git(git, &["config", "--local", "--get", key])
+            let args = ["config", "--local", "--get", key];
+            run_git(git, Path::new(&self.dir), &args, None, GIT_TIMEOUT)
                 .await
                 .unwrap_or_default()
         };
         sanitized(&get("user.name").await, &get("user.email").await)
     }
 
-    /// Resolved for each commit group: a profile change applies at once.
-    pub(super) async fn identity_of(&self, git: &Path, author: Author) -> Identity {
+    /// Resolved each time: a profile change applies at once.
+    pub(crate) async fn identity_of(&self, author: Author) -> Identity {
         let user = match author {
             Author::Instance => return self.instance_identity().await,
             Author::Owner => None,
             Author::User(id) => Some(id),
         };
-        if let Some(store) = &self.identities {
+        if let Some(store) = &self.store {
             match store.git_profile(user) {
                 Ok(Some((name, email))) => {
                     if let Some(found) = sanitized(&name, &email) {
@@ -163,11 +183,11 @@ impl Snapshotter {
             }
         }
         if user.is_none() {
-            if let Some(found) = self.repository_identity_with(git).await {
+            if let Some(found) = self.repository_identity().await {
                 return found;
             }
         }
-        match self.identities.as_ref().map(|s| s.git_pseudonym(user)) {
+        match self.store.as_ref().map(|s| s.git_pseudonym(user)) {
             Some(Ok(found)) => found,
             Some(Err(e)) => {
                 eprintln!("snapshot: no pseudonym: {e}");
@@ -175,6 +195,30 @@ impl Snapshotter {
             }
             None => self.instance_identity().await,
         }
+    }
+}
+
+impl Snapshotter {
+    /// This vault's `Identities`.
+    pub(crate) fn who(&self) -> Identities {
+        Identities {
+            store: self.identities.clone(),
+            instance: self.instance.clone(),
+            git: self.active_git().map(Path::to_path_buf),
+            dir: self.dir.clone(),
+        }
+    }
+
+    pub(super) async fn instance_identity(&self) -> Identity {
+        self.who().instance_identity().await
+    }
+
+    async fn repository_identity(&self) -> Option<Identity> {
+        self.who().repository_identity().await
+    }
+
+    pub(super) async fn identity_of(&self, author: Author) -> Identity {
+        self.who().identity_of(author).await
     }
 }
 
@@ -315,13 +359,12 @@ mod tests {
             Default::default(),
         )
         .with_authors("notes", Some(store.clone()));
-        let git = Path::new("git");
-        let pseudonym = s.identity_of(git, Author::Owner).await;
+        let pseudonym = s.identity_of(Author::Owner).await;
         let set = ("Ada".to_string(), "ada@example.org".to_string());
         store.set_git_profile(None, Some(&set)).unwrap();
-        assert_eq!(s.identity_of(git, Author::Owner).await, set);
+        assert_eq!(s.identity_of(Author::Owner).await, set);
         store.set_git_profile(None, None).unwrap();
-        assert_eq!(s.identity_of(git, Author::Owner).await, pseudonym);
+        assert_eq!(s.identity_of(Author::Owner).await, pseudonym);
     }
 
     #[test]

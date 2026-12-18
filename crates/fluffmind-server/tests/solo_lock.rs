@@ -269,6 +269,13 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
             "/api/vaults/default/templates",
             Some(json!({ "templates": "meta/templates" })),
         ),
+        // ADR-036 § 9: a vault's version retention.
+        (get.clone(), "/api/vaults/default/history/settings", None),
+        (
+            Method::PUT,
+            "/api/vaults/default/history/settings",
+            Some(json!({ "days": 90 })),
+        ),
         // ADR-031 § 1: modules (the list, the instance switch, a vault switch).
         (get.clone(), "/api/modules", None),
         (
