@@ -1,6 +1,6 @@
 ---
 title: "feat(web): live Git status, Modified not synced, sync now on click"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-18
 github_issue: 366
