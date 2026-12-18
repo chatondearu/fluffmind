@@ -1,8 +1,8 @@
 ---
 title: "feat(web): no lost edit when a remote drops; remote e2e and docs"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-09
+updated: 2026-12-18
 blocked_by: [remote-servers-5-switcher-ui]
 ---
 

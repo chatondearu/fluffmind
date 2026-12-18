@@ -1,8 +1,8 @@
 ---
 title: "feat(server): a move rewrites links in frontmatter properties, patched in place"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-09
+updated: 2026-12-18
 blocked_by: [tree-move-1b-relink]
 ---
 

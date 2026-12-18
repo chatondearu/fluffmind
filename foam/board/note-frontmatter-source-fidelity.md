@@ -1,8 +1,8 @@
 ---
 title: "fix: Markdown mode shows and saves the file's frontmatter text"
-status: review
+status: done
 priority: P2
-updated: 2026-12-13
+updated: 2026-12-18
 blocked_by: []
 ---
 

@@ -1,8 +1,8 @@
 ---
 title: "feat: one rule for a note's displayed title (frontmatter title, first-line H1, file name)"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-08
+updated: 2026-12-18
 ---
 
 Owner decision 2026-12-08 (answer T1a). The displayed title was the first heading found

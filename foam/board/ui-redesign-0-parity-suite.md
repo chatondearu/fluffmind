@@ -1,8 +1,8 @@
 ---
 title: "test(e2e): UI parity suite against the prototype, screenshot comparison in CI"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-07
+updated: 2026-12-18
 ---
 
 Slice UI-0 of [[../prd/PRD-044-ui-redesign|PRD-044]] (size **M**). Epic: [[epic-ui-redesign]].

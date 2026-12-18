@@ -1,8 +1,8 @@
 ---
 title: "feat(cli): repo mapping file and vault resolution (D1): server, else the local agent service"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-15
+updated: 2026-12-18
 blocked_by: [agents-3-cli-commands, agents-5-desktop-service]
 ---
 

@@ -1,8 +1,8 @@
 ---
 title: "feat(core): Rust core skeleton and vault file API behind Node"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-07
+updated: 2026-12-18
 ---
 
 Slice R1 of [[../plans/PLAN-043-rust-core|PLAN-043]] (size **M**). Epic: [[epic-rust-core]]. Carries audit S1 part 1 (Git off the save path).

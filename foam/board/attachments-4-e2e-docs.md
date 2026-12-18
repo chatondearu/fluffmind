@@ -1,8 +1,8 @@
 ---
 title: "test(e2e): attachments end to end; docs and AGENTS.md"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-09
+updated: 2026-12-18
 blocked_by: [attachments-3-pdf-links-picker]
 ---
 

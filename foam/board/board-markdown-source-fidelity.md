@@ -1,8 +1,8 @@
 ---
 title: "fix(web): a board's Markdown mode shows and saves its YAML as written"
-status: review
+status: done
 priority: P2
-updated: 2026-12-13
+updated: 2026-12-18
 blocked_by: []
 ---
 

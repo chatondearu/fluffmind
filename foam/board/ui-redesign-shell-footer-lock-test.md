@@ -1,8 +1,8 @@
 ---
 title: "ci(parity-ui): PIN-locked app instance, then shell.footer done on the app"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-08
+updated: 2026-12-18
 blocked_by: [ui-redesign-8-lock-onboarding]
 ---
 

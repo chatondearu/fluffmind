@@ -1,8 +1,8 @@
 ---
 title: "feat(server): serve and list vault attachments (index, path and type guards, safe headers)"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-09
+updated: 2026-12-18
 ---
 
 Epic: [[epic-attachments]] · PRD [[../prd/PRD-046-attachments|PRD-046]] § 6 ·

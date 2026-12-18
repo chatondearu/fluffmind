@@ -1,8 +1,8 @@
 ---
 title: "feat(editor): /template inserts a template into the current note and merges its frontmatter"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-12
+updated: 2026-12-18
 blocked_by: [templates-2-new-from-template, media-4-embed-link-modes]
 ---
 

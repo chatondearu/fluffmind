@@ -1,8 +1,8 @@
 ---
 title: "refactor: drop the Node server, ship one image and one binary per OS"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-08
+updated: 2026-12-18
 blocked_by: [rust-core-r3-git-snapshot, rust-core-r5a-team-mode, rust-core-r5b-forward-auth, rust-core-r6-mcp-agent-api, rust-core-r7-migrate-from-v1]
 ---
 

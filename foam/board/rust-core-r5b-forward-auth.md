@@ -1,8 +1,8 @@
 ---
 title: "feat(core): opt-in forward-auth header from trusted proxies"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-07
+updated: 2026-12-18
 blocked_by: [rust-core-r4b-solo-lock]
 ---
 

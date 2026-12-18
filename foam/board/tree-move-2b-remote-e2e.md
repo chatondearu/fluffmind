@@ -1,8 +1,8 @@
 ---
 title: "test(e2e): tree row menu on a remote vault, a read member, and an axe pass"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-13
+updated: 2026-12-18
 blocked_by: [remote-servers-attachment-writes]
 ---
 

@@ -1,8 +1,8 @@
 ---
 title: "fix(web): under 768px, Open to the right / Alt-click opens in place"
-status: review
+status: done
 priority: P2
-updated: 2026-12-13
+updated: 2026-12-18
 blocked_by: []
 ---
 

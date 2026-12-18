@@ -1,8 +1,8 @@
 ---
 title: "feat(server): attachment upload and delete (streamed 25 MiB cap, name sanitizer, octet-stream CSRF rule, tree cap)"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-09
+updated: 2026-12-18
 blocked_by: [attachments-1a-serve-list]
 ---
 

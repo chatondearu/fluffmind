@@ -1,8 +1,8 @@
 ---
 title: "ci(release): install fluffmind with a Homebrew tap"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-08
+updated: 2026-12-18
 ---
 
 Owner decision 2026-12-08: macOS Gatekeeper blocks the unsigned binary a browser downloads, and

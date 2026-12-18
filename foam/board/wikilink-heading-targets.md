@@ -1,8 +1,8 @@
 ---
 title: "fix: wikilinks with #heading or #^block resolve in the index and the app"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-13
+updated: 2026-12-18
 blocked_by: []
 ---
 

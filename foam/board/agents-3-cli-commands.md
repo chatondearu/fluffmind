@@ -1,8 +1,8 @@
 ---
 title: "feat(cli): fluffmind note and agent subcommands in the binary against an explicit server"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-15
+updated: 2026-12-18
 blocked_by: [agents-2-api-gaps]
 ---
 

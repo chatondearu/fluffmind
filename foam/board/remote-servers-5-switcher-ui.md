@@ -1,8 +1,8 @@
 ---
 title: "feat(web): remote vaults in the switcher, Settings → Servers, offline vault page"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-09
+updated: 2026-12-18
 blocked_by: [remote-servers-4-event-relay]
 ---
 

@@ -1,8 +1,8 @@
 ---
 title: "feat(server, web): a vault from a GitHub repository (deploy key, updates, push)"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-08
+updated: 2026-12-18
 ---
 
 Supersedes [[ui-redesign-onboarding-git-clone]] (the onboarding's Git remote source, deferred by

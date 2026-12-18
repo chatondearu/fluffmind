@@ -1,8 +1,8 @@
 ---
 title: "feat(editor-blocks): editor UI strings through i18n (EN + FR)"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-08
+updated: 2026-12-18
 blocked_by: [ui-redesign-1-tokens]
 ---
 

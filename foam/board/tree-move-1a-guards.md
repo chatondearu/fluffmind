@@ -1,8 +1,8 @@
 ---
 title: "fix(server): move/rename guards, PUT 409 gone, unknown-files delete guard, moved event"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-09
+updated: 2026-12-18
 ---
 
 Epic: [[epic-tree-move]] · PRD [[../prd/PRD-047-tree-move|PRD-047]] § 6 (server) ·

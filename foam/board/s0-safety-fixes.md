@@ -1,8 +1,8 @@
 ---
 title: "fix: S0 safety fixes (open instance, nested git, portable daemon default)"
-status: in-review
+status: done
 priority: P0
-updated: 2026-12-07
+updated: 2026-12-18
 ---
 
 PR: https://github.com/chatondearu/fluffmind/pull/162 (portable smoke not run locally; release-portable only runs on tags).

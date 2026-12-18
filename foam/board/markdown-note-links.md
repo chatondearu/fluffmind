@@ -1,8 +1,8 @@
 ---
 title: "fix(web): open a markdown link to a note"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-14
+updated: 2026-12-18
 blocked_by: []
 ---
 

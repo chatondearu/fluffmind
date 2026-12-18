@@ -1,8 +1,8 @@
 ---
 title: "epic: note templates (templates folder, Obsidian and Foam variables, new from template, /template)"
-status: in-progress
+status: done
 priority: P2
-updated: 2026-12-12
+updated: 2026-12-18
 ---
 
 PRD: [[../prd/PRD-049-templates|PRD-049]] · Plan: [[../plans/PLAN-049-templates|PLAN-049]] ·

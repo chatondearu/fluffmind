@@ -1,8 +1,8 @@
 ---
 title: "feat(server): device sign-in (bearer session of kind device) and API version on /health"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-08
+updated: 2026-12-18
 ---
 
 Epic: [[epic-remote-servers]] · PRD [[../prd/PRD-045-remote-servers|PRD-045]] § 6–7 ·

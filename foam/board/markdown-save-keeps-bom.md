@@ -1,8 +1,8 @@
 ---
 title: "fix: a save keeps the file's BOM"
-status: review
+status: done
 priority: P2
-updated: 2026-12-13
+updated: 2026-12-18
 ---
 
 Follow-up of [[note-frontmatter-source-fidelity]] (review of #302). Size S. Release: 2.0.0-beta.7.
