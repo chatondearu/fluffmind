@@ -14,7 +14,7 @@ test('git identity: set, reload, clear (card git-attribution-2)', async ({ page 
     await page.goto(`${instance.url}/settings/account`)
     const name = page.getByLabel('Name', { exact: true })
     const email = page.getByLabel('Email', { exact: true })
-    const save = page.getByRole('button', { name: 'Save' })
+    const save = page.getByRole('button', { name: 'Save', exact: true })
     const inUse = page.getByTestId('identity-in-use')
     await expect(inUse).toContainText('users.noreply.fluffmind.invalid')
     const pseudonym = await inUse.locator('p').first().textContent()
