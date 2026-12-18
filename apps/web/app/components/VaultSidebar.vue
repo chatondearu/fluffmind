@@ -209,7 +209,7 @@ async function syncNow() {
       </button>
       <button v-if="syncNowShown" type="button" class="sb-row sb-status sb-sync" :title="t('sidebar.syncNowTitle')" :aria-busy="syncing" :disabled="syncing" data-testid="snapshot-status" @click="syncNow">
         <span class="dot" :class="`dot-${summary.tone}`" aria-hidden="true" />
-        <span class="grow caption" role="status" aria-live="polite">{{ waitSeconds > 0 ? t('sidebar.syncWait', { n: waitSeconds }) : summaryLabel }}</span>
+        <span class="grow caption" aria-live="polite">{{ waitSeconds > 0 ? t('sidebar.syncWait', { n: waitSeconds }) : summaryLabel }}</span>
         <span class="caption sb-sync-action">{{ t('sidebar.syncNow') }}</span>
       </button>
       <NuxtLink v-else-if="snapshot || targets?.length" to="/settings/vault?tab=sync" class="sb-row sb-status" :title="t('sidebar.snapshotStatus')" data-testid="snapshot-status">
