@@ -21,5 +21,6 @@ A person checks a `/p/` page in the desktop window, and the download behaviour i
 - [ ] Downloads a page starts (`allow-downloads`), by reading `window.rs` today, not run:
       a `blob:` or `data:` download is dropped without a word; an `http(s)` download goes to the
       system browser with no click, so a page script can send data past the page's
-      `connect-src https:` limit. Maintainer decides: keep, block, or save to disk.
-- [ ] A test or a written manual check for the chosen behaviour.
+      `connect-src https:` limit. Maintainer decided 2026-12-18: keep this behaviour (pages are
+      expected to come from the owner or their team).
+- [ ] A test or a written manual check confirms that behaviour.
