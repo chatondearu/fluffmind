@@ -10,6 +10,7 @@ use tokio::time::Instant;
 
 use super::message::{self, Item};
 use super::{error, Problem, Snapshotter, EXCLUDE_TEMP};
+use crate::session::Timing;
 
 /// Past this many bytes of paths, `add` and `commit` read them from a file (Windows caps a
 /// command line at 32 KiB).
@@ -18,7 +19,7 @@ const MAX_ARG_PATHS: usize = 20_000;
 /// Who a change is attributed to: the solo owner, an account, or the instance (sync-engine
 /// pulls, and what nobody recorded).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum Author {
+pub enum Author {
     Owner,
     User(i64),
     Instance,
@@ -26,7 +27,7 @@ pub(crate) enum Author {
 
 /// The path a change came through (`Fluffmind-Via:`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Via {
+pub enum Via {
     Web,
     Agent(String),
     Device(String),
@@ -44,13 +45,13 @@ impl std::fmt::Display for Via {
 
 /// The author of a write and its path.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Actor {
-    pub(crate) author: Author,
-    pub(crate) via: Option<Via>,
+pub struct Actor {
+    pub author: Author,
+    pub via: Option<Via>,
 }
 
 impl Actor {
-    pub(crate) const INSTANCE: Self = Self {
+    pub const INSTANCE: Self = Self {
         author: Author::Instance,
         via: None,
     };
@@ -83,22 +84,6 @@ pub(super) struct Touch {
     from: Option<String>,
     folder: bool,
     seq: u64,
-}
-
-/// An author's writing session: their group is due once `delay` passed since `last`.
-pub(super) struct Activity {
-    since: Instant,
-    last: Instant,
-    delay: Duration,
-    token: u64,
-}
-
-#[cfg(test)]
-impl Activity {
-    /// As if its author had paused long enough.
-    pub(super) fn expire(&mut self) {
-        self.delay = Duration::ZERO;
-    }
 }
 
 /// Which groups a run commits: the idle authors' (timers, the periodic check) or every one
@@ -139,17 +124,23 @@ fn owner<'a>(pending: &'a BTreeMap<String, Touch>, path: &str) -> Option<(&'a st
 }
 
 impl Snapshotter {
-    /// A write went through the API: its author's changes are committed once they are idle.
+    /// A write went through the API: its author's session goes on, and once they are idle
+    /// their changes are committed and the version store is told.
     pub(crate) fn touched(self: &Arc<Self>, actor: &Actor, changes: &[Change]) {
-        if self.active_git().is_none() || changes.is_empty() {
+        let git = self.active_git().is_some();
+        if (!git && self.on_session_end.is_none()) || changes.is_empty() {
             return;
         }
-        let now = Instant::now();
+        let timing = Timing {
+            idle: self.idle,
+            long_after: self.long_after,
+            long_pause: self.long_pause,
+        };
         let (token, delay) = {
             let mut guard = self.state.lock().unwrap();
             let state = &mut *guard;
             // A move's target first: it takes over what its source's entry knew.
-            for change in changes {
+            for change in changes.iter().filter(|_| git) {
                 let mut others = BTreeSet::new();
                 let mut from = None;
                 if let Some(previous) = state.pending.remove(&change.path) {
@@ -196,37 +187,33 @@ impl Snapshotter {
                 };
                 state.pending.insert(change.path.clone(), touch);
             }
-            let activity = state.authors.entry(actor.author).or_insert(Activity {
-                since: now,
-                last: now,
-                delay: self.idle,
-                token: 0,
-            });
-            // A pause long enough to have committed starts a new session.
-            if now - activity.last >= activity.delay {
-                activity.since = now;
-            }
-            activity.delay = match now - activity.since >= self.long_after {
-                true => self.long_pause,
-                false => self.idle,
-            };
-            activity.last = now;
-            activity.token += 1;
-            (activity.token, activity.delay)
+            timing.touch(&mut state.authors, actor.author)
         };
         self.arm(actor.author, token, delay);
     }
 
-    /// Commits `author`'s group after `delay`, unless they write again meanwhile.
+    /// Ends `author`'s session after `delay`, unless they write again meanwhile.
     fn arm(self: &Arc<Self>, author: Author, token: u64, delay: Duration) {
         let this = self.clone();
         tokio::spawn(async move {
             tokio::time::sleep(delay).await;
             let due = {
-                let state = this.state.lock().unwrap();
-                state.authors.get(&author).is_some_and(|a| a.token == token)
+                let mut state = this.state.lock().unwrap();
+                match state.authors.get_mut(&author) {
+                    Some(a) if a.token == token => {
+                        a.ended = true;
+                        true
+                    }
+                    _ => false,
+                }
             };
-            if due {
+            if !due {
+                return;
+            }
+            if let Some(ended) = &this.on_session_end {
+                ended(author);
+            }
+            if this.active_git().is_some() {
                 this.run_due().await;
             }
         });
@@ -235,7 +222,7 @@ impl Snapshotter {
     /// Takes over what `old`, the snapshotter of the same folder before a vault edit, had not
     /// committed, and its authors' timers.
     pub(crate) fn inherit(self: &Arc<Self>, old: &Snapshotter) {
-        if old.dir != self.dir || self.active_git().is_none() {
+        if old.dir != self.dir || (self.active_git().is_none() && self.on_session_end.is_none()) {
             return;
         }
         let (pending, authors, seq) = {
@@ -248,7 +235,8 @@ impl Snapshotter {
         };
         let timers: Vec<_> = authors
             .iter()
-            .map(|(author, a)| (*author, a.token, a.delay.saturating_sub(a.last.elapsed())))
+            .filter(|(_, a)| !a.ended)
+            .map(|(author, a)| (*author, a.token, a.remaining()))
             .collect();
         {
             let mut state = self.state.lock().unwrap();
@@ -314,7 +302,7 @@ impl Snapshotter {
             let due: BTreeSet<Author> = state
                 .authors
                 .iter()
-                .filter(|(_, a)| scope == Scope::All || now - a.last >= a.delay)
+                .filter(|(_, a)| scope == Scope::All || a.idle(now))
                 .map(|(author, _)| *author)
                 .collect();
             (state.pending.clone(), due)
@@ -348,7 +336,10 @@ impl Snapshotter {
                 !done
             });
             let writing: BTreeSet<Author> = state.pending.values().map(|t| t.author).collect();
-            state.authors.retain(|author, _| writing.contains(author));
+            // A session not over yet stays: the version store still waits for its end.
+            state
+                .authors
+                .retain(|author, a| writing.contains(author) || !a.ended);
         }
         if !unrecorded.is_empty() {
             self.commit_group(git, Author::Instance, &unrecorded, &pending)
@@ -422,7 +413,7 @@ impl Snapshotter {
             .collect();
         let mut coauthors = BTreeSet::new();
         for other in others {
-            let (name, email) = self.identity_of(git, other).await;
+            let (name, email) = self.identity_of(other).await;
             coauthors.insert(format!("{name} <{email}>"));
         }
         let message = message::message(
@@ -431,7 +422,7 @@ impl Snapshotter {
             &vias.into_iter().collect::<Vec<_>>(),
             &coauthors.into_iter().collect::<Vec<_>>(),
         );
-        let (name, email) = self.identity_of(git, author).await;
+        let (name, email) = self.identity_of(author).await;
         let author = format!("--author={name} <{email}>");
         let paths: Vec<&[u8]> = files.iter().map(|(path, _, _)| *path).collect();
         let specs = self.pathspecs(git, &paths).await?;

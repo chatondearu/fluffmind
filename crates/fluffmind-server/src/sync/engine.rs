@@ -866,7 +866,11 @@ impl Run<'_> {
                 return Ok(());
             }
         }
-        match self.vault.sync_write(&held, local, &bytes).await {
+        match self
+            .vault
+            .sync_write(&held, local, &bytes, &self.target.id)
+            .await
+        {
             Ok(file) => {
                 self.record(&file, hash(&bytes), tag);
                 if let Some(snapshot) = &snapshot {
@@ -920,7 +924,11 @@ impl Run<'_> {
             }
             copy = conflict_name(local, &self.target.id, now, n);
         }
-        let copy_file = match self.vault.sync_write(&held, &copy, &theirs).await {
+        let copy_file = match self
+            .vault
+            .sync_write(&held, &copy, &theirs, &self.target.id)
+            .await
+        {
             Ok(file) => file,
             Err(e) => {
                 self.fail(local, e.message());

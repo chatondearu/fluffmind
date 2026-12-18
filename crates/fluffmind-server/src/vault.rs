@@ -18,6 +18,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::attachments::{is_attachment, sanitize_name};
 use crate::fsio::write_atomic;
+use crate::history::{History, Sink, VaultCtx};
 use crate::index::{
     in_content_roots, read_lossy, real_parent, Graph, GraphNode, Index, NoteRead, NoteSummary,
     SearchHit, TaggedList, IGNORED_DIRS, MAX_NOTE_BYTES,
@@ -28,6 +29,7 @@ use crate::parser::{
     title_or_file_name,
 };
 use crate::relink::{Kind, Move, Plan, Relink};
+use crate::snapshot::{Actor, Identities};
 
 /// Marks an explicit (possibly empty) folder; same name as the Node server's.
 pub const FOLDER_MARKER: &str = ".fluffmind-folder";
@@ -171,6 +173,8 @@ pub struct Vault {
     racy: Arc<AtomicBool>,
     /// No other process writes this folder while it is open (ADR-034 § 5).
     _folder: Option<Arc<crate::writer::FolderLock>>,
+    /// Where replaced texts and moves go (ADR-036 § 4); none without a data dir.
+    history: Option<Sink>,
 }
 
 /// A path as the move checks compare it: where the file system folds case, case-folded and in
@@ -866,6 +870,9 @@ struct Job {
     /// The source's canonical path.
     real: PathBuf,
     kind: Kind,
+    /// Who moves: the author of the notes rewritten, for the version store.
+    actor: Actor,
+    history: Option<Sink>,
 }
 
 fn too_slow() -> VaultError {
@@ -955,6 +962,21 @@ impl Job {
             }
         }
         let _ = std::fs::remove_file(&journal);
+        // Only once nothing can be rolled back; the lock is still held.
+        if let Some(history) = &self.history {
+            if self.kind != Kind::File {
+                let path = |id: &str| match self.kind {
+                    Kind::Note => format!("{id}.md"),
+                    _ => id.to_string(),
+                };
+                let folder = self.kind == Kind::Folder;
+                history.moved(path(&record.from), path(&record.to), folder);
+            }
+            for f in &written {
+                let note = format!("{}.md", f.id);
+                history.written(note, Some(&f.old), f.new.as_bytes(), &self.actor, None);
+            }
+        }
         Ok(Relinked {
             links: written.iter().map(|f| f.links).sum(),
             notes: written.into_iter().map(|f| f.id.clone()).collect(),
@@ -1274,7 +1296,43 @@ impl Vault {
             moves,
             racy: Arc::default(),
             _folder: folder,
+            history: None,
         })
+    }
+
+    /// Versions of this vault's notes go to `history`, under `vault` and this folder.
+    pub(crate) fn with_history(
+        mut self,
+        history: &History,
+        vault: &str,
+        identities: Identities,
+    ) -> Self {
+        let ctx = VaultCtx {
+            id: vault.to_string(),
+            root: self.root.clone(),
+            folds_case: self.folds_case,
+            lock: self.lock.clone(),
+            identities,
+        };
+        self.history = Some(Sink::new(history.clone(), ctx));
+        self
+    }
+
+    pub(crate) fn history(&self) -> Option<&Sink> {
+        self.history.as_ref()
+    }
+
+    /// The write of note `id` is on disk: what it replaced goes to the version store.
+    fn record(&self, id: &str, old: Option<&[u8]>, new: &str, actor: &Actor) {
+        if let Some(history) = &self.history {
+            history.written(
+                format!("{}.md", id.trim()),
+                old,
+                new.as_bytes(),
+                actor,
+                None,
+            );
+        }
     }
 
     /// `fold_path` on this vault's file system.
@@ -1395,10 +1453,12 @@ impl Vault {
         held: OwnedMutexGuard<()>,
         (from, to, same): (&Path, &Path, bool),
         (real, started): (PathBuf, Instant),
-        kind: Kind,
+        (kind, actor): (Kind, &Actor),
     ) -> Result<Relinked, VaultError> {
         let job = Job {
             _held: held,
+            history: self.history.clone(),
+            actor: actor.clone(),
             started,
             root: self.root.clone(),
             index: self.index.clone(),
@@ -1845,6 +1905,7 @@ impl Vault {
         &self,
         path: &str,
         new_path: &str,
+        actor: &Actor,
     ) -> Result<(String, Relinked), VaultError> {
         let old = path.trim();
         join_relative(&self.root, old, "Attachment path")?;
@@ -1900,7 +1961,7 @@ impl Vault {
                 held,
                 (&from, &to, same),
                 (real.clone(), started),
-                Kind::File,
+                (Kind::File, actor),
             )
             .await?;
         let (landed_rel, landed) = self.indexed(&to).await;
@@ -1980,6 +2041,7 @@ impl Vault {
         id: &str,
         content: &str,
         expected: Option<&str>,
+        actor: &Actor,
     ) -> Result<(bool, String), VaultError> {
         self.writable(id)?;
         let _guard = self.lock.lock().await;
@@ -1999,6 +2061,7 @@ impl Vault {
         let content = keep_bom(had_bom, content.to_string());
         write_atomic(&path, content.as_bytes()).await?;
         self.index.note_changed(&path);
+        self.record(id, existing.as_deref(), &content, actor);
         Ok((created, content))
     }
 
@@ -2012,6 +2075,7 @@ impl Vault {
         set: &Map<String, Value>,
         unset: &[String],
         expected: &str,
+        actor: &Actor,
     ) -> Result<String, VaultError> {
         self.writable(id)?;
         let _guard = self.lock.lock().await;
@@ -2028,6 +2092,7 @@ impl Vault {
         if patched != raw {
             write_atomic(&path, patched.as_bytes()).await?;
             self.index.note_changed(&path);
+            self.record(id, Some(raw.as_bytes()), &patched, actor);
         }
         Ok(patched)
     }
@@ -2035,7 +2100,12 @@ impl Vault {
     /// Appends `line` to the body of note `id` (created with a `# Tasks` heading when missing)
     /// under one vault lock, the frontmatter kept as `save_note` keeps it. Returns whether the
     /// note was created and the body written.
-    pub async fn append_task(&self, id: &str, line: &str) -> Result<(bool, String), VaultError> {
+    pub async fn append_task(
+        &self,
+        id: &str,
+        line: &str,
+        actor: &Actor,
+    ) -> Result<(bool, String), VaultError> {
         self.writable(id)?;
         let _guard = self.lock.lock().await;
         let path = self.note_path(id).await?;
@@ -2059,20 +2129,30 @@ impl Vault {
             expected_hash: None,
             create_only: false,
         };
-        let (created, _) = self.save_locked(id, save).await?;
+        let (created, _) = self.save_locked(id, save, actor).await?;
         Ok((created, body))
     }
 
     /// Body + frontmatter into one file, checked and written under the vault lock.
     /// Returns whether the note was created and the file written.
-    pub async fn save_note(&self, id: &str, save: Save<'_>) -> Result<(bool, String), VaultError> {
+    pub async fn save_note(
+        &self,
+        id: &str,
+        save: Save<'_>,
+        actor: &Actor,
+    ) -> Result<(bool, String), VaultError> {
         self.writable(id)?;
         let _guard = self.lock.lock().await;
-        self.save_locked(id, save).await
+        self.save_locked(id, save, actor).await
     }
 
     /// `save_note` for a caller that holds the vault lock.
-    async fn save_locked(&self, id: &str, save: Save<'_>) -> Result<(bool, String), VaultError> {
+    async fn save_locked(
+        &self,
+        id: &str,
+        save: Save<'_>,
+        actor: &Actor,
+    ) -> Result<(bool, String), VaultError> {
         let path = self.note_path(id).await?;
         let existing = match tokio::fs::read_to_string(&path).await {
             Ok(raw) => Some(raw),
@@ -2099,6 +2179,7 @@ impl Vault {
             let raw = keep_bom(had_bom, typed_note_file(text, save.body)?);
             write_atomic(&path, raw.as_bytes()).await?;
             self.index.note_changed(&path);
+            self.record(id, existing.as_deref().map(str::as_bytes), &raw, actor);
             return Ok((existing.is_none(), raw));
         }
         // The frontmatter block as written, but for the keys the save changes.
@@ -2134,6 +2215,7 @@ impl Vault {
         let raw = keep_bom(had_bom, raw);
         write_atomic(&path, raw.as_bytes()).await?;
         self.index.note_changed(&path);
+        self.record(id, existing.as_deref().map(str::as_bytes), &raw, actor);
         Ok((existing.is_none(), raw))
     }
 
@@ -2149,6 +2231,9 @@ impl Vault {
         };
         // Marked after the change: a list racing it must not consume the mark early.
         self.index.note_changed(&path);
+        if let (true, Some(history)) = (removed, &self.history) {
+            history.deleted(format!("{}.md", id.trim()), false);
+        }
         Ok(removed)
     }
 
@@ -2157,6 +2242,7 @@ impl Vault {
         &self,
         id: &str,
         new_id: &str,
+        actor: &Actor,
     ) -> Result<(String, Relinked), VaultError> {
         let (old, new) = (id.trim(), new_id.trim());
         if new.is_empty() || new == old {
@@ -2178,7 +2264,7 @@ impl Vault {
                 held,
                 (&from, &to, same),
                 (real.clone(), started),
-                Kind::Note,
+                (Kind::Note, actor),
             )
             .await?;
         // The index knows the path in its case on disk.
@@ -2212,6 +2298,7 @@ impl Vault {
         &self,
         folder: &str,
         new_folder: &str,
+        actor: &Actor,
     ) -> Result<(String, Relinked), VaultError> {
         let (old, new) = (folder.trim(), new_folder.trim());
         if old == new {
@@ -2248,7 +2335,12 @@ impl Vault {
             ));
         }
         let relinked = self
-            .relocate(held, (&from, &to, same), (real, started), Kind::Folder)
+            .relocate(
+                held,
+                (&from, &to, same),
+                (real, started),
+                (Kind::Folder, actor),
+            )
             .await?;
         self.index.tree_changed();
         Ok((self.indexed(&to).await.0, relinked))
@@ -2279,6 +2371,9 @@ impl Vault {
             }
             tokio::fs::remove_dir_all(&dir).await?;
             self.index.tree_changed();
+            if let Some(history) = &self.history {
+                history.deleted(folder.trim().trim_matches('/').to_string(), true);
+            }
             return Ok(());
         }
         let mut entries = tokio::fs::read_dir(&dir).await?;
@@ -2491,12 +2586,13 @@ impl Vault {
     }
 
     /// Writes a pulled file atomically (`fsio`), creating its folders; returns what is on disk
-    /// now. `held` is the vault lock.
+    /// now. `held` is the vault lock, `target` the sync target it came from.
     pub async fn sync_write(
         &self,
         _held: &OwnedMutexGuard<()>,
         rel: &str,
         bytes: &[u8],
+        target: &str,
     ) -> Result<SyncFile, VaultError> {
         let path = self.sync_path(rel)?;
         self.sync_target(&path).await?;
@@ -2505,11 +2601,24 @@ impl Vault {
             Some(parent) => !exists(parent).await?,
             None => false,
         };
+        // Versions are of notes only.
+        let note = self
+            .history
+            .as_ref()
+            .filter(|_| rel.trim().ends_with(".md"));
+        let old = match note {
+            Some(_) => tokio::fs::read(&path).await.ok(),
+            None => None,
+        };
         write_atomic(&path, bytes).await?;
         if new_folder {
             self.index.tree_changed();
         }
         self.index.note_changed(&path);
+        if let Some(history) = note {
+            let rel = rel.trim().to_string();
+            history.written(rel, old.as_deref(), bytes, &Actor::INSTANCE, Some(target));
+        }
         let meta = tokio::fs::symlink_metadata(&path).await?;
         Ok(SyncFile {
             path: rel.trim().to_string(),
@@ -2532,6 +2641,9 @@ impl Vault {
         let path = self.contained(path).await?;
         tokio::fs::remove_file(&path).await?;
         self.index.note_changed(&path);
+        if let Some(history) = &self.history {
+            history.deleted(rel.trim().to_string(), false);
+        }
         Ok(true)
     }
 }
@@ -2556,7 +2668,7 @@ mod tests {
         let held = vault.write_lock().lock_owned().await;
         // Outside the content roots, any file type.
         let file = vault
-            .sync_write(&held, "board/plan.canvas", b"{}")
+            .sync_write(&held, "board/plan.canvas", b"{}", "t")
             .await
             .unwrap();
         assert_eq!((file.path.as_str(), file.size), ("board/plan.canvas", 2));
@@ -2571,12 +2683,15 @@ mod tests {
             "/abs.md",
             ".DS_Store",
         ] {
-            assert!(vault.sync_write(&held, bad, b"x").await.is_err(), "{bad}");
+            assert!(
+                vault.sync_write(&held, bad, b"x", "t").await.is_err(),
+                "{bad}"
+            );
         }
         #[cfg(unix)]
         {
             let error = vault
-                .sync_write(&held, "linked/a.md", b"x")
+                .sync_write(&held, "linked/a.md", b"x", "t")
                 .await
                 .unwrap_err();
             assert!(
@@ -2626,7 +2741,10 @@ mod tests {
             .lock()
             .unwrap()
             .push((root.join("a.md"), "edited meanwhile\n"));
-        let (id, links) = vault.rename_note("old/n", "new/n").await.unwrap();
+        let (id, links) = vault
+            .rename_note("old/n", "new/n", &Actor::INSTANCE)
+            .await
+            .unwrap();
         assert_eq!(id, "new/n");
         assert_eq!((links.notes, links.links), (vec!["b".to_string()], 1));
         assert_eq!(links.skipped, [("a".to_string(), "changed")]);
@@ -2655,18 +2773,23 @@ mod tests {
         std::fs::write(root.join("bom.md"), "\u{feff}---\r\na: 1\r\n---\r\nOld\r\n").unwrap();
         std::fs::write(root.join("plain.md"), "Old\n").unwrap();
         vault
-            .write_note("bom", "---\r\na: 2\r\n---\r\nNew\r\n", None)
+            .write_note(
+                "bom",
+                "---\r\na: 2\r\n---\r\nNew\r\n",
+                None,
+                &Actor::INSTANCE,
+            )
             .await
             .unwrap();
         assert_eq!(read("bom.md"), "\u{feff}---\r\na: 2\r\n---\r\nNew\r\n");
         vault
-            .write_note("plain", "\u{feff}New\n", None)
+            .write_note("plain", "\u{feff}New\n", None, &Actor::INSTANCE)
             .await
             .unwrap();
         assert_eq!(read("plain.md"), "New\n");
         // A new file is written as given.
         vault
-            .write_note("new", "\u{feff}New\n", None)
+            .write_note("new", "\u{feff}New\n", None, &Actor::INSTANCE)
             .await
             .unwrap();
         assert_eq!(read("new.md"), "\u{feff}New\n");
@@ -2702,7 +2825,12 @@ mod tests {
         let read = vault.read_note("latin").await.unwrap();
         assert_eq!(read.content_hash, content_hash("# Caf\u{fffd}\n"));
         vault
-            .write_note("latin", "# Café\n", Some(&read.content_hash))
+            .write_note(
+                "latin",
+                "# Café\n",
+                Some(&read.content_hash),
+                &Actor::INSTANCE,
+            )
             .await
             .unwrap();
         assert_eq!(

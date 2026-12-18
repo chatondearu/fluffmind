@@ -83,6 +83,7 @@ use crate::auth::{self, Lock, Prompt, Secret, Solo, Store};
 use crate::config::{check_roots, is_loopback, VaultEntry};
 use crate::forward::ForwardAuth;
 use crate::github;
+use crate::history::History;
 use crate::mcp;
 use crate::prefs;
 use crate::snapshot::identity;
@@ -211,6 +212,9 @@ pub struct Config {
     /// it outside a container; it acts only where `AppState::cli_path` holds. Tests give it a
     /// temporary folder.
     pub cli_path: Option<crate::cli_path::CliPath>,
+    /// The version store (ADR-036); `<data_dir>/history.db` when unset, none without a data
+    /// dir.
+    pub history_db: Option<PathBuf>,
 }
 
 /// A change made through this API, sent on `GET /core/v1/events`. `change` is
@@ -251,6 +255,7 @@ pub(crate) struct AppState {
     snapshot_long: Option<(Duration, Duration)>,
     /// `fluffmind.db` for the snapshotters (table `git_identity`).
     identities: Option<Arc<Store>>,
+    history: Option<History>,
     ssh: PathBuf,
     manual_gap: Duration,
     tree_caps: (u64, u64),
@@ -426,6 +431,7 @@ impl AppState {
                     templates: e.templates.clone(),
                     modules: e.modules.clone(),
                     sync: e.sync.clone(),
+                    history_days: e.history_days,
                     ..entry.clone()
                 }
             });
@@ -438,12 +444,12 @@ impl AppState {
                 next.snapshots.insert(entry.id.clone(), snapshot.clone());
                 continue;
             }
-            let vault = Arc::new(Vault::open(
+            let vault = Vault::open(
                 &entry.path,
                 entry.content_roots.clone(),
                 self.moves.clone(),
                 self.folder_locks.as_ref(),
-            )?);
+            )?;
             let mut snapshot = Snapshotter::new(
                 entry.git,
                 self.git.clone(),
@@ -467,6 +473,16 @@ impl AppState {
             });
             if let Some((after, pause)) = self.snapshot_long {
                 snapshot = snapshot.with_long_writes(after, pause);
+            }
+            // The store names versions as the snapshotter names commits.
+            let vault = Arc::new(match &self.history {
+                Some(history) => vault.with_history(history, &entry.id, snapshot.who()),
+                None => vault,
+            });
+            if let Some(sink) = vault.history().cloned() {
+                snapshot = snapshot.with_session_end(Box::new(move |author| {
+                    sink.session_end(Some(author));
+                }));
             }
             if let Some(remote) = &entry.remote {
                 let data_dir = self
@@ -507,6 +523,10 @@ impl AppState {
                 snapshot.recover_at_open();
             }
             snapshot.check_waiting(opened);
+            // Sessions a crash left open end now.
+            if let Some(sink) = vault.history().filter(|_| opened) {
+                sink.session_end(None);
+            }
             // A list never installed drops it, which ends its update task too.
             snapshot.start_updates();
             next.open.insert(entry.id.clone(), vault);
@@ -541,6 +561,26 @@ impl AppState {
             *current = vaults;
         }
         self.syncs.refresh(&targets);
+        // At start, and at once when a retention changes.
+        self.prune_history();
+    }
+
+    /// Drops what each open vault's retention no longer keeps (ADR-036 § 8).
+    fn prune_history(&self) {
+        let Some(history) = &self.history else {
+            return;
+        };
+        let vaults = self.vaults();
+        let due: Vec<_> = vaults
+            .entries
+            .iter()
+            .filter_map(|e| {
+                let sink = vaults.open.get(&e.id)?.history()?;
+                Some((sink.vault(), e.history_retention()))
+            })
+            .collect();
+        drop(vaults);
+        history.prune(due);
     }
 
     /// The vault the UI edits when none is chosen: the first one configured.
@@ -808,6 +848,15 @@ impl AppState {
         for snapshot in snapshots {
             snapshot.shutdown().await;
         }
+        // Every writing session ends: the version store takes each author's notes.
+        if let Some(history) = &self.history {
+            for vault in self.vaults().open.values() {
+                if let Some(sink) = vault.history() {
+                    sink.session_end(None);
+                }
+            }
+            history.flush().await;
+        }
     }
 }
 
@@ -953,8 +1002,19 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
             .map(Arc::new),
         _ => None,
     };
+    // A store that does not open turns the history off, it does not stop the server.
+    let history = config
+        .history_db
+        .clone()
+        .or_else(|| config.data_dir.as_ref().map(|dir| dir.join("history.db")))
+        .and_then(|path| {
+            History::open(&path)
+                .inspect_err(|e| eprintln!("no note history: {e}"))
+                .ok()
+        });
     let state: Shared = Arc::new(AppState {
         vaults: RwLock::default(),
+        history,
         git: config.git,
         snapshot_idle: config.snapshot_idle,
         snapshot_long: config.snapshot_long,
@@ -1016,6 +1076,18 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
     });
     state.syncs.bind(Arc::downgrade(&state));
     state.install_vaults(state.open_vaults(config.vaults)?);
+    if let (Some(_), Ok(runtime)) = (&state.history, tokio::runtime::Handle::try_current()) {
+        let state = Arc::downgrade(&state);
+        runtime.spawn(async move {
+            loop {
+                tokio::time::sleep(crate::history::PRUNE_EVERY).await;
+                let Some(state) = state.upgrade() else {
+                    break;
+                };
+                state.prune_history();
+            }
+        });
+    }
     Ok(state)
 }
 
@@ -1133,6 +1205,15 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
                     && sync.starts_with("targets/")
                     && (sync.ends_with("/run") || sync.ends_with("/confirm")));
             let role = if writer { Role::Write } else { Role::Owner };
+            return Need::Vault(vault.to_string(), role);
+        }
+        // The version retention (ADR-036 § 9): readers see it, owners set it.
+        if let Some(vault) = rest.strip_suffix("/history/settings") {
+            let role = if read_or_write == Role::Read {
+                Role::Read
+            } else {
+                Role::Owner
+            };
             return Need::Vault(vault.to_string(), role);
         }
         // Grants and invitations of one vault.
@@ -1440,8 +1521,8 @@ pub(crate) async fn move_item(
     let (from, to) = (from.to_string(), to.to_string());
     tokio::spawn(async move {
         let (landed, links) = match folder {
-            true => vault.rename_folder(&from, &to).await?,
-            false => vault.rename_note(&from, &to).await?,
+            true => vault.rename_folder(&from, &to, &actor).await?,
+            false => vault.rename_note(&from, &to, &actor).await?,
         };
         state.pins_moved(&vault_id, &from, Some(&landed), folder);
         state.emit_moved(
@@ -1695,7 +1776,7 @@ async fn put_note(
         ));
     };
     // The hash of the file written (a BOM it had is kept).
-    let (created, raw) = vault.write_note(&id, content, None).await?;
+    let (created, raw) = vault.write_note(&id, content, None, &actor).await?;
     let (status, change) = if created {
         (StatusCode::CREATED, "created")
     } else {

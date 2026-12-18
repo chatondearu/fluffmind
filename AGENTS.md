@@ -438,6 +438,19 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   (a GitHub or Git `sync` vault), Settings → Vault the writer and "Claim writer…" (GitHub section,
   else under Git snapshots; `ShellClaimWriter`, helpers in `useGithubStatus`). Tests: `tests/single_writer.rs` (processes),
   `tests/github_vault.rs` (`a_claimed_writer_*`, `two_first_claims_*`).
+  Version store (`history.rs`, ADR-036, card history-1): `<data dir>/history.db` (0600; tables
+  `blob`, `vault`, `note`, `pending`, `version`, `trash`, `trash_file`) holds a version of each
+  note an author wrote when their session ends. `session.rs` is the one per-author clock
+  (ADR-035 § 4), held by the vault's `Snapshotter` for **every** vault: its end stores versions
+  and, with Git, commits the group; shutdown ends every session. One thread owns the database,
+  fed by a bounded channel (`try_send`: a save never waits; a full queue drops and logs). A
+  note write method of `Vault` takes the `&Actor` and hands the bytes it replaced to the store
+  (ADR-036 § 4: the last app writer's unversioned text is theirs, else `outside` /
+  `sync <target>`); moves and deletes are sent too. A vault id on another folder starts a new
+  history. Retention: `history_days` of the entry (`0` = all; absent = 30 with Git / GitHub,
+  else all), `GET|PUT /api/vaults/{vault}/history/settings` (PUT owners; never relayed), pruned
+  at start, on a vault edit and hourly, never a live note's latest version. No read route yet.
+  Tests: `tests/history.rs`, `history.rs` units.
   Attachments (`attachments.rs`, ADR-026, card A1a): the index also records png, jpg/jpeg, gif,
   webp, avif, svg and pdf files with their size (same walk, content roots and no-symlink rule as
   notes, plus no segment starting with `.`); `GET /api/attachments` lists them (`{ attachments:
