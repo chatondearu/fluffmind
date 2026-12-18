@@ -584,17 +584,8 @@ impl Store {
         Ok(())
     }
 
-    /// ADR-036 § 3. The vault lock is held while the operations already sent are applied and
-    /// the files read, so a write whose operation is still queued never reads as `outside`.
-    fn session_end(
-        &self,
-        rx: &Receiver<Op>,
-        later: &mut VecDeque<Op>,
-        vault: Arc<VaultCtx>,
-        author: Option<Author>,
-    ) -> rusqlite::Result<()> {
-        let held = vault.lock.blocking_lock();
-        let queued: Vec<Op> = later.drain(..).chain(rx.try_iter()).collect();
+    /// Applies the operations already sent that change what a version needs; the others wait.
+    fn apply_queued(&self, queued: Vec<Op>, later: &mut VecDeque<Op>) {
         for op in queued {
             match op {
                 op @ (Op::Written { .. } | Op::Moved { .. } | Op::Deleted { .. }) => {
@@ -605,6 +596,37 @@ impl Store {
                 op => later.push_back(op),
             }
         }
+    }
+
+    /// The live note `id` if it is still at `path`.
+    fn note_row(&self, id: i64, path: &str) -> rusqlite::Result<Option<Note>> {
+        let mut found = self.conn.prepare(
+            "SELECT id, path, written_hash, written_by, written_via FROM note WHERE id = ?1 AND path = ?2 AND deleted = 0",
+        )?;
+        let mut rows = found.query_map(params![id, path], |r| {
+            Ok(Note {
+                id: r.get(0)?,
+                path: r.get(1)?,
+                written_hash: r.get(2)?,
+                written_by: r.get(3)?,
+                written_via: r.get(4)?,
+            })
+        })?;
+        rows.next().transpose()
+    }
+
+    /// ADR-036 § 3 and § 5. The vault lock is held only to take what was sent so far and to
+    /// read the files (a write whose operation is still queued never reads as `outside`);
+    /// every store call runs outside it, so a save never waits on the store.
+    fn session_end(
+        &self,
+        rx: &Receiver<Op>,
+        later: &mut VecDeque<Op>,
+        vault: Arc<VaultCtx>,
+        author: Option<Author>,
+    ) -> rusqlite::Result<()> {
+        let queued: Vec<Op> = later.drain(..).chain(rx.try_iter()).collect();
+        self.apply_queued(queued, later);
         let row = self.vault_row(&vault)?;
         let only = author.map(author_key);
         let due: Vec<(String, Note)> = self
@@ -625,6 +647,10 @@ impl Store {
                 ))
             })?
             .collect::<rusqlite::Result<_>>()?;
+        // Under the lock: channel and file reads only. Writers send their operation while
+        // holding it, so every write the files show is in `after`.
+        let held = vault.lock.blocking_lock();
+        let after: Vec<Op> = rx.try_iter().collect();
         let read: Vec<(String, Note, Option<Vec<u8>>)> = due
             .into_iter()
             .map(|(author, note)| {
@@ -633,7 +659,13 @@ impl Store {
             })
             .collect();
         drop(held);
+        self.apply_queued(after, later);
         for (author, note, bytes) in read {
+            // The row as the late operations left it; a note moved or deleted meanwhile
+            // keeps its pending row for the next end.
+            let Some(note) = self.note_row(note.id, &note.path)? else {
+                continue;
+            };
             let theirs = note.written_by.as_ref() == Some(&author);
             if let Some(bytes) = bytes.filter(|_| theirs) {
                 let now = hash(&bytes);
@@ -763,6 +795,45 @@ mod tests {
                 (2, "agent helper".to_string(), new_hash("bob")),
             ]
         );
+    }
+
+    /// ADR-036 § 5: a session end never holds the vault lock while the store is busy.
+    #[test]
+    fn a_session_end_does_not_hold_the_vault_lock_while_the_store_is_busy() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("history.db");
+        let store = Store {
+            conn: connect(&db).unwrap(),
+            runtime: tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap(),
+        };
+        let vault = Arc::new(ctx(dir.path()));
+        // Another connection holds the write lock: the store's next write waits on it.
+        let blocker = Connection::open(&db).unwrap();
+        blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let mut later = VecDeque::new();
+        later.push_back(Op::Written {
+            vault: vault.clone(),
+            path: "n.md".into(),
+            old: None,
+            new_hash: hash(b"x"),
+            actor: Actor {
+                author: Author::Owner,
+                via: None,
+            },
+            sync: None,
+        });
+        let busy = vault.clone();
+        let worker = std::thread::spawn(move || {
+            let (_tx, rx) = sync_channel(1);
+            let _ = store.session_end(&rx, &mut later, busy, None);
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!worker.is_finished(), "the store should still be waiting");
+        assert!(vault.lock.try_lock().is_ok(), "a save would have waited");
+        blocker.execute_batch("ROLLBACK").unwrap();
+        worker.join().unwrap();
     }
 
     #[test]
