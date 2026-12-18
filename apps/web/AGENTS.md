@@ -150,7 +150,8 @@ a class in `server.rs::need` and a row in its route-table tests.
 
 - `useVaultTree` adds `usePages(vault)` (`GET /api/pages`) to the tree as `html` rows: a link to
   `htmlPagePath` (`/v/<vault>/p/<path>`), no menu, no drag. The route param is `page`, so the shell
-  takes it for neither a note nor an attachment.
+  takes it for neither a note nor an attachment. `useShell().fileMoved` follows it on a folder move
+  (the page list first) or delete.
 - `components/shell/HtmlPage.vue`: the label outside the frame, then an `iframe` with
   `utils/html-page.ts` `PAGE_SANDBOX` and `allow=""`. Never add `allow-same-origin` (it removes the
   sandbox on the app origin); no `postMessage` listener yet. Over `MAX_PAGE_BYTES`, no frame.

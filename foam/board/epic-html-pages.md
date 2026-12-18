@@ -46,6 +46,8 @@ slice, and public pages never get them.
 
 ## Deferred work
 
+- Desktop window and WebKitGTK checks, and what a page's downloads do there:
+  [[html-pages-desktop-window]].
 - Anonymous write (H11a), folder or file grants for accounts (H12a), publishing a note as a page,
   and a second origin (ADR-026, ADR-027) are non-goals in PRD-051. No cards.
 - The research row `html-pages-codemirror` is [[html-pages-edit]], not a separate card (H7b).

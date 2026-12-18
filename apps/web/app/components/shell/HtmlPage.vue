@@ -86,7 +86,7 @@ useViewTitle(() => missing.value ? t('media.missing.heading') : name.value)
 .html-page-frame {
   flex: 1;
   width: 100%;
-  min-height: 60vh;
+  min-height: var(--fm-page-frame-min-height);
   border: 0;
   background: var(--fm-surface);
 }

@@ -2,7 +2,7 @@
 // frame, what a page's script can reach, and the 25 MiB cap. Not a parity item: the prototype
 // has no HTML pages (like attachments.spec.ts). A team instance, so there is a session to reach.
 // It serves http://, where `connect-src https:` blocks the page's fetch before any request.
-import { truncateSync, writeFileSync } from 'node:fs'
+import { mkdirSync, truncateSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, freePort, TEAM_PASSWORD, test } from './parity'
 
@@ -63,6 +63,17 @@ test('html pages: tree row, sandboxed frame, size cap (card html-pages-view)', a
     await expect(inside.locator('#fetch')).toHaveText('blocked')
     await expect(inside.locator('#csp')).toHaveText('connect-src')
     expect(reached).toEqual([])
+
+    // The open page follows its folder when that moves (another client's move).
+    mkdirSync(path.join(vault, 'site'))
+    writeFileSync(path.join(vault, 'site/inner.html'), '<!doctype html><h1>Inner page</h1>')
+    await expect.poll(async () => (await (await page.request.get(`${url}/api/pages?vault=handbook`)).json()).pages.length).toBe(3)
+    await page.goto(`${url}/v/handbook/p/site/inner.html`)
+    await expect(inside.getByRole('heading', { name: 'Inner page' })).toBeVisible()
+    const moved = await page.request.patch(`${url}/api/folders/site?vault=handbook`, { data: { newPath: 'moved' } })
+    expect(moved.status()).toBe(200)
+    await expect(page).toHaveURL(`${url}/v/handbook/p/moved/inner.html`)
+    await expect(inside.getByRole('heading', { name: 'Inner page' })).toBeVisible()
 
     await page.goto(`${url}/v/handbook/p/huge.html`)
     await expect(page.getByRole('heading', { name: 'Page too large' })).toBeVisible()

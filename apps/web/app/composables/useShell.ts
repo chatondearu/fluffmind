@@ -10,6 +10,7 @@ import { refusedMessage } from '../utils/remotes'
 import { refreshAttachments } from './useAttachments'
 import { leaveRightPane } from './useLeaveGuard'
 import { flushVault, noteChanged, vaultChanged } from './useOpenNotes'
+import { refreshPages } from './usePages'
 import { vaultInfo } from './useVaults'
 import type { VaultInvalidateClientEvent } from './useVaultInvalidate'
 import { closeTab, movedTo, moveTabs, movesWith, openTab, type Tabs } from '../utils/shell'
@@ -115,14 +116,28 @@ export function useShell() {
   })
 
   /**
-   * A file or folder moved to `to` or went away (`null`): the media page showing a file in it
-   * follows to the new path, or goes to the vault home with the file's folder open.
+   * A file or folder moved to `to` or went away (`null`): the media or HTML page showing a file
+   * in it follows to the new path, or goes to the vault home with the file's folder open.
    */
-  function fileMoved(vault: string, from: string, to: string | null, folder: boolean) {
+  async function fileMoved(vault: string, from: string, to: string | null, folder: boolean) {
     void splitMoved(vault, from, to, folder, 'file')
-    const shown = currentFile.value
+    const { page } = route.params
+    const html = route.path.startsWith('/v/') && !!page
+    const shown = html
+      ? { vault: route.params.vault, id: Array.isArray(page) ? page.join('/') : String(page) }
+      : currentFile.value
     if (shown?.vault !== vault || !movesWith(shown.id, from, folder)) return
-    if (to !== null) return navigateTo(filePath(vault, movedTo(shown.id, from, to)), { replace: true })
+    if (to !== null) {
+      const next = movedTo(shown.id, from, to)
+      // The new path must be listed before the page looks for it, else "File not found".
+      if (html) {
+        const at = route.path
+        await refreshPages(vault)
+        // The user left, or the other call (answer and event) already followed.
+        if (route.path !== at) return
+      }
+      return navigateTo(html ? htmlPagePath(vault, next) : filePath(vault, next), { replace: true })
+    }
     const parent = parentFolder(shown.id)
     if (parent) setFolderExpanded(vault, parent, true)
     return navigateTo(`/v/${encodeURIComponent(vault)}`, { replace: true })

@@ -88,6 +88,7 @@
   --fm-note-max-width: 720px;
   --fm-settings-content-width: 880px;
   --fm-top-bar-height: 44px;
+  --fm-page-frame-min-height: 60vh;
 }
 
 :root[data-theme="dark"] {
