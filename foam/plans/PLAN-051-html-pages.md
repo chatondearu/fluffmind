@@ -200,7 +200,7 @@ creating a new `.html` file from the app, and rename / move / delete of a page f
 ## Tasks
 
 - [ ] [[../board/html-pages-view|html-pages-view]] index kind, `/api/pages`, CSP, iframe page, remote CSP, tests.
-- [ ] [[../board/html-pages-edit|html-pages-edit]] CodeMirror HTML mode, save route, ADR-030 amended.
+- [x] [[../board/html-pages-edit|html-pages-edit]] CodeMirror HTML mode, save route, ADR-030 amended.
 - [ ] [[../board/html-pages-share|html-pages-share]] `page_link` / `page_view`, `/s/` wrapper and view id, owner UI, guide.
 - [ ] [[../board/html-pages-bridge|html-pages-bridge]] `postMessage` bridge, per-file grants.
 - [ ] [[../board/html-pages-storage|html-pages-storage]] key-value storage with a quota.

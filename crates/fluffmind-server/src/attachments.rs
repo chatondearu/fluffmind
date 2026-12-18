@@ -317,7 +317,7 @@ fn io_error(e: std::io::Error) -> ApiError {
 
 /// `507 { error, reason: "tree-limit" }`: the upload would take a GitHub vault's tree over
 /// its caps (ADR-026 § 7).
-fn tree_limit() -> Response {
+pub(crate) fn tree_limit() -> Response {
     (
         StatusCode::INSUFFICIENT_STORAGE,
         Json(json!({

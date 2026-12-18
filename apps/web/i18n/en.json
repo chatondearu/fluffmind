@@ -228,6 +228,31 @@
     "workspaceSettings": "workspace settings"
   },
   "htmlPage": {
+    "edit": {
+      "edit": "Edit HTML",
+      "error": {
+        "conflict": "This page changed elsewhere. Your text is still here; reload to take the new version (your changes are dropped).",
+        "failed": "The page was not saved. Your text is still here.",
+        "gone": "This page was moved or deleted. Your text is still here, but it cannot be saved to this path.",
+        "tooLarge": "The page is larger than 25 MB, so it cannot be saved.",
+        "treeLimit": "The vault is at its size limit for a GitHub repository, so the page cannot grow.",
+        "unsupported": "This server is too old to save HTML pages."
+      },
+      "label": "HTML source of {name}",
+      "leaveBody": "Your changes to this page are not saved.",
+      "leaveTitle": "Leave without saving?",
+      "loading": "Loading the page source…",
+      "refused": {
+        "binary": "This page is not UTF-8 text, so it cannot be edited here. It stays viewable.",
+        "failed": "The page source did not load.",
+        "mixed": "This page mixes line endings (CRLF, LF or CR), so it cannot be edited here without rewriting them. It stays viewable."
+      },
+      "reload": "Reload",
+      "save": "Save",
+      "saving": "Saving…",
+      "unsaved": "Unsaved changes",
+      "view": "View page"
+    },
     "label": "{name} · HTML page, sandboxed",
     "tooLarge": {
       "body": "{path} is larger than 25 MB, so it is not shown.",

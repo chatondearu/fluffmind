@@ -22,7 +22,7 @@ use crate::index::{
     in_content_roots, read_lossy, real_parent, Graph, GraphNode, Index, NoteRead, NoteSummary,
     SearchHit, TaggedList, IGNORED_DIRS, MAX_NOTE_BYTES,
 };
-use crate::pages::is_page;
+use crate::pages::{is_page, MAX_PAGE};
 use crate::parser::{
     body_start, frontmatter_text, parse_note, patch_note_file, serialize_note_file,
     title_or_file_name,
@@ -216,6 +216,26 @@ pub(crate) fn patch_text(
 /// sha256 hex of a file's bytes: the `contentHash` of the save API.
 pub fn content_hash(raw: &str) -> String {
     format!("{:x}", Sha256::digest(raw.as_bytes()))
+}
+
+/// A page's `ETag` and `expectedContentHash`: sha256 hex of the bytes as stored.
+pub(crate) fn page_hash(raw: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(raw))
+}
+
+fn page_too_large() -> VaultError {
+    refused(413, "too-large", "The page is larger than 25 MB")
+}
+
+/// The `size` bytes of an opened page (a file growing meanwhile stays under the cap).
+pub(crate) async fn read_page(file: std::fs::File, size: u64) -> Result<Vec<u8>, VaultError> {
+    use tokio::io::AsyncReadExt;
+    let mut raw = Vec::with_capacity(size as usize);
+    tokio::fs::File::from_std(file)
+        .take(size)
+        .read_to_end(&mut raw)
+        .await?;
+    Ok(raw)
 }
 
 /// An agent write's precondition (PRD-052 § 1): the file must exist (`409 gone`) and still have
@@ -1558,6 +1578,45 @@ impl Vault {
             .await
             .map_err(std::io::Error::other)?
             .ok_or_else(not_found)
+    }
+
+    /// Saves an HTML page over itself (ADR-033, PRD-051 edit) with a note write's guards: inside
+    /// the content roots and indexed (no dot segment, no symlink), its BOM kept and never added.
+    /// Never creates: a missing page is `409 gone`, another content `409 conflict` (`Stale`).
+    /// `_held` is the vault lock, held by the caller around its own checks. Returns the new hash
+    /// and whether the file grew.
+    pub async fn write_page(
+        &self,
+        _held: &OwnedMutexGuard<()>,
+        rel: &str,
+        text: &str,
+        expected: &str,
+    ) -> Result<(String, bool), VaultError> {
+        self.writable(rel)?;
+        let path = join_relative(&self.root, rel, "Page path")?;
+        if let Err(e) = tokio::fs::symlink_metadata(&path).await {
+            if e.kind() == ErrorKind::NotFound {
+                return Err(refused(409, "gone", "The page was moved or deleted"));
+            }
+        }
+        let (file, meta) = self.open_page(rel).await?;
+        if meta.len() > MAX_PAGE {
+            return Err(page_too_large());
+        }
+        let current = read_page(file, meta.len()).await?;
+        let hash = page_hash(&current);
+        if !hash.eq_ignore_ascii_case(expected) {
+            return Err(VaultError::Stale(hash));
+        }
+        let had_bom = current.starts_with("\u{feff}".as_bytes());
+        let content = keep_bom(Some(had_bom), text.to_string());
+        // The cap counts what would be served (H8b).
+        if content.len() as u64 > MAX_PAGE {
+            return Err(page_too_large());
+        }
+        write_atomic(&path, content.as_bytes()).await?;
+        self.index.note_changed(&path);
+        Ok((page_hash(content.as_bytes()), content.len() > current.len()))
     }
 
     /// Every `.md` file under the templates folder `folder` (PRD-049 § 9 D12), indexed or not

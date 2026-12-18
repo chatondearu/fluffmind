@@ -1531,9 +1531,11 @@ async fn relay(
             true => method == Method::PATCH || method == Method::DELETE,
         };
     let page = path.starts_with("/api/pages/");
+    // A page save (PRD-051 edit) is the one page write.
+    let page_save = page && method == Method::PUT;
     let refused_method = (attachment && !read && !attachment_write)
         || (events && method != Method::GET)
-        || ((page || path == "/api/pages") && !read);
+        || ((page || path == "/api/pages") && !read && !page_save);
     if !RELAYED_METHODS.contains(&method) || refused_method {
         return refuse(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed");
     }
@@ -1597,7 +1599,13 @@ async fn relay(
     let workspace = agent.filter(|_| path == "/api/agent/workspace");
     let (parts, body) = request.into_parts();
     let head = parts.method == Method::HEAD;
-    let Ok(body) = axum::body::to_bytes(body, BODY_LIMIT).await else {
+    // A page save's JSON is larger than any other; the remote enforces the text cap.
+    let limit = if page_save {
+        pages::BODY_LIMIT
+    } else {
+        BODY_LIMIT
+    };
+    let Ok(body) = axum::body::to_bytes(body, limit).await else {
         return refuse(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large");
     };
     let client = match state.remotes.client(&row.origin) {
@@ -1623,7 +1631,7 @@ async fn relay(
             }
         }
         // A page runs script: its headers are this binary's, never the remote's (H13a).
-        (Ok(answer), None) if page && answer.status == 200 => {
+        (Ok(answer), None) if page && read && answer.status == 200 => {
             if answer.body.len() as u64 > pages::MAX_PAGE {
                 return pages::too_large().into_response();
             }

@@ -156,6 +156,21 @@ a class in `server.rs::need` and a row in its route-table tests.
   `utils/html-page.ts` `PAGE_SANDBOX` and `allow=""`. Never add `allow-same-origin` (it removes the
   sandbox on the app origin); no `postMessage` listener yet. Over `MAX_PAGE_BYTES`, no frame.
   Browser check: `e2e/parity/html-pages.spec.ts` (app only).
+- Editing (card html-pages-edit, ADR-030 amended): a writer (`rightsIn(...).write`, vaults loaded; a
+  reader or a remote vault that is not `online` gets no toggle and never loads the chunk) switches
+  `HtmlPage.vue` between View (the frame) and Edit (`components/shell/HtmlEditor.vue`, the second and
+  last component allowed to import CodeMirror besides `SourceEditor.vue`; its editor is
+  `utils/source-view/html.ts`, a lazy chunk with `@codemirror/lang-html`). The toggle and Save sit at
+  the top, below 768px after the content. The editor stays mounted (hidden) in View so unsaved text
+  and undo survive a switch; the frame is rebuilt on each switch back. It reads the page with
+  `$fetch.raw` as bytes (`ETag` = the base hash), decodes UTF-8 only (`decodePage`), and edits with the
+  file's own line ending (`lineEnding`, `EditorState.lineSeparator`, text read by `sliceDoc`); a file
+  that mixes line endings, or is not UTF-8, shows why and stays viewable. A failed chunk is a message,
+  never a textarea. Save is explicit (button, ⌘/Ctrl+S, `useLeaveGuard` + `onWindowClose`; no
+  autosave): `PUT` with the hash, the answer's `contentHash` is the next base; refusals are
+  `saveRefusal` → `htmlPage.edit.error.*` (a 409 offers Reload, which drops the edit), a relayed
+  remote failure is `ShellRemoteUnsaved` with Try again. A `page` event refreshes the pages list, not
+  the notes tree (`useVaultTree`). Tests: `utils/html-page.test.ts`, `utils/source-view/html.test.ts`.
 
 ## Note templates (PRD-049)
 

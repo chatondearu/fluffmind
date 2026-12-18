@@ -12,6 +12,11 @@ All notable changes to Fluffmind are listed here. The format follows
   sandboxed frame: its script runs, but it cannot reach your session or your notes. Its own
   network calls go to `https` addresses only. Files over 25 MB are not shown. Deleting a folder
   deletes the pages in it, like its notes and attachments.
+- **Edit an HTML page** (#377). A writer switches a page to Edit, changes its source in a code
+  editor (HTML, CSS and JavaScript highlighting) and saves it with Save or Ctrl/Cmd+S. The file is
+  written byte for byte: its line endings and byte order mark stay. A page that mixes line endings
+  or is not UTF-8 stays viewable but is not edited. A change made elsewhere meanwhile is refused,
+  never overwritten. Readers see no editor.
 
 ## [2.0.0-beta.9] - 2026-12-16
 

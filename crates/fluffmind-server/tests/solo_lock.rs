@@ -173,6 +173,11 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
         (get.clone(), "/api/pages", None),
         (get.clone(), "/api/pages/page.html", None),
         (Method::HEAD, "/api/pages/page.html", None),
+        (
+            Method::PUT,
+            "/api/pages/page.html",
+            Some(json!({ "text": "x", "expectedContentHash": "0" })),
+        ),
         (get.clone(), "/api/deployment-info", None),
         (
             Method::POST,

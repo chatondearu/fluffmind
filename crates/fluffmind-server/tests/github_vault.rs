@@ -484,6 +484,37 @@ async fn upload(f: &Fixture, vault: &str, name: &str, len: usize, announced: boo
     status
 }
 
+/// PRD-051 edit: a page save that grows the file stays within the tree caps too.
+#[tokio::test]
+async fn a_page_save_keeps_a_github_vault_within_its_tree_caps() {
+    let f = fixture_with(Duration::ZERO, Some((22 + 1024, 3)));
+    f.clone("notes", "auto").await;
+    tokio::task::yield_now().await;
+    f.git_status("notes", "check").await;
+    let page = f.path("vaults/notes/a.html");
+    write(&page, "one");
+    let hash = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest("one"));
+    let uri = "/api/pages/a.html?vault=notes";
+    let save = |text: String| {
+        let body = json!({ "text": text, "expectedContentHash": hash });
+        f.send(Method::PUT, uri, Some(body))
+    };
+    // The watcher may not have seen the new file yet.
+    let mut answer = save("x".repeat(2048)).await;
+    for _ in 0..100 {
+        if answer.0 != StatusCode::NOT_FOUND {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        answer = save("x".repeat(2048)).await;
+    }
+    assert_eq!(answer.0, StatusCode::INSUFFICIENT_STORAGE, "{}", answer.1);
+    assert_eq!(answer.1["reason"], "tree-limit");
+    assert_eq!(std::fs::read_to_string(&page).unwrap(), "one");
+    let (status, body) = save("two words".into()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
 /// ADR-026 § 7: an upload never takes a GitHub vault's tracked tree over its caps (lowered
 /// here): `HEAD` plus the uploads since the last commit; a commit refreshes the count.
 #[tokio::test]
