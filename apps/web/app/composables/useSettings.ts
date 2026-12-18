@@ -11,7 +11,7 @@ export function useMobile() {
   return useMediaQuery(NARROW_QUERY)
 }
 
-export type SettingsSection = 'appearance' | 'vault' | 'agents' | 'security' | 'modules' | 'servers' | 'team'
+export type SettingsSection = 'appearance' | 'vault' | 'agents' | 'security' | 'modules' | 'servers' | 'team' | 'account'
 
 /**
  * Settings (PRD-044 UI-9): the sections this session has, and the vault the Vault section
@@ -45,6 +45,8 @@ export async function useSettings() {
       list.push({ id: 'servers', label: t('settings.servers.title'), icon: 'i-lucide-server' })
     if (team.value && (admin.value || owns.value))
       list.push({ id: 'team', label: t('settings.team.title'), icon: 'i-lucide-users' })
+    // Last: every session has it, and the prototype (screenshots) does not.
+    list.push({ id: 'account', label: t('settings.account.title'), icon: 'i-lucide-user' })
     return list
   })
   return { vault, vaults, sections, team, admin, session }

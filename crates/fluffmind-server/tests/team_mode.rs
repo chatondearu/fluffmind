@@ -388,8 +388,64 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
             (Method::GET, "/api/modules".into(), None),
             // Card A4: Settings → Agents' list (the vaults one owns).
             (Method::GET, "/api/agent/vaults".into(), None),
+            // PRD-053 Q1: one's own commit identity.
+            (Method::GET, "/api/account/git-identity".into(), None),
+            (
+                Method::PUT,
+                "/api/account/git-identity".into(),
+                Some(json!({ "name": who, "email": format!("{who}@git.example") })),
+            ),
         ],
     }
+}
+
+/// PRD-053 Q1: each member reads and sets their own commit identity, never another's; bad
+/// input is a 400 that stores nothing.
+#[tokio::test]
+async fn members_set_their_own_commit_identity_only() {
+    let fixture = team();
+    let app = &fixture.app;
+    let reader = sign_in(app, "reader").await;
+    let writer = sign_in(app, "writer").await;
+    let uri = "/api/account/git-identity";
+    let get = |cookie: String| async move {
+        let answer = call(app, request(&Method::GET, uri, None, Some(&cookie))).await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+        answer.json()
+    };
+    let put = |body: Value, cookie: String| async move {
+        call(app, request(&Method::PUT, uri, Some(body), Some(&cookie))).await
+    };
+
+    let first = get(reader.clone()).await;
+    assert_eq!(first["name"], "");
+    assert_eq!(first["repositories"], json!([]));
+    let pseudonym = first["pseudonym"].clone();
+
+    let set = json!({ "name": "Reader R", "email": "r@users.noreply.github.com" });
+    // A `user` in the body names nobody else.
+    let mut body = set.clone();
+    body["user"] = json!(fixture.ids["writer"]);
+    assert_eq!(put(body, reader.clone()).await.status, StatusCode::OK);
+    assert_eq!(get(reader.clone()).await["name"], set["name"]);
+    let other = get(writer).await;
+    assert_eq!(other["name"], "");
+    assert_ne!(other["pseudonym"], pseudonym);
+
+    for bad in [
+        json!({ "name": "A", "email": "nope" }),
+        json!({ "name": "A <x>", "email": "a@b" }),
+        json!({ "name": "A\n", "email": "a@b" }),
+        json!({ "name": "A" }),
+    ] {
+        let answer = put(bad.clone(), reader.clone()).await;
+        assert_eq!(answer.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    assert_eq!(get(reader.clone()).await["email"], set["email"]);
+
+    let cleared = put(json!({ "name": "", "email": "" }), reader).await;
+    assert_eq!(cleared.json()["name"], "");
+    assert_eq!(cleared.json()["pseudonym"], pseudonym);
 }
 
 #[tokio::test]

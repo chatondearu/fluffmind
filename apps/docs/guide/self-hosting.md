@@ -75,6 +75,12 @@ rebase and push to `origin`). The binary never creates a nested repository; `git
 `git init` of a folder that is in no repository. A `sync` remote needs a credential for the
 container user (`fluffmind`, uid 1001): a deploy key or a credential helper.
 
+Each author's changes are committed apart. Settings → Account → **Commit identity** sets the name
+and email on your commits, for example your GitHub `…@users.noreply.github.com` address. Without
+one, the solo owner's commits use the repository's own `user.name` / `user.email` if set; else
+FluffMind makes a stable pseudonym. Your account email is never used. The identity belongs to this
+server: a remote server has its own.
+
 ## A vault from a GitHub repository
 
 Admins add one from the app: vault menu → **Add vault…** → **Git remote**.

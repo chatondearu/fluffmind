@@ -377,6 +377,12 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
             "/api/lock",
             Some(json!({ "mode": "pin", "secret": "999999" })),
         ),
+        (get.clone(), "/api/account/git-identity", None),
+        (
+            Method::PUT,
+            "/api/account/git-identity",
+            Some(json!({ "name": "pwned", "email": "a@b" })),
+        ),
         (get.clone(), "/api/sessions", None),
         (Method::DELETE, "/api/sessions/x", None),
         (Method::POST, "/api/sessions/revoke-all", None),

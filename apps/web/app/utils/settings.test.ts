@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentService, CliPath } from './settings'
-import { cliHelp, cliRefusal, device, filterPeople, isoDay, parseRoots, pickVault, serviceHelp, serviceSettled, span, toMillis, vaultsOfTeam } from './settings'
+import { cliHelp, cliRefusal, device, filterPeople, identityErrors, isoDay, parseRoots, pickVault, serviceHelp, serviceSettled, span, toMillis, vaultsOfTeam } from './settings'
+
+describe('identityErrors', () => {
+  it('accepts both empty or a name and a local@domain', () => {
+    expect(identityErrors('', ' ')).toEqual({ name: false, email: false })
+    expect(identityErrors(' Ada ', '1+ada@users.noreply.github.com ')).toEqual({ name: false, email: false })
+  })
+  it('points at the field the binary would refuse', () => {
+    expect(identityErrors('Ada', '')).toEqual({ name: false, email: true })
+    expect(identityErrors('', 'a@b')).toEqual({ name: true, email: false })
+    expect(identityErrors('A <x>', 'a@b@c')).toEqual({ name: true, email: true })
+    expect(identityErrors('...', 'a b@c')).toEqual({ name: true, email: true })
+    expect(identityErrors('a'.repeat(101), 'a@b\n')).toEqual({ name: true, email: true })
+  })
+})
 
 describe('toMillis', () => {
   it('reads unix seconds and ISO strings', () => {

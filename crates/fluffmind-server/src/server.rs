@@ -85,6 +85,7 @@ use crate::forward::ForwardAuth;
 use crate::github;
 use crate::mcp;
 use crate::prefs;
+use crate::snapshot::identity;
 use crate::snapshot::{Actor, Author, Change, Remote, Snapshotter, Status, Via};
 use crate::team::{self, Member, Role, Team};
 use crate::vault::{MoveOptions, Relinked, Vault, VaultError};
@@ -395,6 +396,16 @@ impl AppState {
 
     pub(crate) fn vault_entries(&self) -> Vec<VaultEntry> {
         self.vaults().entries.clone()
+    }
+
+    /// Each open vault's snapshotter, in `fluffmind.toml` order.
+    pub(crate) fn snapshotters(&self) -> Vec<(String, Arc<Snapshotter>)> {
+        let vaults = self.vaults();
+        vaults
+            .entries
+            .iter()
+            .filter_map(|e| Some((e.id.clone(), vaults.snapshots.get(&e.id)?.clone())))
+            .collect()
     }
 
     pub(crate) fn vault_ids(&self) -> Vec<String> {
@@ -843,6 +854,10 @@ pub fn router_with_handle(config: Config) -> Result<(Router, Handle), String> {
         .route_service("/api/mcp", mcp::http_service(state.clone()))
         .route("/api/lock", put(auth::set_lock))
         .route("/api/session", get(session))
+        .route(
+            "/api/account/git-identity",
+            get(identity::get_identity).put(identity::put_identity),
+        )
         .route("/api/vaults", get(list_vaults))
         .route("/health", get(health))
         .route("/core/v1/events", get(events))
@@ -1153,9 +1168,11 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
     if path == "/api" || path.starts_with("/api/") {
         return match path {
             // `/api/modules`: each account sees the modules of the vaults it reads.
-            "/api/session" | "/api/vaults" | "/api/account/password" | "/api/modules" => {
-                Need::Signed
-            }
+            "/api/session"
+            | "/api/vaults"
+            | "/api/account/password"
+            | "/api/account/git-identity"
+            | "/api/modules" => Need::Signed,
             // Unknown routes (404): only an admin learns that, others get 403.
             _ => Need::Admin,
         };
