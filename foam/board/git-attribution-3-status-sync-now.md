@@ -1,8 +1,8 @@
 ---
 title: "feat(web): live Git status, Modified not synced, sync now on click"
-status: ready
+status: in-progress
 priority: P1
-updated: 2026-12-17
+updated: 2026-12-18
 github_issue: 366
 blocked_by: [git-attribution-1-server]
 ---

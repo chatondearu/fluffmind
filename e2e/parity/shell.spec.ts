@@ -136,7 +136,17 @@ test(...item('shell.footer', 'footer: Settings, theme toggle, Lock when set, sna
   await expect(sb.getByRole('link', { name: 'Settings' })).toBeVisible({ timeout: UNLOCK_TIMEOUT })
   await expect(sb.getByRole('button', { name: 'Dark theme' })).toBeVisible()
   await expect(sb.getByRole('button', { name: 'Lock' })).toBeVisible()
-  await expect(sb.getByTestId('snapshot-status')).toContainText(/Snapshot/)
+  const status = sb.getByTestId('snapshot-status')
+  await expect(status).toContainText(/Snapshot|Modified, not synced/)
+  // PRD-053 R2 a: with Git on and the owner writing, the row is the sync-now button; one click
+  // saves a snapshot (a second one within the gap shows the wait, no error).
+  if (await status.evaluate(el => el.tagName) === 'BUTTON') {
+    await expect(status).toHaveAccessibleName(/Sync now/)
+    await status.click()
+    await expect(status).toContainText('Snapshot saved')
+    await status.click()
+    await expect(status).toContainText(/Try again in \d+ s|Snapshot saved/)
+  }
   await sb.getByRole('button', { name: 'Lock' }).click()
   await expect(page.getByRole('heading', { name: 'Unlock FluffMind' })).toBeVisible()
 })

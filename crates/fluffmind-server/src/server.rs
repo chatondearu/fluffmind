@@ -154,9 +154,9 @@ pub struct Config {
     pub snapshot_long: Option<(Duration, Duration)>,
     /// The `ssh` program GitHub vaults use (`FLUFFMIND_GIT_SSH`); `ssh` on `PATH` when unset.
     pub ssh: Option<PathBuf>,
-    /// Least time between two "Check now" (or "Apply") of a GitHub vault
+    /// Least time between two "Snapshot now", "Check now" (or "Apply") of a vault
     /// (`snapshot::DEFAULT_MANUAL_GAP` when unset; tests shorten it).
-    pub github_manual_gap: Option<Duration>,
+    pub manual_gap: Option<Duration>,
     /// The tree caps (bytes, files) uploads to a GitHub vault must keep
     /// (`snapshot::MAX_TREE_BYTES`, `MAX_TREE_FILES` when unset; tests lower them).
     pub tree_caps: Option<(u64, u64)>,
@@ -252,7 +252,7 @@ pub(crate) struct AppState {
     /// `fluffmind.db` for the snapshotters (table `git_identity`).
     identities: Option<Arc<Store>>,
     ssh: PathBuf,
-    github_manual_gap: Duration,
+    manual_gap: Duration,
     tree_caps: (u64, u64),
     moves: MoveOptions,
     folder_locks: Option<crate::writer::FolderLocks>,
@@ -453,6 +453,7 @@ impl AppState {
                 vault.write_lock(),
             )
             .with_instance(self.instance.clone())
+            .with_manual_gap(self.manual_gap)
             .with_authors(&entry.id, self.identities.clone())
             .with_after_run({
                 let (events, id) = (self.events.clone(), entry.id.clone());
@@ -489,7 +490,6 @@ impl AppState {
                         update: remote.update,
                         interval: Duration::from_secs(remote.interval_minutes * 60),
                         env,
-                        manual_gap: self.github_manual_gap,
                         tree_caps: self.tree_caps,
                     },
                     on_change,
@@ -960,8 +960,8 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
         snapshot_long: config.snapshot_long,
         identities,
         ssh: config.ssh.unwrap_or_else(|| PathBuf::from("ssh")),
-        github_manual_gap: config
-            .github_manual_gap
+        manual_gap: config
+            .manual_gap
             .unwrap_or(crate::snapshot::DEFAULT_MANUAL_GAP),
         tree_caps: config.tree_caps.unwrap_or((
             crate::snapshot::MAX_TREE_BYTES,

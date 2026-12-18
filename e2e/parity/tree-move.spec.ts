@@ -298,7 +298,15 @@ test('drag and drop: a note onto a folder, a folder onto the root, never into it
   const { instance } = await start(page.request, out, DRAG_NOTES, { 'dd/photo.png': PNG })
   const vault = path.join(out, 'vaults/handbook')
   const git = (...args: string[]) => spawnSync('git', ['-C', vault, ...args], { encoding: 'utf8' }).stdout.trim()
-  const snapshot = async () => expect((await page.request.post(`${instance.url}/api/sync/snapshot?vault=handbook`, { data: {} })).ok()).toBe(true)
+  // A second snapshot within the server's 10 s gap is a 429: wait its `retryAfter` and ask again.
+  const snapshot = async () => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const res = await page.request.post(`${instance.url}/api/sync/snapshot?vault=handbook`, { data: {} })
+      if (res.status() !== 429) return expect(res.ok()).toBe(true)
+      await page.waitForTimeout(((await res.json()).retryAfter ?? 10) * 1000)
+    }
+    expect(false, 'snapshot kept answering 429').toBe(true)
+  }
   const row = (p: string) => tree(page).locator(`[data-path="${p}"]`)
   try {
     const { url } = instance

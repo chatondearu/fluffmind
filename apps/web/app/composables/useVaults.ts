@@ -1,4 +1,4 @@
-import { reactive } from 'vue'
+import { getCurrentScope, onScopeDispose, reactive } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import type { RemoteServer, RemoteStatus } from '../utils/remotes'
@@ -76,10 +76,30 @@ export async function endSession() {
 
 export interface SnapshotStatus { mode: string, status: 'off' | 'unavailable' | 'clean' | 'pending' | 'diverged' | 'foreign-writer' | 'error' }
 
+/** At most one status read this often (`refresh`): a burst of vault events asks once. */
+const STATUS_GAP_MS = 2000
+
 /** A vault's Git snapshot status (sidebar footer) and its words, updated by "Snapshot now". */
 export function useSnapshotStatus(vault: string) {
   const { t } = useI18n()
   const status = useState<SnapshotStatus | undefined>(`snapshot:${vault}`, () => undefined)
+  let last = Number.NEGATIVE_INFINITY
+  let timer: ReturnType<typeof setTimeout> | undefined
+  async function load() {
+    last = Date.now()
+    status.value = (await $fetch<{ snapshot?: SnapshotStatus }>(vaultApi(vault, 'sync-status')).catch(() => null))?.snapshot
+  }
+  /** Reads the status now, or once the gap since the last read has passed (never dropped). */
+  function refresh() {
+    if (timer) return
+    const wait = last + STATUS_GAP_MS - Date.now()
+    if (wait <= 0) return void load()
+    timer = setTimeout(() => {
+      timer = undefined
+      void load()
+    }, wait)
+  }
+  if (getCurrentScope()) onScopeDispose(() => clearTimeout(timer))
   const label = computed(() => {
     const s = status.value
     if (!s) return ''
@@ -93,7 +113,7 @@ export function useSnapshotStatus(vault: string) {
       'error': t('sync.snapshot.error'),
     }[s.status]
   })
-  return { status, label }
+  return { status, label, refresh }
 }
 
 /** A vault of the session as `/api/vaults` gave it, without fetching (none before it answers). */

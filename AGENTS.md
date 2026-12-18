@@ -99,7 +99,7 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   snapshot commits are never signed. A `sync` / GitHub vault pushes at once when the remote did not move; else it brings
   remote commits in only once nothing is pending, by an in-memory replay (`replay.rs`, Git ≥
   2.40, never `git rebase`, never a conflict marker) with a journaled checkout
-  (`<git dir>/fluffmind-replay`, recovered before any commit). Every run emits SSE `snapshot`. Since R4a it is
+  (`<git dir>/fluffmind-replay`, recovered before any commit). Every run emits SSE `snapshot`. `POST /api/sync/snapshot` runs at most once per 10 s per vault (`Snapshotter::manual_slot`, `Manual::Snapshot`, `Config::manual_gap`; else `429 { retryAfter }`); the sidebar's status row is then a Sync now button (`VaultSidebar.vue`, card git-attribution-3) while it shows Git's own state and the user can write, and refetches `sync-status` on vault events (≤ 1 per 2 s). Since R4a it is
   the front door: the Nuxt SPA (`ssr: false`, `nuxi generate` output
   embedded by `rust-embed` from `apps/web/.output/public`; debug builds read the folder)
   and the UI's `/api/*` (`api.rs`, Node's shapes, on the vault the call names with `?vault=`

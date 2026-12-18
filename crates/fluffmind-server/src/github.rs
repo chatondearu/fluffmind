@@ -812,12 +812,12 @@ async fn claim_writer(
 }
 
 /// 429 with `Retry-After` (whole seconds, at least 1).
-fn too_soon(wait: Duration) -> Response {
+pub(crate) fn too_soon(wait: Duration) -> Response {
     let seconds = wait.as_secs() + 1;
     (
         StatusCode::TOO_MANY_REQUESTS,
         [(header::RETRY_AFTER, seconds.to_string())],
-        Json(json!({ "error": "GitHub was asked a moment ago: try again shortly", "retryAfter": seconds })),
+        Json(json!({ "error": "Asked a moment ago: try again shortly", "retryAfter": seconds })),
     )
         .into_response()
 }
