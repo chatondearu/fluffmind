@@ -41,7 +41,7 @@ export default tseslint.config(
     rules: {
       'no-restricted-imports': ['error', { patterns: [{
         group: ['@codemirror/*', '@lezer/*'],
-        message: 'CodeMirror is imported only by apps/web SourceEditor.vue and utils/source-view/ (ADR-030 § 1).',
+        message: 'CodeMirror is imported only by apps/web SourceEditor.vue, HtmlEditor.vue and utils/source-view/ (ADR-030 § 1).',
       }] }],
     },
   },

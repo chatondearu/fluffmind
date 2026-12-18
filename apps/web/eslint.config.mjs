@@ -16,14 +16,15 @@ export default withNuxt(
     plugins: { fluffmind },
     rules: { 'fluffmind/no-raw-tokens': 'error' },
   },
-  // ADR-030 § 1: CodeMirror is the Markdown source view's, and only there.
+  // ADR-030 § 1 (amended for card html-pages-edit): CodeMirror is the source views' only, and
+  // only there: SourceEditor.vue, then HtmlEditor.vue (the HTML page editor), and utils/source-view/.
   {
     files: ['app/**/*.{ts,vue}'],
-    ignores: ['app/components/shell/SourceEditor.vue', 'app/utils/source-view/**'],
+    ignores: ['app/components/shell/SourceEditor.vue', 'app/components/shell/HtmlEditor.vue', 'app/utils/source-view/**'],
     rules: {
       'no-restricted-imports': ['error', { patterns: [{
         group: ['@codemirror/*', '@lezer/*'],
-        message: 'CodeMirror is imported only by SourceEditor.vue and utils/source-view/ (ADR-030 § 1).',
+        message: 'CodeMirror is imported only by SourceEditor.vue, HtmlEditor.vue and utils/source-view/ (ADR-030 § 1).',
       }] }],
     },
   },

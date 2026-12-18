@@ -228,6 +228,31 @@
     "workspaceSettings": "paramètres workspace"
   },
   "htmlPage": {
+    "edit": {
+      "edit": "Modifier le HTML",
+      "error": {
+        "conflict": "Cette page a changé ailleurs. Votre texte est toujours là ; rechargez pour prendre la nouvelle version (vos changements sont perdus).",
+        "failed": "La page n’a pas été enregistrée. Votre texte est toujours là.",
+        "gone": "Cette page a été déplacée ou supprimée. Votre texte est toujours là, mais il ne peut pas être enregistré à ce chemin.",
+        "tooLarge": "La page dépasse 25 Mo : elle ne peut pas être enregistrée.",
+        "treeLimit": "Le vault a atteint sa limite de taille pour un dépôt GitHub : la page ne peut pas grossir.",
+        "unsupported": "Ce serveur est trop ancien pour enregistrer des pages HTML."
+      },
+      "label": "Source HTML de {name}",
+      "leaveBody": "Vos changements à cette page ne sont pas enregistrés.",
+      "leaveTitle": "Quitter sans enregistrer ?",
+      "loading": "Chargement de la source de la page…",
+      "refused": {
+        "binary": "Cette page n’est pas du texte UTF-8 : elle ne peut pas être modifiée ici. Elle reste affichable.",
+        "failed": "La source de la page ne s’est pas chargée.",
+        "mixed": "Cette page mélange les fins de ligne (CRLF, LF ou CR) : elle ne peut pas être modifiée ici sans les réécrire. Elle reste affichable."
+      },
+      "reload": "Recharger",
+      "save": "Enregistrer",
+      "saving": "Enregistrement…",
+      "unsaved": "Modifications non enregistrées",
+      "view": "Voir la page"
+    },
     "label": "{name} · page HTML, isolée",
     "tooLarge": {
       "body": "{path} dépasse 25 Mo : la page n’est pas affichée.",

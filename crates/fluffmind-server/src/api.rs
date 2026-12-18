@@ -397,6 +397,11 @@ async fn events(
                             event["reason"] = "attachment".into();
                             event["path"] = path.into();
                         }
+                        // An HTML page saved (PRD-051 edit): the SPA refreshes its page list.
+                        Some(path) if change.change == "page" => {
+                            event["reason"] = "page".into();
+                            event["path"] = path.into();
+                        }
                         // A sync target's status changed (ADR-031 § 2): `target` is its id.
                         Some(target) if change.change == "sync" => {
                             event["reason"] = "sync".into();

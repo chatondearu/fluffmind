@@ -366,6 +366,12 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
                 format!("/api/attachments?vault=handbook&name=up-{who}.png"),
                 None,
             ),
+            // PRD-051 edit: so does a page save (the text it already holds, so it repeats).
+            (
+                Method::PUT,
+                "/api/pages/page.html?vault=handbook".into(),
+                Some(page_save()),
+            ),
             // ADR-029 § 3: a move follows it too.
             (
                 Method::PATCH,
@@ -446,6 +452,13 @@ async fn members_set_their_own_commit_identity_only() {
     let cleared = put(json!({ "name": "", "email": "" }), reader).await;
     assert_eq!(cleared.json()["name"], "");
     assert_eq!(cleared.json()["pseudonym"], pseudonym);
+}
+
+/// A save of the fixture's `page.html` with what it holds.
+fn page_save() -> Value {
+    let page = "<p>page</p>";
+    let hash = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(page));
+    json!({ "text": page, "expectedContentHash": hash })
 }
 
 #[tokio::test]
@@ -2339,6 +2352,13 @@ async fn a_device_credential_gets_the_ui_vault_routes_only() {
         let uri = format!("/api/pages/page.html?vault={vault}");
         let page = bearer(&Method::GET, &uri, None, &reader);
         assert_eq!(call(app, page).await.status, expected, "{vault}");
+    }
+    // A page save follows the account's write role too.
+    let writer = device_of(app, "writer").await;
+    for (token, expected) in [(&reader, StatusCode::FORBIDDEN), (&writer, StatusCode::OK)] {
+        let uri = "/api/pages/page.html?vault=handbook";
+        let save = bearer(&Method::PUT, uri, Some(page_save()), token);
+        assert_eq!(call(app, save).await.status, expected);
     }
     let archive = bearer(
         &Method::GET,

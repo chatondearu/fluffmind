@@ -570,7 +570,7 @@ impl AppState {
         let id = id.map(|id| id.trim().to_string());
         // What the event changed on disk: a note by its id, an attachment by its path.
         let path = id.as_deref().and_then(|id| match change {
-            "attachment" => Some(id.to_string()),
+            "attachment" | "page" => Some(id.to_string()),
             "created" | "changed" | "deleted" => Some(format!("{id}.md")),
             _ => None,
         });

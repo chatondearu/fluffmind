@@ -487,7 +487,16 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   (ADR-033's CSP `sandbox allow-scripts allow-forms allow-downloads; …`, never
   `allow-same-origin`); `remote::proxy` sets the same ones itself, never the remote's. Over 25 MiB
   → 413 before any byte. Opened by `Vault::open_page` (indexed, `O_NOFOLLOW`). The attachment
-  route does not serve them. A recursive folder delete takes them with the folder, as notes and
+  route does not serve them. Card html-pages-edit (ADR-030 amended, ADR-033 H7b): `GET` answers an
+  `ETag` (sha-256 hex of the stored bytes), and `PUT /api/pages/{*path}` `{ text, expectedContentHash }`
+  → `{ contentHash }` (`Need::Ui(Write)`, a device credential with the write role too, relayed to a
+  remote vault with `pages::BODY_LIMIT` as its body bound: two times the cap for JSON escapes, plus
+  1 MiB) saves through `Vault::write_page` under the vault's write lock: a content root and a
+  non-symlink, non-dot indexed page only (else the note write's 400 / 404), a mismatch `409
+  conflict` + `contentHash`, a missing page `409 gone` (never created), over 25 MiB `413 too-large`
+  with nothing written, the BOM kept and never added, an atomic write, event `page` (`reason:
+  "page"` + `path`; the SPA does not refetch notes for it), and on a GitHub vault `507 tree-limit`
+  when the page grows past `Snapshotter::tree_room`. A recursive folder delete takes them with the folder, as notes and
   attachments (maintainer, 2026-12-17), and its confirm counts them among the files. Tests:
   `tests/pages.rs`, `tests/move_guards.rs`, `e2e/parity/html-pages.spec.ts`.
   Moves (ADR-028 § 6–7, card M1a; `/api` and `/core/v1` alike, `vault.rs`): `rename_note` /

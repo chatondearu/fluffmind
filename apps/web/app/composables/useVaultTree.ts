@@ -141,7 +141,8 @@ export function useVaultTree(vault: MaybeRefOrGetter<string>, onEvent?: (event: 
       refreshAttachments(toValue(vault))
       refreshPages(toValue(vault))
     }
-    if (event.reason !== 'attachment') void refresh()
+    // A page save (`page`) changes no note either.
+    if (event.reason !== 'attachment' && event.reason !== 'page') void refresh()
     onEvent?.(event)
   })
 

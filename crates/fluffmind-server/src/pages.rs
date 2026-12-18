@@ -3,22 +3,28 @@
 //! `read` role on the UI vault (`?vault=`). A page runs its own script, so it is only ever
 //! answered with `HEADERS`: a sandbox without `allow-same-origin`, hence an opaque origin that
 //! holds no session. Not an attachment: `attachments::TYPES` and its CSP stay as they are.
+//! A writer saves one with `PUT` (PRD-051 edit), over the hash its `GET` gave as `ETag`.
 
-use axum::body::Body;
-use axum::extract::Path as UrlPath;
+use axum::body::{Body, Bytes};
+use axum::extract::rejection::BytesRejection;
+use axum::extract::{DefaultBodyLimit, Path as UrlPath, State};
 use axum::http::{header, HeaderName, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use serde_json::{json, Value};
-use tokio::io::AsyncReadExt;
-use tokio_util::io::ReaderStream;
 
 use crate::api::Ui;
-use crate::server::{ApiError, Shared};
+use crate::server::{json_body, required_str, ApiError, Shared};
+use crate::snapshot::Actor;
+use crate::vault::{page_hash, read_page};
 
-/// The most a page may weigh to be served (ADR-033, H8b).
+/// The most a page may weigh to be served or saved (ADR-033, H8b).
 pub(crate) const MAX_PAGE: u64 = 25 * 1024 * 1024;
+
+/// The most a save's JSON body may hold: `MAX_PAGE` of text with room for JSON escaping. A text
+/// dense in `\u` escapes (control characters) can reach it below `MAX_PAGE`.
+pub(crate) const BODY_LIMIT: usize = 2 * MAX_PAGE as usize + 1024 * 1024;
 
 /// `GET /api/pages` answers at most this many (`truncated` says when more exist).
 const MAX_LISTED: usize = 20_000;
@@ -41,9 +47,12 @@ pub(crate) const HEADERS: [(HeaderName, &str); 6] = [
 ];
 
 pub(crate) fn routes() -> Router<Shared> {
-    Router::new()
-        .route("/api/pages", get(list))
-        .route("/api/pages/{*path}", get(serve))
+    Router::new().route("/api/pages", get(list)).route(
+        "/api/pages/{*path}",
+        get(serve)
+            .put(save)
+            .layer(DefaultBodyLimit::max(BODY_LIMIT)),
+    )
 }
 
 /// A vault-relative path the index records as a page: `.html` / `.htm` (any case) and no
@@ -74,22 +83,61 @@ async fn list(Ui(_, vault): Ui) -> Result<Json<Value>, ApiError> {
     Ok(Json(json!({ "pages": pages, "truncated": truncated })))
 }
 
-/// One page, streamed from the handle `Vault::open_page` opened; its size is read on that
-/// handle before any byte goes out. `HEAD` is the same answer without its body (axum's `get`).
+/// One page, read from the handle `Vault::open_page` opened; its size is read on that handle
+/// before any byte is. Held in memory so the `ETag` (the content hash a save names) is that of
+/// the bytes sent. `HEAD` is the same answer without its body (axum's `get`).
 async fn serve(Ui(_, vault): Ui, UrlPath(path): UrlPath<String>) -> Result<Response, ApiError> {
     let (file, meta) = vault.open_page(&path).await?;
-    let size = meta.len();
-    if size > MAX_PAGE {
+    if meta.len() > MAX_PAGE {
         return Err(too_large());
     }
-    // Bounded by the size it had when opened: a file growing meanwhile stays under the cap.
-    let body = ReaderStream::new(tokio::fs::File::from_std(file).take(size));
+    let raw = read_page(file, meta.len()).await?;
     Ok((
         HEADERS,
-        [(header::CONTENT_LENGTH, size.to_string())],
-        Body::from_stream(body),
+        [
+            (header::CONTENT_LENGTH, raw.len().to_string()),
+            (header::ETAG, format!("\"{}\"", page_hash(&raw))),
+        ],
+        Body::from(raw),
     )
         .into_response())
+}
+
+/// `PUT /api/pages/{*path}?vault=` `{ text, expectedContentHash }` (the `write` role):
+/// `{ contentHash }`. An existing page only (`Vault::write_page`).
+async fn save(
+    State(state): State<Shared>,
+    Extension(actor): Extension<Actor>,
+    Ui(vault_id, vault): Ui,
+    UrlPath(path): UrlPath<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let body = json_body(body)?;
+    let text = body
+        .get("text")
+        .and_then(Value::as_str)
+        .ok_or_else(|| ApiError::bad_request("Body must include string \"text\""))?;
+    let expected = required_str(&body, "expectedContentHash")?;
+    let path = path.trim();
+    let snapshot = crate::server::snapshotter(&state, &vault_id)?;
+    let tree_error = |e: String| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e, None);
+    let held = vault.write_lock().lock_owned().await;
+    // A GitHub vault's caps, as for an upload; a save that does not grow is never refused.
+    let size = text.len() as u64;
+    let grows = vault
+        .open_page(path)
+        .await
+        .is_ok_and(|(_, meta)| size > meta.len());
+    if grows && !snapshot.tree_room(size).await.map_err(tree_error)? {
+        return Ok(crate::attachments::tree_limit());
+    }
+    let (hash, grew) = vault.write_page(&held, path, text, expected).await?;
+    if grew {
+        snapshot.tree_uploaded(path, size).await;
+    }
+    drop(held);
+    state.emit(&actor, &vault_id, "page", Some(path));
+    Ok(Json(json!({ "contentHash": hash })).into_response())
 }
 
 #[cfg(test)]

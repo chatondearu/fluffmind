@@ -240,8 +240,30 @@ async fn fake(status: Arc<Mutex<StatusCode>>) -> (String, Seen) {
     (serve(app).await, seen)
 }
 
+/// PRD-051 edit: a page save is relayed past the 16 MiB bound of every other call, and its
+/// answer stays JSON (no page headers).
+#[tokio::test]
+async fn a_20_mib_page_save_relays() {
+    let app = Router::new().fallback(|body: axum::body::Body| async {
+        let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+        axum::Json(json!({ "received": body.len() }))
+    });
+    let origin = serve(app).await;
+    let local = local(None, None);
+    register(&local, "dedibox", &origin);
+    let body = json!({ "text": "x".repeat(20 * 1024 * 1024), "expectedContentHash": "0" });
+    let size = body.to_string().len();
+    let uri = "/api/pages/a.html?vault=dedibox~notes";
+    let save = call(&local.app, request(Method::PUT, uri, Some(body))).await;
+    assert_eq!(save.status, StatusCode::OK, "{}", save.text);
+    assert_eq!(save.json()["received"], size);
+    // The relay's inert sandbox, not a page's.
+    let csp = save.headers["content-security-policy"].to_str().unwrap();
+    assert!(!csp.contains("allow-scripts"), "{csp}");
+}
+
 /// ADR-033 / H13a: a page of a remote vault carries this binary's headers, whatever the remote
-/// sends; no write reaches it.
+/// sends; only a save writes to it.
 #[tokio::test]
 async fn a_remote_page_carries_the_local_sandbox_headers() {
     let app = Router::new().fallback(|| async {
@@ -273,7 +295,7 @@ async fn a_remote_page_carries_the_local_sandbox_headers() {
     assert_eq!(page.headers["referrer-policy"], "no-referrer");
     assert!(!page.headers.contains_key("content-disposition"));
 
-    let write = call(&local.app, request(Method::PUT, uri, Some(json!({})))).await;
+    let write = call(&local.app, request(Method::DELETE, uri, Some(json!({})))).await;
     assert_eq!(write.status, StatusCode::METHOD_NOT_ALLOWED);
 }
 

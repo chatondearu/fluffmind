@@ -2,7 +2,7 @@
 // frame, what a page's script can reach, and the 25 MiB cap. Not a parity item: the prototype
 // has no HTML pages (like attachments.spec.ts). A team instance, so there is a session to reach.
 // It serves http://, where `connect-src https:` blocks the page's fetch before any request.
-import { mkdirSync, truncateSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, truncateSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, freePort, TEAM_PASSWORD, test } from './parity'
 
@@ -78,6 +78,71 @@ test('html pages: tree row, sandboxed frame, size cap (card html-pages-view)', a
     await page.goto(`${url}/v/handbook/p/huge.html`)
     await expect(page.getByRole('heading', { name: 'Page too large' })).toBeVisible()
     await expect(page.getByTestId('html-page-frame')).toHaveCount(0)
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
+test('html pages: a writer edits and saves, a conflict is refused, a reader gets no editor (card html-pages-edit)', async ({ page, browser }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const { startInstance } = await import('./instances.mjs')
+  const out = path.join(__dirname, '../../target/parity-html-pages-edit')
+  const instance = await startInstance({ bin, out, port: await freePort(), team: true, only: 'handbook' })
+  try {
+    const { url } = instance
+    const file = path.join(out, 'vaults/handbook/edit.html')
+    writeFileSync(file, '<!doctype html>\r\n<h1>Before</h1>\r\n')
+
+    expect((await page.request.post(`${url}/login`, { data: { email: ADMIN, password: TEAM_PASSWORD } })).status()).toBe(200)
+    await expect.poll(async () => (await (await page.request.get(`${url}/api/pages?vault=handbook`)).json()).pages.length).toBe(1)
+
+    await page.goto(`${url}/v/handbook/p/edit.html`)
+    await page.getByTestId('html-page-toggle').click()
+    const editor = page.locator('.cm-content')
+    await expect(editor).toBeVisible()
+    await editor.click()
+    await page.keyboard.press('Control+End')
+    // The HTML mode closes the tag it opens: `<p>` brings its `</p>`.
+    await page.keyboard.type('<p>after')
+    await page.getByTestId('html-page-save').click()
+    // The file's own CRLF endings round-trip; only what was typed is added.
+    await expect.poll(() => readFileSync(file, 'utf8')).toBe('<!doctype html>\r\n<h1>Before</h1>\r\n<p>after</p>')
+
+    // The page changed elsewhere: the next save is refused and the file keeps the other writer's text.
+    writeFileSync(file, '<h1>Elsewhere</h1>')
+    await editor.click()
+    await page.keyboard.type('more')
+    await page.getByTestId('html-page-save').click()
+    await expect(page.getByTestId('html-editor-error')).toBeVisible()
+    expect(readFileSync(file, 'utf8')).toBe('<h1>Elsewhere</h1>')
+
+    // Back to View: the frame is still the sandboxed one.
+    await page.getByTestId('html-page-toggle').click()
+    await expect(page.getByTestId('html-page-frame')).toHaveAttribute('sandbox', 'allow-scripts allow-forms allow-downloads')
+
+    // A read member sees the page and no way to edit it.
+    const invite = await page.request.post(`${url}/api/admin/invitations`, { data: { vault: 'handbook', role: 'read' } })
+    const accepted = await fetch(`${url}${(await invite.json()).path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Reader', email: 'reader@example.org', password: TEAM_PASSWORD }),
+    })
+    expect(accepted.ok).toBe(true)
+    const reader = await browser.newContext()
+    try {
+      const readerPage = await reader.newPage()
+      expect((await readerPage.request.post(`${url}/login`, { data: { email: 'reader@example.org', password: TEAM_PASSWORD } })).status()).toBe(200)
+      await readerPage.goto(`${url}/v/handbook/p/edit.html`)
+      await expect(readerPage.getByTestId('html-page-frame')).toBeVisible()
+      await expect(readerPage.getByTestId('html-page-toggle')).toHaveCount(0)
+      await expect(readerPage.locator('.cm-content')).toHaveCount(0)
+    }
+    finally {
+      await reader.close()
+    }
   }
   finally {
     await instance.stop()

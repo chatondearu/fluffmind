@@ -165,3 +165,183 @@ async fn a_symlink_or_a_dot_segment_is_not_served() {
         assert_ne!(body, PAGE.as_bytes(), "{uri}");
     }
 }
+
+async fn put(app: &Router, uri: &str, text: &str, hash: &str) -> (StatusCode, Value) {
+    let request = Request::builder()
+        .method(Method::PUT)
+        .uri(uri)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({ "text": text, "expectedContentHash": hash }).to_string(),
+        ))
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+/// The `ETag` of a page, unquoted: what a save names.
+async fn etag(app: &Router, uri: &str) -> String {
+    let (status, headers, _) = send(app, Method::GET, uri).await;
+    assert_eq!(status, StatusCode::OK, "{uri}");
+    headers[header::ETAG]
+        .to_str()
+        .unwrap()
+        .trim_matches('"')
+        .to_string()
+}
+
+#[tokio::test]
+async fn a_save_round_trips_the_bytes() {
+    let vault = tempfile::tempdir().unwrap();
+    let cases = [
+        ("lf.html", "a\nb\n", "a\nc\n", "a\nc\n"),
+        ("crlf.html", "a\r\nb\r\n", "a\r\nc\r\n", "a\r\nc\r\n"),
+        ("bom.html", "\u{feff}a\n", "c\n", "\u{feff}c\n"),
+        ("nobom.html", "a\n", "\u{feff}c\n", "c\n"),
+    ];
+    for (name, stored, _, _) in cases {
+        write(vault.path(), name, stored);
+    }
+    let app = app(vault.path());
+    for (name, _, typed, expected) in cases {
+        let uri = format!("/api/pages/{name}");
+        let hash = etag(&app, &uri).await;
+        let (status, body) = put(&app, &uri, typed, &hash).await;
+        assert_eq!(status, StatusCode::OK, "{name}: {body}");
+        assert_eq!(
+            std::fs::read(vault.path().join(name)).unwrap(),
+            expected.as_bytes(),
+            "{name}"
+        );
+        assert_eq!(body["contentHash"], etag(&app, &uri).await, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_save_over_other_content_or_a_missing_page_writes_nothing() {
+    let vault = tempfile::tempdir().unwrap();
+    write(vault.path(), "a.html", "one");
+    let app = app(vault.path());
+    let hash = etag(&app, "/api/pages/a.html").await;
+    write(vault.path(), "a.html", "elsewhere");
+    let (status, body) = put(&app, "/api/pages/a.html", "two", &hash).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["reason"], "conflict");
+    assert_ne!(body["contentHash"], hash);
+    let read = std::fs::read_to_string(vault.path().join("a.html")).unwrap();
+    assert_eq!(read, "elsewhere");
+
+    // Never creates.
+    std::fs::remove_file(vault.path().join("a.html")).unwrap();
+    for uri in ["/api/pages/a.html", "/api/pages/new.html"] {
+        let (status, body) = put(&app, uri, "two", &hash).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{uri}");
+        assert_eq!(body["reason"], "gone", "{uri}");
+    }
+    assert!(!vault.path().join("a.html").exists());
+    assert!(!vault.path().join("new.html").exists());
+}
+
+#[tokio::test]
+async fn a_save_over_the_cap_writes_nothing() {
+    let vault = tempfile::tempdir().unwrap();
+    write(vault.path(), "a.html", "one");
+    let app = app(vault.path());
+    let hash = etag(&app, "/api/pages/a.html").await;
+    // Over the text cap, then over the JSON body bound.
+    for size in [MAX as usize + 1, 52 * 1024 * 1024] {
+        let (status, _) = put(&app, "/api/pages/a.html", &"x".repeat(size), &hash).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{size}");
+        let read = std::fs::read_to_string(vault.path().join("a.html")).unwrap();
+        assert_eq!(read, "one");
+    }
+    // At the cap, past the router's 16 MiB body limit.
+    let text = "x".repeat(MAX as usize);
+    let (status, body) = put(&app, "/api/pages/a.html", &text, &hash).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_save_never_leaves_the_vault_or_the_page_kind() {
+    let outside = tempfile::tempdir().unwrap();
+    write(outside.path(), "secret.html", "one");
+    let vault = tempfile::tempdir().unwrap();
+    write(vault.path(), ".hidden/a.html", "one");
+    write(vault.path(), "note.md", "one");
+    write(vault.path(), "real.html", "one");
+    std::os::unix::fs::symlink(
+        outside.path().join("secret.html"),
+        vault.path().join("link.html"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(outside.path(), vault.path().join("dir")).unwrap();
+    let app = app(vault.path());
+    // Every file holds "one": the right hash, so only containment refuses.
+    let hash = etag(&app, "/api/pages/real.html").await;
+    for uri in [
+        "/api/pages/link.html",
+        "/api/pages/dir/secret.html",
+        "/api/pages/.hidden/a.html",
+        "/api/pages/..%2Fsecret.html",
+        "/api/pages/note.md",
+    ] {
+        let (status, body) = put(&app, uri, "changed", &hash).await;
+        assert!(status.is_client_error(), "{uri}: {status} {body}");
+    }
+    for path in [
+        outside.path().join("secret.html"),
+        vault.path().join(".hidden/a.html"),
+        vault.path().join("note.md"),
+    ] {
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "one");
+    }
+}
+
+#[tokio::test]
+async fn a_save_stays_inside_the_content_roots() {
+    let vault = tempfile::tempdir().unwrap();
+    write(vault.path(), "docs/in.html", "one");
+    write(vault.path(), "out.html", "one");
+    let app = router(Config {
+        vaults: vec![VaultEntry {
+            id: "default".into(),
+            path: vault.path().to_path_buf(),
+            content_roots: vec!["docs".into()],
+            ..Default::default()
+        }],
+        ..Default::default()
+    })
+    .unwrap();
+    let hash = etag(&app, "/api/pages/docs/in.html").await;
+    let (status, _) = put(&app, "/api/pages/out.html", "two", &hash).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = put(&app, "/api/pages/docs/in.html", "two", &hash).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_save_is_a_page_event() {
+    let vault = tempfile::tempdir().unwrap();
+    write(vault.path(), "a.html", "one");
+    let app = app(vault.path());
+    let hash = etag(&app, "/api/pages/a.html").await;
+    let events = Request::builder()
+        .uri("/api/events")
+        .body(Body::empty())
+        .unwrap();
+    let mut events = app.clone().oneshot(events).await.unwrap().into_body();
+    let (status, _) = put(&app, "/api/pages/a.html", "two", &hash).await;
+    assert_eq!(status, StatusCode::OK);
+    let frame = tokio::time::timeout(std::time::Duration::from_secs(5), events.frame())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let text = String::from_utf8_lossy(frame.data_ref().unwrap()).to_string();
+    let data: Value = serde_json::from_str(text.strip_prefix("data:").unwrap().trim()).unwrap();
+    assert_eq!(data["reason"], "page");
+    assert_eq!(data["path"], "a.html");
+}
