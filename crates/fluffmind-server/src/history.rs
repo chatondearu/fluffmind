@@ -7,19 +7,30 @@
 //! logs it). Trash entries (tables `trash`, `trash_file`) are written by a later slice; pruning
 //! already honors them.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
+use axum::extract::{Path as UrlPath, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Extension, Json, Router};
 use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::{oneshot, Mutex};
 
+use crate::api::Ui;
+use crate::server::{json_body, required_str, ApiError, AppState, Shared};
 use crate::snapshot::{Actor, Author, Identities};
-use crate::vault::fold_path;
+use crate::team::{Member, Role};
+use crate::vault::{content_hash, fold_path, Vault, VaultError};
 
 /// Operations waiting for the store; each may hold a note's replaced text.
 const QUEUE: usize = 1024;
@@ -84,6 +95,8 @@ enum Op {
     /// Each vault with the days it keeps (`None`: all).
     Prune(Vec<(Arc<VaultCtx>, Option<u32>)>),
     Flush(oneshot::Sender<()>),
+    /// A read or an edit that wants an answer, run in order with the writes before it.
+    Run(Box<dyn FnOnce(&Store) + Send>),
 }
 
 /// The version store's sending side.
@@ -309,7 +322,7 @@ enum By<'a> {
     Nobody(&'a str),
 }
 
-struct Store {
+pub(crate) struct Store {
     conn: Connection,
     /// For the identity lookup (`git config`).
     runtime: tokio::runtime::Runtime,
@@ -362,6 +375,10 @@ impl Store {
             Op::Prune(vaults) => self.prune(&vaults),
             Op::Flush(done) => {
                 let _ = done.send(());
+                Ok(())
+            }
+            Op::Run(run) => {
+                run(self);
                 Ok(())
             }
             Op::SessionEnd { .. } => Ok(()),
@@ -434,7 +451,7 @@ impl Store {
         note: i64,
         bytes: &[u8],
         by: By,
-    ) -> rusqlite::Result<()> {
+    ) -> rusqlite::Result<i64> {
         let (user, name, via) = match by {
             By::Nobody(via) => (None, None, via),
             By::Actor(author, via) => {
@@ -460,7 +477,9 @@ impl Store {
             "INSERT INTO version (note, at, author_user, author_name, via, hash, size) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![note, now(), user, name, via, hash, size],
         )?;
-        tx.commit()
+        let id = tx.last_insert_rowid();
+        tx.commit()?;
+        Ok(id)
     }
 
     /// ADR-036 § 4: what the replaced bytes are, then whose write this is.
@@ -725,6 +744,447 @@ impl Store {
         while rows.next()?.is_some() {}
         Ok(())
     }
+}
+
+// ---- Reading, restoring and deleting versions (ADR-036 § 7, 9) ----------------------------
+//
+// Plain functions the routes below call and the agent tools reuse. Each runs on the store's
+// thread, in order with the writes sent before it, so a read sees a save that just answered.
+
+/// The most versions a list answers.
+const PAGE: usize = 100;
+
+fn unavailable() -> VaultError {
+    VaultError::Io(std::io::Error::other(
+        "The version history is not available",
+    ))
+}
+
+fn sink(vault: &Vault) -> Result<&Sink, VaultError> {
+    vault.history().ok_or_else(unavailable)
+}
+
+fn note_path(id: &str) -> String {
+    format!("{}.md", id.trim())
+}
+
+fn who(name: Option<String>) -> Value {
+    name.map_or(Value::Null, |name| json!({ "name": name }))
+}
+
+/// A version with the note it belongs to and its text.
+struct Stored {
+    note: i64,
+    path: String,
+    deleted: bool,
+    at: i64,
+    name: Option<String>,
+    via: String,
+    label: Option<String>,
+    hash: String,
+    data: Vec<u8>,
+}
+
+/// Removes the blobs among `hashes` that no version or trash entry names.
+fn collect_blobs(conn: &Connection, hashes: &[String]) -> rusqlite::Result<()> {
+    for hash in hashes {
+        conn.execute(
+            "DELETE FROM blob WHERE hash = ?1 AND hash NOT IN (SELECT hash FROM version) AND hash NOT IN (SELECT hash FROM trash_file)",
+            [hash],
+        )?;
+    }
+    Ok(())
+}
+
+impl Store {
+    /// The live note at `path`; never made here.
+    fn find_note(&self, vault: &VaultCtx, path: &str) -> rusqlite::Result<Option<i64>> {
+        let row = self.vault_row(vault)?;
+        self.conn
+            .query_row(
+                "SELECT id FROM note WHERE vault = ?1 AND key = ?2 AND deleted = 0",
+                params![row, fold_path(vault.folds_case, path)],
+                |r| r.get(0),
+            )
+            .optional()
+    }
+
+    /// Version `id` when it belongs to `vault`.
+    fn stored(&self, vault: &VaultCtx, id: i64) -> rusqlite::Result<Option<Stored>> {
+        let row = self.vault_row(vault)?;
+        self.conn
+            .query_row(
+                "SELECT n.id, n.path, n.deleted, v.at, v.author_name, v.via, v.label, v.hash, b.data FROM version v JOIN note n ON n.id = v.note JOIN blob b ON b.hash = v.hash WHERE v.id = ?1 AND n.vault = ?2",
+                params![id, row],
+                |r| {
+                    Ok(Stored {
+                        note: r.get(0)?,
+                        path: r.get(1)?,
+                        deleted: r.get(2)?,
+                        at: r.get(3)?,
+                        name: r.get(4)?,
+                        via: r.get(5)?,
+                        label: r.get(6)?,
+                        hash: r.get(7)?,
+                        data: r.get(8)?,
+                    })
+                },
+            )
+            .optional()
+    }
+
+    /// A restore's result as the caller's version, labelled; their session on the note is over.
+    fn restored(
+        &self,
+        vault: &VaultCtx,
+        note: i64,
+        bytes: &[u8],
+        actor: (Author, &str),
+        label: &str,
+    ) -> rusqlite::Result<i64> {
+        let latest: Option<(i64, String)> = self
+            .conn
+            .query_row(
+                "SELECT id, hash FROM version WHERE note = ?1 ORDER BY id DESC LIMIT 1",
+                [note],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let id = match latest {
+            // Restoring what is already the latest version stores nothing new.
+            Some((id, latest)) if latest == hash(bytes) => id,
+            _ => {
+                let id = self.store_version(vault, note, bytes, By::Actor(actor.0, actor.1))?;
+                self.conn.execute(
+                    "UPDATE version SET label = ?2 WHERE id = ?1",
+                    params![id, label],
+                )?;
+                id
+            }
+        };
+        self.conn.execute(
+            "DELETE FROM pending WHERE author = ?1 AND note = ?2",
+            params![author_key(actor.0), note],
+        )?;
+        Ok(id)
+    }
+}
+
+impl Sink {
+    /// Runs `run` on the store's thread after everything sent before it.
+    async fn ask<T: Send + 'static>(
+        &self,
+        run: impl FnOnce(&Store, &VaultCtx) -> rusqlite::Result<T> + Send + 'static,
+    ) -> Result<T, VaultError> {
+        let (reply, answer) = oneshot::channel();
+        let vault = self.vault.clone();
+        let op = Op::Run(Box::new(move |store| {
+            let _ = reply.send(run(store, &vault));
+        }));
+        let tx = self.history.tx.clone();
+        let sent = tokio::task::spawn_blocking(move || tx.send(op).is_ok())
+            .await
+            .unwrap_or(false);
+        if !sent {
+            return Err(unavailable());
+        }
+        answer
+            .await
+            .map_err(|_| unavailable())?
+            .map_err(|e| VaultError::Io(std::io::Error::other(e.to_string())))
+    }
+
+    async fn stored(&self, version: i64) -> Result<Stored, VaultError> {
+        self.ask(move |store, ctx| store.stored(ctx, version))
+            .await?
+            .ok_or_else(|| VaultError::NotFound("Version not found".into()))
+    }
+}
+
+/// `{ versions: [{ id, at, author, via, size, hash, label }], next }`, newest first: `before` a
+/// version id, at most `limit` (≤ 100); `next` is the `before` of the following page.
+pub(crate) async fn list(
+    vault: &Vault,
+    id: &str,
+    before: Option<i64>,
+    limit: Option<usize>,
+) -> Result<Value, VaultError> {
+    let sink = sink(vault)?;
+    let limit = limit.unwrap_or(PAGE).clamp(1, PAGE);
+    let path = note_path(id);
+    let page = sink
+        .ask(move |store, ctx| {
+            let Some(note) = store.find_note(ctx, &path)? else {
+                return Ok(None);
+            };
+            let mut statement = store.conn.prepare(
+                "SELECT id, at, author_name, via, size, hash, label FROM version WHERE note = ?1 AND (?2 IS NULL OR id < ?2) ORDER BY id DESC LIMIT ?3",
+            )?;
+            let mut rows: Vec<(i64, Value)> = statement
+                .query_map(params![note, before, limit as i64 + 1], |r| {
+                    let id: i64 = r.get(0)?;
+                    Ok((
+                        id,
+                        json!({
+                            "id": id,
+                            "at": r.get::<_, i64>(1)?,
+                            "author": who(r.get(2)?),
+                            "via": r.get::<_, String>(3)?,
+                            "size": r.get::<_, i64>(4)?,
+                            "hash": r.get::<_, String>(5)?,
+                            "label": r.get::<_, Option<String>>(6)?,
+                        }),
+                    ))
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+            let next = (rows.len() > limit).then(|| {
+                rows.truncate(limit);
+                rows[limit - 1].0
+            });
+            Ok(Some((rows, next)))
+        })
+        .await?;
+    match page {
+        Some((rows, next)) => {
+            let versions: Vec<Value> = rows.into_iter().map(|(_, v)| v).collect();
+            Ok(json!({ "versions": versions, "next": next }))
+        }
+        // No row: a note that exists and was never versioned has an empty history.
+        None => {
+            vault.read_note(id).await?;
+            Ok(json!({ "versions": [], "next": null }))
+        }
+    }
+}
+
+/// `{ id, note, at, author, via, label, hash, size, text }` of one version of this vault.
+pub(crate) async fn read(vault: &Vault, version: i64) -> Result<Value, VaultError> {
+    let stored = sink(vault)?.stored(version).await?;
+    let note = stored.path.strip_suffix(".md").unwrap_or(&stored.path);
+    Ok(json!({
+        "id": version,
+        "note": note,
+        "at": stored.at,
+        "author": who(stored.name),
+        "via": stored.via,
+        "label": stored.label,
+        "hash": stored.hash,
+        "size": stored.data.len(),
+        "text": String::from_utf8_lossy(&stored.data),
+    }))
+}
+
+/// Writes version `version`'s text over its note as `actor` (`Vault::write_note` over
+/// `expected`; the text it replaces is kept first by the store, ADR-036 § 4) and stores the
+/// result as their version, labelled. Returns the note's id and the new version's.
+pub(crate) async fn restore(
+    vault: &Vault,
+    version: i64,
+    expected: &str,
+    actor: &Actor,
+) -> Result<(String, i64, String), VaultError> {
+    let sink = sink(vault)?;
+    let stored = sink.stored(version).await?;
+    if stored.deleted {
+        return Err(VaultError::Refused(
+            409,
+            "gone",
+            "The note was moved or deleted".into(),
+        ));
+    }
+    let text = String::from_utf8(stored.data)
+        .map_err(|_| VaultError::Invalid("The version is not UTF-8 text".into()))?;
+    let id = stored.path.strip_suffix(".md").unwrap_or(&stored.path);
+    let (_, written) = vault.write_note(id, &text, Some(expected), actor).await?;
+    let via = actor.via.as_ref().map_or("web".into(), |v| v.to_string());
+    let (note, author, label) = (stored.note, actor.author, format!("restored {version}"));
+    let bytes = written.clone().into_bytes();
+    let new = sink
+        .ask(move |store, ctx| store.restored(ctx, note, &bytes, (author, &via), &label))
+        .await?;
+    Ok((id.to_string(), new, written))
+}
+
+/// Removes one version and the blob only it named.
+pub(crate) async fn delete_version(vault: &Vault, version: i64) -> Result<(), VaultError> {
+    let found = sink(vault)?
+        .ask(move |store, ctx| {
+            let row = store.vault_row(ctx)?;
+            let hash: Option<String> = store
+                .conn
+                .query_row(
+                    "SELECT v.hash FROM version v JOIN note n ON n.id = v.note WHERE v.id = ?1 AND n.vault = ?2",
+                    params![version, row],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(hash) = hash else { return Ok(false) };
+            let tx = store.conn.unchecked_transaction()?;
+            tx.execute("DELETE FROM version WHERE id = ?1", [version])?;
+            collect_blobs(&tx, &[hash])?;
+            tx.commit()?;
+            Ok(true)
+        })
+        .await?;
+    match found {
+        true => Ok(()),
+        false => Err(VaultError::NotFound("Version not found".into())),
+    }
+}
+
+/// Removes every version of note `id` (the file untouched); how many went.
+pub(crate) async fn clear(vault: &Vault, id: &str) -> Result<usize, VaultError> {
+    let path = note_path(id);
+    let cleared = sink(vault)?
+        .ask(move |store, ctx| {
+            let Some(note) = store.find_note(ctx, &path)? else {
+                return Ok(None);
+            };
+            let hashes: Vec<String> = store
+                .conn
+                .prepare("SELECT DISTINCT hash FROM version WHERE note = ?1")?
+                .query_map([note], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            let tx = store.conn.unchecked_transaction()?;
+            let gone = tx.execute("DELETE FROM version WHERE note = ?1", [note])?;
+            collect_blobs(&tx, &hashes)?;
+            tx.commit()?;
+            Ok(Some(gone))
+        })
+        .await?;
+    match cleared {
+        Some(gone) => Ok(gone),
+        None => {
+            vault.read_note(id).await?;
+            Ok(0)
+        }
+    }
+}
+
+// ---- Routes (ADR-036 § 9) ------------------------------------------------------------------
+
+pub(crate) fn routes() -> Router<Shared> {
+    Router::new()
+        .route("/api/history", get(list_route).delete(clear_route))
+        .route(
+            "/api/history/{version}",
+            get(read_route).delete(delete_route),
+        )
+        .route("/api/history/{version}/restore", post(restore_route))
+}
+
+/// A version id of the path: anything else names no version.
+fn version_id(raw: &str) -> Result<i64, ApiError> {
+    raw.parse()
+        .map_err(|_| ApiError::not_found("Version not found"))
+}
+
+fn note_param(params: &HashMap<String, String>) -> Result<&str, ApiError> {
+    params
+        .get("id")
+        .map(String::as_str)
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| ApiError::bad_request("Missing \"id\" (the note) in the query"))
+}
+
+/// Deleting history is for the vault's owners (PRD-054 H8 b); the gate only checked `write`. A
+/// solo instance and the core's bearer are the owner.
+fn require_owner(state: &AppState, member: Option<&Member>, vault: &str) -> Result<(), ApiError> {
+    if let (Some(team), Some(member)) = (&state.team, member) {
+        if team.store.role(member, vault) != Some(Role::Owner) {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "Only a vault owner can delete history",
+            ));
+        }
+    }
+    Ok(())
+}
+
+async fn list_route(
+    Ui(_, vault): Ui,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let number = |key: &str| {
+        params
+            .get(key)
+            .map(|raw| {
+                raw.trim()
+                    .parse::<i64>()
+                    .map_err(|_| ApiError::bad_request(&format!("\"{key}\" must be a number")))
+            })
+            .transpose()
+    };
+    let (before, limit) = (number("before")?, number("limit")?);
+    let limit = limit.map(|l| usize::try_from(l).unwrap_or(1));
+    Ok(Json(
+        list(&vault, note_param(&params)?, before, limit).await?,
+    ))
+}
+
+async fn read_route(
+    Ui(_, vault): Ui,
+    UrlPath(version): UrlPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    Ok(Json(read(&vault, version_id(&version)?).await?))
+}
+
+/// `{ expectedContentHash }` → `{ committed, pushed, contentHash, version }`. No Git call: the
+/// next snapshot commits the write like any other.
+async fn restore_route(
+    State(state): State<Shared>,
+    Extension(actor): Extension<Actor>,
+    Ui(vault_id, vault): Ui,
+    UrlPath(version): UrlPath<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Response, ApiError> {
+    let body = json_body(body)?;
+    let expected = required_str(&body, "expectedContentHash")?;
+    let version = version_id(&version)?;
+    match restore(&vault, version, expected, &actor).await {
+        Ok((id, new, text)) => {
+            state.emit(&actor, &vault_id, "changed", Some(&id));
+            Ok(Json(json!({
+                "committed": false,
+                "pushed": false,
+                "contentHash": content_hash(&text),
+                "version": new,
+            }))
+            .into_response())
+        }
+        Err(VaultError::Stale(hash)) => Ok((
+            StatusCode::CONFLICT,
+            Json(json!({
+                "error": crate::vault::STALE,
+                "reason": "conflict",
+                "contentHash": hash,
+            })),
+        )
+            .into_response()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+async fn delete_route(
+    State(state): State<Shared>,
+    member: Option<Extension<Member>>,
+    Ui(vault_id, vault): Ui,
+    UrlPath(version): UrlPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    require_owner(&state, member.as_ref().map(|m| &m.0), &vault_id)?;
+    delete_version(&vault, version_id(&version)?).await?;
+    Ok(Json(json!({})))
+}
+
+async fn clear_route(
+    State(state): State<Shared>,
+    member: Option<Extension<Member>>,
+    Ui(vault_id, vault): Ui,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    require_owner(&state, member.as_ref().map(|m| &m.0), &vault_id)?;
+    let removed = clear(&vault, note_param(&params)?).await?;
+    Ok(Json(json!({ "removed": removed })))
 }
 
 #[cfg(test)]

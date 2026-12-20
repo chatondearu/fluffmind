@@ -340,6 +340,12 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
             ),
         ],
         Class::UiRead => vec![
+            // ADR-036 § 9: a note's versions follow the read role.
+            (
+                Method::GET,
+                "/api/history?id=welcome&vault=handbook".into(),
+                None,
+            ),
             (Method::GET, "/api/notes".into(), None),
             (Method::GET, "/api/notes/welcome".into(), None),
             (Method::GET, "/api/graph".into(), None),
@@ -3122,4 +3128,109 @@ async fn an_admin_validates_an_origin_only_by_setting_its_url() {
     .await;
     assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
     assert_eq!(recorded(), (origin, true));
+}
+
+async fn send(
+    app: &Router,
+    method: Method,
+    uri: &str,
+    body: Option<Value>,
+    cookie: &str,
+) -> Answer {
+    call(app, request(&method, uri, body, Some(cookie))).await
+}
+
+/// ADR-036 § 7, 9: a restore is the restorer's write (Alice's unversioned text is kept as hers),
+/// readers only read, and deleting history is the owners' (PRD-054 H8 b).
+#[tokio::test]
+async fn history_restore_is_the_callers_write_and_deleting_it_is_the_owners() {
+    let fixture = team();
+    let app = &fixture.app;
+    let reader = sign_in(app, "reader").await;
+    let writer = sign_in(app, "writer").await;
+    let owner = sign_in(app, "owner").await;
+    // Alice (the writer) saves over the file's first text, which the store keeps as `outside`.
+    let saved = send(
+        app,
+        Method::PUT,
+        "/api/notes/welcome?vault=handbook",
+        Some(json!({ "content": "alice\n" })),
+        &writer,
+    )
+    .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.text);
+    let alice_hash = saved.json()["contentHash"].as_str().unwrap().to_string();
+    let restore_body = json!({ "expectedContentHash": alice_hash });
+    let restore_uri = "/api/history/1/restore?vault=handbook";
+
+    let list_uri = "/api/history?id=welcome&vault=handbook";
+    let list = send(app, Method::GET, list_uri, None, &reader).await;
+    assert_eq!(list.status, StatusCode::OK, "{}", list.text);
+    assert_eq!(list.json()["versions"][0]["id"], 1);
+    assert_eq!(list.json()["versions"][0]["via"], "outside");
+    let denied = send(
+        app,
+        Method::POST,
+        restore_uri,
+        Some(restore_body.clone()),
+        &reader,
+    )
+    .await;
+    assert_eq!(denied.status, StatusCode::FORBIDDEN);
+
+    // Bob (the owner) restores during Alice's open session.
+    let restored = send(
+        app,
+        Method::POST,
+        restore_uri,
+        Some(restore_body.clone()),
+        &owner,
+    )
+    .await;
+    assert_eq!(restored.status, StatusCode::OK, "{}", restored.text);
+    let file = fixture.root.path().join("vaults/handbook/welcome.md");
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "# welcome\n");
+    let list = send(app, Method::GET, list_uri, None, &reader).await;
+    let versions = list.json()["versions"].as_array().unwrap().clone();
+    // Bob's restore, Alice's kept text, the outside text (no author): names are pseudonyms.
+    let labels: Vec<&Value> = versions.iter().map(|v| &v["label"]).collect();
+    assert_eq!(labels, [&json!("restored 1"), &Value::Null, &Value::Null]);
+    let names: Vec<&Value> = versions.iter().map(|v| &v["author"]["name"]).collect();
+    assert!(names[0].is_string() && names[1].is_string() && names[2].is_null());
+    assert_ne!(names[0], names[1]);
+    let alices = versions[1]["id"].as_i64().unwrap();
+    let uri = format!("/api/history/{alices}?vault=handbook");
+    let text = send(app, Method::GET, &uri, None, &reader).await;
+    assert_eq!(text.json()["text"], "alice\n");
+    // A version of another vault is a 404 (the admin reads both vaults).
+    let admin = sign_in(app, "admin").await;
+    let other = format!("/api/history/{alices}?vault=archive");
+    let answer = send(app, Method::GET, &other, None, &admin).await;
+    assert_eq!(answer.status, StatusCode::NOT_FOUND);
+    // A stale hash is a 409 that names the current one.
+    let stale = send(app, Method::POST, restore_uri, Some(restore_body), &owner).await;
+    assert_eq!(stale.status, StatusCode::CONFLICT);
+    assert_eq!(stale.json()["reason"], "conflict");
+    assert!(stale.json()["contentHash"].is_string());
+
+    // Only an owner deletes: the writer and the reader meet 403, the owner 200.
+    for cookie in [&reader, &writer] {
+        for uri in [
+            "/api/history/1?vault=handbook",
+            "/api/history?id=welcome&vault=handbook",
+        ] {
+            let answer = send(app, Method::DELETE, uri, Some(json!({})), cookie).await;
+            assert_eq!(answer.status, StatusCode::FORBIDDEN, "{uri}");
+        }
+    }
+    let uri = "/api/history/1?vault=handbook";
+    let one = send(app, Method::DELETE, uri, Some(json!({})), &owner).await;
+    assert_eq!(one.status, StatusCode::OK, "{}", one.text);
+    let gone = send(app, Method::GET, uri, None, &owner).await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
+    let uri = "/api/history?id=welcome&vault=handbook";
+    let clear = send(app, Method::DELETE, uri, Some(json!({})), &owner).await;
+    assert_eq!(clear.json()["removed"], 2);
+    let none = send(app, Method::GET, list_uri, None, &owner).await;
+    assert_eq!(none.json()["versions"], json!([]));
 }

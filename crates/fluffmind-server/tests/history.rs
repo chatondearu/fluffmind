@@ -118,6 +118,126 @@ fn texts(rows: &[(String, String, Option<String>, String)]) -> Vec<&str> {
     rows.iter().map(|r| r.3.as_str()).collect()
 }
 
+/// ADR-036 § 9: list newest first with pages, read, restore as a labelled new version, 404s.
+#[tokio::test(flavor = "multi_thread")]
+async fn versions_are_listed_read_and_restored() {
+    let t = instance();
+    for text in ["one\n", "two\n", "three\n"] {
+        t.save("a", text).await;
+        t.end_sessions().await;
+    }
+    let (status, page) = t.call("GET", "/api/history?id=a&limit=2", json!({})).await;
+    assert_eq!(status, 200, "{page}");
+    let ids: Vec<i64> = page["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, [3, 2]);
+    assert_eq!(page["versions"][0]["via"], "web");
+    assert_eq!(page["next"], 2);
+    let (_, rest) = t
+        .call("GET", "/api/history?id=a&before=2&limit=2", json!({}))
+        .await;
+    assert_eq!(rest["versions"].as_array().unwrap().len(), 1);
+    assert_eq!(rest["next"], Value::Null);
+
+    let (_, one) = t.call("GET", "/api/history/1", json!({})).await;
+    assert_eq!(
+        (one["text"].as_str(), one["note"].as_str()),
+        (Some("one\n"), Some("a"))
+    );
+    // A note that exists and was never versioned is empty; an unknown one or version is a 404.
+    std::fs::write(t.vault.path().join("b.md"), "x").unwrap();
+    let (status, empty) = t.call("GET", "/api/history?id=b", json!({})).await;
+    assert_eq!((status, &empty["versions"]), (200, &json!([])));
+    for uri in ["/api/history?id=nope", "/api/history/99", "/api/history/x"] {
+        assert_eq!(t.call("GET", uri, json!({})).await.0, 404, "{uri}");
+    }
+    let (status, _) = t.call("GET", "/api/history", json!({})).await;
+    assert_eq!(status, 400);
+
+    // A restore writes the text, answers a new version labelled with its source, and runs no Git.
+    let (_, now) = t
+        .call("GET", "/core/v1/vaults/default/notes/a", json!({}))
+        .await;
+    let hash = now["contentHash"].as_str().map(str::to_string);
+    let hash = hash.unwrap_or_else(|| {
+        let text = std::fs::read(t.vault.path().join("a.md")).unwrap();
+        format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(text))
+    });
+    let (status, done) = t
+        .call(
+            "POST",
+            "/api/history/1/restore",
+            json!({ "expectedContentHash": "0".repeat(64) }),
+        )
+        .await;
+    assert_eq!((status, &done["reason"]), (409, &json!("conflict")));
+    assert_eq!(done["contentHash"], hash);
+    let (status, done) = t
+        .call(
+            "POST",
+            "/api/history/1/restore",
+            json!({ "expectedContentHash": hash }),
+        )
+        .await;
+    assert_eq!(status, 200, "{done}");
+    assert_eq!(done["version"], 4);
+    assert_eq!(
+        std::fs::read_to_string(t.vault.path().join("a.md")).unwrap(),
+        "one\n"
+    );
+    assert!(!t.vault.path().join(".git").exists());
+    let (_, list) = t.call("GET", "/api/history?id=a&limit=1", json!({})).await;
+    assert_eq!(list["versions"][0]["label"], "restored 1");
+    assert_eq!(list["versions"][0]["id"], 4);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn restoring_onto_a_deleted_note_is_gone() {
+    let t = instance();
+    t.save("a", "one\n").await;
+    t.end_sessions().await;
+    let (status, _) = t.call("DELETE", "/api/notes/a", json!({})).await;
+    assert_eq!(status, 200);
+    let (status, body) = t
+        .call(
+            "POST",
+            "/api/history/1/restore",
+            json!({ "expectedContentHash": "0".repeat(64) }),
+        )
+        .await;
+    assert_eq!((status, &body["reason"]), (409, &json!("gone")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_owner_deletes_one_version_or_clears_a_note() {
+    let t = instance();
+    for text in ["one\n", "two\n"] {
+        t.save("a", text).await;
+        t.end_sessions().await;
+    }
+    let blobs = || {
+        let conn = Connection::open(t.data.path().join("history.db")).unwrap();
+        conn.query_row("SELECT COUNT(*) FROM blob", [], |r| r.get::<_, i64>(0))
+            .unwrap()
+    };
+    assert_eq!(blobs(), 2);
+    assert_eq!(t.call("DELETE", "/api/history/1", json!({})).await.0, 200);
+    assert_eq!(t.call("DELETE", "/api/history/1", json!({})).await.0, 404);
+    assert_eq!(blobs(), 1);
+    let (status, body) = t.call("DELETE", "/api/history?id=a", json!({})).await;
+    assert_eq!((status, &body["removed"]), (200, &json!(1)));
+    assert_eq!(blobs(), 0);
+    // The file stays.
+    assert_eq!(
+        std::fs::read_to_string(t.vault.path().join("a.md")).unwrap(),
+        "two\n"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn one_version_per_session_of_an_author() {
     let t = instance();
