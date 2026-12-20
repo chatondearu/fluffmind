@@ -449,8 +449,19 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `sync <target>`); moves and deletes are sent too. A vault id on another folder starts a new
   history. Retention: `history_days` of the entry (`0` = all; absent = 30 with Git / GitHub,
   else all), `GET|PUT /api/vaults/{vault}/history/settings` (PUT owners; never relayed), pruned
-  at start, on a vault edit and hourly, never a live note's latest version. No read route yet.
-  Tests: `tests/history.rs`, `history.rs` units.
+  at start, on a vault edit and hourly, never a live note's latest version. Routes (card
+  history-2, ADR-036 § 9; UI vault routes, `Need::Ui`, `?vault=`, device credentials and the
+  remote relay follow): `GET /api/history?id=&before=&limit=` (newest first, ≤ 100 a page, `next`;
+  a note never versioned is an empty list, an unknown one 404), `GET /api/history/{version}`
+  (`text`; another vault's version 404), `POST /api/history/{version}/restore`
+  `{ expectedContentHash }` (`history::restore`: `Vault::write_note` by the caller, so another
+  author's unversioned text is kept first, then stored as the caller's version labelled `restored
+  <version>`; 409 `conflict` + `contentHash` / `gone`; no Git call), `DELETE /api/history/{version}`
+  and `DELETE /api/history?id=` (clear; owner role checked in the handler, `require_owner`, 403
+  below it; blobs no longer named go in the same transaction). The functions (`history::list`,
+  `read`, `restore`, `delete_version`, `clear`) run on the store's thread through `Op::Run`, in
+  order with the writes before them; the agent tools reuse them. Tests: `tests/history.rs`,
+  `tests/team_mode.rs`, `tests/remote_proxy.rs`, `history.rs` units.
   Attachments (`attachments.rs`, ADR-026, card A1a): the index also records png, jpg/jpeg, gif,
   webp, avif, svg and pdf files with their size (same walk, content roots and no-symlink rule as
   notes, plus no segment starting with `.`); `GET /api/attachments` lists them (`{ attachments:

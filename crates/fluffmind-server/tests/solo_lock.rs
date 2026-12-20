@@ -178,6 +178,16 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
             "/api/pages/page.html",
             Some(json!({ "text": "x", "expectedContentHash": "0" })),
         ),
+        // ADR-036 § 9: the version history.
+        (get.clone(), "/api/history?id=secret", None),
+        (get.clone(), "/api/history/1", None),
+        (
+            Method::POST,
+            "/api/history/1/restore",
+            Some(json!({ "expectedContentHash": "0" })),
+        ),
+        (Method::DELETE, "/api/history/1", None),
+        (Method::DELETE, "/api/history?id=secret", None),
         (get.clone(), "/api/deployment-info", None),
         (
             Method::POST,
@@ -1226,6 +1236,7 @@ fn device_allowed(uri: &str) -> bool {
         "/api/folders",
         "/api/attachments",
         "/api/pages",
+        "/api/history",
     ]
     .iter()
     .any(|p| path == *p || path.starts_with(&format!("{p}/")))

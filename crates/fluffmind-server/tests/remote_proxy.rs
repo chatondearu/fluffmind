@@ -299,6 +299,51 @@ async fn a_remote_page_carries_the_local_sandbox_headers() {
     assert_eq!(write.status, StatusCode::METHOD_NOT_ALLOWED);
 }
 
+/// ADR-036 § 9: the history routes are UI vault routes, relayed to the remote's own store on
+/// its vault id, whatever the method.
+#[tokio::test]
+async fn history_calls_are_relayed_to_the_remote_vault() {
+    let app = Router::new().fallback(|request: axum::extract::Request| async move {
+        let line = format!("{} {}", request.method(), request.uri());
+        axum::Json(json!({ "line": line }))
+    });
+    let origin = serve(app).await;
+    let local = local(None, None);
+    register(&local, "dedibox", &origin);
+    for (method, uri, expected) in [
+        (
+            Method::GET,
+            "/api/history?id=a&vault=dedibox~notes",
+            "GET /api/history?id=a&vault=notes",
+        ),
+        (
+            Method::GET,
+            "/api/history/3?vault=dedibox~notes",
+            "GET /api/history/3?vault=notes",
+        ),
+        (
+            Method::POST,
+            "/api/history/3/restore?vault=dedibox~notes",
+            "POST /api/history/3/restore?vault=notes",
+        ),
+        (
+            Method::DELETE,
+            "/api/history/3?vault=dedibox~notes",
+            "DELETE /api/history/3?vault=notes",
+        ),
+        (
+            Method::DELETE,
+            "/api/history?id=a&vault=dedibox~notes",
+            "DELETE /api/history?id=a&vault=notes",
+        ),
+    ] {
+        let body = (method != Method::GET).then(|| json!({ "expectedContentHash": "0" }));
+        let answer = call(&local.app, request(method, uri, body)).await;
+        assert_eq!(answer.status, StatusCode::OK, "{uri}: {}", answer.text);
+        assert_eq!(answer.json()["line"], expected);
+    }
+}
+
 /// Adds `origin` to `local` through `/api/remotes` (RS2) as `email`: remote `dedibox`.
 async fn add(local: &Instance, origin: &str, email: &str) {
     let body = json!({ "url": origin, "name": "Dedibox", "email": email, "secret": PASSWORD });

@@ -866,6 +866,7 @@ pub fn router_with_handle(config: Config) -> Result<(Router, Handle), String> {
     let routes = api::routes()
         .merge(attachments::routes())
         .merge(crate::pages::routes())
+        .merge(crate::history::routes())
         .merge(prefs::routes())
         .merge(crate::templates::routes())
         .merge(agent::routes())
@@ -1227,6 +1228,7 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
         "/api/folders",
         "/api/attachments",
         "/api/pages",
+        "/api/history",
     ]
     .iter()
     .any(|p| path == *p || path.starts_with(&format!("{p}/")))
