@@ -1,6 +1,6 @@
 ---
 title: "feat(server): note history API and restore"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-20
 github_issue: 370
