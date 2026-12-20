@@ -1,8 +1,8 @@
 ---
 title: "epic: git snapshot attribution and quiet commits"
-status: ready
+status: in-review
 priority: P1
-updated: 2026-12-16
+updated: 2026-12-20
 github_issue: 363
 ---
 

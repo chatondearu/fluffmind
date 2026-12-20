@@ -1,6 +1,6 @@
 ---
 title: "feat(web): inline #tags from the note body in tag lists, the tag view and the graph"
-status: review
+status: in-review
 priority: P2
 updated: 2026-12-13
 blocked_by: []

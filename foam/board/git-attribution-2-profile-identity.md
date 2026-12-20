@@ -1,8 +1,8 @@
 ---
 title: "feat: commit identity in Settings → Account"
-status: ready
+status: in-review
 priority: P1
-updated: 2026-12-16
+updated: 2026-12-20
 github_issue: 365
 blocked_by: [git-attribution-1-server]
 ---
@@ -29,10 +29,10 @@ G2–G4).
 
 ## Acceptance
 
-- [ ] A set identity is the `--author` of the user's next commit; clearing it goes back to the
+- [x] A set identity is the `--author` of the user's next commit; clearing it goes back to the
       same pseudonym.
-- [ ] Invalid email, a name with `<`, `>` or a newline → 400, nothing stored.
-- [ ] Team member A cannot read or set B's identity; a device credential gets 403.
+- [x] Invalid email, a name with `<`, `>` or a newline → 400, nothing stored.
+- [x] Team member A cannot read or set B's identity; a device credential gets 403.
 - [ ] App-only e2e: set, reload, clear; `cda-design-loop` run; `pnpm lint|typecheck|test` and
       `cargo test` green.
-- [ ] User guide Git section mentions the field.
+- [x] User guide Git section mentions the field.
