@@ -23,6 +23,7 @@ export default defineConfig({
           { text: 'Organise notes and folders', link: '/guide/organise-notes' },
           { text: 'Images and PDFs', link: '/guide/attachments' },
           { text: 'Templates', link: '/guide/templates' },
+          { text: 'Note history', link: '/guide/history' },
           { text: 'Self-hosting', link: '/guide/self-hosting' },
           { text: 'Connect to a remote server', link: '/guide/remote-servers' },
           { text: 'Sync with WebDAV or S3', link: '/guide/sync' },

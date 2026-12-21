@@ -35,7 +35,7 @@ export function rightsIn(vaults: (Parameters<typeof vaultRights>[0] & { id: stri
 }
 
 export type RowAction
-  = | 'attach' | 'newTab' | 'split' | 'copyLink' | 'markdown' | 'pin' | 'unpin' | 'openFile'
+  = | 'attach' | 'newTab' | 'split' | 'copyLink' | 'markdown' | 'history' | 'pin' | 'unpin' | 'openFile'
     | 'newNote' | 'newFromTemplate' | 'newFolder' | 'move' | 'rename' | 'delete' | 'separator'
 
 /** A file name's stem and its fixed extension (`a.tar.png` → `a.tar` + `.png`); no dot: no extension. */
@@ -62,7 +62,7 @@ export function splitOpens(narrow: boolean, noteOnLeft: boolean): 'here' | 'righ
 }
 
 /** A row's items in order (D1a); a folder row of a reader has none, so no menu. */
-export function rowMenu(kind: 'note' | 'folder' | 'root' | 'file', rights: VaultRights, opts: { pinned?: boolean, attach?: boolean } = {}): RowAction[] {
+export function rowMenu(kind: 'note' | 'folder' | 'root' | 'file', rights: VaultRights, opts: { pinned?: boolean, attach?: boolean, history?: boolean } = {}): RowAction[] {
   // The tree header's "+": new items at the vault root only.
   if (kind === 'root') return rights.write ? ['newNote', 'newFolder', 'newFromTemplate'] : []
   // An attachment file: Open, Open to the right (media-6) and Copy link for anyone, the writes
@@ -76,6 +76,7 @@ export function rowMenu(kind: 'note' | 'folder' | 'root' | 'file', rights: Vault
     'split',
     'copyLink',
     'markdown',
+    ...(opts.history ? ['history' as const] : []),
     opts.pinned ? 'unpin' : 'pin',
     ...(rights.write ? ['separator' as const, ...writing] : []),
   ]

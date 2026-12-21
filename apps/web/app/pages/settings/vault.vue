@@ -218,6 +218,9 @@ async function remove() {
           </div>
           <SettingsSpecialFolders :vault="id" />
 
+          <!-- Retention of versions and deleted items (card history-4), owners only. -->
+          <SettingsVaultHistory v-if="owner" :vault="id" :editable="owner" />
+
           <!-- Agent access is app-wide since card A4 (PRD-052 § 5): this only links there. -->
           <template v-if="owner">
             <h2>{{ t('settings.agents.title') }}</h2>

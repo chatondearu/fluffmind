@@ -221,6 +221,53 @@
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out"
   },
+  "history": {
+    "back": "All versions",
+    "clear": "Clear history…",
+    "clearBody": "Every saved version of “{title}” is deleted. The note itself stays as it is.",
+    "clearConfirm": "Clear history",
+    "clearTitle": "Clear this note’s history?",
+    "cleared": "History cleared.",
+    "compare": "Compare with current",
+    "delete": "Delete this version…",
+    "deleteBody": "The version from {when} is deleted. This cannot be undone.",
+    "deleteConfirm": "Delete version",
+    "deleteTitle": "Delete this version?",
+    "deleted": "Version deleted.",
+    "diffLabel": "Changes from this version to the current note",
+    "emptyBody": "Versions appear here once someone has edited and saved this note.",
+    "emptyHeading": "No versions yet",
+    "failed": "Couldn’t load the history.",
+    "identical": "This version is identical to the current note.",
+    "legend": "− in this version only · + in the current note only",
+    "line": {
+      "added": "Only in the current note:",
+      "removed": "Only in this version:"
+    },
+    "loading": "Loading…",
+    "menu": "History",
+    "older": "Older versions",
+    "preview": "Text of this version",
+    "restore": "Restore this version…",
+    "restoreBody": "The note goes back to the version from {when}. The text it has now is kept as a version first.",
+    "restoreConfirm": "Restore",
+    "restoreDone": "Version restored.",
+    "restoreTitle": "Restore this version?",
+    "restored": "Restored",
+    "title": "History of {title}",
+    "today": "Today",
+    "tooLarge": "This version or the note is over 1 MiB: it is too large to compare.",
+    "unknownAuthor": "Unknown author",
+    "unsaved": "The editor could not save its text first, so nothing was restored.",
+    "via": {
+      "agent": "Agent {name}",
+      "device": "Device {name}",
+      "outside": "Outside change",
+      "sync": "Sync {name}",
+      "web": "App"
+    },
+    "yesterday": "Yesterday"
+  },
   "home": {
     "intro": "Pick a note in the sidebar or create a page with the {plus} button in a folder.",
     "linkRepo": "You can also link a Git repository in the {settings}.",
@@ -450,6 +497,7 @@
       "snapshot": "Snapshot now",
       "switchVault": "Switch vault…",
       "today": "Open today’s daily note",
+      "history": "Show history",
       "toggleMarkdown": "Toggle Markdown / Rendered",
       "toggleRail": "Toggle linked notes panel",
       "toggleTheme": "Toggle theme"
@@ -1004,6 +1052,16 @@
         "writerNone": "Not claimed: every instance pushes",
         "writerOther": "{name} (since {since})",
         "writerOurs": "This instance"
+      },
+      "history": {
+        "custom": "Custom…",
+        "customLabel": "Days to keep",
+        "days": "{n} days",
+        "help": "How long old versions of notes and deleted items are kept. Unlimited keeps them until you delete them.",
+        "invalid": "Enter a whole number of days, 1 or more.",
+        "keep": "Keep versions and deleted items for",
+        "title": "History",
+        "unlimited": "Unlimited"
       },
       "loadFailed": "Couldn’t load the vault entry.",
       "name": "Name",
