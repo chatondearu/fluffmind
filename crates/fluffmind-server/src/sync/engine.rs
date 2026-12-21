@@ -983,11 +983,12 @@ impl Run<'_> {
         if self.local_if(local, expect).await.is_none() {
             return;
         }
-        match self.vault.sync_delete(&held, local).await {
+        match self.vault.sync_delete(&held, local, &self.target.id).await {
             Ok(_) => {
                 self.forget(state);
                 drop(held);
                 self.emit(local, "deleted");
+                self.state.emit_trash(self.vault_id);
                 self.counts.deleted_local += 1;
             }
             Err(e) => self.fail(local, e.message()),

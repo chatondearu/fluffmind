@@ -215,6 +215,9 @@ pub struct Config {
     /// The version store (ADR-036); `<data_dir>/history.db` when unset, none without a data
     /// dir.
     pub history_db: Option<PathBuf>,
+    /// The most bytes one delete keeps in the trash (`history::trash::TRASH_CAP` when unset;
+    /// tests lower it).
+    pub trash_cap: Option<u64>,
 }
 
 /// A change made through this API, sent on `GET /core/v1/events`. `change` is
@@ -256,6 +259,9 @@ pub(crate) struct AppState {
     /// `fluffmind.db` for the snapshotters (table `git_identity`).
     identities: Option<Arc<Store>>,
     history: Option<History>,
+    /// The store should be open and is not: vaults refuse non-permanent deletes.
+    history_broken: bool,
+    trash_cap: u64,
     ssh: PathBuf,
     manual_gap: Duration,
     tree_caps: (u64, u64),
@@ -475,8 +481,10 @@ impl AppState {
                 snapshot = snapshot.with_long_writes(after, pause);
             }
             // The store names versions as the snapshotter names commits.
+            let vault = vault.with_trash_cap(self.trash_cap);
             let vault = Arc::new(match &self.history {
                 Some(history) => vault.with_history(history, &entry.id, snapshot.who()),
+                None if self.history_broken => vault.requiring_trash(),
                 None => vault,
             });
             if let Some(sink) = vault.history().cloned() {
@@ -623,6 +631,15 @@ impl AppState {
             ..Default::default()
         };
         self.send(actor, &changes, event);
+    }
+
+    /// The trash changed: an event only, nothing for the snapshot.
+    pub(crate) fn emit_trash(&self, vault: &str) {
+        let _ = self.events.send(VaultEvent {
+            vault: vault.to_string(),
+            change: "trash",
+            ..Default::default()
+        });
     }
 
     /// A folder created or deleted: a `tree` event.
@@ -867,6 +884,7 @@ pub fn router_with_handle(config: Config) -> Result<(Router, Handle), String> {
         .merge(attachments::routes())
         .merge(crate::pages::routes())
         .merge(crate::history::routes())
+        .merge(crate::history::trash::routes())
         .merge(prefs::routes())
         .merge(crate::templates::routes())
         .merge(agent::routes())
@@ -1004,17 +1022,20 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
         _ => None,
     };
     // A store that does not open turns the history off, it does not stop the server.
-    let history = config
+    let history_path = config
         .history_db
         .clone()
-        .or_else(|| config.data_dir.as_ref().map(|dir| dir.join("history.db")))
-        .and_then(|path| {
-            History::open(&path)
-                .inspect_err(|e| eprintln!("no note history: {e}"))
-                .ok()
-        });
+        .or_else(|| config.data_dir.as_ref().map(|dir| dir.join("history.db")));
+    let history_wanted = history_path.is_some();
+    let history = history_path.and_then(|path| {
+        History::open(&path)
+            .inspect_err(|e| eprintln!("no note history: {e}"))
+            .ok()
+    });
     let state: Shared = Arc::new(AppState {
         vaults: RwLock::default(),
+        history_broken: history_wanted && history.is_none(),
+        trash_cap: config.trash_cap.unwrap_or(crate::history::trash::TRASH_CAP),
         history,
         git: config.git,
         snapshot_idle: config.snapshot_idle,
@@ -1229,6 +1250,7 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
         "/api/attachments",
         "/api/pages",
         "/api/history",
+        "/api/trash",
     ]
     .iter()
     .any(|p| path == *p || path.starts_with(&format!("{p}/")))
@@ -1501,7 +1523,7 @@ async fn health(State(state): State<Shared>) -> impl IntoResponse {
         [(crate::service::PROCESS_HEADER, crate::service::process_id())],
         Json(json!({
             "ok": true, "app": "fluffmind", "api": REMOTE_API, "signIn": sign_in, "relink": true,
-            "attachmentWrites": true, "agentApi": agent::AGENT_API,
+            "attachmentWrites": true, "history": true, "agentApi": agent::AGENT_API,
         })),
     )
 }
@@ -1680,6 +1702,11 @@ pub(crate) fn json_body(body: Result<Bytes, BytesRejection>) -> Result<Value, Ap
     serde_json::from_slice(&body).map_err(|_| ApiError::bad_request("Invalid JSON body"))
 }
 
+/// A delete's body: `{ "permanent": true }` skips the trash (ADR-036 § 6).
+pub(crate) fn permanent(body: Result<Bytes, BytesRejection>) -> Result<bool, ApiError> {
+    Ok(json_body(body)?["permanent"] == json!(true))
+}
+
 pub(crate) fn required_str<'a>(body: &'a Value, field: &str) -> Result<&'a str, ApiError> {
     body.get(field)
         .and_then(Value::as_str)
@@ -1815,11 +1842,16 @@ async fn delete_note(
     State(state): State<Shared>,
     Extension(actor): Extension<Actor>,
     UrlPath((vault_id, id)): UrlPath<(String, String)>,
+    body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let deleted = vault(&state, &vault_id)?.delete_note(&id).await?;
+    let permanent = permanent(body)?;
+    let deleted = vault(&state, &vault_id)?
+        .delete_note(&id, &actor, permanent)
+        .await?;
     if deleted {
         state.pins_moved(&vault_id, &id, None, false);
         state.emit(&actor, &vault_id, "deleted", Some(&id));
+        state.emit_trash(&vault_id);
     }
     Ok(Json(json!({ "id": id, "deleted": deleted })))
 }
@@ -1884,14 +1916,17 @@ async fn delete_folder(
     Extension(actor): Extension<Actor>,
     UrlPath((vault_id, path)): UrlPath<(String, String)>,
     Query(params): Query<HashMap<String, String>>,
+    body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let recursive = params
         .get("recursive")
         .is_some_and(|v| v == "1" || v == "true");
+    let permanent = permanent(body)?;
     vault(&state, &vault_id)?
-        .delete_folder(&path, recursive)
+        .delete_folder(&path, recursive, &actor, permanent)
         .await?;
     state.pins_moved(&vault_id, &path, None, true);
     state.emit_folder(&actor, &vault_id, &path);
+    state.emit_trash(&vault_id);
     Ok(Json(json!({ "path": path, "deleted": true })))
 }

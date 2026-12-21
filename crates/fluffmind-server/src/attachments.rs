@@ -474,11 +474,14 @@ async fn remove(
     Extension(actor): Extension<Actor>,
     Ui(vault_id, vault): Ui,
     UrlPath(path): UrlPath<String>,
+    body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
+    let permanent = crate::server::permanent(body)?;
     let snapshot = crate::server::snapshotter(&state, &vault_id)?;
-    vault.delete_attachment(&path).await?;
+    vault.delete_attachment(&path, &actor, permanent).await?;
     snapshot.tree_deleted(path.trim()).await;
     state.emit(&actor, &vault_id, "attachment", Some(&path));
+    state.emit_trash(&vault_id);
     Ok(Json(json!({ "path": path.trim(), "deleted": true })))
 }
 

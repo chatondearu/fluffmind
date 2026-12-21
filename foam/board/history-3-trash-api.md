@@ -1,8 +1,8 @@
 ---
 title: "feat(server): Recently deleted (trash) on every delete, restore API"
-status: ready
+status: in-progress
 priority: P1
-updated: 2026-12-16
+updated: 2026-12-20
 github_issue: 371
 blocked_by:
   - history-1-store

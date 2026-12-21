@@ -14,6 +14,8 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
+mod history_trash;
+
 const IDLE: Duration = Duration::from_millis(400);
 
 struct Instance {

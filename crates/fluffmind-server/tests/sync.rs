@@ -281,6 +281,44 @@ async fn the_sync_path_ignores_content_roots_but_refuses_unsafe_remote_paths() {
     assert_eq!(outcome["summary"]["errors"].as_array().unwrap().len(), 3);
 }
 
+/// ADR-036 § 6, 7: a delete made by a target is in Recently deleted, whatever the file.
+#[tokio::test]
+async fn a_sync_delete_is_trashed_downloaded_and_restored() {
+    let env = Env::new("content_roots = [\"docs\"]\n");
+    env.target("nas", "sync", "remote").await;
+    env.write("notes/board/plan.canvas", "{}");
+    env.write("notes/board/other.canvas", "1");
+    env.write("notes/board/third.canvas", "2");
+    env.run("nas").await;
+    std::fs::remove_file(env.path("remote/board/plan.canvas")).unwrap();
+    let outcome = env.run("nas").await;
+    assert_eq!(outcome["summary"]["deletedLocal"], 1, "{outcome}");
+    assert!(env.read("notes/board/plan.canvas").is_none());
+
+    let (status, list) = env.call(Method::GET, "/api/trash", None).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let entry = &list["entries"][0];
+    assert_eq!(
+        (&entry["kind"], &entry["origin"]),
+        (&json!("file"), &json!("sync nas"))
+    );
+    let uri = format!("/api/trash/{}/files/board/plan.canvas", entry["id"]);
+    let request = Request::builder().uri(uri).body(Body::empty()).unwrap();
+    let response = env.app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["content-disposition"], "attachment");
+    assert_eq!(
+        response.headers()["content-type"],
+        "application/octet-stream"
+    );
+
+    // Outside the content roots: only the sync guards allow it.
+    let uri = format!("/api/trash/{}/restore", entry["id"]);
+    let (status, done) = env.call(Method::POST, &uri, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(env.read("notes/board/plan.canvas").unwrap(), "{}");
+}
+
 #[tokio::test]
 async fn a_symlinked_remote_folder_here_is_never_written_through() {
     let env = Env::new("");

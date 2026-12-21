@@ -18,6 +18,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::attachments::{is_attachment, sanitize_name};
 use crate::fsio::write_atomic;
+use crate::history::trash::{Capture, Entry, TRASH_CAP};
 use crate::history::{History, Sink, VaultCtx};
 use crate::index::{
     in_content_roots, read_lossy, real_parent, Graph, GraphNode, Index, NoteRead, NoteSummary,
@@ -175,6 +176,135 @@ pub struct Vault {
     _folder: Option<Arc<crate::writer::FolderLock>>,
     /// Where replaced texts and moves go (ADR-036 § 4); none without a data dir.
     history: Option<Sink>,
+    /// The store should be there and is not: only permanent deletes (ADR-036 § 6).
+    trash_required: bool,
+    /// The most bytes one delete keeps.
+    trash_cap: u64,
+}
+
+/// One file a restore has created, kept to undo it or to announce it.
+struct Written {
+    full: PathBuf,
+    rel: String,
+    note: Option<i64>,
+    kind: String,
+    bytes: Vec<u8>,
+}
+
+/// What a trash restore made (ADR-036 § 7): vault-relative paths.
+pub(crate) struct Restored {
+    pub(crate) path: String,
+    pub(crate) renamed: bool,
+    pub(crate) folder: bool,
+    /// `(path, kind)` of each file written.
+    pub(crate) files: Vec<(String, String)>,
+}
+
+/// `path`, then `name (restored).ext`, `name (restored 2).ext` …; a folder's name has no
+/// extension.
+fn restored_name(path: &str, n: usize, folder: bool) -> String {
+    if n == 0 {
+        return path.to_string();
+    }
+    let (dir, name) = match path.rsplit_once('/') {
+        Some((dir, name)) => (format!("{dir}/"), name),
+        None => (String::new(), path),
+    };
+    let (stem, ext) = match name.rfind('.') {
+        Some(dot) if !folder && dot > 0 => name.split_at(dot),
+        _ => (name, ""),
+    };
+    match n {
+        1 => format!("{dir}{stem} (restored){ext}"),
+        n => format!("{dir}{stem} (restored {n}){ext}"),
+    }
+}
+
+/// The kind the trash gives a file.
+fn trash_kind(rel: &str) -> &'static str {
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    if name == FOLDER_MARKER {
+        "marker"
+    } else if name.ends_with(".md") {
+        "note"
+    } else if is_attachment(rel) {
+        "attachment"
+    } else {
+        "file"
+    }
+}
+
+/// The files a recursive delete of `dir` takes and the trash keeps: all but file-manager
+/// leftovers (`holds_unknown` passed, so any other dot entry is one).
+fn trash_files(root: &Path, dir: &Path) -> std::io::Result<Vec<(String, &'static str)>> {
+    let (mut files, mut stack) = (Vec::new(), vec![dir.to_path_buf()]);
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir)? {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                stack.push(entry.path());
+            } else if kind.is_file()
+                && (name == FOLDER_MARKER
+                    || !name.starts_with('.') && !OS_JUNK.contains(&name.as_str()))
+            {
+                let rel = relative(root, &entry.path());
+                let kind = trash_kind(&rel);
+                files.push((rel, kind));
+            }
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// Creates `dir` and its missing parents, adding what it made to `made`, outermost first.
+async fn make_dirs(dir: &Path, made: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    let mut missing = Vec::new();
+    let mut probe = dir;
+    while !tokio::fs::try_exists(probe).await? {
+        missing.push(probe.to_path_buf());
+        let Some(parent) = probe.parent() else { break };
+        probe = parent;
+    }
+    for dir in missing.into_iter().rev() {
+        match tokio::fs::create_dir(&dir).await {
+            Ok(()) => made.push(dir),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+/// A new file, never over anything (a symlink included).
+async fn create_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use tokio::io::AsyncWriteExt;
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .await?;
+    let written = async {
+        file.write_all(bytes).await?;
+        file.sync_all().await
+    }
+    .await;
+    if written.is_err() {
+        let _ = tokio::fs::remove_file(path).await;
+    }
+    written
+}
+
+/// What a failed restore made, removed again.
+async fn undo_restore(files: &[PathBuf], folders: &[PathBuf]) {
+    for file in files {
+        let _ = tokio::fs::remove_file(file).await;
+    }
+    for folder in folders.iter().rev() {
+        let _ = tokio::fs::remove_dir(folder).await;
+    }
 }
 
 /// A path as the move checks compare it: where the file system folds case, case-folded and in
@@ -1297,7 +1427,194 @@ impl Vault {
             racy: Arc::default(),
             _folder: folder,
             history: None,
+            trash_required: false,
+            trash_cap: TRASH_CAP,
         })
+    }
+
+    /// The most bytes one delete keeps (`Config::trash_cap`).
+    pub(crate) fn with_trash_cap(mut self, cap: u64) -> Self {
+        self.trash_cap = cap;
+        self
+    }
+
+    /// The store did not open: deletes are refused unless permanent.
+    pub(crate) fn requiring_trash(mut self) -> Self {
+        self.trash_required = true;
+        self
+    }
+
+    /// Keeps `files` before the caller removes them (ADR-036 § 6, fail closed). Nothing is kept
+    /// of a permanent delete, or without a data dir.
+    async fn to_trash(
+        &self,
+        (kind, path): (&'static str, String),
+        files: Vec<(String, &'static str)>,
+        (actor, sync): (&Actor, Option<&str>),
+        permanent: bool,
+    ) -> Result<(), VaultError> {
+        if permanent {
+            return Ok(());
+        }
+        let Some(history) = &self.history else {
+            if self.trash_required {
+                return Err(refused(
+                    503,
+                    "no-trash",
+                    "Recently deleted is not available: it can only be deleted permanently",
+                ));
+            }
+            return Ok(());
+        };
+        history
+            .keep(Capture {
+                kind,
+                path,
+                files,
+                actor: actor.clone(),
+                sync: sync.map(str::to_string),
+                cap: self.trash_cap,
+            })
+            .await
+    }
+
+    /// Puts trash entry `id` back (ADR-036 § 7), through the guards of the path that deleted it:
+    /// at its path when free, else under a `(restored)` name. All of it, or nothing.
+    pub(crate) async fn restore_trashed(
+        &self,
+        id: i64,
+        actor: &Actor,
+    ) -> Result<Restored, VaultError> {
+        let history = self
+            .history
+            .as_ref()
+            .ok_or_else(|| VaultError::NotFound("Not found in Recently deleted".into()))?;
+        let _guard = self.lock.lock().await;
+        let entry = history.entry(id).await?;
+        let folder = entry.kind == "folder";
+        let mut made = Vec::new();
+        let mut written: Vec<Written> = Vec::new();
+        let result = self.write_restored(&entry, &mut made, &mut written).await;
+        let result = match result {
+            Ok(path) => {
+                let notes = written
+                    .iter()
+                    .filter_map(|w| w.note.map(|note| (note, w.rel.clone())))
+                    .collect();
+                history.reattach(entry.id, notes).await.map(|()| path)
+            }
+            error => error,
+        };
+        let path = match result {
+            Ok(path) => path,
+            Err(error) => {
+                let files: Vec<PathBuf> = written.into_iter().map(|w| w.full).collect();
+                undo_restore(&files, &made).await;
+                return Err(error);
+            }
+        };
+        let mut files = Vec::new();
+        for Written {
+            full,
+            rel,
+            kind,
+            bytes,
+            ..
+        } in written
+        {
+            self.index.note_changed(&full);
+            if kind == "note" {
+                history.written(rel.clone(), None, &bytes, actor, None);
+            }
+            files.push((rel, kind));
+        }
+        if folder || !made.is_empty() {
+            self.index.tree_changed();
+        }
+        Ok(Restored {
+            renamed: path != entry.path,
+            path,
+            folder,
+            files,
+        })
+    }
+
+    /// The file work of `restore_trashed`; returns where the entry landed. `made` and `written`
+    /// say what exists so far, for the caller to undo.
+    async fn write_restored(
+        &self,
+        entry: &Entry,
+        made: &mut Vec<PathBuf>,
+        written: &mut Vec<Written>,
+    ) -> Result<String, VaultError> {
+        let history = self.history.as_ref().ok_or_else(taken)?;
+        let folder = entry.kind == "folder";
+        for n in 0..1000 {
+            let base = restored_name(&entry.path, n, folder);
+            let target = self.restore_path(&base, entry.sync).await?;
+            if folder {
+                if let Some(parent) = target.parent() {
+                    make_dirs(parent, made).await?;
+                }
+                match tokio::fs::create_dir(&target).await {
+                    Ok(()) => made.push(target),
+                    Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            for file in &entry.files {
+                let rel = match folder {
+                    true => {
+                        let rest = file
+                            .path
+                            .strip_prefix(&format!("{}/", entry.path))
+                            .ok_or_else(|| invalid("A file outside its deleted folder"))?;
+                        format!("{base}/{rest}")
+                    }
+                    false => base.clone(),
+                };
+                let full = self.restore_path(&rel, entry.sync).await?;
+                let bytes = history.blob(file.hash.clone()).await?;
+                if let Some(parent) = full.parent() {
+                    make_dirs(parent, made).await?;
+                }
+                match create_file(&full, &bytes).await {
+                    Ok(()) => {}
+                    Err(e) if !folder && e.kind() == ErrorKind::AlreadyExists => break,
+                    Err(e) => return Err(e.into()),
+                }
+                written.push(Written {
+                    full,
+                    rel,
+                    note: file.note,
+                    kind: file.kind.clone(),
+                    bytes,
+                });
+            }
+            if folder || !written.is_empty() {
+                return Ok(base);
+            }
+        }
+        Err(taken())
+    }
+
+    /// `rel` as a restore may write it: a sync delete's by the sync guards, else a create's.
+    async fn restore_path(&self, rel: &str, sync: bool) -> Result<PathBuf, VaultError> {
+        if !sync {
+            self.writable(rel)?;
+            return self
+                .contained(join_relative(&self.root, rel, "Path")?)
+                .await;
+        }
+        let path = self.sync_path(rel)?;
+        if !self.real_ancestor(&path).await? {
+            return Err(refused(
+                409,
+                "symlink",
+                "A symlink or a symlinked folder is never synced",
+            ));
+        }
+        self.contained(path).await
     }
 
     /// Versions of this vault's notes go to `history`, under `vault` and this folder.
@@ -1865,7 +2182,13 @@ impl Vault {
 
     /// Removes an indexed attachment (PRD-046 Q5, the `write` role): inside the content
     /// roots, its folder resolving to itself, a regular file (a symlink is never removed).
-    pub async fn delete_attachment(&self, rel: &str) -> Result<(), VaultError> {
+    /// Kept in the trash first, unless `permanent`.
+    pub async fn delete_attachment(
+        &self,
+        rel: &str,
+        actor: &Actor,
+        permanent: bool,
+    ) -> Result<(), VaultError> {
         let path = join_relative(&self.root, rel, "Attachment path")?;
         let rel = rel.trim().to_string();
         let not_found = || VaultError::NotFound("Attachment not found".into());
@@ -1892,6 +2215,10 @@ impl Vault {
         if !regular || !real {
             return Err(not_found());
         }
+        let kept = self.indexed(&path).await.0;
+        let files = vec![(kept.clone(), "attachment")];
+        self.to_trash(("attachment", kept), files, (actor, None), permanent)
+            .await?;
         tokio::fs::remove_file(&path).await?;
         self.index.note_changed(&path);
         Ok(())
@@ -2220,10 +2547,26 @@ impl Vault {
     }
 
     /// Returns whether a file was removed (a missing note is not an error).
-    pub async fn delete_note(&self, id: &str) -> Result<bool, VaultError> {
+    /// Kept in the trash first, unless `permanent`.
+    pub async fn delete_note(
+        &self,
+        id: &str,
+        actor: &Actor,
+        permanent: bool,
+    ) -> Result<bool, VaultError> {
         self.writable(id)?;
         let _guard = self.lock.lock().await;
         let path = self.note_path(id).await?;
+        // A symlink loses no data when it goes; a missing note is no entry.
+        if tokio::fs::symlink_metadata(&path)
+            .await
+            .is_ok_and(|meta| meta.is_file())
+        {
+            let kept = self.indexed(&path).await.0;
+            let files = vec![(kept.clone(), "note")];
+            self.to_trash(("note", kept), files, (actor, None), permanent)
+                .await?;
+        }
         let removed = match tokio::fs::remove_file(&path).await {
             Ok(()) => true,
             Err(e) if e.kind() == ErrorKind::NotFound => false,
@@ -2347,7 +2690,14 @@ impl Vault {
     }
 
     /// Without `recursive`, only a folder holding nothing but its marker is removed.
-    pub async fn delete_folder(&self, folder: &str, recursive: bool) -> Result<(), VaultError> {
+    /// A recursive delete's files are kept in the trash first, unless `permanent`.
+    pub async fn delete_folder(
+        &self,
+        folder: &str,
+        recursive: bool,
+        actor: &Actor,
+        permanent: bool,
+    ) -> Result<(), VaultError> {
         self.writable(folder)?;
         let _guard = self.lock.lock().await;
         let dir = self.folder_path(folder).await?;
@@ -2368,6 +2718,15 @@ impl Vault {
                     "unknown-files",
                     "This folder holds files FluffMind does not show: remove them outside the app first",
                 ));
+            }
+            if !permanent {
+                let (kept, real) = self.indexed(&dir).await;
+                let root = self.root.clone();
+                let files = tokio::task::spawn_blocking(move || trash_files(&root, &real))
+                    .await
+                    .map_err(std::io::Error::other)??;
+                self.to_trash(("folder", kept), files, (actor, None), false)
+                    .await?;
             }
             tokio::fs::remove_dir_all(&dir).await?;
             self.index.tree_changed();
@@ -2628,17 +2987,24 @@ impl Vault {
     }
 
     /// Removes a synced file deleted on the remote; `false` when it was already gone. A symlink
-    /// or a folder is never removed. `held` is the vault lock.
+    /// or a folder is never removed. Kept in the trash first. `held` is the vault lock, `target`
+    /// the sync target whose delete this is.
     pub async fn sync_delete(
         &self,
         _held: &OwnedMutexGuard<()>,
         rel: &str,
+        target: &str,
     ) -> Result<bool, VaultError> {
         let path = self.sync_path(rel)?;
         if !self.sync_target(&path).await? {
             return Ok(false);
         }
         let path = self.contained(path).await?;
+        let kept = rel.trim().to_string();
+        let kind = trash_kind(&kept);
+        let files = vec![(kept.clone(), kind)];
+        self.to_trash((kind, kept), files, (&Actor::INSTANCE, Some(target)), false)
+            .await?;
         tokio::fs::remove_file(&path).await?;
         self.index.note_changed(&path);
         if let Some(history) = &self.history {
@@ -2700,7 +3066,7 @@ mod tests {
             );
             assert!(!outside.path().join("a.md").exists());
             std::os::unix::fs::symlink(root.join("board/plan.canvas"), root.join("l.md")).unwrap();
-            assert!(vault.sync_delete(&held, "l.md").await.is_err());
+            assert!(vault.sync_delete(&held, "l.md", "t").await.is_err());
             assert!(root.join("board/plan.canvas").exists());
         }
         // The walk lists it, skips the exclusions and never follows a symlink.
@@ -2716,8 +3082,14 @@ mod tests {
             .map(|f| f.path)
             .collect();
         assert_eq!(paths, ["board/plan.canvas"]);
-        assert!(vault.sync_delete(&held, "board/plan.canvas").await.unwrap());
-        assert!(!vault.sync_delete(&held, "board/plan.canvas").await.unwrap());
+        assert!(vault
+            .sync_delete(&held, "board/plan.canvas", "t")
+            .await
+            .unwrap());
+        assert!(!vault
+            .sync_delete(&held, "board/plan.canvas", "t")
+            .await
+            .unwrap());
     }
 
     #[tokio::test]

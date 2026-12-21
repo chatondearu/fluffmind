@@ -188,6 +188,13 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
         ),
         (Method::DELETE, "/api/history/1", None),
         (Method::DELETE, "/api/history?id=secret", None),
+        // ADR-036 § 9: Recently deleted.
+        (get.clone(), "/api/trash", None),
+        (get.clone(), "/api/trash/1", None),
+        (get.clone(), "/api/trash/1/files/secret.md", None),
+        (Method::POST, "/api/trash/1/restore", Some(json!({}))),
+        (Method::DELETE, "/api/trash/1", None),
+        (Method::POST, "/api/trash/empty", Some(json!({}))),
         (get.clone(), "/api/deployment-info", None),
         (
             Method::POST,
@@ -1237,6 +1244,7 @@ fn device_allowed(uri: &str) -> bool {
         "/api/attachments",
         "/api/pages",
         "/api/history",
+        "/api/trash",
     ]
     .iter()
     .any(|p| path == *p || path.starts_with(&format!("{p}/")))
@@ -1302,7 +1310,7 @@ async fn a_device_login_answers_a_bearer_and_no_cookie() {
         let health = json_of(&call(app, request(&Method::GET, "/health", None, None)).await);
         assert_eq!(
             health,
-            json!({ "ok": true, "app": "fluffmind", "api": 2, "signIn": secret.name(), "relink": true, "attachmentWrites": true, "agentApi": 2 })
+            json!({ "ok": true, "app": "fluffmind", "api": 2, "signIn": secret.name(), "relink": true, "attachmentWrites": true, "history": true, "agentApi": 2 })
         );
         let answer = call(app, device_login(value, json!("Laptop"))).await;
         assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);

@@ -462,6 +462,20 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `read`, `restore`, `delete_version`, `clear`) run on the store's thread through `Op::Run`, in
   order with the writes before them; the agent tools reuse them. Tests: `tests/history.rs`,
   `tests/team_mode.rs`, `tests/remote_proxy.rs`, `history.rs` units.
+  Recently deleted (`history/trash.rs`, ADR-036 § 6, 7, 9, card history-3): every delete (note,
+  recursive folder, attachment, sync delete) stores its files' bytes as one entry before
+  anything is removed (`Vault::to_trash`; a store failure refuses the delete, a store that did
+  not open answers `503 no-trash`). Over `TRASH_CAP` (512 MiB summed, `Config::trash_cap`) →
+  `413 too-large-for-trash`; a delete body `{ "permanent": true }` (writers) skips the trash. A
+  new delete path must go through it. File kinds `note`, `attachment`, `marker`, `file`; origin
+  `app` / `sync <target>`. UI vault routes (`Need::Ui`, relayed): `GET /api/trash?before=&limit=`,
+  `GET /api/trash/{entry}`, `GET …/{entry}/files/{*path}` (`file` as a download), `POST
+  …/{entry}/restore` `{}` → `{ path, renamed }` (the deleting path's guards; a taken path gets
+  `name (restored).ext`, then `(restored 2)`; never overwrites; note versions follow; the entry
+  goes), `DELETE …/{entry}`, `POST /api/trash/empty`. Retention prunes old entries with
+  `history_days`. SSE `reason: "trash"`. `/health` `history: true`, kept per remote (table
+  `remote`, column `history`) and given as `server.history`. Tests: `tests/history_trash/`
+  (part of `--test history`), `tests/sync.rs`.
   Attachments (`attachments.rs`, ADR-026, card A1a): the index also records png, jpg/jpeg, gif,
   webp, avif, svg and pdf files with their size (same walk, content roots and no-symlink rule as
   notes, plus no segment starting with `.`); `GET /api/attachments` lists them (`{ attachments:

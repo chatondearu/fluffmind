@@ -600,6 +600,8 @@ pub(crate) struct Features {
     /// It takes relayed attachment uploads (with `folder=`), moves and deletes
     /// (`attachmentWrites`, ADR-026 § 8, ADR-029).
     pub(crate) attachment_writes: bool,
+    /// Note history and Recently deleted (`history`, ADR-036 § 11).
+    pub(crate) history: bool,
 }
 
 impl Probe {
@@ -652,6 +654,7 @@ pub(crate) async fn probe(client: &Client, token: &str) -> Probe {
         let features = Features {
             relink: health["relink"] == json!(true),
             attachment_writes: health["attachmentWrites"] == json!(true),
+            history: health["history"] == json!(true),
         };
         let vaults = client
             .call(Method::GET, "/api/vaults", Some(token), None, timeout)
@@ -957,6 +960,8 @@ struct Row {
     relink: bool,
     /// Its last probe said it takes relayed attachment writes (`attachmentWrites`).
     attachment_writes: bool,
+    /// Its last probe said it has note history (`history`).
+    history: bool,
 }
 
 impl Row {
@@ -974,7 +979,7 @@ impl Row {
 }
 
 const COLUMNS: &str =
-    "id, name, origin, account, token, api, status, vaults, relink, attachment_writes";
+    "id, name, origin, account, token, api, status, vaults, relink, attachment_writes, history";
 
 fn read_row(row: &rusqlite::Row) -> rusqlite::Result<Row> {
     Ok(Row {
@@ -988,6 +993,7 @@ fn read_row(row: &rusqlite::Row) -> rusqlite::Result<Row> {
         vaults: row.get(7)?,
         relink: row.get(8)?,
         attachment_writes: row.get(9)?,
+        history: row.get(10)?,
     })
 }
 
@@ -1064,6 +1070,7 @@ fn save_probe(store: &Store, id: &str, token: &str, probe: &Probe) {
     let _ = store.conn().execute(
         "UPDATE remote SET status = ?3, checked_at = ?4, vaults = COALESCE(?5, vaults), \
          relink = COALESCE(?6, relink), attachment_writes = COALESCE(?7, attachment_writes), \
+         history = COALESCE(?8, history), \
          token = CASE WHEN ?3 = 'signed-out' THEN NULL ELSE token END \
          WHERE id = ?1 AND token = ?2",
         params![
@@ -1074,6 +1081,7 @@ fn save_probe(store: &Store, id: &str, token: &str, probe: &Probe) {
             vaults,
             features.map(|f| f.relink),
             features.map(|f| f.attachment_writes),
+            features.map(|f| f.history),
         ],
     );
 }
@@ -1445,7 +1453,7 @@ pub(crate) fn stored(store: &Store) -> Vec<Value> {
                 "role": vault["role"],
                 "server": {
                     "id": row.id, "name": row.name, "origin": row.origin, "relink": row.relink,
-                    "attachmentWrites": row.attachment_writes,
+                    "attachmentWrites": row.attachment_writes, "history": row.history,
                 },
                 "status": row.status,
             });
