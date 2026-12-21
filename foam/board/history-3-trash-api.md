@@ -1,6 +1,6 @@
 ---
 title: "feat(server): Recently deleted (trash) on every delete, restore API"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-21
 github_issue: 371
