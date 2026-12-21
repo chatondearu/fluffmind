@@ -183,7 +183,14 @@ fluffmind note patch foam/board/x --set status=ready --unset owner --expect <con
 fluffmind note query --folder foam/board --where status=ready --keys status,title $T
 fluffmind note search "<query>" [--limit N] $T
 fluffmind note move foam/board/x foam/archive/x $T                   # links to it are rewritten
+fluffmind note history foam/board/x [--before <version>] [--limit N] $T   # { versions, next }
+fluffmind note restore foam/board/x <version> --expect <contentHash> $T
 ```
+
+`note history` lists the note's stored versions, newest first (`id`, `at`, `author`, `via`,
+`size`, `hash`, `label`). `note restore` writes one of them back, only over the hash you read, as
+the app's Restore does: text someone else wrote and that has no version yet is kept first; your
+own, from the writing session still going on, is not.
 
 Every write carries the hash it read: `note write` needs `--expect <contentHash>` (from `note
 read`) or `--create`, and `note patch` needs `--expect`. A note that changed since is exit `1`
@@ -193,7 +200,7 @@ leading `/`, a backslash or a segment starting with a dot is refused before any 
 
 Output is JSON on stdout (`--pretty` for humans), errors `{ error, reason? }` on stderr. Exit
 codes: `0` ok, `1` business error (not found, conflict, refused), `2` config or auth (no
-token, a bad id, a wrong flag (`reason: "usage"`), 401/403, a server older than agent API 2:
+token, a bad id, a wrong flag (`reason: "usage"`), 401/403, a server older than agent API 3:
 "upgrade the server", a permission state, § 4), `3` network, worth retrying later (offline, too
 slow, a redirect, a 429 rate limit, a 5xx), `4` queued: a change kept in the outbox while
 Fluffmind does not answer (§ 5).
@@ -250,7 +257,7 @@ retrying later; a change waits in the outbox (§ 5).
 
 ## 5. When Fluffmind is unreachable
 
-A change (`note write`, `create`, `patch`, `move`) is never lost when its instance does not
+A change (`note write`, `create`, `patch`, `move`, `restore`) is never lost when its instance does not
 answer (no answer at all, or a 502–504, such as a relay's `offline` or `signed-out`). The CLI
 tries again after 1 s, 2 s and 4 s (each attempt cut at 5 s, all of them at 15 s: a server that
 hangs holds an agent seconds, not minutes), then keeps the change in the **outbox** and exits `4`:
@@ -306,8 +313,11 @@ remains). `outbox list` flags an entry older than 30 days; the CLI never removes
 An agent never picks a fallback: it shows you the exit-4 answer. Each fallback asks before it
 does anything (`--yes` is for you to type, never for an agent). Both bring a **second writer**
 back for that one change, so each is replayed through Fluffmind later. Only a change that carries
-its own text has them (`write`, `create` from text, `patch`): a create from a template or a move
-waits for Fluffmind.
+its own text has them (`write`, `create` from text, `patch`): a create from a template, a move or
+a restore waits for Fluffmind. A queued restore holds the version id and the hash, no text;
+`outbox apply` on it exits 2 (`reason: "needs-server"`). If the note changed by the time it is
+sent, the `409` is printed as a `{ warning }` and the entry is dropped: the version is still in
+the note's history.
 
 - **`--git`** (offered when the change was made in a checkout of the repo whose `.fluffmind.toml`
   maps the note): commits the text on a new local branch `fluffmind-outbox/<entry>`, from
@@ -458,6 +468,8 @@ tools, Bearer-only (no session-cookie fallback):
 | GET | `/api/agent/notes/:id/backlinks` | read |
 | GET | `/api/agent/graph` | read |
 | POST | `/api/agent/tasks` (`{ content, noteId? }`) | write |
+| GET | `/api/agent/versions?id=<note>&before=&limit=` | read |
+| POST | `/api/agent/versions/:version/restore` (`{ id, expectedContentHash }`) | write |
 
 Writes that change an existing note take the `contentHash` you read:
 
@@ -482,7 +494,14 @@ Writes that change an existing note take the `contentHash` you read:
 - `…/move` is the app's move: links to the note are rewritten, a taken id is `409 { reason:
   "exists" }`; it answers `{ id, links }`.
 
-`GET /health` says `agentApi: 2` on a server with these routes.
+- `GET /api/agent/versions` answers `{ versions: [{ id, at, author, via, size, hash, label }],
+  next }`, newest first, at most 100 a page (`next` is the following `before`).
+- `POST …/versions/:version/restore` answers `{ id, contentHash, version }` (the version the
+  restore is stored as). The version must be one of note `id` (else `404`); `409 conflict` and
+  `409 gone` as for `PUT`. The MCP tools are `list_versions` and `restore_version`.
+
+`GET /health` says `agentApi: 3` on a server with these routes. A desktop relaying to a remote
+server older than that answers `404` for the two version routes.
 
 These routes also take a desktop's device credential (`Authorization: Bearer fm_device_…`, the
 one a [remote server](/guide/remote-servers) sign-in gives) with `?vault=<id>`, while that vault's

@@ -83,6 +83,8 @@ fn instance_app(origin: &str) -> (Instance, Router) {
             ..Default::default()
         }],
         data_dir: Some(data.clone()),
+        // No session ends by itself during a test (versions would appear on their own).
+        snapshot_idle: std::time::Duration::from_secs(300),
         ..Default::default()
     })
     .unwrap();
@@ -510,7 +512,7 @@ async fn a_conflict_exits_1_with_the_current_hash() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_needs_a_hash_or_create_and_sends_nothing_without() {
-    let (origin, log) = fake(2, workspace).await;
+    let (origin, log) = fake(3, workspace).await;
     let home = tempfile::tempdir().unwrap();
     let env = [
         ("FLUFFMIND_URL", origin.as_str()),
@@ -562,7 +564,7 @@ async fn a_write_needs_a_hash_or_create_and_sends_nothing_without() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_env_token_goes_only_with_its_url() {
-    let (origin, log) = fake(2, workspace).await;
+    let (origin, log) = fake(3, workspace).await;
     let home = tempfile::tempdir().unwrap();
     let alone = cli(
         home.path(),
@@ -601,8 +603,8 @@ async fn an_env_token_goes_only_with_its_url() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_credential_is_only_sent_to_its_origin() {
-    let (a, log_a) = fake(2, workspace).await;
-    let (b, log_b) = fake(2, workspace).await;
+    let (a, log_a) = fake(3, workspace).await;
+    let (b, log_b) = fake(3, workspace).await;
     let home = tempfile::tempdir().unwrap();
     let login = cli(
         home.path(),
@@ -649,7 +651,7 @@ async fn a_credential_is_only_sent_to_its_origin() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn agent_login_never_takes_the_token_from_argv() {
-    let (origin, log) = fake(2, workspace).await;
+    let (origin, log) = fake(3, workspace).await;
     let home = tempfile::tempdir().unwrap();
     for args in [
         vec![
@@ -783,7 +785,7 @@ async fn agent_login_desktop_stores_a_new_token_for_this_computer() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn bad_ids_exit_2_before_any_request() {
-    let (origin, log) = fake(2, workspace).await;
+    let (origin, log) = fake(3, workspace).await;
     let home = tempfile::tempdir().unwrap();
     let env = [
         ("FLUFFMIND_URL", origin.as_str()),
@@ -817,11 +819,11 @@ async fn bad_ids_exit_2_before_any_request() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_redirect_exits_3_and_is_never_followed() {
-    let (elsewhere, stolen) = fake(2, workspace).await;
+    let (elsewhere, stolen) = fake(3, workspace).await;
     // `fn` pointers capture nothing: the target is read back from a static.
     static TO: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     TO.set(format!("{elsewhere}/stolen")).unwrap();
-    let (origin, log) = fake(2, |_| {
+    let (origin, log) = fake(3, |_| {
         (
             StatusCode::FOUND,
             [(header::LOCATION, TO.get().unwrap().as_str())],
@@ -843,7 +845,7 @@ async fn a_redirect_exits_3_and_is_never_followed() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rate_limit_is_retryable_exit_3() {
-    let (origin, _) = fake(2, |_| {
+    let (origin, _) = fake(3, |_| {
         (
             StatusCode::TOO_MANY_REQUESTS,
             Json(json!({ "error": "Too many requests" })),
@@ -885,15 +887,22 @@ async fn a_blank_variable_counts_as_unset_for_agent_status() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_older_server_is_named_and_offline_is_exit_3() {
-    let (origin, log) = fake(1, workspace).await;
+    let (origin, log) = fake(2, workspace).await;
     let home = tempfile::tempdir().unwrap();
     let env = [
         ("FLUFFMIND_URL", origin.as_str()),
         ("FLUFFMIND_TOKEN", "fm_agent_x"),
     ];
-    let run = cli(home.path(), &env, &["note", "read", "alpha"], "").await;
-    assert_eq!(run.code, 2);
-    assert_eq!(run.err["reason"], "upgrade-server");
+    let hash = "a".repeat(64);
+    for args in [
+        vec!["note", "read", "alpha"],
+        vec!["note", "history", "alpha"],
+        vec!["note", "restore", "alpha", "1", "--expect", &hash],
+    ] {
+        let run = cli(home.path(), &env, &args, "").await;
+        assert_eq!(run.code, 2, "{args:?}: {}", run.stderr);
+        assert_eq!(run.err["reason"], "upgrade-server");
+    }
     assert_eq!(requests(&log), [], "the token is not sent to it");
     // Nothing listens on port 1.
     let offline = [
@@ -1045,8 +1054,8 @@ async fn resolution_goes_to_a_server_else_the_local_service() {
 /// another origin (a server's, the local service's) is sent anywhere.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_mapping_server_without_a_token_sends_nothing() {
-    let (other, other_log) = fake(2, workspace).await;
-    let (service, service_log) = fake(2, workspace).await;
+    let (other, other_log) = fake(3, workspace).await;
+    let (service, service_log) = fake(3, workspace).await;
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     store(
@@ -1072,8 +1081,8 @@ async fn a_mapping_server_without_a_token_sends_nothing() {
 /// `FLUFFMIND_TOKEN` goes to `FLUFFMIND_URL` only, never to the mapping file's `server`.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_env_token_never_goes_to_the_mapping_server() {
-    let (mapped, mapped_log) = fake(2, workspace).await;
-    let (env_url, env_log) = fake(2, workspace).await;
+    let (mapped, mapped_log) = fake(3, workspace).await;
+    let (env_url, env_log) = fake(3, workspace).await;
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     store(home, &[(mapped.as_str(), "v", "fm_agent_stored", None)]).await;
@@ -1100,7 +1109,7 @@ async fn the_env_token_never_goes_to_the_mapping_server() {
 /// A mapping file holding a token (a key, or a token string anywhere): exit 2, nothing sent.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_mapping_file_with_a_token_is_refused() {
-    let (origin, log) = fake(2, workspace).await;
+    let (origin, log) = fake(3, workspace).await;
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     let env = [
@@ -1710,6 +1719,143 @@ async fn a_replay_over_a_changed_base_saves_a_conflict_copy() {
     assert_eq!(next.code, 0, "{}", next.stderr);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn history_and_restore_follow_the_exit_codes() {
+    let instance = instance().await;
+    let vault = instance.vault();
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let env = [
+        ("FLUFFMIND_URL", instance.origin.as_str()),
+        ("FLUFFMIND_TOKEN", instance.write_token.as_str()),
+    ];
+    let reader = [
+        ("FLUFFMIND_URL", instance.origin.as_str()),
+        ("FLUFFMIND_TOKEN", instance.read_token.as_str()),
+    ];
+    let original = read(&vault, "alpha.md");
+    let base = hash_of(&vault, "alpha.md");
+    let args = ["note", "write", "alpha", "--stdin", "--expect", &base];
+    let written = cli(home, &env, &args, "# Alpha\n\nv2\n").await;
+    assert_eq!(written.code, 0, "{}", written.stderr);
+
+    let listed = cli(home, &reader, &["note", "history", "alpha"], "").await;
+    assert_eq!(listed.code, 0, "{}", listed.stderr);
+    let id = listed.out["versions"][0]["id"].to_string();
+    let now = hash_of(&vault, "alpha.md");
+    let restore = ["note", "restore", "alpha", &id, "--expect", &now];
+    let refused = cli(home, &reader, &restore, "").await;
+    assert_eq!(refused.code, 2, "{}", refused.stderr);
+    let args = ["note", "restore", "alpha", &id, "--expect", &base];
+    let stale = cli(home, &env, &args, "").await;
+    assert_eq!((stale.code, &stale.err["reason"]), (1, &json!("conflict")));
+    assert_eq!(stale.err["contentHash"], now.as_str());
+    let restored = cli(home, &env, &restore, "").await;
+    assert_eq!(restored.code, 0, "{}", restored.stderr);
+    assert_eq!(read(&vault, "alpha.md"), original);
+}
+
+/// Guard: a restore through an outage is kept as a version id and a base hash, has no fallback,
+/// and on replay is sent as is; a 409 is reported and the entry dropped.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_waits_in_the_outbox_and_a_conflict_drops_it() {
+    use tower::ServiceExt;
+    let origin = closed_port().await;
+    let (instance, app) = instance_app(&origin);
+    let vault = instance.vault();
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let token = instance.write_token.as_str();
+    store(home, &[(origin.as_str(), "default", token, None)]).await;
+    // Versions 1 and 2: each note's text before these writes.
+    let original = read(&vault, "alpha.md");
+    for note in ["alpha", "projects/beta"] {
+        let request = Request::put(format!("/core/v1/vaults/default/notes/{note}"))
+            .header(header::HOST, "127.0.0.1")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(axum::body::Body::from(r#"{"content":"v2\n"}"#))
+            .unwrap();
+        let answer = app.clone().oneshot(request).await.unwrap();
+        assert!(answer.status().is_success(), "{}", answer.status());
+    }
+    let mut ids = Vec::new();
+    for (note, version) in [("alpha", "1"), ("projects/beta", "2")] {
+        let base = hash_of(&vault, &format!("{note}.md"));
+        let args = [
+            "note", "restore", note, version, "--expect", &base, "--vault", "default",
+        ];
+        let run = cli(home, &[], &args, "").await;
+        assert_eq!(run.code, 4, "{}", run.stderr);
+        assert_eq!(run.err["fallbacks"], json!([]));
+        let kept = std::fs::read_to_string(run.err["path"].as_str().unwrap()).unwrap();
+        assert!(kept.contains(&base) && !kept.contains("\"text\""), "{kept}");
+        ids.push(run.err["queued"].as_str().unwrap().to_string());
+    }
+    for how in ["--git", "--local"] {
+        let run = cli(home, &[], &["outbox", "apply", &ids[0], how, "--yes"], "").await;
+        assert_eq!(
+            (run.code, &run.err["reason"]),
+            (2, &json!("needs-server")),
+            "{how}: {}",
+            run.stderr
+        );
+    }
+    write(&vault, "projects/beta.md", "Owner, meanwhile.\n");
+
+    start(app, &origin).await;
+    let retry = cli(home, &[], &["outbox", "retry"], "").await;
+    assert_eq!(retry.code, 0, "{}", retry.stderr);
+    assert!(
+        retry.stderr.contains("`note restore`") && retry.stderr.contains("(conflict)"),
+        "{}",
+        retry.stderr
+    );
+    assert_eq!(retry.out["entries"], json!([]));
+    assert_eq!(read(&vault, "alpha.md"), original);
+    assert_eq!(read(&vault, "projects/beta.md"), "Owner, meanwhile.\n");
+}
+
+/// A restore whose answer never came back is found by the version's hash, not sent twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_whose_answer_never_came_is_not_sent_twice() {
+    let hash = fluffmind_server::vault::content_hash("old\n");
+    let versions = hash.clone();
+    let app = Router::new()
+        .route(
+            "/health",
+            get(|| async { Json(json!({ "ok": true, "app": "fluffmind", "agentApi": 3 })) }),
+        )
+        .route(
+            "/api/agent/notes/n",
+            get(move || async move { Json(json!({ "id": "n", "contentHash": hash })) }),
+        )
+        .route(
+            "/api/agent/versions",
+            get(
+                move || async move { Json(json!({ "versions": [{ "id": 7, "hash": versions }] })) },
+            ),
+        )
+        .route(
+            "/api/agent/versions/7/restore",
+            axum::routing::post(|| async {
+                std::future::pending::<()>().await;
+                ""
+            }),
+        );
+    let origin = serve(app).await;
+    let home = tempfile::tempdir().unwrap();
+    let env = [
+        ("FLUFFMIND_URL", origin.as_str()),
+        ("FLUFFMIND_TOKEN", "fm_agent_x"),
+    ];
+    let base = "a".repeat(64);
+    let args = ["note", "restore", "n", "7", "--expect", &base];
+    let run = cli(home.path(), &env, &args, "").await;
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.out["landed"], true);
+    assert_eq!(outbox_files(home.path()), Vec::<PathBuf>::new());
+}
+
 /// Guard: a full outbox keeps nothing (exit 2 `outbox-full`).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_full_outbox_keeps_nothing() {
@@ -1790,7 +1936,7 @@ async fn lands_without_answer() -> String {
     let app = Router::new()
         .route(
             "/health",
-            get(|| async { Json(json!({ "ok": true, "app": "fluffmind", "agentApi": 2 })) }),
+            get(|| async { Json(json!({ "ok": true, "app": "fluffmind", "agentApi": 3 })) }),
         )
         .route(
             "/api/agent/notes/n",

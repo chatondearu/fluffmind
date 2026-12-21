@@ -97,6 +97,24 @@ enum NoteCommand {
     },
     /// Move or rename a note; links to it are rewritten
     Move { id: String, to: String },
+    /// The stored versions of a note, newest first: `{ versions, next }`
+    History {
+        id: String,
+        /// Only versions older than this version id (the last answer's `next`)
+        #[arg(long)]
+        before: Option<i64>,
+        #[arg(long)]
+        limit: Option<u32>,
+    },
+    /// Write a version of a note back, only over the hash read
+    Restore {
+        id: String,
+        /// A version id of `note history`
+        version: i64,
+        /// The `contentHash` the note has now, as read: a 409 if it changed since
+        #[arg(long)]
+        expect: String,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -968,6 +986,8 @@ impl Server {
 // --- Commands --------------------------------------------------------------------------------
 
 /// What a `note` command sends: a read, or a change the outbox keeps through an outage.
+// One per process: boxing the change would buy nothing.
+#[allow(clippy::large_enum_variant)]
 enum Call {
     Read(String),
     Change(Change),
@@ -1025,6 +1045,24 @@ async fn run_note(args: NoteArgs) -> Outcome {
         NoteCommand::Move { id, to } => {
             let mut change = Change::new(Op::Move, note_id(mapping, id)?);
             change.to = Some(note_id(mapping, to)?.to_string());
+            Call::Change(change)
+        }
+        NoteCommand::History { id, before, limit } => {
+            let before = before.map(|b| b.to_string());
+            let limit = limit.map(|l| l.to_string());
+            let mut pairs = vec![("id", note_id(mapping, id)?)];
+            pairs.extend(before.as_deref().map(|b| ("before", b)));
+            pairs.extend(limit.as_deref().map(|l| ("limit", l)));
+            Call::Read(agent_path(&["versions"], &pairs))
+        }
+        NoteCommand::Restore {
+            id,
+            version,
+            expect,
+        } => {
+            let mut change =
+                Change::new(Op::Restore, note_id(mapping, id)?).base(check_hash(expect)?);
+            change.version = Some(*version);
             Call::Change(change)
         }
     };

@@ -1,9 +1,9 @@
 //! The outbox (ADR-034 § 7, PRD-052 § 4 D2 R1 R2, card A7): an agent's change is never lost when
 //! its instance does not answer.
 //!
-//! - A change (`write`, `create`, `patch`, `move`) the target did not take through an outage (no
-//!   answer, a 502–504: `Server::request`) is sent again after 1 s, 2 s and 4 s, then kept as one
-//!   JSON file (0600) in `<state dir>/fluffmind/outbox/` (0700) and the command exits 4. A
+//! - A change (`write`, `create`, `patch`, `move`, `restore`) the target did not take through an
+//!   outage (no answer, a 502–504: `Server::request`) is sent again after 1 s, 2 s and 4 s, then
+//!   kept as one JSON file (0600) in `<state dir>/fluffmind/outbox/` (0700) and the command exits 4. A
 //!   permission state (A6) is never an outage. No token is kept: an entry names its credential
 //!   by origin + vault.
 //! - Every `note` command first sends the waiting entries again, oldest first; an origin that
@@ -13,7 +13,9 @@
 //!   branch `fluffmind-outbox/<entry>` of the mapped checkout with git plumbing (the user's
 //!   branch, index and working tree untouched, nothing pushed); `--local` writes the vault folder
 //!   of this computer through the server's `Vault` guards, under A1's folder lock. Only changes
-//!   carrying the agent's text have them: a template create or a move waits for Fluffmind.
+//!   carrying the agent's text have them: a template create or a move waits for Fluffmind, and a
+//!   restore (a version id and a base hash, no text) `needs-server`; one the server answers 409
+//!   on replay is reported and dropped (the version stays in its history).
 //! - Reconciliation: an applied entry is replayed through Fluffmind with its base hash (the text
 //!   already there: done; else the write; a 409: the text saved as
 //!   `<id>.conflict-agent-<YYYYMMDD-HHMMSS>`), then its branch is deleted while it still points at
@@ -64,6 +66,7 @@ pub enum Op {
     Create,
     Patch,
     Move,
+    Restore,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -99,9 +102,12 @@ pub struct Change {
     /// `move`'s target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
-    /// The `contentHash` the change was made over (`write`, `patch`).
+    /// The `contentHash` the change was made over (`write`, `patch`, `restore`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
+    /// `restore`'s version id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<i64>,
 }
 
 impl Change {
@@ -115,6 +121,7 @@ impl Change {
             unset: Vec::new(),
             to: None,
             base: None,
+            version: None,
         }
     }
 
@@ -154,16 +161,28 @@ impl Change {
                 note_path(&self.note, Some("move")),
                 json!({ "to": self.to }),
             ),
+            Op::Restore => (
+                Method::POST,
+                agent_path(
+                    &[
+                        "versions",
+                        &self.version.unwrap_or_default().to_string(),
+                        "restore",
+                    ],
+                    &[],
+                ),
+                json!({ "id": self.note, "expectedContentHash": self.base }),
+            ),
         }
     }
 
-    /// Carries the agent's text, so a fallback can write it (a template create or a move does
-    /// not: they wait for Fluffmind).
+    /// Carries the agent's text, so a fallback can write it (a template create, a move or a
+    /// restore does not: they wait for Fluffmind).
     fn has_text(&self) -> bool {
         match self.op {
             Op::Write | Op::Patch => true,
             Op::Create => self.template.is_none(),
-            Op::Move => false,
+            Op::Move | Op::Restore => false,
         }
     }
 
@@ -573,6 +592,10 @@ impl Outbox {
                     entry.conflict = Some(copy);
                     settle_branch(&mut entry);
                 }
+                Ok(Replayed::Dropped(exit)) => {
+                    warn(&format!("Outbox entry {id}: `note restore` of {note} was refused on replay ({}): {}. The entry is dropped; the version stays in the note's history: read the note and restore again", exit.1["reason"].as_str().unwrap_or_default(), message(&exit)));
+                    entry.status = Status::Settled;
+                }
                 Ok(Replayed::Refused(exit)) => {
                     entry.last_error = Some(message(&exit));
                     // A permission state (A6) waits for the user to fix it; any other refusal
@@ -611,6 +634,7 @@ impl Outbox {
             "vault": entry.vault,
             "note": entry.change.note,
             "to": entry.change.to,
+            "version": entry.change.version,
             "attempts": entry.attempts,
             "lastError": entry.last_error,
             "createdAt": crate::agent::iso(entry.created_at),
@@ -725,12 +749,14 @@ enum Replayed {
     Done,
     /// The agent's text kept as this conflict copy.
     Copied(String),
+    /// A restore answered 409: nothing of it to keep.
+    Dropped(Exit),
     Refused(Exit),
 }
 
 /// The note already as `change` leaves it: the text (`applied`, the hash a fallback wrote, else
-/// the change's text), a patch's keys, a move's target there and its source gone. `Err`: an
-/// outage.
+/// the change's text), a patch's keys, a move's target there and its source gone, a restore's
+/// version text. `Err`: an outage.
 async fn landed(server: &Server, change: &Change, applied: Option<&str>) -> Result<bool, Exit> {
     let read = |id: &str| {
         let path = note_path(id, None);
@@ -742,6 +768,19 @@ async fn landed(server: &Server, change: &Change, applied: Option<&str>) -> Resu
     let Ok(note) = read(&change.note).await? else {
         return Ok(false);
     };
+    if let Some(version) = change.version {
+        // By the version's hash: a restore may add no version of its own (ADR-036 § 4).
+        // shortcut: the newest page only (100); an older one is sent again and answers 409.
+        let path = agent_path(&["versions"], &[("id", &change.note)]);
+        let Ok(page) = server.attempt(Method::GET, &path, None).await? else {
+            return Ok(false);
+        };
+        return Ok(page["versions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|v| v["id"] == version && v["hash"] == note["contentHash"]));
+    }
     let text_hash = change.text.as_deref().map(content_hash);
     if let Some(hash) = applied.map(str::to_string).or(text_hash) {
         return Ok(note["contentHash"] == hash.as_str());
@@ -768,6 +807,9 @@ async fn replay(server: &Server, entry: &Entry) -> Result<Replayed, Exit> {
         exit.1["reason"].as_str(),
         Some("conflict" | "gone" | "exists")
     );
+    if stale && change.op == Op::Restore {
+        return Ok(Replayed::Dropped(exit));
+    }
     let Some(text) = change
         .text
         .as_ref()
@@ -1061,7 +1103,9 @@ async fn apply_local(entry: &mut Entry, data_dir: Option<PathBuf>) -> Result<Val
                 .patch_frontmatter(note, &set, &change.unset, base, &Actor::INSTANCE)
                 .await
         }
-        Op::Move => return Err(Exit::config("A move has no local fallback")),
+        Op::Move | Op::Restore => {
+            return Err(Exit::config("A move or a restore has no local fallback"))
+        }
     }
     .map_err(vault_error)?;
     entry.applied = Some(content_hash(&written));
@@ -1123,6 +1167,15 @@ pub async fn outbox(args: OutboxArgs) -> std::process::ExitCode {
 fn offered(entry: Entry, how: Fallback) -> Result<Entry, Exit> {
     if entry.fallbacks().contains(&how) {
         return Ok(entry);
+    }
+    if entry.change.op == Op::Restore {
+        return Err(Exit(
+            CONFIG,
+            json!({
+                "error": format!("--{} cannot apply a restore: the version is on the server. `fluffmind outbox retry {}` sends it", how.name(), entry.id),
+                "reason": "needs-server",
+            }),
+        ));
     }
     let why = if !entry.change.has_text() {
         "a template create or a move carries no text of its own: it waits for Fluffmind (retry) or is dropped"

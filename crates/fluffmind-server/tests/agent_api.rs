@@ -449,6 +449,8 @@ fn solo() -> Fixture {
         vaults: vec![entry("a", &path.join("a")), entry("b", &path.join("b"))],
         lock: Some(lock),
         data_dir: Some(data),
+        // No session ends by itself during a test (versions would appear on their own).
+        snapshot_idle: std::time::Duration::from_secs(300),
         ..Default::default()
     })
     .unwrap();
@@ -703,6 +705,98 @@ async fn a_read_token_cannot_write() {
     assert_eq!(alpha, "# Alpha\n\nLink to [[beta]].\n");
     assert!(!fixture.root.join("a/inbox").exists());
     assert!(!fixture.root.join("a/new.md").exists() && !fixture.root.join("a/moved.md").exists());
+}
+
+// --- Agent API 3: note versions (ADR-036 § 10, card history-6) --------------------------------
+
+/// The JSON an MCP tool answered (`isError` false).
+async fn mcp_tool(app: &Router, token: &str, name: &str, arguments: Value) -> Value {
+    let params = json!({ "name": name, "arguments": arguments });
+    let answer = mcp_call(app, token, "tools/call", params).await;
+    let result = &answer.json()["result"];
+    assert_eq!(result["isError"], false, "{name}: {}", answer.text);
+    serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn versions_are_listed_and_restored_at_the_tokens_scope() {
+    let fixture = solo();
+    let (app, root) = (&fixture.app, &fixture.root);
+    let cookie = session(app).await;
+    let read_token = token(app, &cookie, "a", "read").await;
+    let token = token(app, &cookie, "a", "write").await;
+    // The owner's save keeps the text it replaces as a version (the token's own unversioned
+    // text would not be kept, ADR-036 § 4).
+    let new = json!({ "content": "# Beta\n\nv2\n" });
+    let put = send(app, Method::PUT, "/api/notes/beta?vault=a", new, &cookie).await;
+    assert_eq!(put.status, StatusCode::OK, "{}", put.text);
+    let hash = put.json()["contentHash"].as_str().unwrap().to_string();
+
+    let listed = get(app, "/api/agent/versions?id=beta", &read_token).await;
+    assert_eq!(listed.status, StatusCode::OK, "{}", listed.text);
+    let first = listed.json()["versions"][0]["id"].as_i64().unwrap();
+    assert_eq!(listed.json()["versions"][0]["hash"], sha256("# Beta\n"));
+    let over_mcp = mcp_tool(app, &read_token, "list_versions", json!({ "id": "beta" })).await;
+    assert_eq!(over_mcp, listed.json());
+    for uri in [
+        "/api/agent/versions",
+        "/api/agent/versions?id=beta&limit=0",
+        "/api/agent/versions?id=beta&before=x",
+    ] {
+        let bad = get(app, uri, &token).await;
+        assert_eq!(bad.status, StatusCode::BAD_REQUEST, "{uri}");
+    }
+
+    let restore = |version: i64, id: &str, hash: &str, token: &str| {
+        let uri = format!("/api/agent/versions/{version}/restore");
+        let body = json!({ "id": id, "expectedContentHash": hash });
+        let token = token.to_string();
+        async move { send(app, Method::POST, &uri, body, &token).await }
+    };
+    let refused = restore(first, "beta", &hash, &read_token).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.text);
+    let arguments = json!({ "id": "beta", "version": first, "expected_content_hash": hash });
+    let params = json!({ "name": "restore_version", "arguments": arguments });
+    let refused = mcp_call(app, &read_token, "tools/call", params).await;
+    assert!(refused.text.contains("read-only"), "{}", refused.text);
+    let stale = restore(first, "beta", &sha256("other"), &token).await;
+    assert_eq!(stale.status, StatusCode::CONFLICT, "{}", stale.text);
+    assert_eq!(stale.json()["reason"], "conflict");
+    assert_eq!(stale.json()["contentHash"], hash.as_str());
+    // Another note's version is not one of this note; a moved note is gone.
+    let other = restore(first, "alpha", &hash, &token).await;
+    assert_eq!(other.status, StatusCode::NOT_FOUND, "{}", other.text);
+    let gone = restore(first, "nope", &hash, &token).await;
+    assert_eq!(gone.json()["reason"], "gone", "{}", gone.text);
+    assert_eq!(read(root, "a/beta.md"), "# Beta\n\nv2\n");
+
+    let restored = restore(first, "beta", &hash, &token).await;
+    assert_eq!(restored.status, StatusCode::OK, "{}", restored.text);
+    assert_eq!(restored.json()["id"], "beta");
+    assert_eq!(restored.json()["contentHash"], sha256("# Beta\n"));
+    assert_eq!(read(root, "a/beta.md"), "# Beta\n");
+    let latest = get(app, "/api/agent/versions?id=beta&limit=1", &token).await;
+    let latest = &latest.json()["versions"][0];
+    assert_eq!(latest["id"], restored.json()["version"]);
+    assert_eq!(latest["via"], "agent write agent");
+    assert_eq!(latest["label"], format!("restored {first}"));
+    // MCP answers as REST does.
+    let v2 = sha256("# Beta\n\nv2\n");
+    let second = get(app, "/api/agent/versions?id=beta", &token).await.json()["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["hash"] == v2.as_str())
+        .unwrap()["id"]
+        .clone();
+    let arguments =
+        json!({ "id": "beta", "version": second, "expected_content_hash": sha256("# Beta\n") });
+    let answer = mcp_tool(app, &token, "restore_version", arguments).await;
+    assert_eq!(
+        (answer["id"].as_str(), answer["contentHash"].as_str()),
+        (Some("beta"), Some(v2.as_str()))
+    );
+    assert!(answer["version"].is_i64(), "{answer}");
 }
 
 // --- Agent API 2 (PRD-052 § 1, card agents-2-api-gaps) ----------------------------------------
@@ -1418,6 +1512,8 @@ async fn mcp_over_http_lists_the_tools_and_calls_them() {
             "patch_frontmatter",
             "query_notes",
             "move_note",
+            "list_versions",
+            "restore_version",
             "list_backlinks",
             "get_graph",
             "create_task"

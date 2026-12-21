@@ -1,8 +1,9 @@
 //! MCP (PLAN-043 R6): the 7 tools of the Node server (`apps/web/server/mcp/server.ts`), same
 //! names and input schemas, plus agent API 2's (PRD-052 § 1: `contentHash` on read, a
-//! conditional `write_note`, `create_note`, `patch_frontmatter`, `query_notes`, `move_note`),
-//! over streamable HTTP at `/api/mcp` (an agent token, `agent.rs`; stateless, as Node) and over
-//! stdio (`fluffmind mcp --vault …`, write scope, no token).
+//! conditional `write_note`, `create_note`, `patch_frontmatter`, `query_notes`, `move_note`)
+//! and agent API 3's (ADR-036 § 10: `list_versions`, `restore_version`), over streamable HTTP
+//! at `/api/mcp` (an agent token, `agent.rs`; stateless, as Node) and over stdio
+//! (`fluffmind mcp --vault …`, write scope, no token).
 //!
 //! The tool functions here also serve the agent REST API (`agent.rs`). Every one goes
 //! through the vault (`vault.rs`): its path guards (no `..`, no absolute path, no symlink out
@@ -27,6 +28,7 @@ use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
 use serde_json::{json, Map, Value};
 
 use crate::agent::AgentAuth;
+use crate::history;
 use crate::index::MAX_NOTE_BYTES;
 use crate::server::{self, ApiError, AppState, Config, Shared, BODY_LIMIT};
 use crate::snapshot::{Actor, Author, Via};
@@ -357,6 +359,40 @@ pub(crate) async fn move_note(
     Ok(json!({ "id": landed, "links": links.answer() }))
 }
 
+/// The most versions one `list_versions` answers (`history::list`'s page).
+pub(crate) const MAX_VERSIONS: usize = 100;
+
+/// `{ versions: [{ id, at, author, via, size, hash, label }], next }` of note `id`, newest first
+/// (`history::list`, ADR-036 § 10).
+pub(crate) async fn list_versions(
+    state: &AppState,
+    auth: &AgentAuth,
+    id: &str,
+    before: Option<i64>,
+    limit: Option<usize>,
+) -> Result<Value, ApiError> {
+    let vault = server::vault(state, &auth.vault)?;
+    Ok(history::list(&vault, id.trim(), before, limit).await?)
+}
+
+/// Writes version `version` of note `id` back over the file of hash `expected`, as the app's
+/// restore does (`history::restore`). `{ id, contentHash, version }`, the last being the new one.
+pub(crate) async fn restore_version(
+    state: &AppState,
+    auth: &AgentAuth,
+    id: &str,
+    version: i64,
+    expected: &str,
+) -> Result<Value, ToolError> {
+    require_write(auth)?;
+    content_hash_arg(expected)?;
+    let vault = server::vault(state, &auth.vault)?;
+    let (id, new, text) =
+        history::restore(&vault, version, Some(id.trim()), expected, &auth.actor).await?;
+    state.emit_agent(auth, "changed", Some(&id));
+    Ok(json!({ "id": id, "contentHash": content_hash(&text), "version": new }))
+}
+
 /// `[{ id, title }]` sorted by title; a note that is not indexed has none.
 pub(crate) async fn list_backlinks(
     state: &AppState,
@@ -498,6 +534,26 @@ pub fn tools() -> Vec<Tool> {
             "Move or rename a note; links to it are rewritten as the app's move does.",
             json!({ "id": id("Note id"), "to": id("New note id") }),
             &["id", "to"],
+        ),
+        tool(
+            "list_versions",
+            "List the stored versions of a note, newest first: { versions: [{ id, at, author, via, size, hash, label }], next }.",
+            json!({
+                "id": id("Note id"),
+                "before": { "type": "integer", "description": "Only versions older than this version id (the last answer's next)" },
+                "limit": { "type": "integer", "minimum": 1, "maximum": MAX_VERSIONS, "description": "Max results (default 100)" },
+            }),
+            &["id"],
+        ),
+        tool(
+            "restore_version",
+            "Write a version of a note back over the current file, as the app's Restore does.",
+            json!({
+                "id": id("Note id"),
+                "version": { "type": "integer", "description": "A version id list_versions answered" },
+                "expected_content_hash": hash("The contentHash read_note answered: a note changed since is an error, nothing written"),
+            }),
+            &["id", "version", "expected_content_hash"],
         ),
         tool(
             "list_backlinks",
@@ -672,6 +728,42 @@ impl Mcp {
                 let id = required(args, "id", true)?;
                 let to = required(args, "to", true)?;
                 move_note(state, auth, id, to).await.map_err(message)
+            }
+            "list_versions" => {
+                let id = required(args, "id", true)?;
+                let before = match args.get("before") {
+                    None | Some(Value::Null) => None,
+                    Some(before) => Some(
+                        before
+                            .as_i64()
+                            .ok_or("Invalid arguments: \"before\" must be an integer")?,
+                    ),
+                };
+                let limit = match args.get("limit") {
+                    None | Some(Value::Null) => None,
+                    Some(limit) => Some(
+                        limit
+                            .as_u64()
+                            .filter(|l| (1..=MAX_VERSIONS as u64).contains(l))
+                            .ok_or(
+                                "Invalid arguments: \"limit\" must be an integer from 1 to 100",
+                            )? as usize,
+                    ),
+                };
+                list_versions(state, auth, id, before, limit)
+                    .await
+                    .map_err(message)
+            }
+            "restore_version" => {
+                let id = required(args, "id", true)?;
+                let version = args
+                    .get("version")
+                    .and_then(Value::as_i64)
+                    .ok_or("Invalid arguments: \"version\" must be an integer")?;
+                let expected = required(args, "expected_content_hash", true)?;
+                restore_version(state, auth, id, version, expected)
+                    .await
+                    .map_err(ToolError::text)
             }
             "list_backlinks" => list_backlinks(state, auth, required(args, "id", true)?)
                 .await

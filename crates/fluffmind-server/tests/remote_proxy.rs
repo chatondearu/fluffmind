@@ -1852,6 +1852,24 @@ async fn the_cli_reads_and_writes_a_remote_vault_through_the_desktop() {
     let welcome = std::fs::read_to_string(notes.join("welcome.md")).unwrap();
     assert!(welcome.contains("[[manual]]"), "{welcome}");
 
+    // Note versions live on the remote (card history-6).
+    let listed = run(&["note", "history", "welcome"], "").await;
+    assert_eq!(listed.code, 0, "{}", listed.stderr);
+    let versions = listed.out["versions"].as_array().unwrap();
+    let original = versions.last().unwrap()["id"].to_string();
+    let current = fluffmind_server::vault::content_hash(&welcome);
+    let restored = run(
+        &[
+            "note", "restore", "welcome", &original, "--expect", &current,
+        ],
+        "",
+    )
+    .await;
+    assert_eq!(restored.code, 0, "{}", restored.stderr);
+    assert_eq!(restored.out["id"], "welcome");
+    let welcome = std::fs::read_to_string(notes.join("welcome.md")).unwrap();
+    assert!(!welcome.contains("Edited."), "{welcome}");
+
     // The remote owner turns agent access off: its 403 comes back, a permission state.
     Store::open(&remote.data)
         .unwrap()

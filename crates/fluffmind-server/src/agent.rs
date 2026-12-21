@@ -13,7 +13,8 @@
 //! (`{ content, expectedContentHash? }`), `GET /api/agent/graph`, `POST /api/agent/tasks`
 //! (`{ content, noteId? }`); agent API 2 (PRD-052 § 1): `POST /api/agent/notes` (create),
 //! `GET /api/agent/notes?folder=&where=&keys=&limit=` (query), `PATCH …/notes/{*id}/frontmatter`,
-//! `POST …/notes/{*id}/move`.
+//! `POST …/notes/{*id}/move`; agent API 3 (ADR-036 § 10): `GET /api/agent/versions?id=&before=
+//! &limit=`, `POST /api/agent/versions/{version}/restore` (`{ id, expectedContentHash }`).
 //! Vault owners: `GET|PATCH /api/vaults/{vault}/agent` (`{ agentEnabled }`),
 //! `POST /api/vaults/{vault}/agent/tokens` (`{ name, scope }`),
 //! `DELETE /api/vaults/{vault}/agent/tokens/{id}`, and app-wide Settings → Agents' list
@@ -47,6 +48,7 @@ use serde_json::{json, Map, Value};
 use crate::auth::{client_key, locked_out, random_token, token_key, unix_now, Limiter, Store};
 use crate::config::{load_auth, load_entries, Auth, DEFAULT_VAULT_ID};
 use crate::forward::client_ip;
+use crate::history;
 use crate::mcp::{self, ToolError};
 use crate::server::{json_body, requested_vault, required_str, ApiError, AppState, Shared};
 use crate::snapshot::{Actor, Author, Via};
@@ -54,8 +56,9 @@ use crate::team::{db, Member, Role};
 
 pub(crate) const TOKEN_PREFIX: &str = "fm_agent_";
 /// The agent API's version, in `/health` `agentApi` (2: content hashes, create, frontmatter
-/// patch, query and move, PRD-052 § 1); the CLI refuses an older server.
-pub(crate) const AGENT_API: u64 = 2;
+/// patch, query and move, PRD-052 § 1; 3: note versions, ADR-036 § 10); the CLI refuses an
+/// older server.
+pub(crate) const AGENT_API: u64 = 3;
 /// The `reason` of the 403 for a token of a vault whose agent access is off.
 pub(crate) const AGENT_OFF: &str = "agent-off";
 /// Active tokens per vault: far more than anyone hands out.
@@ -528,6 +531,8 @@ pub(crate) fn routes() -> Router<Shared> {
         .route("/api/agent/workspace", get(workspace))
         .route("/api/agent/graph", get(graph))
         .route("/api/agent/tasks", post(task))
+        .route("/api/agent/versions", get(versions))
+        .route("/api/agent/versions/{version}/restore", post(restore))
         .route("/api/agent/notes/search", get(search))
         .route("/api/agent/notes", get(query).post(create_note))
         .route(
@@ -765,6 +770,61 @@ async fn task(
         .ok_or_else(|| ApiError::bad_request("Missing \"content\" in request body"))?;
     let note = body.get("noteId").and_then(Value::as_str);
     bounded(mcp::create_task(&state, &auth, content, note).await?)
+}
+
+/// `GET /api/agent/versions?id=&before=&limit=` (`mcp::list_versions`; a `limit` outside 1–100
+/// is a 400, as the MCP tool's).
+async fn versions(
+    State(state): State<Shared>,
+    Extension(auth): Extension<AgentAuth>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Json<Value>, ApiError> {
+    let id = params
+        .get("id")
+        .map(String::as_str)
+        .filter(|id| !id.trim().is_empty())
+        .ok_or_else(|| ApiError::bad_request("Missing \"id\" (the note) in the query"))?;
+    let before = params
+        .get("before")
+        .map(|before| {
+            before
+                .trim()
+                .parse::<i64>()
+                .map_err(|_| ApiError::bad_request("\"before\" must be an integer"))
+        })
+        .transpose()?;
+    let limit = params
+        .get("limit")
+        .map(|limit| {
+            limit
+                .trim()
+                .parse()
+                .ok()
+                .filter(|l| (1..=mcp::MAX_VERSIONS).contains(l))
+                .ok_or_else(|| ApiError::bad_request("\"limit\" must be an integer from 1 to 100"))
+        })
+        .transpose()?;
+    bounded(mcp::list_versions(&state, &auth, id, before, limit).await?)
+}
+
+/// `POST …/versions/{version}/restore` `{ id, expectedContentHash }` → `{ id, contentHash,
+/// version }` (`mcp::restore_version`).
+async fn restore(
+    State(state): State<Shared>,
+    Extension(auth): Extension<AgentAuth>,
+    UrlPath(version): UrlPath<String>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ToolError> {
+    mcp::require_write(&auth)?;
+    let body = json_body(body)?;
+    let id = required_str(&body, "id")?;
+    let expected = expected_hash(&body)?.ok_or_else(|| {
+        ApiError::bad_request("\"expectedContentHash\" is required: read the note first")
+    })?;
+    let version = history::version_id(&version)?;
+    Ok(Json(
+        mcp::restore_version(&state, &auth, id, version, expected).await?,
+    ))
 }
 
 fn store(state: &AppState) -> Result<&Store, ApiError> {

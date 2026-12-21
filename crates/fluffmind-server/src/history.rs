@@ -789,6 +789,10 @@ fn note_path(id: &str) -> String {
     format!("{}.md", id.trim())
 }
 
+fn gone() -> VaultError {
+    VaultError::Refused(409, "gone", "The note was moved or deleted".into())
+}
+
 fn who(name: Option<String>) -> Value {
     name.map_or(Value::Null, |name| json!({ "name": name }))
 }
@@ -997,21 +1001,30 @@ pub(crate) async fn read(vault: &Vault, version: i64) -> Result<Value, VaultErro
 
 /// Writes version `version`'s text over its note as `actor` (`Vault::write_note` over
 /// `expected`; the text it replaces is kept first by the store, ADR-036 § 4) and stores the
-/// result as their version, labelled. Returns the note's id and the new version's.
+/// result as their version, labelled. Returns the note's id and the new version's. With `of`
+/// (the agent tools), the version must be one of that note.
 pub(crate) async fn restore(
     vault: &Vault,
     version: i64,
+    of: Option<&str>,
     expected: &str,
     actor: &Actor,
 ) -> Result<(String, i64, String), VaultError> {
     let sink = sink(vault)?;
     let stored = sink.stored(version).await?;
+    let folds = sink.vault.folds_case;
+    if let Some(of) =
+        of.filter(|of| fold_path(folds, &note_path(of)) != fold_path(folds, &stored.path))
+    {
+        // A note that is no longer there was moved or deleted; else the version is another's.
+        return Err(match vault.read_note(of).await {
+            Err(VaultError::NotFound(_)) => gone(),
+            Err(e) => e,
+            Ok(_) => VaultError::NotFound("Version not found".into()),
+        });
+    }
     if stored.deleted {
-        return Err(VaultError::Refused(
-            409,
-            "gone",
-            "The note was moved or deleted".into(),
-        ));
+        return Err(gone());
     }
     let text = String::from_utf8(stored.data)
         .map_err(|_| VaultError::Invalid("The version is not UTF-8 text".into()))?;
@@ -1095,7 +1108,7 @@ pub(crate) fn routes() -> Router<Shared> {
 }
 
 /// A version id of the path: anything else names no version.
-fn version_id(raw: &str) -> Result<i64, ApiError> {
+pub(crate) fn version_id(raw: &str) -> Result<i64, ApiError> {
     raw.parse()
         .map_err(|_| ApiError::not_found("Version not found"))
 }
@@ -1162,7 +1175,7 @@ async fn restore_route(
     let body = json_body(body)?;
     let expected = required_str(&body, "expectedContentHash")?;
     let version = version_id(&version)?;
-    match restore(&vault, version, expected, &actor).await {
+    match restore(&vault, version, None, expected, &actor).await {
         Ok((id, new, text)) => {
             state.emit(&actor, &vault_id, "changed", Some(&id));
             Ok(Json(json!({
