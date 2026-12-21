@@ -6,7 +6,7 @@ export type RemoteStatus = 'online' | 'offline' | 'signed-out' | 'incompatible'
  * `relink`: its moves rewrite links (its `/health`, PRD-047 Q1); `attachmentWrites`: it takes
  * attachment uploads, moves and deletes through this app (ADR-026 § 8).
  */
-export interface RemoteServer { id: string, name: string, origin?: string, relink?: boolean, attachmentWrites?: boolean }
+export interface RemoteServer { id: string, name: string, origin?: string, relink?: boolean, attachmentWrites?: boolean, history?: boolean }
 
 export interface VaultGroup<V> {
   /** `null`: this computer's vaults. */

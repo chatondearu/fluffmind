@@ -103,6 +103,7 @@ onBeforeUnmount(() => {
     <template v-if="vaultId">
       <ShellNoteDialogs :key="vaultId" />
       <ShellCommandPalette :key="vaultId" />
+      <ShellHistoryPanel :key="vaultId" />
     </template>
   </div>
 </template>

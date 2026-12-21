@@ -45,4 +45,5 @@ out of two PRs.
 
 ## Deferred work
 
-None yet.
+- [[history-4b-history-read-member-e2e]]: the `read` / `write` member browser check of the History
+  panel (needs a team-mode instance; the owner path is covered by `e2e/parity/history.spec.ts`).

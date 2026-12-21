@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { cachedAttachments } from '../../composables/useAttachments'
 import { MOD, recentNotes } from '../../composables/useShell'
 import { endSession } from '../../composables/useVaults'
+import { hasHistory } from '../../utils/history'
 import { slugifyNoteId } from '../../utils/note-document'
 import { availableCommands, folderPaths, groupKey, paletteItems, type CommandId, type PaletteItem, type SearchHit } from '../../utils/palette'
 import { statusKey } from '../../utils/remotes'
@@ -22,6 +23,7 @@ const toast = useToast()
 const { request, open, close } = usePalette()
 const shell = useShell()
 const { vaultId: vault, vaults, current, readOnly, lockable, team, admin, canAddVault } = useVaults()
+const history = useHistoryPanel()
 const { toggle: toggleTheme } = useTheme()
 const { data } = useVaultNotes(vault)
 const { status: snapshot, label: snapshotLabel } = useSnapshotStatus(vault.value)
@@ -59,6 +61,7 @@ const COMMANDS = computed<Record<CommandId, { label: string, icon: string, hint?
   newNote: { label: t('palette.command.newNote'), icon: 'i-lucide-plus' },
   today: { label: t('palette.command.today'), icon: 'i-lucide-calendar' },
   toggleMarkdown: { label: t('palette.command.toggleMarkdown'), icon: 'i-lucide-code', hint: `${MOD}⇧M` },
+  history: { label: t('palette.command.history'), icon: 'i-lucide-history' },
   graph: { label: t('palette.command.graph'), icon: 'i-lucide-git-fork' },
   switchVault: { label: t('palette.command.switchVault'), icon: 'i-lucide-folder' },
   toggleTheme: { label: t('palette.command.toggleTheme'), icon: 'i-lucide-moon' },
@@ -76,6 +79,7 @@ const commands = computed(() => availableCommands({
   team: team.value,
   admin: admin.value,
   canAddVault: canAddVault.value,
+  history: !!shell.currentNote.value && hasHistory(current.value),
 }).map(id => ({ id, ...COMMANDS.value[id] })))
 
 const notes = computed(() => data.value?.notes ?? [])
@@ -232,6 +236,11 @@ function run(id: CommandId) {
     case 'newNote': return void shell.newNote(v)
     case 'today': return void shell.todaysNote(v)
     case 'toggleMarkdown': return shell.toggleMarkdown()
+    case 'history': {
+      const note = shell.currentNote.value
+      if (!note) return
+      return history.open(note.vault, note.id, notes.value.find(n => n.id === note.id)?.title ?? note.id)
+    }
     case 'graph': return void navigateTo(`/v/${encodeURIComponent(v)}/graph`)
     case 'toggleTheme': return toggleTheme()
     case 'toggleRail': return shell.toggleRail()

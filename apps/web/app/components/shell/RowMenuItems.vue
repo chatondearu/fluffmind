@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { cachedAttachments } from '../../composables/useAttachments'
 import { MOD } from '../../composables/useShell'
 import { attachmentLink } from '../../utils/attachments'
+import { hasHistory } from '../../utils/history'
 import { rightsIn, rowMenu, type RowAction } from '../../utils/tree-menu'
 
 // The items of a note or folder row (PRD-047 D1a), one list for every way its menu opens: the
@@ -23,11 +24,13 @@ const { t } = useI18n()
 const toast = useToast()
 const { state, go, openSplit, copyLink, showMarkdown, newNote, newFromTemplate, newFolder, moveTo } = useShell()
 const { vaults } = useVaults()
+const history = useHistoryPanel()
 const { pins, toggle } = usePins(() => props.vault)
 const pinned = computed(() => pins.value.includes(props.path))
 const items = computed(() => rowMenu(props.kind, rightsIn(vaults.value, props.vault), {
   pinned: pinned.value,
   attach: !!props.attach,
+  history: hasHistory(vaults.value.find(v => v.id === props.vault)),
 }))
 
 const folder = computed(() => props.kind === 'folder')
@@ -48,6 +51,7 @@ const ITEMS = computed<Record<Exclude<RowAction, 'separator'>, { icon: string, l
     openFile: { icon: 'i-lucide-external-link', label: t('tree.menu.openFile'), run: () => { window.open(attachmentApi(vault, path), '_blank', 'noopener,noreferrer') } },
     copyLink: { icon: 'i-lucide-link', label: t('shell.menu.copyLink'), run: () => file.value ? copyFileLink(path) : copyLink(path) },
     markdown: { icon: 'i-lucide-code', label: t('shell.menu.showMarkdown'), run: () => showMarkdown(vault, path) },
+    history: { icon: 'i-lucide-history', label: t('history.menu'), run: () => history.open(props.vault, path, title) },
     // Not in the prototype, which shows pins but has no way to set them.
     pin: { icon: 'i-lucide-star', label: t('shell.menu.pin'), run: () => toggle(path) },
     unpin: { icon: 'i-lucide-star-off', label: t('shell.menu.unpin'), run: () => toggle(path) },

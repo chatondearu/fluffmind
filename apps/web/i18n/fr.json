@@ -221,6 +221,53 @@
     "zoomIn": "Zoom avant",
     "zoomOut": "Zoom arrière"
   },
+  "history": {
+    "back": "Toutes les versions",
+    "clear": "Vider l’historique…",
+    "clearBody": "Toutes les versions enregistrées de « {title} » sont supprimées. La note elle-même ne change pas.",
+    "clearConfirm": "Vider l’historique",
+    "clearTitle": "Vider l’historique de cette note ?",
+    "cleared": "Historique vidé.",
+    "compare": "Comparer avec l’actuelle",
+    "delete": "Supprimer cette version…",
+    "deleteBody": "La version du {when} est supprimée. Cette action est irréversible.",
+    "deleteConfirm": "Supprimer la version",
+    "deleteTitle": "Supprimer cette version ?",
+    "deleted": "Version supprimée.",
+    "diffLabel": "Différences entre cette version et la note actuelle",
+    "emptyBody": "Les versions apparaissent ici dès que quelqu’un a modifié et enregistré cette note.",
+    "emptyHeading": "Aucune version pour l’instant",
+    "failed": "Impossible de charger l’historique.",
+    "identical": "Cette version est identique à la note actuelle.",
+    "legend": "− dans cette version seulement · + dans la note actuelle seulement",
+    "line": {
+      "added": "Seulement dans la note actuelle :",
+      "removed": "Seulement dans cette version :"
+    },
+    "loading": "Chargement…",
+    "menu": "Historique",
+    "older": "Versions plus anciennes",
+    "preview": "Texte de cette version",
+    "restore": "Restaurer cette version…",
+    "restoreBody": "La note revient à la version du {when}. Le texte actuel est d’abord gardé comme une version.",
+    "restoreConfirm": "Restaurer",
+    "restoreDone": "Version restaurée.",
+    "restoreTitle": "Restaurer cette version ?",
+    "restored": "Restaurée",
+    "title": "Historique de {title}",
+    "today": "Aujourd’hui",
+    "tooLarge": "Cette version ou la note dépasse 1 Mio : trop volumineux pour comparer.",
+    "unknownAuthor": "Auteur inconnu",
+    "unsaved": "L’éditeur n’a pas pu enregistrer son texte d’abord : rien n’a été restauré.",
+    "via": {
+      "agent": "Agent {name}",
+      "device": "Appareil {name}",
+      "outside": "Modification externe",
+      "sync": "Synchro {name}",
+      "web": "Application"
+    },
+    "yesterday": "Hier"
+  },
   "home": {
     "intro": "Choisis une note dans la barre latérale ou crée une page avec le bouton {plus} dans un dossier.",
     "linkRepo": "Tu peux aussi lier un dépôt Git dans les {settings}.",
@@ -450,6 +497,7 @@
       "snapshot": "Instantané maintenant",
       "switchVault": "Changer de vault…",
       "today": "Ouvrir la note du jour",
+      "history": "Afficher l’historique",
       "toggleMarkdown": "Basculer Markdown / Rendu",
       "toggleRail": "Afficher ou masquer les notes liées",
       "toggleTheme": "Changer de thème"
@@ -1004,6 +1052,16 @@
         "writerNone": "Non revendiqué : chaque instance pousse",
         "writerOther": "{name} (depuis {since})",
         "writerOurs": "Cette instance"
+      },
+      "history": {
+        "custom": "Personnalisé…",
+        "customLabel": "Nombre de jours",
+        "days": "{n} jours",
+        "help": "Durée de conservation des anciennes versions des notes et des éléments supprimés. Illimité les garde jusqu’à ce que vous les supprimiez.",
+        "invalid": "Saisissez un nombre entier de jours, 1 ou plus.",
+        "keep": "Conserver les versions et les éléments supprimés",
+        "title": "Historique",
+        "unlimited": "Illimité"
       },
       "loadFailed": "Impossible de charger l’entrée du vault.",
       "name": "Nom",
