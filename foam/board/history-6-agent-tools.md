@@ -1,8 +1,8 @@
 ---
 title: "feat(agents): list_versions and restore_version tools (MCP, REST, CLI)"
-status: in-progress
+status: in-review
 priority: P1
-updated: 2026-12-20
+updated: 2026-12-21
 github_issue: 375
 blocked_by:
   - history-2-api-restore
