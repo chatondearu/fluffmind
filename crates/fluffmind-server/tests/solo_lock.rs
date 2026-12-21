@@ -383,6 +383,13 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
             Some(json!({ "to": "pwned" })),
         ),
         (get.clone(), "/api/agent/graph", None),
+        // Agent API 3 (card history-6).
+        (get.clone(), "/api/agent/versions?id=secret", None),
+        (
+            Method::POST,
+            "/api/agent/versions/1/restore",
+            Some(json!({ "id": "secret", "expectedContentHash": "0".repeat(64) })),
+        ),
         (
             Method::POST,
             "/api/agent/tasks",
@@ -1310,7 +1317,7 @@ async fn a_device_login_answers_a_bearer_and_no_cookie() {
         let health = json_of(&call(app, request(&Method::GET, "/health", None, None)).await);
         assert_eq!(
             health,
-            json!({ "ok": true, "app": "fluffmind", "api": 2, "signIn": secret.name(), "relink": true, "attachmentWrites": true, "history": true, "agentApi": 2 })
+            json!({ "ok": true, "app": "fluffmind", "api": 2, "signIn": secret.name(), "relink": true, "attachmentWrites": true, "history": true, "agentApi": 3 })
         );
         let answer = call(app, device_login(value, json!("Laptop"))).await;
         assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);

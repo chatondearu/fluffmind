@@ -979,6 +979,13 @@ async fn every_route_but_health_login_and_invitations_needs_an_account() {
             Some(json!({ "to": "x" })),
         ),
         (Method::GET, "/api/agent/graph", None),
+        // Agent API 3 (card history-6).
+        (Method::GET, "/api/agent/versions?id=welcome", None),
+        (
+            Method::POST,
+            "/api/agent/versions/1/restore",
+            Some(json!({ "id": "welcome", "expectedContentHash": "0".repeat(64) })),
+        ),
         (
             Method::POST,
             "/api/agent/tasks",
@@ -2323,6 +2330,8 @@ async fn a_device_credential_gets_the_ui_vault_routes_only() {
             (Method::POST, "/api/agent/notes"),
             (Method::PATCH, "/api/agent/notes/welcome/frontmatter"),
             (Method::POST, "/api/agent/notes/welcome/move"),
+            (Method::GET, "/api/agent/versions?id=welcome"),
+            (Method::POST, "/api/agent/versions/1/restore"),
             (Method::POST, "/api/sessions/revoke-all"),
             (Method::GET, "/api/admin/invitations"),
             // ADR-034 § 5: claiming the Git writer is a person's act, never a device's.
@@ -2448,6 +2457,51 @@ async fn a_device_credential_reaches_agent_routes_at_its_role() {
             answer.text
         );
     }
+}
+
+/// Card history-6: what an agent restores is a version of the token's owner, via the agent.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agents_restore_is_the_token_owners_version() {
+    let fixture = team();
+    let app = &fixture.app;
+    let issue = |name| {
+        let by = email("owner");
+        fluffmind_server::agent::issue(&fixture.data, "handbook", Role::Write, name, Some(&by))
+            .unwrap()
+    };
+    // Another token writes, so its text is kept when `bot` restores (ADR-036 § 4).
+    let (other, token) = (issue("other"), issue("bot"));
+    let note = "/api/agent/notes/welcome";
+    let new = json!({ "content": "# welcome\n\nv2\n" });
+    let put = call(app, bearer(&Method::PUT, note, Some(new), &other)).await;
+    let hash = put.json()["contentHash"].clone();
+    let uri = "/api/agent/versions?id=welcome";
+    let listed = call(app, bearer(&Method::GET, uri, None, &token)).await;
+    // The oldest: the text before the agent's write.
+    let versions = listed.json()["versions"].clone();
+    let first = versions.as_array().unwrap().last().unwrap()["id"].clone();
+    let uri = format!("/api/agent/versions/{first}/restore");
+    let body = json!({ "id": "welcome", "expectedContentHash": hash });
+    let restored = call(app, bearer(&Method::POST, &uri, Some(body), &token)).await;
+    assert_eq!(restored.status, StatusCode::OK, "{}", restored.text);
+
+    let owner: i64 = rusqlite::Connection::open(fixture.data.join("fluffmind.db"))
+        .unwrap()
+        .query_row(
+            "SELECT id FROM user WHERE email = ?1",
+            [email("owner")],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let (user, via): (i64, String) = rusqlite::Connection::open(fixture.data.join("history.db"))
+        .unwrap()
+        .query_row(
+            "SELECT author_user, via FROM version WHERE id = ?1",
+            [restored.json()["version"].as_i64().unwrap()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((user, via.as_str()), (owner, "agent bot"));
 }
 
 #[tokio::test]

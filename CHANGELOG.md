@@ -8,6 +8,9 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ### Added
 
+- Agents can list a note's versions and restore one: `list_versions` / `restore_version` (MCP),
+  `/api/agent/versions`, `fluffmind note history` / `note restore`. The agent API is now 3:
+  upgrade the server before the `fluffmind` command.
 - **HTML pages** (#376). A `.html` or `.htm` file of a vault shows in the tree and opens in a
   sandboxed frame: its script runs, but it cannot reach your session or your notes. Its own
   network calls go to `https` addresses only. Files over 25 MB are not shown. Deleting a folder

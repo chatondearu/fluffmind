@@ -1,9 +1,9 @@
 ---
 name: fluffmind
 description: >-
-  Search, query, read, write, create, patch and move notes in a Fluffmind vault
-  via the `fluffmind note` CLI. Use when the user asks to search, read, edit, or
-  create notes in a Fluffmind workspace, or mentions FLUFFMIND_URL/FLUFFMIND_TOKEN.
+  Search, query, read, write, create, patch and move notes in a Fluffmind vault,
+  and list or restore their versions, via the `fluffmind note` CLI. Use when the
+  user asks to search, read, edit, restore or create notes in a Fluffmind workspace, or mentions FLUFFMIND_URL/FLUFFMIND_TOKEN.
 ---
 
 # Fluffmind agent access
@@ -66,7 +66,13 @@ fluffmind note create <id> (--template t | --file f | --stdin)
 fluffmind note patch <id> --set key=value --unset key --expect <contentHash>
 fluffmind note query --folder f --where key=value [--keys a,b] [--limit N]
 fluffmind note move <id> <new-id>
+fluffmind note history <id> [--before <version>] [--limit N]  # { versions, next }
+fluffmind note restore <id> <version> --expect <contentHash>
 ```
+
+Restore only when the user asks for it: `history` gives the version ids; `read` the note first for
+`--expect`. A queued restore has no fallback, and is dropped (with a warning) if the note changed
+before it could be sent.
 
 Note ids are vault-relative paths without extension (e.g. `projects/roadmap`, not
 `projects/roadmap.md`). Every write carries the `contentHash` read: on exit `1`

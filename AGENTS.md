@@ -174,7 +174,7 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   non-zero, "Fluffmind is running on this vault: use `<url>/api/mcp`", when another process
   holds its folder lock, card agents-1 below), and the agent REST API (`/api/agent/*`), the 7
   Node tools with the same names and schemas. Agent API 2
-  (card agents-2-api-gaps, PRD-052 § 1; `/health` `agentApi: 2`): `read_note` answers
+  (card agents-2-api-gaps, PRD-052 § 1; `/health` `agentApi` ≥ 2): `read_note` answers
   `contentHash`; `write_note` takes `expectedContentHash` (`Vault::write_note`: mismatch `409
   conflict` + `contentHash`, `VaultError::Stale`; missing note `409 gone`); `create_note`
   (`POST /api/agent/notes`, create-only `409 exists`, `template` under the templates folder
@@ -476,6 +476,12 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `history_days`. SSE `reason: "trash"`. `/health` `history: true`, kept per remote (table
   `remote`, column `history`) and given as `server.history`. Tests: `tests/history_trash/`
   (part of `--test history`), `tests/sync.rs`.
+  Agent tools (card history-6, ADR-036 § 10, agent API 3): `list_versions` / `restore_version`
+  (MCP, `GET /api/agent/versions?id=&before=&limit=`, `POST
+  /api/agent/versions/{version}/restore` `{ id, expectedContentHash }`, CLI `note history` /
+  `note restore`); `history::restore` with `of` refuses a version of another note (404; `409
+  gone` when `id` is no longer there). A restore queued in the outbox carries a version id and a
+  base hash, no text: no fallback (`needs-server`), and a 409 on replay drops it.
   Attachments (`attachments.rs`, ADR-026, card A1a): the index also records png, jpg/jpeg, gif,
   webp, avif, svg and pdf files with their size (same walk, content roots and no-symlink rule as
   notes, plus no segment starting with `.`); `GET /api/attachments` lists them (`{ attachments:
