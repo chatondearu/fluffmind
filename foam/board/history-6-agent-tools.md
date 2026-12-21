@@ -1,6 +1,6 @@
 ---
 title: "feat(agents): list_versions and restore_version tools (MCP, REST, CLI)"
-status: in-review
+status: done
 priority: P1
 updated: 2026-12-21
 github_issue: 375
