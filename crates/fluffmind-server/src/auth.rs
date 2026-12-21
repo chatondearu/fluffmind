@@ -171,7 +171,7 @@ pub(crate) fn random_token() -> Result<String, String> {
 /// rows by location too, so a change staged next to the copies left by the one before can be
 /// undone without losing them. Steps 35–36: this data dir's random instance id, which a Git
 /// writer marker names (ADR-034 § 5).
-const MIGRATIONS: [&str; 38] = [
+const MIGRATIONS: [&str; 39] = [
     "CREATE TABLE session (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
     "CREATE TABLE user (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, hash TEXT, admin INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
     "CREATE TABLE team (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)",
@@ -212,6 +212,8 @@ const MIGRATIONS: [&str; 38] = [
     // Who snapshot commits name (PRD-053 Q1, G2): `NULL` user is the solo owner.
     "CREATE TABLE git_identity (user_id INTEGER REFERENCES user(id) ON DELETE CASCADE, name TEXT, email TEXT, pseudonym TEXT NOT NULL, pseudonym_email TEXT NOT NULL)",
     "CREATE UNIQUE INDEX git_identity_user ON git_identity (IFNULL(user_id, 0))",
+    // Its last probe said it has note history and a trash (`history`, ADR-036 § 11).
+    "ALTER TABLE remote ADD COLUMN history INTEGER NOT NULL DEFAULT 0",
 ];
 
 /// What a session row is: a browser's cookie, or a device credential (RS1), sent only as

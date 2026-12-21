@@ -4,8 +4,10 @@
 //!
 //! One thread per instance owns the database, fed by a bounded channel: a write sends what it
 //! replaced after the file is on disk and never waits (a full queue drops the operation and
-//! logs it). Trash entries (tables `trash`, `trash_file`) are written by a later slice; pruning
-//! already honors them.
+//! logs it). Trash entries (tables `trash`, `trash_file`) are in `history/trash.rs`; unlike a
+//! version, a delete waits for its entry.
+
+pub(crate) mod trash;
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
@@ -40,7 +42,7 @@ const MAX_VERSION_BYTES: u64 = 16 * 1024 * 1024;
 pub(crate) const PRUNE_EVERY: Duration = Duration::from_secs(60 * 60);
 const DAY: i64 = 24 * 60 * 60;
 
-const MIGRATIONS: [&str; 10] = [
+const MIGRATIONS: [&str; 11] = [
     "CREATE TABLE blob (hash TEXT PRIMARY KEY, size INTEGER NOT NULL, data BLOB NOT NULL)",
     "CREATE TABLE vault (id INTEGER PRIMARY KEY, vault_id TEXT NOT NULL, root TEXT NOT NULL, UNIQUE (vault_id, root))",
     "CREATE TABLE note (id INTEGER PRIMARY KEY, vault INTEGER NOT NULL REFERENCES vault(id), path TEXT NOT NULL, key TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, written_hash TEXT, written_by TEXT, written_via TEXT)",
@@ -51,6 +53,7 @@ const MIGRATIONS: [&str; 10] = [
     "CREATE INDEX version_hash ON version (hash)",
     "CREATE TABLE trash (id INTEGER PRIMARY KEY AUTOINCREMENT, vault INTEGER NOT NULL REFERENCES vault(id), kind TEXT NOT NULL, path TEXT NOT NULL, at INTEGER NOT NULL, by_user INTEGER, by_name TEXT, via TEXT, files INTEGER NOT NULL, size INTEGER NOT NULL)",
     "CREATE TABLE trash_file (trash INTEGER NOT NULL REFERENCES trash(id) ON DELETE CASCADE, path TEXT NOT NULL, hash TEXT NOT NULL, note INTEGER REFERENCES note(id))",
+    "ALTER TABLE trash_file ADD COLUMN kind TEXT NOT NULL DEFAULT 'file'",
 ];
 
 /// What the store needs to know of one open vault.
@@ -667,8 +670,26 @@ impl Store {
             })?
             .collect::<rusqlite::Result<_>>()?;
         // Under the lock: channel and file reads only. Writers send their operation while
-        // holding it, so every write the files show is in `after`.
-        let held = vault.lock.blocking_lock();
+        // holding it, so every write the files show is in `after`. Never a blocking wait: a
+        // delete holds the lock while it waits for this thread to keep its files.
+        // shortcut: a poll; a vault never free of writers delays this session end.
+        let held = loop {
+            // What the lock's holder may be waiting for, deferred or new.
+            let mut at = 0;
+            while at < later.len() {
+                if !matches!(later[at], Op::Run(_)) {
+                    at += 1;
+                } else if let Some(Op::Run(run)) = later.remove(at) {
+                    run(self);
+                }
+            }
+            if let Ok(held) = vault.lock.try_lock() {
+                break held;
+            }
+            if let Ok(op) = rx.recv_timeout(Duration::from_millis(5)) {
+                self.apply_queued(vec![op], later);
+            }
+        };
         let after: Vec<Op> = rx.try_iter().collect();
         let read: Vec<(String, Note, Option<Vec<u8>>)> = due
             .into_iter()

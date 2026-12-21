@@ -448,7 +448,7 @@ async fn guards_token_host_content_type_and_unknown_vault() {
         (status, body),
         (
             StatusCode::OK,
-            json!({ "ok": true, "app": "fluffmind", "api": 2, "signIn": "none", "relink": true, "attachmentWrites": true, "agentApi": 2 })
+            json!({ "ok": true, "app": "fluffmind", "api": 2, "signIn": "none", "relink": true, "attachmentWrites": true, "history": true, "agentApi": 2 })
         )
     );
     let (status, _) = send(&gated, Method::GET, &uri, None, None).await;
@@ -926,13 +926,14 @@ async fn a_save_emits_one_event_within_100_ms() {
     )
     .await;
     assert_eq!(
-        next_events(&mut stream, 7, quiet).await,
+        next_events(&mut stream, 8, quiet).await,
         [
             json!({ "vault": "default", "change": "changed", "id": "a/b" }),
             json!({ "vault": "default", "change": "moved", "id": "a/b", "to": "c", "folder": false }),
             json!({ "vault": "default", "change": "deleted", "id": "a/b" }),
             json!({ "vault": "default", "change": "created", "id": "c" }),
             json!({ "vault": "default", "change": "deleted", "id": "c" }),
+            json!({ "vault": "default", "change": "trash" }),
             json!({ "vault": "default", "change": "tree" }),
         ]
     );

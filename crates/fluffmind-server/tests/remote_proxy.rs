@@ -299,8 +299,8 @@ async fn a_remote_page_carries_the_local_sandbox_headers() {
     assert_eq!(write.status, StatusCode::METHOD_NOT_ALLOWED);
 }
 
-/// ADR-036 § 9: the history routes are UI vault routes, relayed to the remote's own store on
-/// its vault id, whatever the method.
+/// ADR-036 § 9: the history and trash routes are UI vault routes, relayed to the remote's own
+/// store on its vault id, whatever the method.
 #[tokio::test]
 async fn history_calls_are_relayed_to_the_remote_vault() {
     let app = Router::new().fallback(|request: axum::extract::Request| async move {
@@ -335,6 +335,31 @@ async fn history_calls_are_relayed_to_the_remote_vault() {
             Method::DELETE,
             "/api/history?id=a&vault=dedibox~notes",
             "DELETE /api/history?id=a&vault=notes",
+        ),
+        (
+            Method::GET,
+            "/api/trash?vault=dedibox~notes",
+            "GET /api/trash?vault=notes",
+        ),
+        (
+            Method::GET,
+            "/api/trash/2/files/a.md?vault=dedibox~notes",
+            "GET /api/trash/2/files/a.md?vault=notes",
+        ),
+        (
+            Method::POST,
+            "/api/trash/2/restore?vault=dedibox~notes",
+            "POST /api/trash/2/restore?vault=notes",
+        ),
+        (
+            Method::DELETE,
+            "/api/trash/2?vault=dedibox~notes",
+            "DELETE /api/trash/2?vault=notes",
+        ),
+        (
+            Method::POST,
+            "/api/trash/empty?vault=dedibox~notes",
+            "POST /api/trash/empty?vault=notes",
         ),
     ] {
         let body = (method != Method::GET).then(|| json!({ "expectedContentHash": "0" }));
@@ -404,7 +429,7 @@ async fn every_ui_call_on_a_remote_vault_answers_as_the_remote_does() {
             { "id": "notes", "name": "notes", "role": "owner", "templates": "templates" },
             { "id": "dedibox~notes", "name": "notes", "role": "write",
               "server": { "id": "dedibox", "name": "Dedibox", "origin": origin, "relink": true,
-                          "attachmentWrites": true },
+                          "attachmentWrites": true, "history": true },
               "status": "online", "templates": "templates" },
         ])
     );

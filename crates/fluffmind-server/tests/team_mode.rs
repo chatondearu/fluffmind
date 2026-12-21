@@ -3140,6 +3140,43 @@ async fn send(
     call(app, request(&method, uri, body, Some(cookie))).await
 }
 
+/// ADR-036 § 6, 9: readers only look into Recently deleted; writers delete, for good too,
+/// restore and remove entries.
+#[tokio::test]
+async fn recently_deleted_is_read_by_readers_and_changed_by_writers() {
+    let fixture = team();
+    let app = &fixture.app;
+    let reader = sign_in(app, "reader").await;
+    let writer = sign_in(app, "writer").await;
+    let note = "/api/notes/welcome?vault=handbook";
+    let list_uri = "/api/trash?vault=handbook";
+
+    let permanent = Some(json!({ "permanent": true }));
+    let denied = send(app, Method::DELETE, note, permanent, &reader).await;
+    assert_eq!(denied.status, StatusCode::FORBIDDEN);
+    let deleted = send(app, Method::DELETE, note, Some(json!({})), &writer).await;
+    assert_eq!(deleted.status, StatusCode::OK, "{}", deleted.text);
+    let list = send(app, Method::GET, list_uri, None, &reader).await;
+    assert_eq!(list.status, StatusCode::OK, "{}", list.text);
+    let id = list.json()["entries"][0]["id"].clone();
+
+    for (method, path) in [
+        (Method::POST, format!("/api/trash/{id}/restore")),
+        (Method::DELETE, format!("/api/trash/{id}")),
+        (Method::POST, "/api/trash/empty".into()),
+    ] {
+        let uri = format!("{path}?vault=handbook");
+        let answer = send(app, method, &uri, Some(json!({})), &reader).await;
+        assert_eq!(answer.status, StatusCode::FORBIDDEN, "{uri}");
+    }
+    let uri = format!("/api/trash/{id}?vault=handbook");
+    let gone = send(app, Method::DELETE, &uri, Some(json!({})), &writer).await;
+    assert_eq!(gone.status, StatusCode::OK, "{}", gone.text);
+    let uri = "/api/trash/empty?vault=handbook";
+    let emptied = send(app, Method::POST, uri, Some(json!({})), &writer).await;
+    assert_eq!(emptied.status, StatusCode::OK, "{}", emptied.text);
+}
+
 /// ADR-036 § 7, 9: a restore is the restorer's write (Alice's unversioned text is kept as hers),
 /// readers only read, and deleting history is the owners' (PRD-054 H8 b).
 #[tokio::test]

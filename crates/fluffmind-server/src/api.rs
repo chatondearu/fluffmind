@@ -22,8 +22,8 @@ use tokio_stream::{Stream, StreamExt};
 
 use crate::parser::frontmatter_text;
 use crate::server::{
-    delivery, json_body, move_item, required_str, ticks, ApiError, AppState, Delivery, Shared,
-    SoloSession, UiVault,
+    delivery, json_body, move_item, permanent, required_str, ticks, ApiError, AppState, Delivery,
+    Shared, SoloSession, UiVault,
 };
 use crate::snapshot::Actor;
 use crate::team::Member;
@@ -248,10 +248,12 @@ async fn delete_note(
     Extension(actor): Extension<Actor>,
     Ui(vault_id, vault): Ui,
     UrlPath(id): UrlPath<String>,
+    body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    if vault.delete_note(&id).await? {
+    if vault.delete_note(&id, &actor, permanent(body)?).await? {
         state.pins_moved(&vault_id, &id, None, false);
         state.emit(&actor, &vault_id, "deleted", Some(&id));
+        state.emit_trash(&vault_id);
     }
     Ok(written(json!({})))
 }
@@ -299,13 +301,17 @@ async fn delete_folder(
     Ui(vault_id, vault): Ui,
     UrlPath(path): UrlPath<String>,
     Query(params): Query<HashMap<String, String>>,
+    body: Result<Bytes, BytesRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let recursive = params
         .get("recursive")
         .is_some_and(|v| v == "1" || v == "true");
-    vault.delete_folder(folder_path(&path), recursive).await?;
+    vault
+        .delete_folder(folder_path(&path), recursive, &actor, permanent(body)?)
+        .await?;
     state.pins_moved(&vault_id, folder_path(&path), None, true);
     state.emit_folder(&actor, &vault_id, folder_path(&path));
+    state.emit_trash(&vault_id);
     Ok(written(json!({})))
 }
 
@@ -419,6 +425,7 @@ async fn events(
                         }
                         // A snapshot ran: its status may have changed.
                         None if change.change == "snapshot" => event["reason"] = "snapshot".into(),
+                        None if change.change == "trash" => event["reason"] = "trash".into(),
                         None => event["reason"] = "index".into(),
                     }
                 }

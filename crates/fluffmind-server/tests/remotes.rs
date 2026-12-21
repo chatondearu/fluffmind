@@ -221,6 +221,8 @@ async fn round_trip(remote: &Instance, email: Option<&str>, secret: &str, vaults
         .json();
     assert_eq!(local_vaults[1]["id"], "dedibox~notes", "{local_vaults}");
     assert_eq!(local_vaults[1]["templates"], vaults[0]["templates"]);
+    // The probe keeps the remote's `history` capability (ADR-036 § 11).
+    assert_eq!(local_vaults[1]["server"]["history"], true, "{local_vaults}");
     assert_eq!(remote_status(&remote.app, &token).await, StatusCode::OK);
     // A device credential never learns of the remote's own registry (solo or team).
     let mut device_session = request(Method::GET, "/api/session", None);
