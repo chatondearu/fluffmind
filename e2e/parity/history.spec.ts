@@ -56,6 +56,8 @@ test('history: two sessions, preview, diff, restore, delete, clear, retention (c
     await page.keyboard.press('ControlOrMeta+k')
     await page.getByRole('combobox').fill('Show history')
     await page.keyboard.press('Enter')
+    // The panel opens empty, then loads the list in one answer: count once it is there.
+    await expect(versions.first()).toBeVisible()
     const before = await versions.count()
     await versions.first().click()
     await panel.getByRole('button', { name: 'Delete this version…' }).click()
