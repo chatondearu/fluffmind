@@ -676,5 +676,6 @@
     border-top: 0.0625rem solid var(--fm-hairline);
     border-radius: var(--fm-radius-lg) var(--fm-radius-lg) 0 0;
   }
+  .history-version,
   .history-foot button { min-height: 2.75rem; }
 }

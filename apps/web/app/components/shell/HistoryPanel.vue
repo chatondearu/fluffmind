@@ -163,8 +163,7 @@ async function restore() {
       error.value = failure(e)
       return
     }
-    // The editor's own words: the file changed (or went) since it was read.
-    error.value = t(data?.reason === 'gone' ? 'note.gone' : 'note.conflict')
+    error.value = t(data?.reason === 'gone' ? 'note.gone' : 'history.restoreConflict')
     noteChanged(of.vault, of.id)
     current.value = await fetchCurrent(of.vault, of.id).catch(() => current.value)
   }

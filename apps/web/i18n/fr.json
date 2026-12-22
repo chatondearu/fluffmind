@@ -251,6 +251,7 @@
     "restore": "Restaurer cette version…",
     "restoreBody": "La note revient à la version du {when}. Le texte actuel est d’abord gardé comme une version.",
     "restoreConfirm": "Restaurer",
+    "restoreConflict": "La note a changé depuis l’ouverture de ce panneau, elle n’a donc pas été restaurée. La liste est à jour : choisis à nouveau la version.",
     "restoreDone": "Version restaurée.",
     "restoreTitle": "Restaurer cette version ?",
     "restored": "Restaurée",
@@ -489,6 +490,7 @@
     "command": {
       "addVault": "Ajouter un vault…",
       "graph": "Ouvrir le graphe",
+      "history": "Afficher l’historique",
       "invite": "Inviter des personnes…",
       "lock": "Verrouiller maintenant",
       "newNote": "Nouvelle note",
@@ -497,7 +499,6 @@
       "snapshot": "Instantané maintenant",
       "switchVault": "Changer de vault…",
       "today": "Ouvrir la note du jour",
-      "history": "Afficher l’historique",
       "toggleMarkdown": "Basculer Markdown / Rendu",
       "toggleRail": "Afficher ou masquer les notes liées",
       "toggleTheme": "Changer de thème"
@@ -1057,8 +1058,8 @@
         "custom": "Personnalisé…",
         "customLabel": "Nombre de jours",
         "days": "{n} jours",
-        "help": "Durée de conservation des anciennes versions des notes et des éléments supprimés. Illimité les garde jusqu’à ce que vous les supprimiez.",
-        "invalid": "Saisissez un nombre entier de jours, 1 ou plus.",
+        "help": "Durée de conservation des anciennes versions des notes et des éléments supprimés. Illimité les garde jusqu’à leur suppression.",
+        "invalid": "Saisis un nombre entier de jours, 1 ou plus.",
         "keep": "Conserver les versions et les éléments supprimés",
         "title": "Historique",
         "unlimited": "Illimité"

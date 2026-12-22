@@ -25,7 +25,9 @@ test('history: two sessions, preview, diff, restore, delete, clear, retention (c
     await write('# Versioned\n\nThird text.\n', hash)
 
     await page.goto(`${instance.url}/v/handbook/n/guides/versioned`)
-    await page.keyboard.press('Control+k')
+    // The shortcut is bound once the shell has mounted: wait for the note first.
+    await expect(page.getByRole('heading', { level: 1, name: 'Versioned' })).toBeVisible()
+    await page.keyboard.press('ControlOrMeta+k')
     await page.getByRole('combobox').fill('Show history')
     await page.keyboard.press('Enter')
     const panel = page.getByRole('dialog', { name: /History of/ })
@@ -51,7 +53,7 @@ test('history: two sessions, preview, diff, restore, delete, clear, retention (c
     await expect.poll(async () => (await (await page.request.get(`${instance.url}/api/notes/guides/versioned?vault=handbook`)).json()).note.content).toContain('First text.')
 
     // An owner deletes a version, then clears the history.
-    await page.keyboard.press('Control+k')
+    await page.keyboard.press('ControlOrMeta+k')
     await page.getByRole('combobox').fill('Show history')
     await page.keyboard.press('Enter')
     const before = await versions.count()
