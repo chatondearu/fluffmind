@@ -1,6 +1,6 @@
 ---
 title: "feat(web): note History panel (preview, diff, restore) and retention setting"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-21
 github_issue: 372

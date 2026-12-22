@@ -251,6 +251,7 @@
     "restore": "Restore this version…",
     "restoreBody": "The note goes back to the version from {when}. The text it has now is kept as a version first.",
     "restoreConfirm": "Restore",
+    "restoreConflict": "The note changed since you opened this panel, so it was not restored. The list is up to date: pick the version again.",
     "restoreDone": "Version restored.",
     "restoreTitle": "Restore this version?",
     "restored": "Restored",
@@ -489,6 +490,7 @@
     "command": {
       "addVault": "Add vault…",
       "graph": "Open graph view",
+      "history": "Show history",
       "invite": "Invite people…",
       "lock": "Lock now",
       "newNote": "New note",
@@ -497,7 +499,6 @@
       "snapshot": "Snapshot now",
       "switchVault": "Switch vault…",
       "today": "Open today’s daily note",
-      "history": "Show history",
       "toggleMarkdown": "Toggle Markdown / Rendered",
       "toggleRail": "Toggle linked notes panel",
       "toggleTheme": "Toggle theme"
