@@ -399,7 +399,7 @@ async fn t4_offline_peer_catches_up_with_writes_deletes_and_publish_renames() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn t5_peers_sync_through_a_relay_with_direct_addresses_disabled() {
-    let (_map, relay_url, _server) = iroh::test_utils::run_relay_server().await.unwrap();
+    let (_map, relay_url, relay_server) = iroh::test_utils::run_relay_server().await.unwrap();
     let dir = tempfile::tempdir().unwrap();
     let relay = |o: &mut MeshOptions| {
         o.direct_only = false;
@@ -409,6 +409,12 @@ async fn t5_peers_sync_through_a_relay_with_direct_addresses_disabled() {
     };
     let a = node_with(dir.path(), "a", relay).await;
     let b = node_with(dir.path(), "b", relay).await;
+    // The relay drops packets for a peer that has not registered yet: enrolling before that
+    // leaves the dial to QUIC's retransmit backoff, against the daemon's connect timeout.
+    eventually("both peers registered with the relay", || {
+        relay_server.metrics().server.accepts.get() >= 2
+    })
+    .await;
     enrol(&a, &b, &["device:b"], false, false).await;
 
     a.write("writers/device/a/relayed.md", "over the relay")
