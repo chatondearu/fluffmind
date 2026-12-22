@@ -85,7 +85,7 @@ test('tree row menu: right-click, keyboard, Move to…, Rename…, folder Delete
     // Right-click: the row's items; Esc gives the focus back to the row.
     await beta.click({ button: 'right' })
     const menu = page.getByRole('menu')
-    await expect(menu.getByRole('menuitem')).toHaveText([/^Open in new tab/, /^Open to the right/, 'Copy link', 'Show Markdown', 'Pin to the sidebar', 'Move to…', 'Rename…', 'Delete…'])
+    await expect(menu.getByRole('menuitem')).toHaveText([/^Open in new tab/, /^Open to the right/, 'Copy link', 'Show Markdown', 'History', 'Pin to the sidebar', 'Move to…', 'Rename…', 'Delete…'])
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
     await expect(beta).toBeFocused()
@@ -205,7 +205,7 @@ test('a read member: no writing item, no folder menu, no root "+" (card tree-mov
 
     // A note row: the reading items only.
     await row('2025/retro').locator('a').click({ button: 'right' })
-    await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText([/^Open in new tab/, /^Open to the right/, 'Copy link', 'Show Markdown', /^(Un)?[Pp]in/])
+    await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText([/^Open in new tab/, /^Open to the right/, 'Copy link', 'Show Markdown', 'History', /^(Un)?[Pp]in/])
     await page.keyboard.press('Escape')
     await expect(page.getByRole('menu')).toHaveCount(0)
 

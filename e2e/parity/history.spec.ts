@@ -48,7 +48,7 @@ test('history: two sessions, preview, diff, restore, delete, clear, retention (c
 
     // Restore.
     await panel.getByRole('button', { name: 'Restore this version…' }).click()
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Restore', exact: true }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Restore', exact: true }).click()
     await expect(panel).toBeHidden()
     await expect.poll(async () => (await (await page.request.get(`${instance.url}/api/notes/guides/versioned?vault=handbook`)).json()).note.content).toContain('First text.')
 
@@ -59,10 +59,10 @@ test('history: two sessions, preview, diff, restore, delete, clear, retention (c
     const before = await versions.count()
     await versions.first().click()
     await panel.getByRole('button', { name: 'Delete this version…' }).click()
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete version' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete version' }).click()
     await expect(versions).toHaveCount(before - 1)
     await panel.getByRole('button', { name: 'Clear history…' }).click()
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Clear history' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Clear history', exact: true }).click()
     await expect(panel.getByText('No versions yet')).toBeVisible()
     await panel.getByRole('button', { name: 'Close' }).first().click()
 

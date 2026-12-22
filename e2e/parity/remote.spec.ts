@@ -293,7 +293,7 @@ test.describe.serial('remote: edits and live updates (RS6)', () => {
 
     // A note's Move to…: moved on the server, its link rewritten there, tab and URL follow.
     await row('rt/b').locator('a').click({ button: 'right' })
-    await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText([/^Open in new tab/, /^Open to the right/, 'Copy link', 'Show Markdown', /^(Un)?[Pp]in/, 'Move to…', 'Rename…', 'Delete…'])
+    await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText([/^Open in new tab/, /^Open to the right/, 'Copy link', 'Show Markdown', 'History', /^(Un)?[Pp]in/, 'Move to…', 'Rename…', 'Delete…'])
     await page.getByRole('menuitem', { name: 'Move to…' }).click()
     await page.getByRole('option', { name: 'rt/dest', exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Moved to rt/dest.' })).toContainText('1 link updated in 1 note.')
