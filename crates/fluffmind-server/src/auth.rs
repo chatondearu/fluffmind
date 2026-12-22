@@ -25,7 +25,7 @@ use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -313,6 +313,10 @@ impl Store {
             .map_err(|e| fail(&e))?;
         conn.pragma_update(None, "foreign_keys", "ON")
             .map_err(|e| fail(&e))?;
+        // A deferred transaction that reads, then writes while another connection (the CLI next
+        // to `serve`) is writing fails at once, "database is locked": SQLite's busy timeout only
+        // covers taking the write lock first.
+        conn.set_transaction_behavior(TransactionBehavior::Immediate);
         migrate(&mut conn).map_err(|e| fail(&e))?;
         Ok(Self(Mutex::new(conn)))
     }

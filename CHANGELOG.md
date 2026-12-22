@@ -31,6 +31,11 @@ All notable changes to Fluffmind are listed here. The format follows
   saves a snapshot at once. Snapshot now (here, in the palette and in Settings) can run once every
   10 seconds; a click sooner shows "Try again in N s", not an error.
 
+### Fixed
+
+- A command such as `fluffmind token create`, or an account change, no longer fails with "database
+  is locked" when another Fluffmind process writes to the same data dir at that moment: it waits.
+
 ## [2.0.0-beta.9] - 2026-12-16
 
 Agents read and write your notes through Fluffmind: switch them on per vault in Settings →
