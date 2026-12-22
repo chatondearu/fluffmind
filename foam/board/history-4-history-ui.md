@@ -1,8 +1,8 @@
 ---
 title: "feat(web): note History panel (preview, diff, restore) and retention setting"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-21
+updated: 2026-12-22
 github_issue: 372
 blocked_by:
   - history-2-api-restore
