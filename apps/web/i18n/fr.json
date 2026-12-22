@@ -501,7 +501,8 @@
       "today": "Ouvrir la note du jour",
       "toggleMarkdown": "Basculer Markdown / Rendu",
       "toggleRail": "Afficher ou masquer les notes liées",
-      "toggleTheme": "Changer de thème"
+      "toggleTheme": "Changer de thème",
+      "trash": "Ouvrir Supprimés récemment"
     },
     "count": "Aucun résultat | {n} résultat | {n} résultats",
     "create": "Créer la note « {title} »",
@@ -1255,6 +1256,48 @@
       "waiting": "La synchronisation attend une confirmation"
     },
     "upToDate": "À jour"
+  },
+  "trash": {
+    "bySync": "Synchro {name}",
+    "cannotUndo": "Cette action est irréversible.",
+    "delete": "Supprimer définitivement…",
+    "deleteBody": "« {path} » est supprimé pour de bon. Cette action est irréversible.",
+    "deleteConfirm": "Supprimer définitivement",
+    "deleteTitle": "Supprimer définitivement ?",
+    "deleted": "Supprimé définitivement.",
+    "detail": "Détails de {path}",
+    "download": "Télécharger {name}",
+    "empty": "Vider Supprimés récemment…",
+    "emptied": "Supprimés récemment est vidé.",
+    "emptyBody": "Tout ce qui est dans Supprimés récemment est supprimé pour de bon. Cette action est irréversible.",
+    "emptyConfirm": "Vider",
+    "emptyHeading": "Rien de supprimé récemment",
+    "emptyText": "Les notes, dossiers et fichiers que vous supprimez dans FluffMind attendent ici que vous les restauriez ou que la durée de conservation passe.",
+    "emptyTitle": "Vider Supprimés récemment ?",
+    "failed": "Impossible de charger Supprimés récemment.",
+    "files": "aucun fichier | 1 fichier | {n} fichiers",
+    "filesLabel": "Fichiers de cet élément",
+    "goesTo": "Il va dans Supprimés récemment, d’où vous pouvez le restaurer.",
+    "intro": "Notes, dossiers et fichiers supprimés, les plus récents d’abord. Restaurez-en un pour le remettre où il était.",
+    "kind": {
+      "attachment": "Fichier",
+      "file": "Fichier",
+      "folder": "Dossier",
+      "note": "Note",
+      "page": "Page"
+    },
+    "listLabel": "Éléments supprimés",
+    "older": "Éléments plus anciens",
+    "permanentBody": "« {path} » est trop volumineux pour Supprimés récemment : il ne peut être supprimé que définitivement. Cette action est irréversible.",
+    "permanentConfirm": "Supprimer définitivement",
+    "permanentTitle": "Supprimer définitivement ?",
+    "preview": "Texte de la note supprimée",
+    "restore": "Restaurer",
+    "restoredAs": "Restauré sous {path} (le nom d’origine était pris).",
+    "restoredTo": "Restauré dans {path}.",
+    "title": "Supprimés récemment",
+    "unsupportedBody": "Ce serveur est trop ancien pour conserver les éléments supprimés. Mettez-le à jour pour obtenir Supprimés récemment.",
+    "unsupportedHeading": "Indisponible sur ce serveur"
   },
   "tree": {
     "actionsFor": "Plus d’actions pour {name}",

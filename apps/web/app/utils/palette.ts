@@ -20,6 +20,7 @@ export const COMMAND_IDS = [
   'today',
   'toggleMarkdown',
   'history',
+  'trash',
   'graph',
   'switchVault',
   'toggleTheme',
@@ -34,9 +35,11 @@ export const COMMAND_IDS = [
 export type CommandId = typeof COMMAND_IDS[number]
 
 /** The commands of a session, in the prototype's order. */
-export function availableCommands(session: { readOnly: boolean, lockable: boolean, team: boolean, admin: boolean, canAddVault: boolean, history?: boolean }): CommandId[] {
+export function availableCommands(session: { readOnly: boolean, lockable: boolean, team: boolean, admin: boolean, canAddVault: boolean, history?: boolean, trash?: boolean }): CommandId[] {
   return COMMAND_IDS.filter((id) => {
     switch (id) {
+      // "Recently deleted": a vault with a version store (card history-5).
+      case 'trash': return session.trash === true
       // "Show history": a note is open on a vault with a version store (card history-4).
       case 'history': return session.history === true
       case 'newNote': return !session.readOnly

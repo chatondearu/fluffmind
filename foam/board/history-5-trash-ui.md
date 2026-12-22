@@ -1,6 +1,6 @@
 ---
 title: "feat(web): Recently deleted view, restore and delete permanently"
-status: in-progress
+status: in-review
 priority: P1
 updated: 2026-12-22
 github_issue: 373

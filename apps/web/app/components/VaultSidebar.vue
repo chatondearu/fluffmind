@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 
 import { provideTreeDrag, ROOT_ZONE } from '../composables/useTreeDrag'
 import { endSession } from '../composables/useVaults'
+import { hasHistory } from '../utils/history'
 import { tagColor, vaultTags } from '../utils/shell'
 import { snapshotRefusal } from '../utils/snapshot-error'
 import { snapshotTone, syncNowOn, syncRights, syncSummary } from '../utils/sync'
@@ -191,6 +192,11 @@ async function syncNow() {
       </div>
     </template>
     <div class="sidebar-foot">
+      <!-- Recently deleted (card history-5): not on a remote server older than the version store. -->
+      <NuxtLink v-if="hasHistory(current)" :to="`/v/${encodeURIComponent(vault)}/trash`" class="sb-row" :aria-current="route.path.endsWith('/trash') ? 'page' : undefined" data-testid="sb-trash">
+        <span class="i-lucide-trash-2 icon" aria-hidden="true" />
+        <span class="grow">{{ t('trash.title') }}</span>
+      </NuxtLink>
       <NuxtLink to="/settings/appearance" class="sb-row" :aria-current="route.path.startsWith('/settings') ? 'page' : undefined">
         <span class="i-lucide-settings-2 icon" aria-hidden="true" />
         <span class="grow">{{ t('shell.settings') }}</span>

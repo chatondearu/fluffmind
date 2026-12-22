@@ -13,9 +13,11 @@ import { usePages } from '../../composables/usePages'
 import { flushNotes } from '../../composables/useOpenNotes'
 import { vaultInfo } from '../../composables/useVaults'
 import { notesOf, refreshVaultNotes, setFolderExpanded } from '../../composables/useVaultTree'
+import { hasHistory } from '../../utils/history'
 import { parentFolder } from '../../utils/palette'
 import { refusedMessage } from '../../utils/remotes'
 import { refusal, renamedFilePath, splitFileName } from '../../utils/tree-menu'
+import { tooLargeForTrash } from '../../utils/trash'
 
 // Rename…, Delete… and New folder here of a note or folder, opened from any row menu (the
 // sidebar tree, the top bar). Rename changes the name only, in the same folder (PRD-047 Q3).
@@ -92,27 +94,38 @@ watch(() => state.value.deleting?.folder, (folder) => {
 /** A folder delete says what goes with it (PRD-047 § 6). */
 const deleteDescription = computed(() => {
   const item = deleting.value
+  // Where it goes: Recently deleted, or nowhere on a remote server older than the version store.
+  const where = hasHistory(item ? vaultInfo(item.vault) : undefined) ? t('trash.goesTo') : t('trash.cannotUndo')
   // A file: the confirm the editor's "Delete file" shows.
-  if (item?.file) return t('editor.file.deleteBody', { path: item.id })
-  if (!item?.folder) return t('shell.delete.description', { path: `${item?.id ?? ''}.md` })
+  if (item?.file) return `${t('editor.file.deleteBody', { path: item.id })} ${where}`
+  if (!item?.folder) return `${t('shell.delete.description', { path: `${item?.id ?? ''}.md` })} ${where}`
   const prefix = `${item.id}/`
   const notes = notesOf(item.vault).filter(n => n.id.startsWith(prefix)).length
   const files = [...attachments.value ?? [], ...pages.value ?? []].filter(a => a.path.startsWith(prefix)).length
-  return t('tree.deleteFolder.description', {
+  return `${t('tree.deleteFolder.description', {
     path: item.id,
     notes: t('tree.notes', { n: notes }, notes),
     files: t('tree.files', { n: files }, files),
-  })
+  })} ${where}`
 })
 
-async function remove() {
+/** A delete the trash cannot keep (413): a second confirm offers "Delete permanently". */
+const permanentOpen = ref(false)
+
+async function remove(permanent = false) {
   const item = deleting.value
   if (!item) return
+  // `permanent` skips the trash (ADR-036 § 6); the default body is the plain JSON the guard wants.
+  const body = permanent ? { permanent: true } : {}
   if (item.file) {
     try {
-      await $fetch(attachmentApi(item.vault, item.id), { method: 'DELETE', body: {} })
+      await $fetch(attachmentApi(item.vault, item.id), { method: 'DELETE', body })
     }
-    catch {
+    catch (error) {
+      if (!permanent && tooLargeForTrash(error)) {
+        permanentOpen.value = true
+        return
+      }
       toast.show(t('editor.file.deleteFailed'), 'error')
       return
     }
@@ -129,9 +142,13 @@ async function remove() {
   }
   try {
     // `body: {}` sends JSON: the Rust front door refuses other writes (CSRF guard).
-    await $fetch(folder ? `${folderApi(item.vault, item.id)}&recursive=1` : noteApi(item.vault, item.id), { method: 'DELETE', body: {} })
+    await $fetch(folder ? `${folderApi(item.vault, item.id)}&recursive=1` : noteApi(item.vault, item.id), { method: 'DELETE', body })
   }
   catch (error) {
+    if (!permanent && tooLargeForTrash(error)) {
+      permanentOpen.value = true
+      return
+    }
     toast.show(refusedText(error, { name: name(item.id), folder: folderText(item.vault, parentFolder(item.id)) }), 'error')
     return
   }
@@ -248,6 +265,17 @@ async function createFolder() {
     :confirm-label="deleting?.file ? t('editor.file.deleteConfirm') : t('sidebar.delete')"
     :cancel-label="t('dialog.cancel')"
     :close-label="t('common.close')"
-    @confirm="remove"
+    @confirm="remove()"
+  />
+
+  <FluffmindConfirmDialog
+    v-model:open="permanentOpen"
+    danger
+    :title="t('trash.permanentTitle')"
+    :description="t('trash.permanentBody', { path: deleting?.id ?? '' })"
+    :confirm-label="t('trash.permanentConfirm')"
+    :cancel-label="t('dialog.cancel')"
+    :close-label="t('common.close')"
+    @confirm="remove(true)"
   />
 </template>

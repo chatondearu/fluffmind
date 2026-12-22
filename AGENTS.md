@@ -476,6 +476,14 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   `history_days`. SSE `reason: "trash"`. `/health` `history: true`, kept per remote (table
   `remote`, column `history`) and given as `server.history`. Tests: `tests/history_trash/`
   (part of `--test history`), `tests/sync.rs`.
+  Recently deleted in the SPA (card history-5, `pages/v/[vault]/trash.vue`, `utils/trash.ts`):
+  sidebar footer entry and palette command "Open Recently deleted" (only where `hasHistory`: a
+  remote vault whose `server.history` is not `true` has none, and its delete confirm says "cannot
+  be undone"), the list live on `reason: "trash"`, Restore with no dialog (a toast with the path,
+  "Restored as …" when `renamed`), Delete permanently and Empty for writers; the tree's delete
+  confirm says where the item goes and a `413 too-large-for-trash` offers a second confirm that
+  resends `{ "permanent": true }` (`NoteDialogs`). Browser check: `e2e/parity/trash.spec.ts` (app
+  only, team instance). User guide `apps/docs/guide/history.md`.
   Agent tools (card history-6, ADR-036 § 10, agent API 3): `list_versions` / `restore_version`
   (MCP, `GET /api/agent/versions?id=&before=&limit=`, `POST
   /api/agent/versions/{version}/restore` `{ id, expectedContentHash }`, CLI `note history` /

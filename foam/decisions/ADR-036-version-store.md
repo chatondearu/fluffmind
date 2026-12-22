@@ -1,6 +1,6 @@
 # ADR-036 — A per-instance version store and trash in `history.db`
 
-- **Status**: proposed (decisions by the maintainer 2026-12-16, [[../prd/PRD-054-note-history-and-trash|PRD-054]] § Decisions; accepted when history-1 ships)
+- **Status**: accepted (decisions by the maintainer 2026-12-16, [[../prd/PRD-054-note-history-and-trash|PRD-054]] § Decisions; shipped with history-1 to history-6, 2026-12-22)
 - **Date**: 2026-12-16
 - **Tags**: #architecture #storage #history
 - **PRD / plan**: [[../prd/PRD-054-note-history-and-trash|PRD-054]], [[../plans/PLAN-054-note-history-and-trash|PLAN-054]]

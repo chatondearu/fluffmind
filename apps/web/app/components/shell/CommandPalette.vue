@@ -62,6 +62,7 @@ const COMMANDS = computed<Record<CommandId, { label: string, icon: string, hint?
   today: { label: t('palette.command.today'), icon: 'i-lucide-calendar' },
   toggleMarkdown: { label: t('palette.command.toggleMarkdown'), icon: 'i-lucide-code', hint: `${MOD}⇧M` },
   history: { label: t('palette.command.history'), icon: 'i-lucide-history' },
+  trash: { label: t('palette.command.trash'), icon: 'i-lucide-trash-2' },
   graph: { label: t('palette.command.graph'), icon: 'i-lucide-git-fork' },
   switchVault: { label: t('palette.command.switchVault'), icon: 'i-lucide-folder' },
   toggleTheme: { label: t('palette.command.toggleTheme'), icon: 'i-lucide-moon' },
@@ -80,6 +81,7 @@ const commands = computed(() => availableCommands({
   admin: admin.value,
   canAddVault: canAddVault.value,
   history: !!shell.currentNote.value && hasHistory(current.value),
+  trash: hasHistory(current.value),
 }).map(id => ({ id, ...COMMANDS.value[id] })))
 
 const notes = computed(() => data.value?.notes ?? [])
@@ -241,6 +243,7 @@ function run(id: CommandId) {
       if (!note) return
       return history.open(note.vault, note.id, notes.value.find(n => n.id === note.id)?.title ?? note.id)
     }
+    case 'trash': return void navigateTo(`/v/${encodeURIComponent(v)}/trash`)
     case 'graph': return void navigateTo(`/v/${encodeURIComponent(v)}/graph`)
     case 'toggleTheme': return toggleTheme()
     case 'toggleRail': return shell.toggleRail()
