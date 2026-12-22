@@ -679,3 +679,36 @@
   .history-version,
   .history-foot button { min-height: 2.75rem; }
 }
+
+/* Recently deleted (card history-5, DESIGN.md `trash-view`): a list of rows, the chosen entry's
+   preview under it, the actions last so a thumb reaches them. */
+.trash-list, .trash-files { margin: var(--fm-space-sm) 0; padding: 0; list-style: none; }
+.trash-row, .trash-file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--fm-space-xs);
+  width: 100%;
+  min-height: 2.5rem;
+  padding: var(--fm-space-xxs) var(--fm-space-row);
+  border: 0;
+  border-radius: var(--fm-radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.trash-row:hover, .trash-file:hover { background: var(--fm-surface-high); }
+.trash-row:focus-visible, .trash-file:focus-visible { outline: var(--fm-focus-width) solid var(--fm-primary); outline-offset: -0.125rem; }
+.trash-row[aria-current="true"], .trash-file[aria-pressed="true"] { background: var(--fm-surface); }
+.trash-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.trash-meta { flex-basis: 100%; }
+.trash-detail { margin-top: var(--fm-space-md); padding-top: var(--fm-space-sm); border-top: 0.0625rem solid var(--fm-hairline); }
+.trash-detail-title { margin: 0; font-size: var(--fm-text-h3); font-weight: 600; color: var(--fm-ink); overflow-wrap: anywhere; }
+.trash-image { display: block; max-width: 100%; max-height: 24rem; margin: var(--fm-space-xs) 0; border-radius: var(--fm-radius-md); }
+.trash-download { display: inline-flex; align-items: center; gap: var(--fm-space-xs); margin: var(--fm-space-xs) 0; color: var(--fm-primary); }
+.trash-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--fm-space-xs); margin: var(--fm-space-sm) 0; }
+@media (max-width: 47.99rem) {
+  .trash-row, .trash-file, .trash-actions button { min-height: 2.75rem; }
+}

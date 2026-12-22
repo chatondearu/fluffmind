@@ -8,6 +8,12 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ### Added
 
+- **Recently deleted** (#373). Notes, folders and files you delete in FluffMind wait in a per-vault
+  Recently deleted view (sidebar footer, or the palette) until you restore them or the retention
+  time passes. Restore needs no dialog: a toast says where it landed, and a taken name gets
+  `(restored)`. Writers can delete one item for good or empty the list; a `read` member only looks.
+  A delete the trash cannot keep (over 512 MiB) offers Delete permanently. A remote server older
+  than the version store has no Recently deleted, and its delete confirm keeps "cannot be undone".
 - Agents can list a note's versions and restore one: `list_versions` / `restore_version` (MCP),
   `/api/agent/versions`, `fluffmind note history` / `note restore`. The agent API is now 3:
   upgrade the server before the `fluffmind` command.

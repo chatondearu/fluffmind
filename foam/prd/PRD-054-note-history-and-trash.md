@@ -1,7 +1,7 @@
 # PRD-054 — Note version history, restore and Recently deleted
 
-- **Status**: approved (maintainer, 2026-12-16: QH1 b, QH2 a, QH3 a, QH4 a, QH5 a+c, QH5-bis a;
-  2026-12-17: H1 a, H2 a, H3 b, H4 b', H5 a, H6 a, H7 b, H8 b; no open question)
+- **Status**: shipped (2026-12-22; approved by the maintainer 2026-12-16: QH1 b, QH2 a, QH3 a,
+  QH4 a, QH5 a+c, QH5-bis a; 2026-12-17: H1 a, H2 a, H3 b, H4 b', H5 a, H6 a, H7 b, H8 b; no open question)
 - **GitHub**: [#368](https://github.com/chatondearu/fluffmind/issues/368) (cards #369–#373, #375)
 - **Date**: 2026-12-16
 - **Tags**: #product #editor #history #team

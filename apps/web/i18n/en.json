@@ -501,7 +501,8 @@
       "today": "Open today’s daily note",
       "toggleMarkdown": "Toggle Markdown / Rendered",
       "toggleRail": "Toggle linked notes panel",
-      "toggleTheme": "Toggle theme"
+      "toggleTheme": "Toggle theme",
+      "trash": "Open Recently deleted"
     },
     "count": "No results | {n} result | {n} results",
     "create": "Create note “{title}”",
@@ -1255,6 +1256,48 @@
       "waiting": "Sync waits for a confirm"
     },
     "upToDate": "Up to date"
+  },
+  "trash": {
+    "bySync": "Sync {name}",
+    "cannotUndo": "This cannot be undone.",
+    "delete": "Delete permanently…",
+    "deleteBody": "“{path}” is deleted for good. This cannot be undone.",
+    "deleteConfirm": "Delete permanently",
+    "deleteTitle": "Delete permanently?",
+    "deleted": "Deleted permanently.",
+    "detail": "Details of {path}",
+    "download": "Download {name}",
+    "empty": "Empty Recently deleted…",
+    "emptied": "Recently deleted emptied.",
+    "emptyBody": "Everything in Recently deleted is deleted for good. This cannot be undone.",
+    "emptyConfirm": "Empty",
+    "emptyHeading": "Nothing deleted recently",
+    "emptyText": "Notes, folders and files you delete in FluffMind wait here until you restore them or the retention time passes.",
+    "emptyTitle": "Empty Recently deleted?",
+    "failed": "Couldn’t load Recently deleted.",
+    "files": "no file | 1 file | {n} files",
+    "filesLabel": "Files of this item",
+    "goesTo": "It goes to Recently deleted, where you can restore it.",
+    "intro": "Deleted notes, folders and files, newest first. Restore one to put it back where it was.",
+    "kind": {
+      "attachment": "File",
+      "file": "File",
+      "folder": "Folder",
+      "note": "Note",
+      "page": "Page"
+    },
+    "listLabel": "Deleted items",
+    "older": "Older items",
+    "permanentBody": "“{path}” is too large for Recently deleted, so it can only be deleted permanently. This cannot be undone.",
+    "permanentConfirm": "Delete permanently",
+    "permanentTitle": "Delete permanently?",
+    "preview": "Text of the deleted note",
+    "restore": "Restore",
+    "restoredAs": "Restored as {path} (the original name was taken).",
+    "restoredTo": "Restored to {path}.",
+    "title": "Recently deleted",
+    "unsupportedBody": "This server is too old to keep deleted items. Update it to get Recently deleted.",
+    "unsupportedHeading": "Not available on this server"
   },
   "tree": {
     "actionsFor": "More actions for {name}",

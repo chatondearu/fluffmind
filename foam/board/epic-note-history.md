@@ -47,3 +47,6 @@ out of two PRs.
 
 - [[history-4b-history-read-member-e2e]]: the `read` / `write` member browser check of the History
   panel (needs a team-mode instance; the owner path is covered by `e2e/parity/history.spec.ts`).
+- [[history-5b-editor-file-delete-trash-copy]]: the editor's own "Delete file" confirm (image block,
+  file chip) still has the old wording and no "Delete permanently" second confirm; the tree's and
+  media page's delete confirms are done in H5.
