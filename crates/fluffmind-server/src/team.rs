@@ -1920,6 +1920,26 @@ mod tests {
     }
 
     #[test]
+    fn a_change_waits_for_another_connections_write() {
+        let (dir, store) = store();
+        let user = store.create_user("u@x.org", "U", None, false).unwrap();
+        // Another process (`serve` next to the CLI) is in the middle of a write, and commits only
+        // once this store waits for it. A deferred transaction would fail without waiting.
+        let other = rusqlite::Connection::open(dir.path().join("fluffmind.db")).unwrap();
+        other
+            .execute_batch("BEGIN IMMEDIATE; UPDATE user SET name = 'Una';")
+            .unwrap();
+        store
+            .conn()
+            .busy_handler(Some(move |_| other.execute_batch("COMMIT").is_ok()))
+            .unwrap();
+        store.update_user(user, None, None, Some(true)).unwrap();
+        let users = store.users().unwrap();
+        assert_eq!(users[0]["name"], "Una");
+        assert_eq!(users[0]["disabled"], true);
+    }
+
+    #[test]
     fn a_login_checked_before_a_password_change_gets_no_session() {
         let (_dir, store) = store();
         let user = store
