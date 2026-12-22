@@ -89,7 +89,7 @@ async function preview(entry: TrashEntry, file: TrashFile | null) {
   if (!file || previewKind(file) !== 'text') return
   try {
     const read = await $fetch<string>(fileUrl(entry, file), { responseType: 'text' })
-    if (selected.value?.id === entry.id && shown.value === file) text.value = read.replace(new RegExp(`^${String.fromCharCode(0xFEFF)}`), '')
+    if (selected.value?.id === entry.id && shown.value?.path === file.path) text.value = read.replace(new RegExp(`^${String.fromCharCode(0xFEFF)}`), '')
   }
   catch (e) {
     error.value = failure(e)
