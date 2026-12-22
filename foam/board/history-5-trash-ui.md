@@ -1,8 +1,8 @@
 ---
 title: "feat(web): Recently deleted view, restore and delete permanently"
-status: ready
+status: in-progress
 priority: P1
-updated: 2026-12-16
+updated: 2026-12-22
 github_issue: 373
 blocked_by:
   - history-3-trash-api
