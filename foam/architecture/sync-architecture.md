@@ -7,7 +7,7 @@
 - **Resume here** after a long sync session — diagrams + gaps + next moves
 
 Related: [[rethink-sync|Rethink sync]], [[vault-engine|Vault engine]],
-[[../prd/PRD-042-sync-rethink|PRD-042]], [[../plans/PLAN-042-sync-rethink|PLAN-042]],
+[[../prd/PRD-042-sync-rethink|PRD-042]], [[../archive/plans/PLAN-042-sync-rethink|PLAN-042]],
 [[../decisions/ADR-016-live-sync-transport|ADR-016]] …
 [[../decisions/ADR-019-hosted-multi-browser-coherence|ADR-019]],
 explore map [#141](https://github.com/chatondearu/fluffmind/issues/141).

@@ -52,7 +52,7 @@ Index: [[decisions/index|All ADRs]]
 | [[prd/PRD-032-portable-solo-package|PRD-032 portable solo]] | [[plans/PLAN-032-portable-solo-package|PLAN-032]] | shipped |
 | [[prd/PRD-033-github-app-installations|PRD-033 GitHub App]] | [[plans/PLAN-033-github-app-installations|PLAN-033]] | shipped |
 | [[prd/PRD-034-github-repo-on-workspace-create|PRD-034 create GitHub repo]] | [[plans/PLAN-034-github-repo-on-workspace-create|PLAN-034]] | in progress |
-| [[prd/PRD-042-sync-rethink|PRD-042 sync rethink]] | [[plans/PLAN-042-sync-rethink|PLAN-042]] | frozen (ADR-021, owner D4) |
+| [[prd/PRD-042-sync-rethink|PRD-042 sync rethink]] | [[archive/plans/PLAN-042-sync-rethink|PLAN-042]] | frozen (ADR-021, owner D4) |
 | [[prd/PRD-043-rust-core|PRD-043 Rust core]] | [[plans/PLAN-043-rust-core|PLAN-043]] | approved; slices R0–R8 on [[board/epic-rust-core|epic card]] |
 | [[prd/PRD-044-ui-redesign|PRD-044 UI redesign]] | _(slices on the epic card)_ | draft (proposal + prototype); UI-1…UI-10 on [[board/epic-ui-redesign|epic card]], after R4a |
 | [[prd/PRD-045-remote-servers|PRD-045 Remote servers]] | _(slices on the epic card)_ | approved (owner 2026-12-08); RS1…RS6 on [[board/epic-remote-servers|epic card]] |

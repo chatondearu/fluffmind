@@ -10,7 +10,7 @@
   [[../decisions/ADR-018-sync-transition-dual-mode|ADR-018]],
   [[../decisions/ADR-019-hosted-multi-browser-coherence|ADR-019]],
   [[../decisions/ADR-020-rust-daemon-iroh-transport|ADR-020]] (runtime + library, 2026-11-17)
-- **Plan**: [[../plans/PLAN-042-sync-rethink|PLAN-042]]; next slices
+- **Plan**: [[../archive/plans/PLAN-042-sync-rethink|PLAN-042]]; next slices
   [[../plans/PLAN-150-rust-daemon-parity|PLAN-150]] ([#150](https://github.com/chatondearu/fluffmind/issues/150)) →
   [[../plans/PLAN-151-iroh-transport-relay|PLAN-151]] ([#151](https://github.com/chatondearu/fluffmind/issues/151)) →
   [[../plans/PLAN-152-daemon-packaging|PLAN-152]] ([#152](https://github.com/chatondearu/fluffmind/issues/152))
@@ -150,4 +150,4 @@ Users need:
 
 ## Implementation pointer
 
-`plans/PLAN-042-sync-rethink.md` via `cda-plan` after this PRD is **approved**.
+`archive/plans/PLAN-042-sync-rethink.md` via `cda-plan` after this PRD is **approved**.
