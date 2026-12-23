@@ -113,14 +113,15 @@ pub fn leaves(app: &str, url: &str) -> bool {
     }
 }
 
-/// Injected in the window's top frame (ADR-027): a click on a link off the app, or to a file
-/// its API serves (`/api/…`: the window has no back button), goes through `window.open`, which
+/// Injected in the window's top frame (ADR-027): a click on a link off the app, to a file
+/// its API serves (`/api/…`: the window has no back button) or to a public page link (`/s/…`,
+/// ADR-033), goes through `window.open`, which
 /// the window hands to the browser ([`leaves`]). Frames and scripts never open it.
 pub const LINKS_JS: &str = r#"if (window.top === window) document.addEventListener('click', (e) => {
   const a = e.target instanceof Element && e.target.closest('a[href]')
   if (!a || e.button !== 0) return
   const u = new URL(a.href, location.href)
-  if (u.origin === location.origin && !u.pathname.startsWith('/api/')) return
+  if (u.origin === location.origin && !u.pathname.startsWith('/api/') && !u.pathname.startsWith('/s/')) return
   e.preventDefault()
   window.open(u.href, '_blank')
 }, true)"#;
@@ -530,6 +531,8 @@ mod tests {
         assert!(leaves(app, "https://example.com/"));
         assert!(leaves(app, "mailto:someone@example.com"));
         assert!(leaves(app, "http://127.0.0.1:8788/v/notes/a"));
+        // A public page link (ADR-033, H13a) opens in the browser, never in the window.
+        assert!(leaves(app, "http://127.0.0.1:8788/s/token"));
         for url in ["about:blank", "blob:http://127.0.0.1:8788/1", "file:///x"] {
             assert!(!leaves(app, url), "{url}");
         }

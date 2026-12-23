@@ -346,8 +346,8 @@ impl Store {
         Ok(found)
     }
 
-    /// The account `id` while it is active (team mode: the issuer of a token).
-    fn active_member(&self, id: i64) -> Result<Option<Member>, ApiError> {
+    /// The account `id` while it is active (team mode: the issuer of a token or a page link).
+    pub(crate) fn active_member(&self, id: i64) -> Result<Option<Member>, ApiError> {
         self.conn()
             .query_row(
                 "SELECT id, email, name, admin FROM user WHERE id = ?1 AND disabled = 0",

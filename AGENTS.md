@@ -551,6 +551,19 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   when the page grows past `Snapshotter::tree_room`. A recursive folder delete takes them with the folder, as notes and
   attachments (maintainer, 2026-12-17), and its confirm counts them among the files. Tests:
   `tests/pages.rs`, `tests/move_guards.rs`, `e2e/parity/html-pages.spec.ts`.
+  Public links (`page_links.rs`, ADR-033 § Public link, card html-pages-share): the only public
+  vault content. `need()` is `Public` for `GET|HEAD /s/<token>` and `/s/v/<view id>` only; the gate
+  answers every other `/s/…` with its own 404, so none reaches the SPA or the relay. `/s/<token>`
+  is a script-less wrapper (`page_link.html`) that mints a single-use view id (5 min, hashed,
+  table `page_view`); `/s/v/<id>` consumes it and serves the file with `pages::HEADERS`. HEAD
+  never mints or consumes. Per client (as the login limiter keys it): 30 views and 10 failed
+  lookups a minute, then 429; never the login counters. Table `page_link` (token hashed, expiry
+  default 7 days, max 30, or `never`); revoking deletes the row. Owner routes `GET|POST
+  /api/vaults/{vault}/pages/links`, `DELETE …/links/{id}`: no device credential, never relayed,
+  404 on an open instance. Team mode: a link answers 404 while its creator is not an active owner.
+  A folder move or delete in the app revokes the links under it (`AppState::pins_moved`);
+  removing a vault deletes its links. Tests: `tests/page_links.rs`, route tables. User guide:
+  `apps/docs/guide/public-links.md`.
   Moves (ADR-028 § 6–7, card M1a; `/api` and `/core/v1` alike, `vault.rs`): `rename_note` /
   `rename_folder` refuse with `{ error, reason }` (`VaultError::Refused` → `ApiError`'s third
   field): a dot segment in the source or target `400 hidden`; a symlinked source, or a source or

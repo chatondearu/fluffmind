@@ -565,11 +565,18 @@ impl Store {
             .map_err(db)
     }
 
-    /// A vault entry is gone: its grants, pending invitations, agent tokens and everyone's
-    /// preferences go too, so a new vault with the same id starts with no access and no pins.
+    /// A vault entry is gone: its grants, pending invitations, agent tokens, public page links
+    /// (their view ids with them) and everyone's preferences go too, so a new vault with the
+    /// same id starts with no access and no pins.
     fn forget_vault(&self, vault: &str) -> Result<(), ApiError> {
         let conn = self.conn();
-        for table in ["\"grant\"", "pref", "agent_token", "agent_vault"] {
+        for table in [
+            "\"grant\"",
+            "pref",
+            "agent_token",
+            "agent_vault",
+            "page_link",
+        ] {
             conn.execute(&format!("DELETE FROM {table} WHERE vault = ?1"), [vault])
                 .map_err(db)?;
         }

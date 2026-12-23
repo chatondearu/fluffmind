@@ -178,6 +178,19 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
             "/api/pages/page.html",
             Some(json!({ "text": "x", "expectedContentHash": "0" })),
         ),
+        // ADR-033: public page links are the owner's (the public GETs under `/s/` are not
+        // here: they need no session).
+        (get.clone(), "/api/vaults/default/pages/links", None),
+        (
+            Method::POST,
+            "/api/vaults/default/pages/links",
+            Some(json!({ "path": "page.html" })),
+        ),
+        (
+            Method::DELETE,
+            "/api/vaults/default/pages/links/x",
+            Some(json!({})),
+        ),
         // ADR-036 § 9: the version history.
         (get.clone(), "/api/history?id=secret", None),
         (get.clone(), "/api/history/1", None),
@@ -561,6 +574,40 @@ async fn every_route_but_health_and_login_needs_a_session() {
     }
     let app_page = call(app, request(&Method::GET, "/", None, Some(&cookie))).await;
     assert!(app_page.text.contains("the app"));
+}
+
+/// ADR-033: the two public GETs of a page link are never a 401, on a PIN or password lock,
+/// with no credential, a forged cookie or a device credential.
+#[tokio::test]
+async fn a_public_page_link_is_never_a_401() {
+    for (secret, value) in [(Secret::Password, PASSWORD), (Secret::Pin, PIN)] {
+        let fixture = locked(secret, value, None, false);
+        let app = &fixture.app;
+        let device = device_token(app, value, "Laptop").await;
+        // A client address per request: failed lookups are limited per client.
+        let mut client = 0;
+        for uri in ["/s/unknown", "/s/v/unknown"] {
+            for method in [Method::GET, Method::HEAD] {
+                for mut request in [
+                    request(&method, uri, None, None),
+                    request(&method, uri, None, Some("fm_session=forged")),
+                    bearer(&method, uri, None, &device),
+                ] {
+                    client += 1;
+                    request
+                        .extensions_mut()
+                        .insert(ConnectInfo(SocketAddr::from((
+                            [203, 0, 113, client],
+                            50000,
+                        ))));
+                    let answer = call(app, request).await;
+                    assert_eq!(answer.status, StatusCode::NOT_FOUND, "{method} {uri}");
+                    assert!(!answer.text.contains("the app"), "{uri}");
+                    assert!(!answer.headers.contains_key(header::SET_COOKIE), "{uri}");
+                }
+            }
+        }
+    }
 }
 
 /// ADR-026: attachments answer a session; an agent token is no credential there (§ 9).

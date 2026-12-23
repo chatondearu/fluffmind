@@ -84,6 +84,63 @@ test('html pages: tree row, sandboxed frame, size cap (card html-pages-view)', a
   }
 })
 
+test('html pages: a public link never gives its token to the page, and can be revoked (card html-pages-share)', async ({ page, browser }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const { startInstance } = await import('./instances.mjs')
+  const out = path.join(__dirname, '../../target/parity-html-pages-share')
+  const instance = await startInstance({ bin, out, port: await freePort(), team: true, only: 'handbook' })
+  try {
+    const { url } = instance
+    writeFileSync(path.join(out, 'vaults/handbook/share.html'), '<!doctype html><h1>Shared page</h1>')
+
+    expect((await page.request.post(`${url}/login`, { data: { email: ADMIN, password: TEAM_PASSWORD } })).status()).toBe(200)
+    await expect.poll(async () => (await (await page.request.get(`${url}/api/pages?vault=handbook`)).json()).pages.length).toBe(1)
+
+    await page.goto(`${url}/v/handbook/p/share.html`)
+    await page.getByTestId('html-page-share').click()
+    await expect(page.getByTestId('share-residual')).toBeVisible()
+    await page.getByRole('button', { name: 'Create link' }).click()
+    const link = await page.getByTestId('share-open').getAttribute('href')
+    expect(link).toContain(`${url}/s/`)
+    const token = link!.split('/s/')[1]!
+    await expect(page.getByTestId('share-link')).toHaveCount(1)
+
+    const stranger = await browser.newContext()
+    try {
+      const visit = await stranger.newPage()
+      await visit.goto(link!)
+      await expect(visit.locator('iframe')).toHaveAttribute('sandbox', 'allow-scripts allow-forms allow-downloads')
+      await expect(visit.frameLocator('iframe').getByRole('heading', { name: 'Shared page' })).toBeVisible()
+      const frame = visit.frames().find(f => f !== visit.mainFrame())!
+      const seen = await frame.evaluate(() => {
+        let parentAccess = 'reached'
+        try { void window.parent.document.title }
+        catch (error) { parentAccess = (error as Error).name }
+        return { location: location.href, referrer: document.referrer, parentAccess }
+      })
+      expect(seen.location).toContain('/s/v/')
+      expect(seen.location).not.toContain(token)
+      expect(seen.referrer).not.toContain(token)
+      expect(seen.parentAccess).toBe('SecurityError')
+      // The view id is spent.
+      expect((await stranger.request.get(seen.location)).status()).toBe(404)
+
+      await page.getByTestId('share-link').getByRole('button').click()
+      await page.getByRole('button', { name: 'Revoke', exact: true }).click()
+      await expect(page.getByTestId('share-link')).toHaveCount(0)
+      expect((await stranger.request.get(link!)).status()).toBe(404)
+    }
+    finally {
+      await stranger.close()
+    }
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
 test('html pages: a writer edits and saves, a conflict is refused, a reader gets no editor (card html-pages-edit)', async ({ page, browser }) => {
   const bin = process.env.PARITY_APP_BIN
   test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')

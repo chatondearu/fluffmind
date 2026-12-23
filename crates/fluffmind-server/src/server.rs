@@ -40,6 +40,9 @@
 //! RS2, remote servers (ADR-025 § 4–6): `/api/remotes*` (`remote.rs`), routed only on a solo
 //! loopback instance without `FLUFFMIND_ALLOW_OPEN=1` (`AppState::remotes_on`).
 //!
+//! Public links (ADR-033, `page_links.rs`): `GET|HEAD /s/<token>` and `/s/v/<view id>` answer
+//! without a session; vault owners manage them at `/api/vaults/{vault}/pages/links`.
+//!
 //! Attachments (ADR-026, `attachments.rs`): `GET /api/attachments` (list) and
 //! `GET|HEAD /api/attachments/{*path}` (serve), UI vault routes with the `read` role;
 //! `POST /api/attachments` (upload, the one `application/octet-stream` write; `folder=` since
@@ -85,6 +88,7 @@ use crate::forward::ForwardAuth;
 use crate::github;
 use crate::history::History;
 use crate::mcp;
+use crate::page_links;
 use crate::prefs;
 use crate::snapshot::identity;
 use crate::snapshot::{Actor, Author, Change, Remote, Snapshotter, Status, Via};
@@ -296,6 +300,8 @@ pub(crate) struct AppState {
     config_edit: Mutex<()>,
     /// Rate limits of the agent routes (R6).
     pub(crate) agents: crate::agent::Agents,
+    /// Rate limits of the public page links (their own, never the login counters).
+    pub(crate) links: page_links::Limits,
     /// One HTTP client per remote server (RS2).
     pub(crate) remotes: crate::remote::Clients,
     /// The built-in modules (ADR-031 § 1, `modules.rs`).
@@ -364,8 +370,22 @@ impl AppState {
     }
 
     /// A note or folder moved (`to`) or went away (`None`) through the API: the pins follow
-    /// (R5c). The file change is done, so a database error only loses pins, never the change.
+    /// (R5c), and the public links to pages under a folder are revoked (`page_links.rs`). The
+    /// file change is done, so a database error only loses pins, never the change.
     pub(crate) fn pins_moved(&self, vault: &str, from: &str, to: Option<&str>, folder: bool) {
+        if folder {
+            let opened = crate::server::vault(self, vault).ok();
+            let fold = |path: &str| match &opened {
+                Some(vault) => vault.fold(path),
+                None => path.to_string(),
+            };
+            if let Some(Err(e)) = self
+                .store()
+                .map(|store| store.revoke_links_under(vault, from, fold))
+            {
+                eprintln!("public links of vault {vault} not revoked: {e}");
+            }
+        }
         if let Some(Err(e)) = self
             .store()
             .map(|store| store.move_pins(vault, from, to, folder))
@@ -883,6 +903,7 @@ pub fn router_with_handle(config: Config) -> Result<(Router, Handle), String> {
     let routes = api::routes()
         .merge(attachments::routes())
         .merge(crate::pages::routes())
+        .merge(page_links::routes())
         .merge(crate::history::routes())
         .merge(crate::history::trash::routes())
         .merge(prefs::routes())
@@ -1075,6 +1096,7 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
         editable_vaults: config.editable_vaults,
         config_edit: Mutex::new(()),
         agents: Default::default(),
+        links: Default::default(),
         remotes: Default::default(),
         registry: crate::modules::BUILTIN
             .iter()
@@ -1198,7 +1220,9 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
         path.strip_prefix(prefix)
             .is_some_and(|token| !token.contains('/'))
     });
-    if path == "/health" || path == "/login" || invitation {
+    // A public page link (ADR-033): `/s/{token}` and `/s/v/{view id}` only; the gate answers
+    // 404 to anything else under `/s/`.
+    if path == "/health" || path == "/login" || invitation || page_links::is_public_path(path) {
         return Need::Public;
     }
     // App-wide Settings → Agents (card A4): a person's list, never an agent token's.
@@ -1379,6 +1403,11 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
         }
     }
     let path = request.uri().path();
+    let read = matches!(*request.method(), Method::GET | Method::HEAD);
+    // Nothing under `/s/` but a page link's two GETs ever reaches a route or the SPA.
+    if page_links::is_link_area(path) && !(read && page_links::is_public_path(path)) {
+        return page_links::not_found(request.headers());
+    }
     let need = need(request.method(), path);
     let is_page = matches!(*request.method(), Method::GET | Method::HEAD)
         && !path.starts_with("/api/")
@@ -1395,6 +1424,8 @@ async fn gate(State(state): State<Shared>, mut request: Request, next: Next) -> 
     let public = path == "/health"
         || PWA_FILES.contains(&path)
         || (path == "/login" && (secret.is_some() || state.team.is_some()))
+        // In every mode, unlike the invitation paths: a stranger has no session.
+        || page_links::is_public_path(path)
         || (need == Need::Public && state.team.is_some());
     let locked = state.token.is_some() || secret.is_some() || state.team.is_some();
     if agent {

@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { usePages } from '../../composables/usePages'
 import { safeVaultPath } from '../../utils/attachments'
 import { canEditPage, MAX_PAGE_BYTES, PAGE_SANDBOX } from '../../utils/html-page'
+import { canShare } from '../../utils/page-links'
 import { parentFolder } from '../../utils/palette'
 import { remoteFailure } from '../../utils/remotes'
 
@@ -13,7 +14,7 @@ import { remoteFailure } from '../../utils/remotes'
 const props = defineProps<{ vault: string, path: string }>()
 
 const { t } = useI18n()
-const { readOnly, vaults } = useVaults()
+const { readOnly, vaults, session } = useVaults()
 const { pages, error, refresh } = usePages(() => props.vault)
 const mobile = useMobile()
 
@@ -39,6 +40,10 @@ function toggle() {
   editing.value = !editing.value
   opened.value ||= editing.value
 }
+
+// An owner of a local vault (so a writer: the bar is there) also gets "Share…" (ADR-033).
+const shareable = computed(() => canShare(vaults.value, session.value, props.vault))
+const sharing = ref(false)
 </script>
 
 <template>
@@ -68,6 +73,9 @@ function toggle() {
       <div v-if="canEdit && !mobile" class="html-page-bar" data-testid="html-page-bar">
         <FluffmindButton variant="secondary" data-testid="html-page-toggle" @click="toggle">
           {{ editing ? t('htmlPage.edit.view') : t('htmlPage.edit.edit') }}
+        </FluffmindButton>
+        <FluffmindButton v-if="shareable" variant="secondary" data-testid="html-page-share" @click="sharing = true">
+          {{ t('htmlPage.share.button') }}
         </FluffmindButton>
         <FluffmindButton v-if="editing" :disabled="!state.dirty || state.saving" data-testid="html-page-save" @click="editor?.save()">
           {{ state.saving ? t('htmlPage.edit.saving') : t('htmlPage.edit.save') }}
@@ -101,12 +109,16 @@ function toggle() {
         <FluffmindButton variant="secondary" data-testid="html-page-toggle" @click="toggle">
           {{ editing ? t('htmlPage.edit.view') : t('htmlPage.edit.edit') }}
         </FluffmindButton>
+        <FluffmindButton v-if="shareable" variant="secondary" data-testid="html-page-share" @click="sharing = true">
+          {{ t('htmlPage.share.button') }}
+        </FluffmindButton>
         <FluffmindButton v-if="editing" :disabled="!state.dirty || state.saving" data-testid="html-page-save" @click="editor?.save()">
           {{ state.saving ? t('htmlPage.edit.saving') : t('htmlPage.edit.save') }}
         </FluffmindButton>
         <span v-if="editing && state.dirty" class="caption" role="status">{{ t('htmlPage.edit.unsaved') }}</span>
       </div>
     </template>
+    <ShellPageShare v-if="shareable" :key="path" v-model:open="sharing" :vault="vault" :path="path" />
   </section>
 </template>
 

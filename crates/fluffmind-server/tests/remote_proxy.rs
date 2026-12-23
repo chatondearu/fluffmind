@@ -299,6 +299,33 @@ async fn a_remote_page_carries_the_local_sandbox_headers() {
     assert_eq!(write.status, StatusCode::METHOD_NOT_ALLOWED);
 }
 
+/// H13a: public page links are made on the server that stores the file; creating, listing or
+/// revoking one on a remote vault never leaves this machine.
+#[tokio::test]
+async fn a_public_page_link_is_never_relayed() {
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = calls.clone();
+    let app = Router::new().fallback(move || {
+        seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        async { "relayed" }
+    });
+    let origin = serve(app).await;
+    let local = local(None, None);
+    register(&local, "dedibox", &origin);
+
+    let links = "/api/vaults/dedibox~notes/pages/links";
+    let one = format!("{links}/x");
+    for (method, uri, body) in [
+        (Method::GET, links, None),
+        (Method::POST, links, Some(json!({ "path": "a.html" }))),
+        (Method::DELETE, one.as_str(), Some(json!({}))),
+    ] {
+        let answer = call(&local.app, request(method.clone(), uri, body)).await;
+        assert_eq!(answer.status, StatusCode::NOT_FOUND, "{method} {uri}");
+    }
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
 /// ADR-036 § 9: the history and trash routes are UI vault routes, relayed to the remote's own
 /// store on its vault id, whatever the method.
 #[tokio::test]
