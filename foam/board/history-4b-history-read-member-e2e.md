@@ -1,8 +1,8 @@
 ---
 title: "test(web): History e2e for a read member (no Restore, no owner actions)"
-status: ready
+status: in-review
 priority: P2
-updated: 2026-12-21
+updated: 2026-12-23
 blocked_by:
   - history-4-history-ui
 ---
@@ -16,4 +16,4 @@ Restore, no "Delete this version…" and no "Clear history…"; a `write` member
 
 ## Acceptance
 
-- [ ] A test in `e2e/parity/history.spec.ts` (team instance, app target guard per `AGENTS.md`).
+- [x] A test in `e2e/parity/history.spec.ts` (team instance, app target guard per `AGENTS.md`).

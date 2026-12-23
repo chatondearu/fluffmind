@@ -2,7 +2,25 @@
 // the prototype has no version store. Its own instance: a version is stored when an author's
 // writing session ends, and a server shutdown ends every session, so the test restarts it.
 import path from 'node:path'
-import { expect, freePort, test } from './parity'
+import type { APIRequestContext, Page } from '@playwright/test'
+import { expect, freePort, TEAM_PASSWORD, test } from './parity'
+
+async function signIn (request: APIRequestContext, url: string, email: string) {
+  const res = await request.post(`${url}/login`, { data: { email, password: TEAM_PASSWORD } })
+  expect(res.status(), `sign in ${email}`).toBe(200)
+}
+
+/** Opens the note's History panel from the palette, once the note is shown. */
+async function openHistory (page: Page, url: string) {
+  await page.goto(`${url}/v/handbook/n/guides/versioned`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Versioned' })).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.getByRole('combobox').fill('Show history')
+  await page.keyboard.press('Enter')
+  const panel = page.getByRole('dialog', { name: /History of/ })
+  await expect(panel.locator('.history-version').first()).toBeVisible()
+  return panel
+}
 
 test('history: two sessions, preview, diff, restore, delete, clear, retention (card history-4)', async ({ page }) => {
   const bin = process.env.PARITY_APP_BIN
@@ -78,6 +96,73 @@ test('history: two sessions, preview, diff, restore, delete, clear, retention (c
     for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]] as const) {
       await page.setViewportSize({ width, height })
       await test.info().attach(`history-${width}`, { body: await page.screenshot(), contentType: 'image/png' })
+    }
+  }
+  finally {
+    await instance.stop()
+  }
+})
+
+// A team instance: the admin owns the vault, a reader and a writer join through invitations.
+test('history: a read member only previews and compares, a write member also restores (card history-4b)', async ({ page, browser }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(180_000)
+  const { startInstance } = await import('./instances.mjs')
+  const out = path.join(__dirname, '../../target/parity-history-members')
+  const instance = await startInstance({ bin, out, port: await freePort(), team: true, only: 'handbook' })
+  try {
+    const { url } = instance
+    await signIn(page.request, url, 'ada@example.org')
+    const write = async (content: string, expectedContentHash?: string) => {
+      const res = await page.request.put(`${url}/api/notes/guides/versioned?vault=handbook`, { data: { content, expectedContentHash } })
+      expect(res.ok()).toBe(true)
+      return (await res.json()).contentHash as string
+    }
+    const hash = await write('# Versioned\n\nFirst text.\n')
+    await instance.restart()
+    await write('# Versioned\n\nSecond text.\n', hash)
+    await instance.restart()
+
+    for (const role of ['read', 'write'] as const) {
+      const email = `${role}-member@example.org`
+      const invite = await page.request.post(`${url}/api/admin/invitations`, { data: { vault: 'handbook', role } })
+      const accepted = await fetch(`${url}${(await invite.json()).path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: role, email, password: TEAM_PASSWORD }),
+      })
+      expect(accepted.ok, `invitation ${role}`).toBe(true)
+
+      const context = await browser.newContext()
+      try {
+        const member = await context.newPage()
+        await signIn(member.request, url, email)
+        const panel = await openHistory(member, url)
+        const versions = panel.locator('.history-version')
+        await expect(versions).toHaveCount(2)
+        const ownerOnly = panel.getByRole('button', { name: /^(Delete this version|Clear history)/ })
+        const restore = panel.getByRole('button', { name: 'Restore this version…' })
+        await expect(ownerOnly).toHaveCount(0)
+
+        await versions.last().click()
+        await expect(panel.getByRole('region', { name: 'Text of this version' })).toContainText('First text.')
+        await panel.getByRole('button', { name: 'Compare with current' }).click()
+        await expect(panel.getByRole('list', { name: /Changes from this version/ })).toContainText('Second text.')
+        await expect(restore).toHaveCount(role === 'write' ? 1 : 0)
+        await expect(ownerOnly).toHaveCount(0)
+
+        // The binary refuses what the panel does not offer.
+        const list = await (await member.request.get(`${url}/api/history?id=guides/versioned&vault=handbook`)).json()
+        const version = `${url}/api/history/${list.versions[0].id}`
+        expect((await member.request.delete(`${version}?vault=handbook`, { data: {} })).status()).toBe(403)
+        expect((await member.request.delete(`${url}/api/history?id=guides/versioned&vault=handbook`, { data: {} })).status()).toBe(403)
+        if (role === 'read')
+          expect((await member.request.post(`${version}/restore?vault=handbook`, { data: { expectedContentHash: '' } })).status()).toBe(403)
+      }
+      finally {
+        await context.close()
+      }
     }
   }
   finally {
