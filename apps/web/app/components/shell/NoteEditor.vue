@@ -29,6 +29,7 @@ import {
 import { useNoteAutosave } from '../../composables/useNoteAutosave'
 import { usePalette } from '../../composables/usePalette'
 import { fromTemplate } from '../../utils/daily-note'
+import { hasHistory } from '../../utils/history'
 import type { EditorMode } from '../../utils/note-autosave'
 import { noteSourceText, parseNoteSourceFile, splitNoteSource, type WrittenFrontmatter } from '../../utils/note-source'
 import { parentFolder } from '../../utils/palette'
@@ -47,6 +48,7 @@ import { refusedMessage } from '../../utils/remotes'
 import { otherPaneInVault, resolveWikilink, tagColor, type NoteDetail } from '../../utils/shell'
 import { expandTemplate, mergeFrontmatter, undoMerge, withoutTitleHeading } from '../../utils/templates'
 import { rightsIn } from '../../utils/tree-menu'
+import { tooLargeForTrash } from '../../utils/trash'
 
 // The note page (PRD-044 UI-5, wireframes 1–2): icon, title, properties, the live-preview
 // block editor (ADR-008), or the whole file in Markdown mode. Mounted once per note: the
@@ -157,14 +159,26 @@ async function upload(file: File, pasted: boolean): Promise<string | null> {
   }
 }
 
-async function deleteFile() {
-  const path = deleting.value
+/** Says where the file goes; a remote server without the version store keeps the plain wording. */
+const deleteDescription = computed(() => {
+  const body = t('editor.file.deleteBody', { path: deleting.value ?? '' })
+  return hasHistory(vaults.value.find(v => v.id === props.vault)) ? `${body} ${t('trash.goesTo')}` : body
+})
+/** A file the trash cannot keep (413): a second confirm offers "Delete permanently". */
+const tooLarge = ref<string | null>(null)
+
+async function deleteFile(path: string | null, permanent = false) {
   if (!path) return
   try {
-    await $fetch(attachmentApi(props.vault, path), { method: 'DELETE', body: {} })
+    // `permanent` skips the trash (ADR-036 § 6); the default body is the plain JSON the guard wants.
+    await $fetch(attachmentApi(props.vault, path), { method: 'DELETE', body: permanent ? { permanent: true } : {} })
     toast.show(t('editor.file.deleted', { path }))
   }
   catch (error) {
+    if (!permanent && tooLargeForTrash(error)) {
+      tooLarge.value = path
+      return
+    }
     toast.show(refusedMessage(error, t) ?? t('editor.file.deleteFailed'), 'error')
   }
   void refreshFiles()
@@ -474,13 +488,24 @@ onBeforeUnmount(() => {
     <FluffmindConfirmDialog
       :open="deleting !== null"
       :title="t('editor.file.deleteTitle')"
-      :description="t('editor.file.deleteBody', { path: deleting ?? '' })"
+      :description="deleteDescription"
       :confirm-label="t('editor.file.deleteConfirm')"
       :cancel-label="t('dialog.cancel')"
       :close-label="t('common.close')"
       danger
       @update:open="!$event && (deleting = null)"
-      @confirm="deleteFile"
+      @confirm="deleteFile(deleting)"
+    />
+    <FluffmindConfirmDialog
+      :open="tooLarge !== null"
+      :title="t('trash.permanentTitle')"
+      :description="t('trash.permanentBody', { path: tooLarge ?? '' })"
+      :confirm-label="t('trash.permanentConfirm')"
+      :cancel-label="t('dialog.cancel')"
+      :close-label="t('common.close')"
+      danger
+      @update:open="!$event && (tooLarge = null)"
+      @confirm="deleteFile(tooLarge, true)"
     />
   </article>
 </template>

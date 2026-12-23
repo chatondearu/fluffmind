@@ -185,7 +185,18 @@ test('attachments: PDF line, links to files, the [[ picker, Delete file (card A3
     // A writer deletes the PDF from its card after confirming; the line stays, now missing.
     await page.getByTestId('attachment-card').getByRole('button', { name: 'Delete file' }).click()
     const confirm = page.getByRole('dialog', { name: 'Delete this file?' })
+    await expect(confirm).toContainText('It goes to Recently deleted')
+    // Too large for the trash (a faked 413): a second confirm offers "Delete permanently".
+    const sent: unknown[] = []
+    await page.route(`**${SPEC.split('?')[0]}*`, async (route) => {
+      if (route.request().method() !== 'DELETE') return route.continue()
+      sent.push(route.request().postDataJSON())
+      if (sent.length === 1) return route.fulfill({ status: 413, json: { error: 'too large', reason: 'too-large-for-trash' } })
+      return route.continue()
+    })
     await confirm.getByRole('button', { name: 'Delete file' }).click()
+    await page.getByRole('dialog', { name: 'Delete permanently?' }).getByRole('button', { name: 'Delete permanently' }).click()
+    await expect.poll(() => sent).toEqual([{}, { permanent: true }])
     await expect(page.getByTestId('attachment-card')).toHaveCount(0)
     await expect(page.getByTestId('broken-embed')).toContainText('File not found')
     expect((await page.request.get(`${url}${SPEC}`)).status()).toBe(404)
