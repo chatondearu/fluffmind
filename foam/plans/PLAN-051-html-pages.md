@@ -132,8 +132,9 @@ creating a new `.html` file from the app, and rename / move / delete of a page f
 
 - **Table** `page_link` in `fluffmind.db` (migration): `id`, `vault`, `path`, `token_key`
   (`auth::token_key` of an `auth::random_token`), `created_by`, `created_at`, `expires_at` (null =
-  until revoked), `revoked_at`; table `page_view`: `key` (hashed view id), `link_id`,
-  `expires_at` (5 min). Revoke or expiry deletes the link's pending views. Removing a vault
+  until revoked); table `page_view`: `key` (hashed view id), `link_id`,
+  `expires_at` (5 min). Revoke deletes the row (no `revoked_at`) and its pending views; an expired
+  link's views answer 404. Removing a vault
   (`/api/admin/vaults`) deletes its `page_link` and `page_view` rows in the same step.
 - **Owner routes**: `GET|POST /api/vaults/{vault}/pages/links`, `DELETE …/links/{id}`
   (`Need::Vault(vault, Owner)` through the existing `/api/vaults/` branch; not on `device_route`,
@@ -147,8 +148,8 @@ creating a new `.html` file from the app, and rename / move / delete of a page f
   `fm_session` arrives), `X-Robots-Tag: noindex`, `Cache-Control: private, no-store`,
   `Referrer-Policy: no-referrer`. Unknown / expired / revoked / spent → 404.
 - **Limits**: a mint limiter and a failed-lookup limiter of their own (per client, `forward.rs`
-  client address rules), not the login counters. **Open at card intake**: their values (PRD-051
-  sets none).
+  client address rules), not the login counters: 30 views and 10 failed lookups per minute, then
+  429 with `Retry-After` (maintainer, 2026-12-23).
 - **SPA**: a "Share…" action on a page (owners only, hidden on remote vaults and for a device):
   expiry choice (7 days default, up to 30, "Until revoked" explicit), the residual text (H4b, H15b),
   copy link, the link list with revoke. On the desktop window the link opens with `window.open`

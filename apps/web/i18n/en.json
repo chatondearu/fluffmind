@@ -302,6 +302,32 @@
       "view": "View page"
     },
     "label": "{name} · HTML page, sandboxed",
+    "share": {
+      "afterDays": "Expires after a number of days",
+      "button": "Share…",
+      "copied": "Link copied",
+      "copy": "Copy the public link",
+      "create": "Create link",
+      "days": "Number of days (1 to {max})",
+      "daysError": "Enter a whole number of days from 1 to {max}.",
+      "expiresOn": "Expires on {date}",
+      "expiry": "Expiry",
+      "failed": "That did not work. Try again.",
+      "inactive": "Not working: its creator no longer owns this vault, or the vault moved to another folder",
+      "links": "Public links of this vault",
+      "loadFailed": "The links did not load.",
+      "none": "No public link.",
+      "once": "Copy the link now: it is not shown again.",
+      "open": "Open the link",
+      "residual": "Anyone with the link can read this page, without an account. The page's scripts can send what the page contains to any https address. They never see the link itself, only a one-time view id that opens nothing again. Moving or deleting a folder of the page in the app revokes its links.",
+      "revoke": "Revoke",
+      "revokeDescription": "Anyone using this link to {path} will no longer be able to open the page.",
+      "revokeNamed": "Revoke the link to {path}. {expiry}",
+      "revokeTitle": "Revoke this link?",
+      "revoked": "Link revoked",
+      "title": "Share {name}",
+      "untilRevoked": "Until revoked"
+    },
     "tooLarge": {
       "body": "{path} is larger than 25 MB, so it is not shown.",
       "heading": "Page too large"

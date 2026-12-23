@@ -287,6 +287,13 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
                 "/api/vaults/handbook/agent/tokens".into(),
                 Some(json!({ "name": format!("by-{who}"), "scope": "read" })),
             ),
+            // ADR-033: public page links are the owner's.
+            (Method::GET, "/api/vaults/handbook/pages/links".into(), None),
+            (
+                Method::POST,
+                "/api/vaults/handbook/pages/links".into(),
+                Some(json!({ "path": "page.html" })),
+            ),
             // GitHub vaults: the GitHub side of a vault and "Check now".
             (Method::GET, "/api/vaults/handbook/git".into(), None),
             (Method::POST, "/api/vaults/handbook/git/check".into(), None),
@@ -2394,6 +2401,24 @@ async fn a_device_credential_gets_the_ui_vault_routes_only() {
         &reader,
     );
     assert_eq!(call(app, archive).await.status, StatusCode::FORBIDDEN);
+    // ADR-033: no device revokes a public link, even an owner's account; the public GETs are no
+    // device route and answer a stranger's 404, never 401 or 403.
+    let admin = device_of(app, "admin").await;
+    let revoke = bearer(
+        &Method::DELETE,
+        "/api/vaults/handbook/pages/links/x",
+        Some(json!({})),
+        &admin,
+    );
+    assert_eq!(call(app, revoke).await.status, StatusCode::FORBIDDEN);
+    for uri in ["/s/unknown", "/s/v/unknown"] {
+        for request in [
+            bearer(&Method::GET, uri, None, &reader),
+            request(&Method::GET, uri, None, None),
+        ] {
+            assert_eq!(call(app, request).await.status, StatusCode::NOT_FOUND);
+        }
+    }
     // Never as a cookie.
     let cookie = format!("fm_session={reader}");
     assert_eq!(status_of(app, &cookie).await, StatusCode::UNAUTHORIZED);

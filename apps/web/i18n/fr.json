@@ -302,6 +302,32 @@
       "view": "Voir la page"
     },
     "label": "{name} · page HTML, isolée",
+    "share": {
+      "afterDays": "Expire après un nombre de jours",
+      "button": "Partager…",
+      "copied": "Lien copié",
+      "copy": "Copier le lien public",
+      "create": "Créer le lien",
+      "days": "Nombre de jours (1 à {max})",
+      "daysError": "Saisissez un nombre entier de jours de 1 à {max}.",
+      "expiresOn": "Expire le {date}",
+      "expiry": "Expiration",
+      "failed": "Cela n’a pas fonctionné. Réessayez.",
+      "inactive": "Inactif : son auteur n’est plus propriétaire de ce coffre, ou le coffre a changé de dossier",
+      "links": "Liens publics de ce coffre",
+      "loadFailed": "Les liens n’ont pas été chargés.",
+      "none": "Aucun lien public.",
+      "once": "Copiez le lien maintenant : il ne sera plus affiché.",
+      "open": "Ouvrir le lien",
+      "residual": "Toute personne qui a le lien peut lire cette page, sans compte. Les scripts de la page peuvent envoyer son contenu à n’importe quelle adresse https. Ils ne voient jamais le lien lui-même, seulement un identifiant de vue à usage unique qui ne rouvre rien. Déplacer ou supprimer un dossier de la page dans l’application révoque ses liens.",
+      "revoke": "Révoquer",
+      "revokeDescription": "Les personnes qui utilisent ce lien vers {path} ne pourront plus ouvrir la page.",
+      "revokeNamed": "Révoquer le lien vers {path}. {expiry}",
+      "revokeTitle": "Révoquer ce lien ?",
+      "revoked": "Lien révoqué",
+      "title": "Partager {name}",
+      "untilRevoked": "Jusqu’à révocation"
+    },
     "tooLarge": {
       "body": "{path} dépasse 25 Mo : la page n’est pas affichée.",
       "heading": "Page trop volumineuse"

@@ -170,8 +170,10 @@ pub(crate) fn random_token() -> Result<String, String> {
 /// deleted once re-uploaded (`left_there`: changed there, left and listed). Steps 31–34 key those
 /// rows by location too, so a change staged next to the copies left by the one before can be
 /// undone without losing them. Steps 35–36: this data dir's random instance id, which a Git
-/// writer marker names (ADR-034 § 5).
-const MIGRATIONS: [&str; 39] = [
+/// writer marker names (ADR-034 § 5). Steps 40–41 are public page links (ADR-033,
+/// `page_links.rs`): a link and its single-use view ids, both stored by the SHA-256 of their
+/// secret; a link dies with the account that made it (`NULL`: the solo owner).
+const MIGRATIONS: [&str; 41] = [
     "CREATE TABLE session (id TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)",
     "CREATE TABLE user (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, hash TEXT, admin INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)",
     "CREATE TABLE team (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)",
@@ -214,6 +216,8 @@ const MIGRATIONS: [&str; 39] = [
     "CREATE UNIQUE INDEX git_identity_user ON git_identity (IFNULL(user_id, 0))",
     // Its last probe said it has note history and a trash (`history`, ADR-036 § 11).
     "ALTER TABLE remote ADD COLUMN history INTEGER NOT NULL DEFAULT 0",
+    "CREATE TABLE page_link (id TEXT PRIMARY KEY, vault TEXT NOT NULL, root TEXT NOT NULL, path TEXT NOT NULL, token_key TEXT NOT NULL UNIQUE, created_by INTEGER REFERENCES user(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, expires_at INTEGER)",
+    "CREATE TABLE page_view (key TEXT PRIMARY KEY, link_id TEXT NOT NULL REFERENCES page_link(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL)",
 ];
 
 /// What a session row is: a browser's cookie, or a device credential (RS1), sent only as
@@ -1100,7 +1104,7 @@ async fn end_device(
 /// behind the lock. English by default, French when the browser prefers it.
 const PAGE: &str = include_str!("lock.html");
 /// The `--fm-*` tokens (DESIGN.md § Implementation path names this file the reference).
-const TOKENS: &str = include_str!("../../../prototypes/ui-redesign/tokens.css");
+pub(crate) const TOKENS: &str = include_str!("../../../prototypes/ui-redesign/tokens.css");
 
 /// The page's words. `{n}`, `{s}`: a number filled in by the page's script.
 struct Strings {
@@ -1276,9 +1280,9 @@ fn pin_fields(t: &Strings, total: usize) -> String {
     )
 }
 
-/// The first language of `Accept-Language` we ship (q-values are ignored: browsers list
-/// languages in preference order).
-fn strings(headers: &HeaderMap) -> &'static Strings {
+/// The first language of `Accept-Language` we ship, `en` by default (q-values are ignored:
+/// browsers list languages in preference order).
+pub(crate) fn language(headers: &HeaderMap) -> &'static str {
     let accept = headers
         .get(header::ACCEPT_LANGUAGE)
         .and_then(|v| v.to_str().ok())
@@ -1286,13 +1290,20 @@ fn strings(headers: &HeaderMap) -> &'static Strings {
     for tag in accept.split(',') {
         let primary = tag.split([';', '-']).next().unwrap_or("").trim();
         if primary.eq_ignore_ascii_case("fr") {
-            return &FR;
+            return "fr";
         }
         if primary.eq_ignore_ascii_case("en") {
-            return &EN;
+            return "en";
         }
     }
-    &EN
+    "en"
+}
+
+fn strings(headers: &HeaderMap) -> &'static Strings {
+    match language(headers) {
+        "fr" => &FR,
+        _ => &EN,
+    }
 }
 
 /// Only constant strings go into the page: nothing from the request is echoed.

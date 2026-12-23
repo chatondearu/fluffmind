@@ -171,6 +171,10 @@ a class in `server.rs::need` and a row in its route-table tests.
   `saveRefusal` → `htmlPage.edit.error.*` (a 409 offers Reload, which drops the edit), a relayed
   remote failure is `ShellRemoteUnsaved` with Try again. A `page` event refreshes the pages list, not
   the notes tree (`useVaultTree`). Tests: `utils/html-page.test.ts`, `utils/source-view/html.test.ts`.
+- Public link (card html-pages-share, ADR-033): "Share…" in the same bar opens
+  `components/shell/PageShare.vue`, offered by `utils/page-links.ts` `canShare` (owner of a local
+  vault, never on an open instance). The URL is shown once, in the dialog, never in a toast. The
+  public wrapper page is the binary's (`page_link.html`), not the SPA's.
 
 ## Note templates (PRD-049)
 

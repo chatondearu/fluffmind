@@ -22,6 +22,7 @@ export default defineConfig({
           { text: 'Getting started', link: '/guide/getting-started' },
           { text: 'Organise notes and folders', link: '/guide/organise-notes' },
           { text: 'Images and PDFs', link: '/guide/attachments' },
+          { text: 'Public links to HTML pages', link: '/guide/public-links' },
           { text: 'Templates', link: '/guide/templates' },
           { text: 'Note history', link: '/guide/history' },
           { text: 'Self-hosting', link: '/guide/self-hosting' },

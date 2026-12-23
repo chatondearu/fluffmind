@@ -1653,8 +1653,13 @@ impl Vault {
     }
 
     /// `fold_path` on this vault's file system.
-    fn fold(&self, path: &str) -> String {
+    pub(crate) fn fold(&self, path: &str) -> String {
         fold_path(self.folds_case, path)
+    }
+
+    /// The canonical folder of the vault.
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
     }
 
     /// One name for this file system (`fold`). Only names compare here, never files: two

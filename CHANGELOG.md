@@ -8,6 +8,9 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ### Added
 
+- **Public links to an HTML page** (#378). A vault owner shares one `.html` file read-only with
+  **Share…**: the link expires after 7 days by default (at most 30, or "until revoked" by choice)
+  and can be revoked. The page runs sandboxed and never holds the link.
 - **Recently deleted** (#373). Notes, folders and files you delete in FluffMind wait in a per-vault
   Recently deleted view (sidebar footer, or the palette) until you restore them or the retention
   time passes. Restore needs no dialog: a toast says where it landed, and a taken name gets

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{title}}</title>
+<style>
+{{tokens}}
+/* DESIGN.md `public-page`: the label outside the frame, so the page cannot cover it. */
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: var(--fm-canvas); color: var(--fm-charcoal); font: 400 14px/1.5 var(--fm-font-sans); }
+header { padding: var(--fm-space-xs) var(--fm-space-md); border-bottom: 0.0625rem solid var(--fm-hairline); font-size: 13px; color: var(--fm-slate); overflow-wrap: anywhere; }
+header strong { font-weight: 600; color: var(--fm-ink); }
+iframe { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--fm-surface); }
+main { margin: auto; max-width: 30rem; padding: var(--fm-space-md); text-align: center; }
+h1 { margin: 0 0 var(--fm-space-xs); font-size: 24px; line-height: 1.2; color: var(--fm-ink); }
+main p { margin: 0; color: var(--fm-slate); }
+</style>
+</head>
+<body>
+{{body}}
+</body>
+</html>

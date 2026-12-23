@@ -146,6 +146,9 @@ Not in the first slice (H9a). When the share card is built:
   (`no Set-Cookie`). `X-Robots-Tag: noindex`. `Cache-Control: private, no-store`. Failed lookups
   have their own rate limit, not the login counter.
 - Unknown, expired and revoked answer 404. A spent or expired view id answers 404 too.
+- Rate limits (maintainer, 2026-12-23): per client address (as the login limiter computes it,
+  trusted proxies included), 30 views per minute and 10 failed lookups per minute. Over either:
+  429 with `Retry-After`. Neither touches the login counters.
 - The owner chooses the expiry: default 7 days, up to 30 days, or "until revoked" (no expiry) as
   an explicit choice. "Until revoked" is not the default.
 - H15b (2026-12-15): a public page never runs at a URL that holds the long-lived token.
