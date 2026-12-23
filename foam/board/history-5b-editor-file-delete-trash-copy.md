@@ -1,8 +1,8 @@
 ---
 title: "feat(web): the editor's Delete file confirm says it goes to Recently deleted"
-status: ready
+status: in-review
 priority: P3
-updated: 2026-12-22
+updated: 2026-12-23
 blocked_by:
   - history-5-trash-ui
 ---
@@ -17,6 +17,6 @@ editor package host, not the tree's `NoteDialogs`) names Recently deleted, and a
 
 ## Acceptance
 
-- [ ] The confirm says where the file goes (EN + FR; the old wording on a remote server without
+- [x] The confirm says where the file goes (EN + FR; the old wording on a remote server without
       `server.history`).
-- [ ] A too-large file offers a second "Delete permanently" confirm.
+- [x] A too-large file offers a second "Delete permanently" confirm.
