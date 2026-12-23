@@ -1,8 +1,8 @@
 # PLAN-042 — Sync rethink (mesh peers, path ownership)
 
 - **Status**: verify
-- **Handoff map**: [[../architecture/sync-architecture|sync-architecture]] (2026-11-14)
-- **PRD**: [[../prd/PRD-042-sync-rethink|PRD-042]] (approved 2026-11-14)
+- **Handoff map**: [[../../architecture/sync-architecture|sync-architecture]] (2026-11-14)
+- **PRD**: [[../../prd/PRD-042-sync-rethink|PRD-042]] (approved 2026-11-14)
 - **GitHub**: Explore map [#141](https://github.com/chatondearu/fluffmind/issues/141)
 - **Date**: 2026-11-14
 
@@ -17,15 +17,15 @@ and ADR-016…019.
 
 | ADR | Constraint |
 | --- | ---------- |
-| [[../decisions/ADR-001-markdown-git-source-of-truth|ADR-001]] | Notes stay Markdown on disk; sync must materialize files |
-| [[../decisions/ADR-002-server-side-git-sync|ADR-002]] | Remains live path only for **legacy** dual-mode vaults; superseded as target live path after migrate (ADR-018) |
-| [[../decisions/ADR-007-distributed-workspace-lock|ADR-007]] | Keep for non-live jobs; **not** for mesh live apply |
-| [[../decisions/ADR-008-inline-rich-contenteditable|ADR-008]] | No CRDT inside the block editor |
-| [[../decisions/ADR-012-workspace-content-roots|ADR-012]] | Ownership rules apply inside content roots |
-| [[../decisions/ADR-016-live-sync-transport|ADR-016]] | Mesh peers + relay; host = hub replica; whole-file LWW; facades daemon / WS |
-| [[../decisions/ADR-017-path-ownership-layout|ADR-017]] | Writers prefixes; canonical root via explicit merge only |
-| [[../decisions/ADR-018-sync-transition-dual-mode|ADR-018]] | Dual-mode; no double live writer; Git export OK on mesh |
-| [[../decisions/ADR-019-hosted-multi-browser-coherence|ADR-019]] | Hosted writer = member; WS invalidate; no same-file collab promise |
+| [[../../decisions/ADR-001-markdown-git-source-of-truth|ADR-001]] | Notes stay Markdown on disk; sync must materialize files |
+| [[../../decisions/ADR-002-server-side-git-sync|ADR-002]] | Remains live path only for **legacy** dual-mode vaults; superseded as target live path after migrate (ADR-018) |
+| [[../../decisions/ADR-007-distributed-workspace-lock|ADR-007]] | Keep for non-live jobs; **not** for mesh live apply |
+| [[../../decisions/ADR-008-inline-rich-contenteditable|ADR-008]] | No CRDT inside the block editor |
+| [[../../decisions/ADR-012-workspace-content-roots|ADR-012]] | Ownership rules apply inside content roots |
+| [[../../decisions/ADR-016-live-sync-transport|ADR-016]] | Mesh peers + relay; host = hub replica; whole-file LWW; facades daemon / WS |
+| [[../../decisions/ADR-017-path-ownership-layout|ADR-017]] | Writers prefixes; canonical root via explicit merge only |
+| [[../../decisions/ADR-018-sync-transition-dual-mode|ADR-018]] | Dual-mode; no double live writer; Git export OK on mesh |
+| [[../../decisions/ADR-019-hosted-multi-browser-coherence|ADR-019]] | Hosted writer = member; WS invalidate; no same-file collab promise |
 
 Do not violate accepted ADRs without superseding them.
 
