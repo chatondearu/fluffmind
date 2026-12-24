@@ -55,5 +55,7 @@ slice, and public pages never get them.
   separate card.
 - A 404 or 429 inside a public link's frame shows as a blank frame:
   [[html-pages-share-frame-error]].
+- Minor review findings of PR #418 (guide on a repointed vault, links after a crash-recovered
+  folder move, weak HEAD test): [[html-pages-share-review-minors]].
 - Creating a new `.html` file from the app, and rename / move / delete of a page from the tree,
   are not asked by PRD-051. No card until the maintainer asks.
