@@ -522,6 +522,11 @@ async fn frame(
     let Some((file, size)) = page_of(&state, &link).await else {
         return not_found(request.headers());
     };
+    // `HEAD` spends nothing and takes no rate slot, so it must not read the page either.
+    if head {
+        let length = [(header::CONTENT_LENGTH, HeaderValue::from(size))];
+        return private((pages::HEADERS, length, Body::empty()).into_response());
+    }
     let raw = match read_page(file, size).await {
         Ok(raw) => raw,
         Err(e) => return private(ApiError::from(e).into_response()),

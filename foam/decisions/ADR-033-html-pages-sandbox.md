@@ -149,6 +149,11 @@ Not in the first slice (H9a). When the share card is built:
 - Rate limits (maintainer, 2026-12-23): per client address (as the login limiter computes it,
   trusted proxies included), 30 views per minute and 10 failed lookups per minute. Over either:
   429 with `Retry-After`. Neither touches the login counters.
+- Decided 2026-12-23 (maintainer):
+  - Q1: a team link answers 404 while its creator is not an active owner of the vault.
+  - Q2: moving, renaming or deleting the page, or a folder that holds it, in the app revokes its
+    links. Git, sync and disk changes leave the link on its path.
+  - Q3: over the failed-lookup limit the client is blocked entirely, valid links included.
 - The owner chooses the expiry: default 7 days, up to 30 days, or "until revoked" (no expiry) as
   an explicit choice. "Until revoked" is not the default.
 - H15b (2026-12-15): a public page never runs at a URL that holds the long-lived token.

@@ -254,6 +254,22 @@ async fn head_mints_and_spends_nothing() {
 }
 
 #[tokio::test]
+async fn head_on_a_view_answers_as_get_does_without_the_page() {
+    let fixture = solo().await;
+    let app = &fixture.app;
+    let (url, _) = link(app, &fixture.cookie, "a.html").await;
+    let frame = frame_of(app, &url).await;
+    let head = call(app, request(Method::HEAD, &frame, None, None)).await;
+    let page = visit(app, &frame).await;
+    assert_eq!(head.status, page.status);
+    assert_eq!(head.text, "");
+    assert_eq!(head.headers[header::CONTENT_LENGTH], PAGE.len().to_string());
+    assert_eq!(head.headers, page.headers);
+    let spent = call(app, request(Method::HEAD, &frame, None, None)).await;
+    assert_eq!(spent.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn the_owner_chooses_the_expiry() {
     let fixture = solo().await;
     let app = &fixture.app;
