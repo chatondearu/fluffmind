@@ -2,7 +2,7 @@
 title: "feat: read-only public link for one HTML file"
 status: in-review
 priority: P2
-updated: 2026-12-23
+updated: 2026-12-24
 github_issue: 378
 blocked_by: [html-pages-view]
 ---
@@ -16,9 +16,12 @@ Decided 2026-12-23 (maintainer): per client address (as the login limiter comput
 proxies included), 30 views and 10 failed lookups per minute, then 429 with `Retry-After`; neither
 touches the login counters. "Rate limit" below means these values.
 
-Defaults taken while building, not yet confirmed by the maintainer: a team link answers 404 while
-its creator is not an active owner of the vault; moving or deleting a folder that holds the page,
-in the app, revokes its links (Git, sync and disk changes leave the link on its path).
+Decided 2026-12-23 (maintainer):
+
+- Q1: a team link answers 404 while its creator is not an active owner of the vault.
+- Q2: moving, renaming or deleting the page, or a folder that holds it, in the app revokes its
+  links. Git, sync and disk changes leave the link on its path.
+- Q3: over the failed-lookup limit the client is blocked entirely, valid links included.
 
 ## Goal
 
@@ -55,7 +58,7 @@ and H15b:
       `Referrer-Policy: no-referrer` on the wrapper and on the frame, so the token is not sent
       as `Referer`. The frame response keeps ADR-033's full sandbox CSP.
 - [x] Wrapper chrome outside the frame, so the page cannot cover the label.
-- [ ] The publish UI states the residual: the page can send its own text to any `https:` host
+- [x] The publish UI states the residual: the page can send its own text to any `https:` host
       (H4b), and the framed page does not hold a working link (H15b). `location` is only the
       spent view id.
 - [x] Device credential cannot create a link (`device_route` unchanged for this). Open instance
@@ -73,7 +76,7 @@ and H15b:
 - [x] Solo lock: the public GET is not 401. Expired, revoked and unknown tokens are 404.
 - [x] A spent view id is 404. An expired view id is 404. Revoking the link makes a pending view
       id 404.
-- [ ] A browser test on the frame reads `location` and `document.referrer`: neither contains the
+- [x] A browser test on the frame reads `location` and `document.referrer`: neither contains the
       long-lived token. `parent` access throws. The sandbox has no `allow-same-origin`.
 - [x] Remote: a relayed create is refused. The viewer's local CSP still applies when the owner
       views the remote file.

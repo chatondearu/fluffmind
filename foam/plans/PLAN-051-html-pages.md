@@ -150,6 +150,10 @@ creating a new `.html` file from the app, and rename / move / delete of a page f
 - **Limits**: a mint limiter and a failed-lookup limiter of their own (per client, `forward.rs`
   client address rules), not the login counters: 30 views and 10 failed lookups per minute, then
   429 with `Retry-After` (maintainer, 2026-12-23).
+- **Lifetime of a link** (maintainer, 2026-12-23): Q1, a team link answers 404 while its creator
+  is not an active owner of the vault. Q2, moving, renaming or deleting the page, or a folder
+  that holds it, in the app revokes its links; Git, sync and disk changes leave the link on its
+  path. Q3, over the failed-lookup limit the client is blocked entirely, valid links included.
 - **SPA**: a "Share…" action on a page (owners only, hidden on remote vaults and for a device):
   expiry choice (7 days default, up to 30, "Until revoked" explicit), the residual text (H4b, H15b),
   copy link, the link list with revoke. On the desktop window the link opens with `window.open`
