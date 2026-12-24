@@ -78,6 +78,7 @@ async function revoke(link: PageLink) {
 const expires = (link: PageLink) => link.expiresAt === null
   ? t('htmlPage.share.untilRevoked')
   : t('htmlPage.share.expiresOn', { date: isoDay(link.expiresAt * 1000) })
+const about = (link: PageLink) => [expires(link), link.active ? '' : t('htmlPage.share.inactive')].filter(Boolean).join(' · ')
 </script>
 
 <template>
@@ -128,7 +129,7 @@ const expires = (link: PageLink) => link.expiresAt === null
         <li v-for="link in listed" :key="link.id" data-testid="share-link">
           <span class="share-about">
             <span class="share-path">{{ link.path }}</span>
-            <span class="caption">{{ expires(link) }}{{ link.active ? '' : ` · ${t('htmlPage.share.inactive')}` }}</span>
+            <span class="caption">{{ about(link) }}</span>
           </span>
           <FluffmindButton variant="danger" :aria-label="t('htmlPage.share.revokeNamed', { path: link.path, expiry: expires(link) })" @click="revoking = link">
             {{ t('htmlPage.share.revoke') }}
