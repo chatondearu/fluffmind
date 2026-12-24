@@ -1,6 +1,6 @@
 ---
 title: "feat: read-only public link for one HTML file"
-status: in-review
+status: done
 priority: P2
 updated: 2026-12-24
 github_issue: 378
