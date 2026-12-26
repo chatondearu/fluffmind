@@ -1,0 +1,61 @@
+/* Tokens of variant B only (README.md § Token proposal). Everything else is --fm-*.
+   Hues are the app's tag tints, pushed: peach, pink, sky, lavender. */
+:root {
+  --b-page: #fdfbff;
+  --b-cloud-peach: #ffcfae;
+  --b-cloud-pink: #ffc0de;
+  --b-cloud-lilac: #cbbcff;
+  --b-cloud-alpha: 0.85;
+
+  --b-grad-file: linear-gradient(135deg, #fff0d6, #ffd2c2);
+  --b-grad-page: linear-gradient(135deg, #ffe0ee, #e4d3ff);
+  --b-grad-links: linear-gradient(135deg, #dcf1ff, #cdd5ff);
+  --b-links-mid: #d5e3ff;
+  --b-grad-agent: linear-gradient(135deg, #e6deff, #bcaeff);
+  --b-grad-end: linear-gradient(120deg, #ffd9bd, #ffc9e2 45%, #cfc2ff);
+  --b-mark: #d9f3e1;
+
+  --b-text-hero: clamp(46px, 6.6vw, 112px);
+  --b-text-chapter: clamp(40px, 5.6vw, 88px);
+  --b-text-lead: clamp(18px, 1.7vw, 24px);
+  --b-weight: 700;
+
+  --b-radius: clamp(24px, 3vw, 40px);
+  --b-shadow: 0 40px 90px -30px rgba(70, 40, 140, 0.38);
+  --b-spring: cubic-bezier(0.2, 1.3, 0.4, 1);
+  --b-glide: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:root[data-theme="dark"] {
+  --b-page: #110e1a;
+  --b-cloud-peach: #7a3b22;
+  --b-cloud-pink: #7b2a58;
+  --b-cloud-lilac: #4a35a0;
+  --b-cloud-alpha: 0.6;
+  --b-grad-file: linear-gradient(135deg, #3a2a18, #552c24);
+  --b-grad-page: linear-gradient(135deg, #471f3a, #33245e);
+  --b-grad-links: linear-gradient(135deg, #10354f, #252a62);
+  --b-links-mid: #1b3059;
+  --b-grad-agent: linear-gradient(135deg, #2a215c, #4b2c86);
+  --b-grad-end: linear-gradient(120deg, #5a2f1f, #5c2246 45%, #372a78);
+  --b-mark: #243d30;
+  --b-shadow: 0 40px 90px -30px rgba(0, 0, 0, 0.8);
+}
+/* "System" theme: same values as above. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --b-page: #110e1a;
+    --b-cloud-peach: #7a3b22;
+    --b-cloud-pink: #7b2a58;
+    --b-cloud-lilac: #4a35a0;
+    --b-cloud-alpha: 0.6;
+    --b-grad-file: linear-gradient(135deg, #3a2a18, #552c24);
+    --b-grad-page: linear-gradient(135deg, #471f3a, #33245e);
+    --b-grad-links: linear-gradient(135deg, #10354f, #252a62);
+    --b-links-mid: #1b3059;
+    --b-grad-agent: linear-gradient(135deg, #2a215c, #4b2c86);
+    --b-grad-end: linear-gradient(120deg, #5a2f1f, #5c2246 45%, #372a78);
+    --b-mark: #243d30;
+    --b-shadow: 0 40px 90px -30px rgba(0, 0, 0, 0.8);
+  }
+}

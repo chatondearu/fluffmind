@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>FluffMind: write it down, let your AI pick it up</title>
+  <meta name="description" content="Notes kept as plain Markdown files, easy for you to write and for the AI you choose to use. Open source, on your computer or your server.">
+  <link rel="icon" href="../../../apps/web/public/icon-192.png">
+  <link rel="stylesheet" href="../../../packages/design-system/src/tokens/fluffmind.css">
+  <link rel="stylesheet" href="../shared/mock.css">
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="styles.css">
+  <script src="../shared/site.js"></script>
+  <script src="scene.js"></script>
+</head>
+<body>
+  <!-- Lucide icons (ISC), the app's own set. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-panel-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
+    <symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21l-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14m-7-7v14"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><path d="M8 2v3m8-3v3"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18l6-6l-6-6"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9l6 6l6-6"/></symbol>
+    <symbol id="i-square-kanban" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 7v7m4-7v4m4-4v9"/></symbol>
+    <symbol id="i-share-2" viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.59 13.51l6.83 3.98m-.01-10.98l-6.82 3.98"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m18 16l4-4l-4-4M6 8l-4 4l4 4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></symbol>
+    <symbol id="i-bot" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2m16 0h2m-7-1v2m-6-2v2"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></symbol>
+    <symbol id="i-rotate-ccw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9a9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2zm2.054 10.987H3.946"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9"/></symbol>
+  </svg>
+
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="head">
+    <div class="head-row">
+      <a class="brand" href="#main"><img src="../../../apps/web/public/icon-192.png" alt="" width="28" height="28">FluffMind</a>
+      <nav aria-label="Main">
+        <a href="#developers">For developers</a>
+        <a href="https://chatondearu.github.io/fluffmind/">Docs</a>
+        <a href="https://github.com/chatondearu/fluffmind">GitHub</a>
+      </nav>
+      <button type="button" class="icon-button js-only" data-theme-toggle aria-label="Use dark theme"><svg class="i" aria-hidden="true"><use href="#i-moon"/></svg></button>
+      <a class="button primary" href="#get">Get FluffMind</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="sky" aria-hidden="true"><i></i><i></i><i></i></div>
+      <h1><span>Write it down.</span> <span>Let your AI pick it up.</span></h1>
+      <p class="lead">Your notes stay plain files. You get a lovely editor. Your assistant gets the same files, if you say yes.</p>
+      <p class="actions">
+        <a class="button primary" href="#get">Get FluffMind</a>
+        <a class="button glass" href="https://github.com/chatondearu/fluffmind">View on GitHub</a>
+      </p>
+
+      <div class="scene" data-scene role="img" aria-label="You write in the note “Trip to Lisbon”. An assistant is asked for a packing list, reads the note, and three things to pack appear in it.">
+        <div class="m scene-app">
+          <div class="m-app">
+            <div class="m-side">
+              <div class="m-row m-vault"><span class="m-avatar">N</span>Notes<svg class="i"><use href="#i-chevron-down"/></svg></div>
+              <div class="m-row"><svg class="i"><use href="#i-search"/></svg><span>Search</span><span class="m-kbd end">⌘K</span></div>
+              <div class="m-row"><svg class="i"><use href="#i-plus"/></svg>New note</div>
+              <div class="m-row"><svg class="i"><use href="#i-calendar"/></svg>Today’s note</div>
+              <div class="m-row"><svg class="i"><use href="#i-share-2"/></svg>Graph</div>
+              <div class="m-label">Notes</div>
+              <div class="m-row"><svg class="i"><use href="#i-chevron-right"/></svg><svg class="i"><use href="#i-folder"/></svg>Journal</div>
+              <div class="m-row"><svg class="i"><use href="#i-chevron-right"/></svg><svg class="i"><use href="#i-folder"/></svg>Kitchen</div>
+              <div class="m-row"><svg class="i"><use href="#i-chevron-down"/></svg><svg class="i"><use href="#i-folder"/></svg>Travel</div>
+              <div class="m-row in"><svg class="i"><use href="#i-file"/></svg>Trip budget</div>
+              <div class="m-row in on"><svg class="i"><use href="#i-file"/></svg>Trip to Lisbon</div>
+              <div class="m-row"><svg class="i"><use href="#i-square-kanban"/></svg>Garden</div>
+              <div class="m-label">Tags</div>
+              <div class="m-row"><span class="m-dot" style="--c:var(--fm-tag-orange-fg)"></span>recipe<span class="end">6</span></div>
+              <div class="m-row"><span class="m-dot" style="--c:var(--fm-tag-green-fg)"></span>travel<span class="end">4</span></div>
+            </div>
+            <div class="m-main">
+              <div class="m-top">Trip to Lisbon</div>
+              <div class="m-bar">
+                <svg class="i"><use href="#i-panel-left"/></svg>
+                <span class="m-tab">Trip to Lisbon <svg class="i"><use href="#i-x"/></svg></span>
+              </div>
+              <div class="m-pane">
+                <div class="m-crumbs">Notes / Travel / <b>Trip to Lisbon</b></div>
+                <div class="m-note">
+                  <p class="m-title">Trip to Lisbon</p>
+                  <p>Four days in May with <span class="m-link">Ines</span>.</p>
+                  <p class="m-task done"><span class="m-box"><svg class="i"><use href="#i-check"/></svg></span>Book the train</p>
+                  <p class="m-task"><span class="m-box"></span><span class="typed">Find a table near the river</span></p>
+                  <div class="added">
+                    <p class="m-h2 seq" style="--d:3s">To pack</p>
+                    <p class="m-task seq" style="--d:3.2s"><span class="m-box"></span>Walking shoes</p>
+                    <p class="m-task seq" style="--d:3.4s"><span class="m-box"></span>Rain jacket</p>
+                    <p class="m-task seq" style="--d:3.6s"><span class="m-box"></span><span>The short novel from <span class="m-link">Reading list</span></span></p>
+                  </div>
+                </div>
+              </div>
+              <div class="m-bottom"><svg class="i"><use href="#i-menu"/></svg><span class="m-seg"><span class="on">Rendered</span><span><svg class="i"><use href="#i-code"/></svg>Markdown</span></span><svg class="i"><use href="#i-ellipsis"/></svg></div>
+            </div>
+          </div>
+        </div>
+        <div class="chat">
+          <p class="chat-head"><svg class="i"><use href="#i-bot"/></svg>Your assistant</p>
+          <p class="chat-you seq" style="--d:1.3s">Add a packing list to my Lisbon note.</p>
+          <p class="chat-tool seq" style="--d:2s"><svg class="i"><use href="#i-check"/></svg><code>read_note</code>Trip to Lisbon</p>
+          <p class="chat-tool seq" style="--d:2.7s"><svg class="i"><use href="#i-check"/></svg><code>write_note</code>Trip to Lisbon</p>
+          <p class="chat-it seq" style="--d:4.2s">Done. Three things to pack.</p>
+        </div>
+      </div>
+      <button type="button" class="button replay js-only" data-replay><svg class="i" aria-hidden="true"><use href="#i-rotate-ccw"/></svg>Replay</button>
+    </section>
+
+    <div class="chapters">
+      <section class="chapter c-file">
+        <div class="copy">
+          <h2>It’s just a file.</h2>
+          <p class="lead">Markdown, in folders, on your disk. Leave any time and take everything.</p>
+        </div>
+        <div class="art" role="img" aria-label="A vault folder on disk, next to the plain Markdown text of the note Sourdough.">
+          <div class="m disk">
+            <div class="m-switch">
+              <div class="m-row"><svg class="i"><use href="#i-chevron-down"/></svg><svg class="i"><use href="#i-folder"/></svg>notes</div>
+              <div class="m-row in"><svg class="i"><use href="#i-folder"/></svg>Journal</div>
+              <div class="m-row in"><svg class="i"><use href="#i-folder"/></svg>Kitchen</div>
+              <div class="m-row in on"><svg class="i"><use href="#i-file"/></svg>Sourdough.md</div>
+              <div class="m-row in"><svg class="i"><use href="#i-file"/></svg>Lentil soup.md</div>
+              <div class="m-row in"><svg class="i"><use href="#i-folder"/></svg>Travel</div>
+            </div>
+          </div>
+          <div class="m source">
+            <div class="m-src">
+              <span class="s-mark">---</span>
+              <span><span class="s-key">tags:</span> [recipe, bread]</span>
+              <span class="s-mark">---</span>
+              <span class="s-head"># Sourdough</span>
+              <span></span>
+              <span>Paul’s method, see <span class="s-link">[[Sunday lunch]]</span>.</span>
+              <span></span>
+              <span class="s-head">## The night before</span>
+              <span></span>
+              <span><span class="s-list">- [x]</span> Feed the starter</span>
+              <span><span class="s-list">- [ ]</span> Mix flour and water</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="chapter c-page">
+        <div class="copy">
+          <h2>It feels like a page.</h2>
+          <p class="lead">Type <kbd>/</kbd> for to-dos, tables, callouts, code and images. Drag blocks into place.</p>
+        </div>
+        <div class="art" role="img" aria-label="The same note in the FluffMind editor, with the slash menu open.">
+          <div class="m page-app">
+            <div class="m-crumbs">Notes / Kitchen / <b>Sourdough</b></div>
+            <div class="m-note">
+              <p class="m-title">Sourdough</p>
+              <p>Paul’s method, see <span class="m-link">Sunday lunch</span>.</p>
+              <p class="m-h2">The night before</p>
+              <p class="m-task done"><span class="m-box"><svg class="i"><use href="#i-check"/></svg></span>Feed the starter</p>
+              <p class="m-task"><span class="m-box"></span>Mix flour and water</p>
+              <p class="slash-line">/</p>
+              <div class="slash">
+                <div class="m-opt on">To-do</div><div class="m-opt">Callout</div><div class="m-opt">Table</div><div class="m-opt">Code block</div><div class="m-opt">Image</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="chapter c-links">
+        <div class="copy">
+          <h2>It all connects.</h2>
+          <p class="lead">Link a note and the map grows. Every page shows what points back to it.</p>
+        </div>
+        <div class="art" role="img" aria-label="A graph of linked notes: travel, recipes, reading, garden and people.">
+          <svg class="m-graph" viewBox="0 0 1200 500" aria-hidden="true">
+            <g class="edges">
+              <line x1="600" y1="240" x2="450" y2="140"/><line x1="600" y1="240" x2="745" y2="120"/><line x1="600" y1="240" x2="860" y2="280"/><line x1="600" y1="240" x2="400" y2="300"/><line x1="600" y1="240" x2="560" y2="400"/><line x1="600" y1="240" x2="730" y2="390"/>
+              <line x1="400" y1="300" x2="560" y2="400"/><line x1="400" y1="300" x2="220" y2="230"/><line x1="450" y1="140" x2="310" y2="90"/><line x1="310" y1="90" x2="220" y2="230"/><line x1="220" y1="230" x2="150" y2="370"/><line x1="220" y1="230" x2="80" y2="170"/><line x1="150" y1="370" x2="290" y2="430"/><line x1="290" y1="430" x2="400" y2="300"/>
+              <line x1="860" y1="280" x2="1010" y2="380"/><line x1="860" y1="280" x2="870" y2="430"/><line x1="730" y1="390" x2="870" y2="430"/><line x1="745" y1="120" x2="940" y2="130"/><line x1="940" y1="130" x2="1090" y2="220"/><line x1="940" y1="130" x2="1060" y2="60"/>
+            </g>
+            <circle class="t-now" cx="600" cy="240" r="18"/><circle class="t-green" cx="450" cy="140" r="11"/><circle class="t-green" cx="745" cy="120" r="11"/><circle class="t-blue" cx="860" cy="280" r="13"/><circle cx="400" cy="300" r="9"/><circle class="t-pink" cx="560" cy="400" r="10"/><circle class="t-green" cx="730" cy="390" r="8"/>
+            <circle class="t-orange" cx="220" cy="230" r="13"/><circle cx="310" cy="90" r="8"/><circle class="t-orange" cx="150" cy="370" r="10"/><circle class="t-orange" cx="80" cy="170" r="8"/><circle class="t-pink" cx="290" cy="430" r="8"/><circle class="t-blue" cx="1010" cy="380" r="8"/><circle class="t-blue" cx="870" cy="430" r="8"/><circle cx="940" cy="130" r="11"/><circle cx="1090" cy="220" r="8"/><circle cx="1060" cy="60" r="8"/>
+            <text class="now" x="600" y="280">Trip to Lisbon</text><text x="450" y="118">Packing list</text><text x="745" y="98">Trip budget</text><text x="868" y="314">Reading list</text><text x="400" y="328">2026-04-12</text><text x="560" y="430">Ines</text><text x="730" y="416">Tile museum</text><text x="220" y="264">Sourdough</text><text x="310" y="72">Shopping</text><text x="150" y="400">Sunday lunch</text><text x="80" y="150">Lentil soup</text><text x="290" y="456">Paul</text><text x="1010" y="406">Short novels</text><text x="870" y="456">On tiles</text><text x="940" y="108">Garden</text><text x="1090" y="246">Seeds to order</text><text x="1060" y="42">Tomatoes</text>
+          </svg>
+        </div>
+      </section>
+
+      <section class="chapter c-agent">
+        <div class="copy">
+          <h2>Your AI is a guest.</h2>
+          <p class="lead">Closed until you open a vault to it. Read only, or read and write. Revoke it any time.</p>
+        </div>
+        <div class="art" role="img" aria-label="Settings, Agents: access is on for the vault Notes with two tokens, and off for the vault Private.">
+          <div class="m">
+            <div class="m-set">
+              <p class="m-set-title">Agents</p>
+              <p class="m-check"><span class="m-box on"><svg class="i"><use href="#i-check"/></svg></span>Allow agents on Notes<small>On: agents use this vault with its tokens.</small></p>
+              <p>MCP endpoint</p>
+              <p class="m-secret">http://127.0.0.1:8788/api/mcp <svg class="i"><use href="#i-copy"/></svg></p>
+              <p class="m-tok">claude-code (laptop)<span class="m-tag" data-c="orange">write</span><span class="m-btn">Revoke</span></p>
+              <p class="m-tok">weekly-review<span class="m-tag" data-c="blue">read</span><span class="m-btn">Revoke</span></p>
+              <p class="m-check m-rule"><span class="m-box"></span>Allow agents on Private<small>Off: every token of this vault is refused.</small></p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="bento wrap" aria-labelledby="more">
+      <h2 id="more">Room for the rest of life.</h2>
+      <div class="cells">
+        <div class="cell cell-board">
+          <h3>Boards that are notes</h3>
+          <div class="m" role="img" aria-label="A board named Garden with the columns To do, Doing and Done.">
+            <div class="m-board">
+              <div class="m-col"><b>To do <span>2</span></b><p class="m-card">Order tomato seeds <span class="m-tag" data-c="yellow">#spring</span></p><p class="m-card">Fix the water barrel</p></div>
+              <div class="m-col"><b>Doing <span>1</span></b><p class="m-card">Build the second bed <span class="m-tag" data-c="orange">#wood</span></p></div>
+              <div class="m-col"><b>Done <span>1</span></b><p class="m-card done">Prune the apple tree</p></div>
+            </div>
+          </div>
+        </div>
+        <div class="cell cell-find">
+          <h3>One box finds it</h3>
+          <div class="m" role="img" aria-label="The command palette with “lisbon” typed and matching notes.">
+            <div class="m-pal-in"><svg class="i"><use href="#i-search"/></svg>lisbon<span class="m-kbd end">Esc</span></div>
+            <div class="m-pal">
+              <div class="m-group">Notes</div>
+              <div class="m-opt on"><svg class="i"><use href="#i-file"/></svg>Trip to Lisbon<span class="end">Travel</span></div>
+              <div class="m-opt"><svg class="i"><use href="#i-file"/></svg>Trip budget<span class="end">Travel</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="cell cell-sync">
+          <h3>A copy somewhere safe</h3>
+          <p>Nextcloud, a NAS or S3 storage, encrypted if you like.</p>
+          <div class="hop" aria-hidden="true"><svg class="i"><use href="#i-laptop"/></svg><span></span><svg class="i"><use href="#i-lock"/></svg><span></span><svg class="i"><use href="#i-cloud"/></svg></div>
+        </div>
+        <div class="cell cell-phone">
+          <h3>On your phone too</h3>
+          <p>Run it on your server, open it in the browser.</p>
+          <div class="m m-phone" role="img" aria-label="A shopping note open in a phone browser.">
+            <div class="m-app"><div class="m-main">
+              <div class="m-top">Shopping</div>
+              <div class="m-pane"><div class="m-note">
+                <p class="m-title">Shopping</p>
+                <p class="m-task done"><span class="m-box"><svg class="i"><use href="#i-check"/></svg></span>Rye flour</p>
+                <p class="m-task"><span class="m-box"></span>Lemons</p>
+                <p class="m-task"><span class="m-box"></span>Coffee</p>
+              </div></div>
+            </div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="dev wrap" id="developers">
+      <h2><span>One binary.</span> <span>Your server, your agents.</span></h2>
+      <p class="lead">App, API and MCP in a single Rust program, or one container. No database server to run.</p>
+      <pre class="term" tabindex="0" aria-label="Example: an agent reads a note, then changes one property"><code><b>$</b> fluffmind note read "Travel/Trip to Lisbon"
+<i>{ "title": "Trip to Lisbon", "contentHash": "9f2c…", … }</i>
+
+<b>$</b> fluffmind note patch "Travel/Trip to Lisbon" \
+    --set status=booked --expect 9f2c…</code></pre>
+      <ul class="facts">
+        <li><strong>No blind overwrite</strong>If you edited the note meanwhile, the command is refused.</li>
+        <li><strong>Outages are fine</strong>A change the command cannot send waits in an outbox.</li>
+        <li><strong>Git, if you want it</strong>Snapshots commit each author’s changes, and can push them.</li>
+      </ul>
+      <p class="actions">
+        <a class="button outline" href="https://chatondearu.github.io/fluffmind/guide/agents">Agent guide</a>
+        <a class="button outline" href="https://chatondearu.github.io/fluffmind/guide/self-hosting">Self-hosting guide</a>
+      </p>
+    </section>
+
+    <section class="get" id="get">
+      <h2>Your notes are ready when you are.</h2>
+      <p class="lead">Start empty, or open the Obsidian or Foam folder you already have.</p>
+      <p class="actions">
+        <a class="button primary" href="https://github.com/chatondearu/fluffmind/releases">Download for your system</a>
+      </p>
+      <div class="cmd">
+        <pre tabindex="0" aria-label="Install with Homebrew on macOS or Linux"><code id="brew">brew tap chatondearu/fluffmind https://github.com/chatondearu/fluffmind
+brew install fluffmind
+fluffmind</code></pre>
+        <button type="button" class="button outline js-only" data-copy="brew"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span aria-live="polite">Copy</span></button>
+      </div>
+      <p class="small">FluffMind is in beta: keep a backup. The downloads are not signed yet, and the <a href="https://chatondearu.github.io/fluffmind/guide/getting-started">getting started guide</a> says what to do when your system warns you.</p>
+    </section>
+  </main>
+
+  <footer class="foot wrap">
+    <span>FluffMind, open source under the MIT licence.</span>
+    <a href="https://chatondearu.github.io/fluffmind/">Docs</a>
+    <a href="https://github.com/chatondearu/fluffmind">GitHub</a>
+  </footer>
+
+  <nav class="bottom-bar" aria-label="Quick actions">
+    <button type="button" class="icon-button js-only" data-theme-toggle aria-label="Use dark theme"><svg class="i" aria-hidden="true"><use href="#i-moon"/></svg></button>
+    <a class="button outline" href="https://chatondearu.github.io/fluffmind/">Docs</a>
+    <a class="button primary" href="#get">Get FluffMind</a>
+  </nav>
+</body>
+</html>
