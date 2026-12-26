@@ -1,4 +1,4 @@
-// Loaded in <head>: theme first (no flash), then the few controls. The pages read fine without it.
+// Loaded in <head>: theme first (no flash), then the few controls. The page reads fine without it.
 (() => {
   const root = document.documentElement
   root.classList.add('js')
@@ -23,13 +23,6 @@
     }))
     system.addEventListener('change', paint)
     paint()
-
-    // Rendered | Markdown, as in the app's top bar.
-    document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => {
-      const frame = b.closest('[data-views]')
-      frame.querySelectorAll('[data-view]').forEach(o => o.setAttribute('aria-pressed', String(o === b)))
-      frame.querySelectorAll('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== b.dataset.view })
-    }))
 
     document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', async () => {
       const code = document.getElementById(b.dataset.copy)
