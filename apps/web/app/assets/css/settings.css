@@ -4,7 +4,9 @@
 
 .settings { display: flex; flex: 1; min-width: 0; }
 .settings-nav { width: 13.75rem; flex: none; padding: var(--fm-space-md) var(--fm-space-xs); border-right: 0.0625rem solid var(--fm-hairline); }
-.settings-pane { flex: 1; min-width: 0; overflow: auto; padding: var(--fm-space-xl) var(--fm-space-xxxl) 5rem; }
+/* `relative`: a wide table's screen-reader header (absolute) must scroll with the pane, not widen
+   the page. */
+.settings-pane { position: relative; flex: 1; min-width: 0; overflow: auto; padding: var(--fm-space-xl) var(--fm-space-xxxl) 5rem; }
 .settings-content { width: 100%; max-width: var(--fm-settings-content-width); }
 .settings-content h1 { margin: 0 0 var(--fm-space-md); font-size: var(--fm-text-h2); font-weight: 600; color: var(--fm-ink); }
 .settings-content h2 { margin: 1.75rem 0 var(--fm-space-xs); font-size: var(--fm-text-body); font-weight: 600; color: var(--fm-ink); }
