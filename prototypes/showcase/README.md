@@ -39,5 +39,4 @@ Plausible and Logseq were tried and could not be read.
   The parity baselines in `e2e/parity/__screenshots__/` are prototype renders: do not use them.
 - Claims track the 2.0.0-beta.9 release. Features only on `main` (public links, Recently deleted,
   HTML pages, note history for agents) are left out.
-- No licence is named: `Cargo.toml` and the formula say MIT, `package.json` says ISC, and there is
-  no `LICENSE` file.
+- Licence: MIT (`LICENSE` at the repository root).
