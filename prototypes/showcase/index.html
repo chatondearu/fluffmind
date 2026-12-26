@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>FluffMind: notes you and your AI can both read</title>
+  <meta name="description" content="Plain Markdown notes you own, a clean editor for you, and MCP and a command line for the AI agents you allow. One program, on your computer or your server.">
+  <link rel="icon" href="../../apps/web/public/icon-192.png">
+  <link rel="stylesheet" href="../../packages/design-system/src/tokens/fluffmind.css">
+  <link rel="stylesheet" href="styles.css">
+  <script src="theme.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-head">
+    <div class="wrap head-row">
+      <a class="brand" href="#main">
+        <img src="../../apps/web/public/icon-192.png" alt="" width="28" height="28">
+        FluffMind
+      </a>
+      <nav class="site-nav" aria-label="Page sections">
+        <a href="#why">Why</a>
+        <a href="#notes">For your notes</a>
+        <a href="#developers">For developers</a>
+        <a href="#get">Get it</a>
+        <a href="https://github.com/chatondearu/fluffmind">GitHub</a>
+      </nav>
+      <button type="button" class="button ghost theme-toggle" data-theme-toggle>Dark theme</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap">
+        <p class="eyebrow"><span class="chip" data-c="purple">Open source</span> <span class="chip" data-c="orange">Beta</span></p>
+        <h1>Notes you and your AI can both read.</h1>
+        <p class="lead">
+          FluffMind keeps your notes as ordinary text files, on your computer or on your own server.
+          You write in a clean editor. An AI assistant you allow can search and update the same files.
+        </p>
+        <p class="actions">
+          <a class="button primary" href="#get">Get FluffMind</a>
+          <a class="button secondary" href="#why">See how it works</a>
+        </p>
+
+        <div class="split">
+          <figure class="shot">
+            <div class="shot-box">
+              <strong>Screenshot placeholder</strong>
+              <span>The FluffMind editor showing the note “Trip to Lisbon”.</span>
+              <span>To be captured from a demo vault with made-up notes.</span>
+            </div>
+            <figcaption>What you see: a page you can simply write in.</figcaption>
+          </figure>
+          <figure>
+            <div class="file">
+              <div class="file-name">Trip to Lisbon.md</div>
+              <pre tabindex="0" aria-label="Example note file"><code><span class="c-mark">---</span>
+<span class="c-key">status:</span> planning
+<span class="c-key">tags:</span> [travel]
+<span class="c-mark">---</span>
+<span class="c-head"># Trip to Lisbon</span>
+
+Four days, late spring.
+Budget in <span class="c-link">[[Trip budget]]</span>.
+
+<span class="c-head">## Before we go</span>
+
+- [x] Book the train to the airport
+- [ ] Reserve a table near the river</code></pre>
+            </div>
+            <figcaption>What is on your disk: the same note, readable in any text editor. (Example.)</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="why" class="band">
+      <div class="wrap">
+        <h2>An assistant can only help with what it can read</h2>
+        <p class="lead">
+          Asking an AI about your own life or work means giving it your notes. Those notes should stay
+          easy for you to open, move and check, with or without the AI, and with or without this app.
+        </p>
+        <ul class="cards">
+          <li>
+            <h3>Yours</h3>
+            <p>One note is one file. Folders are folders. Stop using FluffMind and everything is still there.</p>
+          </li>
+          <li>
+            <h3>Simple for you</h3>
+            <p>Type, drag blocks, link pages. No file format to learn before your first note.</p>
+          </li>
+          <li>
+            <h3>Open to your assistant, on your terms</h3>
+            <p>Access for AI agents over the network is off for each vault (a folder of notes) until you switch it on. You choose read only or read and write.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="notes">
+      <div class="wrap">
+        <h2>A comfortable place for your notes</h2>
+        <ul class="features">
+          <li><h3>Write in blocks</h3><p>Headings, to-do lists, callouts, code and images. Type <kbd>/</kbd> to add one, drag to reorder.</p></li>
+          <li><h3>Link your ideas</h3><p>Write <code>[[Trip budget]]</code> to link a page. See what links back, and a map of the connections.</p></li>
+          <li><h3>Find it again</h3><p>Search titles and text from one box, and group pages with <span class="chip" data-c="green">#tags</span>.</p></li>
+          <li><h3>Plan on a board</h3><p>Turn a list into columns of cards. The board is still a text file.</p></li>
+          <li><h3>Start from a template</h3><p>Keep a folder of templates for journals, meetings or recipes.</p></li>
+          <li><h3>Keep copies elsewhere</h3><p>Back up or sync to WebDAV (Nextcloud, many NAS boxes) or S3 storage, encrypted if you like, once you turn that module on.</p></li>
+        </ul>
+        <figure class="shot wide">
+          <div class="shot-box">
+            <strong>Screenshot placeholder</strong>
+            <span>The graph of links between the demo notes.</span>
+          </div>
+          <figcaption>Already have a folder of Markdown notes from Obsidian or Foam? Point FluffMind at it.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="wrap">
+        <h2>Runs where you want your notes</h2>
+        <div class="split">
+          <div class="panel">
+            <h3>On your computer</h3>
+            <p>One program for macOS, Windows or Linux (64-bit Intel/AMD). No account. It opens your notes and keeps them on your machine.</p>
+          </div>
+          <div class="panel">
+            <h3>On your own server</h3>
+            <p>One container. Sign in from any browser, phone included, and invite people with read, write or owner access to each vault.</p>
+          </div>
+        </div>
+        <p class="note">
+          Good to know: there is no native phone app, and no live co-editing of one page like in a shared
+          online document. FluffMind is in beta, so keep a backup of anything you care about.
+        </p>
+      </div>
+    </section>
+
+    <section id="developers" class="dev">
+      <div class="wrap">
+        <p class="eyebrow"><span class="chip" data-c="blue">For developers</span></p>
+        <h2>Self-hosted notes your agents can work in</h2>
+        <p class="lead">
+          One Rust binary serves the web app, the API, <abbr title="Model Context Protocol">MCP</abbr> and
+          the command line. No Node or database server to run.
+        </p>
+
+        <div class="split">
+          <div>
+            <h3>MCP</h3>
+            <p>Point an MCP client at your server with a per-vault token.</p>
+            <pre tabindex="0" aria-label="MCP client configuration"><code>{
+  "mcpServers": {
+    "fluffmind": {
+      "url": "https://your-host/api/mcp",
+      "headers": {
+        "Authorization": "Bearer fm_agent_…"
+      }
+    }
+  }
+}</code></pre>
+            <p class="small">Locally, without a token: <code>fluffmind mcp --vault /path/to/notes</code>. While the app has that folder open, use its HTTP address instead.</p>
+          </div>
+          <div>
+            <h3>Command line</h3>
+            <p>Shell out and get small JSON answers back.</p>
+            <pre tabindex="0" aria-label="Command line examples"><code># log in once; the token is prompted
+fluffmind agent login \
+  --server https://your-host --vault notes
+
+fluffmind note search "lisbon" \
+  --server https://your-host --vault notes
+
+fluffmind note read "Trip to Lisbon" \
+  --server https://your-host --vault notes</code></pre>
+            <p class="small">A <code>.fluffmind.toml</code> file in a repository can name the vault, so a project’s docs stay in your notes app and agents reach them from the repo.</p>
+          </div>
+        </div>
+
+        <ul class="features">
+          <li><h3>No silent overwrite</h3><p>To change a note, the command line asks for the hash you read. If the note changed meanwhile, the write is refused.</p></li>
+          <li><h3>Server down?</h3><p>A change made with the command line waits in a local outbox instead of being lost.</p></li>
+          <li><h3>Git when you want it</h3><p>Turn on snapshots to commit, or commit and sync, each author’s changes with your own <code>git</code>.</p></li>
+          <li><h3>Scoped tokens</h3><p>One token, one vault, read or write. List and revoke them at any time.</p></li>
+        </ul>
+        <p class="actions">
+          <a class="button secondary" href="https://chatondearu.github.io/fluffmind/guide/agents">Agent access guide</a>
+          <a class="button secondary" href="https://github.com/chatondearu/fluffmind">Read the source</a>
+        </p>
+      </div>
+    </section>
+
+    <section id="get">
+      <div class="wrap">
+        <h2>Try it</h2>
+        <div class="split">
+          <div>
+            <h3>macOS or Linux, with Homebrew</h3>
+            <pre tabindex="0" aria-label="Homebrew install commands"><code>brew tap chatondearu/fluffmind \
+  https://github.com/chatondearu/fluffmind
+brew install fluffmind
+fluffmind</code></pre>
+            <p class="small">The first start creates an empty vault called <code>notes</code> and opens the app.</p>
+          </div>
+          <div>
+            <h3>Windows, a plain download, or a server</h3>
+            <p>Take the archive for your system from the releases page, or run the published container image on your server.</p>
+            <p class="actions">
+              <a class="button secondary" href="https://github.com/chatondearu/fluffmind/releases">Releases</a>
+              <a class="button secondary" href="https://chatondearu.github.io/fluffmind/guide/getting-started">Getting started</a>
+            </p>
+            <p class="small">The downloads are not code-signed, so macOS and Windows may warn you. The guide explains what to do.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <div class="wrap">
+      <p>FluffMind, an open-source notes app.
+        <a href="https://chatondearu.github.io/fluffmind/">Documentation</a> ·
+        <a href="https://github.com/chatondearu/fluffmind">GitHub</a></p>
+      <p class="small">This page is a prototype. It loads nothing from other sites and does not track you.</p>
+    </div>
+  </footer>
+
+  <nav class="bottom-bar" aria-label="Quick actions">
+    <a class="button secondary" href="#developers">Developers</a>
+    <button type="button" class="button secondary theme-toggle" data-theme-toggle>Dark theme</button>
+    <a class="button primary" href="#get">Get it</a>
+  </nav>
+</body>
+</html>
