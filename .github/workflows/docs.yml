@@ -1,9 +1,9 @@
-name: Deploy docs to GitHub Pages
+name: Deploy site and docs to GitHub Pages
 
 on:
   push:
     branches: [main]
-    # The site never reads foam/ (ADR-034 § 10: Fluffmind's card and doc commits).
+    # The site (apps/site) and the docs never read foam/ (ADR-034 § 10: Fluffmind's card and doc commits).
     paths-ignore: ['foam/**']
   workflow_dispatch:
 
@@ -52,13 +52,13 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-vitepress-
 
-      - name: Build docs
-        run: pnpm --filter @fluffmind/docs build
+      - name: Build the site and the docs
+        run: pnpm run pages:build "$RUNNER_TEMP/pages"
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: apps/docs/.vitepress/dist
+          path: ${{ runner.temp }}/pages
 
   deploy:
     environment:

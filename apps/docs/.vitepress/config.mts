@@ -4,7 +4,7 @@ export default defineConfig({
   title: 'Fluffmind',
   description:
     'Notes as plain Markdown files with wikilinks, on your computer or your own server, with MCP and a CLI for AI agents.',
-  base: '/fluffmind/',
+  base: '/fluffmind/docs/',
   cleanUrls: true,
   lastUpdated: true,
   themeConfig: {

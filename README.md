@@ -7,7 +7,7 @@ Your notes stay plain markdown + wikilinks on disk (no lock-in). Fluffmind is **
 program**, `fluffmind`: a modern web UI, the vault API, the link graph and search, an MCP
 bridge for AI agents, and accounts when you want them ([ADR-021](./foam/decisions/ADR-021-rust-core-single-binary.md)).
 
-[Docs](https://chatondearu.github.io/fluffmind/) · [Milestones](https://github.com/chatondearu/fluffmind/milestones) · [Releases](https://github.com/chatondearu/fluffmind/releases)
+[Website](https://chatondearu.github.io/fluffmind/) · [Docs](https://chatondearu.github.io/fluffmind/docs/) · [Milestones](https://github.com/chatondearu/fluffmind/milestones) · [Releases](https://github.com/chatondearu/fluffmind/releases)
 
 ---
 
