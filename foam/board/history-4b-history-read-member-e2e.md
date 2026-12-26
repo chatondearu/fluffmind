@@ -1,8 +1,8 @@
 ---
 title: "test(web): History e2e for a read member (no Restore, no owner actions)"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-23
+updated: 2026-12-26
 blocked_by:
   - history-4-history-ui
 ---
