@@ -1,6 +1,6 @@
 // The page as one self-contained HTML file: styles, scripts, icon and font inlined as data.
 // Usage, from the repository root, after `pnpm install`:
-//   node prototypes/showcase/build-preview.mjs <output file>
+//   node apps/site/build-preview.mjs <output file>
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, extname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'

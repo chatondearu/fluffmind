@@ -107,5 +107,5 @@ Use the MCP server (`/api/mcp`, same Bearer token) instead of the CLI when:
 - The workflow benefits from the client's built-in MCP UI (approval prompts, tool
   call rendering) rather than raw shell output.
 
-Setup: see [MCP for AI agents](https://chatondearu.github.io/fluffmind/guide/mcp)
+Setup: see [MCP for AI agents](https://chatondearu.github.io/fluffmind/docs/guide/mcp)
 on the Fluffmind docs site.

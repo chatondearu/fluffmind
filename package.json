@@ -30,7 +30,8 @@
     "web:dev": "pnpm --filter @fluffmind/web dev",
     "web:generate": "pnpm --filter @fluffmind/web run generate",
     "docs:dev": "pnpm --filter @fluffmind/docs dev",
-    "docs:build": "pnpm --filter @fluffmind/docs build"
+    "docs:build": "pnpm --filter @fluffmind/docs build",
+    "pages:build": "pnpm run docs:build && node scripts/build-pages.mjs"
   },
   "devDependencies": {
     "@dotenvx/dotenvx": "^2.38.2",

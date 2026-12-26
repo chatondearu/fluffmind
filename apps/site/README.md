@@ -1,6 +1,7 @@
 # Showcase site
 
-A static prototype, no build step. Run `pnpm install` once (the Inter font comes from
+The public site, served at <https://chatondearu.github.io/fluffmind/> (the docs are under `docs/`).
+Static, no build step. Run `pnpm install` once (the Inter font comes from
 `node_modules`), then open `index.html` in a browser.
 
 - `styles.css`, `scene.js`: the page and its hero scene.
@@ -12,7 +13,13 @@ A static prototype, no build step. Run `pnpm install` once (the Inter font comes
 To get the page as one self-contained file:
 
 ```sh
-node prototypes/showcase/build-preview.mjs <output file>
+node apps/site/build-preview.mjs <output file>
+```
+
+To build what GitHub Pages serves (site, docs and the redirects from the old docs addresses):
+
+```sh
+pnpm run pages:build <empty output folder>
 ```
 
 ## Rules
