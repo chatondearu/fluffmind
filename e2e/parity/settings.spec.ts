@@ -59,7 +59,19 @@ test(...item('settings.container', 'one content container: same max width and le
   expect([...seen]).toEqual([expect.stringMatching(/\|880px$/)])
 })
 
-test(...item('settings.appearance', 'Appearance: Theme, Language, Open notes in, Note width'), async ({ page, ui }) => {
+// Not a parity item: a wide table scrolls inside its pane, never the whole page.
+test('settings: no sideways page scroll at 768', async ({ page, ui }) => {
+  test.skip(test.info().project.name !== 'app-team', 'app target, team instance')
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await ui.open('/settings/agents', { mode: 'team' })
+  for (const path of ['/settings/agents', '/settings/team']) {
+    await ui.go(path)
+    await expect(page.getByTestId('settings-content').getByRole('table')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBe(768)
+  }
+})
+
+test(...item('settings.appearance','Appearance: Theme, Language, Open notes in, Note width'), async ({ page, ui }) => {
   await ui.open('/settings/appearance')
   const theme = page.getByRole('radiogroup', { name: 'Theme' })
   await expect(theme.getByRole('radio')).toHaveCount(3)
