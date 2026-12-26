@@ -1,8 +1,8 @@
 ---
 title: "feat(web): inline #tags from the note body in tag lists, the tag view and the graph"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-13
+updated: 2026-12-26
 blocked_by: []
 ---
 
@@ -44,7 +44,7 @@ Three `#tag` rules exist today: the prototype's (`(^|\s)#([\w-]+)`), the editor 
 - [x] `pnpm run parity` clean; `e2e/parity` items `shell.tags`, `palette.tag-view`, screen `tag`
       and the graph Tag filter pass on the `app` target; `cargo test`, `pnpm lint`, `typecheck`,
       `test` green.
-- [ ] `cda-design-loop` run.
+- [x] `cda-design-loop` run. (2026-12-26: PASS_WITH_NITS; tag chips are 22px high at 375.)
 - [x] Review 2026-12-13 (decisions 1a, 2a): the server, the editor chips and the source view give
       the same tags on one table (`utils/fixtures/inline-tags.json`); no chip or colour for a `#`
       in a heading or link text.
