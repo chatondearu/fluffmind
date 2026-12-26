@@ -1,8 +1,8 @@
 ---
 title: "test: CI fails only on regressions (three known flakes)"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-22
+updated: 2026-12-26
 blocked_by: []
 ---
 
@@ -68,6 +68,6 @@ Three tests fail now and then with no change to what they cover. Each failure co
       `pnpm run test:parity -- history.spec.ts --repeat-each 20`), results reported in the PR.
       (Both Rust tests: 180 of 180 in parallel loops, not committed. The history spec: 20 of 20
       with `--workers=1`, as its repeats share one vault folder.)
-- [ ] `mise exec -- cargo test` and `pnpm run test:parity` green; CI green.
+- [x] `mise exec -- cargo test` and `pnpm run test:parity` green; CI green.
 - [x] The history spec change follows `AGENTS.md` § UI work (UI redesign parity): it still runs on
       the `app` target, no `status.json` item flips, no test disabled or skipped.
