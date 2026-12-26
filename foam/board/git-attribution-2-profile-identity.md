@@ -1,8 +1,8 @@
 ---
 title: "feat: commit identity in Settings → Account"
-status: in-review
+status: done
 priority: P1
-updated: 2026-12-20
+updated: 2026-12-26
 github_issue: 365
 blocked_by: [git-attribution-1-server]
 ---
@@ -33,6 +33,6 @@ G2–G4).
       same pseudonym.
 - [x] Invalid email, a name with `<`, `>` or a newline → 400, nothing stored.
 - [x] Team member A cannot read or set B's identity; a device credential gets 403.
-- [ ] App-only e2e: set, reload, clear; `cda-design-loop` run; `pnpm lint|typecheck|test` and
+- [x] App-only e2e: set, reload, clear; `cda-design-loop` run; `pnpm lint|typecheck|test` and
       `cargo test` green.
 - [x] User guide Git section mentions the field.

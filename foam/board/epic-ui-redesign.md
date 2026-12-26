@@ -63,6 +63,7 @@ The next card does not start until the owner has seen a demo of the running app 
 
 Cards created by UI slices for work they did not ship.
 
+- [[ui-redesign-settings-touch-targets]] (from the UI-9 design loop): Settings controls under the 44px touch target below 768px (prototype, app and baselines).
 - [[ui-redesign-editor-strings-i18n]] (from UI-1): `packages/editor-blocks` strings (slash menu, block placeholders, toolbars) through i18n; with UI-5.
 - [[ui-redesign-parity-team-instance]] (from UI-1): team-shape app instance in `parity-ui` (Archive read-only grant); before the first team-shape item is done (UI-3).
 - [[ui-redesign-shell-footer-lock-test]] (from UI-3): the footer ships in UI-3, its test `shell.footer` needs a PIN-locked app instance and UI-8's lock card, so the item moved to UI-8. **Done in UI-8** (projects `app-pin`, `app-password`; `palette.commands` part `pin`).

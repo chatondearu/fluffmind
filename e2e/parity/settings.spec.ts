@@ -71,7 +71,7 @@ test('settings: no sideways page scroll at 768', async ({ page, ui }) => {
   }
 })
 
-test(...item('settings.appearance','Appearance: Theme, Language, Open notes in, Note width'), async ({ page, ui }) => {
+test(...item('settings.appearance', 'Appearance: Theme, Language, Open notes in, Note width'), async ({ page, ui }) => {
   await ui.open('/settings/appearance')
   const theme = page.getByRole('radiogroup', { name: 'Theme' })
   await expect(theme.getByRole('radio')).toHaveCount(3)
