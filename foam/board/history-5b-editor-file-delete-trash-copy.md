@@ -1,8 +1,8 @@
 ---
 title: "feat(web): the editor's Delete file confirm says it goes to Recently deleted"
-status: in-review
+status: done
 priority: P3
-updated: 2026-12-23
+updated: 2026-12-26
 blocked_by:
   - history-5-trash-ui
 ---
