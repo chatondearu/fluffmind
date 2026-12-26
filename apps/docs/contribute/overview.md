@@ -13,6 +13,7 @@ monorepo; the server is a Cargo workspace at the repository root.
 | `packages/editor-blocks` | Custom block editor |
 | `packages/kanban` | Kanban board parsing |
 
-Product memory for humans/agents lives under `foam/`, `prd/`, and `plans/` — not on this site.
+Product memory for humans and agents (decisions, PRDs, plans, the board) lives under `foam/`,
+not on this site.
 
 Start with [Dev setup](./dev-setup), then [Architecture](./architecture).

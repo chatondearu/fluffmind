@@ -71,7 +71,9 @@ The header is believed only from those addresses and stripped from every other r
 ## Git snapshots
 
 A vault entry may set `git = "commit"` (local commits) or `"sync"` (commit, then fetch,
-rebase and push to `origin`). The binary never creates a nested repository; `gitInit` allows
+rebase and push to `origin`). A save writes the file only: your changes are committed after 5
+minutes without edits (every 30 seconds of pause once you have been writing for an hour), when
+the server stops, or on **Snapshot now**. The binary never creates a nested repository; `gitInit` allows
 `git init` of a folder that is in no repository. A `sync` remote needs a credential for the
 container user (`fluffmind`, uid 1001): a deploy key or a credential helper.
 

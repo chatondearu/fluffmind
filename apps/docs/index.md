@@ -3,26 +3,36 @@ layout: home
 
 hero:
   name: Fluffmind
-  text: The fluffy, open-source second brain
-  tagline: Self-hostable PKM in one binary — markdown + wikilinks stay the source of truth.
+  text: Documentation
+  tagline: Notes as plain Markdown files, on your computer or your own server.
   actions:
     - theme: brand
       text: Get started
       link: /guide/getting-started
     - theme: alt
-      text: GitHub
-      link: https://github.com/chatondearu/fluffmind
+      text: Coming from Obsidian or Notion
+      link: /guide/coming-from
+    - theme: alt
+      text: Developers & AI agents
+      link: /guide/agents
 
 features:
-  - title: Your files, forever
-    details: Plain markdown + frontmatter on disk. Compatible with Foam/Obsidian vaults — no lock-in.
-  - title: Modern web editor
-    details: Notion-style block editor, built from scratch — no third-party editor framework.
-  - title: One binary
-    details: The same program on a laptop (no account) and on a server (one container, teams). Git snapshots when you want them.
-  - title: Sync with WebDAV or S3
-    details: Back up or sync a vault with Nextcloud, a NAS or an S3 bucket, encrypted if you like. Conflicts keep both versions.
-    link: /guide/sync
-  - title: AI-ready (MCP)
-    details: Expose your vault to agents over stdio or HTTP.
+  - title: Write
+    details: Blocks, slash menu, links, tags, boards, images and templates.
+    link: /guide/writing
+  - title: Find and organise
+    details: Search, graph, daily notes, folders. Moving a note keeps its links.
+    link: /guide/finding
+  - title: Keep it safe
+    details: Version history, Recently deleted, sync to WebDAV or S3, Git.
+    link: /guide/history
+  - title: Self-host
+    details: One container. Accounts, teams and per-vault access.
+    link: /guide/self-hosting
+  - title: AI agents and scripts
+    details: MCP, a command line and a skill, with per-vault tokens.
+    link: /guide/agents
+  - title: Stuck?
+    details: Troubleshooting and common questions.
+    link: /guide/troubleshooting
 ---

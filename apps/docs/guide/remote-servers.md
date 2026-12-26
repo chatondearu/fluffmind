@@ -101,7 +101,7 @@ and tokens are stored hashed), a copy or backup of the data dir opens those serv
 sign the device out there. Treat such backups like a password, or sign the device out when a
 backup leaves your hands.
 
-## Agents on a server's vault
+## Agents on a server's vault {#agents-on-a-servers-vault}
 
 Coding agents on your computer can read and write a server's vault through this app, with the
 sign-in it already holds: no second secret, and signing the laptop out of the server stops them.

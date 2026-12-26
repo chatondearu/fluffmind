@@ -16,6 +16,8 @@ Fluffmind exposes vault tools over [Model Context Protocol](https://modelcontext
 | `patch_frontmatter` | Set / unset properties in place, `expected_content_hash` required (write scope) |
 | `query_notes` | Notes under a `folder` matching `where: "key=value"`, with their `contentHash` |
 | `move_note` | Move or rename a note, links rewritten (write scope) |
+| `list_versions` | A note's stored versions, newest first |
+| `restore_version` | Write one version back, `expected_content_hash` required (write scope) |
 | `list_backlinks` | Incoming wikilinks |
 | `get_graph` | Vault link graph |
 | `create_task` | Append `- [ ]` task (write scope; default note: `inbox/tasks`) |
