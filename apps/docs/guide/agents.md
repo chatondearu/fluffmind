@@ -16,7 +16,7 @@ small JSON response is far cheaper in context than loading full MCP tool schemas
 Reach for **MCP** when the client already has a native tool-calling UI that pays
 that schema cost once, for every server (e.g. Cursor's own MCP panel).
 
-## Settings → Agents
+## Settings → Agents {#settings-agents}
 
 **Settings → Agents** lists every vault you own (team mode: the vaults you own; admins own
 every vault), each with its own **Allow agents on _vault name_** switch. Agent access is **off for
