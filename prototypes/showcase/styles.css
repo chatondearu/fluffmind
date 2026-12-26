@@ -1,4 +1,4 @@
-/* Variant B: spectacular. Colours and type from tokens.css and --fm-*. Rules for motion:
+/* The showcase page. Colours and type from tokens.css and --fm-*. Rules for motion:
    only transform, opacity and stroke move; nothing loops; nothing is hidden waiting for a
    scroll; reduced motion shows every final state. */
 * { box-sizing: border-box; }
