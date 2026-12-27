@@ -17,6 +17,7 @@ bridge for AI agents, and accounts when you want them ([ADR-021](./foam/decision
 - **Block editor that feels modern** — Notion-style drag & drop, built from scratch (no third-party editor framework).
 - **One binary** — the same `fluffmind` on a laptop (no account) and on a VPS (one container, users and teams). No Node, Postgres or Git needed to run it.
 - **Git when you want it** — a save writes the file only; a vault can take a Git snapshot (`commit`, or `sync` to a remote) with the host's `git`.
+- **History built in** — earlier versions of each note and a Recently deleted view, without Git. Keep a backup of your notes all the same.
 - **AI-ready** — MCP (HTTP with a token, or stdio) and an agent REST API so agents can search, read, write and traverse your vault.
 
 **Stack:** Rust (axum, SQLite) · Nuxt SPA (Vue 3, Reka UI, UnoCSS) embedded in the binary · pnpm + Turborepo for the UI
@@ -87,7 +88,7 @@ no `serve` command) hides the server when `~/.local/bin` comes first in `PATH`
    it).
 
    ```sh
-   # <tag>: the release's tag, e.g. v2.0.0-beta.5. Once a stable release exists,
+   # <tag>: the release's tag, e.g. v2.0.0-rc.1. Once a stable release exists,
    # releases/latest/download/<archive> always names the newest stable one.
    curl -fLO https://github.com/chatondearu/fluffmind/releases/download/<tag>/fluffmind-darwin-arm64.tar.gz
    curl -fLO https://github.com/chatondearu/fluffmind/releases/download/<tag>/SHA256SUMS
@@ -169,10 +170,10 @@ With Coolify, either from the **published image** (recommended: no build on your
 
 1. Create the resource:
    - published image: a "Docker Compose Empty" resource with the content of
-     [`docker-compose.coolify-image.yml`](./docker-compose.coolify-image.yml). It pulls
-     `ghcr.io/chatondearu/fluffmind:beta` (the newest pre-release); set
-     `FLUFFMIND_IMAGE_TAG` to an exact version (e.g. `2.0.0-beta.5`) to choose when you
-     upgrade, or to `latest` for stable releases once there is one;
+     [`docker-compose.coolify-image.yml`](./docker-compose.coolify-image.yml). Set
+     `FLUFFMIND_IMAGE_TAG` to an exact version (e.g. `2.0.0-rc.1`): its default, `beta`, is no
+     longer updated and stays on `2.0.0-beta.9`. `latest` follows stable releases once there
+     is one;
    - from source: a "Docker Compose" resource on this repository with
      [`docker-compose.coolify.yml`](./docker-compose.coolify.yml) (builds the `Dockerfile`;
      pick the branch or tag to deploy).
@@ -356,6 +357,12 @@ Fluffmind exposes vault tools over [Model Context Protocol](https://modelcontext
 | `search_notes` | Search by title or id |
 | `read_note` | Read markdown + frontmatter |
 | `write_note` | Create/update a note (write scope) |
+| `create_note` | Create a note, never over an existing one, from a template too (write scope) |
+| `patch_frontmatter` | Set or unset properties, body untouched (write scope) |
+| `query_notes` | Notes by folder and frontmatter |
+| `move_note` | Move or rename a note, links rewritten (write scope) |
+| `list_versions` | A note's stored versions |
+| `restore_version` | Restore one version (write scope) |
 | `list_backlinks` | Incoming wikilinks |
 | `get_graph` | Vault link graph |
 | `create_task` | Append `- [ ]` task (write scope; default `inbox/tasks`) |
@@ -382,7 +389,7 @@ Then point your client at `/api/mcp` with it:
 ```
 
 The binary's own agent CLI uses the same token: `fluffmind agent login --server <origin> --vault
-<id>` stores it, then `fluffmind note read|write|create|patch|query|search|move` (or
+<id>` stores it, then `fluffmind note read|write|create|patch|query|search|move|history|restore` (or
 `FLUFFMIND_URL` + `FLUFFMIND_TOKEN`); see `apps/docs/guide/agents.md`.
 
 ### Local (stdio)
@@ -404,7 +411,7 @@ More detail: [`apps/docs/guide/mcp.md`](./apps/docs/guide/mcp.md).
 
 ## Releasing
 
-A `v*` tag builds, smokes and publishes the four binaries, the GHCR image and the GitHub
+A `v*` tag builds, smokes and publishes the five archives, the GHCR image and the GitHub
 Release: [RELEASING.md](./RELEASING.md) (how to cut one, dry run, rollback). Changes per
 version: [CHANGELOG.md](./CHANGELOG.md).
 
@@ -413,9 +420,9 @@ version: [CHANGELOG.md](./CHANGELOG.md).
 ## Status & docs
 
 The Rust core ([PRD-043](foam/prd/PRD-043-rust-core.md), [epic](./foam/board/epic-rust-core.md))
-replaced the Node server, Postgres and the daemon sidecar. The UI redesign
-([PRD-044](foam/prd/PRD-044-ui-redesign.md)) is in progress. `crates/fluffmind-daemon` (iroh
-mesh) is frozen.
+replaced the Node server, Postgres and the daemon sidecar. The screens of the UI redesign
+([PRD-044](foam/prd/PRD-044-ui-redesign.md)) are in place; its final cleanup is still open.
+`crates/fluffmind-daemon` (iroh mesh) is frozen.
 
 | Doc | Purpose |
 | --- | ------- |
@@ -424,3 +431,7 @@ mesh) is frozen.
 | [`AGENTS.md`](./AGENTS.md) | Conventions and gotchas for humans & agents |
 | [`foam/board/`](./foam/board/) | Current work |
 | [Milestones](https://github.com/chatondearu/fluffmind/milestones) | P0 → P7 history |
+
+## License
+
+[MIT](./LICENSE).

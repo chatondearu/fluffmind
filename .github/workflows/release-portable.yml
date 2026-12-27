@@ -201,7 +201,7 @@ jobs:
           if-no-files-found: error
 
   # The image, smoked as in ci.yml job `image`, then pushed: ghcr.io/<owner>/fluffmind:<version>,
-  # plus :beta for a pre-release or :latest otherwise (linux/amd64 only).
+  # plus :latest for a stable release; a pre-release gets its version tag only (linux/amd64 only).
   image:
     needs: [version, package]
     # A tag push only: a manual run on a tag (maybe one target) never publishes.
@@ -242,8 +242,9 @@ jobs:
         run: |
           repo="ghcr.io/${GITHUB_REPOSITORY,,}"
           built="$(docker compose images -q fluffmind)"
-          if [[ "$PRERELEASE" == true ]]; then channel=beta; else channel=latest; fi
-          for tag in "$VERSION" "$channel"; do
+          tags=("$VERSION")
+          if [[ "$PRERELEASE" != true ]]; then tags+=(latest); fi
+          for tag in "${tags[@]}"; do
             docker tag "$built" "$repo:$tag"
             docker push "$repo:$tag"
             echo "pushed $repo:$tag" | tee -a "$GITHUB_STEP_SUMMARY"

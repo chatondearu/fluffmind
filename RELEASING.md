@@ -58,8 +58,8 @@ daemon crate keeps its own version.
    (`scripts/portable-smoke.mjs`: start → save → snapshot → MCP → stop; `serve`, never a
    window) and packs `fluffmind-<target>.tar.gz` (`.zip` on Windows) with its `SHA256SUMS` line.
 3. **image**: `docker compose up --build`, the team-mode smoke (`scripts/image-smoke.mjs`),
-   then pushes `ghcr.io/chatondearu/fluffmind:<version>` and `:beta` (pre-release) or
-   `:latest` (stable). linux/amd64 only.
+   then pushes `ghcr.io/chatondearu/fluffmind:<version>`, plus `:latest` for a stable release
+   only: a pre-release publishes its exact version tag alone. linux/amd64 only.
 4. **release**: creates the GitHub Release `Fluffmind <version>` as a **draft** (a
    pre-release when the version has a `-` suffix) with the CHANGELOG section as notes, uploads
    the five archives and one merged `SHA256SUMS` to it (it stops if one is missing), then
@@ -120,12 +120,13 @@ docker compose down -v
 ## A failed run
 
 - **Before the release job** (a build, a smoke or the image failed): nothing is on the
-  release page. Fix on `main`, bump to a new version (`2.0.0-beta.2`), tag again. If the
-  image job had already pushed, the new version's push replaces `:beta` / `:latest`.
+  release page. Fix on `main`, bump to a new version (`2.0.0-rc.2`), tag again. If the
+  image job had already pushed, a stable version's push replaces `:latest`; a pre-release's
+  version tag stays on GHCR.
 - **Only the release job failed** (e.g. a GitHub hiccup): if the release is still a draft
   (or absent), re-run the failed jobs from the workflow run page; the artifacts are still
   there and the job starts again from a clean draft. If it was published, it is immutable:
-  bump to the next pre-release (`2.0.0-beta.2`), tag again, and say at the top of the broken
+  bump to the next version (`2.0.0-rc.2`), tag again, and say at the top of the broken
   release's notes which version replaces it.
 
 ## Roll back
@@ -135,11 +136,11 @@ it. Fix forward with a new version, and meanwhile:
 
 1. **GitHub Release**: edit it and mark it pre-release (or delete the release; keep the tag),
    and say why at the top of its notes.
-2. **Image channel**: point `:beta` (or `:latest`) back at the previous good version,
-   without rebuilding:
+2. **Image channel** (stable releases only, a pre-release moves no tag): point `:latest`
+   back at the previous good stable version, without rebuilding:
 
    ```sh
-   docker buildx imagetools create -t ghcr.io/chatondearu/fluffmind:beta \
+   docker buildx imagetools create -t ghcr.io/chatondearu/fluffmind:latest \
      ghcr.io/chatondearu/fluffmind:<previous version>
    ```
 

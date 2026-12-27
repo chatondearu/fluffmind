@@ -26,7 +26,7 @@ pnpm run pages:build <empty output folder>
 
 - The app visuals are drawings, not captures. Labels, icons and order follow `apps/web` and
   `prototypes/ui-redesign`; the notes in them are made up.
-- Claims stop at release 2.0.0-beta.9. Update the page when a later release ships more.
+- Claims stop at release 2.0.0-rc.1. Update the page when a later release ships more.
 - Nothing loads from another site.
 - English only; details live in the docs site.
 
