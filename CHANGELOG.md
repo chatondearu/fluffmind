@@ -6,8 +6,41 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0-rc.1] - 2026-12-27
+
+First release candidate of 2.0.0: note history and Recently deleted, HTML pages you can edit and
+share with a link, and Git snapshots that commit each author's changes apart.
+
+### Upgrade notes
+
+- **Note history is stored in `history.db`** in the data directory, with the earlier versions of
+  your notes and the items in Recently deleted. Back it up with the rest of the data directory. A
+  vault with Git snapshots or a GitHub repository keeps 30 days by default; any other vault keeps
+  everything (Settings → Vault → History).
+- **Git snapshots commit differently** (#364). Each author's changes are committed after that
+  author pauses for 5 minutes (30 seconds once they have been writing for an hour), with a
+  generated message, and snapshot commits are never signed. When the remote moved, your snapshots
+  are replayed on top of its new commits; this needs Git 2.40 or later.
+- **The agent API is now 3**: upgrade the server before the `fluffmind` command.
+- **The `:beta` image tag is no longer updated**: it stays on `2.0.0-beta.9`. A release candidate
+  publishes its version tag only, so set `FLUFFMIND_IMAGE_TAG=2.0.0-rc.1` to get this one.
+  `:latest` will follow stable releases.
+- **The documentation moved** to <https://chatondearu.github.io/fluffmind/docs/>; the old
+  addresses redirect. The root address is now the FluffMind website.
+
 ### Added
 
+- **Note history** (#369, #370, #371, #372). A version of each note is kept when an author's
+  writing session ends. **History** in a note's `⋯` menu (or **Show history** in the palette)
+  lists the versions with their author and origin, reads one, compares it with the current note
+  and restores it; a restore can itself be undone. A vault owner can delete one version or clear a
+  note's history, and sets how long versions are kept. Guide:
+  [Note history](./apps/docs/guide/history.md).
+- **Commit identity** (#365). Settings → Account sets the name and email on your snapshot
+  commits. Without one, the solo owner's commits use the repository's `user.name` / `user.email`,
+  else FluffMind makes a stable pseudonym. Your account email is never used.
+- **MIT license.** FluffMind is now licensed under the [MIT license](./LICENSE).
+- **A website** for FluffMind, and a user guide reorganised for note takers, with new pages.
 - **Public links to an HTML page** (#378). A vault owner shares one `.html` file read-only with
   **Share…**: the link expires after 7 days by default (at most 30, or "until revoked" by choice)
   and can be revoked. The page runs sandboxed and never holds the link.
@@ -18,8 +51,7 @@ All notable changes to Fluffmind are listed here. The format follows
   A delete the trash cannot keep (over 512 MiB) offers Delete permanently. A remote server older
   than the version store has no Recently deleted, and its delete confirm keeps "cannot be undone".
 - Agents can list a note's versions and restore one: `list_versions` / `restore_version` (MCP),
-  `/api/agent/versions`, `fluffmind note history` / `note restore`. The agent API is now 3:
-  upgrade the server before the `fluffmind` command.
+  `/api/agent/versions`, `fluffmind note history` / `note restore`.
 - **HTML pages** (#376). A `.html` or `.htm` file of a vault shows in the tree and opens in a
   sandboxed frame: its script runs, but it cannot reach your session or your notes. Its own
   network calls go to `https` addresses only. Files over 25 MB are not shown. Deleting a folder
@@ -38,6 +70,9 @@ All notable changes to Fluffmind are listed here. The format follows
 
 - A command such as `fluffmind token create`, or an account change, no longer fails with "database
   is locked" when another Fluffmind process writes to the same data dir at that moment: it waits.
+- WebDAV sync: notes in sub-folders now sync to Nextcloud, ownCloud and other sabre/dav servers
+  (only the vault root did, the others failed "not found"). The next run sends what was missed.
+- A wide table in Settings no longer scrolls the whole page sideways.
 
 ## [2.0.0-beta.9] - 2026-12-16
 
@@ -306,7 +341,7 @@ notes and show in the tree.
   Markdown, frontmatter, wikilinks, embeds, tags, callouts and code fences in their language,
   line numbers on a wide screen, long lines wrapped. The frontmatter folds; `⌘F` / `Ctrl+F`
   searches the file. Boards have the same Markdown mode. Guide:
-  [Getting started](./apps/docs/guide/getting-started.md#markdown-mode).
+  [Writing notes](./apps/docs/guide/writing.md#markdown-mode).
 - **Highlighted code blocks in Rendered mode** (#288). A fenced code block shows with the same
   syntax colours as the source view while the cursor is elsewhere.
 - **Files in the tree** (#268). Images and PDFs show in the sidebar with the notes of their
@@ -715,7 +750,8 @@ on a copy of your notes first, and report issues on GitHub.
 - **macOS binaries are not signed** yet: the first run needs
   `xattr -d com.apple.quarantine fluffmind` (README § Laptop).
 
-[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.9...HEAD
+[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-rc.1...HEAD
+[2.0.0-rc.1]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.9...v2.0.0-rc.1
 [2.0.0-beta.9]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.8...v2.0.0-beta.9
 [2.0.0-beta.8]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.7...v2.0.0-beta.8
 [2.0.0-beta.7]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.6...v2.0.0-beta.7

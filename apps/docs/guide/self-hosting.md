@@ -2,15 +2,17 @@
 
 A server runs the same `fluffmind` binary in one container, from the repository's
 `Dockerfile` (SPA build → static Rust binary → small Alpine image with `git`). Each release
-publishes it as `ghcr.io/chatondearu/fluffmind:<version>`, plus `:beta` (newest
-pre-release) or `:latest` (newest stable), `linux/amd64` only.
+publishes it as `ghcr.io/chatondearu/fluffmind:<version>`, `linux/amd64` only. A stable
+release is also tagged `:latest`; a release candidate has its version tag only. `:beta` is no
+longer updated: it stays on `2.0.0-beta.9`.
 
 ## Coolify (3 steps)
 
 1. Create the resource: a **Docker Compose Empty** resource with the content of
-   `docker-compose.coolify-image.yml` (the published image; `FLUFFMIND_IMAGE_TAG` picks the
-   tag, default `beta`), or a **Docker Compose** resource on the repository with
-   `docker-compose.coolify.yml` (built from source).
+   `docker-compose.coolify-image.yml` (the published image; set `FLUFFMIND_IMAGE_TAG` to an
+   exact version such as `2.0.0-rc.1`, as its default `beta` is the older `2.0.0-beta.9`), or a
+   **Docker Compose** resource on the repository with `docker-compose.coolify.yml` (built from
+   source).
 2. Set `FLUFFMIND_ADMIN_EMAIL`: the first admin. Coolify generates the password
    (`SERVICE_PASSWORD_ADMIN`, shown in the environment UI) and a domain on port 8788.
 3. Deploy, open the domain and sign in: vault `notes` (`/vaults/notes`) is ready.
@@ -71,7 +73,8 @@ The header is believed only from those addresses and stripped from every other r
 ## Git snapshots
 
 A vault entry may set `git = "commit"` (local commits) or `"sync"` (commit, then fetch,
-rebase and push to `origin`). A save writes the file only: your changes are committed after 5
+replay your commits on the new ones and push to `origin`; bringing in remote commits needs Git 2.40
+or later). A save writes the file only: your changes are committed after 5
 minutes without edits (every 30 seconds of pause once you have been writing for an hour), when
 the server stops, or on **Snapshot now**. The binary never creates a nested repository; `gitInit` allows
 `git init` of a folder that is in no repository. A `sync` remote needs a credential for the
@@ -105,7 +108,7 @@ never one learned on first use.
 | Setting (`fluffmind.toml`) | Values |
 | -------------------------- | ------ |
 | `remote`, `branch` | the repository and its branch (both: a GitHub vault) |
-| `update` | `auto` (default): fetch, rebase local snapshots on new commits, `diverged` on a conflict; `notify`: fetch only, the app shows "New version available" with **Apply** |
+| `update` | `auto` (default): fetch, replay local snapshots on new commits, `diverged` on a conflict; `notify`: fetch only, the app shows "New version available" with **Apply** |
 | `update_interval` | minutes between fetches (5) |
 
 Snapshots are `sync` over SSH. If GitHub refuses a push (a key without write access), the
