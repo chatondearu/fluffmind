@@ -839,7 +839,11 @@ there in `nix develop .#window`. Closing it asks the page first
 Stay" in `WindowCloseDialog`; the window's side is `desktop::CloseFlow`, Ctrl+C included), then
 the server drains and the process ends. Only the
 app origin loads; top-frame link clicks off it go to the browser (`desktop::LINKS_JS`,
-`desktop::route`). Never open a real window from a test.
+`desktop::route`; the script is `src/links.js`, on `window` in the bubble phase so a click the app
+took with `preventDefault` stays in the app, tested by `apps/web/app/utils/desktop-links.test.ts`).
+On Linux, Wayland with the NVIDIA module, the no-command run sets `__NV_DISABLE_EXPLICIT_SYNC=1`
+unless set (`desktop::needs_explicit_sync_off`, before the runtime and GTK). Never open a real
+window from a test.
 `package-portable.mjs` adds `Fluffmind.app` (the binary hard-linked) to the darwin archives. The SPA
 is installable by its manifest alone (`apps/web/public/manifest.webmanifest`, icons from
 `node scripts/pwa-icons.mjs`), no service worker; the manifest and icons are public like
