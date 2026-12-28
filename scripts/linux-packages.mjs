@@ -25,11 +25,12 @@ import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { APP_ID, DESKTOP_ENTRY } from './desktop-entry.mjs'
 
-/**
- * The AppImage type 2 runtime the squashfs is appended to, pinned by URL and digest. NOT PINNED
- * YET: the values wait for the maintainer; the AppImage cannot be built until then.
- */
-const RUNTIME = { url: '', sha256: '' }
+// The AppImage type 2 runtime the squashfs is appended to, pinned by release tag (not the
+// rolling `continuous`) and digest.
+const RUNTIME = {
+  url: 'https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64',
+  sha256: '2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d',
+}
 
 const MULTIARCH = 'x86_64-linux-gnu'
 const LIBEXEC = `/usr/lib/${MULTIARCH}/webkit2gtk-4.1`
@@ -165,8 +166,6 @@ function needed(file) {
 const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]))
 
 async function appimage(stage, out) {
-  if (!RUNTIME.url || !/^[0-9a-f]{64}$/.test(RUNTIME.sha256))
-    throw new Error('AppImage runtime NOT PINNED: set RUNTIME.url and RUNTIME.sha256 in scripts/linux-packages.mjs')
   const response = await fetch(RUNTIME.url)
   assert.ok(response.ok, `runtime: HTTP ${response.status}`)
   const runtime = Buffer.from(await response.arrayBuffer())
