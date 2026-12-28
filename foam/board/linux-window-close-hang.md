@@ -1,24 +1,27 @@
 ---
 title: "fix(desktop): Linux window close gets no answer from the page"
-status: ready
+status: done
 priority: P0
 updated: 2026-12-28
 ---
 
-Must be fixed before 2.0.0 (maintainer, 2026-12-28). Found while shipping the Linux packages
+Found while shipping the Linux packages
 ([[../decisions/ADR-027-native-desktop-window|ADR-027]] § 7); follows
 [[linux-native-window|linux-native-window]].
 
 ## Symptom
 
-In the release's window smoke (Ubuntu 22.04, Xvfb, WebKitGTK 2.50), the page loads, then
-`WebKitWebProcess` stays busy (state `R`) and does not answer the close within 5 s
-(`desktop::CLOSE_SILENCE`): "The page did not answer the close: closing without its saves."
+In the release's window smoke (Ubuntu 22.04, Xvfb), the page loaded, then the close ended with
+"The page did not answer the close: closing without its saves." On a desktop, the window could
+close without saving the last edits.
 
-On a real desktop this could close the window without saving the last edits. Not reproduced on a
-real desktop. The earlier smoke did not check for the answer, so the hang may be older.
+## Cause and fix
+
+tao never arms a timer for `ControlFlow::WaitUntil` on Linux, so the close poll ran only when
+another GTK event arrived. A thread now wakes the event loop, and the page's silence only counts
+while a question is unanswered (PR 431).
 
 ## Acceptance
 
-- [ ] Cause found and fixed.
-- [ ] `scripts/window-smoke.mjs` fails again on a silent close (today a printed warning).
+- [x] Cause found and fixed.
+- [x] `scripts/window-smoke.mjs` fails again on a silent close.
