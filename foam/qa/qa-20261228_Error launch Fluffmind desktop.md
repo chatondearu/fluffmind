@@ -1,5 +1,6 @@
 # qa-20261228_error launch fluffmind desktop
 
+```
 Fluffmind is already running: opening it
 Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 19: invalid attribute 'xsi:nil'
 Fontconfig warning: "/etc/fonts/conf.d/48-guessfamily.conf", line 20: invalid constant used :
@@ -92,3 +93,4 @@ Fontconfig warning: "/etc/fonts/conf.d/49-sansserif.conf", line 26: invalid cons
 Fontconfig warning: "/etc/fonts/conf.d/49-sansserif.conf", line 34: invalid constant used : emoji
 Fontconfig warning: "/etc/fonts/conf.d/49-sansserif.conf", line 42: invalid constant used : math
 Gdk-Message: 19:44:01.796: Error 71 (Erreur de protocole) dispatching to Wayland display.
+```
