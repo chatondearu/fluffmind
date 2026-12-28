@@ -18,22 +18,8 @@ import { appendFileSync, chmodSync, copyFileSync, existsSync, linkSync, mkdirSyn
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { APP_ID, DESKTOP_ENTRY } from './desktop-entry.mjs'
 
-// The window's GApplication id (window.rs): on Wayland its app id, which the desktop matches to
-// `<APP_ID>.desktop`; on X11 the window class is the program name, hence StartupWMClass.
-// `Exec` names the binary on PATH (~/.local/bin; the Nix package makes it absolute).
-const APP_ID = 'io.github.chatondearu.fluffmind'
-const DESKTOP_ENTRY = `[Desktop Entry]
-Type=Application
-Name=FluffMind
-GenericName=Notes
-Comment=Your notes, as plain Markdown files
-Exec=fluffmind
-Icon=fluffmind
-StartupWMClass=fluffmind
-Terminal=false
-Categories=Office;Utility;
-`
 const DESKTOP_INSTALL = `FluffMind for Linux, desktop build (a native window, WebKitGTK).
 
 Needs WebKitGTK 4.1 (2.38 or later) and glibc 2.35 or later:
@@ -50,12 +36,6 @@ then start FluffMind from the app menu, or run \`fluffmind\`. The menu entry run
 NixOS, from 2.0.0-beta.7: nix profile install github:chatondearu/fluffmind#fluffmind-desktop
 `
 const TARGETS = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-x64-desktop', 'win-x64']
-// Self-check of the desktop entry: the binary on PATH, the icon and window class it installs.
-assert.match(DESKTOP_ENTRY, /^\[Desktop Entry\]\n/)
-for (const line of ['Type=Application', 'Exec=fluffmind', 'Icon=fluffmind', 'StartupWMClass=fluffmind', 'Terminal=false'])
-  assert.ok(DESKTOP_ENTRY.split('\n').includes(line), line)
-// The desktop file is named after the id the window really uses.
-assert.ok(readFileSync(new URL('../crates/fluffmind-server/src/window.rs', import.meta.url), 'utf8').includes(`with_app_id("${APP_ID}")`), 'window.rs app id')
 // Self-check of the Info.plist versions (bundleVersions).
 assert.deepEqual(bundleVersions('2.0.0-beta.3'), ['2.0.0', '2000023'])
 assert.deepEqual(bundleVersions('2.0.0'), ['2.0.0', '2000099'])

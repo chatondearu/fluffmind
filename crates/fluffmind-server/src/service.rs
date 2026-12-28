@@ -110,6 +110,15 @@ impl Program {
     }
 }
 
+/// What to start this Fluffmind by later: the AppImage file (its binary sits in a mount that
+/// goes with the process), else this binary as `stable_binary` names it.
+pub fn own_binary() -> Option<PathBuf> {
+    if let Some(appimage) = crate::appimage::file() {
+        return Some(appimage);
+    }
+    Some(stable_binary(&std::env::current_exe().ok()?, Path::exists))
+}
+
 /// The path to register for `binary`: a binary Homebrew installed,
 /// `<prefix>/Cellar/<formula>/<version>/<rest>`, by its stable `<prefix>/opt/<formula>/<rest>`
 /// when that exists (`brew upgrade` and its cleanup remove the versioned folder); any other path

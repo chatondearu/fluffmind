@@ -71,9 +71,18 @@ no `serve` command) hides the server when `~/.local/bin` comes first in `PATH`
    | -- | ------- |
    | macOS, Apple silicon | `fluffmind-darwin-arm64.tar.gz` |
    | macOS, Intel | `fluffmind-darwin-x64.tar.gz` |
+   | Debian, Ubuntu (from 2.0.0-rc.2) | `fluffmind-linux-x64.deb` |
+   | Fedora, openSUSE (from 2.0.0-rc.2) | `fluffmind-linux-x64.rpm` |
+   | Other Linux x86-64 desktops, nothing to install (from 2.0.0-rc.2) | `fluffmind-linux-x64.AppImage` |
    | Linux x86-64, its own window (needs WebKitGTK 4.1 2.38+, glibc 2.35+; from 2.0.0-beta.7) | `fluffmind-linux-x64-desktop.tar.gz` |
    | Linux x86-64 (static, any distribution, opens the browser) | `fluffmind-linux-x64.tar.gz` |
    | Windows x86-64 | `fluffmind-win-x64.zip` |
+
+   **Linux, the easy way:** open the `.deb` or `.rpm` and your software center installs it, with
+   its menu entry and WebKitGTK. Or make the AppImage executable (file properties, or
+   `chmod +x fluffmind-linux-x64.AppImage`) and run it: it brings WebKitGTK with it and offers to
+   add itself to the menu. Both need glibc 2.35 or later, and updates are manual: download the
+   next one.
 
    The Linux desktop archive is laid out for `~/.local` (`bin/fluffmind`, an app-menu entry
    and its icon): install WebKitGTK 2.38 or later first (`sudo apt install

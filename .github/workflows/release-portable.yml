@@ -28,6 +28,16 @@ on:
   push:
     tags:
       - 'v*'
+  # A PR touching the Linux packaging builds and smokes linux-x64-desktop only; nothing is
+  # published.
+  pull_request:
+    paths:
+      - .github/workflows/release-portable.yml
+      - scripts/desktop-entry.mjs
+      - scripts/linux-packages.mjs
+      - scripts/linux-package-smoke.sh
+      - scripts/package-portable.mjs
+      - scripts/window-smoke.mjs
 
 permissions:
   contents: read
@@ -93,8 +103,10 @@ jobs:
             target: linux-x64-desktop
             features: window
             # xvfb + x11-utils: the window smoke below (a real window on a virtual display).
-            apt: libwebkit2gtk-4.1-dev libgtk-3-dev xvfb x11-utils
+            # rpm, patchelf, squashfs-tools, libglib2.0-bin: scripts/linux-packages.mjs.
+            apt: libwebkit2gtk-4.1-dev libgtk-3-dev xvfb x11-utils rpm patchelf squashfs-tools libglib2.0-bin
             window_smoke: true
+            linux_packages: true
             bin: target/release/fluffmind
           - os: windows-2022
             target: win-x64
@@ -103,7 +115,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     # `matrix` is not readable in a job-level `if`: the first step filters the target.
     env:
-      RUN: ${{ github.event.inputs.target == '' || github.event.inputs.target == 'all' || github.event.inputs.target == matrix.target }}
+      RUN: ${{ github.event_name == 'pull_request' && matrix.target == 'linux-x64-desktop' || github.event_name != 'pull_request' && (github.event.inputs.target == '' || github.event.inputs.target == 'all' || github.event.inputs.target == matrix.target) }}
     steps:
       - name: Checkout
         if: env.RUN == 'true'
@@ -190,6 +202,32 @@ jobs:
         if: env.RUN == 'true'
         run: node scripts/package-portable.mjs --target "${{ matrix.target }}" --bin "${{ matrix.bin }}"
 
+      # The installable packages (ADR-027 § 7), each installed or unpacked and started on a
+      # clean image.
+      - name: Pack .deb and .rpm
+        if: env.RUN == 'true' && matrix.linux_packages
+        run: node scripts/linux-packages.mjs --bin "${{ matrix.bin }}" --only deb,rpm
+
+      - name: Smoke .deb (Ubuntu 24.04) and .rpm (Fedora)
+        if: env.RUN == 'true' && matrix.linux_packages
+        run: |
+          run=(docker run --rm -v "$PWD:/repo:ro" -v "$(command -v node):/usr/local/bin/node:ro")
+          "${run[@]}" ubuntu:24.04 bash /repo/scripts/linux-package-smoke.sh deb
+          "${run[@]}" fedora:42 bash /repo/scripts/linux-package-smoke.sh rpm
+
+      - name: Pack AppImage
+        if: env.RUN == 'true' && matrix.linux_packages
+        run: node scripts/linux-packages.mjs --bin "${{ matrix.bin }}" --only appimage
+
+      # On the oldest distribution supported and a newer one (bundled libraries against a newer
+      # graphics stack).
+      - name: Smoke AppImage (Ubuntu 22.04, Debian 13)
+        if: env.RUN == 'true' && matrix.linux_packages
+        run: |
+          run=(docker run --rm -v "$PWD:/repo:ro" -v "$(command -v node):/usr/local/bin/node:ro")
+          "${run[@]}" ubuntu:22.04 bash /repo/scripts/linux-package-smoke.sh appimage
+          "${run[@]}" debian:trixie bash /repo/scripts/linux-package-smoke.sh appimage
+
       - name: Upload artifact
         if: env.RUN == 'true'
         uses: actions/upload-artifact@v4
@@ -197,6 +235,9 @@ jobs:
           name: fluffmind-${{ matrix.target }}
           path: |
             dist/portable/fluffmind-${{ matrix.target }}.*
+            ${{ matrix.linux_packages && 'dist/portable/fluffmind-linux-x64.deb' || '' }}
+            ${{ matrix.linux_packages && 'dist/portable/fluffmind-linux-x64.rpm' || '' }}
+            ${{ matrix.linux_packages && 'dist/portable/fluffmind-linux-x64.AppImage' || '' }}
             dist/portable/SHA256SUMS
           if-no-files-found: error
 
@@ -279,12 +320,12 @@ jobs:
         shell: bash
         run: |
           mkdir -p release-assets
-          find artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' \) -exec cp {} release-assets/ \;
+          find artifacts -type f \( -name '*.tar.gz' -o -name '*.zip' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -exec cp {} release-assets/ \;
           # One SHA256SUMS per target: merge them (copying would keep only the last).
           find artifacts -type f -name SHA256SUMS -exec cat {} + | sort -u > release-assets/SHA256SUMS
           ls -la release-assets
-          # Every archive, each with its SHA256SUMS line (scripts/bump-formula.sh reads them).
-          for asset in darwin-arm64.tar.gz darwin-x64.tar.gz linux-x64.tar.gz linux-x64-desktop.tar.gz win-x64.zip; do
+          # Every asset, each with its SHA256SUMS line (scripts/bump-formula.sh reads them).
+          for asset in darwin-arm64.tar.gz darwin-x64.tar.gz linux-x64.tar.gz linux-x64-desktop.tar.gz win-x64.zip linux-x64.deb linux-x64.rpm linux-x64.AppImage; do
             test -f "release-assets/fluffmind-$asset" || { echo "::error::fluffmind-$asset missing"; exit 1; }
             grep -q "  fluffmind-$asset\$" release-assets/SHA256SUMS || { echo "::error::fluffmind-$asset not in SHA256SUMS"; exit 1; }
           done
@@ -304,6 +345,8 @@ jobs:
           {
             echo
             echo "**Container image:** \`ghcr.io/${GITHUB_REPOSITORY,,}:$VERSION\`"
+            echo
+            echo "**Linux:** install \`fluffmind-linux-x64.deb\` or \`.rpm\` by opening it, or make \`fluffmind-linux-x64.AppImage\` executable and run it. Updates are manual."
             echo
             echo "**Binaries:** check them against \`SHA256SUMS\`. The macOS binaries are not signed yet: see the README § Laptop for the one-time Gatekeeper step. \`fluffmind-linux-x64-desktop\` opens its own window and needs WebKitGTK 4.1 (\`libwebkit2gtk-4.1-0\`); \`fluffmind-linux-x64\` needs nothing and opens the browser."
           } >> release-notes.md

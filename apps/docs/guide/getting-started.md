@@ -27,7 +27,10 @@ brew install fluffmind
 | Mac with Apple silicon | `fluffmind-darwin-arm64.tar.gz` |
 | Mac with an Intel chip | `fluffmind-darwin-x64.tar.gz` |
 | Windows | `fluffmind-win-x64.zip` |
-| Linux, its own window | `fluffmind-linux-x64-desktop.tar.gz` (see [Linux](#linux)) |
+| Debian, Ubuntu | `fluffmind-linux-x64.deb` (see [Linux](#linux)) |
+| Fedora, openSUSE | `fluffmind-linux-x64.rpm` |
+| Other Linux desktops, nothing to install | `fluffmind-linux-x64.AppImage` |
+| Linux, its own window, unpacked by hand | `fluffmind-linux-x64-desktop.tar.gz` |
 | Linux, in your browser, any distribution | `fluffmind-linux-x64.tar.gz` |
 
 On macOS the archive also holds `Fluffmind.app`: drag it into Applications. `SHA256SUMS` on the
@@ -99,7 +102,24 @@ To have it always running at login: `brew services start fluffmind` (and
 
 ## Linux
 
-`fluffmind-linux-x64-desktop.tar.gz` needs WebKitGTK 4.1 (2.38 or later) and glibc 2.35 or later:
+All need a 64-bit Intel or AMD computer and glibc 2.35 or later (Ubuntu 22.04, Debian 12,
+Fedora 36 and newer). None updates by itself: download the next release and install it the same
+way.
+
+**`.deb` or `.rpm`:** open the downloaded file; your software center installs it with a menu
+entry, an icon and the WebKitGTK it needs. In a terminal:
+`sudo apt install ./fluffmind-linux-x64.deb` or `sudo dnf install ./fluffmind-linux-x64.rpm`.
+
+**AppImage:** one file that carries WebKitGTK with it. Make it executable (file properties →
+"Executable as program", or `chmod +x fluffmind-linux-x64.AppImage`) and open it. Put it where
+you want to keep it first, then answer **Add to the menu** on the first screen: it writes a menu
+entry and an icon in your home folder. Say **No thanks** and it does not ask again. It needs
+FUSE (`fusermount`, present on most desktops); without it, run it with
+`--appimage-extract-and-run`. To remove it, delete the file,
+`~/.local/share/applications/io.github.chatondearu.fluffmind.desktop` and
+`~/.local/share/icons/hicolor/512x512/apps/fluffmind.png`.
+
+**Desktop archive:** `fluffmind-linux-x64-desktop.tar.gz` needs WebKitGTK 4.1 (2.38 or later) and glibc 2.35 or later:
 
 ```sh
 sudo apt install libwebkit2gtk-4.1-0          # Fedora: webkit2gtk4.1, Arch: webkit2gtk-4.1

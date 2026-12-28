@@ -16,7 +16,7 @@ use fluffmind_server::service::{self, AgentService, Build, Supervise};
 use fluffmind_server::snapshot::{find_git, GitMode, DEFAULT_IDLE};
 use fluffmind_server::team::{bootstrap_admin, issue_password_link, Role};
 use fluffmind_server::writer::FolderLocks;
-use fluffmind_server::{agent, cli, desktop, migrate};
+use fluffmind_server::{agent, appimage, cli, desktop, migrate};
 
 /// Fluffmind core server (ADR-021). Saves write files only; no Git on the save path.
 ///
@@ -274,7 +274,14 @@ async fn set_secret(secret: Secret, args: SecretArgs) -> Result<(), String> {
     Ok(())
 }
 
-async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
+async fn serve(mut args: ServeArgs, bare: bool) -> Result<(), String> {
+    // An AppImage's window changes the working folder (below): pin the relative paths first.
+    let appdir = appimage::folder();
+    if appdir.is_some() {
+        for path in [&mut args.vault, &mut args.data_dir].into_iter().flatten() {
+            *path = std::path::absolute(&*path).map_err(|e| e.to_string())?;
+        }
+    }
     if args.agent_service {
         // Windows: no console window for the service's life.
         service::detach_console();
@@ -376,6 +383,13 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
             // No window after all (the browser opened instead): Ctrl+C drains at once.
             let fallback = quit.clone();
             let close = window_signals(move || fallback.notify_one());
+            // The AppImage's bundled WebKitGTK finds its helper processes relative to here
+            // (`scripts/linux-packages.mjs`).
+            if let Some(appdir) = &appdir {
+                if let Err(e) = std::env::set_current_dir(appdir.join("usr")) {
+                    eprintln!("Could not enter the AppImage folder: {e}");
+                }
+            }
             desktop::open_window(
                 &url,
                 &dir,
@@ -397,8 +411,9 @@ async fn serve(args: ServeArgs, bare: bool) -> Result<(), String> {
 /// This machine's agent service (card A5): `serve` of this binary on `dir` and the bound
 /// address; `None` on another OS, without a home or a path to this binary.
 fn agent_service(args: &ServeArgs, dir: &Path) -> Option<service::Setup> {
-    // A Homebrew install by its `opt/` path: the service survives `brew upgrade`.
-    let binary = service::stable_binary(&std::env::current_exe().ok()?, Path::exists);
+    // A Homebrew install by its `opt/` path (the service survives `brew upgrade`), an AppImage
+    // by its file.
+    let binary = service::own_binary()?;
     let user = match (std::env::var("USERDOMAIN"), std::env::var("USERNAME")) {
         _ if !cfg!(windows) => String::new(),
         (Ok(domain), Ok(user)) => format!("{domain}\\{user}"),
@@ -550,6 +565,11 @@ async fn build_app(
             None
         } else {
             fluffmind_server::cli_path::CliPath::here()
+        },
+        menu_entry: if server_only {
+            None
+        } else {
+            appimage::MenuEntry::here(&dir)
         },
         history_db: None,
         trash_cap: None,

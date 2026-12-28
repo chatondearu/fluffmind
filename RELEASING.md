@@ -57,12 +57,17 @@ daemon crate keeps its own version.
    WebKitGTK 4.1) and `win-x64`, checks `fluffmind --version`, smokes the binary
    (`scripts/portable-smoke.mjs`: start → save → snapshot → MCP → stop; `serve`, never a
    window) and packs `fluffmind-<target>.tar.gz` (`.zip` on Windows) with its `SHA256SUMS` line.
+   The `linux-x64-desktop` entry also packs `fluffmind-linux-x64.deb`, `.rpm` and `.AppImage`
+   (`scripts/linux-packages.mjs`) and starts each on a clean image
+   (`scripts/linux-package-smoke.sh`). A pull request touching the packaging runs that entry
+   alone and publishes nothing.
 3. **image**: `docker compose up --build`, the team-mode smoke (`scripts/image-smoke.mjs`),
    then pushes `ghcr.io/chatondearu/fluffmind:<version>`, plus `:latest` for a stable release
    only: a pre-release publishes its exact version tag alone. linux/amd64 only.
 4. **release**: creates the GitHub Release `Fluffmind <version>` as a **draft** (a
    pre-release when the version has a `-` suffix) with the CHANGELOG section as notes, uploads
-   the five archives and one merged `SHA256SUMS` to it (it stops if one is missing), then
+   the five archives, the three Linux packages and one merged `SHA256SUMS` to it (it stops if one
+   is missing), then
    publishes it. It refuses a tag
    whose release is already published, and replaces a draft left by an earlier attempt.
 
@@ -79,8 +84,10 @@ image is pushed.
 
 ## Verify
 
-- The release page lists 5 archives and `SHA256SUMS`, and is marked pre-release when it
-  should be.
+- The release page lists 5 archives, the `.deb`, `.rpm`, `.AppImage` and `SHA256SUMS`, and is
+  marked pre-release when it should be.
+- On a Linux desktop, double-click the `.deb` or `.rpm` (the software center installs it) and
+  run the AppImage: CI installs and starts them in containers, never through a software center.
 - Download one archive: `shasum -a 256 -c SHA256SUMS --ignore-missing`, then
   `./fluffmind --version` prints `fluffmind <version>`.
 - `docker pull ghcr.io/chatondearu/fluffmind:<version>` works without logging in (see

@@ -953,6 +953,9 @@ async fn every_route_but_health_login_and_invitations_needs_an_account() {
         (Method::GET, "/api/system/cli-path", None),
         (Method::POST, "/api/system/cli-path", Some(json!({}))),
         (Method::DELETE, "/api/system/cli-path", Some(json!({}))),
+        (Method::GET, "/api/system/menu-entry", None),
+        (Method::POST, "/api/system/menu-entry", Some(json!({}))),
+        (Method::DELETE, "/api/system/menu-entry", Some(json!({}))),
         (
             Method::PUT,
             "/api/lock",

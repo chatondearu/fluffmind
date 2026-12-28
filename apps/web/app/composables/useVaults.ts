@@ -21,6 +21,8 @@ export interface SessionInfo {
   pinLength?: number
   /** Remote servers can be added here (RS5: solo, loopback, not open): Settings → Servers. */
   remotes?: boolean
+  /** The AppImage on a desktop: `/api/system/menu-entry` exists. */
+  menuEntry?: boolean
   user?: { id: number, email: string, name: string, admin: boolean }
 }
 

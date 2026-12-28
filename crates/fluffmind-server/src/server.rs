@@ -216,6 +216,9 @@ pub struct Config {
     /// it outside a container; it acts only where `AppState::cli_path` holds. Tests give it a
     /// temporary folder.
     pub cli_path: Option<crate::cli_path::CliPath>,
+    /// The AppImage's "Add to the menu" offer (ADR-027 § 5); `serve` sets it from an AppImage
+    /// only, and it acts only where `AppState::menu_entry` holds.
+    pub menu_entry: Option<crate::appimage::MenuEntry>,
     /// The version store (ADR-036); `<data_dir>/history.db` when unset, none without a data
     /// dir.
     pub history_db: Option<PathBuf>,
@@ -274,6 +277,7 @@ pub(crate) struct AppState {
     cli_link: Option<crate::agent::CliLink>,
     agent_service: Option<Arc<crate::service::AgentService>>,
     cli_path: Option<crate::cli_path::CliPath>,
+    menu_entry: Option<crate::appimage::MenuEntry>,
     /// This data dir's instance id (`fluffmind.db`): the writer marker names it (ADR-034 § 5).
     pub(crate) instance: Option<String>,
     /// No vault may be this folder, a parent of it or inside it (`check_roots`).
@@ -367,6 +371,11 @@ impl AppState {
     /// The command on `PATH` (PRD-052 § 6, card A8): a desktop install, as `cli_link`.
     pub(crate) fn cli_path(&self) -> Option<&crate::cli_path::CliPath> {
         self.cli_path.as_ref().filter(|_| self.remotes_on())
+    }
+
+    /// The AppImage's menu entry offer: a desktop install, as `cli_link`.
+    pub(crate) fn menu_entry(&self) -> Option<&crate::appimage::MenuEntry> {
+        self.menu_entry.as_ref().filter(|_| self.remotes_on())
     }
 
     /// A note or folder moved (`to`) or went away (`None`) through the API: the pins follow
@@ -939,6 +948,11 @@ pub fn router_with_handle(config: Config) -> Result<(Router, Handle), String> {
     } else {
         routes
     };
+    let routes = if state.menu_entry().is_some() {
+        routes.merge(crate::appimage::routes())
+    } else {
+        routes
+    };
     let routes = routes
         .route_service("/api/mcp", mcp::http_service(state.clone()))
         .route("/api/lock", put(auth::set_lock))
@@ -1080,6 +1094,7 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
         cli_link: config.cli_link,
         agent_service: config.agent_service,
         cli_path: config.cli_path,
+        menu_entry: config.menu_entry,
         instance,
         data_dir: config.data_dir,
         token: config.token,
@@ -1632,6 +1647,10 @@ async fn session(
     }
     if state.remotes_on() && auth::device_token(&headers).is_none() {
         body["remotes"] = json!(true);
+    }
+    // The AppImage only: the SPA asks `/api/system/menu-entry` where this is set.
+    if state.menu_entry().is_some() && auth::device_token(&headers).is_none() {
+        body["menuEntry"] = json!(true);
     }
     Json(body)
 }
