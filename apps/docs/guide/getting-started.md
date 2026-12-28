@@ -110,7 +110,10 @@ way.
 entry, an icon and the WebKitGTK it needs. In a terminal:
 `sudo apt install ./fluffmind-linux-x64.deb` or `sudo dnf install ./fluffmind-linux-x64.rpm`.
 
-**AppImage:** one file that carries WebKitGTK with it. Make it executable (file properties →
+**AppImage:** one file that carries WebKitGTK with it. It uses your system's graphics libraries
+(OpenGL, EGL, OpenGL ES, GBM, X11 / Wayland), fonts (fontconfig, HarfBuzz) and ALSA, which a
+desktop install has; on a minimal system, install those your error names (`libGLESv2.so.2` is
+`libgles2` on Debian and Ubuntu). Make it executable (file properties →
 "Executable as program", or `chmod +x fluffmind-linux-x64.AppImage`) and open it. Put it where
 you want to keep it first, then answer **Add to the menu** on the first screen: it writes a menu
 entry and an icon in your home folder. Say **No thanks** and it does not ask again. It needs

@@ -82,7 +82,9 @@ binary and no JavaScript runtime.
      dependency (by soname in the `.rpm`: Fedora and openSUSE name the package differently).
      No package repository: updates are manual. Not signed.
    - AppImage: **bundles WebKitGTK** and its library closure from Ubuntu 22.04, without glibc,
-     libstdc++, the graphics stack and the font libraries. WebKitGTK has its helper processes'
+     libstdc++, the graphics stack (GL, EGL, GLESv2, GBM, DRM, X11, Wayland client), the font
+     libraries and ALSA, which the machine provides (`EXCLUDE` in the script; about 106
+     libraries bundled, an 84 MB file). WebKitGTK has its helper processes'
      folder compiled in, so the bundled copy is rewritten to a relative path of the same length
      and the app enters `<AppDir>/usr` before opening the window. Libraries are found by
      RUNPATH, not `LD_LIBRARY_PATH`, so `git`, `ssh` and the browser keep the machine's.
