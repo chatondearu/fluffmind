@@ -135,7 +135,10 @@ pub fn run(
             }
             | Event::UserEvent(UserEvent::Quit) => flow.request(now),
             Event::UserEvent(UserEvent::Answer(answer)) => flow.answer(&answer, now),
-            Event::UserEvent(UserEvent::Tick) => flow.tick(now),
+            Event::UserEvent(UserEvent::Tick) => {
+                timer.fired();
+                flow.tick(now)
+            }
             // macOS terminate (Dock Quit, logout, shutdown) skips the close above: start the
             // page's saves blind, give them TERMINATE_FLUSH, then drain. No question can be asked.
             Event::LoopDestroyed => {

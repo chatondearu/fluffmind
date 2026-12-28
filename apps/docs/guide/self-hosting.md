@@ -37,10 +37,11 @@ grant `read`, `write` or `owner` per vault.
 
 | Mount | Holds |
 | ----- | ----- |
-| `/data` | `fluffmind.toml` (vault entries, auth mode), `fluffmind.db` (accounts, sessions, tokens) |
+| `/data` | `fluffmind.toml` (vault entries, auth mode), `fluffmind.db` (accounts, sessions, tokens), `history.db` (earlier versions of notes, Recently deleted) |
 | `/vaults` | the notes; a vault may not sit inside the data dir |
 
-Back up both. Notes are plain files: `/vaults` alone is enough to recover them.
+Back up both. Notes are plain files: `/vaults` alone is enough to recover them, but not their
+history or Recently deleted, which are only in `/data`.
 
 ## Variables
 

@@ -6,6 +6,16 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Linux AppImage behind a proxy**: it uses GNOME's proxy settings, or on other desktops
+  `http_proxy`, `https_proxy` and `no_proxy`, again, so https images load.
+- **Linux AppImage**: finds the CA certificates on systems that only have
+  `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`; when it cannot make its working folder it
+  uses the data directory, else opens your browser, never loading files from the folder it was
+  started in; folders left by earlier runs are removed.
+- **Desktop window**: a close timer that fires early is armed again instead of stalling.
+
 ## [2.0.0-rc.2] - 2026-12-28
 
 Second release candidate of 2.0.0: installable Linux packages.

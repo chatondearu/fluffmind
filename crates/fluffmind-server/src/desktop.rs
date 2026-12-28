@@ -252,6 +252,11 @@ pub struct WakeTimer {
 }
 
 impl WakeTimer {
+    /// A wake arrived, maybe before the deadline: the next [`Self::arm`] arms it again.
+    pub fn fired(&mut self) {
+        self.armed = None;
+    }
+
     /// Calls `wake` once `at` has passed; a deadline already armed is not armed again. An
     /// earlier thread still wakes later: [`CloseFlow::tick`] ignores it.
     pub fn arm(&mut self, at: Option<Instant>, wake: impl FnOnce() + Send + 'static) {
@@ -668,6 +673,21 @@ mod tests {
         assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap() >= at);
         // The second arm dropped its sender unused.
         assert!(rx.recv_timeout(Duration::from_secs(5)).is_err());
+    }
+
+    #[test]
+    fn an_early_wake_arms_the_same_deadline_again() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut timer = WakeTimer::default();
+        let at = Instant::now() + Duration::from_millis(20);
+        for _ in 0..2 {
+            let tx = tx.clone();
+            timer.arm(Some(at), move || tx.send(()).unwrap());
+            timer.fired();
+        }
+        for _ in 0..2 {
+            rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        }
     }
 
     #[test]
