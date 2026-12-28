@@ -22,11 +22,15 @@ case "$kind" in
     bin=/usr/bin/fluffmind
     ;;
   appimage)
-    # No WebKitGTK and no GTK here: only what the AppImage leaves to the machine (the
-    # graphics and font libraries a desktop always has).
+    # No WebKitGTK and no GTK here: only what the AppImage leaves to the machine, one package
+    # per library of EXCLUDE (linux-packages.mjs) that the base image may lack, as a desktop
+    # has them all.
     apt-get update
     apt-get install -y --no-install-recommends xvfb xauth x11-utils dbus fonts-dejavu-core \
-      libgl1 libegl1 libgles2 libgbm1 libfontconfig1 libharfbuzz0b libfribidi0 libthai0 libwayland-client0 libx11-xcb1
+      libgl1 libegl1 libglx0 libopengl0 libgles2 libgbm1 libdrm2 \
+      libx11-6 libx11-xcb1 libxcb1 libxcb-dri2-0 libxcb-dri3-0 libwayland-client0 \
+      libfontconfig1 libfreetype6 libharfbuzz0b libfribidi0 libthai0 libexpat1 zlib1g \
+      libcom-err2 libgpg-error0 libgmp10 libuuid1 libice6 libsm6
     # Renamed by the 64-bit time_t transition (Debian 13).
     apt-get install -y --no-install-recommends libasound2t64 || apt-get install -y --no-install-recommends libasound2
     cd /tmp
@@ -34,6 +38,13 @@ case "$kind" in
     "$pkg.AppImage" --appimage-extract-and-run --version
     "$pkg.AppImage" --appimage-extract >/dev/null
     bin=/tmp/squashfs-root/AppRun
+    # Every library the app and WebKit's helpers link to, all the missing ones at once.
+    missing="$(find squashfs-root/usr -type f \( -name '*.so*' -o -name 'fluffmind' -o -name 'WebKit*' \) \
+      -exec ldd {} + 2>/dev/null | grep 'not found' | sort -u || true)"
+    if [[ -n "$missing" ]]; then
+      printf 'libraries neither bundled nor on this system:\n%s\n' "$missing" >&2
+      exit 1
+    fi
     ;;
   *)
     echo "unknown package kind: $kind" >&2
