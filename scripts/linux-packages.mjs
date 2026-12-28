@@ -134,6 +134,7 @@ Recommends: xdg-utils
 FluffMind keeps your notes as Markdown files in folders you choose.
 
 %install
+mkdir -p %{buildroot}
 cp -a ${files}/. %{buildroot}/
 
 %files
@@ -144,6 +145,10 @@ cp -a ${files}/. %{buildroot}/
   execFileSync('rpmbuild', ['-bb', '--define', `_topdir ${stage}/rpm`, spec], { stdio: 'inherit' })
   const built = join(stage, 'rpm/RPMS/x86_64')
   copyFileSync(join(built, readdirSync(built)[0]), join(outDir, 'fluffmind-linux-x64.rpm'))
+}
+
+function isElf(file) {
+  return readFileSync(file).subarray(0, 4).toString('latin1') === '\x7FELF'
 }
 
 /** The shared objects `file` loads, as `[soname, path]`. */
@@ -174,7 +179,7 @@ async function appimage(stage, out) {
   cpSync(LIBEXEC, libexec, { recursive: true, dereference: true })
 
   // The closure of the binary and of WebKit's helpers, under each library's soname.
-  const queue = [bin, ...walk(libexec)]
+  const queue = [bin, ...walk(libexec).filter(isElf)]
   const bundled = new Set()
   for (const file of queue) {
     for (const [soname, path] of needed(file)) {
@@ -203,7 +208,7 @@ async function appimage(stage, out) {
   // RUNPATH instead of LD_LIBRARY_PATH: git, ssh and the browser the app starts keep the
   // machine's libraries.
   for (const file of [join(dir, 'usr/bin/fluffmind'), ...walk(lib)]) {
-    if (readFileSync(file).subarray(0, 4).toString('latin1') !== '\x7FELF')
+    if (!isElf(file))
       continue
     const up = relative(dirname(file), lib)
     execFileSync('patchelf', ['--set-rpath', up ? `$ORIGIN/${up}` : '$ORIGIN', file], { stdio: 'inherit' })
