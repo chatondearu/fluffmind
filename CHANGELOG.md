@@ -6,6 +6,17 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0-rc.2] - 2026-12-28
+
+Second release candidate of 2.0.0: installable Linux packages.
+
+### Added
+
+- **Linux packages.** `fluffmind-linux-x64.deb` and `.rpm` install from the software center, with
+  the menu entry, the icon and WebKitGTK. `fluffmind-linux-x64.AppImage` runs without installing
+  anything, brings WebKitGTK with it and offers to add itself to the menu. Updates are manual.
+  Guide: [Linux](./apps/docs/guide/getting-started.md#linux).
+
 ### Fixed
 
 - **Linux: closing the desktop window no longer stalls** until the mouse moves, then quits with
@@ -759,7 +770,8 @@ on a copy of your notes first, and report issues on GitHub.
 - **macOS binaries are not signed** yet: the first run needs
   `xattr -d com.apple.quarantine fluffmind` (README § Laptop).
 
-[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-rc.1...HEAD
+[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-rc.2...HEAD
+[2.0.0-rc.2]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-rc.1...v2.0.0-rc.2
 [2.0.0-rc.1]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.9...v2.0.0-rc.1
 [2.0.0-beta.9]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.8...v2.0.0-beta.9
 [2.0.0-beta.8]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.7...v2.0.0-beta.8

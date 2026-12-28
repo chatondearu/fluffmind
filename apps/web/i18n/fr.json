@@ -1218,6 +1218,13 @@
       },
       "settings": "Réglages du vault"
     },
+    "menuEntry": {
+      "add": "Ajouter au menu",
+      "body": "FluffMind se lance alors depuis le menu des applications, comme une autre. Cela copie une entrée et une icône dans votre dossier personnel.",
+      "failed": "L’entrée de menu n’a pas pu être écrite.",
+      "no": "Non merci",
+      "title": "Ajouter FluffMind au menu ?"
+    },
     "welcome": {
       "addVault": "Ajouter un vault",
       "body": "Vos notes sont des fichiers Markdown dans ce dossier :",

@@ -72,9 +72,15 @@ fn link_state(link: &Path, binary: &Path) -> Link {
         return Link::Taken;
     }
     match std::fs::read_link(link) {
-        Ok(target) if target.file_name().is_some_and(|name| name == COMMAND) => Link::Stale,
+        Ok(target) if target.file_name().is_some_and(fluffmind_name) => Link::Stale,
         _ => Link::Taken,
     }
+}
+
+/// The file names a Fluffmind has: the binary, and the AppImage as released.
+fn fluffmind_name(name: &std::ffi::OsStr) -> bool {
+    name.to_str()
+        .is_some_and(|n| n == COMMAND || (n.starts_with("fluffmind-") && n.ends_with(".AppImage")))
 }
 
 /// A binary run from a place that goes away: a macOS App Translocation copy (an app opened from
@@ -157,8 +163,7 @@ fn failed(e: impl std::fmt::Display) -> ApiError {
 impl CliPath {
     /// This machine's: `None` without a path to this binary or a home folder.
     pub fn here() -> Option<Self> {
-        let exe = std::env::current_exe().ok()?;
-        let binary = crate::service::stable_binary(&exe, Path::exists);
+        let binary = crate::service::own_binary()?;
         let folder = if cfg!(windows) {
             binary.parent()?.to_path_buf()
         } else {
@@ -563,7 +568,7 @@ pub(crate) fn routes() -> Router<Shared> {
 
 /// The app's own page only (`Sec-Fetch-Site: same-origin`): a link from elsewhere or a client
 /// that does not say finds no route.
-async fn same_origin(request: Request, next: Next) -> Response {
+pub(crate) async fn same_origin(request: Request, next: Next) -> Response {
     let ours = request
         .headers()
         .get("sec-fetch-site")
@@ -704,6 +709,13 @@ mod tests {
         std::fs::remove_file(&link).unwrap();
         // A moved app: a dangling link to a binary named fluffmind.
         symlink(&root.path().join("gone/fluffmind"), &link).unwrap();
+        assert_eq!(link_state(&link, &binary), Link::Stale);
+        std::fs::remove_file(&link).unwrap();
+        symlink(
+            &root.path().join("gone/fluffmind-linux-x64.AppImage"),
+            &link,
+        )
+        .unwrap();
         assert_eq!(link_state(&link, &binary), Link::Stale);
         std::fs::remove_file(&link).unwrap();
         // Another fluffmind that is there (Homebrew's, a dev build): someone's.

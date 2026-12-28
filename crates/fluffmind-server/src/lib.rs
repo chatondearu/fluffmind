@@ -18,6 +18,7 @@
 
 pub mod agent;
 pub mod api;
+pub mod appimage;
 pub mod attachments;
 pub mod auth;
 pub mod cli;

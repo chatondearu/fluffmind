@@ -81,6 +81,9 @@ try {
     fail('the window did not close within 20 s of Ctrl+C')
   if (done.code !== 0)
     fail(`exit ${done.code ?? done.signal} after Ctrl+C`)
+  // The close asks the page: silence means WebKit's web process never ran the app.
+  if (log.includes('The page did not answer the close'))
+    fail('the page never answered')
   console.log('window smoke: ok')
 }
 finally {

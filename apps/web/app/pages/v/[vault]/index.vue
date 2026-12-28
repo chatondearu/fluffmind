@@ -42,6 +42,7 @@ async function retry() {
           {{ t('shell.loadFailed.retry') }}
         </FluffmindButton>
       </div>
+      <ShellMenuEntryBanner v-if="!error" />
       <ShellWelcomeBanner v-if="!error" :vault="vault" />
       <div v-if="!error" class="empty" data-testid="empty-state">
         <span class="i-lucide-folder-open icon" aria-hidden="true" />

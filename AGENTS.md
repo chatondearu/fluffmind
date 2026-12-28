@@ -844,7 +844,12 @@ took with `preventDefault` stays in the app, tested by `apps/web/app/utils/deskt
 On Linux, Wayland with the NVIDIA module, the no-command run sets `__NV_DISABLE_EXPLICIT_SYNC=1`
 unless set (`desktop::needs_explicit_sync_off`, before the runtime and GTK). Never open a real
 window from a test.
-`package-portable.mjs` adds `Fluffmind.app` (the binary hard-linked) to the darwin archives. The SPA
+`package-portable.mjs` adds `Fluffmind.app` (the binary hard-linked) to the darwin archives.
+Linux packages (ADR-027 § 7): `scripts/linux-packages.mjs` packs the desktop build as `.deb`,
+`.rpm` and an AppImage carrying WebKitGTK, smoked on clean images by
+`linux-package-smoke.sh`. From an AppImage (`appimage.rs`), `/api/system/menu-entry` offers the
+menu entry (desktop only, `session.menuEntry`), and anything that must start Fluffmind later
+uses `service::own_binary()`, never `current_exe` (a mount that goes with the process). The SPA
 is installable by its manifest alone (`apps/web/public/manifest.webmanifest`, icons from
 `node scripts/pwa-icons.mjs`), no service worker; the manifest and icons are public like
 `/health` (`server.rs::PWA_FILES`: static, no data), every other build file keeps the lock. Every v1 variable (`AUTH_DISABLED`, `BETTER_AUTH_*`, `GITHUB_*`,

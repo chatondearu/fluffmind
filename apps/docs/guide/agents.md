@@ -92,7 +92,8 @@ broken: turn it off and on again from the app where it is now.
 
 ### Install the command
 
-Homebrew and the Linux desktop archive (`bin/fluffmind`) already put `fluffmind` on your `PATH`.
+Homebrew, the Linux `.deb` / `.rpm` and the desktop archive (`bin/fluffmind`) already put
+`fluffmind` on your `PATH`; with the AppImage, the button below links the command to the file.
 The macOS `Fluffmind.app` from a release archive and the Windows zip do not: on a desktop,
 Settings → Agents has **Install the fluffmind command**. It needs no admin rights and installs
 nothing else:

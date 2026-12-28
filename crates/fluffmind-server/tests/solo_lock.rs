@@ -293,6 +293,10 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
         (get.clone(), "/api/system/cli-path", None),
         (Method::POST, "/api/system/cli-path", Some(json!({}))),
         (Method::DELETE, "/api/system/cli-path", Some(json!({}))),
+        // The AppImage's menu entry (an unknown route here).
+        (get.clone(), "/api/system/menu-entry", None),
+        (Method::POST, "/api/system/menu-entry", Some(json!({}))),
+        (Method::DELETE, "/api/system/menu-entry", Some(json!({}))),
         // PRD-049 § 6: a vault's templates folder (its owner).
         (
             Method::PUT,

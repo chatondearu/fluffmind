@@ -1218,6 +1218,13 @@
       },
       "settings": "Vault settings"
     },
+    "menuEntry": {
+      "add": "Add to the menu",
+      "body": "FluffMind then starts from your application menu, like any app. This copies an entry and an icon into your home folder.",
+      "failed": "The menu entry could not be written.",
+      "no": "No thanks",
+      "title": "Add FluffMind to the menu?"
+    },
     "welcome": {
       "addVault": "Add vault",
       "body": "Your notes are Markdown files in this folder:",

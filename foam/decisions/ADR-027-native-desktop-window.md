@@ -74,6 +74,27 @@ binary and no JavaScript runtime.
    refusal of § 2 stays (no `DISPLAY` / `WAYLAND_DISPLAY`, a container, `--no-open`,
    `--browser`); GTK failing to start at run time (tao panics there) is caught and the browser
    opens instead, logged.
+7. **Installable Linux packages** (amended 2026-12-28, maintainer, ships in 2.0.0; tried first
+   as 2.0.0-rc.2). Installing on Linux must be as easy as an `.exe` or `.apk`: the release also
+   ships `fluffmind-linux-x64.deb`, `.rpm` and `.AppImage`, built from the desktop build's
+   binary (`scripts/linux-packages.mjs`). The archives, NixOS and Arch are unchanged.
+   - `.deb` / `.rpm`: `/usr/bin/fluffmind`, menu entry, icon; WebKitGTK 4.1 a declared
+     dependency (by soname in the `.rpm`: Fedora and openSUSE name the package differently).
+     No package repository: updates are manual. Not signed.
+   - AppImage: **bundles WebKitGTK** and its library closure from Ubuntu 22.04, without glibc,
+     libstdc++, the graphics stack and the font libraries. WebKitGTK has its helper processes'
+     folder compiled in, so the bundled copy is rewritten to a relative path of the same length
+     and the app enters `<AppDir>/usr` before opening the window. Libraries are found by
+     RUNPATH, not `LD_LIBRARY_PATH`, so `git`, `ssh` and the browser keep the machine's.
+     Consequences: a much larger file than the other builds; WebKit security fixes reach it only
+     with a new release (the `.deb` / `.rpm` get the distribution's); the rewrite and the bundled
+     set can break on a WebKitGTK or distribution change, which the release smoke (Ubuntu 22.04,
+     Debian 13) catches only in part.
+   - AppImage menu entry: on a vault home the app offers "Add to the menu" (`appimage.rs`,
+     `/api/system/menu-entry`); nothing is written without the yes, a no is kept in the data dir
+     (`menu-entry-declined`), and an entry the code did not write is never replaced. Run from an
+     AppImage, the agent service and the `fluffmind` command point at the `.AppImage` file.
+
 6. **`Fluffmind.app`.** The macOS archives also hold `Fluffmind.app`: `Info.plist` (bundle id
    `io.github.chatondearu.fluffmind`; `CFBundleShortVersionString` the Cargo version's `x.y.z`,
    `CFBundleVersion` one build number growing with every version: major·1000000 + minor·10000 +
