@@ -19,7 +19,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -34,17 +34,26 @@ const RUNTIME = {
 
 const MULTIARCH = 'x86_64-linux-gnu'
 const LIBEXEC = `/usr/lib/${MULTIARCH}/webkit2gtk-4.1`
-// WebKitGTK has its helpers' folder compiled in: the bundled copy is rewritten to the same
-// number of bytes, relative to the working folder, which the app sets to <AppDir>/usr.
-const RELATIVE = `././/lib/${MULTIARCH}/webkit2gtk-4.1`
+const GIO_MODULES = `/usr/lib/${MULTIARCH}/gio/modules`
+// GIO's TLS backend, loaded at run time: without it, no https in the window.
+const TLS_MODULE = 'libgiognutls.so'
+// Paths compiled into the bundled libraries (WebKit's helpers, GIO's modules, GnuTLS's CA
+// certificates), rewritten in place to the same number of bytes, relative to the working folder
+// the app gives the window (`appimage::work_dir`). No variable that children would inherit.
+const REWRITES = [
+  [LIBEXEC, `././/lib/${MULTIARCH}/webkit2gtk-4.1`],
+  [GIO_MODULES, `././/lib/${MULTIARCH}/gio/modules`],
+  ['/etc/ssl/certs/ca-certificates.crt', `${'./'.repeat(14)}ca.pem`],
+]
 
 // Never bundled (the AppImage excludelist): the C and C++ runtimes, the graphics stack and the
 // font libraries must match the machine's drivers and configuration.
 const EXCLUDE = /^(?:ld-linux.*|lib(?:c|m|dl|pthread|rt|resolv|util|nsl|stdc\+\+|gcc_s|GL|EGL|GLX|GLdispatch|OpenGL|GLESv2|drm|gbm|glapi|X11|X11-xcb|xcb|xcb-dri2|xcb-dri3|wayland-client|fontconfig|freetype|harfbuzz|fribidi|expat|z|com_err|gpg-error|ICE|SM|uuid|asound|thai|gmp))\.so[.\d]*$/
 
-// Self-checks: the rewrite keeps the length; the excludelist takes the machine's libraries and
+// Self-checks: a rewrite keeps the length; the excludelist takes the machine's libraries and
 // leaves the bundled ones.
-assert.equal(RELATIVE.length, LIBEXEC.length)
+for (const [from, to] of REWRITES)
+  assert.equal(to.length, from.length, from)
 for (const host of ['libc.so.6', 'libstdc++.so.6', 'libEGL.so.1', 'libwayland-client.so.0', 'ld-linux-x86-64.so.2'])
   assert.match(host, EXCLUDE, host)
 for (const bundled of ['libwebkit2gtk-4.1.so.0', 'libgtk-3.so.0', 'libcairo.so.2', 'libwayland-cursor.so.0', 'libxcb-render.so.0'])
@@ -180,32 +189,47 @@ async function appimage(stage, out) {
   const libexec = join(lib, MULTIARCH, 'webkit2gtk-4.1')
   cpSync(LIBEXEC, libexec, { recursive: true, dereference: true })
 
-  // The closure of the binary and of WebKit's helpers, under each library's soname.
-  const queue = [bin, ...walk(libexec).filter(isElf)]
+  const module = join(lib, MULTIARCH, 'gio/modules', TLS_MODULE)
+  mkdirSync(dirname(module), { recursive: true })
+  copyFileSync(join(GIO_MODULES, TLS_MODULE), module)
+
+  // The closure of the binary, of WebKit's helpers and of the TLS module, under each
+  // library's soname.
+  const queue = [bin, ...walk(libexec).filter(isElf), join(GIO_MODULES, TLS_MODULE)]
   const bundled = new Set()
+  // Every file taken from the build machine, for its package's licence.
+  const sources = [join(LIBEXEC, 'WebKitNetworkProcess'), join(GIO_MODULES, TLS_MODULE)]
   for (const file of queue) {
     for (const [soname, path] of needed(file)) {
       if (EXCLUDE.test(soname) || bundled.has(soname))
         continue
       bundled.add(soname)
+      sources.push(path)
       copyFileSync(path, join(lib, soname))
       chmodSync(join(lib, soname), 0o755)
     }
   }
   assert.ok(bundled.has('libwebkit2gtk-4.1.so.0'), 'WebKitGTK bundled')
 
-  let rewritten = 0
+  const rewritten = new Map(REWRITES.map(([from]) => [from, 0]))
   for (const soname of bundled) {
     const path = join(lib, soname)
     const data = readFileSync(path)
-    let at = data.indexOf(LIBEXEC)
-    if (at < 0)
-      continue
-    for (; at >= 0; at = data.indexOf(LIBEXEC, at + 1), rewritten++)
-      data.write(RELATIVE, at, 'latin1')
-    writeFileSync(path, data)
+    let changed = false
+    for (const [from, to] of REWRITES) {
+      for (let at = data.indexOf(from); at >= 0; at = data.indexOf(from, at + 1)) {
+        data.write(to, at, 'latin1')
+        rewritten.set(from, rewritten.get(from) + 1)
+        changed = true
+      }
+    }
+    if (changed)
+      writeFileSync(path, data)
   }
-  assert.ok(rewritten > 0, `no ${LIBEXEC} string to rewrite in the bundled libraries`)
+  for (const [from, count] of rewritten)
+    assert.ok(count > 0, `no ${from} string to rewrite in the bundled libraries`)
+
+  licences(dir, sources)
 
   // RUNPATH instead of LD_LIBRARY_PATH: git, ssh and the browser the app starts keep the
   // machine's libraries.
@@ -235,5 +259,40 @@ exec "$APPDIR/usr/bin/fluffmind" "$@"
   execFileSync('mksquashfs', [dir, squashfs, '-root-owned', '-noappend', '-comp', 'zstd', '-quiet'], { stdio: 'inherit' })
   writeFileSync(out, Buffer.concat([runtime, readFileSync(squashfs)]))
   chmodSync(out, 0o755)
-  console.log(`bundled ${bundled.size} libraries; ${rewritten} WebKit paths rewritten`)
+  console.log(`bundled ${bundled.size} libraries; ${[...rewritten.values()].join(' + ')} paths rewritten`)
+}
+
+/** The dpkg package that installed `file`, under `/usr` or not (merged /usr). */
+function owner(file) {
+  const real = realpathSync(file)
+  for (const path of new Set([file, real, real.replace(/^\/usr/, ''), `/usr${file}`])) {
+    try {
+      return execFileSync('dpkg-query', ['-S', path], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).split(': ')[0].split(',')[0]
+    }
+    catch {}
+  }
+  throw new Error(`no package owns ${file}: its licence cannot be shipped`)
+}
+
+/**
+ * What redistributing the bundled libraries (LGPL among them) asks: each package's copyright
+ * file, the licence texts they name, and where its source is.
+ */
+function licences(dir, files) {
+  const doc = join(dir, 'usr/share/doc')
+  const rows = []
+  for (const name of [...new Set(files.map(owner))].sort()) {
+    const short = name.split(':')[0]
+    put(join(doc, short, 'copyright'), readFileSync(`/usr/share/doc/${short}/copyright`))
+    const [source, sourceVersion] = execFileSync('dpkg-query', ['-W', '-f=${source:Package} ${source:Version}', name], { encoding: 'utf8' }).split(' ')
+    rows.push(`${short}: https://launchpad.net/ubuntu/+source/${source}/${sourceVersion}`)
+  }
+  cpSync('/usr/share/common-licenses', join(doc, 'common-licenses'), { recursive: true, dereference: true })
+  put(join(doc, 'SOURCES'), `This AppImage carries unmodified libraries of Ubuntu 22.04, but for the file paths written
+into WebKitGTK, GLib and GnuTLS (scripts/linux-packages.mjs in
+https://github.com/chatondearu/fluffmind). Each package's licence is in <package>/copyright
+here; its source:
+
+${rows.join('\n')}
+`)
 }

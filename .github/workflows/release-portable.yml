@@ -36,6 +36,7 @@ on:
       - scripts/desktop-entry.mjs
       - scripts/linux-packages.mjs
       - scripts/linux-package-smoke.sh
+      - scripts/linux-tls-smoke.py
       - scripts/package-portable.mjs
       - scripts/window-smoke.mjs
 
@@ -219,14 +220,15 @@ jobs:
         if: env.RUN == 'true' && matrix.linux_packages
         run: node scripts/linux-packages.mjs --bin "${{ matrix.bin }}" --only appimage
 
-      # On the oldest distribution supported and a newer one (bundled libraries against a newer
-      # graphics stack).
-      - name: Smoke AppImage (Ubuntu 22.04, Debian 13)
+      # On the oldest distribution supported, a newer one (bundled libraries against a newer
+      # graphics stack) and one that is not Debian's family (other paths, CA bundle included).
+      - name: Smoke AppImage (Ubuntu 22.04, Debian 13, Fedora)
         if: env.RUN == 'true' && matrix.linux_packages
         run: |
           run=(docker run --rm -v "$PWD:/repo:ro" -v "$(command -v node):/usr/local/bin/node:ro")
           "${run[@]}" ubuntu:22.04 bash /repo/scripts/linux-package-smoke.sh appimage
           "${run[@]}" debian:trixie bash /repo/scripts/linux-package-smoke.sh appimage
+          "${run[@]}" fedora:42 bash /repo/scripts/linux-package-smoke.sh appimage
 
       - name: Upload artifact
         if: env.RUN == 'true'

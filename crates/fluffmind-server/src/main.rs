@@ -386,7 +386,8 @@ async fn serve(mut args: ServeArgs, bare: bool) -> Result<(), String> {
             // The AppImage's bundled WebKitGTK finds its helper processes relative to here
             // (`scripts/linux-packages.mjs`).
             if let Some(appdir) = &appdir {
-                if let Err(e) = std::env::set_current_dir(appdir.join("usr")) {
+                if let Err(e) = appimage::work_dir(appdir, &dir).and_then(std::env::set_current_dir)
+                {
                     eprintln!("Could not enter the AppImage folder: {e}");
                 }
             }

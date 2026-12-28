@@ -84,14 +84,20 @@ binary and no JavaScript runtime.
    - AppImage: **bundles WebKitGTK** and its library closure from Ubuntu 22.04, without glibc,
      libstdc++, the graphics stack (GL, EGL, GLESv2, GBM, DRM, X11, Wayland client), the font
      libraries and ALSA, which the machine provides (`EXCLUDE` in the script; about 106
-     libraries bundled, an 84 MB file). WebKitGTK has its helper processes'
-     folder compiled in, so the bundled copy is rewritten to a relative path of the same length
-     and the app enters `<AppDir>/usr` before opening the window. Libraries are found by
-     RUNPATH, not `LD_LIBRARY_PATH`, so `git`, `ssh` and the browser keep the machine's.
+     libraries bundled, an 84 MB file). It also carries GIO's TLS module (`glib-networking`,
+     loaded at run time) and each bundled package's copyright file, the common licence texts and
+     `usr/share/doc/SOURCES` (where each source is). Three paths are compiled into those
+     libraries (WebKit's helpers, GIO's modules, GnuTLS's CA certificates): the bundled copies
+     are rewritten to relative paths of the same length, and before opening the window the app
+     enters a folder holding `lib` (into the mounted AppImage) and `ca.pem` (this system's
+     bundle: Debian, Fedora or openSUSE path) as links (`appimage::work_dir`, in the user's
+     runtime folder). Libraries are found by RUNPATH, not `LD_LIBRARY_PATH`, so `git`, `ssh`
+     and the browser keep the machine's.
      Consequences: a much larger file than the other builds; WebKit security fixes reach it only
      with a new release (the `.deb` / `.rpm` get the distribution's); the rewrite and the bundled
      set can break on a WebKitGTK or distribution change, which the release smoke (Ubuntu 22.04,
-     Debian 13) catches only in part.
+     Debian 13, Fedora, with one https connection through the bundled TLS stack) catches only
+     in part.
    - AppImage menu entry: on a vault home the app offers "Add to the menu" (`appimage.rs`,
      `/api/system/menu-entry`); nothing is written without the yes, a no is kept in the data dir
      (`menu-entry-declined`), and an entry the code did not write is never replaced. Run from an
