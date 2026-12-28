@@ -9,14 +9,14 @@ use std::path::Path;
 use std::time::Instant;
 
 use tao::dpi::LogicalSize;
-use tao::event::{Event, StartCause, WindowEvent};
+use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::WindowBuilder;
 use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
 
 use crate::desktop::{
-    leaves, open_in_browser, route, CloseAction, CloseFlow, Nav, CLOSE_START_JS, LINKS_JS,
-    TERMINATE_FLUSH,
+    leaves, open_in_browser, route, CloseAction, CloseFlow, Nav, WakeTimer, CLOSE_START_JS,
+    LINKS_JS, TERMINATE_FLUSH,
 };
 
 enum UserEvent {
@@ -24,6 +24,8 @@ enum UserEvent {
     Answer(String),
     /// Quit from the menu (Cmd-Q) or Ctrl+C in the terminal: a close like the window's button.
     Quit,
+    /// A close deadline passed ([`WakeTimer`]).
+    Tick,
 }
 
 /// Runs the window on `url` (the app's [`crate::desktop::app_url`]) on this thread, which
@@ -113,6 +115,7 @@ pub fn run(
     });
 
     let mut flow = CloseFlow::default();
+    let mut timer = WakeTimer::default();
     let mut before_exit = Some(before_exit);
     event_loop.run(move |event, _, control_flow| {
         // Kept for the WebView's life (wry: dropping it loses the data directory on Windows).
@@ -125,7 +128,7 @@ pub fn run(
             }
             | Event::UserEvent(UserEvent::Quit) => flow.request(now),
             Event::UserEvent(UserEvent::Answer(answer)) => flow.answer(&answer, now),
-            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => flow.tick(now),
+            Event::UserEvent(UserEvent::Tick) => flow.tick(now),
             // macOS terminate (Dock Quit, logout, shutdown) skips the close above: start the
             // page's saves blind, give them TERMINATE_FLUSH, then drain. No question can be asked.
             Event::LoopDestroyed => {
@@ -150,10 +153,11 @@ pub fn run(
             }
             CloseAction::Nothing => {}
         }
-        *control_flow = match flow.wake_at() {
-            Some(at) => ControlFlow::WaitUntil(at),
-            None => ControlFlow::Wait,
-        };
+        *control_flow = ControlFlow::Wait;
+        let tick = proxy.clone();
+        timer.arm(flow.wake_at(), move || {
+            let _ = tick.send_event(UserEvent::Tick);
+        });
     })
 }
 

@@ -179,8 +179,8 @@ pub enum CloseAction {
 pub struct CloseFlow {
     /// When the close started; `None`: not closing.
     started: Option<Instant>,
-    /// The page's last answer (or the start).
-    heard: Option<Instant>,
+    /// When the question still unanswered was asked (meaningless while `poll_at` is set).
+    asked: Option<Instant>,
     /// When to ask the page again.
     poll_at: Option<Instant>,
 }
@@ -193,7 +193,7 @@ impl CloseFlow {
             return self.tick(now);
         }
         self.started = Some(now);
-        self.heard = Some(now);
+        self.asked = Some(now);
         CloseAction::Ask(CLOSE_START_JS)
     }
 
@@ -202,7 +202,6 @@ impl CloseFlow {
         let Some(started) = self.started else {
             return CloseAction::Nothing;
         };
-        self.heard = Some(now);
         match close_step(answer, now - started) {
             CloseStep::Wait => {
                 self.poll_at = Some(now + CLOSE_POLL);
@@ -222,22 +221,50 @@ impl CloseFlow {
         if self.started.is_none() {
             return CloseAction::Nothing;
         }
-        if self.heard.is_some_and(|heard| now - heard >= CLOSE_SILENCE) {
+        // A pending poll first: the silence is the page's, never the window's own lateness.
+        if let Some(at) = self.poll_at {
+            if now < at {
+                return CloseAction::Nothing;
+            }
+            self.poll_at = None;
+            self.asked = Some(now);
+            return CloseAction::Ask(CLOSE_STATE_JS);
+        }
+        if self.asked.is_some_and(|asked| now - asked >= CLOSE_SILENCE) {
             eprintln!("The page did not answer the close: closing without its saves.");
             return CloseAction::Exit;
-        }
-        if self.poll_at.is_some_and(|at| now >= at) {
-            self.poll_at = None;
-            return CloseAction::Ask(CLOSE_STATE_JS);
         }
         CloseAction::Nothing
     }
 
     /// When the window must call [`CloseFlow::tick`]; `None`: no timer.
     pub fn wake_at(&self) -> Option<Instant> {
-        let silence = self.heard? + CLOSE_SILENCE;
         self.started?;
-        Some(self.poll_at.map_or(silence, |at| at.min(silence)))
+        self.poll_at.or(Some(self.asked? + CLOSE_SILENCE))
+    }
+}
+
+/// Wakes the window's event loop at [`CloseFlow::wake_at`] with a thread: tao's GTK loop never
+/// times out on `ControlFlow::WaitUntil`, it sleeps until some other event arrives.
+#[derive(Debug, Default)]
+pub struct WakeTimer {
+    armed: Option<Instant>,
+}
+
+impl WakeTimer {
+    /// Calls `wake` once `at` has passed; a deadline already armed is not armed again. An
+    /// earlier thread still wakes later: [`CloseFlow::tick`] ignores it.
+    pub fn arm(&mut self, at: Option<Instant>, wake: impl FnOnce() + Send + 'static) {
+        if at == self.armed {
+            return;
+        }
+        self.armed = at;
+        if let Some(at) = at {
+            std::thread::spawn(move || {
+                std::thread::sleep(at.saturating_duration_since(Instant::now()));
+                wake();
+            });
+        }
     }
 }
 
@@ -613,6 +640,34 @@ mod tests {
             assert_eq!(flow.answer("\"asking\"", t), CloseAction::Nothing);
         }
         assert!(t - t0 > CLOSE_SILENCE * 3);
+    }
+
+    #[test]
+    fn a_late_poll_is_sent_before_the_page_is_called_silent() {
+        let t0 = Instant::now();
+        let mut flow = CloseFlow::default();
+        flow.request(t0);
+        flow.answer("\"asking\"", t0);
+        let late = t0 + CLOSE_SILENCE * 3;
+        assert_eq!(flow.tick(late), CloseAction::Ask(CLOSE_STATE_JS));
+        // The silence counts from that question.
+        assert_eq!(flow.wake_at(), Some(late + CLOSE_SILENCE));
+        assert_eq!(flow.tick(late + CLOSE_SILENCE), CloseAction::Exit);
+    }
+
+    #[test]
+    fn the_wake_timer_fires_by_itself_once_per_deadline() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut timer = WakeTimer::default();
+        let at = Instant::now() + Duration::from_millis(20);
+        for _ in 0..2 {
+            let tx = tx.clone();
+            timer.arm(Some(at), move || tx.send(Instant::now()).unwrap());
+        }
+        drop(tx);
+        assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap() >= at);
+        // The second arm dropped its sender unused.
+        assert!(rx.recv_timeout(Duration::from_secs(5)).is_err());
     }
 
     #[test]

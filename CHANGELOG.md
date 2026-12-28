@@ -8,6 +8,8 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ### Fixed
 
+- **Linux: closing the desktop window no longer stalls** until the mouse moves, then quits with
+  "The page did not answer the close", possibly dropping unsaved edits.
 - **Linux, NVIDIA on Wayland: the desktop window no longer dies at start** with "Error 71
   (Protocol error)". It sets `__NV_DISABLE_EXPLICIT_SYNC=1` there, unless you already set it.
 - **Desktop window: a file clicked in the sidebar or in a note opens only in FluffMind**, no
