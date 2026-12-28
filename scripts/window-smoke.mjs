@@ -85,10 +85,9 @@ try {
     fail('the window did not close within 20 s of Ctrl+C')
   if (done.code !== 0)
     fail(`exit ${done.code ?? done.signal} after Ctrl+C`)
-  // A warning only: a known hang (foam/board/linux-window-close-hang.md). Make it a failure
-  // again once fixed.
+  // The close asks the page: silence means it closed without its saves.
   if (log.includes('The page did not answer the close'))
-    console.warn('::warning::window smoke: the page never answered the close (foam/board/linux-window-close-hang.md)')
+    fail('the page never answered')
   console.log('window smoke: ok')
 }
 finally {
