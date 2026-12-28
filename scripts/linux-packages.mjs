@@ -163,7 +163,10 @@ function needed(file) {
   })
 }
 
-const walk = dir => readdirSync(dir, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]))
+// A declaration, hoisted: the builders run above this line.
+function walk(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]))
+}
 
 async function appimage(stage, out) {
   const response = await fetch(RUNTIME.url)
