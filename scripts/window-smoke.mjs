@@ -17,7 +17,10 @@ import { join, resolve } from 'node:path'
 const bin = resolve(process.argv[2] ?? '')
 
 function fail(message) {
-  throw new Error(`window smoke failed: ${message}\n--- fluffmind output ---\n${log}`)
+  // Is there a web process at all, and what state is it in?
+  const ps = spawnSync('ps', ['-eo', 'pid,stat,args'], { encoding: 'utf8' }).stdout ?? ''
+  const webkit = ps.split('\n').filter(l => /WebKit|fluffmind/.test(l)).join('\n')
+  throw new Error(`window smoke failed: ${message}\n--- fluffmind output ---\n${log}\n--- processes ---\n${webkit}`)
 }
 
 // The log lines that mean no window: the browser fallback, or a panic.
@@ -71,8 +74,9 @@ const exited = new Promise(ok => app.on('exit', (code, signal) => ok({ code, sig
 try {
   await until(() => up(`http://127.0.0.1:${port}/health`), 'the server', 30)
   await until(hasWindow, 'the FluffMind window', 30)
-  // Let the page load, so the close below goes through it.
-  await sleep(3000)
+  // The page must have loaded, so the close below goes through it.
+  await until(() => log.includes('app window: page loaded'), 'the page to load', 60)
+  await sleep(2000)
   if (broken(log))
     fail('the window fell back after opening')
   app.kill('SIGINT')
