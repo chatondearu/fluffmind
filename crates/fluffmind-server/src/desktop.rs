@@ -2,6 +2,7 @@
 //! desktop app: in a native window (system WebView, ADR-027) when built with feature `window`,
 //! else in the default browser. No Electron/Tauri.
 
+use std::ffi::OsStr;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -113,18 +114,37 @@ pub fn leaves(app: &str, url: &str) -> bool {
     }
 }
 
-/// Injected in the window's top frame (ADR-027): a click on a link off the app, to a file
-/// its API serves (`/api/…`: the window has no back button) or to a public page link (`/s/…`,
-/// ADR-033), goes through `window.open`, which
-/// the window hands to the browser ([`leaves`]). Frames and scripts never open it.
-pub const LINKS_JS: &str = r#"if (window.top === window) document.addEventListener('click', (e) => {
-  const a = e.target instanceof Element && e.target.closest('a[href]')
-  if (!a || e.button !== 0) return
-  const u = new URL(a.href, location.href)
-  if (u.origin === location.origin && !u.pathname.startsWith('/api/') && !u.pathname.startsWith('/s/')) return
-  e.preventDefault()
-  window.open(u.href, '_blank')
-}, true)"#;
+/// Injected in the window's top frame: the clicks that leave for the browser ([`leaves`]),
+/// only those the app did not take itself. Frames and scripts never open it. Tested by
+/// `apps/web/app/utils/desktop-links.test.ts`.
+pub const LINKS_JS: &str = include_str!("links.js");
+
+/// NVIDIA's switch for Wayland explicit sync, which kills the window on some setups
+/// ("Error 71 (Protocol error) dispatching to Wayland display").
+pub const NV_EXPLICIT_SYNC_OFF: &str = "__NV_DISABLE_EXPLICIT_SYNC";
+
+/// Whether the window must set [`NV_EXPLICIT_SYNC_OFF`]: a Wayland session with the NVIDIA
+/// kernel driver, unless the user already set it (any value, empty included).
+pub fn needs_explicit_sync_off(
+    wayland_display: Option<&OsStr>,
+    nvidia: bool,
+    already: Option<&OsStr>,
+) -> bool {
+    already.is_none() && nvidia && wayland_display.is_some_and(|v| !v.is_empty())
+}
+
+/// Sets [`NV_EXPLICIT_SYNC_OFF`] where needed. Call it before GTK / WebKit start and before
+/// any other thread does (environment writes race with reads).
+pub fn apply_nvidia_wayland_workaround() {
+    if needs_explicit_sync_off(
+        std::env::var_os("WAYLAND_DISPLAY").as_deref(),
+        // The proprietary and open NVIDIA modules; nouveau is `/sys/module/nouveau`.
+        Path::new("/sys/module/nvidia").exists(),
+        std::env::var_os(NV_EXPLICIT_SYNC_OFF).as_deref(),
+    ) {
+        std::env::set_var(NV_EXPLICIT_SYNC_OFF, "1");
+    }
+}
 
 /// Starts the page's close (apps/web `utils/window-close.ts`): saves, then asks an editor that
 /// cannot save. No hook (the lock page, a page not loaded yet): close.
@@ -639,6 +659,21 @@ mod tests {
             ..launch()
         };
         assert!(matches!(headless.show(), Show::Refuse(_)));
+    }
+
+    #[test]
+    fn explicit_sync_is_off_on_nvidia_wayland_unless_the_user_set_it() {
+        let wayland = Some(OsStr::new("wayland-0"));
+        assert!(needs_explicit_sync_off(wayland, true, None));
+        for set in ["1", "0", ""] {
+            assert!(
+                !needs_explicit_sync_off(wayland, true, Some(OsStr::new(set))),
+                "{set:?}"
+            );
+        }
+        assert!(!needs_explicit_sync_off(wayland, false, None));
+        assert!(!needs_explicit_sync_off(None, true, None));
+        assert!(!needs_explicit_sync_off(Some(OsStr::new("")), true, None));
     }
 
     #[test]

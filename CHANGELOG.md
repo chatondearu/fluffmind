@@ -6,6 +6,13 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Linux, NVIDIA on Wayland: the desktop window no longer dies at start** with "Error 71
+  (Protocol error)". It sets `__NV_DISABLE_EXPLICIT_SYNC=1` there, unless you already set it.
+- **Desktop window: a file clicked in the sidebar or in a note opens only in FluffMind**, no
+  longer in your browser too.
+
 ## [2.0.0-rc.1] - 2026-12-27
 
 First release candidate of 2.0.0: note history and Recently deleted, HTML pages you can edit and

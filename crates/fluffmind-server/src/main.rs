@@ -748,8 +748,7 @@ async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
+fn main() -> ExitCode {
     // Finder may pass `-psn_<n>` to Fluffmind.app's executable (a first launch): not ours.
     let args: Vec<_> = std::env::args_os()
         .filter(|arg| !arg.to_string_lossy().starts_with("-psn_"))
@@ -762,6 +761,21 @@ async fn main() -> ExitCode {
         }
         Err(e) => e.exit(),
     };
+    // The window run (the only one with a window): the environment is set while this is the
+    // only thread, before the runtime and GTK.
+    if cfg!(target_os = "linux") && desktop::WINDOW && cli.command.is_none() && !cli.serve.browser {
+        desktop::apply_nvidia_wayland_workaround();
+    }
+    match tokio::runtime::Runtime::new() {
+        Ok(runtime) => runtime.block_on(run(cli)),
+        Err(e) => {
+            eprintln!("Could not start: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run(cli: Cli) -> ExitCode {
     let result = match cli.command {
         None => serve(cli.serve, true).await,
         Some(Command::Serve(args)) => serve(args, false).await,

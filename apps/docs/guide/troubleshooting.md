@@ -8,6 +8,10 @@
 - **Windows SmartScreen warns.** **More info → Run anyway.**
 - **Linux: "libwebkit2gtk-4.1.so.0: cannot open shared object file".** Install WebKitGTK 4.1, or
   use the plain `linux-x64` archive ([Linux](./getting-started#linux)).
+- **Linux, NVIDIA on Wayland: the window dies with "Error 71 (Protocol error) dispatching to
+  Wayland display".** FluffMind turns NVIDIA's explicit sync off there by setting
+  `__NV_DISABLE_EXPLICIT_SYNC=1` before the window starts. A value you set yourself wins: if the
+  window still dies, check that you have not set it to `0`, or run `fluffmind --browser`.
 - **The server exits, saying it needs a lock.** An instance with no lock will not listen on a
   public address: set a password, or use team mode ([Locks](./accounts-and-security)).
 - **"Fluffmind is running on this vault".** A vault folder is used by one FluffMind process at a
