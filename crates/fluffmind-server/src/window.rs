@@ -12,7 +12,7 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::WindowBuilder;
-use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
+use wry::{NewWindowResponse, PageLoadEvent, WebContext, WebView, WebViewBuilder};
 
 use crate::desktop::{
     leaves, open_in_browser, route, CloseAction, CloseFlow, Nav, WakeTimer, CLOSE_START_JS,
@@ -86,6 +86,13 @@ pub fn run(
                 open_in_browser(&url);
             }
             NewWindowResponse::Deny
+        })
+        // Says the web process runs the page: `scripts/window-smoke.mjs` waits for it (a close
+        // asked before then gets no answer from WebKitGTK).
+        .with_on_page_load_handler(|event, _| {
+            if matches!(event, PageLoadEvent::Finished) {
+                eprintln!("app window: page loaded");
+            }
         })
         // A file the WebView would save: the browser opens it instead.
         .with_download_started_handler(move |url, _| {
