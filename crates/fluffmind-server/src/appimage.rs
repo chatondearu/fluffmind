@@ -29,8 +29,52 @@ pub fn folder() -> Option<PathBuf> {
     )
 }
 
+/// Compared canonical: `current_exe` is, `APPDIR` is not under a symlinked `TMPDIR`.
 fn inside(dir: Option<PathBuf>, exe: &Path) -> Option<PathBuf> {
-    dir.filter(|dir| dir.is_absolute() && exe.starts_with(dir))
+    let dir = dir.filter(|dir| dir.is_absolute())?;
+    let dir = dir.canonicalize().unwrap_or(dir);
+    exe.starts_with(&dir).then_some(dir)
+}
+
+/// Where the distributions keep the system's CA certificates: Debian and Arch, Fedora,
+/// openSUSE.
+const CA_BUNDLES: [&str; 3] = [
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/ssl/ca-bundle.pem",
+];
+
+/// The working folder of the window's processes. The bundled libraries look there for WebKit's
+/// helpers and GIO's TLS module (`lib/…`) and for the CA certificates (`ca.pem`), by paths
+/// written into them (`scripts/linux-packages.mjs`): links to the mounted AppImage and to this
+/// system's bundle, in the user's runtime folder (else the data dir), one folder per mount.
+pub fn work_dir(appdir: &Path, data_dir: &Path) -> std::io::Result<PathBuf> {
+    let ca = CA_BUNDLES.iter().map(Path::new).find(|ca| ca.exists());
+    let base = dirs::runtime_dir().unwrap_or_else(|| data_dir.to_path_buf());
+    let dir = base.join(format!(
+        "fluffmind-{}",
+        appdir.file_name().unwrap_or_default().to_string_lossy()
+    ));
+    link_into(&dir, &appdir.join("usr/lib"), ca)?;
+    Ok(dir)
+}
+
+fn link_into(dir: &Path, lib: &Path, ca: Option<&Path>) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    for (name, target) in [("lib", Some(lib)), ("ca.pem", ca)] {
+        let link = dir.join(name);
+        match std::fs::remove_file(&link) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        if let Some(target) = target {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(target, link)?;
+            #[cfg(not(unix))]
+            let _ = (target, link);
+        }
+    }
+    Ok(())
 }
 
 /// The `.AppImage` file this process runs from (the runtime's `APPIMAGE`); none when unpacked.
@@ -88,9 +132,12 @@ impl MenuEntry {
                 c => exec.push(c),
             }
         }
+        // TryExec is a plain string: once the file is gone, the menu ignores the entry.
+        let try_exec = path.replace('\\', r"\\");
         Some(format!(
             "[Desktop Entry]\nType=Application\nName=FluffMind\nGenericName=Notes\n\
-             Comment=Your notes, as plain Markdown files\nExec=\"{exec}\"\nIcon=fluffmind\n\
+             Comment=Your notes, as plain Markdown files\nExec=\"{exec}\"\nTryExec={try_exec}\n\
+             Icon=fluffmind\n\
              StartupWMClass=fluffmind\nTerminal=false\nCategories=Office;Utility;\n{MARK}\n"
         ))
     }
@@ -205,6 +252,7 @@ mod tests {
         menu.add().unwrap();
         let text = std::fs::read_to_string(menu.entry()).unwrap();
         assert!(text.contains("\nExec=\"/home/ada/Apps/Fluff Mind \\\\$1 100%%.AppImage\"\n"));
+        assert!(text.contains("\nTryExec=/home/ada/Apps/Fluff Mind $1 100%.AppImage\n"));
         assert!(menu
             .data_home
             .join("icons/hicolor/512x512/apps/fluffmind.png")
@@ -229,5 +277,30 @@ mod tests {
         assert!(inside(dir(), Path::new("/tmp/.mount_x/usr/bin/fluffmind")).is_some());
         // Inherited from another AppImage's terminal.
         assert!(inside(dir(), Path::new("/usr/bin/fluffmind")).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_appdir_counts_and_the_work_dir_links_into_it() {
+        let root = tempfile::tempdir().unwrap();
+        let base = root.path().canonicalize().unwrap();
+        std::fs::create_dir_all(base.join("real/usr/lib")).unwrap();
+        std::os::unix::fs::symlink(base.join("real"), base.join("tmp")).unwrap();
+        assert_eq!(
+            inside(Some(base.join("tmp")), &base.join("real/usr/bin/fluffmind")),
+            Some(base.join("real"))
+        );
+
+        let dir = base.join("work");
+        let ca = base.join("ca.crt");
+        std::fs::write(&ca, "certs").unwrap();
+        for _ in 0..2 {
+            link_into(&dir, &base.join("real/usr/lib"), Some(&ca)).unwrap();
+        }
+        assert!(dir.join("lib").is_dir());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("ca.pem")).unwrap(),
+            "certs"
+        );
     }
 }

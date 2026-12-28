@@ -25,14 +25,22 @@ case "$kind" in
     # No WebKitGTK and no GTK here: only what the AppImage leaves to the machine, one package
     # per library of EXCLUDE (linux-packages.mjs) that the base image may lack, as a desktop
     # has them all.
-    apt-get update
-    apt-get install -y --no-install-recommends xvfb xauth x11-utils dbus fonts-dejavu-core \
-      libgl1 libegl1 libglx0 libopengl0 libgles2 libgbm1 libdrm2 \
-      libx11-6 libx11-xcb1 libxcb1 libxcb-dri2-0 libxcb-dri3-0 libwayland-client0 \
-      libfontconfig1 libfreetype6 libharfbuzz0b libfribidi0 libthai0 libexpat1 zlib1g \
-      libcom-err2 libgpg-error0 libgmp10 libuuid1 libice6 libsm6
-    # Renamed by the 64-bit time_t transition (Debian 13).
-    apt-get install -y --no-install-recommends libasound2t64 || apt-get install -y --no-install-recommends libasound2
+    if command -v dnf >/dev/null; then
+      dnf install -y xorg-x11-server-Xvfb xorg-x11-xauth xwininfo dbus-daemon util-linux which python3 \
+        dejavu-sans-fonts mesa-libGL mesa-libgbm libglvnd-egl libglvnd-gles libglvnd-glx libglvnd-opengl \
+        libdrm libX11 libX11-xcb libxcb libwayland-client fontconfig freetype harfbuzz fribidi libthai \
+        expat zlib-ng-compat libcom_err libgpg-error gmp libuuid libICE libSM alsa-lib
+    else
+      apt-get update
+      apt-get install -y --no-install-recommends xvfb xauth x11-utils dbus fonts-dejavu-core \
+        python3 ca-certificates \
+        libgl1 libegl1 libglx0 libopengl0 libgles2 libgbm1 libdrm2 \
+        libx11-6 libx11-xcb1 libxcb1 libxcb-dri2-0 libxcb-dri3-0 libwayland-client0 \
+        libfontconfig1 libfreetype6 libharfbuzz0b libfribidi0 libthai0 libexpat1 zlib1g \
+        libcom-err2 libgpg-error0 libgmp10 libuuid1 libice6 libsm6
+      # Renamed by the 64-bit time_t transition (Debian 13).
+      apt-get install -y --no-install-recommends libasound2t64 || apt-get install -y --no-install-recommends libasound2
+    fi
     cd /tmp
     # No FUSE in a container: run the file once through its runtime, then the unpacked app.
     "$pkg.AppImage" --appimage-extract-and-run --version
@@ -45,6 +53,8 @@ case "$kind" in
       printf 'libraries neither bundled nor on this system:\n%s\n' "$missing" >&2
       exit 1
     fi
+    test -f squashfs-root/usr/share/doc/SOURCES
+    python3 /repo/scripts/linux-tls-smoke.py squashfs-root
     ;;
   *)
     echo "unknown package kind: $kind" >&2
