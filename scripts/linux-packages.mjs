@@ -35,14 +35,19 @@ const RUNTIME = {
 const MULTIARCH = 'x86_64-linux-gnu'
 const LIBEXEC = `/usr/lib/${MULTIARCH}/webkit2gtk-4.1`
 const GIO_MODULES = `/usr/lib/${MULTIARCH}/gio/modules`
-// GIO's TLS backend, loaded at run time: without it, no https in the window.
-const TLS_MODULE = 'libgiognutls.so'
+// Loaded by GIO at run time: TLS (without it, no https in the window), and the proxy resolvers
+// of a native install: libproxy (http_proxy, https_proxy, no_proxy) and GNOME's system proxy,
+// read through dconf.
+const MODULES = ['libgiognutls.so', 'libgiolibproxy.so', 'libgiognomeproxy.so', 'libdconfsettings.so']
 // Paths compiled into the bundled libraries (WebKit's helpers, GIO's modules, GnuTLS's CA
 // certificates), rewritten in place to the same number of bytes, relative to the working folder
 // the app gives the window (`appimage::work_dir`). No variable that children would inherit.
 const REWRITES = [
   [LIBEXEC, `././/lib/${MULTIARCH}/webkit2gtk-4.1`],
   [GIO_MODULES, `././/lib/${MULTIARCH}/gio/modules`],
+  // libproxy's plugins, none bundled: the machine's own would load other libraries (a second
+  // JavaScriptCore among them) into the app.
+  [`/usr/lib/${MULTIARCH}/libproxy`, `././/lib/${MULTIARCH}/libproxy`],
   ['/etc/ssl/certs/ca-certificates.crt', `${'./'.repeat(14)}ca.pem`],
 ]
 
@@ -189,16 +194,17 @@ async function appimage(stage, out) {
   const libexec = join(lib, MULTIARCH, 'webkit2gtk-4.1')
   cpSync(LIBEXEC, libexec, { recursive: true, dereference: true })
 
-  const module = join(lib, MULTIARCH, 'gio/modules', TLS_MODULE)
-  mkdirSync(dirname(module), { recursive: true })
-  copyFileSync(join(GIO_MODULES, TLS_MODULE), module)
+  const modules = MODULES.map(name => join(GIO_MODULES, name))
+  mkdirSync(join(lib, MULTIARCH, 'gio/modules'), { recursive: true })
+  for (const name of MODULES)
+    copyFileSync(join(GIO_MODULES, name), join(lib, MULTIARCH, 'gio/modules', name))
 
-  // The closure of the binary, of WebKit's helpers and of the TLS module, under each
+  // The closure of the binary, of WebKit's helpers and of GIO's modules, under each
   // library's soname.
-  const queue = [bin, ...walk(libexec).filter(isElf), join(GIO_MODULES, TLS_MODULE)]
+  const queue = [bin, ...walk(libexec).filter(isElf), ...modules]
   const bundled = new Set()
   // Every file taken from the build machine, for its package's licence.
-  const sources = [join(LIBEXEC, 'WebKitNetworkProcess'), join(GIO_MODULES, TLS_MODULE)]
+  const sources = [join(LIBEXEC, 'WebKitNetworkProcess'), ...modules]
   for (const file of queue) {
     for (const [soname, path] of needed(file)) {
       if (EXCLUDE.test(soname) || bundled.has(soname))
@@ -289,7 +295,7 @@ function licences(dir, files) {
   }
   cpSync('/usr/share/common-licenses', join(doc, 'common-licenses'), { recursive: true, dereference: true })
   put(join(doc, 'SOURCES'), `This AppImage carries unmodified libraries of Ubuntu 22.04, but for the file paths written
-into WebKitGTK, GLib and GnuTLS (scripts/linux-packages.mjs in
+into WebKitGTK, GLib, GnuTLS and libproxy (scripts/linux-packages.mjs in
 https://github.com/chatondearu/fluffmind). Each package's licence is in <package>/copyright
 here; its source:
 

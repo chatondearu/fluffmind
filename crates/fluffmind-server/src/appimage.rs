@@ -36,27 +36,69 @@ fn inside(dir: Option<PathBuf>, exe: &Path) -> Option<PathBuf> {
     exe.starts_with(&dir).then_some(dir)
 }
 
-/// Where the distributions keep the system's CA certificates: Debian and Arch, Fedora,
-/// openSUSE.
-const CA_BUNDLES: [&str; 3] = [
+/// Where the distributions keep the system's CA certificates: Debian and Arch, Fedora (the
+/// second path where the first, its compatibility link, is gone), openSUSE.
+const CA_BUNDLES: [&str; 4] = [
     "/etc/ssl/certs/ca-certificates.crt",
     "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
     "/etc/ssl/ca-bundle.pem",
 ];
 
 /// The working folder of the window's processes. The bundled libraries look there for WebKit's
 /// helpers and GIO's TLS module (`lib/…`) and for the CA certificates (`ca.pem`), by paths
 /// written into them (`scripts/linux-packages.mjs`): links to the mounted AppImage and to this
-/// system's bundle, in the user's runtime folder (else the data dir), one folder per mount.
+/// system's bundle, in the user's runtime folder (else, or when it cannot be written, the data
+/// dir), one folder per mount. Folders left by mounts that are gone are removed on the way.
 pub fn work_dir(appdir: &Path, data_dir: &Path) -> std::io::Result<PathBuf> {
     let ca = CA_BUNDLES.iter().map(Path::new).find(|ca| ca.exists());
-    let base = dirs::runtime_dir().unwrap_or_else(|| data_dir.to_path_buf());
-    let dir = base.join(format!(
+    let bases: Vec<PathBuf> = dirs::runtime_dir()
+        .into_iter()
+        .chain([data_dir.to_path_buf()])
+        .collect();
+    work_dir_in(&bases, appdir, ca)
+}
+
+fn work_dir_in(bases: &[PathBuf], appdir: &Path, ca: Option<&Path>) -> std::io::Result<PathBuf> {
+    bases.iter().for_each(|base| sweep(base));
+    let name = format!(
         "fluffmind-{}",
         appdir.file_name().unwrap_or_default().to_string_lossy()
-    ));
-    link_into(&dir, &appdir.join("usr/lib"), ca)?;
-    Ok(dir)
+    );
+    let mut failed = std::io::Error::from(std::io::ErrorKind::NotFound);
+    for base in bases {
+        let dir = base.join(&name);
+        match link_into(&dir, &appdir.join("usr/lib"), ca) {
+            Ok(()) => return Ok(dir),
+            Err(e) => failed = e,
+        }
+    }
+    Err(failed)
+}
+
+/// Removes the work folders whose `lib` link leads nowhere: their AppImage is no longer mounted.
+/// A running instance's resolves, and a folder being made has no link yet.
+fn sweep(base: &Path) {
+    let Ok(entries) = std::fs::read_dir(base) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        let lib = dir.join("lib");
+        let gone = entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with("fluffmind-")
+            && entry.file_type().is_ok_and(|t| t.is_dir())
+            && std::fs::symlink_metadata(&lib).is_ok_and(|m| m.file_type().is_symlink())
+            && matches!(lib.try_exists(), Ok(false));
+        if gone {
+            // Only the two links: a folder holding anything else stays.
+            let _ = std::fs::remove_file(lib);
+            let _ = std::fs::remove_file(dir.join("ca.pem"));
+            let _ = std::fs::remove_dir(dir);
+        }
+    }
 }
 
 fn link_into(dir: &Path, lib: &Path, ca: Option<&Path>) -> std::io::Result<()> {
@@ -302,5 +344,39 @@ mod tests {
             std::fs::read_to_string(dir.join("ca.pem")).unwrap(),
             "certs"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_work_dir_falls_back_and_only_dead_mounts_are_swept() {
+        let root = tempfile::tempdir().unwrap();
+        let base = root.path();
+        let appdir = base.join(".mount_now");
+        std::fs::create_dir_all(appdir.join("usr/lib")).unwrap();
+        // A runtime folder that cannot hold anything, then the data dir.
+        let runtime = base.join("runtime");
+        std::fs::write(&runtime, "not a folder").unwrap();
+        let data = base.join("data");
+
+        let dead = data.join("fluffmind-.mount_gone");
+        link_into(&dead, &base.join("gone/usr/lib"), None).unwrap();
+        let running = data.join("fluffmind-.mount_other");
+        link_into(&running, &appdir.join("usr/lib"), None).unwrap();
+        let making = data.join("fluffmind-.mount_new");
+        std::fs::create_dir_all(&making).unwrap();
+
+        let dir = work_dir_in(&[runtime.clone(), data.clone()], &appdir, None).unwrap();
+        assert_eq!(dir, data.join("fluffmind-.mount_now"));
+        assert!(!dead.exists());
+        assert!(running.exists() && making.exists());
+        assert!(work_dir_in(&[runtime], &appdir, None).is_err());
+    }
+
+    #[test]
+    fn the_tls_smoke_looks_for_the_same_ca_bundles() {
+        let smoke = include_str!("../../../scripts/linux-tls-smoke.py");
+        for path in CA_BUNDLES {
+            assert!(smoke.contains(&format!("\"{path}\"")), "{path}");
+        }
     }
 }

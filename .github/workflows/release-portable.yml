@@ -104,8 +104,9 @@ jobs:
             target: linux-x64-desktop
             features: window
             # xvfb + x11-utils: the window smoke below (a real window on a virtual display).
-            # rpm, patchelf, squashfs-tools, libglib2.0-bin: scripts/linux-packages.mjs.
-            apt: libwebkit2gtk-4.1-dev libgtk-3-dev xvfb x11-utils rpm patchelf squashfs-tools libglib2.0-bin
+            # rpm, patchelf, squashfs-tools, libglib2.0-bin: scripts/linux-packages.mjs, which
+            # also bundles the GIO modules of glib-networking and dconf-gsettings-backend.
+            apt: libwebkit2gtk-4.1-dev libgtk-3-dev xvfb x11-utils rpm patchelf squashfs-tools libglib2.0-bin glib-networking dconf-gsettings-backend
             window_smoke: true
             linux_packages: true
             bin: target/release/fluffmind

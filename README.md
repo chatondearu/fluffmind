@@ -13,7 +13,7 @@ bridge for AI agents, and accounts when you want them ([ADR-021](./foam/decision
 
 ## Why Fluffmind
 
-- **Your files, forever** — markdown + frontmatter on disk are the only storage. Compatible with Foam/Obsidian vaults; walk away anytime.
+- **Your files, forever** — your notes are markdown + frontmatter files on disk, not rows in a database. Compatible with Foam/Obsidian vaults; walk away anytime. Note history and Recently deleted are kept apart, in the data directory (`history.db`).
 - **Block editor that feels modern** — Notion-style drag & drop, built from scratch (no third-party editor framework).
 - **One binary** — the same `fluffmind` on a laptop (no account) and on a VPS (one container, users and teams). No Node, Postgres or Git needed to run it.
 - **Git when you want it** — a save writes the file only; a vault can take a Git snapshot (`commit`, or `sync` to a remote) with the host's `git`.
@@ -205,7 +205,7 @@ curl -b jar -X PUT -H 'content-type: application/json' \
   -d '{"path":"/vaults/work"}' https://<your-url>/api/admin/vaults/work
 ```
 
-The container has two volumes: `/data` (`fluffmind.toml`, `fluffmind.db`) and `/vaults` (the
+The container has two volumes: `/data` (`fluffmind.toml`, `fluffmind.db`, `history.db`) and `/vaults` (the
 notes; a vault may not sit inside the data dir). The default vault goes to `/vaults/notes`
 because `/vaults` exists; `FLUFFMIND_DEFAULT_VAULT` picks another folder (empty: none). If
 `/vaults` is not writable (a root-owned bind mount), the server logs a warning and starts

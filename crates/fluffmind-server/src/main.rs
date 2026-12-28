@@ -385,23 +385,29 @@ async fn serve(mut args: ServeArgs, bare: bool) -> Result<(), String> {
             let close = window_signals(move || fallback.notify_one());
             // The AppImage's bundled WebKitGTK finds its helper processes relative to here
             // (`scripts/linux-packages.mjs`).
-            if let Some(appdir) = &appdir {
-                if let Err(e) = appimage::work_dir(appdir, &dir).and_then(std::env::set_current_dir)
-                {
-                    eprintln!("Could not enter the AppImage folder: {e}");
+            // No window from another folder: those relative paths would load whatever it holds.
+            let entered = appdir.as_ref().map_or(Ok(()), |appdir| {
+                appimage::work_dir(appdir, &dir).and_then(std::env::set_current_dir)
+            });
+            match entered {
+                Ok(()) => desktop::open_window(
+                    &url,
+                    &dir,
+                    Box::new(move || {
+                        quit.notify_one();
+                        // The serving task ends the process once drained and committed; this
+                        // only bounds a stuck one.
+                        std::thread::sleep(std::time::Duration::from_secs(30));
+                    }),
+                    close,
+                ),
+                Err(e) => {
+                    eprintln!("Could not enter the AppImage folder: {e}. Opening the browser.");
+                    // Ctrl+C then drains at once, as with no window.
+                    drop(close);
+                    desktop::open_in_browser(&url);
                 }
             }
-            desktop::open_window(
-                &url,
-                &dir,
-                Box::new(move || {
-                    quit.notify_one();
-                    // The serving task ends the process once drained and committed; this only
-                    // bounds a stuck one.
-                    std::thread::sleep(std::time::Duration::from_secs(30));
-                }),
-                close,
-            )
         }
         desktop::Show::Browser => desktop::open_in_browser(&url),
         desktop::Show::Skip | desktop::Show::Refuse(_) => {}
