@@ -26,7 +26,7 @@ case "$kind" in
     # graphics and font libraries a desktop always has).
     apt-get update
     apt-get install -y --no-install-recommends xvfb xauth x11-utils dbus fonts-dejavu-core \
-      libgl1 libegl1 libgbm1 libfontconfig1 libharfbuzz0b libfribidi0 libthai0 libwayland-client0 libx11-xcb1
+      libgl1 libegl1 libgles2 libgbm1 libfontconfig1 libharfbuzz0b libfribidi0 libthai0 libwayland-client0 libx11-xcb1
     # Renamed by the 64-bit time_t transition (Debian 13).
     apt-get install -y --no-install-recommends libasound2t64 || apt-get install -y --no-install-recommends libasound2
     cd /tmp
