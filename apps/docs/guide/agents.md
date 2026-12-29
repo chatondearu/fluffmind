@@ -1,11 +1,12 @@
 # Agent access: MCP, CLI & skill
 
 AI agents, scripts and CI reach a vault through per-vault **agent tokens** (`fm_agent_…`) and the
-same server-side handlers. Pick the surface that fits your client:
+same server-side handlers. The exception is local **stdio MCP** (`fluffmind mcp`): **no token,
+write scope**, whatever the Settings → Agents switch says. Pick the surface that fits your client:
 
 | Surface | Best for |
 | ------- | -------- |
-| **[MCP](/guide/mcp)** (`/api/mcp`, stdio) | MCP clients (Cursor, Claude Code) |
+| **[MCP](/guide/mcp)** (`/api/mcp`; stdio: no token) | MCP clients (Cursor, Claude Code) |
 | **CLI** (`fluffmind note …`) | shell, CI, agents that run commands |
 | **Skill** (`skills/fluffmind/SKILL.md`) | coding agents (uses the CLI) |
 

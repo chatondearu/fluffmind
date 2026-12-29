@@ -772,9 +772,9 @@ on a copy of your notes first, and report issues on GitHub.
 ### Breaking changes and upgrade notes
 
 - **There is no in-place upgrade from v1.** Dump the v1 database, deploy v2, then run
-  `fluffmind migrate-from-v1` (dry run first): README
-  [§ From v1](./README.md#from-v1-node--postgres), and for Coolify
-  [§ VPS / Coolify from v1](./README.md#vps--coolify-from-v1), including how to roll back.
+  `fluffmind migrate-from-v1` (dry run first): Self-hosting
+  [§ From v1](./apps/docs/guide/self-hosting.md#from-v1), and for Coolify
+  [§ Coolify from v1](./apps/docs/guide/self-hosting.md#coolify-from-v1), including how to roll back.
 - **Compose**: one `fluffmind` service and the volumes `/data` and `/vaults`; no `postgres`
   or `sync` service. A Coolify resource that ran v1 uses `docker-compose.coolify-from-v1.yml`,
   which mounts the v1 note volumes under `/vaults`.
