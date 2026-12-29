@@ -12,8 +12,8 @@ maintainer installs by hand. Research and recommendation: [[../research/android-
 
 ## Acceptance
 
-- [ ] `prototypes/android/`: the server as a JNI library, a WebView activity, `crates/` unchanged.
-- [ ] CI (`.github/workflows/android.yml`) builds the APK and uploads it as an artifact.
-- [ ] Open, read, edit and save a note offline, checked on an emulator in CI.
-- [ ] What Git and sync would take on Android is written down.
+- [x] `prototypes/android/`: the server as a JNI library, a WebView activity, `crates/` unchanged.
+- [x] CI (`.github/workflows/android.yml`) builds the APK and uploads it as an artifact.
+- [x] Open, read, edit and save a note offline, checked on an emulator in CI.
+- [x] What Git and sync would take on Android is written down.
 - [ ] The maintainer tried it on a phone (keyboard included) and decided on § 6 of the research note.

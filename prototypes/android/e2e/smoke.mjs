@@ -66,7 +66,8 @@ try {
   await page.getByTestId('block-text').filter({ hasText: 'Written offline' }).click()
   await page.keyboard.press('End')
   await page.keyboard.type(', then edited')
-  // Leaving the app saves at once, before the autosave pause.
+  // The edit reaches the file with the app left (by `onPause`'s save or the autosave: this
+  // does not tell them apart).
   adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
   await expect.poll(onDisk, { timeout: 30_000 }).toContain('Written offline, then edited')
 
