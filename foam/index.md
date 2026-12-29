@@ -33,7 +33,7 @@ Map of Content (MOC). Start here before product or architecture decisions.
 - [[research/plugins-and-modules|Plugins and modules (research 2026-12)]] — decided 2026-12-13 (A1a built-in modules … A7a); plugin technology A3 decided 2026-12-14 (WASM components, [[decisions/ADR-032-plugin-runtime-wasm-components|ADR-032]])
 - [[research/plugin-tech-comparison|Plugin technology comparison (spike 2026-12)]] — WASM components vs Extism vs stdio vs Rhai, measured; iframe UI bridge; decided 2026-12-14 (T1a–T7a) → [[decisions/ADR-032-plugin-runtime-wasm-components|ADR-032]] (P1–P5 decided the same day), host gated on demand ([[board/plugins-0-host|plugins-0]])
 - [[research/html-pages-and-sharing|HTML pages and sharing (research 2026-12)]] — decided 2026-12-14 (H1a–H14a) and 2026-12-15 (H15b), § Decisions → [[prd/PRD-051-html-pages-and-sharing|PRD-051]], [[decisions/ADR-033-html-pages-sandbox|ADR-033]] (accepted), cards on [[board/epic-html-pages|epic-html-pages]]
-- [[research/android-app|Android app (prototype 2026-12)]] — the server as a JNI library in the app, the SPA in a WebView, notes on the phone; Git is the gap, WebDAV / S3 recommended for sync; card [[board/android-prototype|android-prototype]], decision pending
+- [[research/android-app|Android app (prototype 2026-12)]] — the server as a JNI library in the app, the SPA in a WebView, notes on the phone; Git is the gap, WebDAV / S3 recommended for sync; card [[board/android-prototype|android-prototype]]; 2026-12-30: publish on Google Play → [[prd/PRD-055-android-app|PRD-055]]
 - Design system for UI work: root `DESIGN.md` (link, do not duplicate); the architecture rationale that used to live there is [[product/design-rationale|Design rationale]]
 
 ## Decisions (ADRs)
@@ -66,6 +66,7 @@ Index: [[decisions/index|All ADRs]]
 | [[prd/PRD-052-agents-through-fluffmind|PRD-052 Agents through Fluffmind]] | _(slices on the epic card)_ | approved (owner 2026-12-15: D1–D6, R1–R2, P1–P2; no open question); A1…A10 on [[board/epic-agent-vault-access|epic card]]; [[decisions/ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] proposed |
 | [[prd/PRD-053-git-snapshot-attribution|PRD-053 Git snapshot attribution]] | [[plans/PLAN-053-git-snapshot-attribution|PLAN-053]] | approved (maintainer 2026-12-16); snap-1…3 on [[board/epic-git-attribution|epic card]] (#363); [[decisions/ADR-035-snapshot-attribution|ADR-035]] proposed |
 | [[prd/PRD-054-note-history-and-trash|PRD-054 Note history, restore and Recently deleted]] | [[plans/PLAN-054-note-history-and-trash|PLAN-054]] | approved (maintainer 2026-12-16: QH1–QH5; 2026-12-17: H1–H8; no open question); hist-1…6 on [[board/epic-note-history|epic card]] (#368); [[decisions/ADR-036-version-store|ADR-036]] proposed |
+| [[prd/PRD-055-android-app|PRD-055 Android app on Google Play]] | [[plans/PLAN-055-android-app|PLAN-055]] | review (open decisions O1–O26); android-0…9 on [[board/epic-android|epic card]]; [[decisions/ADR-037-android-library-over-jni|ADR-037]] proposed |
 
 **Next / resume (2026-12-07):** direction B decided — [[board/epic-rust-core|epic Rust core]], first slice [[board/rust-core-r0-no-nested-git-init|R0]] is ready. Mesh (daemon + iroh) is frozen.
 
