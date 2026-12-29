@@ -25,7 +25,7 @@ enum UserEvent {
     /// Quit from the menu (Cmd-Q) or Ctrl+C in the terminal: a close like the window's button.
     Quit,
     /// A close deadline passed ([`WakeTimer`]).
-    Tick,
+    Tick(Instant),
 }
 
 /// Runs the window on `url` (the app's [`crate::desktop::app_url`]) on this thread, which
@@ -135,8 +135,8 @@ pub fn run(
             }
             | Event::UserEvent(UserEvent::Quit) => flow.request(now),
             Event::UserEvent(UserEvent::Answer(answer)) => flow.answer(&answer, now),
-            Event::UserEvent(UserEvent::Tick) => {
-                timer.fired();
+            Event::UserEvent(UserEvent::Tick(at)) => {
+                timer.fired(at);
                 flow.tick(now)
             }
             // macOS terminate (Dock Quit, logout, shutdown) skips the close above: start the
@@ -165,8 +165,8 @@ pub fn run(
         }
         *control_flow = ControlFlow::Wait;
         let tick = proxy.clone();
-        timer.arm(flow.wake_at(), move || {
-            let _ = tick.send_event(UserEvent::Tick);
+        timer.arm(flow.wake_at(), move |at| {
+            let _ = tick.send_event(UserEvent::Tick(at));
         });
     })
 }

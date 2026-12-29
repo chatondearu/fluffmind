@@ -252,14 +252,17 @@ pub struct WakeTimer {
 }
 
 impl WakeTimer {
-    /// A wake arrived, maybe before the deadline: the next [`Self::arm`] arms it again.
-    pub fn fired(&mut self) {
-        self.armed = None;
+    /// The wake armed for `at` arrived, maybe before it: the next [`Self::arm`] arms it again.
+    /// A stale wake (another deadline is armed) changes nothing, or threads would pile up.
+    pub fn fired(&mut self, at: Instant) {
+        if self.armed == Some(at) {
+            self.armed = None;
+        }
     }
 
-    /// Calls `wake` once `at` has passed; a deadline already armed is not armed again. An
-    /// earlier thread still wakes later: [`CloseFlow::tick`] ignores it.
-    pub fn arm(&mut self, at: Option<Instant>, wake: impl FnOnce() + Send + 'static) {
+    /// Calls `wake` with `at` once it has passed; a deadline already armed is not armed again.
+    /// An earlier thread still wakes later: [`CloseFlow::tick`] ignores it.
+    pub fn arm(&mut self, at: Option<Instant>, wake: impl FnOnce(Instant) + Send + 'static) {
         if at == self.armed {
             return;
         }
@@ -267,7 +270,7 @@ impl WakeTimer {
         if let Some(at) = at {
             std::thread::spawn(move || {
                 std::thread::sleep(at.saturating_duration_since(Instant::now()));
-                wake();
+                wake(at);
             });
         }
     }
@@ -667,7 +670,7 @@ mod tests {
         let at = Instant::now() + Duration::from_millis(20);
         for _ in 0..2 {
             let tx = tx.clone();
-            timer.arm(Some(at), move || tx.send(Instant::now()).unwrap());
+            timer.arm(Some(at), move |_| tx.send(Instant::now()).unwrap());
         }
         drop(tx);
         assert!(rx.recv_timeout(Duration::from_secs(5)).unwrap() >= at);
@@ -676,18 +679,27 @@ mod tests {
     }
 
     #[test]
-    fn an_early_wake_arms_the_same_deadline_again() {
+    fn an_early_wake_arms_its_deadline_again_and_a_stale_one_does_not() {
         let (tx, rx) = std::sync::mpsc::channel();
         let mut timer = WakeTimer::default();
-        let at = Instant::now() + Duration::from_millis(20);
-        for _ in 0..2 {
+        let stale = Instant::now() + Duration::from_millis(10);
+        let at = stale + Duration::from_millis(10);
+        let arm = |timer: &mut WakeTimer, at| {
             let tx = tx.clone();
-            timer.arm(Some(at), move || tx.send(()).unwrap());
-            timer.fired();
-        }
-        for _ in 0..2 {
-            rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        }
+            timer.arm(Some(at), move |woken| tx.send(woken).unwrap());
+        };
+        arm(&mut timer, stale);
+        arm(&mut timer, at);
+        // The first deadline's wake, while the second is armed: no third thread.
+        timer.fired(stale);
+        arm(&mut timer, at);
+        // The second's own wake, taken as early: armed again.
+        timer.fired(at);
+        arm(&mut timer, at);
+        drop(tx);
+        let mut woken: Vec<_> = rx.iter().collect();
+        woken.sort();
+        assert_eq!(woken, [stale, at, at]);
     }
 
     #[test]

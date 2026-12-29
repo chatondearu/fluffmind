@@ -68,7 +68,7 @@ fn work_dir_in(bases: &[PathBuf], appdir: &Path, ca: Option<&Path>) -> std::io::
     let mut failed = std::io::Error::from(std::io::ErrorKind::NotFound);
     for base in bases {
         let dir = base.join(&name);
-        match link_into(&dir, &appdir.join("usr/lib"), ca) {
+        match hold(&dir).and_then(|()| link_into(&dir, &appdir.join("usr/lib"), ca)) {
             Ok(()) => return Ok(dir),
             Err(e) => failed = e,
         }
@@ -76,8 +76,22 @@ fn work_dir_in(bases: &[PathBuf], appdir: &Path, ca: Option<&Path>) -> std::io::
     Err(failed)
 }
 
-/// Removes the work folders whose `lib` link leads nowhere: their AppImage is no longer mounted.
-/// A running instance's resolves, and a folder being made has no link yet.
+/// The file in a work folder each instance holds a shared lock on for as long as it runs: a
+/// mount made in another namespace looks gone from here, its lock does not.
+const LOCK: &str = "lock";
+
+fn hold(dir: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let lock = std::fs::File::create(dir.join(LOCK))?;
+    // A file system without locks: no lock, and nothing there is ever swept.
+    if lock.lock_shared().is_ok() {
+        std::mem::forget(lock);
+    }
+    Ok(())
+}
+
+/// Removes the work folders nobody holds whose `lib` link leads nowhere or is missing: their
+/// AppImage is gone. Without a lock file (2.0.0-rc.2), only a dead link tells.
 fn sweep(base: &Path) {
     let Ok(entries) = std::fs::read_dir(base) else {
         return;
@@ -85,20 +99,33 @@ fn sweep(base: &Path) {
     for entry in entries.flatten() {
         let dir = entry.path();
         let lib = dir.join("lib");
-        let gone = entry
+        let ours = entry
             .file_name()
             .to_string_lossy()
             .starts_with("fluffmind-")
-            && entry.file_type().is_ok_and(|t| t.is_dir())
-            && std::fs::symlink_metadata(&lib).is_ok_and(|m| m.file_type().is_symlink())
-            && matches!(lib.try_exists(), Ok(false));
-        if gone {
-            // Only the two links: a folder holding anything else stays.
-            let _ = std::fs::remove_file(lib);
-            let _ = std::fs::remove_file(dir.join("ca.pem"));
-            let _ = std::fs::remove_dir(dir);
+            && entry.file_type().is_ok_and(|t| t.is_dir());
+        if !ours || !matches!(lib.try_exists(), Ok(false)) {
+            continue;
         }
+        // Held until the folder is gone.
+        let _held = match std::fs::File::open(dir.join(LOCK)) {
+            Ok(lock) if lock.try_lock().is_ok() => Some(lock),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && is_link(&lib) => None,
+            _ => continue,
+        };
+        // Only what we make: a folder holding anything else stays.
+        for link in [lib, dir.join("ca.pem")] {
+            if is_link(&link) {
+                let _ = std::fs::remove_file(link);
+            }
+        }
+        let _ = std::fs::remove_file(dir.join(LOCK));
+        let _ = std::fs::remove_dir(dir);
     }
+}
+
+fn is_link(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink())
 }
 
 fn link_into(dir: &Path, lib: &Path, ca: Option<&Path>) -> std::io::Result<()> {
@@ -364,11 +391,26 @@ mod tests {
         link_into(&running, &appdir.join("usr/lib"), None).unwrap();
         let making = data.join("fluffmind-.mount_new");
         std::fs::create_dir_all(&making).unwrap();
+        // Another namespace's: its mount is not seen here, its lock is.
+        let elsewhere = data.join("fluffmind-.mount_elsewhere");
+        link_into(&elsewhere, &base.join("unseen/usr/lib"), None).unwrap();
+        let held = std::fs::File::create(elsewhere.join(LOCK)).unwrap();
+        held.lock_shared().unwrap();
+        // Stopped between the lock and the links.
+        let partial = data.join("fluffmind-.mount_partial");
+        std::fs::create_dir_all(&partial).unwrap();
+        std::fs::write(partial.join(LOCK), "").unwrap();
+        // Not our file: it stays, and so does its folder.
+        let foreign = data.join("fluffmind-.mount_foreign");
+        link_into(&foreign, &base.join("gone/usr/lib"), None).unwrap();
+        std::fs::write(foreign.join("ca.pem"), "mine").unwrap();
 
         let dir = work_dir_in(&[runtime.clone(), data.clone()], &appdir, None).unwrap();
         assert_eq!(dir, data.join("fluffmind-.mount_now"));
-        assert!(!dead.exists());
+        assert!(!dead.exists() && !partial.exists());
         assert!(running.exists() && making.exists());
+        assert!(is_link(&elsewhere.join("lib")));
+        assert!(foreign.join("ca.pem").exists());
         assert!(work_dir_in(&[runtime], &appdir, None).is_err());
     }
 
