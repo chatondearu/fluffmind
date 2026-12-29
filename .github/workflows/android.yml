@@ -1,0 +1,115 @@
+# The Android prototype (prototypes/android, foam/research/android-app.md): a debug APK as an
+# artifact, checked offline on an emulator. Only when the prototype changes, or by hand.
+name: Android prototype
+
+on:
+  pull_request:
+    paths:
+      - 'prototypes/android/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+          rustup target add aarch64-linux-android x86_64-linux-android
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            prototypes/android/rust/target
+          key: cargo-android-${{ hashFiles('prototypes/android/rust/Cargo.lock') }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: SPA build
+        run: pnpm --filter @fluffmind/web run generate
+
+      - name: Server library test (host)
+        run: cargo test --locked --manifest-path prototypes/android/rust/Cargo.toml
+
+      # arm64 for phones, x86_64 for the emulator below: one APK, the file tested is the file
+      # to install. The runner image ships the Android SDK and NDK.
+      - name: Server library (Android)
+        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash prototypes/android/build-rust.sh arm64-v8a x86_64
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: APK
+        working-directory: prototypes/android
+        run: |
+          gradle --no-daemon assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/fluffmind-prototype.apk"
+          {
+            echo "APK: $(stat -c %s "$RUNNER_TEMP/fluffmind-prototype.apk") bytes"
+            stat -c '%n: %s bytes' app/src/main/jniLibs/*/*.so
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: fluffmind-prototype-apk
+          path: ${{ runner.temp }}/fluffmind-prototype.apk
+          retention-days: 30
+
+      - name: Allow KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Offline smoke on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: node prototypes/android/e2e/smoke.mjs "$RUNNER_TEMP/fluffmind-prototype.apk" android-smoke
+
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-smoke
+          path: android-smoke/
+          if-no-files-found: ignore
+          retention-days: 14
