@@ -6,6 +6,10 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0-rc.3] - 2026-12-29
+
+Third release candidate of 2.0.0: fixes for the Linux AppImage and the desktop window.
+
 ### Fixed
 
 - **Linux AppImage behind a proxy**: it uses GNOME's proxy settings, or on other desktops
@@ -780,7 +784,8 @@ on a copy of your notes first, and report issues on GitHub.
 - **macOS binaries are not signed** yet: the first run needs
   `xattr -d com.apple.quarantine fluffmind` (README § Laptop).
 
-[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-rc.2...HEAD
+[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-rc.3...HEAD
+[2.0.0-rc.3]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-rc.2...v2.0.0-rc.3
 [2.0.0-rc.2]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-rc.1...v2.0.0-rc.2
 [2.0.0-rc.1]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.9...v2.0.0-rc.1
 [2.0.0-beta.9]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.8...v2.0.0-beta.9
