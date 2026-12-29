@@ -102,7 +102,8 @@ See the pull request for the run, the APK and the screenshots.
 - On an emulator in CI (`prototypes/android/e2e/smoke.mjs`, Android 15, x86-64, airplane mode): create a note, find it in
   the app's folder, end the app, read it again, edit it, leave the app, find the edit in the file; a request from
   outside the app gets 401.
-- **Not verified**: a real phone, the arm64 library, typing with an Android keyboard (the editor is
+- **Not verified**: a real phone, the arm64 library (built, never run), whether an edit survives closing the app from the
+  recents within the 1.5 s autosave pause (the emulator check does not tell the two saves apart), typing with an Android keyboard (the editor is
   `contenteditable`, where keyboards with suggestions often misbehave), a long background stay, a large vault, battery.
 
 ## 6. Recommendation
