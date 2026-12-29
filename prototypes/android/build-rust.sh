@@ -27,7 +27,9 @@ for abi in "$@"; do
   export "CARGO_TARGET_${env^^}_LINKER=$clang"
   # Android 15 devices may use 16 KB memory pages.
   export "CARGO_TARGET_${env^^}_RUSTFLAGS=-C link-arg=-Wl,-z,max-page-size=16384"
-  cargo build --release --locked --target "$target" --manifest-path rust/Cargo.toml
+  # Not --locked: the lock names fluffmind-server's version, which each release bumps. Cargo
+  # rewrites that line alone; the other versions stay as locked.
+  cargo build --release --target "$target" --manifest-path rust/Cargo.toml
   install -D "rust/target/$target/release/libfluffmind_android.so" \
     "app/src/main/jniLibs/$abi/libfluffmind_android.so"
 done

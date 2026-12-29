@@ -53,8 +53,9 @@ jobs:
       - name: SPA build
         run: pnpm --filter @fluffmind/web run generate
 
+      # Not --locked: see build-rust.sh.
       - name: Server library test (host)
-        run: cargo test --locked --manifest-path prototypes/android/rust/Cargo.toml
+        run: cargo test --manifest-path prototypes/android/rust/Cargo.toml
 
       # arm64 for phones, x86_64 for the emulator below: one APK, the file tested is the file
       # to install. The runner image ships the Android SDK and NDK.
