@@ -2,7 +2,8 @@
 
 #architecture #android #research
 
-- **Status**: prototype; recommendation in § 6 waits for the maintainer
+- **Status**: prototype; on 2026-12-30 the maintainer tried the APK (it works) and chose to publish on Google Play:
+  [[../prd/PRD-055-android-app|PRD-055]], [[../decisions/ADR-037-android-library-over-jni|ADR-037]]
 - **Date**: 2026-12-29
 - **Asked by**: maintainer: a self-contained Android app (not a client of a remote server), notes on the device,
   the existing SPA as its UI, first as a debug APK that opens, edits and saves a note offline

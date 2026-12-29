@@ -1,8 +1,8 @@
 ---
 title: "feat(android): prototype app, offline notes in a debug APK"
-status: in-review
+status: done
 priority: P2
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 ## Goal
@@ -16,4 +16,5 @@ maintainer installs by hand. Research and recommendation: [[../research/android-
 - [x] CI (`.github/workflows/android.yml`) builds the APK and uploads it as an artifact.
 - [x] Open, read, edit and save a note offline, checked on an emulator in CI.
 - [x] What Git and sync would take on Android is written down.
-- [ ] The maintainer tried it on a phone (keyboard included) and decided on § 6 of the research note.
+- [x] The maintainer tried it on a phone and decided the next step (2026-12-30): publish on Google Play,
+      [[epic-android]].
