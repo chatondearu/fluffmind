@@ -48,6 +48,8 @@ Click a tag (in a note, in the sidebar's **Tags**, or from search) to see every 
 
 ## Graph
 
+![The graph view of a small vault](/media/graph.png)
+
 **Graph** (sidebar, or `⌘K` → **Open graph view**) draws your notes as dots and their links as
 lines. Click a dot to open the note. You can filter by title or path and by tag, colour the dots by
 folder or tag, hide notes with no link, and zoom or fit the view. The same notes are listed under

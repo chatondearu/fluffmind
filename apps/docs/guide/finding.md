@@ -11,6 +11,8 @@
 
 Search looks in one vault at a time.
 
+![Searching a word in the command palette and opening the note](/media/search.gif)
+
 ## Sidebar
 
 - **Search**, **New note**, **Today's note** and **Graph**, then **Pinned** notes, the file tree

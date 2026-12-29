@@ -3,6 +3,8 @@
 A board is a Markdown note in the **Obsidian Kanban** format: columns are `##` headings, cards
 are checklist lines. It opens as a board in FluffMind and stays an ordinary file everywhere else.
 
+![A Kanban board with three columns](/media/board.png)
+
 ## Make a board
 
 There is no "New board" button: create a note, switch it to **Markdown** mode (`⌘⇧M` /
@@ -26,6 +28,8 @@ kanban-plugin: board
 Switch back to **Board**. Boards already made with Obsidian's Kanban plugin open as they are.
 
 ## Use it
+
+![Dragging a card to the next column](/media/boards.gif)
 
 - **Add card**, **Add column**, and rename a column by clicking its title.
 - Click a card to edit it. `Enter` saves, `Shift+Enter` adds a line, `Esc` cancels. Card text
