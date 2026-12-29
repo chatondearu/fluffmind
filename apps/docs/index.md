@@ -36,3 +36,5 @@ features:
     details: Troubleshooting and common questions.
     link: /guide/troubleshooting
 ---
+
+![A note in FluffMind, with the folder tree and tags](/media/note.png)

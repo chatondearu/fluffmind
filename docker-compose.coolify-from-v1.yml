@@ -1,7 +1,7 @@
 # Coolify, for a resource that ran v1 (Node + Postgres): docker-compose.coolify.yml plus the
 # v1 note volumes, mounted under /vaults (a vault may not sit inside the /data data dir).
 # Same volume names as v1, so Coolify reuses them; both images run as uid 1001.
-# Steps (dump first, migrate-from-v1, rollback): README § VPS / Coolify from v1. Once
+# Steps (dump first, migrate-from-v1, rollback): apps/docs/guide/self-hosting.md § From v1. Once
 # migrated, the resource may stay on this file.
 
 services:

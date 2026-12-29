@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="220" viewBox="0 0 720 220">
+  <rect width="720" height="220" rx="12" fill="#e8f3ea"/>
+  <circle cx="630" cy="55" r="30" fill="#f6c453"/>
+  <g stroke="#3f7d55" stroke-width="6" fill="none" stroke-linecap="round">
+    <path d="M140 165V95M140 120l-28-18M140 135l30-20M320 165V75M320 100l-32-16M320 122l34-22M500 165v-60M500 130l-26-14M500 120l24-18"/>
+  </g>
+  <g fill="#e2604a">
+    <circle cx="112" cy="102" r="13"/><circle cx="170" cy="115" r="13"/><circle cx="288" cy="84" r="13"/><circle cx="354" cy="100" r="13"/><circle cx="330" cy="68" r="11"/>
+  </g>
+  <g fill="#5aa46f">
+    <ellipse cx="500" cy="100" rx="30" ry="18"/><ellipse cx="474" cy="116" rx="20" ry="12"/><ellipse cx="524" cy="102" rx="20" ry="12"/>
+  </g>
+  <g fill="#b9704a">
+    <path d="M90 165h100l-12 40H102zM270 165h100l-12 40H282zM450 165h100l-12 40H462z"/>
+  </g>
+</svg>
