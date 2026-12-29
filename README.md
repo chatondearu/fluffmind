@@ -14,7 +14,8 @@ search, a link graph, access for AI agents, and accounts when you want them.
 - **One binary** for a laptop (no account) or a server (teams, per-vault access). No Node,
   database or Git needed.
 - **Sync when you want it:** Git, GitHub, WebDAV or S3. Keep a backup of your notes all the same.
-- **AI-ready:** MCP, a command line and a skill, off until you allow it for a vault.
+- **AI-ready:** MCP, a command line and a skill. Over the network, agents need a token and are off
+  until you allow them for a vault; local stdio MCP (`fluffmind mcp`) needs no token and can write.
 
 ## Quick start
 
@@ -35,8 +36,8 @@ The builds are not signed yet: on macOS, use Homebrew or run
 Run anyway.
 
 The first run creates a vault in `~/Documents/FluffMind/notes`; `--vault ~/notes` opens a folder
-you already have. With no lock, FluffMind only answers your own computer. Every system, updates,
-start at login and uninstall:
+you already have. With no lock, FluffMind only answers your own computer. Every system, updates
+and start at login:
 [Getting started](https://chatondearu.github.io/fluffmind/docs/guide/getting-started).
 
 ### VPS
