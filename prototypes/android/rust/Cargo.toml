@@ -1,0 +1,28 @@
+# Prototype (foam/research/android-app.md). Its own workspace: never a member of the root one,
+# never a dependency of crates/*.
+[workspace]
+
+[package]
+name = "fluffmind-android"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+# Only a cdylib: cargo skips LTO for a library that is also an rlib.
+crate-type = ["cdylib"]
+
+[dependencies]
+axum = "0.8"
+fluffmind-server = { path = "../../../crates/fluffmind-server" }
+# The version the server already pulls in on Android (rustls-platform-verifier).
+jni = "0.22"
+tokio = { version = "1", features = ["rt-multi-thread", "net"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+# Same as the product's release profile (root Cargo.toml).
+[profile.release]
+strip = true
+lto = "thin"
