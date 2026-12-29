@@ -18,6 +18,7 @@ export default defineConfig({
       {
         text: 'Start here',
         items: [
+          { text: 'Install', link: '/guide/install' },
           { text: 'Getting started', link: '/guide/getting-started' },
           { text: 'Coming from Obsidian or Notion', link: '/guide/coming-from' },
         ],

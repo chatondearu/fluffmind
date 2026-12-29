@@ -3,11 +3,11 @@
 ## The app does not start
 
 - **macOS says it "cannot be verified".** The build is not signed. Install with
-  [Homebrew](./getting-started#_1-install), or remove the quarantine mark once:
+  [Homebrew](./install#homebrew), or remove the quarantine mark once:
   `xattr -dr com.apple.quarantine fluffmind Fluffmind.app`.
 - **Windows SmartScreen warns.** **More info → Run anyway.**
 - **Linux: "libwebkit2gtk-4.1.so.0: cannot open shared object file".** Install WebKitGTK 4.1, or
-  use the plain `linux-x64` archive ([Linux](./getting-started#linux)).
+  use the plain `linux-x64` archive ([Linux](./install#linux)).
 - **Linux, NVIDIA on Wayland: the window dies with "Error 71 (Protocol error) dispatching to
   Wayland display".** FluffMind turns NVIDIA's explicit sync off there by setting
   `__NV_DISABLE_EXPLICIT_SYNC=1` before the window starts. A value you set yourself wins: if the
