@@ -246,7 +246,9 @@ async function appimage(stage, out) {
     execFileSync('patchelf', ['--set-rpath', up ? `$ORIGIN/${up}` : '$ORIGIN', file], { stdio: 'inherit' })
   }
 
-  // GTK's file chooser aborts without its schemas; the machine's own come first.
+  // GTK's file chooser and GNOME's proxy module abort without their schemas; the machine's own
+  // come first.
+  assert.ok(existsSync('/usr/share/glib-2.0/schemas/org.gnome.system.proxy.gschema.xml'), 'proxy schema')
   const schemas = join(dir, 'usr/share/glib-2.0/schemas')
   mkdirSync(schemas, { recursive: true })
   execFileSync('glib-compile-schemas', ['--targetdir', schemas, '/usr/share/glib-2.0/schemas'], { stdio: 'inherit' })

@@ -62,6 +62,8 @@ seen = []
 threading.Thread(target=tunnel, args=(listener, seen), daemon=True).start()
 # Before GIO is loaded: libproxy reads the environment.
 os.environ["https_proxy"] = f"http://127.0.0.1:{listener.getsockname()[1]}"
+# As AppRun does: the GNOME proxy module aborts without its schema, and a bare image has none.
+os.environ["XDG_DATA_DIRS"] = "/usr/local/share:/usr/share:" + os.path.join(appdir, "usr/share")
 
 gio = ctypes.CDLL(os.path.join(appdir, "usr/lib/libgio-2.0.so.0"))
 gio.g_socket_client_new.restype = ctypes.c_void_p
