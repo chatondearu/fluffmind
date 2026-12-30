@@ -317,14 +317,28 @@ jobs:
           fi
           pnpm exec playwright test -c e2e/parity $update
 
+      # Keep Apache's Depth: 1 fallback in the Rust and UI tests and the main benchmark.
+      # Exercise a server that accepts Depth: infinity on PRs, with HTTPS and a temporary CA.
+      - name: Start blood-dav for the PR sync benchmark
+        if: github.event_name == 'pull_request'
+        id: dav
+        uses: blood-labs/setup-blood-dav@31316a22d10d8d89a141b58aef4547dc65cf6c3f
+        with:
+          auth: basic
+          username: fluffmind
+          password: webdav-ci-password
+
       # PRD-050 § Success metrics: a 5 000-note first sync, then an idle run under 10 s that
-      # writes nothing (asserted), against the WebDAV container.
+      # writes nothing (asserted).
       - name: Sync bench (5 000 notes, WebDAV)
         env:
-          FLUFFMIND_TEST_WEBDAV_URL: http://127.0.0.1:8081/
+          FLUFFMIND_TEST_WEBDAV_URL: ${{ steps.dav.outputs.url || 'http://127.0.0.1:8081/' }}
           FLUFFMIND_TEST_WEBDAV_USER: fluffmind
           FLUFFMIND_TEST_WEBDAV_PASSWORD: webdav-ci-password
-        run: node scripts/sync-bench.mjs target/debug/fluffmind
+          DAV_CA: ${{ steps.dav.outputs.ca-file }}
+        run: |
+          if [ -n "$DAV_CA" ]; then export SSL_CERT_FILE="$DAV_CA"; fi
+          node scripts/sync-bench.mjs target/debug/fluffmind
 
       - name: Summary
         if: always()

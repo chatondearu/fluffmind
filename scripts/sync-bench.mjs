@@ -2,7 +2,7 @@
 // PRD-050 § Success metrics (card sync-6): a 5 000-note vault (200 folders) syncs to WebDAV for
 // the first time, then an idle run (nothing changed) must take under 10 s and write nothing.
 // Usage: node scripts/sync-bench.mjs <fluffmind binary>, with FLUFFMIND_TEST_WEBDAV_URL, _USER and
-// _PASSWORD set (CI job `parity-ui`: the Apache container). Prints the timings; exits 1 when the
+// _PASSWORD set (CI job `parity-ui`). Prints the timings; exits 1 when the
 // idle run breaks the metric.
 import assert from 'node:assert/strict'
 import { mkdirSync, writeFileSync } from 'node:fs'
