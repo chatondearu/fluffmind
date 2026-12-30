@@ -136,7 +136,8 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   (so serve a LAN/VPS bind over HTTPS). Cookies ignore the port (ADR-037 §§ 13–16, card android-12):
   the shell and every document it frames send COEP `credentialless` (`spa::EMBEDDER_POLICY`; a new
   framed route needs it), a WebKit user agent also gets https-only `img-src` / `media-src`, and no
-  image is bound to another loopback port (`editor-blocks` `loopback.ts`).
+  image is bound to another loopback port (`editor-blocks` `loopback.ts`). `crossorigin` gets past
+  that policy: HTML drawn from note content must drop it (`MermaidBlock.vue` `dompurifyConfig`).
   Every route except `/health`, `/login` and the PWA files needs a
   session or the bearer token; a page request gets the binary's own lock page (401), never
   the SPA (`lock.html`, the prototype's lock card since UI-8: 6 PIN digit fields, Show/Hide,

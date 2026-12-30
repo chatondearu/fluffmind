@@ -6,6 +6,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import path from 'node:path'
+import { devices } from '@playwright/test'
 import { expect, freePort, test } from './parity'
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
@@ -173,6 +174,20 @@ for (const engine of ['chromium', 'firefox', 'webkit'] as const) {
         ...diagrams.map(diagram),
         '',
       ].join('\n\n'))
+      // Labels of other diagram kinds. No count asserted: only what they request matters.
+      const kinds = [
+        ['sequence', (html: string) => `sequenceDiagram\n  participant A as ${html}\n  A->>A: ${html}`],
+        ['state', (html: string) => `stateDiagram-v2\n  state "${html}" as A\n  [*] --> A`],
+        ['class', (html: string) => `classDiagram\n  class A["${html}"]`],
+        ['mindmap', (html: string) => `mindmap\n  root["${html}"]`],
+        ['block', (html: string) => `block-beta\n  A["${html}"]`],
+        ['kanban', (html: string) => `kanban\n  todo["${html}"]\n    one["${html}"]`],
+        ['markdown', (html: string) => `flowchart TD\n  A["\`${html}\`"]`],
+        ['edge', (html: string) => `flowchart TD\n  A -->|"${html}"| B`],
+      ] as const
+      writeFileSync(path.join(vault, 'kinds.md'), kinds
+        .map(([kind, source]) => diagram(source(img(at(`kind-${kind}.png`)))))
+        .join('\n\n'))
       writeFileSync(path.join(vault, 'diagrams.html'), `<!doctype html>
 <style>@import url('${at('page-style.css')}');</style>
 <link rel="stylesheet" crossorigin="use-credentials" href="${at('page-link.css')}">
@@ -180,7 +195,10 @@ for (const engine of ['chromium', 'firefox', 'webkit'] as const) {
 ${img(at('page-image.png'))}
 `)
 
-      const page = await (await browser.newContext()).newPage()
+      // The engine's own user agent (the project's says Chrome, and the binary picks the page's
+      // policy by it); Firefox and WebKit know no clipboard permission.
+      const device = { chromium: 'Desktop Chrome', firefox: 'Desktop Firefox', webkit: 'Desktop Safari' }[engine]
+      const page = await (await browser.newContext({ userAgent: devices[device]!.userAgent, permissions: [] })).newPage()
       expect((await page.request.post(`${url}/login`, { data: { secret: 'fluffmind' } })).status()).toBe(200)
       await expect.poll(async () => (await page.request.get(`${url}/api/notes/diagrams?vault=handbook`)).status()).toBe(200)
       await expect.poll(async () => (await (await page.request.get(`${url}/api/pages?vault=handbook`)).json()).pages.length).toBeGreaterThan(0)
@@ -189,6 +207,8 @@ ${img(at('page-image.png'))}
       // Soft: one run reports every request, whatever one diagram does.
       await expect.soft(page.locator('svg[id^="mermaid-"]').filter({ visible: true })).toHaveCount(diagrams.length, { timeout: 30_000 })
       await page.waitForTimeout(3000)
+      await page.goto(`${url}/v/handbook/n/kinds`)
+      await page.waitForTimeout(5000)
       await page.goto(`${url}/v/handbook/p/diagrams.html`)
       await expect.soft(page.frameLocator('[data-testid="html-page-frame"]').getByRole('heading', { name: 'Sandboxed page' })).toBeVisible()
       await page.waitForTimeout(2000)
