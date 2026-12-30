@@ -1,5 +1,5 @@
 ---
-title: "fix(security): unproven review minors of the loopback cookie change (PR 442)"
+title: "fix(security): review minors of the loopback cookie change and of export / import (PR 442, 443)"
 status: backlog
 priority: P3
 updated: 2026-12-30
@@ -18,6 +18,13 @@ Prove or dismiss the two non-blocking findings of the review of PR 442, and fix 
 - On WebKit, `img-src https:` still allows `https://127.0.0.1:<port>` from a Mermaid label. It needs a loopback
   certificate the machine trusts.
 
+## Also: minors of the review of PR 443 (export and import)
+
+- Export downloads are not limited: one zip is built at a time, but any number of finished ones can be streaming,
+  each holding its temp file in the data dir.
+- An entry refused after its folders were made leaves them behind, empty.
+
 ## Acceptance
 
 - [ ] Each finding is reproduced in a browser and fixed with a test, or closed here with what shows it does not happen.
+- [ ] The two export / import minors are fixed with a test, or closed here with why they stay.

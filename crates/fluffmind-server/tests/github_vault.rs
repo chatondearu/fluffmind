@@ -620,6 +620,38 @@ async fn uploads_keep_a_github_vault_within_its_tree_caps() {
     );
 }
 
+/// Card android-3: an import never takes the tree over its caps, whatever its entries are
+/// named (here in the zip format's old code page: 0x82 is `é`).
+#[tokio::test]
+async fn an_import_keeps_a_github_vault_within_its_tree_caps() {
+    let f = fixture_with(Duration::ZERO, Some((22 + 1024, 3)));
+    f.clone("notes", "auto").await;
+    tokio::task::yield_now().await;
+    f.git_status("notes", "check").await;
+    let import = |len: usize| {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("cafX.md", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut zip, &vec![b'x'; len]).unwrap();
+        let mut zip = zip.finish().unwrap().into_inner();
+        for i in 0..zip.len() - 4 {
+            if &zip[i..i + 4] == b"cafX" {
+                zip[i + 3] = 0x82;
+            }
+        }
+        let request = Request::post("/api/vaults/notes/import")
+            .header(header::CONTENT_TYPE, "application/octet-stream")
+            .body(Body::from(zip))
+            .unwrap();
+        f.app.clone().oneshot(request)
+    };
+    let refused = import(2048).await.unwrap();
+    assert_eq!(refused.status(), StatusCode::INSUFFICIENT_STORAGE);
+    assert!(!f.path("vaults/notes/café.md").exists());
+    assert_eq!(import(8).await.unwrap().status(), StatusCode::OK);
+    assert!(f.path("vaults/notes/café.md").exists());
+}
+
 fn no_private_key_answered(f: &Fixture, private: &str) {
     let body: Vec<&str> = private
         .lines()

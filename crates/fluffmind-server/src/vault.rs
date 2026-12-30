@@ -2343,7 +2343,13 @@ impl Vault {
 
     /// `assertWithinContentRoots` of the Node server, for every mutation (reads of a note
     /// outside the roots are already "not found": the index never sees it).
-    pub(crate) fn writable(&self, rel: &str) -> Result<(), VaultError> {
+    /// Whether this very path, spaces and all, is inside the content roots: for a caller that
+    /// uses the path as it is (an export, an import). `writable` judges the trimmed one.
+    pub(crate) fn in_roots(&self, rel: &str) -> bool {
+        in_content_roots(rel, &self.content_roots)
+    }
+
+    fn writable(&self, rel: &str) -> Result<(), VaultError> {
         if in_content_roots(rel.trim(), &self.content_roots) {
             return Ok(());
         }

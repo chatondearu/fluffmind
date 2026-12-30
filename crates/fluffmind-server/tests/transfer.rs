@@ -445,4 +445,40 @@ async fn each_vault_exports_its_own_files_and_content_roots_bound_both_ways() {
         json!([{ "path": "new.md", "reason": "outside-roots" }])
     );
     assert!(!two.join("new.md").exists());
+
+    // A name is judged as it is written: a space is part of it, never trimmed away.
+    put(&two, " docs/secret.md", b"not the vault's");
+    put(&two, "docs ", b"not the vault's");
+    assert_eq!(
+        names(export(&app, "two").await),
+        ["docs/new.md", "docs/two.md"]
+    );
+    let zip = zip_of(&[(" docs/x.md", b"out"), ("docs /x.md", b"out")]);
+    let (_, report) = import(&app, "two", zip).await;
+    assert_eq!(
+        report["refused"],
+        json!([
+            { "path": " docs/x.md", "reason": "outside-roots" },
+            { "path": "docs /x.md", "reason": "outside-roots" },
+        ])
+    );
+    assert!(!two.join(" docs/x.md").exists() && !two.join("docs /x.md").exists());
+}
+
+/// A name in the zip format's old code page (0x82 is `é`), as old Windows zips write it.
+#[tokio::test]
+async fn a_name_in_the_old_code_page_is_written_as_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut zip = zip_of(&[("cafX.md", b"x")]);
+    // The local header and the central one.
+    let found: Vec<usize> = (0..zip.len() - 4)
+        .filter(|&i| &zip[i..i + 4] == b"cafX")
+        .collect();
+    assert_eq!(found.len(), 2);
+    for i in found {
+        zip[i + 3] = 0x82;
+    }
+    let (status, report) = import(&app(dir.path()), "default", zip).await;
+    assert_eq!(status, StatusCode::OK, "{report}");
+    assert_eq!(report["added"], json!(["café.md"]));
 }
