@@ -31,6 +31,7 @@ use serde_json::json;
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use tokio_stream::StreamExt;
 use tokio_util::io::ReaderStream;
+use zip::read::ZipFile;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
@@ -120,7 +121,7 @@ struct Listing {
 /// Why an export cannot be made whole: it is refused rather than cut short.
 enum Incomplete {
     Io(std::io::Error),
-    /// A file whose name is not UTF-8 would be left out silently.
+    /// A file whose name is not UTF-8 would be left out silently. Its path in the vault.
     Name(PathBuf),
 }
 
@@ -147,7 +148,19 @@ impl From<Incomplete> for ApiError {
 
 /// Whether a vault path is part of the vault's export, and may be written by an import.
 fn in_scope(vault: &Vault, rel: &str) -> bool {
-    vault.writable(rel).is_ok()
+    vault.in_roots(rel)
+}
+
+/// An entry's name as `unpack` writes it, for whoever judges the entry before that: UTF-8
+/// (with the flag or not, as macOS writes it), else the zip format's old code page.
+fn entry_name<R: Read + ?Sized>(entry: &ZipFile<'_, R>) -> String {
+    match std::str::from_utf8(entry.name_raw()) {
+        Ok(name) => name.to_string(),
+        Err(_) => entry.name().map_or_else(
+            |_| String::from_utf8_lossy(entry.name_raw()).into_owned(),
+            |name| name.into_owned(),
+        ),
+    }
 }
 
 fn list(vault: &Vault) -> Result<Listing, Incomplete> {
@@ -167,7 +180,9 @@ fn list(vault: &Vault) -> Result<Listing, Incomplete> {
                 if entry.file_name().to_string_lossy().starts_with('.') {
                     continue;
                 }
-                return Err(Incomplete::Name(entry.path()));
+                let path = entry.path();
+                let inside = path.strip_prefix(root).unwrap_or(Path::new("?"));
+                return Err(Incomplete::Name(inside.to_path_buf()));
             };
             if sync_excluded(&name) {
                 continue;
@@ -437,25 +452,27 @@ async fn import(
             .map_err(internal)?;
             archive = back;
             if count > 0
-                && !snapshot
-                    .tree_room_for(bytes, count)
-                    .await
-                    .map_err(internal)?
+                && !snapshot.tree_room_for(bytes, count).await.map_err(|e| {
+                    // Git's words name folders of the server: for its log only.
+                    eprintln!("fluffmind: import: {e}");
+                    internal("Could not check the size of the repository")
+                })?
             {
                 return Ok(tree_limit());
             }
         }
         let writing = vault.clone();
-        let (report, written) = tokio::task::spawn_blocking(move || {
-            let done = unpack(&writing, archive, limits);
-            drop(held);
-            done
+        let (report, written, held) = tokio::task::spawn_blocking(move || {
+            let (report, written) = unpack(&writing, archive, limits);
+            (report, written, held)
         })
         .await
         .map_err(internal)?;
+        // Counted before the lock goes: no upload or commit comes between (`tree_room`).
         for (path, size) in &written {
             snapshot.tree_uploaded(path, *size).await;
         }
+        drop(held);
         if !written.is_empty() {
             vault.rescan();
             let paths = written.into_iter().map(|(path, _)| path);
@@ -503,10 +520,7 @@ fn additions(vault: &Vault, archive: &mut ZipArchive<Budget>, limits: Limits) ->
             continue;
         };
         let size = entry.size();
-        let Some(rel) = std::str::from_utf8(entry.name_raw())
-            .ok()
-            .and_then(|name| entry_path(vault, name).ok())
-        else {
+        let Ok(rel) = entry_path(vault, &entry_name(&entry)) else {
             continue;
         };
         if entry.is_dir() || size > limits.file {
@@ -715,17 +729,8 @@ fn unpack(
     let mut total = 0u64;
     for index in 0..archive.len() {
         let (name, is_dir, mode) = match archive.by_index_raw(index) {
-            // A UTF-8 name without the flag (macOS) is still UTF-8.
             Ok(entry) => (
-                std::str::from_utf8(entry.name_raw()).map_or_else(
-                    |_| {
-                        entry.name().map_or_else(
-                            |_| String::from_utf8_lossy(entry.name_raw()).into_owned(),
-                            |name| name.into_owned(),
-                        )
-                    },
-                    str::to_string,
-                ),
+                entry_name(&entry),
                 entry.is_dir(),
                 entry.unix_mode().map_or(0, |mode| mode & 0o170_000),
             ),
