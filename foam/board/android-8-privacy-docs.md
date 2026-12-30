@@ -16,7 +16,7 @@ What Play requires to be said is written, true of the built app, and reachable f
 
 - Privacy policy, a page of the docs site (O23): where notes are, what leaves the phone and to whom (the user's own
   sync target and FluffMind servers: notes, attachments, the password once at sign-in, the phone's name), what is kept
-  on the phone (sync secrets, server credential), no analytics, no account of ours, how to delete and how to revoke a
+  on the phone (sync secrets, server credential, the unsaved text of a remote note until saved or discarded), no analytics, no account of ours, how to delete and how to revoke a
   lost phone. Linked in the app.
 - A draft of the Data safety answers, "no data collected or shared" (O24), with the reason for each, for the maintainer
   to enter. **The maintainer reads Play's definitions before submitting: it is a legal statement of the

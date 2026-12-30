@@ -6,8 +6,7 @@ updated: 2026-12-30
 blocked_by: [android-0-play-console, android-2-signing-bundle, android-3-export-import, android-4-attachments, android-5-sync-tls, android-6-sync-open-leave, android-7-phone-ui, android-8-privacy-docs, android-10-vaults, android-11-remote-servers]
 ---
 
-Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] · decisions O19, O20, O25; open: O32 (app
-access).
+Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] · decisions O19, O20, O25, O32.
 
 ## Goal
 
@@ -31,7 +30,8 @@ CI:
 
 Maintainer:
 
-- [ ] Listing, content rating, target audience, ads, app access (O32), foreground service declaration if asked, and
+- [ ] Listing, content rating, target audience, ads, app access ("no account needed; the
+      sign-in is to the user's own server", O32), foreground service declaration if asked, and
       data safety completed.
 - [ ] Bundle uploaded to internal testing; the pre-launch report has no crash and no policy warning left unanswered.
 - [ ] Promoted to production and approved.

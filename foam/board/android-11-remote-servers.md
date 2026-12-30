@@ -6,8 +6,9 @@ updated: 2026-12-30
 blocked_by: [android-5-sync-tls, android-6-sync-open-leave, android-7-phone-ui]
 ---
 
-Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] · decision O10
-([[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]]); open: O28 (unsaved edit when Android ends the app).
+Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] · decisions O10, O28
+([[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]],
+[[../decisions/ADR-037-android-library-over-jni|ADR-037]] § 12).
 
 ## Goal
 
@@ -22,8 +23,9 @@ The phone reads and writes the vaults of the user's FluffMind servers.
   cached.
 - Coming back to the foreground checks the servers again, reopens the live updates and retries an unsaved edit.
 - Saves in flight when the user leaves are covered by the leave service.
-- The unsaved edit of an ended app per O28 (recommended: that note's unsent text is kept on the phone until saved or
-  discarded).
+- The **unsaved text** of a remote note or board is kept in private storage until saved or discarded, with what a
+  later save needs to stay conditional, so it survives Android ending the app (O28). Phone only: desktop is unchanged.
+  It is not an offline copy: nothing else of the note is kept, and nothing is browsable offline.
 - "Open in browser" links to the server's own settings leave the app.
 
 ## Acceptance
@@ -37,7 +39,9 @@ CI:
 - [ ] Emulator: revoke the device on the server: the app says "Sign in again".
 - [ ] Emulator: edit then HOME: the edit reaches the server.
 - [ ] Host test: the device name comes from the platform.
-- [ ] With O28 b): kill the app with an unsaved edit; the text is offered again at the next start.
+- [ ] Emulator: kill the app with an unsaved edit; the text is offered again at the next start.
+- [ ] Once saved or discarded, the kept text is gone from the app's storage; a note with no unsaved edit leaves none.
+- [ ] A kept text whose note changed on the server is a conflict, not an overwrite.
 
 Phone:
 

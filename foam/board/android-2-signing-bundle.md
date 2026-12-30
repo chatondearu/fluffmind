@@ -6,9 +6,8 @@ updated: 2026-12-30
 blocked_by: [android-1-product-project]
 ---
 
-Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] · decisions O15, O18–O21
-([[../decisions/ADR-038-android-release-signing|ADR-038]]); open: O29 (private repository), O30 (how CI gets the upload
-key), O31 (test builds).
+Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] · decisions O15, O18–O21,
+O29–O31 ([[../decisions/ADR-038-android-release-signing|ADR-038]]).
 
 ## Goal
 
@@ -22,7 +21,10 @@ with the same app signature.
 - CI, on a version tag: a job with no secret builds the unsigned bundle; a job in a protected environment, after the
   maintainer's approval, signs it with the upload key and checks the signer's certificate fingerprint. The signing job
   builds no project code; its actions are pinned. No key, keystore or password in this repository; pull requests from
-  forks get no secret. The app signing key is never a CI input.
+  forks get no secret. The app signing key is never a CI input. The upload keystore and its password are secrets of
+  the protected environment (O30): CI has no access to the private repository.
+- No stable debug key (O31): CI debug APKs keep a new key each run; lasting tests use Play internal testing or an APK
+  the maintainer signs.
 - A script the maintainer runs on their machine: builds the APK from the tag, decrypts the app signing key only for the
   signing step, leaves no clear copy behind, checks the certificate fingerprint of the result.
 - Both certificates' SHA-256 fingerprints committed (public values).
@@ -47,8 +49,9 @@ Maintainer:
 
 - [ ] Before making keys: the checks of ADR-038 § Consequences (post-quantum sops / age, backup recipient, Play's key
       requirements).
-- [ ] App signing key made, encrypted (sops / age, offline backup key) into the private repository; a restore with the
-      backup key tried; given to Play App Signing with PEPK.
+- [ ] A new private repository of the organisation created, for release keys only (O29).
+- [ ] App signing key made, encrypted (sops / age, offline backup key) into that repository; a restore with the backup
+      key tried; given to Play App Signing with PEPK.
 - [ ] Upload key made; protected environment with required approval and tag rule; its secrets set (never in chat).
 - [ ] The bundle of a test tag is accepted by the Console; the fingerprints the Console shows match the committed ones.
 - [ ] The APK built by the script is attached to a test release.

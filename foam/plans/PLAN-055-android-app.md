@@ -11,8 +11,7 @@ Turn the prototype into the published app: a product project, signed releases (P
 import, attachments, WebDAV / S3 sync, several vaults, remote servers, phone-only UI, privacy documents, then the Play
 release. Ships in 2.1.
 
-PRD-055 O1–O26 are decided. O27–O32 are open: the plan describes their recommended option, and an answer that differs
-changes that card first.
+PRD-055 O1–O32 are decided. The PRD's approval is the maintainer's: cards move to `ready` then.
 
 ## Constraints (from ADRs)
 
@@ -21,7 +20,7 @@ changes that card first.
 | [[../decisions/ADR-021-rust-core-single-binary\|ADR-021]] | One server; no second implementation of vault rules in Kotlin |
 | [[../decisions/ADR-037-android-library-over-jni\|ADR-037]] (proposed) | Server as a library in the app process, WebView on loopback, always locked, small JNI surface, two permissions |
 | [[../decisions/ADR-038-android-release-signing\|ADR-038]] (proposed) | CI holds only the upload key; build without secrets, sign in the approved job; APK signed by the maintainer |
-| [[../decisions/ADR-025-remote-servers-local-proxy\|ADR-025]] | The local server is the only client of a remote; HTTPS; no cached note; device credential never sent to the page |
+| [[../decisions/ADR-025-remote-servers-local-proxy\|ADR-025]] | The local server is the only client of a remote; HTTPS; no cached note (on the phone, only unsaved text is kept: ADR-037 § 12); device credential never sent to the page |
 | [[../decisions/ADR-031-modules-and-sync-engine\|ADR-031]] | Sync goes through the engine and its guards; one two-way source; module routes 404 when off |
 | [[../decisions/ADR-026-vault-attachments\|ADR-026]] / [[../decisions/ADR-029-attachments-next-to-notes\|ADR-029]] | Attachment writes go through the existing routes (sniffed, capped, never overwriting) |
 | [[../decisions/ADR-036-version-store\|ADR-036]] | A delete still goes through the trash |
@@ -39,23 +38,49 @@ In: the PRD's requirements. Out: its non-goals.
 One PR per row (android-0 and part of android-9 are maintainer steps without a PR). Order is the merge order; rows with
 the same "After" may run in parallel. Card numbers are names, not the order.
 
-| # | Card | What it delivers | After | Decisions (open in bold) |
+| # | Card | What it delivers | After | Decisions |
 | - | ---- | ---------------- | ----- | ------------------------ |
 | 0 | [[../board/android-0-play-console\|android-0]] | Organisation account, verification, app entry (maintainer) | — | O17 |
 | 1 | [[../board/android-1-product-project\|android-1]] | Product project: API 36, 16 KB, back gesture, logs, locked build, CI | — | O14, O16, O22 |
-| 2 | [[../board/android-2-signing-bundle\|android-2]] | Keys, version code, signed bundle, signed APK | 1 | O15, O18–O21, **O29–O31** |
+| 2 | [[../board/android-2-signing-bundle\|android-2]] | Keys, version code, signed bundle, signed APK | 1 | O15, O18–O21, O29–O31 |
 | 3 | [[../board/android-3-export-import\|android-3]] | Export and import | 1 | O6–O8 |
 | 4 | [[../board/android-4-attachments\|android-4]] | Picker, camera, open, save | 1, 3 | O12, O13 |
 | 5 | [[../board/android-5-sync-tls\|android-5]] | HTTPS from the server, WebDAV / S3 usable | 1 | O3–O5 |
 | 6 | [[../board/android-6-sync-open-leave\|android-6]] | Sync on open and on leave, the short service | 5 | O1, O2 |
 | 7 | [[../board/android-7-phone-ui\|android-7]] | The platform flag; only controls that work | 1 | O11 |
-| 8 | [[../board/android-10-vaults\|android-10]] | Several vaults | 3, 7 | O9, **O27** |
-| 9 | [[../board/android-11-remote-servers\|android-11]] | Remote servers | 5, 6, 7 | O10, **O28** |
+| 8 | [[../board/android-10-vaults\|android-10]] | Several vaults | 3, 7 | O9, O27 |
+| 9 | [[../board/android-11-remote-servers\|android-11]] | Remote servers | 5, 6, 7 | O10, O28 |
 | 10 | [[../board/android-8-privacy-docs\|android-8]] | Privacy policy, data safety, licences, user guide | 3–7, 10, 11 | O23, O24, O26 |
-| 11 | [[../board/android-9-play-release\|android-9]] | Listing, internal testing, phone pass, production, 2.1 | 0, 2–8, 10, 11 | O25, **O32** |
+| 11 | [[../board/android-9-play-release\|android-9]] | Listing, internal testing, phone pass, production, 2.1 | 0, 2–8, 10, 11 | O25, O32 |
 
 android-0 starts first: account and verification delays are outside our control. android-2 and android-3 come before
 anyone keeps real notes in the app.
+
+## Start order
+
+Once PRD-055 is approved. A card can start when the cards in its "After" column are merged.
+
+**No maintainer step needed to start or merge**, in this order:
+
+1. android-1 (nothing before it).
+2. android-3, android-5, android-7 (in parallel, after 1).
+3. android-4 (after 3), android-6 (after 5).
+4. android-10 (after 3 and 7), android-11 (after 5, 6 and 7).
+
+android-2's code and CI acceptance (release build, version code, signing job and APK script tried with throwaway keys)
+can start after android-1, beside step 2; the card is not `done` before the maintainer's keys.
+
+**Waits for a maintainer step:**
+
+| What | Waits for |
+| ---- | --------- |
+| android-0 | Maintainer only; **can start now**, no card before it |
+| Real app signing key (android-2) | The new private repository (O29, the maintainer creates it) and the checks of ADR-038 § Consequences |
+| PEPK enrolment, package registration (android-0, android-2) | The app entry in the Play Console and the app signing key |
+| Signed bundle from CI (android-2) | The upload key, the protected environment and its secrets (O30) |
+| android-8 `done` | The maintainer approves the policy and reads Play's definitions; its draft can be written after its "After" cards |
+| android-9 | The Play Console (android-0), the keys (android-2) and every other card |
+| Phone checks of any card | A real device, by the maintainer |
 
 ## Technical approach
 
@@ -101,7 +126,7 @@ Each card splits its acceptance:
 | Risk | Mitigation |
 | ---- | ---------- |
 | Android cuts the work on leave (freeze, network), longer with several vaults | The short service with its limit; an interrupted run is re-planned; measured on the phone before release |
-| A remote edit not yet sent is lost when Android ends the app | O28 |
+| A remote edit not yet sent is lost when Android ends the app | Its unsaved text is kept on the phone until saved or discarded (O28) |
 | Notes lost: uninstall, or a changed signature | Export before real use; one signature everywhere; the store text and guide say uninstall deletes notes |
 | A remote server older or newer than the app (Play updates the app by itself) | The API handshake marks it incompatible; the guide says to update the server |
 | Play rules move | Every requirement is re-checked in android-9 before submission |

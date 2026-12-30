@@ -1,6 +1,6 @@
 # ADR-038 — Android release signing: the maintainer holds the app signing key, CI holds only an upload key
 
-- **Status**: proposed (maintainer's decisions O17–O20 of 2026-12-30; open: PRD-055 O29–O31)
+- **Status**: proposed (maintainer's decisions O17–O20 and O29–O31 of 2026-12-30)
 - **Date**: 2026-12-30
 - **Tags**: #architecture #android #security #release
 - **PRD**: [[../prd/PRD-055-android-app|PRD-055]]
@@ -16,10 +16,12 @@ repository is public. The method follows the maintainer's nomorecallcenter proje
 
 1. **App signing key**: made by the maintainer, on their machine. It signs what users install. It is stored encrypted
    with sops to age recipients, post-quantum from the start, plus an offline backup key. The encrypted file lives in a
-   **private** repository, never in this one (which one: PRD-055 O29).
+   **new private repository of the organisation, for release keys only**, which the maintainer creates (O29), never in
+   this one.
 2. **Play App Signing** gets that key from the maintainer, wrapped with Google's PEPK tool; Google does not generate
    one.
-3. **Upload key**: a separate key. CI signs the Play bundle with it and with nothing else.
+3. **Upload key**: a separate key. CI signs the Play bundle with it and with nothing else. Its keystore and password
+   are secrets of the protected environment (O30); CI has no access to the private repository.
 4. **CI**: a job **without secrets** builds the unsigned bundle; a second job, in a protected environment that waits
    for the maintainer's approval, signs that artifact and builds nothing. It runs for version tags only; a pull request
    or a fork gets no secret.
@@ -29,6 +31,8 @@ repository is public. The method follows the maintainer's nomorecallcenter proje
 7. **Fingerprints**: the SHA-256 fingerprints of both certificates (public values) are committed here. The signing job
    checks the bundle's signer, and the maintainer's script checks the APK's, against them; a mismatch fails.
 8. **Upload to Play** is by hand in the Console.
+9. **Test builds** (O31): there is no stable debug key. CI debug APKs keep a new key each run, so one does not install
+   over another; a test that must keep its notes uses Play internal testing or an APK the maintainer signs.
 
 ## Alternatives considered
 
@@ -39,6 +43,9 @@ repository is public. The method follows the maintainer's nomorecallcenter proje
 | One key for upload and app signing | A CI leak would leak the key that signs installed apps; an upload key can be reset |
 | The encrypted key in this repository | It is public: the file would be open to anyone for ever |
 | Play only, no APK | Maintainer chose an APK too (O20) |
+| An existing private repository for the encrypted key | More people and tools with access (O29) |
+| The upload key as a sops file, CI holding a deploy key and an age key | CI would have a way into the repository of the app signing key (O30) |
+| A stable debug key in repository secrets | One more key to hold, for a tester who is the maintainer (O31) |
 
 ## Consequences
 

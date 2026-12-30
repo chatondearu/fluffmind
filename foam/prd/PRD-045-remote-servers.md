@@ -23,6 +23,10 @@ live.
 | R3 | What when a server is unreachable? | **a.** Its vaults show **"offline"**. **No local cache** of notes in v1. |
 | R4 | How many servers? | **Several.** |
 
+**Amended for the Android app only** (maintainer, 2026-12-30, [[PRD-055-android-app|PRD-055]] O28; R3 and § 4 are
+unchanged on desktop): the text of an unsaved edit of a remote note is kept on the phone until it is saved or
+discarded. It is not an offline copy of the server's notes.
+
 Constraint: the desktop-mode PR (no-args run opens a browser, single instance, PWA) is in flight.
 This PRD does not depend on its code: everything here works with `fluffmind serve` on loopback.
 

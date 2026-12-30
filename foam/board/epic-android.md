@@ -16,8 +16,8 @@ The Android app, with its own vaults and access to the user's servers, published
 
 ## Gate
 
-The maintainer approves PRD-055 and answers its open decisions (O27–O32; each blocks only the card named there);
-cards then move to `ready`.
+O1–O32 are decided. The maintainer approves PRD-055; cards then move to `ready` (start order and maintainer steps:
+PLAN-055 § Start order).
 
 ## Slices, in order
 
