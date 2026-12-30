@@ -520,7 +520,9 @@ fn open_no_follow(path: &Path) -> Option<(std::fs::File, std::fs::Metadata)> {
 /// `open_no_follow` for the sync engine: `None` only when nothing is at `path`; anything else
 /// that keeps the file from being read (a permission, an I/O error, a symlink, a folder, a
 /// symlinked parent) is an error, so an unreadable file is never taken for a deleted one.
-fn sync_open(path: &Path) -> std::io::Result<Option<(std::fs::File, std::fs::Metadata)>> {
+pub(crate) fn sync_open(
+    path: &Path,
+) -> std::io::Result<Option<(std::fs::File, std::fs::Metadata)>> {
     let not_regular = || std::io::Error::other("not a regular file (a symlink or a folder)");
     match std::fs::symlink_metadata(path) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -2341,7 +2343,7 @@ impl Vault {
 
     /// `assertWithinContentRoots` of the Node server, for every mutation (reads of a note
     /// outside the roots are already "not found": the index never sees it).
-    fn writable(&self, rel: &str) -> Result<(), VaultError> {
+    pub(crate) fn writable(&self, rel: &str) -> Result<(), VaultError> {
         if in_content_roots(rel.trim(), &self.content_roots) {
             return Ok(());
         }

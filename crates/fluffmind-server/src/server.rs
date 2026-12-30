@@ -165,6 +165,9 @@ pub struct Config {
     /// The tree caps (bytes, files) uploads to a GitHub vault must keep
     /// (`snapshot::MAX_TREE_BYTES`, `MAX_TREE_FILES` when unset; tests lower them).
     pub tree_caps: Option<(u64, u64)>,
+    /// What an export may hold and an import accepts (`transfer::Limits::default` when unset;
+    /// tests lower them).
+    pub transfer_limits: Option<crate::transfer::Limits>,
     /// Whether vault file systems fold case (ADR-028 § 6); probed per vault when unset (tests
     /// set it, so Linux CI runs the case-insensitive checks).
     pub folds_case: Option<bool>,
@@ -272,6 +275,7 @@ pub(crate) struct AppState {
     ssh: PathBuf,
     manual_gap: Duration,
     tree_caps: (u64, u64),
+    transfer_limits: crate::transfer::Limits,
     moves: MoveOptions,
     folder_locks: Option<crate::writer::FolderLocks>,
     cli_link: Option<crate::agent::CliLink>,
@@ -436,6 +440,26 @@ impl AppState {
 
     pub(crate) fn vault_entries(&self) -> Vec<VaultEntry> {
         self.vaults().entries.clone()
+    }
+
+    /// The name of vault `id`, else its id (`GET /api/vaults`).
+    pub(crate) fn vault_name(&self, id: &str) -> String {
+        self.vaults()
+            .entries
+            .iter()
+            .find(|entry| entry.id == id)
+            .and_then(|entry| entry.name.clone())
+            .unwrap_or_else(|| id.to_string())
+    }
+
+    pub(crate) fn transfer_limits(&self) -> crate::transfer::Limits {
+        self.transfer_limits
+    }
+
+    /// Where an export or an import keeps its zip meanwhile: the data dir (the system's temp
+    /// folder is not writable on Android).
+    pub(crate) fn spool_dir(&self) -> PathBuf {
+        self.data_dir.clone().unwrap_or_else(std::env::temp_dir)
     }
 
     /// Each open vault's snapshotter, in `fluffmind.toml` order.
@@ -657,6 +681,23 @@ impl AppState {
             change,
             id,
             agent,
+            ..Default::default()
+        };
+        self.send(actor, &changes, event);
+    }
+
+    /// An import wrote `paths`: one `tree` event (one per file would overflow the streams),
+    /// each path recorded for the vault's snapshot.
+    pub(crate) fn emit_imported(
+        &self,
+        actor: &Actor,
+        vault: &str,
+        paths: impl Iterator<Item = String>,
+    ) {
+        let changes: Vec<Change> = paths.map(Change::file).collect();
+        let event = VaultEvent {
+            vault: vault.to_string(),
+            change: "tree",
             ..Default::default()
         };
         self.send(actor, &changes, event);
@@ -912,6 +953,7 @@ pub fn router_with_handle(config: Config) -> Result<(Router, Handle), String> {
     let routes = api::routes()
         .merge(attachments::routes())
         .merge(crate::pages::routes())
+        .merge(crate::transfer::routes())
         .merge(page_links::routes())
         .merge(crate::history::routes())
         .merge(crate::history::trash::routes())
@@ -1084,6 +1126,7 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
             crate::snapshot::MAX_TREE_BYTES,
             crate::snapshot::MAX_TREE_FILES,
         )),
+        transfer_limits: config.transfer_limits.unwrap_or_default(),
         moves: MoveOptions {
             folds_case: config.folds_case,
             cap: config.move_cap.unwrap_or(crate::vault::MOVE_CAP),
@@ -1186,12 +1229,18 @@ pub(crate) fn content_type_is(headers: &axum::http::HeaderMap, mime: &str) -> bo
 
 /// Writes must be `application/json`: a cross-origin page can only send it after a CORS
 /// preflight, which the server never grants (no-cors `text/plain` would otherwise pass).
-/// The one exception is an upload's raw bytes (ADR-026 § 4): `application/octet-stream`, not
-/// CORS-safelisted either, on `POST /api/attachments` only.
+/// The exceptions are raw uploads, as `application/octet-stream` (not CORS-safelisted
+/// either): `POST /api/attachments` (ADR-026 § 4) and a vault's import.
 fn csrf_safe(request: &Request) -> bool {
+    let path = request.uri().path();
+    let upload = path == "/api/attachments"
+        || path
+            .strip_prefix("/api/vaults/")
+            .and_then(|rest| rest.strip_suffix("/import"))
+            .is_some_and(|vault| !vault.contains('/'));
     content_type_is(request.headers(), "application/json")
         || (request.method() == Method::POST
-            && request.uri().path() == "/api/attachments"
+            && upload
             && content_type_is(request.headers(), "application/octet-stream"))
 }
 
@@ -1276,6 +1325,12 @@ pub(crate) fn need(method: &Method, path: &str) -> Need {
                 Role::Owner
             };
             return Need::Vault(vault.to_string(), role);
+        }
+        // Export and import (card android-3): readers take a copy out, writers bring one in.
+        match rest.split_once('/') {
+            Some((vault, "export")) => return Need::Vault(vault.to_string(), Role::Read),
+            Some((vault, "import")) => return Need::Vault(vault.to_string(), Role::Write),
+            _ => {}
         }
         // Grants and invitations of one vault.
         return Need::Vault(first(rest), Role::Owner);

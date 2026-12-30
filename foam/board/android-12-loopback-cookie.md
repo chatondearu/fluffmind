@@ -26,7 +26,7 @@ any local program or another user of the machine.
 - A rule in the binary (served with the page) covers both; if the phone needs more, the activity adds it.
 - Out of scope unless the above cannot close it: changing how the session is carried.
 
-## Built (ADR-037 §§ 13–16)
+## Built (ADR-037 §§ 13–18)
 
 - SPA: another loopback port is never bound to an image (`packages/editor-blocks/src/loopback.ts`).
 - Binary: the page is `credentialless` and frames only itself; WebKit (Safari, macOS and Linux windows) also loads
@@ -35,8 +35,9 @@ any local program or another user of the machine.
 - Mermaid drops `crossorigin` from labels (a `use-credentials` image there sent the cookie on Chromium).
 
 Open: a Mermaid diagram naming such an address still sends a request (without the cookie on Chromium and Firefox,
-refused on WebKit, refused by the Android activity); a redirect met by the Android WebView relies on the header, which
-no test shows there; a link the user clicks in a desktop browser is a navigation and carries the cookie.
+refused on WebKit, refused by the Android activity); a redirect met by the Android WebView relies on the header (the
+emulator smoke shows it reaches the port without the session); a link the user clicks in a desktop browser is a
+navigation and carries the cookie.
 
 ## Acceptance
 

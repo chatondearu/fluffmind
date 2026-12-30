@@ -15,8 +15,8 @@ use tao::window::WindowBuilder;
 use wry::{NewWindowResponse, PageLoadEvent, WebContext, WebView, WebViewBuilder};
 
 use crate::desktop::{
-    leaves, open_in_browser, route, CloseAction, CloseFlow, Nav, WakeTimer, CLOSE_START_JS,
-    LINKS_JS, TERMINATE_FLUSH,
+    keeps_download, leaves, open_in_browser, route, CloseAction, CloseFlow, Nav, WakeTimer,
+    CLOSE_START_JS, LINKS_JS, TERMINATE_FLUSH,
 };
 
 enum UserEvent {
@@ -94,8 +94,11 @@ pub fn run(
                 eprintln!("app window: page loaded");
             }
         })
-        // A file the WebView would save: the browser opens it instead.
+        // A file the WebView would save: the browser opens it instead, but a vault's export.
         .with_download_started_handler(move |url, _| {
+            if keeps_download(&download_app, &url) {
+                return true;
+            }
             if leaves(&download_app, &url) {
                 open_in_browser(&url);
             }

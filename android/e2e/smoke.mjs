@@ -36,6 +36,13 @@ const screen = () => {
   adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml')
   return adb('shell', 'cat', '/sdcard/ui.xml')
 }
+/** Taps the middle of the first node on screen that `pattern` names, once there is one. */
+const tap = async (pattern) => {
+  let node
+  await expect.poll(() => (node = screen().split('<node').find(n => pattern.test(n))), { timeout: 60_000 }).toBeTruthy()
+  const [, x1, y1, x2, y2] = node.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
+  adb('shell', 'input', 'tap', String((+x1 + +x2) >> 1), String((+y1 + +y2) >> 1))
+}
 
 adb('install', '-r', apk)
 adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable')
@@ -222,6 +229,44 @@ try {
   assert.match(adb('logcat', '-d', '-s', 'fluffmind'), /could not start/, 'the start error in logcat')
   await stop()
   files('cp', 'files/fluffmind.toml.kept', 'files/fluffmind/fluffmind.toml')
+
+  // Card android-3: export through "Save to…", uninstall, reinstall, import the picked file.
+  page = await launch()
+  await page.evaluate(async () => {
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), c => c.charCodeAt(0))
+    await fetch('/api/attachments?name=pic.png', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: png })
+  })
+  const carried = ['index.md', 'mine.md', 'taken.md', 'attachments/pic.png']
+  const sums = () => carried.map(name => files('md5sum', `files/vaults/notes/${name}`))
+  const before = sums()
+  const settings = async () => page.goto(new URL('/settings/vault?vault=notes', page.url()).href)
+  await settings()
+  adb('shell', 'rm', '-f', '/sdcard/Download/notes*.zip')
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  await tap(/text="save"/i)
+  await expect.poll(() => adb('shell', 'ls', '/sdcard/Download'), { timeout: 60_000 }).toContain('notes.zip')
+  await expect.poll(inFront, { timeout: 30_000 }).toBe(true)
+  // The file is created empty, then written.
+  await expect.poll(() => Number(adb('shell', 'stat', '-c', '%s', '/sdcard/Download/notes.zip')), { timeout: 30_000 }).toBeGreaterThan(22)
+  await sleep(2000)
+
+  await stop()
+  adb('uninstall', PKG)
+  adb('install', apk)
+  page = await launch()
+  await settings()
+  await page.getByRole('button', { name: 'Import…' }).click()
+  // The picker may open on the recent files, without this one: then go to Downloads.
+  await expect.poll(screen, { timeout: 30_000 }).toMatch(/documentsui/)
+  if (!screen().includes('text="notes.zip"')) {
+    await tap(/content-desc="Show roots"/i)
+    await tap(/text="Downloads"/i)
+  }
+  shot('5-picker')
+  await tap(/text="notes\.zip"/)
+  await expect(page.getByTestId('import-added')).toBeVisible({ timeout: 60_000 })
+  assert.deepEqual(sums(), before, 'notes and the attachment are back, byte for byte')
+  shot('6-imported')
 }
 catch (error) {
   // The device's own view: a crash or a start error never reaches the page.

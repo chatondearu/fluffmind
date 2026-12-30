@@ -133,7 +133,7 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   argon2id hash to `[auth]` in `fluffmind.toml` and end every session. Sessions live in
   `<data dir>/fluffmind.db` (SQLite, `schema_version` migrations at start, token stored as
   SHA-256); cookie `fm_session` is `HttpOnly; SameSite=Strict`, plus `Secure` off loopback
-  (so serve a LAN/VPS bind over HTTPS). Cookies ignore the port (ADR-037 §§ 13–16, card android-12):
+  (so serve a LAN/VPS bind over HTTPS). Cookies ignore the port (ADR-037 §§ 13–18, card android-12):
   the shell and every document it frames send COEP `credentialless` (`spa::EMBEDDER_POLICY`; a new
   framed route needs it), a WebKit user agent also gets https-only `img-src` / `media-src`, and no
   image is bound to another loopback port (`editor-blocks` `loopback.ts`). `crossorigin` gets past
@@ -736,6 +736,21 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   (the form, Sync now, conflicts, encryption, two instances on one folder, a delete, a `read`
   member, an S3 backup). User guide: `apps/docs/guide/sync.md`; Syncthing and rclone next to it
   (one two-way sync per vault): `apps/docs/guide/sync-interop.md`.
+  Export and import (card android-3, PRD-055 O6–O8, `transfer.rs`): `GET
+  /api/vaults/{vault}/export` (`Need::Vault(Read)`) answers the vault's files as
+  `<vault name>.zip` (empty folders kept; no dot entry, OS junk, symlink or anything outside the
+  content roots; history and trash live in the data dir), built into an unlinked file of the data
+  dir under the vault's write lock; `?check=1` answers `{ files }` or the refusal only. `POST
+  …/import` (`Vault(Write)`; `application/octet-stream`, `Sec-Fetch-Site: cross-site` → 403)
+  never overwrites: the same bytes are `identical`, other bytes at a taken path become `name
+  (imported).ext`, then `(imported 2)`; entries are refused one by one (`{ path, reason }`), the
+  answer is `{ added, identical, renamed, refused }`, one `tree` event. `transfer::Limits`
+  (`Config::transfer_limits` lowers them in tests: 100 MiB a file, 2 GiB unpacked, 2 GiB zipped,
+  20 000 entries) bind both directions. Neither route is a device route or relayed to a remote vault. The
+  desktop window saves the export itself (`desktop::keeps_download`); the Android app saves a
+  download with the system's "Save to…" and answers file inputs with its picker
+  (`MainActivity.kt`). Settings → Vault: `VaultTransfer.vue`. Tests: `tests/transfer.rs`,
+  `e2e/parity/export-import.spec.ts`, `android/e2e/smoke.mjs`.
   Since R8 the binary is the only server: one image (`Dockerfile`: SPA → static musl
   build → Alpine `runner` with `git`, volumes `/data` and `/vaults`) and one binary per OS
   (`release-portable.yml`, SPA embedded, smoked by `scripts/portable-smoke.mjs`).

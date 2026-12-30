@@ -61,6 +61,8 @@ Maintainer, 2026-12-30, the numbered choices (cards name them by number):
 | O6 | Export format | One `.zip` of the vault folder, without history and trash |
 | O7 | Import | Into the current vault; a different file at a taken path is kept beside it under a new name |
 | O8 | Where export / import live | HTTP routes in `fluffmind-server` and buttons in Settings; the app handles download and file picker |
+| O6a | What "the vault folder" holds in an export (maintainer, 2026-12-30) | Every file inside the content roots (the whole folder without any), unknown types included; no dot entry, symlink or OS junk. Import refuses entries outside the roots. A team `read` member gets those files too: accepted |
+| O7a | Export and import caps (maintainer, 2026-12-30) | 100 MiB a file, 2 GiB unpacked, 2 GiB zipped, 20000 entries. Export refuses over the same caps, so an export always imports back |
 | O9 | Vaults on the phone | **Several**, each in private storage |
 | O10 | Remote servers (PRD-045) | **Offered**: access to the servers' vaults matters to the maintainer. Online only is enough |
 | O11 | Controls that cannot work (Git, GitHub, agents, public links, lock / devices, CLI and service) | Hidden through a platform flag in `/api/session` |

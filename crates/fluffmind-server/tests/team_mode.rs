@@ -168,7 +168,8 @@ async fn call(app: &Router, request: Request<Body>) -> Answer {
 fn request(method: &Method, uri: &str, body: Option<Value>, cookie: Option<&str>) -> Request<Body> {
     let mut builder = Request::builder().method(method.clone()).uri(uri);
     let upload = method == Method::POST && uri.starts_with("/api/attachments?");
-    if upload {
+    let import = method == Method::POST && uri.ends_with("/import");
+    if upload || import {
         builder = builder.header(header::CONTENT_TYPE, "application/octet-stream");
     } else if method != Method::GET && method != Method::HEAD {
         builder = builder.header(header::CONTENT_TYPE, "application/json");
@@ -178,10 +179,14 @@ fn request(method: &Method, uri: &str, body: Option<Value>, cookie: Option<&str>
     }
     let body = match (upload, body) {
         (true, _) => Body::from(&b"\x89PNG\r\n\x1a\nuploaded"[..]),
+        (false, _) if import => Body::from(&EMPTY_ZIP[..]),
         (false, body) => body.map_or_else(Body::empty, |b| Body::from(b.to_string())),
     };
     builder.body(body).unwrap()
 }
+
+/// A zip with no entry: its end of central directory record alone.
+const EMPTY_ZIP: [u8; 22] = *b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
 
 async fn login_from(app: &Router, email: &str, password: &str, peer: [u8; 4]) -> Answer {
     let mut request = request(
@@ -254,6 +259,8 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
                 "/api/vaults/handbook/history/settings".into(),
                 None,
             ),
+            // Card android-3: a reader takes a copy out.
+            (Method::GET, "/api/vaults/handbook/export".into(), None),
         ],
         Class::VaultWrite => vec![
             (
@@ -267,6 +274,8 @@ fn routes(class: Class, who: &str) -> Vec<(Method, String, Option<Value>)> {
                 Some(json!({ "path": format!("dir-{who}") })),
             ),
             (Method::POST, format!("{core}/snapshot"), None),
+            // Card android-3: only a writer brings one in (`request` sends an empty zip).
+            (Method::POST, "/api/vaults/handbook/import".into(), None),
         ],
         Class::VaultOwner => vec![
             (Method::GET, "/api/vaults/handbook/grants".into(), None),

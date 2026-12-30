@@ -443,7 +443,7 @@ impl Snapshotter {
 
     /// Uploads count against the tree cap (`tree_room`) only on a GitHub vault whose snapshots
     /// run: nothing else grows a tracked tree.
-    fn counts_tree(&self) -> bool {
+    pub(crate) fn counts_tree(&self) -> bool {
         self.remote.is_some() && self.active_git().is_some()
     }
 
@@ -453,6 +453,11 @@ impl Snapshotter {
     /// its file and records it (`tree_uploaded`) under the vault's write lock, so neither
     /// another upload nor the commit that drops the count comes between.
     pub async fn tree_room(&self, size: u64) -> Result<bool, String> {
+        self.tree_room_for(size, 1).await
+    }
+
+    /// `tree_room` for `count` new files of `size` bytes in all (an import).
+    pub async fn tree_room_for(&self, size: u64, count: u64) -> Result<bool, String> {
         let (Some(remote), Some(git)) = (&self.remote, self.active_git()) else {
             return Ok(true);
         };
@@ -482,7 +487,7 @@ impl Snapshotter {
             }
         };
         let bytes = head.0 + tree.uploaded.values().sum::<u64>() + size;
-        let files = head.1 + tree.uploaded.len() as u64 + 1;
+        let files = head.1 + tree.uploaded.len() as u64 + count;
         let (max_bytes, max_files) = remote.tree_caps;
         Ok(bytes <= max_bytes && files <= max_files)
     }

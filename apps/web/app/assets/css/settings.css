@@ -22,6 +22,11 @@
 .setting-title { font-weight: 500; color: var(--fm-ink); }
 .setting-actions { display: flex; flex-wrap: wrap; gap: var(--fm-space-xs); }
 
+/* What an import did: each group's files, a long path wrapping (card android-3). */
+.transfer-report { margin-top: var(--fm-space-sm); font-size: var(--fm-text-caption); }
+.transfer-report ul { margin: var(--fm-space-xxs) 0 var(--fm-space-xs); max-height: 16rem; overflow: auto; overflow-wrap: anywhere; }
+.transfer-report summary { cursor: pointer; padding: var(--fm-space-xxs) 0; }
+
 .settings-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--fm-space-xs); margin-bottom: var(--fm-space-sm); }
 .settings-toolbar h2 { margin: 0; }
 .settings-toolbar .settings-filter { flex: 0 1 16.25rem; height: 2rem; }

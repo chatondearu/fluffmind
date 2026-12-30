@@ -3,4 +3,6 @@
     <string name="start_failed">FluffMind could not start.\n\n%1$s</string>
     <string name="copy_logs">Copy logs</string>
     <string name="logs_copied">Logs copied</string>
+    <string name="saved">Saved</string>
+    <string name="save_failed">The file could not be saved.</string>
 </resources>
