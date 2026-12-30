@@ -5,7 +5,7 @@ priority: P2
 updated: 2026-12-30
 ---
 
-Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] (slice 1) · decisions O14, O16, O22.
+Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] · decisions O14, O16, O22.
 
 ## Goal
 
@@ -14,12 +14,15 @@ can break it.
 
 ## Scope
 
-- Move out of `prototypes/` (O14); `versionName` is the server's version, no `-prototype`.
-- Compile and target API 36 (re-check the level Play asks then); raise the Android Gradle Plugin as that needs.
+- Move to `android/`, its JNI crate keeping its own Cargo workspace (O14); `versionName` is the server's version, no
+  `-prototype`.
+- Minimum Android 11, API 30 (O16). Compile and target API 36 (re-check the level Play asks then); raise the Android
+  Gradle Plugin as that needs.
 - Back gesture through the platform callback (`onBackPressed` is not called for an app targeting 36), API 30 included.
 - NDK r28 or later, pinned; 16 KB alignment kept.
 - Rust built `--locked`; the Android crate's lock is refreshed by the release steps in `RELEASING.md`.
-- Server logs reach logcat; the start-error screen can copy them (O22).
+- Server logs reach logcat; the start-error screen has "Copy logs" (O22), with no secret in them. The app sends no
+  report.
 - No-replace rename on Android (`fsio.rs`, today Linux and macOS only).
 - CI: the workflow also runs when the server, the SPA or their lock files change; the emulator smoke runs on API 36.
 
@@ -27,7 +30,8 @@ can break it.
 
 CI:
 
-- [ ] Debug and release variants build; the merged manifest holds `INTERNET` as its only permission.
+- [ ] Debug and release variants build; the merged manifest holds `INTERNET` as its only permission
+      (`FOREGROUND_SERVICE` comes with [[android-6-sync-open-leave]]).
 - [ ] Every `.so` has 16 KB-aligned segments and the package passes `zipalign -c -P 16`; a misaligned one fails the job.
 - [ ] Offline smoke on an API 36 emulator, plus: back goes to the previous page, and from the first page leaves the app.
 - [ ] A move onto a taken name is refused on Android (emulator, or a host test of the same code path).
@@ -35,4 +39,5 @@ CI:
 
 Phone:
 
-- [ ] The arm64 build starts, edits and keeps a note; back gesture and keyboard insets behave.
+- [ ] The arm64 build starts, edits and keeps a note; back gesture and keyboard insets behave; "Copy logs" pastes
+      readable logs after a forced start error.

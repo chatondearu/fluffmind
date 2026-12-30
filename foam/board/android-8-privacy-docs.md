@@ -3,10 +3,10 @@ title: "docs(android): privacy policy, data safety answers, licences and user gu
 status: backlog
 priority: P2
 updated: 2026-12-30
-blocked_by: [android-3-export-import, android-4-attachments, android-6-sync-open-leave, android-7-phone-ui]
+blocked_by: [android-3-export-import, android-4-attachments, android-6-sync-open-leave, android-7-phone-ui, android-10-vaults, android-11-remote-servers]
 ---
 
-Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] (slice 8) · decisions O23, O24, O26.
+Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] · decisions O23, O24, O26.
 
 ## Goal
 
@@ -14,25 +14,31 @@ What Play requires to be said is written, true of the built app, and reachable f
 
 ## Scope
 
-- Privacy policy (O23): where notes are, what leaves the phone and to whom (the user's own sync server), no analytics,
-  no account, how to delete. Linked in the app.
-- A draft of the Data safety answers (O24) with the reason for each, for the maintainer to enter.
-- Licences page (O26).
-- Guide page: install, export before uninstalling, sync with a desktop (one two-way source; Git stays commit-only on
-  the computer), limits (no Git, no sync while closed).
+- Privacy policy, a page of the docs site (O23): where notes are, what leaves the phone and to whom (the user's own
+  sync target and FluffMind servers: notes, attachments, the password once at sign-in, the phone's name), what is kept
+  on the phone (sync secrets, server credential), no analytics, no account of ours, how to delete and how to revoke a
+  lost phone. Linked in the app.
+- A draft of the Data safety answers, "no data collected or shared" (O24), with the reason for each, for the maintainer
+  to enter. **The maintainer reads Play's definitions before submitting: it is a legal statement of the
+  organisation.**
+- Licences page generated at build time (O26).
+- Guide page: install from Play or the APK, export before uninstalling, several vaults, remote servers (online only,
+  HTTPS, keep the server up to date), sync with a desktop (one two-way source; Git stays commit-only on the computer),
+  limits (no Git, no sync while closed).
 
 ## Acceptance
 
 CI:
 
-- [ ] Docs build; the app holds the policy link and the licences page.
+- [ ] Docs build; the app holds the policy link and the licences page, the page listing the crates and packages of the
+      build.
 - [ ] No third-party network host in the app besides what the user configured (checked from the dependency list and
       written in the PR).
 
 Maintainer:
 
 - [ ] Policy text read and approved by the organisation; page public.
-- [ ] Data safety form filled (re-check Play's definitions first).
+- [ ] Play's definitions of collected and shared data read, then the Data safety form filled.
 
 Phone:
 

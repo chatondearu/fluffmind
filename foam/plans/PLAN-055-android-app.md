@@ -7,18 +7,21 @@
 
 ## Summary
 
-Turn the prototype into the published app: a product project, a signed release bundle, export / import, attachments,
-WebDAV / S3 sync, phone-only UI, privacy documents, then the Play release. Ships in 2.1.
+Turn the prototype into the published app: a product project, signed releases (Play bundle and GitHub APK), export /
+import, attachments, WebDAV / S3 sync, several vaults, remote servers, phone-only UI, privacy documents, then the Play
+release. Ships in 2.1.
 
-Where this plan names a choice still open (O1–O26 in the PRD), it describes the recommended option; an answer that
-differs changes that card first.
+PRD-055 O1–O26 are decided. O27–O32 are open: the plan describes their recommended option, and an answer that differs
+changes that card first.
 
 ## Constraints (from ADRs)
 
 | ADR | Constraint |
 | --- | ---------- |
 | [[../decisions/ADR-021-rust-core-single-binary\|ADR-021]] | One server; no second implementation of vault rules in Kotlin |
-| [[../decisions/ADR-037-android-library-over-jni\|ADR-037]] (proposed) | Server as a library in the app process, WebView on loopback, always locked, small JNI surface |
+| [[../decisions/ADR-037-android-library-over-jni\|ADR-037]] (proposed) | Server as a library in the app process, WebView on loopback, always locked, small JNI surface, two permissions |
+| [[../decisions/ADR-038-android-release-signing\|ADR-038]] (proposed) | CI holds only the upload key; build without secrets, sign in the approved job; APK signed by the maintainer |
+| [[../decisions/ADR-025-remote-servers-local-proxy\|ADR-025]] | The local server is the only client of a remote; HTTPS; no cached note; device credential never sent to the page |
 | [[../decisions/ADR-031-modules-and-sync-engine\|ADR-031]] | Sync goes through the engine and its guards; one two-way source; module routes 404 when off |
 | [[../decisions/ADR-026-vault-attachments\|ADR-026]] / [[../decisions/ADR-029-attachments-next-to-notes\|ADR-029]] | Attachment writes go through the existing routes (sniffed, capped, never overwriting) |
 | [[../decisions/ADR-036-version-store\|ADR-036]] | A delete still goes through the trash |
@@ -34,38 +37,44 @@ In: the PRD's requirements. Out: its non-goals.
 ## Slices
 
 One PR per row (android-0 and part of android-9 are maintainer steps without a PR). Order is the merge order; rows with
-the same "After" may run in parallel.
+the same "After" may run in parallel. Card numbers are names, not the order.
 
-| # | Card | What it delivers | After | Open decisions |
-| - | ---- | ---------------- | ----- | -------------- |
+| # | Card | What it delivers | After | Decisions (open in bold) |
+| - | ---- | ---------------- | ----- | ------------------------ |
 | 0 | [[../board/android-0-play-console\|android-0]] | Organisation account, verification, app entry (maintainer) | — | O17 |
 | 1 | [[../board/android-1-product-project\|android-1]] | Product project: API 36, 16 KB, back gesture, logs, locked build, CI | — | O14, O16, O22 |
-| 2 | [[../board/android-2-signing-bundle\|android-2]] | Stable keys, version code, signed release bundle | 1 | O15, O18–O21 |
+| 2 | [[../board/android-2-signing-bundle\|android-2]] | Keys, version code, signed bundle, signed APK | 1 | O15, O18–O21, **O29–O31** |
 | 3 | [[../board/android-3-export-import\|android-3]] | Export and import | 1 | O6–O8 |
-| 4 | [[../board/android-4-attachments\|android-4]] | Picker, open, save | 1 (3 for the download handling) | O12, O13 |
+| 4 | [[../board/android-4-attachments\|android-4]] | Picker, camera, open, save | 1, 3 | O12, O13 |
 | 5 | [[../board/android-5-sync-tls\|android-5]] | HTTPS from the server, WebDAV / S3 usable | 1 | O3–O5 |
-| 6 | [[../board/android-6-sync-open-leave\|android-6]] | Sync on open and on leave | 5 | O1, O2 |
-| 7 | [[../board/android-7-phone-ui\|android-7]] | Only controls that work | 1 | O9–O11 |
-| 8 | [[../board/android-8-privacy-docs\|android-8]] | Privacy policy, data safety, licences, user guide | 3–7 | O23, O24, O26 |
-| 9 | [[../board/android-9-play-release\|android-9]] | Listing, internal testing, phone pass, production, 2.1 | 0, 2–8 | O25 |
+| 6 | [[../board/android-6-sync-open-leave\|android-6]] | Sync on open and on leave, the short service | 5 | O1, O2 |
+| 7 | [[../board/android-7-phone-ui\|android-7]] | The platform flag; only controls that work | 1 | O11 |
+| 8 | [[../board/android-10-vaults\|android-10]] | Several vaults | 3, 7 | O9, **O27** |
+| 9 | [[../board/android-11-remote-servers\|android-11]] | Remote servers | 5, 6, 7 | O10, **O28** |
+| 10 | [[../board/android-8-privacy-docs\|android-8]] | Privacy policy, data safety, licences, user guide | 3–7, 10, 11 | O23, O24, O26 |
+| 11 | [[../board/android-9-play-release\|android-9]] | Listing, internal testing, phone pass, production, 2.1 | 0, 2–8, 10, 11 | O25, **O32** |
 
 android-0 starts first: account and verification delays are outside our control. android-2 and android-3 come before
 anyone keeps real notes in the app.
 
 ## Technical approach
 
-- **Project**: the prototype moves (O14); its JNI crate stays a thin adapter. Anything reusable (export, import, sync
-  triggers, platform flag, the Android no-replace rename) is written in `fluffmind-server`, where `cargo test` covers it
-  on Linux.
-- **JNI surface** grows from `start` to a few calls: initialise TLS with the app context, "came to the foreground",
-  "left". Everything else stays HTTP.
+- **Project**: the prototype moves to `android/`; its JNI crate stays a thin adapter in its own workspace. Anything
+  reusable (export, import, sync triggers, platform flag, vault folder rule, device name, the Android no-replace
+  rename) is written in `fluffmind-server`, where `cargo test` covers it on Linux.
+- **JNI surface** grows from `start` to a few calls: initialise TLS with the app context, the device's name, "came to
+  the foreground", "left" (which answers when the leave work is done, for the service). Everything else stays HTTP.
 - **Platform flag**: `/api/session` says it runs in the Android app; the SPA hides from that one flag.
-- **Release**: the Android job joins the release workflow on a `v*` tag, after the version check, and never blocks a
-  release before 2.1 (it is added only when android-2 is merged and 2.0.0 is out, or is made non-required).
+- **Vaults**: the existing `[[vaults]]` editing routes; on Android the server only accepts folders under `vaults/`.
+- **Remote servers**: PRD-045 as built. The loopback solo instance already allows them; the work is TLS, the device's
+  name, the app's lifecycle and the phone layout.
+- **Release**: on a `v*` tag, an unprivileged job builds the bundle and an approved job signs it (ADR-038); a script
+  builds the APK on the maintainer's machine. Neither blocks a release before 2.1 (added only once 2.0.0 is out, or
+  made non-required).
 
 ## Verification levels
 
-Each card splits its acceptance in three:
+Each card splits its acceptance:
 
 - **CI**: host `cargo test` / `vitest`, the built package inspected, an x86-64 emulator.
 - **Phone**: a real arm64 device. CI cannot show: the arm64 library running, keyboards, process freezing and network
@@ -76,12 +85,14 @@ Each card splits its acceptance in three:
 
 - [ ] android-0 account and app entry
 - [ ] android-1 product project
-- [ ] android-2 signing and bundle
+- [ ] android-2 signing, bundle and APK
 - [ ] android-3 export / import
 - [ ] android-4 attachments
 - [ ] android-5 TLS and sync
 - [ ] android-6 sync on open and leave
 - [ ] android-7 phone UI
+- [ ] android-10 several vaults
+- [ ] android-11 remote servers
 - [ ] android-8 privacy and docs
 - [ ] android-9 Play release
 
@@ -89,20 +100,24 @@ Each card splits its acceptance in three:
 
 | Risk | Mitigation |
 | ---- | ---------- |
-| Android cuts the leave sync (freeze, network) | O1; an interrupted run is re-planned; measured on the phone before release |
-| Notes lost: uninstall, or a changed signature | Export before real use; one signature from Play onwards; the store text and guide say uninstall deletes notes |
+| Android cuts the work on leave (freeze, network), longer with several vaults | The short service with its limit; an interrupted run is re-planned; measured on the phone before release |
+| A remote edit not yet sent is lost when Android ends the app | O28 |
+| Notes lost: uninstall, or a changed signature | Export before real use; one signature everywhere; the store text and guide say uninstall deletes notes |
+| A remote server older or newer than the app (Play updates the app by itself) | The API handshake marks it incompatible; the guide says to update the server |
 | Play rules move | Every requirement is re-checked in android-9 before submission |
 | A release build differs from the tested debug build (R8 strips JNI or TLS classes) | CI runs the emulator smoke on a minified but debuggable build type |
 | Keyboard suggestions misbehave in `contenteditable` on other keyboards | Phone pass with two keyboards in android-9 |
-| Private upload key lost | Play App Signing lets the upload key be reset |
+| Upload key lost or leaked | Play App Signing lets it be reset |
+| App signing key lost | sops with an offline backup recipient (ADR-038) |
 
 ## Test plan
 
 Seams: the server's HTTP routes and public functions (host); the JNI library's `start` and lifecycle calls (host test,
-as the prototype's); the installed app through WebView DevTools and `adb` (emulator); a person on a phone.
+as the prototype's); the installed app through WebView DevTools and `adb` (emulator); a second FluffMind instance and
+WebDAV / S3 containers as the far side; a person on a phone.
 
 ## Verification
 
 - [ ] Lint / test / build per project conventions, parity clean
-- [ ] ADR-037 accepted, or changed to what was built
+- [ ] ADR-037 and ADR-038 accepted, or changed to what was built
 - [ ] PRD measures written; PRD `shipped`

@@ -1,41 +1,61 @@
 ---
-title: "build(android): stable signing, version code and a signed release bundle"
+title: "build(android): release signing, version code, Play bundle and GitHub APK"
 status: backlog
 priority: P2
 updated: 2026-12-30
 blocked_by: [android-1-product-project]
 ---
 
-Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] (slice 2) · decisions O15, O18–O21.
+Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] · decisions O15, O18–O21
+([[../decisions/ADR-038-android-release-signing|ADR-038]]); open: O29 (private repository), O30 (how CI gets the upload
+key), O31 (test builds).
 
 ## Goal
 
-An update installs over the previous build, and CI produces the bundle Play accepts.
+An update installs over the previous build, CI produces the bundle Play accepts, and the maintainer produces the APK
+with the same app signature.
 
 ## Scope
 
-- Release build type: minified, signed with the upload key from the CI environment (O18); no key, keystore or password
-  in the repository, and pull requests from forks get no secret.
-- A stable debug key for test builds, held the same way, so testers keep their notes.
-- App bundle (`.aab`) with the ABIs of O15; `versionCode` per O21, `versionName` = the release version.
+- Release build type: minified; ABIs `arm64-v8a` and `x86_64` (O15); `versionCode` per O21, `versionName` = the release
+  version. The Play bundle and the APK of one version share both.
+- CI, on a version tag: a job with no secret builds the unsigned bundle; a job in a protected environment, after the
+  maintainer's approval, signs it with the upload key and checks the signer's certificate fingerprint. The signing job
+  builds no project code; its actions are pinned. No key, keystore or password in this repository; pull requests from
+  forks get no secret. The app signing key is never a CI input.
+- A script the maintainer runs on their machine: builds the APK from the tag, decrypts the app signing key only for the
+  signing step, leaves no clear copy behind, checks the certificate fingerprint of the result.
+- Both certificates' SHA-256 fingerprints committed (public values).
 - A minified but debuggable variant for the emulator, so R8 cannot break JNI unnoticed.
-- `RELEASING.md`: the Android steps and the upload by hand (O19). The release of 2.0.0 is not blocked by this job.
+- `RELEASING.md`: approve, download the bundle, upload by hand (O19), build the APK, attach it to the GitHub Release
+  (O20). A release before 2.1 is not blocked by any of this.
 
 ## Acceptance
 
 CI:
 
-- [ ] The bundle builds and is signed; without the secret the job says so and builds unsigned, never fails a fork PR.
+- [ ] The unsigned bundle builds in a job that declares no secret and no environment; a fork PR builds and never fails
+      for lack of a key.
+- [ ] The signing step and the fingerprint check run in a test with a throwaway key generated in the job: a wrong
+      certificate fails.
+- [ ] The APK script runs with a throwaway key and rejects an APK signed by another.
 - [ ] The version code computed for successive versions strictly increases (test on a table: rc → final → patch).
-- [ ] Install version N on the emulator, write a note, install N+1 over it: the note is there.
+- [ ] Install version N on the emulator, write a note, install N+1 over it (same throwaway key): the note is there.
 - [ ] The minified variant passes the offline smoke.
 
 Maintainer:
 
-- [ ] Upload key created and stored offline by the maintainer; secrets set in the repository (never in chat).
-- [ ] The bundle of a test tag is accepted by the Console.
+- [ ] Before making keys: the checks of ADR-038 § Consequences (post-quantum sops / age, backup recipient, Play's key
+      requirements).
+- [ ] App signing key made, encrypted (sops / age, offline backup key) into the private repository; a restore with the
+      backup key tried; given to Play App Signing with PEPK.
+- [ ] Upload key made; protected environment with required approval and tag rule; its secrets set (never in chat).
+- [ ] The bundle of a test tag is accepted by the Console; the fingerprints the Console shows match the committed ones.
+- [ ] The APK built by the script is attached to a test release.
 
 Phone:
 
-- [ ] A newer test build installs over an older one and keeps the notes. (Prototype installs are uninstalled once;
+- [ ] A newer signed build installs over an older one and keeps the notes. (Prototype installs are uninstalled once;
       export their notes first.)
+- [ ] The APK from GitHub installs, then the Play internal version installs over it (and the reverse with a higher
+      version), notes kept.

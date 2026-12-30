@@ -6,7 +6,7 @@ updated: 2026-12-30
 blocked_by: [android-1-product-project]
 ---
 
-Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] (slice 3) · decisions O6–O8.
+Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] · decisions O6–O8.
 
 ## Goal
 
@@ -14,11 +14,13 @@ A user takes every note out of the app and brings them back, losing and overwrit
 
 ## Scope
 
-- Server: export the vault as one `.zip` (dot entries and temp files left out, no symlink followed); import one, under
-  the vault lock and guards: paths that escape the vault are refused, a different file at a taken path is kept beside it
-  under a new name, sizes and entry counts are capped (zip bomb).
-- Routes with a class and route-table rows; not relayed to remote vaults.
-- Settings → Vault: Export and Import, with the result of an import listed (added, identical, renamed, refused).
+- Server: export one vault as a `.zip` named after it (no history, no trash, no dot entry or temp file, no symlink
+  followed; no credential is in a vault folder); import one into the current vault, under the vault lock and guards:
+  paths that escape the vault are refused, a different file at a taken path is kept beside it under a new name, sizes
+  and entry counts are capped (zip bomb) (O6–O8).
+- Routes with a class and route-table rows; not relayed to remote vaults, and no button on a remote vault.
+- Settings → Vault: Export and Import naming the vault, with the result of an import listed (added, identical, renamed,
+  refused).
 - Android: the download goes to "Save to…" (system document picker), the import reads the picked file. No new
   permission.
 
@@ -27,7 +29,8 @@ A user takes every note out of the app and brings them back, losing and overwrit
 CI:
 
 - [ ] Host tests: export then import into an empty vault gives byte-identical files; into a changed vault nothing is
-      overwritten; `..`, absolute, symlink and oversized entries are refused; a `read` member cannot import.
+      overwritten; `..`, absolute, symlink and oversized entries are refused; a `read` member cannot import; with two
+      vaults, each export holds only its own files.
 - [ ] Emulator: export, uninstall, reinstall, import: the notes and an attachment are back.
 - [ ] A browser check of the two buttons against the binary.
 

@@ -1,75 +1,143 @@
 # PRD-055 — FluffMind for Android on Google Play
 
-- **Status**: review (the open decisions below wait for the maintainer)
+- **Status**: review (O1–O26 decided on 2026-12-30; O27–O32 and the PRD's approval wait for the maintainer)
 - **Date**: 2026-12-30
 - **Tags**: #product #android
 - **Plan**: [[../plans/PLAN-055-android-app|PLAN-055]] · **Board**: [[../board/epic-android|epic-android]] ·
-  **ADR**: [[../decisions/ADR-037-android-library-over-jni|ADR-037]] (proposed) · **Research**:
+  **ADR**: [[../decisions/ADR-037-android-library-over-jni|ADR-037]],
+  [[../decisions/ADR-038-android-release-signing|ADR-038]] (both proposed) · **Research**:
   [[../research/android-app|Android app]]
 
 ## Problem
 
 FluffMind has no phone app. The prototype (`prototypes/android/`) proves the server and the SPA run inside one Android
 app, but it is a debug APK: each CI build has a new key, so an update means uninstalling, which **deletes the notes**;
-nothing gets notes out; attachments cannot be added; nothing syncs; and it cannot go on a store.
+nothing gets notes out; attachments cannot be added; nothing syncs; a remote server cannot be reached; and it cannot go
+on a store.
 
 ## Goals
 
 - [ ] FluffMind published on Google Play, from an organisation account.
-- [ ] Notes live on the phone and work with no network and no account.
+- [ ] Notes of the phone's own vaults live on the phone and work with no network and no account.
+- [ ] Several vaults on the phone.
+- [ ] The vaults of the user's FluffMind servers can be read and written from the phone, online.
 - [ ] An update never loses a note.
 - [ ] Notes can leave the phone (export) and arrive on it (import).
 - [ ] Images and files can be attached, opened and saved.
 - [ ] A vault syncs with a WebDAV folder or an S3 prefix, on app open and on leave.
+- [ ] The same app is also downloadable as an APK from GitHub Releases, with the same signature.
 
 ## Non-goals
 
-- Git on the phone (snapshots, GitHub vaults, a shipped `git` / `ssh`).
+- Offline copies of a remote server's notes (maintainer, 2026-12-30: online only is enough).
+- Git on the phone (snapshots, GitHub vaults of the phone, a shipped `git` / `ssh`). A server's Git vault is still
+  reached through that server.
 - Sync while the app is closed (periodic background sync).
 - iOS, a Play tablet or Wear design, a share target, widgets, native screens.
+- Automated upload to Play.
 - Shipping in 2.0.0: **2.0.0 does not wait for Android; Android comes in 2.1.**
 
 ## Decided (not to reopen)
 
 | Who / when | Decision |
 | ---------- | -------- |
-| Maintainer, 2026-12-29 | Name FluffMind, id `io.github.chatondearu.fluffmind` (final); notes in the app's private storage; permission `INTERNET` only; Android backup off |
+| Maintainer, 2026-12-29 | Name FluffMind, id `io.github.chatondearu.fluffmind` (final); local notes in the app's private storage; Android backup off. Its "permission `INTERNET` only" is changed by O1 |
 | Maintainer, 2026-12-30 | Store: Google Play, organisation account (no 12-tester closed test) |
 | Maintainer, 2026-12-30 | First published version: local notes, export / import, stable signing, attachments, WebDAV / S3 sync on open and on leave. No Git on the phone |
 | Maintainer, 2026-12-30 | 2.0.0 ships without Android; Android in 2.1 |
 | Maintainer, 2026-12-30 | The prototype APK was tried on a phone and works |
 
+Maintainer, 2026-12-30, the numbered choices (cards name them by number):
+
+| # | Subject | Decision |
+| - | ------- | -------- |
+| O1 | Sync on leave | A short foreground service (`shortService`). Permissions are `INTERNET` and `FOREGROUND_SERVICE` |
+| O2 | Sync triggers in the foreground | The engine's rules too (every 5 min, 2 min after a write), besides open, leave and Sync now |
+| O3 | WebDAV and S3 modules on a fresh install | Both already allowed for the instance; the user switches them on per vault (amends ADR-031 § 1.2 on Android) |
+| O4 | Private certificates | System CAs and CAs the user installed on the phone |
+| O5 | Encrypted (`age`) targets | Included |
+| O6 | Export format | One `.zip` of the vault folder, without history and trash |
+| O7 | Import | Into the current vault; a different file at a taken path is kept beside it under a new name |
+| O8 | Where export / import live | HTTP routes in `fluffmind-server` and buttons in Settings; the app handles download and file picker |
+| O9 | Vaults on the phone | **Several**, each in private storage |
+| O10 | Remote servers (PRD-045) | **Offered**: access to the servers' vaults matters to the maintainer. Online only is enough |
+| O11 | Controls that cannot work (Git, GitHub, agents, public links, lock / devices, CLI and service) | Hidden through a platform flag in `/api/session` |
+| O12 | Attachment sources | System file and photo picker, plus "Take a photo" through the camera app (no permission) |
+| O13 | Opening a PDF or file | "Open in…" another app and "Save to…" |
+| O14 | Product code | `android/`, its JNI crate as its own Cargo workspace |
+| O15 | ABIs | `arm64-v8a` and `x86_64` |
+| O16 | Minimum Android | 11 (API 30) |
+| O17 | Play app signing key | The maintainer makes it and gives it to Play App Signing |
+| O18 | Who signs | CI signs the Play bundle with a separate **upload** key, in a protected environment with the maintainer's approval. The APK is built and signed only on the maintainer's machine. The app signing key never enters CI. Design: [[../decisions/ADR-038-android-release-signing\|ADR-038]] |
+| O19 | Upload to Play | By hand in the Console |
+| O20 | APK outside Play | Yes, on GitHub Releases, same signature |
+| O21 | `versionCode` | `MAJOR*1000000 + MINOR*10000 + PATCH*100 + n` (`n` = pre-release number, 99 for the final) |
+| O22 | Crash reports and logs | Play's vitals, server logs in logcat, "Copy logs" on the error screen; nothing sent by the app |
+| O23 | Privacy policy URL | A page of the docs site (GitHub Pages) |
+| O24 | Data safety answer about sync and servers | "No data collected or shared" (the developer receives nothing; the user picks the destination). The maintainer reads Play's definitions before submitting: it is a legal statement of the organisation |
+| O25 | Listing | English and French, free, all countries, not aimed at children |
+| O26 | Licence notices | A licences page generated at build time |
+
 ## Users & scenarios
 
 | Persona | Scenario |
 | ------- | -------- |
-| Phone-only user | Installs from Play, writes notes offline, exports a copy before changing phone |
+| Phone-only user | Installs from Play, writes notes offline, keeps work and personal vaults apart, exports a copy before changing phone |
+| Server user | Adds their FluffMind server with its password, reads and writes its vaults while online |
 | Desktop + phone user | Adds the same WebDAV or S3 target on both; opens the phone app and finds yesterday's notes; writes, leaves, finds them on the computer |
+| User without Play | Installs the APK from GitHub Releases; a later Play or GitHub version installs over it |
 | Prototype tester (maintainer) | Exports the notes over `adb` before installing the signed app (signature changes: uninstall needed once) |
 
 ## Requirements
 
 ### Functional
 
-- [ ] F1 Notes, search, links, boards, graph, templates, note history and Recently deleted work offline.
-- [ ] F2 An update signed by Play installs over the previous one and keeps notes, settings and sync state.
-- [ ] F3 Export writes the whole vault (notes, attachments, HTML pages, other files the app shows) to a place the user
-      picks. Import brings such a copy back without overwriting any file.
-- [ ] F4 Attach a file or an image from the phone (25 MiB cap, types as on desktop); open a PDF or file; save it out.
-- [ ] F5 Add, test and remove a WebDAV or S3 target; see its status, conflicts and pause / first-run confirms.
-- [ ] F6 A sync runs when the app comes to the foreground and when the user leaves it. A run cut by Android never loses
-      an edit and the next run finishes it.
+- [ ] F1 In the phone's vaults, notes, search, links, boards, graph, templates, note history and Recently deleted work
+      offline.
+- [ ] F2 An update signed with the app signing key (from Play or GitHub) installs over the previous one and keeps
+      notes, settings, sync state and server sign-ins.
+- [ ] F3 Export writes one local vault (notes, attachments, HTML pages, other files the app shows) to a place the user
+      picks. Import brings such a copy into the current vault without overwriting any file.
+- [ ] F4 Attach a file, an image or a new photo (25 MiB cap, types as on desktop); open a PDF or file in another app;
+      save it out.
+- [ ] F5 Add, test and remove a WebDAV or S3 target per vault; see its status, conflicts and pause / first-run confirms.
+- [ ] F6 A sync of every vault's enabled targets runs when the app comes to the foreground and when the user leaves it.
+      A run cut by Android never loses a local edit and a later run finishes it.
 - [ ] F7 The app shows no control that cannot work on a phone.
 - [ ] F8 The privacy policy is linked in the app.
 - [ ] F9 English by default, French shipped, for native strings and SPA strings alike.
+- [ ] F10 Add a vault by name (the app chooses its folder in private storage), switch between vaults, remove one (O27).
+- [ ] F11 Add, sign in to, rename and remove a remote server; its vaults appear in the switcher and work as they do in
+      the desktop app (PRD-045: reading, writing, live updates, attachments where the server allows them). The server
+      lists the phone by a name a person recognises.
+- [ ] F12 With no connection, a remote vault says so and never looks empty or deleted (next section); local vaults are
+      unaffected.
+- [ ] F13 The start-error screen copies the logs; they hold no secret.
+
+### A remote vault on the phone
+
+As the desktop app behaves (PRD-045, ADR-025 § 7); the phone adds that Android may end the app at any time.
+
+| Situation | What the phone shows |
+| --------- | -------------------- |
+| Server unreachable | The vault stays in the switcher, under its server, marked offline, from the last stored vault list. Opening it shows "server unavailable" with Retry: no note list, no note text |
+| Signed out (device revoked, password changed, expired) | The same place, with "Sign in again" |
+| Server's API version differs | Marked incompatible, with the update hint |
+| A note is open and the connection drops | The text stays on screen; a save that fails is marked "Offline — not saved" and retried once the server answers |
+| Create, rename, move, delete while offline | Refused with a message; nothing changes |
+| Android ends the app with an unsaved edit | O28 |
+
+A remote vault has no export, import or sync target on the phone: those belong to the server.
 
 ### Non-functional
 
-- [ ] N1 Only `INTERNET` in the merged manifest, unless O1 says otherwise.
-- [ ] N2 Server reachable on `127.0.0.1` only, always locked; no secret opens it (as the prototype).
-- [ ] N3 Release built from a locked dependency set, signed with an upload key that is never in the repository.
+- [ ] N1 The merged manifest holds `INTERNET` and `FOREGROUND_SERVICE`, nothing else.
+- [ ] N2 The phone's server is reachable on `127.0.0.1` only, always locked; no secret opens it (as the prototype).
+- [ ] N3 Release built from a locked dependency set, signed as ADR-038; no key in this repository.
 - [ ] N4 16 KB page size: every native library and the package are aligned.
 - [ ] N5 The target API level meets Play's requirement on the day of submission.
+- [ ] N6 A remote server is reached over HTTPS (or a literal loopback address), as ADR-025 § 6. Its device credential
+      and sync secrets stay in the app's private database; Android backup stays off.
 
 ## Google Play requirements
 
@@ -86,60 +154,45 @@ Found by web search on 2026-12-30. **Re-check each before submission.**
 
 Not searched, from the author's own knowledge, **verify in android-9**: listing assets (512 px icon, 1024×500 feature
 graphic, at least two phone screenshots, short and full description), content rating, target audience, ads
-declaration, "app access" statement, public developer contact.
+declaration, "app access" statement, public developer contact, foreground service declaration.
 
 Platform behaviour, also **not verified here**, that the cards test: an app targeting API 36 gets predictive back, so
 `onBackPressed` is no longer called; Android 15+ may refuse network access to an app that left the foreground; a
-WebView has no PDF viewer.
+`shortService` exists from API 34, is limited to a few minutes and may not be started from the background; on Android
+13+ its notification is not shown without the notification permission, which the app does not ask for; a certificate
+authority the user installed counts only if the app's network security configuration says so; a WebView has no PDF
+viewer.
 
 ## Open decisions
 
-None is taken. Each has a recommendation. "Blocks" names the card that cannot start without the answer.
+New ones raised by the decisions above. None is taken.
 
 | # | Question | Options | Recommendation | Blocks |
 | - | -------- | ------- | -------------- | ------ |
-| O1 | How does the sync on leave stay alive? Options b and c add permissions to "`INTERNET` only" | a) best effort, no service; b) a short foreground service (`shortService`, adds `FOREGROUND_SERVICE`, shows a notification while it runs); c) WorkManager (AndroidX, adds several permissions, can retry later) | **b**: a likely gets its network cut; c reopens more of the permission decision. Verify on a phone | android-6 |
-| O2 | While the app is in the foreground, what else triggers a sync? | a) the engine's rules too (every 5 min, 2 min after a write); b) open, leave and Sync now only | **a**: no new code, fewer conflicts | android-6 |
-| O3 | WebDAV and S3 modules on a fresh install | a) both already allowed for the instance, the user switches them on per vault; b) off, as on desktop | **a**: two switches on a phone is one too many | android-5 |
-| O4 | A server with a private or self-signed certificate (home NAS) | a) system CAs only; b) also CAs the user installed on the phone | **b**: common for self-hosted WebDAV; say so in the guide | android-5 |
-| O5 | Encrypted (`age`) targets on the phone | a) included; b) hidden in the first version | **a**: already in the engine and the UI, and a desktop may already encrypt its target | android-5 |
-| O6 | Export format | a) one `.zip` of the vault folder, without history and trash; b) copy the files into a folder the user picks; c) a) plus history | **a** | android-3 |
-| O7 | Import | a) into the current vault, a different file at a taken path kept beside it under a new name; b) always into a new vault; c) refuse a non-empty vault | **a** (b needs several vaults, O9) | android-3 |
-| O8 | Where export / import live | a) HTTP routes in `fluffmind-server` + buttons in Settings, the app handles the download and file picker (desktop and servers get it too); b) native Kotlin screens reading the files; c) JNI calls plus a JavaScript bridge | **a**: one implementation, behind the vault guards, tested by `cargo test` | android-3 |
-| O9 | Vaults on the phone | a) one (`notes`), no "Add vault"; b) several, each in private storage | **a** for the first version | android-7 |
-| O10 | Remote servers (PRD-045) on the phone | a) hidden; b) offered (needs the TLS work anyway) | **a**: not in the decided scope, a second set of things to test | android-7 |
-| O11 | Other controls that cannot work: Git, GitHub, agents, public links, lock / devices, CLI and service | a) hidden through a platform flag in `/api/session`; b) left showing "unavailable" | **a** | android-7 |
-| O12 | Attachment sources | a) the system file and photo picker; b) a) plus "Take a photo" through the camera app (no permission) | **b** | android-4 |
-| O13 | Opening a PDF or file | a) "Open in…" another app and "Save to…"; b) "Save to…" only; c) a PDF viewer bundled in the SPA | **a** | android-4 |
-| O14 | Where the product code goes | a) `android/` with its JNI crate as its own Cargo workspace (as today); b) `android/` with the crate in `crates/`, in the root workspace; c) stay in `prototypes/` | **a**: host `cargo` commands and the image stay as they are | android-1 |
-| O15 | ABIs in the bundle | a) `arm64-v8a`; b) + `x86_64` (Chromebooks, emulators); c) + `armeabi-v7a` (old phones) | **b**: `x86_64` is already built for CI; 32-bit ARM is untested | android-2 |
-| O16 | Minimum Android | a) 11 (API 30, as the prototype); b) lower, with AndroidX | **a** | android-1 |
-| O17 | Play app signing key | a) Google generates it; b) the maintainer makes it and uploads it, so an APK outside Play can carry the same signature | **a** if O20 is a), else **b** | android-0 |
-| O18 | Who signs the release bundle | a) CI, upload keystore in repository secrets the maintainer sets, behind a protected environment; b) the maintainer, on their machine | **a** | android-2 |
-| O19 | Upload to Play | a) by hand in the Console; b) CI with a service account | **a** for 2.1, b later | android-2 |
-| O20 | An APK outside Play (GitHub Release) | a) no, Play only; b) yes, signed with the same key | **a** for 2.1 | android-2 |
-| O21 | `versionCode` | a) derived from the version (`MAJOR*1000000 + MINOR*10000 + PATCH*100 + n`, `n` = pre-release number, 99 for the final); b) the CI run number; c) a number committed by hand | **a**: reproducible, increases with every release | android-2 |
-| O22 | Crash reports and logs | a) Play's own vitals, server logs to logcat, nothing sent by the app; b) a) plus "Copy logs" on the error screen; c) a crash SDK | **b** | android-1 |
-| O23 | Privacy policy URL | a) a page of the docs site (GitHub Pages); b) a domain of the organisation | **a** unless the organisation has a domain it wants shown | android-8 |
-| O24 | Data safety answer about sync: notes go to a server the user picks | a) "no data collected or shared" (the developer receives nothing; user-chosen transfer); b) declare the user content as collected | **a**, **after reading Play's definitions**: this is a legal statement by the organisation | android-8 |
-| O25 | Listing: languages, price, countries, audience | a) English + French, free, all countries, not aimed at children; b) other | **a** | android-9 |
-| O26 | Open-source licence notices in the app | a) a licences page generated at build time; b) a link to the repository | **a**: the bundled licences ask for their text to travel with the code | android-8 |
+| O27 | Removing a vault on the phone, whose files no file manager sees | a) remove it from the list only, keep the files and say so; adding the same name brings them back (desktop's behaviour); b) delete the files too, after a confirm that offers Export; c) no Remove in 2.1 | **a**: nothing is lost by mistake; uninstalling or clearing the app's storage deletes everything | android-10 |
+| O28 | An unsaved edit of a remote note when Android ends the app (offline, app left) | a) as desktop: marked "not saved" while the app lives, lost if Android ends it; b) keep that unsaved text on the phone until it is saved or discarded (a change to PRD-045's "no local copy"; not an offline copy of the server's notes); c) no editing while the server is unreachable | **b**: on a phone, the app being ended is ordinary, and a is silent loss | android-11 |
+| O29 | Which private repository holds the encrypted app signing key | a) a new private repository of the organisation, for release keys only; b) an existing private repository (say which) | **a**: fewest people and tools with access | android-2 |
+| O30 | How CI gets the upload key | a) keystore and password as secrets of the protected environment; b) a sops file in the private repository, CI holding a deploy key and an age key | **a**: CI then has no way into the repository of the app signing key | android-2 |
+| O31 | Test builds that keep their notes from one to the next | a) CI debug APKs keep a new key each run; lasting tests use Play internal testing or an APK the maintainer signs; b) a stable debug key in repository secrets for builds of `main` | **a**: one key fewer, and the tester is the maintainer | android-2 |
+| O32 | Play's "app access" statement, now that the app can sign in to a server | a) state that no account is needed and that the sign-in is to the user's own server; b) run a demo server and give reviewers an account | **a**; b only if the review asks | android-9 |
 
 ## Related project memory
 
 - [[../decisions/ADR-021-rust-core-single-binary|ADR-021]] — one Rust server, SPA embedded: the app embeds it.
+- [[../decisions/ADR-025-remote-servers-local-proxy|ADR-025]] — remote servers through the local server.
 - [[../decisions/ADR-027-native-desktop-window|ADR-027]] — a system WebView on the loopback server: same shape.
 - [[../decisions/ADR-031-modules-and-sync-engine|ADR-031]] — modules, the sync engine, one two-way source per vault.
 - [[../decisions/ADR-036-version-store|ADR-036]] — history and trash need no Git.
 
-With no Git on the phone, a desktop that shares the vault syncs it with the same WebDAV or S3 target and keeps Git as
-commit-only there (one two-way source per vault).
+With no Git on the phone, a desktop that shares a phone vault syncs it with the same WebDAV or S3 target and keeps Git
+as commit-only there (one two-way source per vault).
 
 ## Success metrics
 
-- Published on Play in 2.1.
+- Published on Play in 2.1, and the APK on the GitHub Release.
 - One update installed over the published version keeps every note (phone check).
 - A desktop and a phone on one target converge after open / leave, with a conflict copy and no loss when both edited.
+- A note of a remote server is read and edited from the phone.
 - On a real phone, measured and written here: cold start, sync on leave duration, a 5 000-note vault.
 
 ## Implementation pointer
