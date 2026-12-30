@@ -136,6 +136,14 @@ fn assert_safe_headers(answer: &Answer, uri: &str) {
             .starts_with("default-src 'none'"),
         "{uri}"
     );
+    // The app's page is `credentialless`: a framed file must be too (card android-12).
+    assert_eq!(
+        answer.header(header::HeaderName::from_static(
+            "cross-origin-embedder-policy"
+        )),
+        "credentialless",
+        "{uri}"
+    );
     assert_eq!(answer.header(header::CACHE_CONTROL), "private, no-cache");
     assert!(answer.headers.contains_key(header::ETAG), "{uri}");
 }

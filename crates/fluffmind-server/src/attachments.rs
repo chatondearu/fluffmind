@@ -81,7 +81,7 @@ pub(crate) fn routes() -> Router<Shared> {
 /// The headers this binary sets on every attachment it answers, its own or a remote vault's
 /// (ADR-026 § 5, 8): never sniffed, never run as a page (`sandbox` but for a PDF), never
 /// embedded by another site, revalidated before reuse.
-pub(crate) fn safe_headers(mime: &str) -> [(HeaderName, &'static str); 4] {
+pub(crate) fn safe_headers(mime: &str) -> [(HeaderName, &'static str); 5] {
     let csp = if mime == "application/pdf" {
         CSP_PDF
     } else {
@@ -95,6 +95,7 @@ pub(crate) fn safe_headers(mime: &str) -> [(HeaderName, &'static str); 4] {
             "same-origin",
         ),
         (header::CACHE_CONTROL, "private, no-cache"),
+        crate::spa::EMBEDDER_POLICY,
     ]
 }
 

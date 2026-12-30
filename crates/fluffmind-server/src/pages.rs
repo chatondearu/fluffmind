@@ -34,7 +34,8 @@ const MAX_LISTED: usize = 20_000;
 pub(crate) const CSP: &str = "sandbox allow-scripts allow-forms allow-downloads; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src https:; form-action 'none'; base-uri 'none'; object-src 'none'; worker-src 'none'; frame-ancestors 'self'";
 
 /// The headers this binary sets on every page it answers, its own or a remote vault's (H13a).
-pub(crate) const HEADERS: [(HeaderName, &str); 6] = [
+pub(crate) const HEADERS: [(HeaderName, &str); 7] = [
+    crate::spa::EMBEDDER_POLICY,
     (header::CONTENT_TYPE, "text/html; charset=utf-8"),
     (header::CONTENT_SECURITY_POLICY, CSP),
     (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),

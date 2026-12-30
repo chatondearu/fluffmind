@@ -1,0 +1,126 @@
+// Card android-12: cookies ignore the port, so nothing a note holds may hand the session to
+// another loopback port. A locked instance, a listener on another port of 127.0.0.1, and a "web
+// host" on this machine's network address, which is not loopback for the browser.
+import { writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { networkInterfaces } from 'node:os'
+import path from 'node:path'
+import { expect, freePort, test } from './parity'
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+
+const listen = (server: Server, host: string) => new Promise<number>(resolve =>
+  server.listen(0, host, () => resolve((server.address() as AddressInfo).port)))
+
+test('a note, an HTML page and a board send another loopback port nothing (card android-12)', async ({ page }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(120_000)
+  const lan = Object.values(networkInterfaces()).flat().find(i => i?.family === 'IPv4' && !i.internal)?.address
+  expect(lan, 'the "web host" needs a network address that is not loopback').toBeTruthy()
+
+  // What the other program on the machine receives.
+  const got: { url: string, cookie: boolean }[] = []
+  const other = createServer((req, res) => {
+    got.push({ url: req.url!, cookie: !!req.headers.cookie })
+    res.writeHead(200, { 'content-type': 'image/png' }).end(PNG)
+  })
+  const port = await listen(other, '127.0.0.1')
+  const web = createServer((req, res) => {
+    if (req.url === '/redirect.png')
+      return res.writeHead(302, { location: `http://127.0.0.1:${port}/redirected.png` }).end()
+    res.writeHead(200, { 'content-type': 'image/png' }).end(PNG)
+  })
+  const webUrl = `http://${lan}:${await listen(web, lan!)}`
+
+  const { startInstance } = await import('./instances.mjs')
+  const out = path.join(__dirname, '../../target/parity-loopback')
+  const instance = await startInstance({ bin, out, port: await freePort(), lock: 'password' })
+  try {
+    const { url } = instance
+    const vault = path.join(out, 'vaults/handbook')
+    const at = (file: string) => `http://127.0.0.1:${port}/${file}`
+    writeFileSync(path.join(vault, 'loop.md'), [
+      `![a](${at('note.png')})`,
+      `![b](http://127.1:${port}/short.png)`,
+      `![c](http://localhost:${port}/localhost.png)`,
+      `![web](${webUrl}/web.png)`,
+      `![turned](${webUrl}/redirect.png)`,
+      '',
+    ].join('\n\n'))
+    writeFileSync(path.join(vault, 'loop.html'), `<!doctype html>
+<meta http-equiv="refresh" content="1;url=${at('refresh')}">
+<link rel="stylesheet" href="${at('style.css')}">
+<h1>Loopback page</h1>
+<img src="${at('page.png')}"><iframe src="${at('frame')}"></iframe>
+<script>fetch('${at('fetch')}', { credentials: 'include' }).catch(() => {})</script>
+`)
+    writeFileSync(path.join(vault, 'loop-board.md'), `---
+kanban-plugin: basic
+---
+
+## Todo
+
+- [ ] ![card](${at('card.png')}) picture
+- [ ] [a link](${at('link')})
+`)
+
+    expect((await page.request.post(`${url}/login`, { data: { secret: 'fluffmind' } })).status()).toBe(200)
+    const count = async (route: string, key: string) =>
+      (await (await page.request.get(`${url}/api/${route}?vault=handbook`)).json())[key].length
+    await expect.poll(async () => (await page.request.get(`${url}/api/notes/loop-board?vault=handbook`)).status()).toBe(200)
+    await expect.poll(() => count('pages', 'pages')).toBeGreaterThan(0)
+
+    await page.goto(`${url}/v/handbook/n/loop`)
+    const loaded = (alt: string) => page.getByRole('img', { name: alt, exact: true })
+      .evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)
+    // Images from the web keep working, one that ends on the loopback port included…
+    await expect.poll(() => loaded('web')).toBe(true)
+    await expect.poll(() => loaded('turned')).toBe(true)
+    await expect(page.getByTestId('broken-embed')).toHaveCount(3)
+    // …but that one reaches it without the session, and the addresses written in the note never do.
+    expect(got).toEqual([{ url: '/redirected.png', cookie: false }])
+
+    // A frame made by the page itself is refused before any request.
+    await page.evaluate((src) => {
+      const frame = document.createElement('iframe')
+      frame.src = src
+      document.body.append(frame)
+    }, at('own-frame'))
+
+    await page.goto(`${url}/v/handbook/p/loop.html`)
+    await expect(page.frameLocator('[data-testid="html-page-frame"]').getByRole('heading', { name: 'Loopback page' })).toBeVisible()
+    await page.waitForTimeout(2000) // past the page's refresh
+
+    await page.goto(`${url}/v/handbook/n/loop-board`)
+    await expect(page.getByTestId('board-card').first()).toBeVisible()
+    await page.waitForTimeout(1000)
+    expect(got.map(r => r.url)).toEqual(['/redirected.png'])
+
+    // WebKit ignores the embedder policy, so its page gets a policy of https images only. This
+    // browser told it is Safari enforces that one: the http "web host" is refused outright.
+    const safari = await page.context().browser()!.newContext({
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+    })
+    const webkit = await safari.newPage()
+    expect((await webkit.request.post(`${url}/login`, { data: { secret: 'fluffmind' } })).status()).toBe(200)
+    await webkit.goto(`${url}/v/handbook/n/loop`)
+    await expect(webkit.getByTestId('broken-embed')).toHaveCount(5)
+    expect(got.map(r => r.url)).toEqual(['/redirected.png'])
+    await safari.close()
+
+    // The check can fail: asked for with credentials, the cookie does travel to that port.
+    await page.evaluate((src) => {
+      const img = new Image()
+      img.crossOrigin = 'use-credentials'
+      img.src = src
+    }, at('control.png'))
+    await expect.poll(() => got.find(r => r.url === '/control.png')?.cookie).toBe(true)
+  }
+  finally {
+    await instance.stop()
+    other.close()
+    web.close()
+  }
+})

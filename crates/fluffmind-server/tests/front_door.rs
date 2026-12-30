@@ -681,6 +681,24 @@ async fn the_spa_is_served_with_a_shell_fallback() {
     // Card A2: a note's address never goes to a remote image's host.
     let shell = app.clone().oneshot(get("/notes/x")).await.unwrap();
     assert_eq!(shell.headers()[header::REFERRER_POLICY], "same-origin");
+    // Card android-12: cookies ignore the port, so what the page loads from another origin
+    // carries none, and it frames nothing but its own.
+    for uri in ["/notes/x", "/index.html", "/_nuxt/app.js"] {
+        let answer = app.clone().oneshot(get(uri)).await.unwrap();
+        assert_eq!(
+            answer.headers()["cross-origin-embedder-policy"],
+            "credentialless",
+            "{uri}"
+        );
+    }
+    for uri in ["/notes/x", "/index.html"] {
+        let answer = app.clone().oneshot(get(uri)).await.unwrap();
+        assert_eq!(
+            answer.headers()[header::CONTENT_SECURITY_POLICY],
+            "frame-src 'self'; object-src 'none'",
+            "{uri}"
+        );
+    }
     let page = call(&app, get("/index.html")).await;
     assert_eq!(page.text, "<div id=__nuxt>index</div>");
     let route = call(&app, get("/notes/projects/v1.2")).await;

@@ -104,6 +104,7 @@ async fn a_page_is_served_with_the_sandbox_headers() {
             ("x-content-type-options", "nosniff"),
             ("referrer-policy", "no-referrer"),
             ("cross-origin-resource-policy", "same-origin"),
+            ("cross-origin-embedder-policy", "credentialless"),
             ("cache-control", "private, no-cache"),
         ] {
             let got: Vec<_> = headers.get_all(name).iter().collect();
