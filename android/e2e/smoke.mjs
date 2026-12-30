@@ -54,7 +54,10 @@ assert(device, 'no device on adb')
 async function launch() {
   const started = Date.now()
   start()
-  const page = await (await device.webView({ pkg: PKG })).page()
+  // This process's WebView by its socket: asked by package, Playwright may still answer the one
+  // of the process stopped just before.
+  const socketName = `webview_devtools_remote_${adb('shell', 'pidof', PKG).trim()}`
+  const page = await (await device.webView({ socketName })).page()
   page.setDefaultTimeout(60_000)
   await expect(page).toHaveURL(/\/v\/notes/, { timeout: 60_000 })
   await expect(page.getByRole('main')).toBeVisible({ timeout: 60_000 })
@@ -273,6 +276,9 @@ catch (error) {
   // Cut here: logcat's `-t` counts the silenced tags' lines too.
   const log = adb('logcat', '-d', 'AndroidRuntime:E', 'chromium:I', 'DEBUG:I', 'libc:F', 'fluffmind:V', '*:S')
   console.error(log.split('\n').slice(-400).join('\n'))
+  // Whether the app's process died or was started again.
+  const lives = adb('logcat', '-d', '-s', 'ActivityManager:I').split('\n').filter(line => line.includes(PKG))
+  console.error(lives.slice(-40).join('\n'))
   throw error
 }
 finally {
