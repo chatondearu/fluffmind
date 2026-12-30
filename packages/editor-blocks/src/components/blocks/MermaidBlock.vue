@@ -79,6 +79,12 @@ async function renderPreview() {
         startOnLoad: false,
         securityLevel: 'strict',
         theme: 'neutral',
+        // A label is HTML, and `crossorigin="use-credentials"` would send the session cookie
+        // to another loopback port past the page's embedder policy (card android-12).
+        // `FORBID_TAGS` is Mermaid's own default, lost once a config is given; `secure`
+        // keeps a diagram's directive from replacing either.
+        dompurifyConfig: { FORBID_TAGS: ['style'], FORBID_ATTR: ['crossorigin'] },
+        secure: ['secure', 'securityLevel', 'startOnLoad', 'maxTextSize', 'suppressErrorRendering', 'maxEdges', 'dompurifyConfig'],
       })
       mermaidInitialized = true
     }

@@ -55,8 +55,12 @@ instance**, desktop and server included:
 15. WebKit ignores § 14's first header, so a WebKit user agent also gets `img-src` / `media-src 'self' data:
     blob: https:`: an `http://` web image does not show there.
 16. The activity refuses the WebView any request to another loopback port.
+17. HTML drawn from note content drops `crossorigin`: `use-credentials` sends the cookie despite § 14 (proven
+    with a Mermaid label in Chromium, CI of 2026-12-30).
 
-Not covered: a link the user follows in a desktop browser (a navigation, not a load).
+Not covered: a link the user follows in a desktop browser (a navigation, not a load):
+[[../board/android-13-clicked-loopback-link|android-13]].
+
 
 ## Alternatives considered
 

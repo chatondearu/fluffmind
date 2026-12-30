@@ -32,6 +32,7 @@ any local program or another user of the machine.
 - Binary: the page is `credentialless` and frames only itself; WebKit (Safari, macOS and Linux windows) also loads
   web images over **https only** (maintainer, 2026-12-30): `http://` web images no longer show there.
 - Android: the activity refuses requests to another loopback port.
+- Mermaid drops `crossorigin` from labels (a `use-credentials` image there sent the cookie on Chromium).
 
 Open: a Mermaid diagram naming such an address still sends a request (without the cookie on Chromium and Firefox,
 refused on WebKit, refused by the Android activity); a redirect met by the Android WebView relies on the header, which
