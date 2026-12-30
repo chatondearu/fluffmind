@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="start_failed">FluffMind n’a pas pu démarrer.\n\n%1$s</string>
+    <string name="copy_logs">Copier les journaux</string>
+    <string name="logs_copied">Journaux copiés</string>
 </resources>

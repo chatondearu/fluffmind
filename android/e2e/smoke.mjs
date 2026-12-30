@@ -1,5 +1,6 @@
 // The APK on an emulator, offline: write a note, end the app, read it back, edit it, and check
-// the file each time. Usage: node prototypes/android/e2e/smoke.mjs <apk> [screenshot folder]
+// the file each time; then the back gesture, a move onto a taken name, the server's lines in
+// logcat and the start-error screen. Usage: node android/e2e/smoke.mjs <apk> [screenshot folder]
 // (one device on adb, a debuggable APK). The typing goes through the WebView's DevTools, not an
 // Android keyboard.
 import assert from 'node:assert/strict'
@@ -18,7 +19,21 @@ mkdirSync(shots, { recursive: true })
 const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8' })
 const files = (...command) => adb('shell', 'run-as', PKG, ...command)
 /** The note as stored in the app's private folder. */
-const onDisk = () => files('cat', 'files/vaults/notes/index.md')
+const onDisk = (name = 'index.md') => files('cat', `files/vaults/notes/${name}`)
+/** Whether the app is the one on screen. */
+const inFront = () => adb('shell', 'dumpsys', 'activity', 'activities')
+  .split('\n').some(line => /ResumedActivity/.test(line) && line.includes(PKG))
+const back = () => adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+const start = () => adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`)
+const stop = async () => {
+  adb('shell', 'am', 'force-stop', PKG)
+  await sleep(1000)
+}
+/** The native screen (the start error), as uiautomator sees it. */
+const screen = () => {
+  adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml')
+  return adb('shell', 'cat', '/sdcard/ui.xml')
+}
 
 adb('install', '-r', apk)
 adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable')
@@ -29,7 +44,7 @@ assert(device, 'no device on adb')
 
 async function launch() {
   const started = Date.now()
-  adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`)
+  start()
   const page = await (await device.webView({ pkg: PKG })).page()
   page.setDefaultTimeout(60_000)
   await expect(page).toHaveURL(/\/v\/notes/, { timeout: 60_000 })
@@ -59,8 +74,7 @@ try {
   const git = await page.evaluate(async () => (await (await fetch('/api/session')).json()).git)
   assert.equal(git, false, 'no git on Android')
 
-  adb('shell', 'am', 'force-stop', PKG)
-  await sleep(1000)
+  await stop()
   page = await launch()
   await expect(page.getByTestId('block-text').filter({ hasText: 'Written offline' })).toBeVisible({ timeout: 30_000 })
   await page.getByTestId('block-text').filter({ hasText: 'Written offline' }).click()
@@ -73,11 +87,54 @@ try {
 
   page = await launch()
   shot('3-edited')
+
+  // A move onto a taken name is refused, and both notes stay.
+  const moved = await page.evaluate(async () => {
+    const send = (method, url, body) => fetch(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    for (const id of ['mine', 'taken']) await send('POST', '/api/notes', { id, content: `${id}\n` })
+    const answer = await send('PATCH', '/api/notes/mine', { newId: 'taken' })
+    return { status: answer.status, reason: (await answer.json()).reason }
+  })
+  assert.deepEqual(moved, { status: 409, reason: 'exists' })
+  assert.equal(onDisk('mine.md'), 'mine\n')
+  assert.equal(onDisk('taken.md'), 'taken\n')
+
+  // Back goes to the previous page. A force stop leaves no page to go back to.
+  await stop()
+  page = await launch()
+  await page.getByRole('button', { name: 'Open sidebar' }).click()
+  // Read once the page has settled (the vault home may redirect to a note).
+  const first = page.url()
+  await page.getByRole('link', { name: 'Graph' }).click()
+  await expect(page).toHaveURL(/\/graph$/)
+  back()
+  await expect(page).toHaveURL(first)
+  assert(inFront(), 'the app is still on screen after going back one page')
+  // …and from the first page it leaves the app.
+  back()
+  await expect.poll(inFront, { timeout: 30_000 }).toBe(false)
+
+  assert.match(adb('logcat', '-d', '-s', 'fluffmind'), /fluffmind: serving on 127\.0\.0\.1:\d+/, 'server lines in logcat')
   console.log(`ok, WebView ${await page.evaluate(() => navigator.userAgent)}\n${onDisk()}`)
+
+  // A start that fails says why, with the button that copies the logs.
+  await stop()
+  files('cp', 'files/fluffmind/fluffmind.toml', 'files/fluffmind.toml.kept')
+  adb('shell', `run-as ${PKG} sh -c 'echo "[broken" > files/fluffmind/fluffmind.toml'`)
+  start()
+  await expect.poll(screen, { timeout: 60_000 }).toMatch(/copy logs/i)
+  shot('4-start-error')
+  const [, x1, y1, x2, y2] = screen().match(/text="Copy logs"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/i)
+  adb('shell', 'input', 'tap', String((+x1 + +x2) >> 1), String((+y1 + +y2) >> 1))
+  await sleep(2000)
+  assert(inFront(), 'the app survives copying its logs')
+  assert.match(adb('logcat', '-d', '-s', 'fluffmind'), /could not start/, 'the start error in logcat')
+  await stop()
+  files('cp', 'files/fluffmind.toml.kept', 'files/fluffmind/fluffmind.toml')
 }
 catch (error) {
   // The device's own view: a crash or a start error never reaches the page.
-  console.error(adb('logcat', '-d', '-t', '400', 'AndroidRuntime:E', 'chromium:I', 'DEBUG:I', 'libc:F', '*:S'))
+  console.error(adb('logcat', '-d', '-t', '400', 'AndroidRuntime:E', 'chromium:I', 'DEBUG:I', 'libc:F', 'fluffmind:V', '*:S'))
   throw error
 }
 finally {

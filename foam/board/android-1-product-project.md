@@ -1,6 +1,6 @@
 ---
 title: "feat(android): product project, API 36, 16 KB pages, back gesture, logs"
-status: backlog
+status: in-review
 priority: P2
 updated: 2026-12-30
 ---
@@ -17,7 +17,8 @@ can break it.
 - Move to `android/`, its JNI crate keeping its own Cargo workspace (O14); `versionName` is the server's version, no
   `-prototype`.
 - Minimum Android 11, API 30 (O16). Compile and target API 36 (re-check the level Play asks then); raise the Android
-  Gradle Plugin as that needs.
+  Gradle Plugin as that needs. Checked 2026-12-30: Play asks 36; API 37 is announced for August 2027 (a Google Android
+  blog, not confirmed on a Play Console help page): re-check before submission ([[android-9-play-release]]).
 - Back gesture through the platform callback (`onBackPressed` is not called for an app targeting 36), API 30 included.
 - NDK r28 or later, pinned; 16 KB alignment kept.
 - Rust built `--locked`; the Android crate's lock is refreshed by the release steps in `RELEASING.md`.

@@ -1,6 +1,6 @@
 ---
 title: "feat(server,android): export and import a vault"
-status: backlog
+status: ready
 priority: P2
 updated: 2026-12-30
 blocked_by: [android-1-product-project]

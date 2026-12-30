@@ -4,6 +4,8 @@
 //! Any app on the phone can reach 127.0.0.1, so the instance is always locked: only the cookie
 //! handed over JNI opens it.
 
+mod logs;
+
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
@@ -94,6 +96,7 @@ fn serve(files: &Path, port: u16) -> Result<Running, String> {
             Err(e) => eprintln!("fluffmind: not serving: {e}"),
         }
     });
+    println!("fluffmind: serving on {addr}");
     Ok(Running {
         url: format!("http://{addr}/"),
         store,
@@ -109,9 +112,16 @@ pub extern "system" fn Java_io_github_chatondearu_fluffmind_Native_start<'a>(
     _this: JObject<'a>,
     files: JString<'a>,
 ) -> JString<'a> {
+    #[cfg(target_os = "android")]
+    logs::to_logcat();
     env.with_env(|env| -> Result<JString<'a>, StartError> {
         let files = files.try_to_string(env)?;
-        let session = start(Path::new(&files)).map_err(StartError)?;
+        // The reason is shown, logged and can be copied: never with a secret in it.
+        let session = start(Path::new(&files)).map_err(|e| {
+            let e = logs::redact(&e);
+            eprintln!("fluffmind: could not start: {e}");
+            StartError(e)
+        })?;
         Ok(env.new_string(format!("{}\n{}", session.url, session.cookie))?)
     })
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>()

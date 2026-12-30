@@ -1,6 +1,6 @@
 # PLAN-055 — FluffMind for Android on Google Play
 
-- **Status**: draft (starts once PRD-055 is approved)
+- **Status**: in progress (PRD-055 approved on 2026-12-30)
 - **PRD**: [[../prd/PRD-055-android-app|PRD-055]]
 - **Board**: [[../board/epic-android|epic-android]]
 - **Date**: 2026-12-30
@@ -11,7 +11,8 @@ Turn the prototype into the published app: a product project, signed releases (P
 import, attachments, WebDAV / S3 sync, several vaults, remote servers, phone-only UI, privacy documents, then the Play
 release. Ships in 2.1.
 
-PRD-055 O1–O32 are decided. The PRD's approval is the maintainer's: cards move to `ready` then.
+PRD-055 O1–O32 are decided and the maintainer approved the PRD on 2026-12-30: cards are `ready`, held by their
+`blocked_by`.
 
 ## Constraints (from ADRs)
 
@@ -75,7 +76,7 @@ can start after android-1, beside step 2; the card is not `done` before the main
 | What | Waits for |
 | ---- | --------- |
 | android-0 | Maintainer only; **can start now**, no card before it |
-| Real app signing key (android-2) | The new private repository (O29, the maintainer creates it) and the checks of ADR-038 § Consequences |
+| Real app signing key (android-2) | The checks of ADR-038 § Consequences (the private repository of O29 exists: `chatondearu/release-keys`, empty but for its README on 2026-12-30) |
 | PEPK enrolment, package registration (android-0, android-2) | The app entry in the Play Console and the app signing key |
 | Signed bundle from CI (android-2) | The upload key, the protected environment and its secrets (O30) |
 | android-8 `done` | The maintainer approves the policy and reads Play's definitions; its draft can be written after its "After" cards |

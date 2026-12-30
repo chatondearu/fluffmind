@@ -1,6 +1,6 @@
 ---
 title: "epic: FluffMind for Android on Google Play (2.1)"
-status: backlog
+status: in-progress
 priority: P2
 updated: 2026-12-30
 ---
@@ -16,8 +16,8 @@ The Android app, with its own vaults and access to the user's servers, published
 
 ## Gate
 
-O1–O32 are decided. The maintainer approves PRD-055; cards then move to `ready` (start order and maintainer steps:
-PLAN-055 § Start order).
+O1–O32 are decided and the maintainer approved PRD-055 on 2026-12-30: cards are `ready`, held by their `blocked_by`
+(start order and maintainer steps: PLAN-055 § Start order).
 
 ## Slices, in order
 

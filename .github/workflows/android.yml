@@ -1,12 +1,26 @@
-# The Android prototype (prototypes/android, foam/research/android-app.md): a debug APK as an
-# artifact, checked offline on an emulator. Only when the prototype changes, or by hand.
-name: Android prototype
+# The Android app (android/, ADR-037): debug and release APKs, checked (permissions, 16 KB
+# pages) and smoked offline on an emulator. Runs when the app, the server it embeds or the SPA
+# changes, or by hand.
+name: Android
 
 on:
   pull_request:
     paths:
-      - 'prototypes/android/**'
+      - 'android/**'
       - '.github/workflows/android.yml'
+      # The server and what it compiles in.
+      - 'crates/fluffmind-server/**'
+      - 'prototypes/ui-redesign/tokens.css'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      # The SPA.
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig.base.json'
+      - 'turbo.json'
   workflow_dispatch:
 
 permissions:
@@ -19,7 +33,7 @@ concurrency:
 jobs:
   apk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -35,8 +49,8 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            prototypes/android/rust/target
-          key: cargo-android-${{ hashFiles('prototypes/android/rust/Cargo.lock') }}
+            android/rust/target
+          key: cargo-android-${{ hashFiles('android/rust/Cargo.lock') }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -53,14 +67,22 @@ jobs:
       - name: SPA build
         run: pnpm --filter @fluffmind/web run generate
 
-      # Not --locked: see build-rust.sh.
       - name: Server library test (host)
-        run: cargo test --manifest-path prototypes/android/rust/Cargo.toml
+        run: |
+          rustup component add rustfmt
+          cargo fmt --check --manifest-path android/rust/Cargo.toml -p fluffmind-android
+          cargo test --locked --manifest-path android/rust/Cargo.toml
 
-      # arm64 for phones, x86_64 for the emulator below: one APK, the file tested is the file
-      # to install. The runner image ships the Android SDK and NDK.
+      # The version gradle.properties pins (build-rust.sh refuses another).
+      - name: NDK
+        run: |
+          version="$(sed -n 's/^fluffmind\.ndkVersion=//p' android/gradle.properties)"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$version" > /dev/null || true
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$version" >> "$GITHUB_ENV"
+
+      # arm64 for phones, x86_64 for the emulator below: the file tested is the file to install.
       - name: Server library (Android)
-        run: ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" bash prototypes/android/build-rust.sh arm64-v8a x86_64
+        run: bash android/build-rust.sh arm64-v8a x86_64
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -71,23 +93,56 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.11.1
+          gradle-version: 8.13
 
-      - name: APK
-        working-directory: prototypes/android
+      # The release APK is unsigned: signing is a later card (ADR-038).
+      - name: APKs (debug and release)
+        working-directory: android
         run: |
-          gradle --no-daemon assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/fluffmind-prototype.apk"
+          gradle --no-daemon assembleDebug assembleRelease
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/fluffmind.apk"
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/fluffmind-release-unsigned.apk"
           {
-            echo "APK: $(stat -c %s "$RUNNER_TEMP/fluffmind-prototype.apk") bytes"
+            for apk in "$RUNNER_TEMP"/fluffmind*.apk; do echo "${apk##*/}: $(stat -c %s "$apk") bytes"; done
             stat -c '%n: %s bytes' app/src/main/jniLibs/*/*.so
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload the APK
+      # INTERNET only (ADR-037: FOREGROUND_SERVICE comes with the sync on leave), and the
+      # version name is the server's.
+      - name: Check the manifests
+        run: |
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/fluffmind-server/Cargo.toml | head -1)"
+          for apk in "$RUNNER_TEMP"/fluffmind*.apk; do
+            permissions="$("$tools/aapt2" dump permissions "$apk" | grep -E '^(uses-)?permission')"
+            echo "$permissions"
+            test "$permissions" = "uses-permission: name='android.permission.INTERNET'"
+            badging="$("$tools/aapt2" dump badging "$apk")"
+            grep -q "versionName='$version'" <<< "$badging"
+            grep -qx "targetSdkVersion:'36'" <<< "$badging"
+            grep -qE "^(minSdkVersion|sdkVersion):'30'$" <<< "$badging"
+          done
+
+      - name: Check the 16 KB alignment
+        run: |
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export READELF="$bin/llvm-readelf" ZIPALIGN="$tools/zipalign"
+          bash android/check-16kb.sh "$RUNNER_TEMP"/fluffmind*.apk
+          # The check itself: a library aligned to 4 KB must fail it.
+          echo 'int f(void) { return 0; }' > "$RUNNER_TEMP/bad.c"
+          "$bin/x86_64-linux-android30-clang" -shared -Wl,-z,max-page-size=4096 -o "$RUNNER_TEMP/bad.so" "$RUNNER_TEMP/bad.c"
+          if out="$(bash android/check-16kb.sh "$RUNNER_TEMP/bad.so" 2>&1)"; then
+            echo "a 4 KB library passed the 16 KB check" >&2
+            exit 1
+          fi
+          grep "not 16 KB aligned" <<< "$out"
+
+      - name: Upload the debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: fluffmind-prototype-apk
-          path: ${{ runner.temp }}/fluffmind-prototype.apk
+          name: fluffmind-debug-apk
+          path: ${{ runner.temp }}/fluffmind.apk
           retention-days: 30
 
       - name: Allow KVM
@@ -99,12 +154,12 @@ jobs:
       - name: Offline smoke on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 36
           target: google_apis
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: node prototypes/android/e2e/smoke.mjs "$RUNNER_TEMP/fluffmind-prototype.apk" android-smoke
+          script: node android/e2e/smoke.mjs "$RUNNER_TEMP/fluffmind.apk" android-smoke
 
       - name: Upload the screenshots
         if: always()

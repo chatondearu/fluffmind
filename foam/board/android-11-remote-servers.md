@@ -1,6 +1,6 @@
 ---
 title: "feat(android): remote servers and their vaults, online"
-status: backlog
+status: ready
 priority: P2
 updated: 2026-12-30
 blocked_by: [android-5-sync-tls, android-6-sync-open-leave, android-7-phone-ui]
@@ -27,6 +27,8 @@ The phone reads and writes the vaults of the user's FluffMind servers.
   later save needs to stay conditional, so it survives Android ending the app (O28). Phone only: desktop is unchanged.
   It is not an offline copy: nothing else of the note is kept, and nothing is browsable offline.
 - "Open in browser" links to the server's own settings leave the app.
+- "Remove server" while unsaved text of that server is kept on the phone warns first; once confirmed, the text is
+  deleted with the server (maintainer, 2026-12-30, option a). Cancel keeps both.
 
 ## Acceptance
 
@@ -42,6 +44,7 @@ CI:
 - [ ] Emulator: kill the app with an unsaved edit; the text is offered again at the next start.
 - [ ] Once saved or discarded, the kept text is gone from the app's storage; a note with no unsaved edit leaves none.
 - [ ] A kept text whose note changed on the server is a conflict, not an overwrite.
+- [ ] Removing a server with a kept text warns; cancel keeps the server and the text, confirm removes both.
 
 Phone:
 

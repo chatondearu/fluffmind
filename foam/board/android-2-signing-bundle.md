@@ -1,6 +1,6 @@
 ---
 title: "build(android): release signing, version code, Play bundle and GitHub APK"
-status: backlog
+status: ready
 priority: P2
 updated: 2026-12-30
 blocked_by: [android-1-product-project]
@@ -49,7 +49,8 @@ Maintainer:
 
 - [ ] Before making keys: the checks of ADR-038 § Consequences (post-quantum sops / age, backup recipient, Play's key
       requirements).
-- [ ] A new private repository of the organisation created, for release keys only (O29).
+- [x] A new private repository of the organisation created, for release keys only (O29): `chatondearu/release-keys`
+      (maintainer, 2026-12-30; empty but for its README). Agents do not touch it.
 - [ ] App signing key made, encrypted (sops / age, offline backup key) into that repository; a restore with the backup
       key tried; given to Play App Signing with PEPK.
 - [ ] Upload key made; protected environment with required approval and tag rule; its secrets set (never in chat).
