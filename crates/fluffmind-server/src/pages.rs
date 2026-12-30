@@ -8,7 +8,7 @@
 use axum::body::{Body, Bytes};
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{DefaultBodyLimit, Path as UrlPath, State};
-use axum::http::{header, HeaderName, StatusCode};
+use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Json, Router};
@@ -46,6 +46,20 @@ pub(crate) const HEADERS: [(HeaderName, &str); 7] = [
     ),
     (header::CACHE_CONTROL, "private, no-cache"),
 ];
+
+/// The one request that gets `Cross-Origin-Resource-Policy: cross-origin` over `HEADERS`: the
+/// app's own frame. A page's sandbox gives it an opaque origin, and Firefox then fails
+/// `same-origin` under the shell's embedder policy (card android-12). The browser sets these
+/// headers; no web content can.
+pub(crate) fn framed_by_app(request: &HeaderMap) -> Option<(HeaderName, HeaderValue)> {
+    let is = |name: &str, value: &str| request.get(name).is_some_and(|got| got == value);
+    (is("sec-fetch-dest", "iframe") && is("sec-fetch-site", "same-origin")).then(|| {
+        (
+            HeaderName::from_static("cross-origin-resource-policy"),
+            HeaderValue::from_static("cross-origin"),
+        )
+    })
+}
 
 pub(crate) fn routes() -> Router<Shared> {
     Router::new().route("/api/pages", get(list)).route(
@@ -87,13 +101,17 @@ async fn list(Ui(_, vault): Ui) -> Result<Json<Value>, ApiError> {
 /// One page, read from the handle `Vault::open_page` opened; its size is read on that handle
 /// before any byte is. Held in memory so the `ETag` (the content hash a save names) is that of
 /// the bytes sent. `HEAD` is the same answer without its body (axum's `get`).
-async fn serve(Ui(_, vault): Ui, UrlPath(path): UrlPath<String>) -> Result<Response, ApiError> {
+async fn serve(
+    Ui(_, vault): Ui,
+    UrlPath(path): UrlPath<String>,
+    request: HeaderMap,
+) -> Result<Response, ApiError> {
     let (file, meta) = vault.open_page(&path).await?;
     if meta.len() > MAX_PAGE {
         return Err(too_large());
     }
     let raw = read_page(file, meta.len()).await?;
-    Ok((
+    let mut response = (
         HEADERS,
         [
             (header::CONTENT_LENGTH, raw.len().to_string()),
@@ -101,7 +119,11 @@ async fn serve(Ui(_, vault): Ui, UrlPath(path): UrlPath<String>) -> Result<Respo
         ],
         Body::from(raw),
     )
-        .into_response())
+        .into_response();
+    if let Some((name, value)) = framed_by_app(&request) {
+        response.headers_mut().insert(name, value);
+    }
+    Ok(response)
 }
 
 /// `PUT /api/pages/{*path}?vault=` `{ text, expectedContentHash }` (the `write` role):

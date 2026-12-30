@@ -282,6 +282,21 @@ async fn a_remote_page_carries_the_local_sandbox_headers() {
     let page = call(&local.app, request(Method::GET, uri, None)).await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.text);
     assert_eq!(page.text, "<p>remote</p>");
+    // The same rule as a local page (card android-12): the app's own frame alone gets
+    // `cross-origin`.
+    assert_eq!(page.headers["cross-origin-resource-policy"], "same-origin");
+    let mut framed = request(Method::GET, uri, None);
+    for (name, value) in [
+        ("sec-fetch-dest", "iframe"),
+        ("sec-fetch-site", "same-origin"),
+    ] {
+        framed.headers_mut().insert(name, value.parse().unwrap());
+    }
+    let framed = call(&local.app, framed).await;
+    assert_eq!(
+        framed.headers["cross-origin-resource-policy"],
+        "cross-origin"
+    );
     assert_eq!(page.headers["content-type"], "text/html; charset=utf-8");
     let csp: Vec<_> = page
         .headers
