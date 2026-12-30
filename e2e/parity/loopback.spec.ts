@@ -267,6 +267,8 @@ for (const { engine, lock, headers, follows } of LINKS) {
         res.writeHead(answer.statusCode!, answer.headers)
         answer.pipe(res)
       })
+      // A request the browser drops is destroyed here, which the upstream reports as an error.
+      up.on('error', () => res.destroy())
       res.on('close', () => up.destroy())
       req.pipe(up)
     })
