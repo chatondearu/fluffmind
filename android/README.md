@@ -44,4 +44,6 @@ cd android && gradle assembleDebug
   `cargo test --locked`. Its own Cargo workspace; `RELEASING.md` refreshes its lock with each version.
 - `app/`: the activity, its WebView and the JNI declaration.
 - `check-16kb.sh`: every native library and the package are aligned for 16 KB memory pages.
-- `e2e/smoke.mjs`: the offline check on an emulator; it needs `adb` and one device.
+- `e2e/smoke.mjs`: the offline check on an emulator; it needs `adb` and one device. It ends by
+  exporting the vault through "Save to…", uninstalling, and importing the zip back: run it on a
+  throwaway device, it removes `notes*.zip` from Downloads and the app's data.

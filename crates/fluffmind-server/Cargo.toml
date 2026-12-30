@@ -65,6 +65,7 @@ zeroize = "1"
 # Desktop window (ADR-027): the system WebView (WKWebView / WebView2 / WebKitGTK), not Electron.
 wry = { version = "0.53.5", optional = true }
 tao = { version = "0.34", optional = true }
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 # tao has no macOS menu bar: muda gives Cmd-Q and the Edit menu WKWebView needs for copy/paste.
 [target.'cfg(target_os = "macos")'.dependencies]

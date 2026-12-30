@@ -114,6 +114,15 @@ pub fn leaves(app: &str, url: &str) -> bool {
     }
 }
 
+/// A download the window saves itself (into the Downloads folder): a vault's export. The
+/// browser has no session of a locked app.
+pub fn keeps_download(app: &str, url: &str) -> bool {
+    url.strip_prefix(app.trim_end_matches('/'))
+        .and_then(|path| path.strip_prefix("/api/vaults/"))
+        .and_then(|path| path.strip_suffix("/export"))
+        .is_some_and(|vault| !vault.is_empty() && !vault.contains(['/', '?', '#']))
+}
+
 /// Injected in the window's top frame: the clicks that leave for the browser ([`leaves`]),
 /// only those the app did not take itself. Frames and scripts never open it. Tested by
 /// `apps/web/app/utils/desktop-links.test.ts`.
@@ -419,6 +428,24 @@ pub async fn reuse_running(host: &str, port: u16, open: impl FnOnce(&str)) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_saves_an_export_and_no_other_download() {
+        let app = "http://127.0.0.1:8788/";
+        assert!(keeps_download(
+            app,
+            "http://127.0.0.1:8788/api/vaults/notes/export"
+        ));
+        for url in [
+            "http://127.0.0.1:8788/api/vaults/notes/import",
+            "http://127.0.0.1:8788/api/attachments/a/export",
+            "http://127.0.0.1:8788/api/vaults/a/b/export",
+            "http://127.0.0.1:87880/api/vaults/notes/export",
+            "https://example.com/api/vaults/notes/export",
+        ] {
+            assert!(!keeps_download(app, url), "{url}");
+        }
+    }
 
     fn launch() -> Launch<'static> {
         Launch {

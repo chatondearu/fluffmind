@@ -47,6 +47,7 @@ pub mod spa;
 pub mod sync;
 pub mod team;
 pub mod templates;
+pub mod transfer;
 pub mod vault;
 #[cfg(feature = "window")]
 pub mod window;

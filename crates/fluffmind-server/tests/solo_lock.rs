@@ -83,7 +83,8 @@ async fn call(app: &Router, request: Request<Body>) -> Answer {
 /// `cookie` is sent when given.
 fn request(method: &Method, uri: &str, body: Option<Value>, cookie: Option<&str>) -> Request<Body> {
     let mut builder = Request::builder().method(method.clone()).uri(uri);
-    let upload = method == Method::POST && uri.starts_with("/api/attachments?");
+    let upload = method == Method::POST
+        && (uri.starts_with("/api/attachments?") || uri.ends_with("/import"));
     if upload {
         builder = builder.header(header::CONTENT_TYPE, "application/octet-stream");
     } else if method != Method::GET && method != Method::HEAD {
@@ -260,6 +261,9 @@ fn every_route() -> Vec<(Method, &'static str, Option<Value>)> {
             "/api/vaults/default/prefs/pins",
             Some(json!({ "pins": ["secret"] })),
         ),
+        // Card android-3: a vault's export and import.
+        (get.clone(), "/api/vaults/default/export", None),
+        (Method::POST, "/api/vaults/default/import", None),
         // PRD-049 § 9 D12: the templates of a vault.
         (get.clone(), "/api/vaults/default/templates/files", None),
         (

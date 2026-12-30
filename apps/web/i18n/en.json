@@ -1121,7 +1121,51 @@
       "templates": "Templates folder",
       "templatesHelp": "Notes in this folder are offered by New note from template and /template",
       "templatesPlaceholder": "templates",
-      "title": "Vault · {name}"
+      "title": "Vault · {name}",
+      "transfer": {
+        "added": "Added ({n})",
+        "done": "Imported into {name}",
+        "export": "Export",
+        "exportFailed": "The export failed. {detail}",
+        "exportHelp": "A zip of its files, without history, deleted items or hidden files.",
+        "exportRefused": {
+          "file-too-large": "A file is too large to export. {detail}",
+          "too-large": "The vault is too large to export.",
+          "too-many": "The vault holds too many files to export."
+        },
+        "exportTitle": "Export {name}",
+        "identical": "Already there ({n})",
+        "import": "Import…",
+        "importFailed": "The import failed. {detail}",
+        "importHelp": "Adds the files of a zip. Nothing is overwritten: a different file with the same name is kept beside yours.",
+        "importRefused": {
+          "not-a-zip": "This file is not a readable zip.",
+          "too-large": "The zip is too large to import. Nothing was added.",
+          "too-many": "The zip holds too many files. Nothing was added.",
+          "tree-limit": "The vault’s GitHub repository is full. Nothing was added."
+        },
+        "importTitle": "Import into {name}",
+        "importing": "Importing…",
+        "nothing": "The zip holds no file.",
+        "reason": {
+          "bad-name": "name too long or not allowed here",
+          "hidden": "hidden file or folder",
+          "name-taken": "no free name left",
+          "not-a-folder": "a file is where its folder should be",
+          "outside-roots": "outside the vault’s content roots",
+          "special": "not a regular file",
+          "symlink": "symbolic link",
+          "symlinked-folder": "its folder is a symbolic link",
+          "too-large": "file too large",
+          "unreadable": "damaged, encrypted or unsupported",
+          "unsafe-path": "path leaves the vault",
+          "write-failed": "could not be written"
+        },
+        "refused": "Left out ({n})",
+        "renamed": "Kept beside yours ({n})",
+        "savedAs": "{path} → {savedAs}",
+        "title": "Export and import"
+      }
     }
   },
   "shell": {

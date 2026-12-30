@@ -1121,7 +1121,51 @@
       "templates": "Dossier des modèles",
       "templatesHelp": "Les notes de ce dossier sont proposées par Nouvelle note depuis un modèle et /template",
       "templatesPlaceholder": "templates",
-      "title": "Vault · {name}"
+      "title": "Vault · {name}",
+      "transfer": {
+        "added": "Ajoutés ({n})",
+        "done": "Importé dans {name}",
+        "export": "Exporter",
+        "exportFailed": "L’export a échoué. {detail}",
+        "exportHelp": "Un zip de ses fichiers, sans l’historique, les éléments supprimés ni les fichiers cachés.",
+        "exportRefused": {
+          "file-too-large": "Un fichier est trop gros pour être exporté. {detail}",
+          "too-large": "Le vault est trop gros pour être exporté.",
+          "too-many": "Le vault contient trop de fichiers pour être exporté."
+        },
+        "exportTitle": "Exporter {name}",
+        "identical": "Déjà présents ({n})",
+        "import": "Importer…",
+        "importFailed": "L’import a échoué. {detail}",
+        "importHelp": "Ajoute les fichiers d’un zip. Rien n’est écrasé : un fichier différent du même nom est gardé à côté du vôtre.",
+        "importRefused": {
+          "not-a-zip": "Ce fichier n’est pas un zip lisible.",
+          "too-large": "Le zip est trop gros pour être importé. Rien n’a été ajouté.",
+          "too-many": "Le zip contient trop de fichiers. Rien n’a été ajouté.",
+          "tree-limit": "Le dépôt GitHub du vault est plein. Rien n’a été ajouté."
+        },
+        "importTitle": "Importer dans {name}",
+        "importing": "Import en cours…",
+        "nothing": "Le zip ne contient aucun fichier.",
+        "reason": {
+          "bad-name": "nom trop long ou interdit ici",
+          "hidden": "fichier ou dossier caché",
+          "name-taken": "plus de nom libre",
+          "not-a-folder": "un fichier occupe la place de son dossier",
+          "outside-roots": "hors des racines de contenu du vault",
+          "special": "n’est pas un fichier ordinaire",
+          "symlink": "lien symbolique",
+          "symlinked-folder": "son dossier est un lien symbolique",
+          "too-large": "fichier trop gros",
+          "unreadable": "abîmé, chiffré ou non pris en charge",
+          "unsafe-path": "chemin qui sort du vault",
+          "write-failed": "écriture impossible"
+        },
+        "refused": "Laissés de côté ({n})",
+        "renamed": "Gardés à côté des vôtres ({n})",
+        "savedAs": "{path} → {savedAs}",
+        "title": "Export et import"
+      }
     }
   },
   "shell": {

@@ -14,10 +14,13 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.view.ViewGroup.LayoutParams
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.webkit.CookieManager
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -30,12 +33,19 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
+import java.net.HttpURLConnection
+import java.net.Proxy
+import java.net.URL
 import kotlin.concurrent.thread
 
 /** `packages/editor-blocks/src/loopback.ts`'s hosts, as the WebView writes them in a URL. */
 private val LOOPBACK = Regex(
     """127(\.\d+){3}|0\.0\.0\.0|\[?::1?]?|\[?::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}]?|(.*\.)?localhost\.?""",
 )
+
+/** The answers of the system pickers. */
+private const val SAVE_TO = 1
+private const val PICK_FILES = 2
 
 /** The web app, in a WebView on the server this process runs. */
 class MainActivity : Activity() {
@@ -56,8 +66,8 @@ class MainActivity : Activity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             webViewClient = Client()
-            // The page's alert, confirm and beforeunload dialogs.
-            webChromeClient = WebChromeClient()
+            webChromeClient = Chrome()
+            setDownloadListener { url, _, disposition, type, _ -> saveTo(url, disposition, type) }
         }
         frame = FrameLayout(this).apply {
             addView(web)
@@ -186,6 +196,113 @@ class MainActivity : Activity() {
         frame.removeAllViews()
         web.destroy()
         super.onDestroy()
+    }
+
+    /** The app's address being downloaded, until the user picked where it goes. */
+    private var download: String? = null
+    /** The page's file input, waiting for the picker's answer. */
+    private var chooser: ValueCallback<Array<Uri>>? = null
+
+    private fun ownServer(url: Uri) = url.scheme == "http" && url.authority == server?.authority
+
+    /** "Save to…": the system's document picker says where a download of the app goes. */
+    private fun saveTo(url: String, disposition: String?, type: String?) {
+        if (!ownServer(Uri.parse(url))) return
+        download = url
+        val name = disposition?.let { Regex("filename\\*=UTF-8''([^;]+)").find(it) }
+            ?.let { Uri.decode(it.groupValues[1]) }
+            ?: URLUtil.guessFileName(url, disposition, type)
+        val create = Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(type?.ifEmpty { null } ?: "application/octet-stream")
+            .putExtra(Intent.EXTRA_TITLE, name)
+        try {
+            startActivityForResult(create, SAVE_TO)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.save_failed, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Asks the server again, with the page's session, and writes the answer into `target`. */
+    private fun save(target: Uri) {
+        // Empty if the activity was restarted under the picker: nothing to write then.
+        val url = download
+        download = null
+        val cookie = url?.let { CookieManager.getInstance().getCookie(it) }
+        thread {
+            var written = false
+            val saved = url != null && runCatching {
+                val request = URL(url).openConnection(Proxy.NO_PROXY) as HttpURLConnection
+                try {
+                    request.instanceFollowRedirects = false
+                    request.setRequestProperty("Cookie", cookie)
+                    check(request.responseCode == 200) { "${request.responseCode}" }
+                    request.inputStream.use { from ->
+                        contentResolver.openOutputStream(target, "wt")!!.use {
+                            written = true
+                            from.copyTo(it)
+                        }
+                    }
+                } finally {
+                    request.disconnect()
+                }
+            }.isSuccess
+            // Neither half a file nor an empty one left behind; a file the user chose to replace
+            // stays as it was when nothing was written into it.
+            if (!saved) runCatching {
+                val empty = contentResolver.openAssetFileDescriptor(target, "r")!!.use { it.length == 0L }
+                if (written || empty) DocumentsContract.deleteDocument(contentResolver, target)
+            }
+            runOnUiThread {
+                val said = if (saved) R.string.saved else R.string.save_failed
+                Toast.makeText(applicationContext, said, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    @Deprecated("Without androidx, this is where an activity's answer comes")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val picked = data?.takeIf { resultCode == RESULT_OK }
+        when (requestCode) {
+            SAVE_TO -> picked?.data?.let { save(it) }
+            PICK_FILES -> {
+                val several = picked?.clipData?.let { clip ->
+                    Array(clip.itemCount) { clip.getItemAt(it).uri }
+                }
+                // Always answered, or the input stays deaf.
+                chooser?.onReceiveValue(several ?: picked?.data?.let { arrayOf(it) })
+                chooser = null
+            }
+        }
+    }
+
+    private inner class Chrome : WebChromeClient() {
+        /** A file input of the page (an import, an attachment): the system's picker. */
+        override fun onShowFileChooser(
+            view: WebView,
+            callback: ValueCallback<Array<Uri>>,
+            params: FileChooserParams,
+        ): Boolean {
+            chooser?.onReceiveValue(null)
+            chooser = callback
+            val types = params.acceptTypes.filter { '/' in it }.toMutableList()
+            // Providers name a zip in several ways: none of them is greyed out.
+            if ("application/zip" in types) {
+                types += listOf("application/x-zip-compressed", "application/octet-stream")
+            }
+            val open = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
+            if (types.isNotEmpty()) open.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+            return try {
+                startActivityForResult(open, PICK_FILES)
+                true
+            } catch (_: ActivityNotFoundException) {
+                chooser = null
+                false
+            }
+        }
     }
 
     private inner class Client : WebViewClient() {
