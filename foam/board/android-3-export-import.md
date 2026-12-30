@@ -2,7 +2,7 @@
 title: "feat(server,android): export and import a vault"
 status: in-review
 priority: P2
-updated: 2026-12-30
+updated: 2026-12-31
 blocked_by: [android-1-product-project, android-12-loopback-cookie]
 ---
 
@@ -31,8 +31,8 @@ CI:
 - [x] Host tests: export then import into an empty vault gives byte-identical files; into a changed vault nothing is
       overwritten; `..`, absolute, symlink and oversized entries are refused; a `read` member cannot import; with two
       vaults, each export holds only its own files.
-- [ ] Emulator: export, uninstall, reinstall, import: the notes and an attachment are back.
-- [ ] A browser check of the two buttons against the binary.
+- [x] Emulator: export, uninstall, reinstall, import: the notes and an attachment are back.
+- [x] A browser check of the two buttons against the binary.
 
 Phone:
 
