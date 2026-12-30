@@ -47,13 +47,17 @@ pub(crate) const HEADERS: [(HeaderName, &str); 7] = [
     (header::CACHE_CONTROL, "private, no-cache"),
 ];
 
-/// The one request that gets `Cross-Origin-Resource-Policy: cross-origin` over `HEADERS`: the
-/// app's own frame. A page's sandbox gives it an opaque origin, and Firefox then fails
-/// `same-origin` under the shell's embedder policy (card android-12). The browser sets these
-/// headers; no web content can.
+/// The requests that get `Cross-Origin-Resource-Policy: cross-origin` over `HEADERS`: a frame
+/// loaded by the app (`same-origin`) or by a link inside a page (`cross-site`, its origin being
+/// opaque). A page's sandbox gives it an opaque origin, and Firefox then fails `same-origin`
+/// under the shell's embedder policy (card android-12). Another loopback port is `same-site`
+/// and keeps `same-origin`; another website cannot frame a page (`frame-ancestors`). The
+/// browser sets these headers; no web content can.
 pub(crate) fn framed_by_app(request: &HeaderMap) -> Option<(HeaderName, HeaderValue)> {
     let is = |name: &str, value: &str| request.get(name).is_some_and(|got| got == value);
-    (is("sec-fetch-dest", "iframe") && is("sec-fetch-site", "same-origin")).then(|| {
+    let framed = is("sec-fetch-dest", "iframe")
+        && (is("sec-fetch-site", "same-origin") || is("sec-fetch-site", "cross-site"));
+    framed.then(|| {
         (
             HeaderName::from_static("cross-origin-resource-policy"),
             HeaderValue::from_static("cross-origin"),

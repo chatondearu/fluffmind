@@ -57,9 +57,11 @@ instance**, desktop and server included:
 16. The activity refuses the WebView any request to another loopback port.
 17. HTML drawn from note content drops `crossorigin`: `use-credentials` sends the cookie despite § 14 (proven
     with a Mermaid label in Chromium, CI of 2026-12-30).
-18. An HTML page answers `Cross-Origin-Resource-Policy: cross-origin` to the app's own frame only
-    (`Sec-Fetch-Dest: iframe` and `Sec-Fetch-Site: same-origin`), else `same-origin`: Firefox blocked the
-    sandboxed page under § 14 (maintainer, 2026-12-30).
+18. An HTML page answers `Cross-Origin-Resource-Policy: cross-origin` to a frame of the app or of a page
+    (`Sec-Fetch-Dest: iframe` and `Sec-Fetch-Site: same-origin` or `cross-site`), else `same-origin`:
+    Firefox blocked the sandboxed page under § 14 (maintainer, 2026-12-30). Another loopback port is
+    `same-site`; another website stays out by `frame-ancestors 'self'`. The relay still refuses a `cross-site` request
+    (ADR-025 § 5): a link inside a remote page does not load.
 
 Not covered: a link the user follows in a desktop browser (a navigation, not a load):
 [[../board/android-13-clicked-loopback-link|android-13]].

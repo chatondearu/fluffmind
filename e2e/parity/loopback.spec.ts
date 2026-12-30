@@ -230,18 +230,18 @@ ${img(at('page-image.png'))}
   })
 }
 
-// A sandboxed page has an opaque origin, so a link from it to another page is neither the app's
-// own frame asking (card android-12) nor, on a locked instance, a request that carries the
-// session. Each case runs as served and behind a proxy that answers `main`'s headers from before
+// A sandboxed page has an opaque origin, so a link from it to another page asks as a frame of
+// another site (`Sec-Fetch-Site: cross-site`, asserted here) and, on a locked instance, without
+// the session (card android-14, as before card android-12). Each case runs as served and behind a proxy that answers `main`'s headers from before
 // that card: no embedder policy, no shell CSP, pages `same-origin`.
-// `follows`: whether the link loads the other page today.
+// `follows`: whether the link loads the other page.
 const LINKS = [
   { engine: 'chromium', lock: 'none', headers: 'main', follows: true },
   { engine: 'chromium', lock: 'none', headers: 'served', follows: true },
   { engine: 'chromium', lock: 'password', headers: 'main', follows: false },
   { engine: 'chromium', lock: 'password', headers: 'served', follows: false },
   { engine: 'firefox', lock: 'none', headers: 'main', follows: true },
-  { engine: 'firefox', lock: 'none', headers: 'served', follows: false },
+  { engine: 'firefox', lock: 'none', headers: 'served', follows: true },
   { engine: 'firefox', lock: 'password', headers: 'main', follows: false },
   { engine: 'firefox', lock: 'password', headers: 'served', follows: false },
 ] as const
@@ -255,6 +255,8 @@ for (const { engine, lock, headers, follows } of LINKS) {
     const out = path.join(__dirname, `../../target/parity-loopback-link-${engine}-${lock}-${headers}`)
     const port = await freePort()
     const instance = await startInstance({ bin, out, port, lock })
+    // How the browser asked for the linked page, and what it was answered.
+    const asked: { dest?: string, site?: string, status: number }[] = []
     const proxy = createServer((req, res) => {
       const up = request({ host: '127.0.0.1', port, method: req.method, path: req.url, headers: req.headers }, (answer) => {
         if (headers === 'main') {
@@ -264,6 +266,8 @@ for (const { engine, lock, headers, follows } of LINKS) {
           else
             delete answer.headers['content-security-policy']
         }
+        if (req.url!.startsWith('/api/pages/to.html'))
+          asked.push({ dest: req.headers['sec-fetch-dest'] as string, site: req.headers['sec-fetch-site'] as string, status: answer.statusCode! })
         res.writeHead(answer.statusCode!, answer.headers)
         answer.pipe(res)
       })
@@ -286,10 +290,11 @@ for (const { engine, lock, headers, follows } of LINKS) {
       await page.goto(`${url}/v/handbook/p/from.html`)
       const frame = page.frameLocator('[data-testid="html-page-frame"]')
       await frame.getByRole('link', { name: 'next' }).click()
-      const followed = await frame.getByRole('heading', { name: 'Arrived' })
-        .waitFor({ timeout: 10_000 }).then(() => true, () => false)
-      console.log(`link ${engine} lock=${lock} headers=${headers}: followed=${followed}`)
-      expect(followed).toBe(follows)
+      await expect.poll(() => asked.length).toBeGreaterThan(0)
+      console.log(`link ${engine} lock=${lock} headers=${headers}: ${JSON.stringify(asked[0])}`)
+      expect(asked[0]).toEqual({ dest: 'iframe', site: 'cross-site', status: lock === 'none' ? 200 : 401 })
+      // A refused request has no page to show; an answered one must render.
+      await expect(frame.getByRole('heading', { name: 'Arrived' })).toHaveCount(follows ? 1 : 0)
     }
     finally {
       await browser.close()
