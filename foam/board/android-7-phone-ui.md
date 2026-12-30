@@ -6,7 +6,8 @@ updated: 2026-12-30
 blocked_by: [android-1-product-project]
 ---
 
-Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] (slice 7) · decisions O9–O11.
+Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] · decision O11. Several vaults and remote
+servers **stay** (O9, O10): [[android-10-vaults]], [[android-11-remote-servers]].
 
 ## Goal
 
@@ -14,8 +15,11 @@ No screen of the app offers something that cannot work there.
 
 ## Scope
 
-- `/api/session` says it runs in the Android app; the SPA hides from that: Add vault and onboarding (O9), remote
-  servers (O10), Git, GitHub, agents, public links, lock and devices, CLI and service (O11).
+- `/api/session` says it runs in the Android app; the SPA hides from that: Git, GitHub, agents, public links, lock and
+  devices, CLI and service.
+- "Cannot work" is about the phone: a remote vault still shows what its server does (Git status, Sync now) and works
+  through the relay.
+- "This computer" reads "This phone".
 - Where the server would still accept a hidden feature, say in the PR whether it is also refused.
 - `cda-design-loop` at phone width; strings through i18n.
 

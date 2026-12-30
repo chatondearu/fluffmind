@@ -4,7 +4,9 @@
 - **Date**: 2026-12-30
 - **Tags**: #architecture #android #security
 - **PRD**: [[../prd/PRD-055-android-app|PRD-055]] · Research: [[../research/android-app|Android app]] §§ 1–2
-- **Builds on**: [[ADR-021-rust-core-single-binary|ADR-021]], [[ADR-027-native-desktop-window|ADR-027]]
+- **Builds on**: [[ADR-021-rust-core-single-binary|ADR-021]], [[ADR-025-remote-servers-local-proxy|ADR-025]],
+  [[ADR-027-native-desktop-window|ADR-027]] · Signing: [[ADR-038-android-release-signing|ADR-038]]
+- **Amends**: [[ADR-031-modules-and-sync-engine|ADR-031]] § 1.2 (Android only)
 
 ## Context
 
@@ -20,11 +22,23 @@ child processes. The prototype ran the server inside the app's process and was t
    vault rules.
 3. Any app on the phone can reach loopback, so the instance is **always locked** with a lock no secret opens. The
    session is created in-process and handed to the WebView as a cookie.
-4. The JNI surface stays small and hand-written: start, TLS set-up with the app context, lifecycle signals. Data goes
-   over HTTP. UniFFI is reconsidered when Kotlin needs a typed API (share target, widget, native screens).
+4. The JNI surface stays small and hand-written: start, TLS set-up with the app context, the device's name, lifecycle
+   signals. Data goes over HTTP. UniFFI is reconsidered when Kotlin needs a typed API (share target, widget, native
+   screens).
 5. No Git on the phone: no shipped `git` or `ssh`, no Git library. Sync is the WebDAV / S3 engine of
    [[ADR-031-modules-and-sync-engine|ADR-031]].
 6. Reusable behaviour goes into `fluffmind-server`, not into Kotlin.
+
+Added 2026-12-30 (maintainer's decisions, [[../prd/PRD-055-android-app|PRD-055]]):
+
+7. **Permissions** are `INTERNET` and `FOREGROUND_SERVICE` (was: `INTERNET` only). The second is for one short service
+   (`shortService`) that lets the work started on leave finish. Nothing else runs while the app is away.
+8. **Several vaults**, each a folder of the app's private storage that the app chooses.
+9. **Remote servers** are offered through the same local proxy as on desktop
+   ([[ADR-025-remote-servers-local-proxy|ADR-025]]), unchanged: online only, no cached note, the device credential in
+   the private database.
+10. Certificates: the system's authorities and those the user installed on the phone, for sync and remote servers.
+11. The WebDAV and S3 modules are allowed for the instance on a fresh install (ADR-031 § 1.2 amended).
 
 ## Alternatives considered
 
@@ -33,7 +47,9 @@ child processes. The prototype ran the server inside the app's process and was t
 | The `fluffmind` binary as a child process | May be killed; needs a password passed around; no Java context for certificate checks |
 | wry / tao on Android | Its own activity and build tooling for what one short Kotlin file does |
 | Native UI (Compose) over UniFFI | A second UI and editor to keep in step |
-| A client of a remote server only | The maintainer asked for a self-contained app |
+| A client of a remote server only | The maintainer asked for a self-contained app; remote vaults come beside the local ones |
+| Offline copies of remote notes | Out of scope (maintainer 2026-12-30); ADR-025 § 7 caches no note |
+| WorkManager for the sync on leave; no service at all | More permissions and AndroidX; a likely network cut (maintainer chose the short service) |
 | Git shipped in the APK, or a Git library | Out of scope for the first version (maintainer 2026-12-30); research § 4 |
 
 ## Consequences

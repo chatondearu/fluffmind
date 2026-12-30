@@ -6,17 +6,21 @@ updated: 2026-12-30
 blocked_by: [android-1-product-project]
 ---
 
-Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] (slice 5) · decisions O3–O5.
+Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] · decisions O3–O5.
 
 ## Goal
 
-A WebDAV or S3 target can be added, tested and run on the phone.
+A WebDAV or S3 target can be added, tested and run on the phone, and the server can speak HTTPS.
 
 ## Scope
 
 - Initialise `rustls-platform-verifier` with the app context at start, with its Android component in Gradle, kept by
   R8.
-- Turn the sync scheduler on; module defaults per O3; user-installed CAs per O4; encryption per O5.
+- Trust the system's authorities and those the user installed (O4): the app's network security configuration, checked
+  to reach the Rust verifier. Used by sync and remote servers alike.
+- Turn the sync scheduler on. A fresh install writes `webdav` and `s3` into the instance allowlist once (O3, ADR-031
+  § 1.2 as amended); a later switch-off stays off; vault switches start off.
+- Encrypted (`age`) targets work as on desktop (O5).
 - A target's secrets stay in the app's private database; backup stays off.
 
 ## Acceptance
@@ -25,11 +29,12 @@ CI:
 
 - [ ] Emulator against a WebDAV container and an S3 container of the runner (loopback `http` through `adb reverse`):
       add, Test connection, first run with its confirm, push, pull, one conflict copy, an encrypted target.
-- [ ] TLS: an HTTPS request from the server succeeds against a certificate the device trusts and fails against one it
-      does not (test CA on the emulator), on the minified variant.
+- [ ] TLS, on the minified variant: an HTTPS request from the server succeeds against a certificate signed by a test CA
+      installed as a user CA on the emulator, and fails against one signed by a CA that is not installed.
+- [ ] Host test: the module defaults are written once and not again after a switch-off.
 
 Phone:
 
 - [ ] Sync with a real WebDAV server and a real S3 provider over public certificates.
-- [ ] With O4 b): a server behind a user-installed CA works.
+- [ ] A server behind a user-installed CA works.
 - [ ] A desktop and the phone on one target see each other's notes.

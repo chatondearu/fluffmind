@@ -1,12 +1,12 @@
 ---
-title: "feat(android): sync on open and on leave"
+title: "feat(android): sync on open and on leave, with a short foreground service"
 status: backlog
 priority: P2
 updated: 2026-12-30
 blocked_by: [android-5-sync-tls]
 ---
 
-Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] (slice 6) · decisions O1, O2.
+Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] · decisions O1, O2.
 
 ## Goal
 
@@ -14,25 +14,30 @@ Opening the app brings the other devices' changes; leaving it sends the phone's.
 
 ## Scope
 
-- Foreground: run every enabled target of the open vaults (the engine's limits and backoff apply); the open note
-  reloads as it does on desktop.
-- Leaving: save the editor first (`__fluffmindClose`), then run, kept alive as O1 says; the service, if any, stops as
-  soon as the runs end and has a hard time limit.
+- Foreground: run every enabled target of every vault (the engine's limits and backoff apply); the open note reloads as
+  it does on desktop. While in the foreground the engine's own triggers stay (every 5 min, 2 min after a write, O2).
+- Leaving: save the editor first (`__fluffmindClose`), then run, inside a `shortService` foreground service (O1, adds
+  `FOREGROUND_SERVICE`). It is started while the system still allows it, stops as soon as the work ends and always
+  before the system's time limit; before API 34 the same limit is ours. No notification permission is asked.
+- The service also covers saves still being sent (a remote vault, [[android-11-remote-servers]]).
 - A run that needs a confirm, or failed, is visible at the next open.
-- An edit made just before the app is closed from the recents is not lost.
+- An edit made just before the app is closed from the recents is not lost (local vaults).
 
 ## Acceptance
 
 CI:
 
-- [ ] Emulator: a change on the server appears after bringing the app forward; a note written then HOME reaches the
-      server.
+- [ ] Emulator: a change on the far side appears after bringing the app forward; a note written then HOME reaches it,
+      with two vaults each on its own target.
 - [ ] Emulator: the process is killed in the middle of a run; the next run ends with both sides identical, no loss and
       no conflict copy for unchanged files.
 - [ ] Editor save then sync order: the edit typed less than the autosave pause before HOME is what gets uploaded.
-- [ ] The merged manifest holds exactly the permissions O1 allows.
+- [ ] Emulator: the service is gone once the runs end, and a run held open past the limit ends the service with no
+      crash or ANR.
+- [ ] The merged manifest holds exactly `INTERNET` and `FOREGROUND_SERVICE`.
 
 Phone:
 
 - [ ] Leave the app and check the server: on Wi-Fi, on mobile data, with battery saver on, and offline then online.
 - [ ] A large first run survives leaving the app, or resumes at the next open. Durations written in PRD-055.
+- [ ] What the user sees of the service (notification or task manager) on Android 13+ is written in the guide.

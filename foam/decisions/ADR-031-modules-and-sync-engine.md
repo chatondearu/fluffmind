@@ -5,7 +5,7 @@
 - **Tags**: #architecture #modules #sync #storage #security
 - **PRD**: [[../prd/PRD-050-sync-backends|PRD-050]] · Plan: [[../plans/PLAN-050-sync-backends|PLAN-050]] · Board: [[../board/epic-sync-modules|epic-sync-modules]] · Research: [[../research/plugins-and-modules|plugins and modules]]
 - **Builds on**: [[ADR-021-rust-core-single-binary|ADR-021]] (one binary, config in `fluffmind.toml`), [[ADR-024-github-vault-deploy-keys|ADR-024]] (secrets never answered, backoff), [[ADR-025-remote-servers-local-proxy|ADR-025]] (credentials in `fluffmind.db`, one `reqwest` client with the OS trust store), [[ADR-028-link-rewrite-on-move|ADR-028]] (vault lock, moves)
-- **Amended by**: [[ADR-032-plugin-runtime-wasm-components|ADR-032]] (§ 1.1: the registry also holds installed WASM components, once a plugin host is built)
+- **Amended by**: [[ADR-032-plugin-runtime-wasm-components|ADR-032]] (§ 1.1: the registry also holds installed WASM components, once a plugin host is built); [[ADR-037-android-library-over-jni|ADR-037]] (§ 1.2: in the Android app `webdav` and `s3` are allowed for the instance on a fresh install, maintainer 2026-12-30)
 - **Unaffected**: [[ADR-001-markdown-git-source-of-truth|ADR-001]] (Markdown files in a local folder stay the truth; a sync target is a copy), [[ADR-020-rust-daemon-iroh-transport|ADR-020]] (frozen mesh)
 
 ## Context
@@ -43,6 +43,8 @@ history and no merge: a file-level engine must detect changes on both sides and 
    A vault switch naming a module the instance does not allow is kept and inactive (an admin can
    turn the instance switch back on without losing it). A new module is **off** for the instance
    until an admin (the solo owner) enables it, in solo and team mode alike (Q9a, 2026-12-13).
+   *Amended (2026-12-30, maintainer, PRD-055 O3):* the Android app is the one exception: a fresh install writes
+   `webdav` and `s3` into the instance allowlist once; the vault switches stay off.
 3. **Who.** Instance switch: admins (the solo owner): `PUT /api/admin/modules/{id}`. Vault switch:
    the vault's owners (`PUT /api/vaults/{vault}/modules/{id}`, `Need::Vault(vault, Role::Owner)`,
    the default under `/api/vaults/`: the role is checked on the vault in the path. Never
