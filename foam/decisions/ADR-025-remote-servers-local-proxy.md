@@ -6,6 +6,8 @@
 - **PRD**: [[../prd/PRD-045-remote-servers|PRD-045]] · Board: [[../board/epic-remote-servers|epic-remote-servers]]
 - **Amends**: [[ADR-021-rust-core-single-binary|ADR-021]] § 5 (a session can also be a per-device bearer credential; a solo instance can hold credentials for other servers)
 - **Amended by**: [[ADR-034-agents-through-fluffmind-single-git-writer|ADR-034]] § 6 (owner D5, 2026-12-15; card A10): § 3 (the device credential also opens the agent routes of a vault whose agent access is on), § 8 (`api` 2) and § 9 (the desktop relays its agents' calls to a remote vault)
+- **Amended for the Android app only by** (proposed): [[ADR-037-android-library-over-jni|ADR-037]] § 12 (maintainer
+  2026-12-30, PRD-055 O28): § 7's "no note content is cached" admits one thing there, the text of an unsaved edit
 - **Unaffected**: [[ADR-011-agent-tokens-and-cli|ADR-011]] (agent tokens and MCP stay per server), [[ADR-024-github-vault-deploy-keys|ADR-024]]
 
 ## Context

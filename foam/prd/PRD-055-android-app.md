@@ -1,11 +1,12 @@
 # PRD-055 — FluffMind for Android on Google Play
 
-- **Status**: review (O1–O26 decided on 2026-12-30; O27–O32 and the PRD's approval wait for the maintainer)
+- **Status**: review (O1–O32 decided on 2026-12-30; the PRD's approval waits for the maintainer)
 - **Date**: 2026-12-30
 - **Tags**: #product #android
 - **Plan**: [[../plans/PLAN-055-android-app|PLAN-055]] · **Board**: [[../board/epic-android|epic-android]] ·
   **ADR**: [[../decisions/ADR-037-android-library-over-jni|ADR-037]],
-  [[../decisions/ADR-038-android-release-signing|ADR-038]] (both proposed) · **Research**:
+  [[../decisions/ADR-038-android-release-signing|ADR-038]] (both proposed) · **Amends**:
+  [[PRD-045-remote-servers|PRD-045]] R3a on the phone (O28) · **Research**:
   [[../research/android-app|Android app]]
 
 ## Problem
@@ -29,7 +30,8 @@ on a store.
 
 ## Non-goals
 
-- Offline copies of a remote server's notes (maintainer, 2026-12-30: online only is enough).
+- Offline copies of a remote server's notes (maintainer, 2026-12-30: online only is enough). The text of an unsaved
+  edit kept on the phone (O28) is not one.
 - Git on the phone (snapshots, GitHub vaults of the phone, a shipped `git` / `ssh`). A server's Git vault is still
   reached through that server.
 - Sync while the app is closed (periodic background sync).
@@ -77,6 +79,12 @@ Maintainer, 2026-12-30, the numbered choices (cards name them by number):
 | O24 | Data safety answer about sync and servers | "No data collected or shared" (the developer receives nothing; the user picks the destination). The maintainer reads Play's definitions before submitting: it is a legal statement of the organisation |
 | O25 | Listing | English and French, free, all countries, not aimed at children |
 | O26 | Licence notices | A licences page generated at build time |
+| O27 | Removing a vault on the phone | It leaves the list only: the files stay and the app says so; adding the same name brings them back (desktop's behaviour) |
+| O28 | An unsaved edit of a remote note when Android ends the app | The **unsaved text** is kept on the phone until it is saved or discarded. Amends PRD-045's "no local copy" for the phone; not an offline copy of the server's notes |
+| O29 | Where the encrypted app signing key lives | A **new** private repository of the organisation, for release keys only; the maintainer creates it |
+| O30 | How CI gets the upload key | Keystore and password as secrets of the protected environment; CI has no access to the private repository |
+| O31 | Test builds that keep their notes | No stable debug key: CI debug APKs keep a new key each run; lasting tests use Play internal testing or an APK the maintainer signs |
+| O32 | Play's "app access" statement | No account is needed; the sign-in is to the user's own server |
 
 ## Users & scenarios
 
@@ -118,6 +126,10 @@ Maintainer, 2026-12-30, the numbered choices (cards name them by number):
 
 As the desktop app behaves (PRD-045, ADR-025 § 7); the phone adds that Android may end the app at any time.
 
+**The one thing of a remote note kept on the phone (O28)** is the text of an edit that the server has not saved, so
+that Android ending the app loses nothing. It goes once saved or discarded. It is not an offline copy: no other note,
+no note list and nothing to browse or open while the server is unreachable.
+
 | Situation | What the phone shows |
 | --------- | -------------------- |
 | Server unreachable | The vault stays in the switcher, under its server, marked offline, from the last stored vault list. Opening it shows "server unavailable" with Retry: no note list, no note text |
@@ -125,7 +137,7 @@ As the desktop app behaves (PRD-045, ADR-025 § 7); the phone adds that Android 
 | Server's API version differs | Marked incompatible, with the update hint |
 | A note is open and the connection drops | The text stays on screen; a save that fails is marked "Offline — not saved" and retried once the server answers |
 | Create, rename, move, delete while offline | Refused with a message; nothing changes |
-| Android ends the app with an unsaved edit | O28 |
+| Android ends the app with an unsaved edit | The unsaved text is still on the phone and offered again; saving it follows the usual rules (a note changed meanwhile is a conflict, never an overwrite) (O28) |
 
 A remote vault has no export, import or sync target on the phone: those belong to the server.
 
@@ -137,7 +149,8 @@ A remote vault has no export, import or sync target on the phone: those belong t
 - [ ] N4 16 KB page size: every native library and the package are aligned.
 - [ ] N5 The target API level meets Play's requirement on the day of submission.
 - [ ] N6 A remote server is reached over HTTPS (or a literal loopback address), as ADR-025 § 6. Its device credential
-      and sync secrets stay in the app's private database; Android backup stays off.
+      and sync secrets stay in the app's private database, and unsaved remote text (O28) in private storage; Android
+      backup stays off.
 
 ## Google Play requirements
 
@@ -165,16 +178,7 @@ viewer.
 
 ## Open decisions
 
-New ones raised by the decisions above. None is taken.
-
-| # | Question | Options | Recommendation | Blocks |
-| - | -------- | ------- | -------------- | ------ |
-| O27 | Removing a vault on the phone, whose files no file manager sees | a) remove it from the list only, keep the files and say so; adding the same name brings them back (desktop's behaviour); b) delete the files too, after a confirm that offers Export; c) no Remove in 2.1 | **a**: nothing is lost by mistake; uninstalling or clearing the app's storage deletes everything | android-10 |
-| O28 | An unsaved edit of a remote note when Android ends the app (offline, app left) | a) as desktop: marked "not saved" while the app lives, lost if Android ends it; b) keep that unsaved text on the phone until it is saved or discarded (a change to PRD-045's "no local copy"; not an offline copy of the server's notes); c) no editing while the server is unreachable | **b**: on a phone, the app being ended is ordinary, and a is silent loss | android-11 |
-| O29 | Which private repository holds the encrypted app signing key | a) a new private repository of the organisation, for release keys only; b) an existing private repository (say which) | **a**: fewest people and tools with access | android-2 |
-| O30 | How CI gets the upload key | a) keystore and password as secrets of the protected environment; b) a sops file in the private repository, CI holding a deploy key and an age key | **a**: CI then has no way into the repository of the app signing key | android-2 |
-| O31 | Test builds that keep their notes from one to the next | a) CI debug APKs keep a new key each run; lasting tests use Play internal testing or an APK the maintainer signs; b) a stable debug key in repository secrets for builds of `main` | **a**: one key fewer, and the tester is the maintainer | android-2 |
-| O32 | Play's "app access" statement, now that the app can sign in to a server | a) state that no account is needed and that the sign-in is to the user's own server; b) run a demo server and give reviewers an account | **a**; b only if the review asks | android-9 |
+None: O1–O32 are decided (§ Decided).
 
 ## Related project memory
 
