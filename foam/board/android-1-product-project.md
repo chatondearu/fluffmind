@@ -31,12 +31,12 @@ can break it.
 
 CI:
 
-- [ ] Debug and release variants build; the merged manifest holds `INTERNET` as its only permission
+- [x] Debug and release variants build; the merged manifest holds `INTERNET` as its only permission
       (`FOREGROUND_SERVICE` comes with [[android-6-sync-open-leave]]).
-- [ ] Every `.so` has 16 KB-aligned segments and the package passes `zipalign -c -P 16`; a misaligned one fails the job.
-- [ ] Offline smoke on an API 36 emulator, plus: back goes to the previous page, and from the first page leaves the app.
-- [ ] A move onto a taken name is refused on Android (emulator, or a host test of the same code path).
-- [ ] `cargo test` of the library passes `--locked`.
+- [x] Every `.so` has 16 KB-aligned segments and the package passes `zipalign -c -P 16`; a misaligned one fails the job.
+- [x] Offline smoke on an API 36 emulator, plus: back goes to the previous page, and from the first page leaves the app.
+- [x] A move onto a taken name is refused on Android (emulator, or a host test of the same code path).
+- [x] `cargo test` of the library passes `--locked`.
 
 Phone:
 
