@@ -123,17 +123,19 @@ async fn a_page_is_served_with_the_sandbox_headers() {
     }
 }
 
-/// Firefox frames a sandboxed page only with `cross-origin` (card android-12): the app's own
-/// frame gets it, every other request keeps `same-origin`.
+/// Firefox frames a sandboxed page only with `cross-origin` (card android-12): the app's frame
+/// and a link inside a page get it, every other request keeps `same-origin`.
 #[tokio::test]
-async fn only_the_apps_own_frame_gets_a_cross_origin_page() {
+async fn only_a_frame_of_the_app_or_of_a_page_gets_a_cross_origin_page() {
     let vault = tempfile::tempdir().unwrap();
     write(vault.path(), "a.html", PAGE);
     let app = app(vault.path());
     for (dest, site, policy) in [
         (Some("iframe"), Some("same-origin"), "cross-origin"),
         (Some("iframe"), Some("same-site"), "same-origin"),
-        (Some("iframe"), Some("cross-site"), "same-origin"),
+        (Some("iframe"), Some("cross-site"), "cross-origin"),
+        (Some("document"), Some("cross-site"), "same-origin"),
+        (Some("iframe"), Some("none"), "same-origin"),
         (Some("document"), Some("same-origin"), "same-origin"),
         (Some("empty"), Some("same-origin"), "same-origin"),
         (Some("iframe"), None, "same-origin"),

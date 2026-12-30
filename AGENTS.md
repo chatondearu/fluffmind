@@ -540,7 +540,7 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   files (any case) with their size as `pages`, under the attachment walk's rules; they are neither
   notes nor attachments. `GET /api/pages` → `{ pages: [{ path, size }], truncated }` and `GET|HEAD
   /api/pages/{*path}`, both `Need::Ui(Read)` (device credential too, relayed to a remote vault,
-  writes 405 there; CORP is `cross-origin` for the app's own frame alone,
+  writes 405 there; CORP is `cross-origin` for a frame of the app or of a page,
   `pages::framed_by_app`, card android-12: Firefox). A page runs its own script, so it is only answered with `pages::HEADERS`
   (ADR-033's CSP `sandbox allow-scripts allow-forms allow-downloads; …`, never
   `allow-same-origin`); `remote::proxy` sets the same ones itself, never the remote's. Over 25 MiB
