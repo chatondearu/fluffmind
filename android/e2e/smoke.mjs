@@ -88,6 +88,32 @@ try {
   page = await launch()
   shot('3-edited')
 
+  // A dark mode switch keeps the page and what it has not saved yet. The vault folder is made
+  // read-only so that the text stays unsaved, not merely waiting for the autosave.
+  const isDark = () => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)
+  adb('shell', 'cmd', 'uimode', 'night', 'no')
+  await expect.poll(isDark).toBe(false)
+  await page.evaluate(() => { window.sameDocument = true })
+  const block = page.getByTestId('block-text').filter({ hasText: 'Written offline, then edited' })
+  files('chmod', '500', 'files/vaults/notes')
+  await block.click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' and kept')
+  await sleep(4000) // past the autosave pause
+  assert(!onDisk().includes('and kept'), 'the text is unsaved before the switch')
+  adb('shell', 'cmd', 'uimode', 'night', 'yes')
+  await expect.poll(isDark, { timeout: 30_000 }).toBe(true)
+  assert.equal(await page.evaluate(() => window.sameDocument), true, 'the page was not loaded again')
+  await expect(block).toContainText('and kept')
+  shot('3-dark')
+  files('chmod', '700', 'files/vaults/notes')
+  await block.click()
+  await page.keyboard.press('End')
+  await page.keyboard.type('.')
+  await expect.poll(onDisk, { timeout: 30_000 }).toContain('Written offline, then edited and kept.')
+  adb('shell', 'cmd', 'uimode', 'night', 'no')
+  await expect.poll(isDark, { timeout: 30_000 }).toBe(false)
+
   // A move onto a taken name is refused, and both notes stay.
   const moved = await page.evaluate(async () => {
     const send = (method, url, body) => fetch(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })

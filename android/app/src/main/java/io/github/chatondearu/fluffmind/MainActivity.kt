@@ -7,6 +7,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -14,6 +16,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.view.ViewGroup.LayoutParams
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -139,6 +142,24 @@ class MainActivity : Activity() {
                 }
             }
         }
+    }
+
+    /**
+     * A dark mode switch is handled here (manifest), not by a new activity: the page follows by
+     * itself, the window keeps the old theme's colours unless told.
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        theme.applyStyle(R.style.App, true)
+        val colors = theme.obtainStyledAttributes(
+            intArrayOf(android.R.attr.colorBackground),
+        )
+        window.setBackgroundDrawable(ColorDrawable(colors.getColor(0, 0)))
+        colors.recycle()
+        val bars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        val dark = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        window.insetsController?.setSystemBarsAppearance(if (dark) 0 else bars, bars)
     }
 
     /** The previous page, and from the first one out of the app (its process stays). */
