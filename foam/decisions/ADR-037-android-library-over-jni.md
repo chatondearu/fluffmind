@@ -45,6 +45,19 @@ Added 2026-12-30 (maintainer's decisions, [[../prd/PRD-055-android-app|PRD-055]]
     else of a remote note is kept: this is not an offline copy. Android may end the app at any time, and memory alone
     would lose the edit (ADR-025 § 7 and PRD-045 R3a amended for the phone).
 
+Added 2026-12-30 (card [[../board/android-12-loopback-cookie|android-12]], maintainer chose the WebKit rule).
+Cookies ignore the port, so § 3's session would follow a note's request to another program's port. **Every
+instance**, desktop and server included:
+
+13. The SPA never shows an image or media whose address is another loopback port.
+14. The page is served with `Cross-Origin-Embedder-Policy: credentialless` (no cookie on a cross-origin load,
+    redirects included; also on every document the page frames) and frames only its own origin.
+15. WebKit ignores § 14's first header, so a WebKit user agent also gets `img-src` / `media-src 'self' data:
+    blob: https:`: an `http://` web image does not show there.
+16. The activity refuses the WebView any request to another loopback port.
+
+Not covered: a link the user follows in a desktop browser (a navigation, not a load).
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

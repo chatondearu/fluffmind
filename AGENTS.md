@@ -133,7 +133,11 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   argon2id hash to `[auth]` in `fluffmind.toml` and end every session. Sessions live in
   `<data dir>/fluffmind.db` (SQLite, `schema_version` migrations at start, token stored as
   SHA-256); cookie `fm_session` is `HttpOnly; SameSite=Strict`, plus `Secure` off loopback
-  (so serve a LAN/VPS bind over HTTPS). Every route except `/health`, `/login` and the PWA files needs a
+  (so serve a LAN/VPS bind over HTTPS). Cookies ignore the port (ADR-037 §§ 13–16, card android-12):
+  the shell and every document it frames send COEP `credentialless` (`spa::EMBEDDER_POLICY`; a new
+  framed route needs it), a WebKit user agent also gets https-only `img-src` / `media-src`, and no
+  image is bound to another loopback port (`editor-blocks` `loopback.ts`).
+  Every route except `/health`, `/login` and the PWA files needs a
   session or the bearer token; a page request gets the binary's own lock page (401), never
   the SPA (`lock.html`, the prototype's lock card since UI-8: 6 PIN digit fields, Show/Hide,
   "N attempts left" from a 401's `attemptsLeft`, a live countdown from `retryAfter` / a 429's

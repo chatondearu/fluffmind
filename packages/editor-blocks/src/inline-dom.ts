@@ -1,4 +1,5 @@
 import { attachmentLinkTarget } from './files'
+import { isOtherLoopback } from './loopback'
 import type { InlineNode } from './types'
 
 /** Schemes safe to render as a clickable link href. */
@@ -20,6 +21,8 @@ export function sanitizeLinkUrl(url: string | undefined, mode: 'link' | 'image' 
   if (!raw) return ''
   const stripped = raw.replace(URL_STRIP, '')
   if (mode === 'image' && /^[/\\]{2}/.test(stripped)) return ''
+  // Another port of this machine would receive the session cookie (card android-12).
+  if (mode === 'image' && globalThis.location && isOtherLoopback(raw, globalThis.location.href)) return ''
   // No leading scheme → relative/anchor/query, safe.
   if (!/^[a-z][a-z0-9+.-]*:/i.test(stripped)) return raw
   return (mode === 'image' ? /^https?:/i : SAFE_LINK_SCHEME).test(stripped) ? raw : ''

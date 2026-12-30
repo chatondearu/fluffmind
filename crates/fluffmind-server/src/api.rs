@@ -448,7 +448,13 @@ pub(crate) async fn fallback(State(state): State<Shared>, request: Request) -> R
     let is_api = path == "/api" || path.starts_with("/api/");
     let is_read = matches!(*request.method(), Method::GET | Method::HEAD);
     if !is_api && is_read && !path.starts_with("/core/") && path != "/health" {
-        return crate::spa::serve(state.spa_dir.as_deref(), path).await;
+        let user_agent = request
+            .headers()
+            .get(axum::http::header::USER_AGENT)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        return crate::spa::serve(state.spa_dir.as_deref(), path, &user_agent).await;
     }
     ApiError::not_found("Not found").into_response()
 }

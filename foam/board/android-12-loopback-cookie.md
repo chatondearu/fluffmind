@@ -1,6 +1,6 @@
 ---
 title: "fix(security): the session cookie must not reach other loopback ports (phone and locked desktop)"
-status: ready
+status: in-review
 priority: P1
 updated: 2026-12-30
 blocked_by: [android-1-product-project]
@@ -25,6 +25,17 @@ any local program or another user of the machine.
 - Images from the web keep working.
 - A rule in the binary (served with the page) covers both; if the phone needs more, the activity adds it.
 - Out of scope unless the above cannot close it: changing how the session is carried.
+
+## Built (ADR-037 §§ 13–16)
+
+- SPA: another loopback port is never bound to an image (`packages/editor-blocks/src/loopback.ts`).
+- Binary: the page is `credentialless` and frames only itself; WebKit (Safari, macOS and Linux windows) also loads
+  web images over **https only** (maintainer, 2026-12-30): `http://` web images no longer show there.
+- Android: the activity refuses requests to another loopback port.
+
+Open: a Mermaid diagram naming such an address still sends a request (without the cookie on Chromium and Firefox,
+refused on WebKit, refused by the Android activity); a redirect met by the Android WebView relies on the header, which
+no test shows there; a link the user clicks in a desktop browser is a navigation and carries the cookie.
 
 ## Acceptance
 

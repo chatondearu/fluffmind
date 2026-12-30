@@ -136,6 +136,11 @@ describe('inline-dom', () => {
       ]) expect(sanitizeLinkUrl(url, 'image'), url).toBe('')
     })
 
+    it('never binds another loopback port in image mode', () => {
+      expect(sanitizeLinkUrl('http://127.0.0.1:9999/a.png', 'image')).toBe('')
+      expect(sanitizeLinkUrl('http://127.0.0.1:9999/a', 'link')).toBe('http://127.0.0.1:9999/a')
+    })
+
     it('neutralizes a javascript: link at render time', () => {
       const root = document.createElement('div')
       writeInlinesToDom(root, [

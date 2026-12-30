@@ -32,10 +32,17 @@ import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
 import kotlin.concurrent.thread
 
+/** `packages/editor-blocks/src/loopback.ts`'s hosts, as the WebView writes them in a URL. */
+private val LOOPBACK = Regex(
+    """127(\.\d+){3}|0\.0\.0\.0|\[?::1?]?|\[?::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}]?|(.*\.)?localhost\.?""",
+)
+
 /** The web app, in a WebView on the server this process runs. */
 class MainActivity : Activity() {
     private lateinit var frame: FrameLayout
     private lateinit var web: WebView
+    /** Read on the WebView's own threads too (`shouldInterceptRequest`). */
+    @Volatile
     private var server: Uri? = null
     private var openedAt = 0L
 
@@ -196,6 +203,20 @@ class MainActivity : Activity() {
                 }
             }
             return true
+        }
+
+        /**
+         * Any app can listen on another port of the phone, and cookies ignore the port: nothing
+         * is asked of one (card android-12). The WebView does not ask here about a redirect's
+         * next address: for those the page's `Cross-Origin-Embedder-Policy` is what holds.
+         */
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val url = request.url
+            val host = url.host?.lowercase() ?: return null
+            if (!LOOPBACK.matches(host) || (url.scheme == "http" && url.authority == server?.authority)) {
+                return null
+            }
+            return WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), "".byteInputStream())
         }
 
         /**

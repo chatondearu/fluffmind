@@ -60,6 +60,12 @@ upload to a shared or public vault.
 
 - A line that is only `![alt](path)` or `![[photo.png]]` shows the image or PDF (a phone shows a
   file card). A web image shows too, and its host sees your IP address.
+  - A web image is loaded **without your cookies** (one that needs you to be signed in on its site
+    does not show).
+  - In **Safari** and in the **macOS and Linux app windows**, only `https://` web images show;
+    an `http://` one does not (**Open** still works).
+  - An address of another port on this machine (`127.0.0.1`, `localhost`, `[::1]`) is never
+    shown: it would receive your FluffMind session.
 - A line that is only a link to a file shows a chip; **Edit** shows its link text and path.
   Showing it never changes the file. Links inside a sentence stay links; `[[` suggests files
   under **Attachments**.

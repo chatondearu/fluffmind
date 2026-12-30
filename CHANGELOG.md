@@ -6,6 +6,12 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- A note can no longer make the app send your session to another program listening on another
+  port of the same machine. Web images now load without cookies; in Safari and the macOS and
+  Linux app windows, only `https://` web images show.
+
 ## [2.0.0-rc.3] - 2026-12-29
 
 Third release candidate of 2.0.0: fixes for the Linux AppImage and the desktop window.

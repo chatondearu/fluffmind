@@ -4,10 +4,12 @@
 // (one device on adb, a debuggable APK). The typing goes through the WebView's DevTools, not an
 // Android keyboard.
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { promisify } from 'node:util'
 
 import { _android as android, expect } from '@playwright/test'
 
@@ -126,6 +128,36 @@ try {
   assert.deepEqual(moved, { status: 409, reason: 'exists' })
   assert.equal(onDisk('mine.md'), 'mine\n')
   assert.equal(onDisk('taken.md'), 'taken\n')
+
+  // Card android-12: another app listening on the phone (this script, through `adb reverse`)
+  // gets nothing from the page, whether a note names it or a request is made directly.
+  const got = []
+  const other = createServer((request, response) => {
+    got.push(request.url)
+    response.end()
+  })
+  await new Promise(resolve => other.listen(18789, '127.0.0.1', resolve))
+  adb('reverse', 'tcp:18789', 'tcp:18789')
+  // The listener is reachable from the phone: adb's own user stands for another app.
+  // Not waited on with `adb()`: it would block this process, and the listener with it.
+  await promisify(execFile)('adb', ['shell', 'echo -e "GET /reachable HTTP/1.0\\r\\n\\r" | nc -w 5 127.0.0.1 18789'], { timeout: 30_000 })
+  await expect.poll(() => got).toEqual(['/reachable'])
+  await page.evaluate(async () => {
+    const send = body => fetch('/api/notes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    await send({ id: 'loop', content: '![a](http://127.0.0.1:18789/note.png)\n' })
+  })
+  await page.goto(new URL('/v/notes/n/loop', page.url()).href)
+  await expect(page.getByTestId('broken-embed')).toBeVisible({ timeout: 30_000 })
+  // Past the page's own checks, the activity's rule.
+  await page.evaluate(() => new Promise((resolve) => {
+    const img = new Image()
+    img.onload = img.onerror = resolve
+    img.src = 'http://127.0.0.1:18789/direct.png'
+  }))
+  await sleep(1000)
+  assert.deepEqual(got, ['/reachable'], 'another port of the phone got a request')
+  adb('reverse', '--remove', 'tcp:18789')
+  other.close()
 
   // Back goes to the previous page. A force stop leaves no page to go back to.
   await stop()
