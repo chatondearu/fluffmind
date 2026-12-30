@@ -105,7 +105,8 @@ try {
   await page.getByRole('button', { name: 'Open sidebar' }).click()
   // Read once the page has settled (the vault home may redirect to a note).
   const first = page.url()
-  await page.getByRole('link', { name: 'Graph' }).click()
+  // The drawer's row: the note's rail has a "Graph" link too.
+  await page.getByTestId('sb-actions').getByRole('link', { name: 'Graph' }).click()
   await expect(page).toHaveURL(/\/graph$/)
   back()
   await expect(page).toHaveURL(first)
