@@ -2,7 +2,7 @@
 // another loopback port. A locked instance, a listener on another port of 127.0.0.1, and a "web
 // host" on this machine's network address, which is not loopback for the browser.
 import { writeFileSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
+import { createServer, request, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import path from 'node:path'
@@ -230,43 +230,70 @@ ${img(at('page-image.png'))}
   })
 }
 
-// A sandboxed page has an opaque origin, so a link from it to another page is not the app's own
-// frame asking. Without a lock first, so that the cookie does not decide it.
-for (const engine of ['chromium', 'firefox'] as const) {
-  test(`a link from one HTML page to another loads in the frame (${engine})`, async ({ playwright }) => {
+// A sandboxed page has an opaque origin, so a link from it to another page is neither the app's
+// own frame asking (card android-12) nor, on a locked instance, a request that carries the
+// session. Each case runs as served and behind a proxy that answers `main`'s headers from before
+// that card: no embedder policy, no shell CSP, pages `same-origin`.
+// `follows`: whether the link loads the other page today.
+const LINKS = [
+  { engine: 'chromium', lock: 'none', headers: 'main', follows: true },
+  { engine: 'chromium', lock: 'none', headers: 'served', follows: true },
+  { engine: 'chromium', lock: 'password', headers: 'main', follows: false },
+  { engine: 'chromium', lock: 'password', headers: 'served', follows: false },
+  { engine: 'firefox', lock: 'none', headers: 'main', follows: true },
+  { engine: 'firefox', lock: 'none', headers: 'served', follows: false },
+  { engine: 'firefox', lock: 'password', headers: 'main', follows: false },
+  { engine: 'firefox', lock: 'password', headers: 'served', follows: false },
+] as const
+
+for (const { engine, lock, headers, follows } of LINKS) {
+  test(`a link from one HTML page to another: ${engine}, lock ${lock}, ${headers} headers`, async ({ playwright }) => {
     const bin = process.env.PARITY_APP_BIN
     test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
     test.setTimeout(120_000)
     const { startInstance } = await import('./instances.mjs')
+    const out = path.join(__dirname, `../../target/parity-loopback-link-${engine}-${lock}-${headers}`)
+    const port = await freePort()
+    const instance = await startInstance({ bin, out, port, lock })
+    const proxy = createServer((req, res) => {
+      const up = request({ host: '127.0.0.1', port, method: req.method, path: req.url, headers: req.headers }, (answer) => {
+        if (headers === 'main') {
+          delete answer.headers['cross-origin-embedder-policy']
+          if (req.url!.startsWith('/api/pages/'))
+            answer.headers['cross-origin-resource-policy'] = 'same-origin'
+          else
+            delete answer.headers['content-security-policy']
+        }
+        res.writeHead(answer.statusCode!, answer.headers)
+        answer.pipe(res)
+      })
+      res.on('close', () => up.destroy())
+      req.pipe(up)
+    })
+    const url = `http://127.0.0.1:${await listen(proxy, '127.0.0.1')}`
     const browser = await playwright[engine].launch()
     try {
-      for (const lock of ['none', 'password'] as const) {
-        const out = path.join(__dirname, `../../target/parity-loopback-link-${engine}-${lock}`)
-        const instance = await startInstance({ bin, out, port: await freePort(), lock })
-        try {
-          const { url } = instance
-          const vault = path.join(out, 'vaults/handbook')
-          writeFileSync(path.join(vault, 'from.html'), '<!doctype html><h1>From</h1><a href="to.html?vault=handbook">next</a>')
-          writeFileSync(path.join(vault, 'to.html'), '<!doctype html><h1>Arrived</h1>')
-          const device = engine === 'chromium' ? 'Desktop Chrome' : 'Desktop Firefox'
-          const context = await browser.newContext({ userAgent: devices[device]!.userAgent, permissions: [] })
-          const page = await context.newPage()
-          if (lock === 'password')
-            await page.request.post(`${url}/login`, { data: { secret: 'fluffmind' } })
-          await expect.poll(async () => (await (await page.request.get(`${url}/api/pages?vault=handbook`)).json()).pages.filter((p: { path: string }) => /^(from|to)\.html$/.test(p.path)).length).toBe(2)
-          await page.goto(`${url}/v/handbook/p/from.html`)
-          const frame = page.frameLocator('[data-testid="html-page-frame"]')
-          await frame.getByRole('link', { name: 'next' }).click()
-          await expect.soft(frame.getByRole('heading', { name: 'Arrived' }), `${engine}, lock ${lock}`).toBeVisible()
-          await context.close()
-        }
-        finally {
-          await instance.stop()
-        }
-      }
+      const vault = path.join(out, 'vaults/handbook')
+      writeFileSync(path.join(vault, 'from.html'), '<!doctype html><h1>From</h1><a href="to.html?vault=handbook">next</a>')
+      writeFileSync(path.join(vault, 'to.html'), '<!doctype html><h1>Arrived</h1>')
+      const device = engine === 'chromium' ? 'Desktop Chrome' : 'Desktop Firefox'
+      const page = await (await browser.newContext({ userAgent: devices[device]!.userAgent, permissions: [] })).newPage()
+      if (lock === 'password')
+        expect((await page.request.post(`${url}/login`, { data: { secret: 'fluffmind' } })).status()).toBe(200)
+      await expect.poll(async () => (await (await page.request.get(`${url}/api/pages?vault=handbook`)).json()).pages.filter((p: { path: string }) => /^(from|to)\.html$/.test(p.path)).length).toBe(2)
+      await page.goto(`${url}/v/handbook/p/from.html`)
+      const frame = page.frameLocator('[data-testid="html-page-frame"]')
+      await frame.getByRole('link', { name: 'next' }).click()
+      const followed = await frame.getByRole('heading', { name: 'Arrived' })
+        .waitFor({ timeout: 10_000 }).then(() => true, () => false)
+      console.log(`link ${engine} lock=${lock} headers=${headers}: followed=${followed}`)
+      expect(followed).toBe(follows)
     }
     finally {
       await browser.close()
+      await instance.stop()
+      proxy.closeAllConnections()
+      proxy.close()
     }
   })
 }
