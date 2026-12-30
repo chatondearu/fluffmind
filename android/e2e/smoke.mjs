@@ -132,8 +132,11 @@ try {
   // Card android-12: another app listening on the phone (this script, through `adb reverse`)
   // gets nothing from the page, whether a note names it or a request is made directly.
   const got = []
+  const cookies = {}
   const other = createServer((request, response) => {
     got.push(request.url)
+    cookies[request.url] = Boolean(request.headers.cookie)
+    response.writeHead(200, { 'access-control-allow-origin': request.headers.origin ?? '*', 'access-control-allow-credentials': 'true' })
     response.end()
   })
   await new Promise(resolve => other.listen(18789, '127.0.0.1', resolve))
@@ -158,6 +161,31 @@ try {
   }))
   await sleep(1000)
   assert.deepEqual(got, ['/reachable'], 'another port of the phone got a request')
+  // A redirect is followed without asking the activity: it may reach the port, without the
+  // session. The debugger plays the web host (cleartext to another host is refused, and the
+  // phone is offline).
+  await page.route('https://web.invalid/**', route => route.fulfill({
+    status: 302,
+    headers: {
+      'location': `http://127.0.0.1:18789/${new URL(route.request().url()).pathname.slice(1)}`,
+      'access-control-allow-origin': route.request().headers().origin ?? '*',
+      'access-control-allow-credentials': 'true',
+    },
+  }))
+  const load = (src, crossOrigin) => page.evaluate(([src, crossOrigin]) => new Promise((resolve) => {
+    const img = new Image()
+    if (crossOrigin) img.crossOrigin = crossOrigin
+    img.onload = img.onerror = resolve
+    img.src = src
+  }), [src, crossOrigin])
+  await load('https://web.invalid/redirected.png')
+  await load('https://web.invalid/control.png', 'use-credentials')
+  await sleep(1000)
+  console.log(`redirects to another port, cookie sent: ${JSON.stringify(cookies)}`)
+  // The control shows the redirect arrives and can carry the session.
+  assert.equal(cookies['/control.png'], true, 'the control sent no cookie')
+  assert.equal(cookies['/redirected.png'], false, 'a redirect carried the session to another port')
+  await page.unroute('https://web.invalid/**')
   adb('reverse', '--remove', 'tcp:18789')
   other.close()
 

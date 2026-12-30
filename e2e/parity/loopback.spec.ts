@@ -124,3 +124,88 @@ kanban-plugin: basic
     web.close()
   }
 })
+
+// Second review of PR 442: what a diagram or a stylesheet could still ask for, in each engine.
+// `crossorigin=use-credentials` is the one markup that sends the cookie despite the page's
+// embedder policy, and Mermaid draws its labels as HTML.
+for (const engine of ['chromium', 'firefox', 'webkit'] as const) {
+  test(`a diagram and a stylesheet send another loopback port no cookie (${engine})`, async ({ playwright }) => {
+    const bin = process.env.PARITY_APP_BIN
+    test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+    test.setTimeout(150_000)
+    const lan = Object.values(networkInterfaces()).flat().find(i => i?.family === 'IPv4' && !i.internal)?.address
+    expect(lan, 'the "web host" needs a network address that is not loopback').toBeTruthy()
+
+    const got: { url: string, cookie: boolean }[] = []
+    const cors = (origin?: string) => ({ 'access-control-allow-origin': origin ?? '*', 'access-control-allow-credentials': 'true' })
+    const other = createServer((req, res) => {
+      got.push({ url: req.url!, cookie: !!req.headers.cookie })
+      const css = req.url!.endsWith('.css')
+      res.writeHead(200, { 'content-type': css ? 'text/css' : 'image/png', ...cors(req.headers.origin) }).end(css ? '' : PNG)
+    })
+    const port = await listen(other, '127.0.0.1')
+    const at = (file: string) => `http://127.0.0.1:${port}/${file}`
+    const web = createServer((req, res) =>
+      res.writeHead(302, { location: at('diagram-redirected.png'), ...cors(req.headers.origin) }).end())
+    const webUrl = `http://${lan}:${await listen(web, lan!)}`
+
+    const { startInstance } = await import('./instances.mjs')
+    const out = path.join(__dirname, `../../target/parity-loopback-${engine}`)
+    const instance = await startInstance({ bin, out, port: await freePort(), lock: 'password' })
+    const browser = await playwright[engine].launch()
+    try {
+      const { url } = instance
+      const vault = path.join(out, 'vaults/handbook')
+      const img = (src: string) => `<img src='${src}' crossorigin='use-credentials'/>`
+      const diagram = (source: string) => `\`\`\`mermaid\n${source}\n\`\`\``
+      const label = (html: string) => `flowchart TD\n  A["${html}"] --> B`
+      const diagrams = [
+        label(img(at('diagram-label.png'))),
+        label(img(`${webUrl}/turn.png`)),
+        `%%{init: {"dompurifyConfig": {}}}%%\n${label(img(at('diagram-override.png')))}`,
+        `%%{init: {"themeCSS": "@import url('${at('diagram-theme.css')}');"}}%%\nflowchart TD\n  A --> B`,
+        label(`<style>@import url('${at('diagram-style.css')}');</style>x`),
+        `flowchart TD\n  A@{ img: "${at('diagram-shape.png')}", label: "x" }`,
+      ]
+      writeFileSync(path.join(vault, 'diagrams.md'), [
+        `<style>@import url('${at('note.css')}');</style>`,
+        img(at('note-raw.png')),
+        ...diagrams.map(diagram),
+        '',
+      ].join('\n\n'))
+      writeFileSync(path.join(vault, 'diagrams.html'), `<!doctype html>
+<style>@import url('${at('page-style.css')}');</style>
+<link rel="stylesheet" crossorigin="use-credentials" href="${at('page-link.css')}">
+<h1>Sandboxed page</h1>
+${img(at('page-image.png'))}
+`)
+
+      const page = await (await browser.newContext()).newPage()
+      expect((await page.request.post(`${url}/login`, { data: { secret: 'fluffmind' } })).status()).toBe(200)
+      await expect.poll(async () => (await page.request.get(`${url}/api/notes/diagrams?vault=handbook`)).status()).toBe(200)
+      await expect.poll(async () => (await (await page.request.get(`${url}/api/pages?vault=handbook`)).json()).pages.length).toBeGreaterThan(0)
+
+      await page.goto(`${url}/v/handbook/n/diagrams`)
+      // Soft: one run reports every request, whatever one diagram does.
+      await expect.soft(page.locator('svg[id^="mermaid-"]').filter({ visible: true })).toHaveCount(diagrams.length, { timeout: 30_000 })
+      await page.waitForTimeout(3000)
+      await page.goto(`${url}/v/handbook/p/diagrams.html`)
+      await expect.soft(page.frameLocator('[data-testid="html-page-frame"]').getByRole('heading', { name: 'Sandboxed page' })).toBeVisible()
+      await page.waitForTimeout(2000)
+
+      console.log(`loopback ${engine}: ${JSON.stringify(got)}`)
+      expect.soft(got.filter(r => r.cookie).map(r => r.url), `${engine}: requests carrying the session`).toEqual([])
+
+      // The check can fail: a script asking with credentials does send the cookie.
+      await page.goto(`${url}/v/handbook/n/diagrams`)
+      await page.evaluate(src => fetch(src, { credentials: 'include' }).then(() => {}, () => {}), at('control'))
+      await expect.poll(() => got.find(r => r.url === '/control')?.cookie, `${engine}: control`).toBe(true)
+    }
+    finally {
+      await browser.close()
+      await instance.stop()
+      other.close()
+      web.close()
+    }
+  })
+}
