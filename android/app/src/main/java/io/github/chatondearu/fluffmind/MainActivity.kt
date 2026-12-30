@@ -14,7 +14,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
-import android.util.Log
 import android.view.ViewGroup.LayoutParams
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -39,12 +38,10 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private var server: Uri? = null
     private var openedAt = 0L
-    private var dark = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        dark = isDark(resources.configuration)
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             WebView.setWebContentsDebuggingEnabled(true)
         }
@@ -148,37 +145,20 @@ class MainActivity : Activity() {
     }
 
     /**
-     * A dark mode switch is handled here (manifest), not by a new activity: neither the window nor
-     * the WebView takes the new theme unless told.
+     * A dark mode switch is handled here (manifest), not by a new activity: the page follows by
+     * itself, the window keeps the old theme's colours unless told.
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (isDark(newConfig) == dark) return
-        dark = isDark(newConfig)
-        theme.applyStyle(
-            if (dark) android.R.style.Theme_DeviceDefault_NoActionBar
-            else android.R.style.Theme_DeviceDefault_Light_NoActionBar,
-            true,
-        )
+        theme.applyStyle(R.style.App, true)
         val colors = theme.obtainStyledAttributes(intArrayOf(android.R.attr.colorBackground))
         window.setBackgroundDrawable(ColorDrawable(colors.getColor(0, 0)))
         colors.recycle()
         val bars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
             WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        val dark = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         window.insetsController?.setSystemBarsAppearance(if (dark) 0 else bars, bars)
-        // The page's `prefers-color-scheme` follows the theme the WebView reads when it is
-        // attached: attaching it again keeps the page and what it holds.
-        if (web.parent == frame) {
-            frame.removeView(web)
-            frame.addView(web)
-            web.dispatchConfigurationChanged(newConfig)
-            web.requestFocus()
-        }
-        Log.i("fluffmind", "dark mode: $dark")
     }
-
-    private fun isDark(config: Configuration) =
-        config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
     /** The previous page, and from the first one out of the app (its process stays). */
     private fun back() {

@@ -91,6 +91,8 @@ try {
   // A dark mode switch keeps the page and what it has not saved yet. The vault folder is made
   // read-only so that the text stays unsaved, not merely waiting for the autosave.
   const isDark = () => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)
+  // Playwright emulates a light scheme unless told not to: read the WebView's own.
+  await page.emulateMedia({ colorScheme: null })
   adb('shell', 'cmd', 'uimode', 'night', 'no')
   await expect.poll(isDark).toBe(false)
   await page.evaluate(() => { window.sameDocument = true })
@@ -161,7 +163,9 @@ try {
 }
 catch (error) {
   // The device's own view: a crash or a start error never reaches the page.
-  console.error(adb('logcat', '-d', '-t', '400', 'AndroidRuntime:E', 'chromium:I', 'DEBUG:I', 'libc:F', 'fluffmind:V', '*:S'))
+  // Cut here: logcat's `-t` counts the silenced tags' lines too.
+  const log = adb('logcat', '-d', 'AndroidRuntime:E', 'chromium:I', 'DEBUG:I', 'libc:F', 'fluffmind:V', '*:S')
+  console.error(log.split('\n').slice(-400).join('\n'))
   throw error
 }
 finally {
