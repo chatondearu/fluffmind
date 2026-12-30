@@ -140,8 +140,10 @@ try {
   adb('reverse', 'tcp:18789', 'tcp:18789')
   // The listener is reachable from the phone: adb's own user stands for another app.
   // Not waited on with `adb()`: it would block this process, and the listener with it.
-  await promisify(execFile)('adb', ['shell', 'echo -e "GET /reachable HTTP/1.0\\r\\n\\r" | nc -w 5 127.0.0.1 18789'], { timeout: 30_000 })
-  await expect.poll(() => got).toEqual(['/reachable'])
+  // The `sleep` keeps `nc`'s input open: `adb reverse` drops a half-closed connection.
+  const reply = await promisify(execFile)('adb', ['shell', '(echo -e "GET /reachable HTTP/1.0\\r\\n\\r"; sleep 3) | nc -w 10 127.0.0.1 18789'], { timeout: 30_000 })
+  assert.match(reply.stdout, /^HTTP\/1\.1 200/, `the listener is out of reach: ${reply.stdout}${reply.stderr}`)
+  assert.deepEqual(got, ['/reachable'])
   await page.evaluate(async () => {
     const send = body => fetch('/api/notes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
     await send({ id: 'loop', content: '![a](http://127.0.0.1:18789/note.png)\n' })
