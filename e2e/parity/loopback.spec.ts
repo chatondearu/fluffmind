@@ -2,7 +2,7 @@
 // another loopback port. A locked instance, a listener on another port of 127.0.0.1, and a "web
 // host" on this machine's network address, which is not loopback for the browser.
 import { writeFileSync } from 'node:fs'
-import { createServer, type Server } from 'node:http'
+import { createServer, request, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import path from 'node:path'
@@ -229,3 +229,72 @@ ${img(at('page-image.png'))}
     }
   })
 }
+
+// TEMPORARY DIAGNOSTIC (to remove once the cause is known): in Firefox an HTML page was not found
+// in its frame. Opens one with this PR's embedder policy kept, then stripped by a proxy from the
+// page, from the app's shell, and from both. It only logs.
+test('diagnostic: an HTML page in Firefox with and without the embedder policy', async ({ playwright }) => {
+  const bin = process.env.PARITY_APP_BIN
+  test.skip(test.info().project.name !== 'app' || !bin, 'starts its own instance: app target with PARITY_APP_BIN')
+  test.setTimeout(240_000)
+  const { startInstance } = await import('./instances.mjs')
+  const out = path.join(__dirname, '../../target/parity-loopback-diagnostic')
+  const port = await freePort()
+  const instance = await startInstance({ bin, out, port, lock: 'password' })
+
+  let strip = 'nothing'
+  const proxy = createServer((req, res) => {
+    const up = request({ host: '127.0.0.1', port, method: req.method, path: req.url, headers: req.headers }, (answer) => {
+      const framed = req.url!.startsWith('/api/pages/')
+      if (strip === 'both' || strip === (framed ? 'page' : 'shell'))
+        delete answer.headers['cross-origin-embedder-policy']
+      res.writeHead(answer.statusCode!, answer.headers)
+      answer.pipe(res)
+    })
+    res.on('close', () => up.destroy())
+    req.pipe(up)
+  })
+  const url = `http://127.0.0.1:${await listen(proxy, '127.0.0.1')}`
+  const browser = await playwright.firefox.launch()
+  try {
+    const vault = path.join(out, 'vaults/handbook')
+    // The script tells the shell it ran, whatever Playwright can see inside the frame.
+    const body = '<h1>Sandboxed page</h1>\n<script>parent.postMessage(\'page-ran\', \'*\')</script>\n'
+    writeFileSync(path.join(vault, 'plain.html'), `<!doctype html>\n${body}`)
+    writeFileSync(path.join(vault, 'styled.html'), `<!doctype html>
+<style>@import url('http://127.0.0.1:1/a.css');</style>
+<link rel="stylesheet" crossorigin="use-credentials" href="http://127.0.0.1:1/b.css">
+${body}`)
+    for (strip of ['nothing', 'page', 'shell', 'both']) {
+      for (const file of ['plain.html', 'styled.html']) {
+        const context = await browser.newContext({ userAgent: devices['Desktop Firefox']!.userAgent, permissions: [] })
+        const page = await context.newPage()
+        const notes: string[] = []
+        page.on('console', m => notes.push(m.text().slice(0, 200)))
+        page.on('requestfailed', r => notes.push(`failed ${new URL(r.url()).pathname}: ${r.failure()?.errorText}`))
+        page.on('response', (r) => {
+          if (r.url().includes('/api/pages/'))
+            notes.push(`${r.status()} coep=${r.headers()['cross-origin-embedder-policy'] ?? 'none'}`)
+        })
+        await page.addInitScript(() => addEventListener('message', (e) => {
+          if (e.data === 'page-ran')
+            (window as unknown as { pageRan: boolean }).pageRan = true
+        }))
+        await page.request.post(`${url}/login`, { data: { secret: 'fluffmind' } })
+        await expect.poll(async () => (await (await page.request.get(`${url}/api/pages?vault=handbook`)).json()).pages.some((p: { path: string }) => p.path === file)).toBe(true)
+        await page.goto(`${url}/v/handbook/p/${file}`)
+        const found = await page.frameLocator('[data-testid="html-page-frame"]').getByRole('heading', { name: 'Sandboxed page' })
+          .waitFor({ timeout: 10_000 }).then(() => true, () => false)
+        const ran = await page.evaluate(() => (window as unknown as { pageRan?: boolean }).pageRan === true)
+        console.log(`diagnostic strip=${strip} file=${file} heading=${found} scriptRan=${ran} frames=${JSON.stringify(page.frames().map(f => f.url().replace(url, '')))} notes=${JSON.stringify(notes)}`)
+        await context.close()
+      }
+    }
+  }
+  finally {
+    await browser.close()
+    await instance.stop()
+    proxy.closeAllConnections()
+    proxy.close()
+  }
+})
