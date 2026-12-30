@@ -11,10 +11,11 @@
         android:label="FluffMind"
         android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/App">
-        <!-- A rotation, a resize or a keyboard never restarts the page. -->
+        <!-- A rotation, a resize, a keyboard or a dark mode switch never restarts the page (an edit not
+             saved yet would be lost with it). -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|fontScale|locale|layoutDirection"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|fontScale|locale|layoutDirection|uiMode"
             android:exported="true"
             android:launchMode="singleTask">
             <intent-filter>

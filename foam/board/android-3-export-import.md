@@ -3,7 +3,7 @@ title: "feat(server,android): export and import a vault"
 status: ready
 priority: P2
 updated: 2026-12-30
-blocked_by: [android-1-product-project]
+blocked_by: [android-1-product-project, android-12-loopback-cookie]
 ---
 
 Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] · decisions O6–O8.

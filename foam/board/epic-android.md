@@ -26,7 +26,8 @@ O1–O32 are decided and the maintainer approved PRD-055 on 2026-12-30: cards ar
 | 0 | [[android-0-play-console]] | — | nothing | all of it (maintainer) |
 | 1 | [[android-1-product-project]] | — | build, API level, 16 KB, emulator smoke | arm64 runs |
 | 2 | [[android-2-signing-bundle]] | 1 | bundle, version code, update over a previous build, fingerprint check | keys, secrets, the APK |
-| 3 | [[android-3-export-import]] | 1 | round trip | real file providers |
+| 12 | [[android-12-loopback-cookie]] | 1 | nothing sent to another loopback port | — |
+| 3 | [[android-3-export-import]] | 1, 12 | round trip | real file providers |
 | 4 | [[android-4-attachments]] | 1, 3 | routes, emulator pickers | camera, viewer apps |
 | 5 | [[android-5-sync-tls]] | 1 | engine against a container on the emulator | real HTTPS servers, private CA |
 | 6 | [[android-6-sync-open-leave]] | 5 | triggers, cut run | freezing, network cuts, battery |

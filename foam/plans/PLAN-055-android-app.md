@@ -44,7 +44,8 @@ the same "After" may run in parallel. Card numbers are names, not the order.
 | 0 | [[../board/android-0-play-console\|android-0]] | Organisation account, verification, app entry (maintainer) | — | O17 |
 | 1 | [[../board/android-1-product-project\|android-1]] | Product project: API 36, 16 KB, back gesture, logs, locked build, CI | — | O14, O16, O22 |
 | 2 | [[../board/android-2-signing-bundle\|android-2]] | Keys, version code, signed bundle, signed APK | 1 | O15, O18–O21, O29–O31 |
-| 3 | [[../board/android-3-export-import\|android-3]] | Export and import | 1 | O6–O8 |
+| 12 | [[../board/android-12-loopback-cookie\|android-12]] | The session cookie reaches no other loopback port (phone and locked desktop) | 1 | maintainer, 2026-12-30 |
+| 3 | [[../board/android-3-export-import\|android-3]] | Export and import | 1, 12 | O6–O8 |
 | 4 | [[../board/android-4-attachments\|android-4]] | Picker, camera, open, save | 1, 3 | O12, O13 |
 | 5 | [[../board/android-5-sync-tls\|android-5]] | HTTPS from the server, WebDAV / S3 usable | 1 | O3–O5 |
 | 6 | [[../board/android-6-sync-open-leave\|android-6]] | Sync on open and on leave, the short service | 5 | O1, O2 |
@@ -64,7 +65,7 @@ Once PRD-055 is approved. A card can start when the cards in its "After" column 
 **No maintainer step needed to start or merge**, in this order:
 
 1. android-1 (nothing before it).
-2. android-3, android-5, android-7 (in parallel, after 1).
+2. android-12, android-5, android-7 (in parallel, after 1), then android-3 (after 12).
 3. android-4 (after 3), android-6 (after 5).
 4. android-10 (after 3 and 7), android-11 (after 5, 6 and 7).
 
