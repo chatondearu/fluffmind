@@ -123,6 +123,43 @@ async fn a_page_is_served_with_the_sandbox_headers() {
     }
 }
 
+/// Firefox frames a sandboxed page only with `cross-origin` (card android-12): the app's own
+/// frame gets it, every other request keeps `same-origin`.
+#[tokio::test]
+async fn only_the_apps_own_frame_gets_a_cross_origin_page() {
+    let vault = tempfile::tempdir().unwrap();
+    write(vault.path(), "a.html", PAGE);
+    let app = app(vault.path());
+    for (dest, site, policy) in [
+        (Some("iframe"), Some("same-origin"), "cross-origin"),
+        (Some("iframe"), Some("same-site"), "same-origin"),
+        (Some("iframe"), Some("cross-site"), "same-origin"),
+        (Some("document"), Some("same-origin"), "same-origin"),
+        (Some("empty"), Some("same-origin"), "same-origin"),
+        (Some("iframe"), None, "same-origin"),
+        (None, Some("same-origin"), "same-origin"),
+    ] {
+        let mut request = Request::builder().uri("/api/pages/a.html");
+        for (name, value) in [("sec-fetch-dest", dest), ("sec-fetch-site", site)] {
+            if let Some(value) = value {
+                request = request.header(name, value);
+            }
+        }
+        let response = app
+            .clone()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let got: Vec<_> = response
+            .headers()
+            .get_all("cross-origin-resource-policy")
+            .iter()
+            .collect();
+        assert_eq!(got, [policy], "{dest:?} {site:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_page_over_the_cap_is_413_with_nothing_of_it() {
     let vault = tempfile::tempdir().unwrap();

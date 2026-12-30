@@ -1650,6 +1650,9 @@ async fn relay(
                     .headers_mut()
                     .insert(name, HeaderValue::from_static(value));
             }
+            if let Some((name, value)) = pages::framed_by_app(&parts.headers) {
+                response.headers_mut().insert(name, value);
+            }
             response
         }
         (Ok(answer), None) if answer.status == 200 && workspace.is_some() => {
