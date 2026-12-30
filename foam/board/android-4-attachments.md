@@ -1,6 +1,6 @@
 ---
 title: "feat(android): attach, photograph, open and save files"
-status: backlog
+status: ready
 priority: P2
 updated: 2026-12-30
 blocked_by: [android-1-product-project, android-3-export-import]

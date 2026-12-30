@@ -1,6 +1,6 @@
 # PRD-055 — FluffMind for Android on Google Play
 
-- **Status**: review (O1–O32 decided on 2026-12-30; the PRD's approval waits for the maintainer)
+- **Status**: approved (maintainer, 2026-12-30: merged PRs 438–440 and ordered android-1; O1–O32 decided the same day)
 - **Date**: 2026-12-30
 - **Tags**: #product #android
 - **Plan**: [[../plans/PLAN-055-android-app|PLAN-055]] · **Board**: [[../board/epic-android|epic-android]] ·
@@ -158,7 +158,7 @@ Found by web search on 2026-12-30. **Re-check each before submission.**
 
 | Requirement | Source | Where |
 | ----------- | ------ | ----- |
-| New apps and updates target API 36 since 2026-08-31. Android 17 (API 37) exists; a newer requirement was not confirmed either way | support.google.com/googleplay/android-developer/answer/11926878 | android-1 |
+| New apps and updates target API 36 since 2026-08-31. Re-checked 2026-12-30: still 36. A Google Android blog says **API 37 will be required from August 2027** (not confirmed on a Play Console help page): re-check before submission | support.google.com/googleplay/android-developer/answer/11926878 | android-1, android-9 |
 | 16 KB page size support for native code; updates without it refused from 2027-02-01 (NDK r28+ and AGP 8.5.1+ help) | developer.android.com/guide/practices/page-sizes | android-1 |
 | Privacy policy on a public web page and linked in the app | no page recorded with the search | android-8 |
 | Data safety form | no page recorded with the search | android-8 |

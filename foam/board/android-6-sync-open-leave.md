@@ -1,6 +1,6 @@
 ---
 title: "feat(android): sync on open and on leave, with a short foreground service"
-status: backlog
+status: ready
 priority: P2
 updated: 2026-12-30
 blocked_by: [android-5-sync-tls]

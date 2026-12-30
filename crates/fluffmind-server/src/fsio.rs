@@ -32,7 +32,8 @@ pub async fn write_atomic(path: &Path, content: &[u8]) -> std::io::Result<()> {
 
 /// `rename(2)` that never replaces an existing `to` (`AlreadyExists` instead), also against
 /// another program creating it meanwhile: `renamex_np(RENAME_EXCL)` on macOS,
-/// `renameat2(RENAME_NOREPLACE)` on Linux (as a raw syscall: older musl lacks the wrapper).
+/// `renameat2(RENAME_NOREPLACE)` on Linux and Android (as a raw syscall: older musl lacks the
+/// wrapper).
 // shortcut: elsewhere (Windows, a file system refusing the flag) a check then a plain rename,
 // racing a program that creates `to` in between; a `MoveFileExW` call would close it on Windows.
 // A file system refusing the flag is logged once per `warned` (one per vault).
@@ -41,7 +42,7 @@ pub fn rename_noreplace(
     to: &Path,
     warned: &std::sync::atomic::AtomicBool,
 ) -> std::io::Result<()> {
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "android"))]
     {
         use std::os::unix::ffi::OsStrExt;
         let c_path = |path: &Path| {
@@ -52,7 +53,7 @@ pub fn rename_noreplace(
         #[cfg(target_os = "macos")]
         let done = unsafe { libc::renamex_np(from_c.as_ptr(), to_c.as_ptr(), libc::RENAME_EXCL) };
         // SAFETY: as above; `renameat2` takes two directory fds, two paths and the flags.
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "android"))]
         let done = unsafe {
             libc::syscall(
                 libc::SYS_renameat2,
@@ -82,7 +83,7 @@ pub fn rename_noreplace(
             );
         }
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "android")))]
     let _ = warned;
     if std::fs::symlink_metadata(to).is_ok() {
         return Err(std::io::ErrorKind::AlreadyExists.into());

@@ -738,6 +738,13 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   before R8 deleted it. Add a fixture note for a new case (its expected answer comes from
   `node scripts/parity/run.mjs --update`, reviewed by hand), or list a known difference with
   its reason in `scripts/parity/README.md`.
+- `android/` — the Android app (ADR-037, PRD-055, epic `foam/board/epic-android.md`): a Kotlin
+  activity (WebView) and `android/rust`, the only JNI code, its **own** Cargo workspace over
+  `fluffmind-server` (its `Cargo.lock` is separate and built `--locked`: refresh it when the
+  server's dependencies change, and with each version, `RELEASING.md`). Reusable behaviour goes into the
+  server, not Kotlin; a server change must still build for `*-linux-android`. Host tests:
+  `cargo test --locked --manifest-path android/rust/Cargo.toml`; APKs, the 16 KB check and the
+  emulator smoke run in `.github/workflows/android.yml` only. See `android/README.md`.
 - `packages/editor-blocks` — the block editor; `packages/kanban` — board parsing. The agent
   CLI is the binary's (`fluffmind note …`, `cli.rs`).
 

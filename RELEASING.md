@@ -21,7 +21,10 @@ daemon crate keeps its own version.
 ## Cut a release
 
 1. On a branch, bump the version in `crates/fluffmind-server/Cargo.toml` and `package.json`,
-   then refresh the lock: `mise exec -- cargo update -p fluffmind-server --offline`.
+   then refresh both locks, the Android app's too (its build is `--locked`):
+   `mise exec -- cargo update -p fluffmind-server --offline` and
+   `mise exec -- cargo update -p fluffmind-server --offline --manifest-path android/rust/Cargo.toml`.
+   Each should change only `fluffmind-server`'s version: check the diff.
 2. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [<version>] - <YYYY-MM-DD>`, add an
    empty `## [Unreleased]` above it and update the link references at the bottom. Build the
    section from the PRs merged since the last tag (`gh pr list --state merged --search

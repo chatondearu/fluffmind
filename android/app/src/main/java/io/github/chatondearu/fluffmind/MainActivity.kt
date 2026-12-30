@@ -3,11 +3,16 @@ package io.github.chatondearu.fluffmind
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.os.SystemClock
+import android.view.ViewGroup.LayoutParams
 import android.view.WindowInsets
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -15,8 +20,13 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import android.window.OnBackInvokedDispatcher
 import kotlin.concurrent.thread
 
 /** The web app, in a WebView on the server this process runs. */
@@ -54,6 +64,12 @@ class MainActivity : Activity() {
         }
         window.setDecorFitsSystemWindows(false)
         setContentView(frame)
+        // From Android 13 the back gesture comes here; `onBackPressed` covers the versions before.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+            ) { back() }
+        }
         open()
     }
 
@@ -76,16 +92,58 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Why the server did not start, with the logs to copy (nothing is ever sent). */
     private fun fail(error: Throwable) {
+        val reason = getString(R.string.start_failed, error.message ?: error.toString())
+        val space = (24 * resources.displayMetrics.density).toInt()
+        val text = TextView(this).apply {
+            text = reason
+            setTextIsSelectable(true)
+            setPadding(space, space, space, space)
+        }
+        val copy = Button(this).apply {
+            setText(R.string.copy_logs)
+            setOnClickListener { copyLogs(reason) }
+        }
         frame.removeAllViews()
         frame.addView(
-            TextView(this).apply {
-                text = getString(R.string.start_failed, error.message ?: error.toString())
-                setTextIsSelectable(true)
-                val space = (24 * resources.displayMetrics.density).toInt()
-                setPadding(space, space, space, space)
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(
+                    ScrollView(context).apply { addView(text) },
+                    LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f),
+                )
+                // At the bottom, within reach of a thumb.
+                addView(copy, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             },
         )
+    }
+
+    /** The versions, the reason and this process's server lines from logcat (secrets masked). */
+    private fun copyLogs(reason: String) {
+        thread {
+            val lines = runCatching {
+                // Cut here: logcat's `-t` would count other tags' lines too.
+                val command = arrayOf("logcat", "-d", "--pid=${Process.myPid()}", "-s", "fluffmind")
+                Runtime.getRuntime().exec(command).inputStream.bufferedReader()
+                    .use { it.readLines() }.takeLast(500).joinToString("\n")
+            }.getOrElse { it.toString() }
+            val report = "FluffMind ${BuildConfig.VERSION_NAME}, Android ${Build.VERSION.RELEASE} " +
+                "(API ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}\n$reason\n\n$lines"
+            runOnUiThread {
+                getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText("FluffMind", report))
+                // Android 13 and later say it themselves.
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    Toast.makeText(this, R.string.logs_copied, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    /** The previous page, and from the first one out of the app (its process stays). */
+    private fun back() {
+        if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
     }
 
     /** The app may be closed from the recents at any time now: save what the editor holds. */
@@ -94,10 +152,9 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
-    @Deprecated("OnBackInvokedCallback needs Android 13")
-    override fun onBackPressed() {
-        if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
-    }
+    @SuppressLint("GestureBackNavigation")
+    @Deprecated("Android 11 and 12 only: later versions use the callback of onCreate")
+    override fun onBackPressed() = back()
 
     override fun onDestroy() {
         frame.removeAllViews()

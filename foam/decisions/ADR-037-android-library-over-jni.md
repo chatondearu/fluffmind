@@ -69,4 +69,4 @@ Added 2026-12-30 (maintainer's decisions, [[../prd/PRD-055-android-app|PRD-055]]
 
 ## References
 
-- `prototypes/android/`, `.github/workflows/android.yml`
+- `android/` (was `prototypes/android/`), `.github/workflows/android.yml`

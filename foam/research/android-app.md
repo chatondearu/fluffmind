@@ -12,7 +12,9 @@
   added, [[../prd/PRD-055-android-app|PRD-055]] O1)
 - **Constraints**: [[../decisions/ADR-021-rust-core-single-binary|ADR-021]] (one Rust server, SPA embedded),
   [[../decisions/ADR-027-native-desktop-window|ADR-027]] (a system WebView on the loopback server)
-- **Code**: `prototypes/android/` (its own Cargo workspace and Gradle project; `crates/` is unchanged)
+- **Code**: `prototypes/android/` (its own Cargo workspace and Gradle project; `crates/` is unchanged), since
+  [[../board/android-1-product-project|android-1]] the product project `android/`; the rest of this note describes the
+  prototype
 
 ## TL;DR
 

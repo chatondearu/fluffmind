@@ -13,3 +13,5 @@
 .vscode
 # Cargo build output: the image builds the binary itself.
 target
+# The Android app is not part of the image.
+android

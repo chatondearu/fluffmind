@@ -1,6 +1,6 @@
 ---
 title: "feat(web,server,android): several vaults on the phone"
-status: backlog
+status: ready
 priority: P2
 updated: 2026-12-30
 blocked_by: [android-3-export-import, android-7-phone-ui]

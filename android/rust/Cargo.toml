@@ -1,5 +1,5 @@
-# Prototype (foam/research/android-app.md). Its own workspace: never a member of the root one,
-# never a dependency of crates/*.
+# The Android app's adapter (ADR-037): the server as a library, the only code that knows JNI.
+# Its own workspace: never a member of the root one, never a dependency of crates/*.
 [workspace]
 
 [package]
@@ -14,10 +14,14 @@ crate-type = ["cdylib"]
 
 [dependencies]
 axum = "0.8"
-fluffmind-server = { path = "../../../crates/fluffmind-server" }
+fluffmind-server = { path = "../../crates/fluffmind-server" }
 # The version the server already pulls in on Android (rustls-platform-verifier).
 jni = "0.22"
 tokio = { version = "1", features = ["rt-multi-thread", "net"] }
+
+# stdout / stderr to logcat (`src/logs.rs`).
+[target.'cfg(target_os = "android")'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"

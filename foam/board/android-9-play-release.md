@@ -1,6 +1,6 @@
 ---
 title: "chore(android): store listing, internal test, production and APK release (2.1)"
-status: backlog
+status: ready
 priority: P2
 updated: 2026-12-30
 blocked_by: [android-0-play-console, android-2-signing-bundle, android-3-export-import, android-4-attachments, android-5-sync-tls, android-6-sync-open-leave, android-7-phone-ui, android-8-privacy-docs, android-10-vaults, android-11-remote-servers]

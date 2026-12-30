@@ -1,6 +1,6 @@
 ---
 title: "chore(android): Play Console organisation account and app entry (maintainer)"
-status: backlog
+status: ready
 priority: P2
 updated: 2026-12-30
 ---
