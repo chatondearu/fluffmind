@@ -53,7 +53,8 @@ the same "After" may run in parallel. Card numbers are names, not the order.
 | 8 | [[../board/android-10-vaults\|android-10]] | Several vaults | 3, 7 | O9, O27 |
 | 9 | [[../board/android-11-remote-servers\|android-11]] | Remote servers | 5, 6, 7 | O10, O28 |
 | 10 | [[../board/android-8-privacy-docs\|android-8]] | Privacy policy, data safety, licences, user guide | 3–7, 10, 11 | O23, O24, O26 |
-| 11 | [[../board/android-9-play-release\|android-9]] | Listing, internal testing, phone pass, production, 2.1 | 0, 2–8, 10, 11 | O25, O32 |
+| 16 | [[../board/android-16-sync-tls-review-minors\|android-16]] | Review minors of PR 446; device-to-device transfer checked | 5 | maintainer, 2026-12-31 |
+| 11 | [[../board/android-9-play-release\|android-9]] | Listing, internal testing, phone pass, production, 2.1 | 0, 2–8, 10, 11, 16 | O25, O32 |
 
 android-0 starts first: account and verification delays are outside our control. android-2 and android-3 come before
 anyone keeps real notes in the app.
@@ -121,6 +122,7 @@ Each card splits its acceptance:
 - [ ] android-10 several vaults
 - [ ] android-11 remote servers
 - [ ] android-8 privacy and docs
+- [ ] android-16 review minors of PR 446
 - [ ] android-9 Play release
 
 ## Risks & mitigations

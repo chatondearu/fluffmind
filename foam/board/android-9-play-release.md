@@ -3,7 +3,7 @@ title: "chore(android): store listing, internal test, production and APK release
 status: ready
 priority: P2
 updated: 2026-12-30
-blocked_by: [android-0-play-console, android-2-signing-bundle, android-3-export-import, android-4-attachments, android-5-sync-tls, android-6-sync-open-leave, android-7-phone-ui, android-8-privacy-docs, android-10-vaults, android-11-remote-servers]
+blocked_by: [android-0-play-console, android-2-signing-bundle, android-3-export-import, android-4-attachments, android-5-sync-tls, android-6-sync-open-leave, android-7-phone-ui, android-8-privacy-docs, android-10-vaults, android-11-remote-servers, android-16-sync-tls-review-minors]
 ---
 
 Epic: [[epic-android]] · Plan [[../plans/PLAN-055-android-app|PLAN-055]] · decisions O19, O20, O25, O32.
