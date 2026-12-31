@@ -76,9 +76,12 @@ export async function webdavFolder (dav, folder) {
   assert.equal((await fetch(base, { method: 'MKCOL', headers })).status, 201, 'MKCOL')
   return {
     write: async (name, body) => assert((await fetch(base + name, { method: 'PUT', headers, body })).ok, `PUT ${name}`),
+    /** `null` when the server says there is no such file; any other failure throws. */
     read: async (name) => {
       const answer = await fetch(base + name, { headers })
-      return answer.ok ? Buffer.from(await answer.arrayBuffer()) : null
+      if (answer.status === 404) return null
+      assert(answer.ok, `GET ${name}: ${answer.status}`)
+      return Buffer.from(await answer.arrayBuffer())
     },
     /** The names of the files directly in the folder. */
     list: async () => {
@@ -86,6 +89,26 @@ export async function webdavFolder (dav, folder) {
       assert.equal(answer.status, 207, 'PROPFIND')
       return [...(await answer.text()).matchAll(/<(?:\w+:)?href>([^<]*[^/<])<\//g)]
         .map(([, href]) => decodeURIComponent(href.split('/').at(-1)))
+    },
+  }
+}
+
+/** A prefix of the S3 store `s3` (`{ endpoint, bucket, key, secret }`), as another device sees it. */
+export function s3Folder (s3, prefix) {
+  const aws = (args, input) => execFileSync('aws', ['--endpoint-url', s3.endpoint, ...args], {
+    input,
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env: { ...process.env, AWS_ACCESS_KEY_ID: s3.key, AWS_SECRET_ACCESS_KEY: s3.secret, AWS_DEFAULT_REGION: 'us-east-1' },
+  })
+  const at = name => `s3://${s3.bucket}/${prefix}/${name}`
+  return {
+    write: async (name, body) => void aws(['s3', 'cp', '-', at(name)], body),
+    /** `null` when the listing has no such object; any failure throws. */
+    read: async (name) => {
+      const key = `${prefix}/${name}`
+      const keys = JSON.parse(aws(['s3api', 'list-objects-v2', '--bucket', s3.bucket, '--prefix', key,
+        '--query', 'Contents[].Key', '--output', 'json']))
+      return keys?.includes(key) ? aws(['s3', 'cp', at(name), '-']) : null
     },
   }
 }

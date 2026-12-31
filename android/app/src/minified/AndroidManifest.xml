@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The tests need `run-as` and DevTools. The flag is set here and not on the build type: a
+     debuggable build type makes R8 skip its optimisations, and `minified` would not be the release
+     code. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application android:debuggable="true" tools:ignore="HardcodedDebugMode" />
+</manifest>

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For e2e/backup.mjs only (-Pfluffmind.testNoExtractionRules, `minified`): the app as it would
+     be without its rules. It shows that the test sees a copy when there is one. -->
+<data-extraction-rules />
