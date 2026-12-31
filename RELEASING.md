@@ -2,7 +2,7 @@
 
 A release is a `v<version>` tag on `main`. The tag runs
 [`.github/workflows/release-portable.yml`](.github/workflows/release-portable.yml) (workflow
-**Release**); nothing is published by hand.
+**Release**); nothing is published by hand, except with an Android APK (§ Android).
 
 ## Version
 
@@ -72,7 +72,9 @@ daemon crate keeps its own version.
    the five archives, the three Linux packages and one merged `SHA256SUMS` to it (it stops if one
    is missing), then
    publishes it. It refuses a tag
-   whose release is already published, and replaces a draft left by an earlier attempt.
+   whose release is already published, and replaces a draft left by an earlier attempt. With an
+   Android app signing key committed, it leaves the draft for the maintainer to publish
+   (§ Android).
 
 The repository has [immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases)
 on: once a release is published its assets and tag are locked (only the title, notes and the
@@ -209,6 +211,17 @@ be set. On NixOS, Google's build tools need nix-ld.
    It builds the tag in its own checkout under `target/`, decrypts the key for the signing step
    only, and writes `fluffmind-android-<version>.apk` after checking its certificate
    (`check-apk <file>` checks any APK again).
+4. Once `android/signing/app-signing.sha256` is committed, **Release** leaves the GitHub Release
+   as a draft. When its run is green, attach the APK and publish; only then do the formula step
+   (5 of *Cut a release*):
+
+   ```sh
+   gh release upload v<version> fluffmind-android-<version>.apk
+   gh release edit v<version> --draft=false
+   ```
+
+   Publishing locks the assets, so check the upload first. Re-running the release job replaces
+   the draft: upload the APK again.
 
 To check in the Console: the fingerprints of *App signing* and *Upload key* match the two files
 of `android/signing/`.
