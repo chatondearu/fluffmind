@@ -99,7 +99,9 @@ try {
 
   /**
    * A click whose navigation the app takes over: `locator.click()` would wait for it for ever,
-   * so the mouse is moved there once the element is ready.
+   * so the mouse is moved there once the element is ready. Playwright goes on holding that
+   * navigation as pending, and its next locator action would wait for it too: load a page
+   * (`open`) before another one.
    */
   const press = async (target) => {
     await target.click({ trial: true })
@@ -125,6 +127,7 @@ try {
   await expect.poll(inFront, { timeout: 30_000 }).toBe(true)
 
   // The PDF's "Open", then "Open in…": another app is handed a copy, with the system's chooser.
+  await open(`/v/notes/f/attachments/${NAME}`)
   await press(page.getByTestId('attachment-card').getByRole('link', { name: 'Open', exact: true }))
   await offered()
   await tap(/text="Open in…"/)
@@ -138,7 +141,8 @@ try {
   const denied = adb('shell', `content read --uri content://${PKG}.files/${id}/${NAME} 2>&1 || true`)
   assert.match(denied, /Permission Denial|SecurityException/, denied.slice(0, 500))
 
-  await expect(page.getByRole('main')).toBeVisible()
+  // The page was never left (asked in the page: see `press`).
+  assert.equal(await page.evaluate(() => location.pathname), `/v/notes/f/attachments/${NAME}`)
   console.log('attachments ok')
 }
 catch (error) {
