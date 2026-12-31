@@ -163,10 +163,12 @@ be set. On NixOS, Google's build tools need nix-ld.
      "<organisation>"
    ```
 
-3. Try the backup identity alone before relying on it (`XDG_CONFIG_HOME` hides the daily one):
+3. Try the backup identity alone before relying on it (`XDG_CONFIG_HOME` hides the daily one,
+   `-u` the identities of the environment):
 
    ```sh
-   env XDG_CONFIG_HOME=/nonexistent SOPS_AGE_KEY_FILE=/path/to/usb/fluffmind-backup-age.txt \
+   env -u SOPS_AGE_KEY -u SOPS_AGE_KEY_CMD XDG_CONFIG_HOME=/nonexistent \
+     SOPS_AGE_KEY_FILE=/path/to/usb/fluffmind-backup-age.txt \
      sops decrypt ../release-keys/fluffmind/app-signing.sops.yaml > /dev/null && echo restored
    ```
 
@@ -192,7 +194,8 @@ be set. On NixOS, Google's build tools need nix-ld.
 
    It refuses an environment with no required reviewer or open to more than the tags `v*`, puts
    `ANDROID_UPLOAD_KEYSTORE_BASE64` and `ANDROID_UPLOAD_KEYSTORE_PASSWORD` in it, and writes
-   `android/signing/upload.sha256`: commit that file before the next tag.
+   `android/signing/upload.sha256` and the public certificate `android/signing/upload.pem`:
+   commit both before the next tag.
 
 ### Each release
 
@@ -208,7 +211,7 @@ be set. On NixOS, Google's build tools need nix-ld.
    node scripts/android-signing.mjs apk v<version> ../release-keys
    ```
 
-   It builds the tag in its own checkout under `target/`, decrypts the key for the signing step
+   It refuses a local tag that is not origin's, builds the tag in its own checkout under `target/`, decrypts the key for the signing step
    only, and writes `fluffmind-android-<version>.apk` after checking its certificate
    (`check-apk <file>` checks any APK again).
 4. Once `android/signing/app-signing.sha256` is committed, **Release** leaves the GitHub Release
@@ -227,9 +230,8 @@ To check in the Console: the fingerprints of *App signing* and *Upload key* matc
 of `android/signing/`.
 
 **Lost or leaked upload key**: ask for an upload key reset in the Console (App signing), delete
-the two secrets and `android/signing/upload.sha256`, run `upload-key` again, and send the new
-certificate (`keytool -printcert -rfc -jarfile <a bundle signed with it>`). Installed apps are
-not affected.
+the two secrets, `android/signing/upload.sha256` and `upload.pem`, run `upload-key` again, and
+send the Console the new `upload.pem`. Installed apps are not affected.
 
 ## Dry run
 
