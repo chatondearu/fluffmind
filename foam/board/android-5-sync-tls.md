@@ -25,13 +25,13 @@ A WebDAV or S3 target can be added, tested and run on the phone, and the server 
 
 ## Acceptance
 
-CI:
+CI (passed on PR 446, 2026-12-31, commit `175ee7f9`):
 
-- [ ] Emulator against a WebDAV container and an S3 container of the runner (loopback `http` through `adb reverse`):
+- [x] Emulator against a WebDAV container and an S3 container of the runner (loopback `http` through `adb reverse`):
       add, Test connection, first run with its confirm, push, pull, one conflict copy, an encrypted target.
-- [ ] TLS, on the minified variant: an HTTPS request from the server succeeds against a certificate signed by a test CA
+- [x] TLS, on the minified variant: an HTTPS request from the server succeeds against a certificate signed by a test CA
       installed as a user CA on the emulator, and fails against one signed by a CA that is not installed.
-- [ ] Host test: the module defaults are written once and not again after a switch-off.
+- [x] Host test: the module defaults are written once and not again after a switch-off.
 
 Phone:
 
