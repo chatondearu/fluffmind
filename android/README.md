@@ -27,6 +27,13 @@ adb exec-out run-as io.github.chatondearu.fluffmind tar -c -C files/vaults . > n
 If the app does not start, the screen says why and **Copy logs** puts the versions, the reason and the server's log
 lines on the clipboard. The app sends nothing.
 
+## Files
+
+"Attach file", `/image` and `/media` offer **Take a photo** (through the camera app; FluffMind holds no camera
+permission), **Photos** (the system's photo picker, where the phone has it) and **Files**. "Open in new tab" and a
+PDF's "Open" offer **Open in…** (another app gets a copy of that one file, not the address of the app's server) and
+**Save to…**. The 25 MiB cap and the accepted types are those of the desktop: a HEIC photo is refused.
+
 ## HTTPS and sync
 
 WebDAV and S3 targets work as on desktop, encrypted ones included. Both modules are allowed on a fresh install; switch
@@ -58,7 +65,9 @@ cd android && gradle assembleDebug
 - `e2e/smoke.mjs`: the offline check on an emulator; it needs `adb` and one device. It ends by
   exporting the vault through "Save to…", uninstalling, and importing the zip back: run it on a
   throwaway device, it removes `notes*.zip` from Downloads and the app's data.
+- `e2e/attachments.mjs`: the sources of "Attach file", a picked file's bytes in `attachments/`, "Open in…" and
+  "Save to…". It clears the app's data and removes `ff-doc*.pdf` from Downloads.
 - `e2e/sync.mjs`: HTTPS (a CA installed as a user CA, and one that is not) and WebDAV, S3 and encrypted targets. It
   needs `openssl`, `aws`, `age`, a WebDAV and an S3 server (variables as in `.github/workflows/android.yml`) and an
   emulator that allows `adb root`; it uninstalls the app first.
-- CI runs both scripts on the `minified` build type: the release build (R8), debuggable.
+- CI runs the three scripts on the `minified` build type: the release build (R8), debuggable.
