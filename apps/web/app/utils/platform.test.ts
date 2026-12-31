@@ -22,6 +22,12 @@ function paths(tree: object, prefix = ''): string[] {
     typeof value === 'object' ? paths(value as object, `${prefix}${key}.`) : [`${prefix}${key}`])
 }
 
+/** Every message under `tree`, without its keys (`thisComputer` names one). */
+function texts(tree: object): string[] {
+  return Object.values(tree).flatMap(value =>
+    typeof value === 'object' ? texts(value as object) : [String(value)])
+}
+
 describe('phone messages', () => {
   it('each replaces a message of the app, in both languages, without naming a computer or Git', () => {
     const all = new Set(paths(en))
@@ -29,6 +35,6 @@ describe('phone messages', () => {
     expect(phone.filter(key => !all.has(key))).toEqual([])
     expect(paths(fr.phone).sort()).toEqual([...phone].sort())
     for (const [messages, words] of [[en.phone, /computer|\bGit\b/i], [fr.phone, /ordinateur|\bGit\b/i]] as const)
-      expect(JSON.stringify(messages)).not.toMatch(words)
+      expect(texts(messages).filter(text => words.test(text))).toEqual([])
   })
 })
