@@ -322,7 +322,7 @@ jobs:
       - name: Start blood-dav for the PR sync benchmark
         if: github.event_name == 'pull_request'
         id: dav
-        uses: blood-labs/setup-blood-dav@31316a22d10d8d89a141b58aef4547dc65cf6c3f
+        uses: blood-labs/setup-blood-dav@6327739f010bfdb51c126c156f9bf66f68379f90
         with:
           auth: basic
           username: fluffmind
