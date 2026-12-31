@@ -32,7 +32,9 @@ Settle the findings of the review of PR 446 before the app is published on Googl
 - **Transfer: excluded by `dataExtractionRules`** (`res/xml/data_extraction_rules.xml`: every domain, cloud backup and
   device transfer). CI checks the rules in each built APK, and `android/e2e/backup.mjs` on the emulator: through
   Android's local transport acting as a device transfer, the app built without the rules is copied (database and note,
-  despite `allowBackup="false"`), the app with them gives no file back; acting as a cloud, the backup is refused.
+  despite `allowBackup="false"`), the app with them has nothing to copy and gives no file back; acting as a cloud, the
+  backup is refused.
+- **Vault notes are excluded too** (maintainer, 2026-12-31): moving to another phone is export / import, or sync.
 - Phone check left: a real phone-to-phone transfer (Google's setup, and a maker's own tool such as Smart Switch, which
   CI cannot run) brings no notes, targets or keys to the new phone.
 - Far-side reads answer "absent" for a 404 or an empty listing alone (`android/e2e/device.test.mjs`); an encrypted

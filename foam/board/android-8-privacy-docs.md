@@ -24,7 +24,8 @@ What Play requires to be said is written, true of the built app, and reachable f
 - Licences page generated at build time (O26).
 - Guide page: install from Play or the APK, export before uninstalling, several vaults, remote servers (online only,
   HTTPS, keep the server up to date), sync with a desktop (one two-way source; Git stays commit-only on the computer),
-  limits (no Git, no sync while closed).
+  limits (no Git, no sync while closed), moving to another phone (export / import or sync: Android copies nothing of
+  the app, by backup or device transfer).
 
 ## Acceptance
 

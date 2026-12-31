@@ -68,8 +68,9 @@ update.
 
 Nothing of the app's data leaves the phone through Android: no cloud backup (`allowBackup="false"`) and no
 device-to-device transfer (`res/xml/data_extraction_rules.xml`, needed from Android 12, which copies the app despite
-`allowBackup`). `fluffmind.db` holds sync passwords, the age key and device credentials in plain. To move notes to a new
-phone, export the vault (Settings → Vault) and import the zip there.
+`allowBackup`). `fluffmind.db` holds sync passwords, the age key and device credentials in plain; the vault notes are
+left out too. To move notes to a new phone, export each vault (Settings → Vault) and import the zip there, or add the
+same sync target on both.
 
 ## Build it
 
