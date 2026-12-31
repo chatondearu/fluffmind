@@ -180,7 +180,8 @@ jobs:
           grep "Dependency verification failed" <<< "$out"
           cp "$RUNNER_TEMP/verification-metadata.xml" gradle/verification-metadata.xml
 
-      # What `android/gradle/verification-metadata.xml` must hold, to copy at a version change.
+      # At a version change, what CI downloaded: compared with a second download before it goes
+      # into `android/gradle/verification-metadata.xml` (android/README.md).
       - name: Hashes of the certificate verifier's files
         if: always()
         run: |

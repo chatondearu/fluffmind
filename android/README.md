@@ -57,7 +57,9 @@ pin that on its own word. Download the `.aar` and the `.pom` yourself, on anothe
 v=<version>
 base=https://github.com/rustls/rustls-platform-verifier/raw/maven-archive/android-release-support/maven
 for f in aar pom; do
-  curl -fsSL "$base/rustls/rustls-platform-verifier/$v/rustls-platform-verifier-$v.$f" | sha256sum
+  file="rustls-platform-verifier-$v.$f"
+  # Hashed only once downloaded: a failed download must print no hash.
+  curl -fsSL -o "$file" "$base/org/rustls/rustls-platform-verifier/$v/$file" && sha256sum "$file"
 done
 ```
 
