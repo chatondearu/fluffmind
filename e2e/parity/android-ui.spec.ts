@@ -41,7 +41,7 @@ for (const android of [false, true]) {
       await sidebar.getByRole('button', { name: /Search/ }).click()
       const palette = page.getByRole('dialog', { name: 'Command palette' })
       await palette.getByRole('combobox').fill('>')
-      await expect(palette.getByRole('option', { name: /Settings/ })).toBeVisible()
+      await expect(palette.getByRole('option', { name: /Open settings/ })).toBeVisible()
       await expect(palette.getByRole('option', { name: /Lock now/ })).toHaveCount(kept)
       await expect(palette.getByRole('option', { name: /Snapshot now/ })).toHaveCount(kept)
 
