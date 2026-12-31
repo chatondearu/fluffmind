@@ -6,6 +6,23 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+## [2.0.0-rc.4] - 2027-01-01
+
+Fourth release candidate of 2.0.0: vault export and import, a security fix, and the first test
+build of the Android app.
+
+### Added
+
+- **Export and import a vault.** Settings → Vault downloads a vault as a zip and imports one
+  without overwriting anything: a different file at a taken path is kept as `name (imported)`.
+- **Android app (test build).** Meant for Google Play internal testing; it is **not publicly
+  available yet**. FluffMind runs on the phone (Android 11 or later) and works offline, syncs
+  with WebDAV and S3 folders while open, on opening and on leaving, attaches photos and files,
+  and exports and imports vaults. Uninstalling it deletes its notes, and Android's backup and
+  device transfer do not copy them: export or sync them first. An earlier debug build is a
+  separate app, whose notes are not carried over. Guide:
+  [FluffMind for Android](./android/README.md).
+
 ### Security
 
 - A note can no longer make the app send your session to another program listening on another
@@ -790,7 +807,8 @@ on a copy of your notes first, and report issues on GitHub.
 - **macOS binaries are not signed** yet: the first run needs
   `xattr -d com.apple.quarantine fluffmind` (README § Laptop).
 
-[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-rc.3...HEAD
+[Unreleased]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-rc.4...HEAD
+[2.0.0-rc.4]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-rc.3...v2.0.0-rc.4
 [2.0.0-rc.3]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-rc.2...v2.0.0-rc.3
 [2.0.0-rc.2]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-rc.1...v2.0.0-rc.2
 [2.0.0-rc.1]: https://github.com/chatondearu/fluffmind/compare/v2.0.0-beta.9...v2.0.0-rc.1
