@@ -10,7 +10,7 @@ identity documents and keys never go through an agent or a chat.
 
 ## Goal
 
-A Play Console organisation account that can publish `io.github.chatondearu.fluffmind`.
+A Play Console organisation account that can publish `net.neomatix.fluffmind`.
 
 ## Acceptance
 

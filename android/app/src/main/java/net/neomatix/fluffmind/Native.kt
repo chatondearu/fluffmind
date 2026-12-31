@@ -1,4 +1,4 @@
-package io.github.chatondearu.fluffmind
+package net.neomatix.fluffmind
 
 import android.content.Context
 

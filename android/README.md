@@ -21,8 +21,12 @@ Android 11 or later.
 A debug build lets a computer you allowed over USB copy the notes out:
 
 ```sh
-adb exec-out run-as io.github.chatondearu.fluffmind tar -c -C files/vaults . > notes.tar
+adb exec-out run-as net.neomatix.fluffmind tar -c -C files/vaults . > notes.tar
 ```
+
+The application id changed to `net.neomatix.fluffmind` on 2026-12-31. A test build installed before that is a separate
+app for Android: its notes are not carried over. Export them from it (Settings → Vault) before you uninstall it, then
+import the zip in the new app.
 
 If the app does not start, the screen says why and **Copy logs** puts the versions, the reason and the server's log
 lines on the clipboard. The app sends nothing.

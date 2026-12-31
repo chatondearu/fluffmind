@@ -7,7 +7,7 @@
 - **Date**: 2026-12-29
 - **Asked by**: maintainer: a self-contained Android app (not a client of a remote server), notes on the device,
   the existing SPA as its UI, first as a debug APK that opens, edits and saves a note offline
-- **Decided by the maintainer (2026-12-29)**: name FluffMind, id `io.github.chatondearu.fluffmind` (the final one);
+- **Decided by the maintainer (2026-12-29)**: name FluffMind, id `net.neomatix.fluffmind` (changed by the maintainer on 2026-12-31);
   notes in the app's private storage; permission `INTERNET` only, Android backup off (2026-12-30: `FOREGROUND_SERVICE`
   added, [[../prd/PRD-055-android-app|PRD-055]] O1)
 - **Constraints**: [[../decisions/ADR-021-rust-core-single-binary|ADR-021]] (one Rust server, SPA embedded),

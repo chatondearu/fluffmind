@@ -22,14 +22,14 @@ val launcherIcon = tasks.register<Copy>("launcherIcon") {
 }
 
 android {
-    namespace = "io.github.chatondearu.fluffmind"
+    namespace = "net.neomatix.fluffmind"
     compileSdk = 36
     // Pinned in gradle.properties, which build-rust.sh reads too. r28 and later align for
     // 16 KB pages.
     ndkVersion = providers.gradleProperty("fluffmind.ndkVersion").get()
 
     defaultConfig {
-        applicationId = "io.github.chatondearu.fluffmind"
+        applicationId = "net.neomatix.fluffmind"
         // Android 11: WindowInsets types, so no AndroidX dependency.
         minSdk = 30
         targetSdk = 36

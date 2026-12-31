@@ -32,7 +32,14 @@ Prove or dismiss the two non-blocking findings of the review of PR 442, and fix 
 - Onboarding takes a free folder path ([[android-10-vaults]] scope).
 - A remote vault keeping its Git status on Android is only unit-tested.
 
+## Also: minors of the review of PR 448 (attachments), noted 2026-12-31
+
+- A photo is silently lost if Android ends the app while the camera is open.
+- Opened files and photos stay in the app's private cache until an app start more than 24 h later.
+- The photo picker ignores the input's `accept`, and a HEIC photo is refused.
+
 ## Acceptance
 
 - [ ] Each finding is reproduced in a browser and fixed with a test, or closed here with what shows it does not happen.
 - [ ] The three export / import minors are fixed with a test, or closed here with why they stay.
+- [ ] The three attachment minors are fixed, or closed here with why they stay.
