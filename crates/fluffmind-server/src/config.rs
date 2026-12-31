@@ -69,6 +69,8 @@ pub const FIRST_VAULT_ID: &str = "notes";
 /// `[setup] default_vault` of `fluffmind.toml`: `false` once a vault was configured.
 const SETUP_TABLE: &str = "setup";
 const DEFAULT_VAULT_KEY: &str = "default_vault";
+/// `[setup] default_modules`: `false` once `ensure_default_modules` ran.
+const DEFAULT_MODULES_KEY: &str = "default_modules";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VaultEntry {
@@ -1139,6 +1141,35 @@ fn mark_vaults_configured(doc: &mut toml_edit::DocumentMut) -> Result<(), String
     Ok(())
 }
 
+/// The Android app's exception to "a new module is off" (ADR-031 § 1.2 as amended, PRD-055 O3):
+/// once per data dir, allows the sync modules `webdav` and `s3` on the instance. An existing
+/// `[modules]` table is a choice already made and stays; vault switches are never touched.
+pub fn ensure_default_modules(data_dir: &Path) -> Result<(), String> {
+    let mut text = config_text(data_dir)?;
+    let doc = edit(&text)?;
+    let done = doc
+        .get(SETUP_TABLE)
+        .and_then(|setup| setup.get(DEFAULT_MODULES_KEY))
+        .and_then(|v| v.as_bool())
+        == Some(false);
+    if done {
+        return Ok(());
+    }
+    if doc.get("modules").is_none() {
+        for module in [&crate::sync::webdav::MODULE, &crate::sync::s3::MODULE] {
+            text = with_instance_module(&text, module.id, true)?;
+        }
+    }
+    let mut doc = edit(&text)?;
+    doc.entry(SETUP_TABLE)
+        .or_insert(toml_edit::table())
+        .as_table_like_mut()
+        .ok_or_else(|| format!("{CONFIG_FILE}: setup must be a table"))?
+        .insert(DEFAULT_MODULES_KEY, toml_edit::value(false));
+    save_config(data_dir, &doc.to_string())?;
+    Ok(())
+}
+
 /// The image's notes volume: when it exists, the implicit default vault goes there.
 pub const CONTAINER_VAULTS: &str = "/vaults";
 
@@ -1962,6 +1993,31 @@ mod tests {
             Some((home.path().join("Documents/FluffMind/notes"), false))
         );
         assert_eq!(default_vault_path(None, &none, None), None);
+    }
+
+    #[test]
+    fn the_default_modules_are_written_once_and_a_switch_off_stays() {
+        let data = tempfile::tempdir().unwrap();
+        let data = data.path();
+        ensure_default_modules(data).unwrap();
+        assert_eq!(load_modules(data).unwrap(), ["webdav", "s3"]);
+
+        let off = with_instance_module(&config_text(data).unwrap(), "s3", false).unwrap();
+        let off = with_instance_module(&off, "webdav", false).unwrap();
+        save_config(data, &off).unwrap();
+        ensure_default_modules(data).unwrap();
+        assert!(load_modules(data).unwrap().is_empty());
+
+        // A choice written before the flag existed is kept, and still marked done.
+        let kept = "# mine\n[modules]\nenabled = [\"s3\"]\n";
+        std::fs::write(data.join(CONFIG_FILE), kept).unwrap();
+        ensure_default_modules(data).unwrap();
+        assert_eq!(load_modules(data).unwrap(), ["s3"]);
+        let text = config_text(data).unwrap();
+        assert!(
+            text.contains("# mine") && text.contains("default_modules = false"),
+            "{text}"
+        );
     }
 
     #[test]

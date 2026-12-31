@@ -4,33 +4,24 @@
 // (one device on adb, a debuggable APK). The typing goes through the WebView's DevTools, not an
 // Android keyboard.
 import assert from 'node:assert/strict'
-import { execFile, execFileSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { mkdirSync } from 'node:fs'
 import { createServer } from 'node:http'
-import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 
 import { _android as android, expect } from '@playwright/test'
 
-const PKG = 'io.github.chatondearu.fluffmind'
+import { adb, airplaneMode, dumpLogs, files, launch as launchOn, onDisk, PKG, shooter, start, stop } from './device.mjs'
+
 const [apk, shots = 'android-smoke'] = process.argv.slice(2)
 assert(apk, 'usage: smoke.mjs <apk> [screenshot folder]')
 mkdirSync(shots, { recursive: true })
 
-const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8' })
-const files = (...command) => adb('shell', 'run-as', PKG, ...command)
-/** The note as stored in the app's private folder. */
-const onDisk = (name = 'index.md') => files('cat', `files/vaults/notes/${name}`)
 /** Whether the app is the one on screen. */
 const inFront = () => adb('shell', 'dumpsys', 'activity', 'activities')
   .split('\n').some(line => /ResumedActivity/.test(line) && line.includes(PKG))
 const back = () => adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
-const start = () => adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`)
-const stop = async () => {
-  adb('shell', 'am', 'force-stop', PKG)
-  await sleep(1000)
-}
 /** The native screen (the start error), as uiautomator sees it. */
 const screen = () => {
   adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml')
@@ -45,27 +36,13 @@ const tap = async (pattern) => {
 }
 
 adb('install', '-r', apk)
-adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable')
-assert.equal(adb('shell', 'cmd', 'connectivity', 'airplane-mode').trim(), 'enabled')
+airplaneMode()
 
 const [device] = await android.devices({ omitDriverInstall: true })
 assert(device, 'no device on adb')
 
-async function launch() {
-  const started = Date.now()
-  start()
-  // This process's WebView by its socket: asked by package, Playwright may still answer the one
-  // of the process stopped just before.
-  const socketName = `webview_devtools_remote_${adb('shell', 'pidof', PKG).trim()}`
-  const page = await (await device.webView({ socketName })).page()
-  page.setDefaultTimeout(60_000)
-  await expect(page).toHaveURL(/\/v\/notes/, { timeout: 60_000 })
-  await expect(page.getByRole('main')).toBeVisible({ timeout: 60_000 })
-  console.log(`app shown after ${Date.now() - started} ms`)
-  return page
-}
-/** The whole screen: the page and the system bars around it. */
-const shot = name => writeFileSync(path.join(shots, `${name}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 2 ** 26 }))
+const launch = () => launchOn(device)
+const shot = shooter(shots)
 
 try {
   let page = await launch()
@@ -301,13 +278,7 @@ try {
   shot('6-imported')
 }
 catch (error) {
-  // The device's own view: a crash or a start error never reaches the page.
-  // Cut here: logcat's `-t` counts the silenced tags' lines too.
-  const log = adb('logcat', '-d', 'AndroidRuntime:E', 'chromium:I', 'DEBUG:I', 'libc:F', 'fluffmind:V', '*:S')
-  console.error(log.split('\n').slice(-400).join('\n'))
-  // Whether the app's process died or was started again.
-  const lives = adb('logcat', '-d', '-s', 'ActivityManager:I').split('\n').filter(line => line.includes(PKG))
-  console.error(lives.slice(-40).join('\n'))
+  dumpLogs()
   throw error
 }
 finally {

@@ -45,6 +45,11 @@ Added 2026-12-30 (maintainer's decisions, [[../prd/PRD-055-android-app|PRD-055]]
     else of a remote note is kept: this is not an offline copy. Android may end the app at any time, and memory alone
     would lose the edit (ADR-025 § 7 and PRD-045 R3a amended for the phone).
 
+Added 2026-12-31 (card [[../board/android-5-sync-tls|android-5]], maintainer's choice). § 10 is Android's own
+verifier (`rustls-platform-verifier`). Its Kotlin half is published only in its authors' Maven repository on GitHub:
+Gradle asks it for the group `rustls` alone and checks the AAR and POM against the SHA-256 of
+`android/gradle/verification-metadata.xml`. Not chosen: a copy of the source in `android/`; the repository unchecked.
+
 Added 2026-12-30 (card [[../board/android-12-loopback-cookie|android-12]], maintainer chose the WebKit rule).
 Cookies ignore the port, so § 3's session would follow a note's request to another program's port. **Every
 instance**, desktop and server included:

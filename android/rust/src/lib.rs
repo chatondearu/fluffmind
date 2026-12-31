@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use fluffmind_server::auth::{Lock, Secret, Store};
-use fluffmind_server::config::{ensure_default_vault, load_entries};
+use fluffmind_server::config::{ensure_default_modules, ensure_default_vault, load_entries};
 use fluffmind_server::server::{router_with_handle, Config, Handle};
 use fluffmind_server::snapshot::DEFAULT_IDLE;
 use jni::objects::{JObject, JString};
@@ -58,6 +58,7 @@ pub fn start(files: &Path) -> Result<Session, String> {
 fn serve(files: &Path, port: u16) -> Result<Running, String> {
     let data = files.join("fluffmind");
     ensure_default_vault(&data, Some(&files.join("vaults/notes")))?;
+    ensure_default_modules(&data)?;
     let runtime = Runtime::new().map_err(|e| e.to_string())?;
     // Another app may hold the port: any free one then (the page's local storage starts over).
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
@@ -80,6 +81,8 @@ fn serve(files: &Path, port: u16) -> Result<Running, String> {
         data_dir: Some(data.clone()),
         editable_vaults: true,
         android: true,
+        // Targets run while the app's process lives (on open and on leave: card android-6).
+        sync_scheduler: true,
         ..Config::default()
     };
     // The server spawns its watchers and timers while it is built.
@@ -106,16 +109,23 @@ fn serve(files: &Path, port: u16) -> Result<Running, String> {
     })
 }
 
-/// `Native.start(filesDir)`: `"<url>\n<cookie>"`, or a `RuntimeException` with the reason.
+/// `Native.start(context, filesDir)`: `"<url>\n<cookie>"`, or a `RuntimeException` with the
+/// reason. `context` is the application's: certificates are checked by Android.
 #[no_mangle]
 pub extern "system" fn Java_io_github_chatondearu_fluffmind_Native_start<'a>(
     mut env: EnvUnowned<'a>,
     _this: JObject<'a>,
+    context: JObject<'a>,
     files: JString<'a>,
 ) -> JString<'a> {
     #[cfg(target_os = "android")]
     logs::to_logcat();
     env.with_env(|env| -> Result<JString<'a>, StartError> {
+        // Before any HTTPS client exists; later calls do nothing.
+        #[cfg(target_os = "android")]
+        rustls_platform_verifier::android::init_with_env(env, context)?;
+        #[cfg(not(target_os = "android"))]
+        let _ = context;
         let files = files.try_to_string(env)?;
         // The reason is shown, logged and can be copied: never with a secret in it.
         let session = start(Path::new(&files)).map_err(|e| {

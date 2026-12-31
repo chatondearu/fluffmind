@@ -1,5 +1,7 @@
 package io.github.chatondearu.fluffmind
 
+import android.content.Context
+
 /** The Fluffmind server, in this process (`rust/src/lib.rs`). */
 object Native {
     init {
@@ -9,6 +11,7 @@ object Native {
     /**
      * Starts the server on the first call. Each call answers its address and a fresh session
      * cookie, one per line; throws a RuntimeException with the reason. Blocking.
+     * [context] (the application's) is what HTTPS certificates are checked with.
      */
-    external fun start(filesDir: String): String
+    external fun start(context: Context, filesDir: String): String
 }

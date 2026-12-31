@@ -25,6 +25,13 @@ Prove or dismiss the two non-blocking findings of the review of PR 442, and fix 
 - An entry refused after its folders were made leaves them behind, empty.
 - With content roots, a non-UTF-8 name outside them still blocks the export.
 
+## Also: minors of the review of PR 445 (phone UI), noted 2026-12-31
+
+- On the phone, Settings → Vault folder and remove help still name `fluffmind.toml`.
+- The welcome banner shows the app-private folder path.
+- Onboarding takes a free folder path ([[android-10-vaults]] scope).
+- A remote vault keeping its Git status on Android is only unit-tested.
+
 ## Acceptance
 
 - [ ] Each finding is reproduced in a browser and fixed with a test, or closed here with what shows it does not happen.

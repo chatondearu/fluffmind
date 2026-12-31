@@ -97,8 +97,9 @@ class MainActivity : Activity() {
     private fun open() {
         openedAt = SystemClock.elapsedRealtime()
         val files = filesDir.path
+        val context = applicationContext
         thread {
-            val started = runCatching { Native.start(files).split('\n', limit = 2) }
+            val started = runCatching { Native.start(context, files).split('\n', limit = 2) }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 started.fold(

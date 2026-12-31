@@ -6,6 +6,10 @@ plugins {
 val coreVersion = Regex("(?m)^version = \"(.+)\"")
     .find(rootProject.file("../crates/fluffmind-server/Cargo.toml").readText())!!.groupValues[1]
 
+// The Kotlin half of the certificate verifier: the version the Rust lock names, never another.
+val verifierVersion = Regex("name = \"rustls-platform-verifier-android\"\\s+version = \"(.+)\"")
+    .find(rootProject.file("rust/Cargo.lock").readText())!!.groupValues[1]
+
 // The web app's own icon, one copy in the repository.
 val launcherIcon = tasks.register<Copy>("launcherIcon") {
     from(rootProject.file("../apps/web/public/icon-192.png")) { rename { "ic_launcher.png" } }
@@ -30,6 +34,20 @@ android {
 
     buildFeatures { buildConfig = true }
 
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // The release build as the emulator tests can drive it (DevTools, `run-as`): same
+        // R8 pass, debuggable and signed with the debug key. Never published.
+        create("minified") {
+            initWith(getByName("release"))
+            isDebuggable = true
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -40,6 +58,10 @@ android {
 
 kotlin {
     compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+}
+
+dependencies {
+    implementation("rustls:rustls-platform-verifier:$verifierVersion")
 }
 
 tasks.named("preBuild") { dependsOn(launcherIcon) }
