@@ -137,6 +137,8 @@ const unknown = certificate('unknown')
 try { adb('uninstall', PKG) }
 catch { /* not installed */ }
 adb('install', apk)
+// A failure here prints logcat: not the lines the smoke before it left (its start error).
+adb('logcat', '-c')
 await installUserCa(file('installed-ca.pem'))
 airplaneMode()
 
@@ -181,8 +183,9 @@ async function roundTrip (id, fill, remote) {
   await page.goto(new URL('/settings/vault?vault=notes&tab=sync', page.url()).href)
   await page.getByRole('button', { name: 'Add a target' }).click()
   const form = page.getByTestId('sync-add')
-  await form.getByLabel('Name', { exact: true }).fill(id)
   const far = await fill(form)
+  // After `fill`: choosing a kind names the target anew.
+  await form.getByLabel('Name', { exact: true }).fill(id)
   // Something on the other side already: the first run waits for a confirm.
   await far.write(`${note('desktop')}.md`, 'written on the desktop\n')
   await form.getByRole('button', { name: 'Test connection' }).click()

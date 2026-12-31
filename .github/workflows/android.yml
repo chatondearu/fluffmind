@@ -120,6 +120,19 @@ jobs:
             stat -c '%n: %s bytes' app/src/main/jniLibs/*/*.so
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # The check itself: with other hashes, the build must stop.
+      - name: A wrong hash of the certificate verifier fails the build
+        working-directory: android
+        run: |
+          cp gradle/verification-metadata.xml "$RUNNER_TEMP/verification-metadata.xml"
+          sed -i "s/sha256 value=\"[0-9a-f]*\"/sha256 value=\"$(printf '0%.0s' {1..64})\"/" gradle/verification-metadata.xml
+          if out="$(gradle --no-daemon :app:checkDebugAarMetadata 2>&1)"; then
+            echo "a wrong SHA-256 passed" >&2
+            exit 1
+          fi
+          grep "Dependency verification failed" <<< "$out"
+          cp "$RUNNER_TEMP/verification-metadata.xml" gradle/verification-metadata.xml
+
       # What `android/gradle/verification-metadata.xml` must hold, to copy at a version change.
       - name: Hashes of the certificate verifier's files
         if: always()
