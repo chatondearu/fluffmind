@@ -73,6 +73,10 @@ impl Timing {
         }
     }
 
+    pub fn is_due(&self, now: Instant) -> bool {
+        self.due().is_some_and(|at| at <= now)
+    }
+
     /// A local write through the app: run once `debounce` passes without another one.
     pub fn touched(&mut self, now: Instant) {
         self.debounced = Some(now + self.debounce);
@@ -112,11 +116,11 @@ impl Timing {
     }
 
     /// Whether a run asked from outside the schedule at `asked` (`Handle::sync_all`) still has
-    /// to go: not stopped, not inside a failure's backoff, and none began since.
-    pub fn wanted(&self, asked: Instant, now: Instant) -> bool {
-        !self.stopped
-            && (self.failures == 0 || self.next <= now)
-            && self.started.is_none_or(|at| at < asked)
+    /// to go: not stopped, and none began since. A failure's backoff does not hold it: the user
+    /// opening or leaving the app retries (maintainer, 2026-12-31), and the backoff's clock
+    /// stands still while a phone sleeps.
+    pub fn wanted(&self, asked: Instant) -> bool {
+        !self.stopped && self.started.is_none_or(|at| at < asked)
     }
 
     /// The target's settings or credentials changed (or its interval): due again at once.
@@ -256,7 +260,7 @@ async fn task(state: Weak<AppState>, (vault, target): (String, String), slot: We
         let (Some(state), Some(slot)) = (state.upgrade(), slot.upgrade()) else {
             return;
         };
-        if !slot.timing().due().is_some_and(|at| at <= Instant::now()) {
+        if !slot.timing().is_due(Instant::now()) {
             continue;
         }
         // A run moves the clock itself; a target that could not run (module off) waits an
@@ -298,16 +302,15 @@ mod tests {
     fn failures_back_off_and_credentials_stop_the_target() {
         let t0 = Instant::now();
         let mut t = timing(t0);
-        assert!(t.wanted(t0, t0));
+        assert!(t.wanted(t0));
         // A run that began since it was asked for has done the work.
         t.started(t0 + MIN);
-        assert!(!t.wanted(t0, t0 + MIN));
-        assert!(t.wanted(t0 + 2 * MIN, t0 + 2 * MIN));
+        assert!(!t.wanted(t0));
+        assert!(t.wanted(t0 + 2 * MIN));
         t.finished(t0, Ended::Failed);
         assert_eq!(t.due(), Some(t0 + 10 * MIN));
-        // A backoff holds against the app asking too.
-        assert!(!t.wanted(t0 + 9 * MIN, t0 + 9 * MIN));
-        assert!(t.wanted(t0 + 10 * MIN, t0 + 10 * MIN));
+        // The app opened or left does not wait for the backoff.
+        assert!(t.wanted(t0 + 2 * MIN));
         t.finished(t0, Ended::Failed);
         assert_eq!(t.due(), Some(t0 + 20 * MIN));
         // Writes do not shorten a backoff.
@@ -321,7 +324,7 @@ mod tests {
         assert_eq!(t.due(), Some(t0 + 5 * MIN));
         // 401 / 403: nothing runs by itself, writes included, until the settings change.
         t.finished(t0, Ended::Stopped);
-        assert!(!t.wanted(t0 + 24 * 60 * MIN, t0 + 24 * 60 * MIN));
+        assert!(!t.wanted(t0 + 24 * 60 * MIN));
         t.touched(t0);
         assert_eq!(t.due(), None);
         t.reset(t0 + MIN, 5 * MIN);

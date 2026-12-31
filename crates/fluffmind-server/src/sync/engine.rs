@@ -93,7 +93,16 @@ impl Outcome {
 
 /// A run of the scheduler; `false` when it could not run (target gone, module off).
 pub(crate) async fn scheduled(state: &Shared, vault: &str, target: &str) -> bool {
-    run(state, vault, target, None).await.is_ok()
+    let Ok((_, config, _)) = find(state, vault, target) else {
+        return false;
+    };
+    let slot = state.syncs.slot(vault, target, interval(&config));
+    let _running = slot.running.lock().await;
+    // The run waited for may have been this one: then the next is not due yet.
+    if !slot.timing().is_due(Instant::now()) {
+        return true;
+    }
+    run_held(state, &slot, vault, target, None).await.is_ok()
 }
 
 /// Runs the target now (one run at a time per target), records how it ended in `sync_run`,
@@ -113,8 +122,8 @@ pub(crate) async fn run(
 }
 
 /// A run asked for by the app being opened or left (`Handle::sync_all`). Checked once the target
-/// is free: the run waited for may have stopped it or started a backoff, and one that began after
-/// this was asked has done the work already, so callers never pile up runs.
+/// is free: the run waited for may have stopped it, and one that began after this was asked has
+/// done the work already, so callers never pile up runs.
 pub(crate) async fn asked(state: &Shared, vault_id: &str, target_id: &str) {
     let asked = Instant::now();
     let Ok((_, target, _)) = find(state, vault_id, target_id) else {
@@ -122,7 +131,7 @@ pub(crate) async fn asked(state: &Shared, vault_id: &str, target_id: &str) {
     };
     let slot = state.syncs.slot(vault_id, target_id, interval(&target));
     let _running = slot.running.lock().await;
-    if !slot.timing().wanted(asked, Instant::now()) {
+    if !slot.timing().wanted(asked) {
         return;
     }
     // How it ends is recorded by the run itself; a target gone meanwhile has nothing to say.
