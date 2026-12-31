@@ -159,6 +159,12 @@ jobs:
             # Sync secrets stay in the app's private database: no backup of it.
             manifest="$("$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk")"
             grep -q 'allowBackup.*=false' <<< "$manifest"
+            # Exported: the launcher activity alone. The provider gives one address at a time.
+            test "$(grep -cE ':exported\(0x[0-9a-f]+\)=true' <<< "$manifest")" = 1
+            grep -A8 'E: activity ' <<< "$manifest" | grep -qE ':exported\(0x[0-9a-f]+\)=true'
+            test "$(grep -c 'E: provider ' <<< "$manifest")" = 1
+            grep -qE ':grantUriPermissions\(0x[0-9a-f]+\)=true' <<< "$manifest"
+            if grep -E 'E: (grant-uri-permission|path-permission) ' <<< "$manifest"; then exit 1; fi
           done
 
       - name: Check the 16 KB alignment
@@ -228,6 +234,7 @@ jobs:
           disable-animations: true
           script: |
             node android/e2e/smoke.mjs "$RUNNER_TEMP/fluffmind-minified.apk" android-smoke
+            node android/e2e/attachments.mjs "$RUNNER_TEMP/fluffmind-minified.apk" android-smoke
             node android/e2e/sync.mjs "$RUNNER_TEMP/fluffmind-minified.apk" android-smoke
 
       - name: Upload the screenshots

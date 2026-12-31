@@ -39,6 +39,35 @@ export async function launch (device) {
   return page
 }
 
+/** Whether the app is the one on screen. */
+export const inFront = () => adb('shell', 'dumpsys', 'activity', 'activities')
+  .split('\n').some(line => /ResumedActivity/.test(line) && line.includes(PKG))
+export const back = () => adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+/** A native screen (a dialog, a system picker), as uiautomator sees it. */
+export const screen = () => {
+  adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml')
+  return adb('shell', 'cat', '/sdcard/ui.xml')
+}
+/** Taps the middle of the first node on screen that `pattern` names, once there is one. */
+export const tap = async (pattern) => {
+  let node
+  await expect.poll(() => (node = screen().split('<node').find(n => pattern.test(n))), { timeout: 60_000 }).toBeTruthy()
+  const [, x1, y1, x2, y2] = node.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
+  adb('shell', 'input', 'tap', String((+x1 + +x2) >> 1), String((+y1 + +y2) >> 1))
+}
+/** In the system's file picker: the file `name` of the Downloads folder. */
+export async function pickDownload (name, beforePick = () => {}) {
+  const file = new RegExp(`text="${name.replaceAll('.', '\\.')}"`)
+  // The picker may open on the recent files, without this one: then go to Downloads.
+  await expect.poll(screen, { timeout: 30_000 }).toMatch(/documentsui/)
+  if (!file.test(screen())) {
+    await tap(/content-desc="Show roots"/i)
+    await tap(/text="Downloads"/i)
+  }
+  beforePick()
+  await tap(file)
+}
+
 /** The whole screen, as `<shots>/<name>.png`. */
 export const shooter = shots => name =>
   writeFileSync(path.join(shots, `${name}.png`), execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 2 ** 26 }))

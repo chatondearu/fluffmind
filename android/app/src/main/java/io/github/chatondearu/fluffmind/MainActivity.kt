@@ -2,6 +2,7 @@ package io.github.chatondearu.fluffmind
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -14,7 +15,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
+import android.os.ext.SdkExtensions
 import android.provider.DocumentsContract
+import android.provider.MediaStore
 import android.view.ViewGroup.LayoutParams
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -33,9 +36,14 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
+import java.io.File
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.Proxy
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.concurrent.thread
 
 /** `packages/editor-blocks/src/loopback.ts`'s hosts, as the WebView writes them in a URL. */
@@ -46,6 +54,10 @@ private val LOOPBACK = Regex(
 /** The answers of the system pickers. */
 private const val SAVE_TO = 1
 private const val PICK_FILES = 2
+private const val TAKE_PHOTO = 3
+
+/** The page's vault files (`/api/attachments/<path>`): opened or saved, never shown here. */
+private fun isAttachment(url: Uri) = url.path?.startsWith("/api/attachments/") == true
 
 /** The web app, in a WebView on the server this process runs. */
 class MainActivity : Activity() {
@@ -67,8 +79,19 @@ class MainActivity : Activity() {
             settings.domStorageEnabled = true
             webViewClient = Client()
             webChromeClient = Chrome()
-            setDownloadListener { url, _, disposition, type, _ -> saveTo(url, disposition, type) }
+            setDownloadListener { url, _, disposition, type, _ ->
+                val address = Uri.parse(url)
+                if (ownServer(address) && isAttachment(address)) {
+                    offer(address)
+                } else {
+                    val name = disposition?.let { Regex("filename\\*=UTF-8''([^;]+)").find(it) }
+                        ?.let { Uri.decode(it.groupValues[1]) }
+                        ?: URLUtil.guessFileName(url, disposition, type)
+                    saveTo(url, name, type)
+                }
+            }
         }
+        SharedFiles.sweep(this)
         frame = FrameLayout(this).apply {
             addView(web)
             // Android 15 draws the app under the system bars and the keyboard.
@@ -206,13 +229,65 @@ class MainActivity : Activity() {
 
     private fun ownServer(url: Uri) = url.scheme == "http" && url.authority == server?.authority
 
+    /** "Open in new tab" and a PDF's "Open": a WebView has no tabs and shows no PDF. */
+    private fun offer(url: Uri) {
+        val name = url.lastPathSegment ?: return
+        val choices = arrayOf(getString(R.string.open_in), getString(R.string.save_to))
+        AlertDialog.Builder(this)
+            .setTitle(name)
+            .setItems(choices) { _, choice ->
+                if (choice == 0) openIn(url.toString(), name) else saveTo(url.toString(), name, SharedFiles.typeOf(name))
+            }
+            .show()
+    }
+
+    /**
+     * The server's answer for `url`, asked again with the page's session, handed to `write` with
+     * its type. Another app gets the bytes only: never this address or the cookie.
+     */
+    private fun fetch(url: String, cookie: String?, write: (InputStream, String?) -> Unit) {
+        val request = URL(url).openConnection(Proxy.NO_PROXY) as HttpURLConnection
+        try {
+            request.instanceFollowRedirects = false
+            request.setRequestProperty("Cookie", cookie)
+            check(request.responseCode == 200) { "${request.responseCode}" }
+            request.inputStream.use { write(it, request.contentType) }
+        } finally {
+            request.disconnect()
+        }
+    }
+
+    /** "Open in…": a copy in the app's cache, readable by the app the user picks, that once. */
+    private fun openIn(url: String, name: String) {
+        val cookie = CookieManager.getInstance().getCookie(url)
+        thread {
+            val (file, uri) = SharedFiles.create(this, name)
+            var type: String? = null
+            val copied = runCatching {
+                fetch(url, cookie) { from, served ->
+                    type = served
+                    file.outputStream().use { from.copyTo(it) }
+                }
+            }.isSuccess
+            runOnUiThread {
+                if (!copied) {
+                    Toast.makeText(applicationContext, R.string.open_failed, Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                if (isDestroyed) return@runOnUiThread
+                val view = Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, type ?: SharedFiles.typeOf(name))
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                view.clipData = ClipData.newRawUri(name, uri)
+                startActivity(Intent.createChooser(view, getString(R.string.open_in)))
+            }
+        }
+    }
+
     /** "Save to…": the system's document picker says where a download of the app goes. */
-    private fun saveTo(url: String, disposition: String?, type: String?) {
+    private fun saveTo(url: String, name: String, type: String?) {
         if (!ownServer(Uri.parse(url))) return
         download = url
-        val name = disposition?.let { Regex("filename\\*=UTF-8''([^;]+)").find(it) }
-            ?.let { Uri.decode(it.groupValues[1]) }
-            ?: URLUtil.guessFileName(url, disposition, type)
         val create = Intent(Intent.ACTION_CREATE_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType(type?.ifEmpty { null } ?: "application/octet-stream")
@@ -233,19 +308,11 @@ class MainActivity : Activity() {
         thread {
             var written = false
             val saved = url != null && runCatching {
-                val request = URL(url).openConnection(Proxy.NO_PROXY) as HttpURLConnection
-                try {
-                    request.instanceFollowRedirects = false
-                    request.setRequestProperty("Cookie", cookie)
-                    check(request.responseCode == 200) { "${request.responseCode}" }
-                    request.inputStream.use { from ->
-                        contentResolver.openOutputStream(target, "wt")!!.use {
-                            written = true
-                            from.copyTo(it)
-                        }
+                fetch(url, cookie) { from, _ ->
+                    contentResolver.openOutputStream(target, "wt")!!.use {
+                        written = true
+                        from.copyTo(it)
                     }
-                } finally {
-                    request.disconnect()
                 }
             }.isSuccess
             // Neither half a file nor an empty one left behind; a file the user chose to replace
@@ -270,39 +337,103 @@ class MainActivity : Activity() {
                 val several = picked?.clipData?.let { clip ->
                     Array(clip.itemCount) { clip.getItemAt(it).uri }
                 }
-                // Always answered, or the input stays deaf.
-                chooser?.onReceiveValue(several ?: picked?.data?.let { arrayOf(it) })
-                chooser = null
+                answer(several ?: picked?.data?.let { arrayOf(it) })
+            }
+            TAKE_PHOTO -> {
+                // The camera wrote where it was told: the answer carries nothing.
+                val taken = photo?.takeIf { resultCode == RESULT_OK && it.first.length() > 0 }
+                photo = null
+                answer(taken?.let { arrayOf(it.second) })
             }
         }
     }
 
+    /** Where the camera was told to write. */
+    private var photo: Pair<File, Uri>? = null
+
+    /** The file input is always answered (`null`: cancelled), or it stays deaf. */
+    private fun answer(files: Array<Uri>?) {
+        chooser?.onReceiveValue(files)
+        chooser = null
+    }
+
+    private fun ask(intent: Intent, request: Int) {
+        try {
+            startActivityForResult(intent, request)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.no_app, Toast.LENGTH_LONG).show()
+            answer(null)
+        }
+    }
+
+    private fun takePhoto() {
+        val name = "photo-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(Date())}.jpg"
+        val target = SharedFiles.create(this, name)
+        photo = target
+        val capture = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+            .putExtra(MediaStore.EXTRA_OUTPUT, target.second)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        capture.clipData = ClipData.newRawUri(name, target.second)
+        ask(capture, TAKE_PHOTO)
+    }
+
+    /** The system's photo picker: from Android 13, and on 11 and 12 once updated by Play. */
+    private fun hasPhotoPicker() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ||
+        SdkExtensions.getExtensionVersion(Build.VERSION_CODES.R) >= 2
+
+    @SuppressLint("NewApi")
+    private fun pickPhotos(several: Boolean) {
+        val pick = Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*")
+        if (several) pick.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, MediaStore.getPickImagesMaxLimit())
+        ask(pick, PICK_FILES)
+    }
+
+    private fun pickDocuments(types: List<String>, several: Boolean) {
+        val open = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, several)
+        if (types.isNotEmpty()) open.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+        ask(open, PICK_FILES)
+    }
+
     private inner class Chrome : WebChromeClient() {
-        /** A file input of the page (an import, an attachment): the system's picker. */
+        /**
+         * A file input of the page. One that takes images (an attachment) asks first: the
+         * camera, the photo picker or the files. Another (an import) goes to the files.
+         */
         override fun onShowFileChooser(
             view: WebView,
             callback: ValueCallback<Array<Uri>>,
             params: FileChooserParams,
         ): Boolean {
-            chooser?.onReceiveValue(null)
+            answer(null)
             chooser = callback
-            val types = params.acceptTypes.filter { '/' in it }.toMutableList()
+            // `accept` holds types and extensions; the pickers take types.
+            val types = params.acceptTypes.filter { it.isNotBlank() }
+                .map { it.trim() }
+                .map { if ('/' in it) it else SharedFiles.typeOf(it) }
+                .distinct()
+                .toMutableList()
             // Providers name a zip in several ways: none of them is greyed out.
             if ("application/zip" in types) {
                 types += listOf("application/x-zip-compressed", "application/octet-stream")
             }
-            val open = Intent(Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("*/*")
-                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.mode == FileChooserParams.MODE_OPEN_MULTIPLE)
-            if (types.isNotEmpty()) open.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
-            return try {
-                startActivityForResult(open, PICK_FILES)
-                true
-            } catch (_: ActivityNotFoundException) {
-                chooser = null
-                false
+            val several = params.mode == FileChooserParams.MODE_OPEN_MULTIPLE
+            if ("image/jpeg" !in types) {
+                pickDocuments(types, several)
+                return true
             }
+            val sources = buildList<Pair<Int, () -> Unit>> {
+                add(R.string.take_photo to { takePhoto() })
+                if (hasPhotoPicker()) add(R.string.pick_photos to { pickPhotos(several) })
+                add(R.string.pick_files to { pickDocuments(types, several) })
+            }
+            AlertDialog.Builder(this@MainActivity)
+                .setItems(sources.map { getString(it.first) }.toTypedArray()) { _, i -> sources[i].second() }
+                .setOnCancelListener { answer(null) }
+                .show()
+            return true
         }
     }
 
@@ -310,8 +441,12 @@ class MainActivity : Activity() {
         /** Only the app's own server loads here; web and mail links open in their app. */
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url
-            if (!request.isForMainFrame || (url.scheme == "http" && url.authority == server?.authority)) {
-                return false
+            if (!request.isForMainFrame) return false
+            if (ownServer(url)) {
+                // A new tab is this view here (`window.open`, `target=_blank`).
+                if (!isAttachment(url)) return false
+                offer(url)
+                return true
             }
             if (url.scheme in setOf("http", "https", "mailto")) {
                 try {

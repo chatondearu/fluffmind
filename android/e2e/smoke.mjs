@@ -12,28 +12,11 @@ import { promisify } from 'node:util'
 
 import { _android as android, expect } from '@playwright/test'
 
-import { adb, airplaneMode, dumpLogs, files, launch as launchOn, onDisk, PKG, shooter, start, stop } from './device.mjs'
+import { adb, airplaneMode, back, dumpLogs, files, inFront, launch as launchOn, onDisk, pickDownload, PKG, screen, shooter, start, stop, tap } from './device.mjs'
 
 const [apk, shots = 'android-smoke'] = process.argv.slice(2)
 assert(apk, 'usage: smoke.mjs <apk> [screenshot folder]')
 mkdirSync(shots, { recursive: true })
-
-/** Whether the app is the one on screen. */
-const inFront = () => adb('shell', 'dumpsys', 'activity', 'activities')
-  .split('\n').some(line => /ResumedActivity/.test(line) && line.includes(PKG))
-const back = () => adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
-/** The native screen (the start error), as uiautomator sees it. */
-const screen = () => {
-  adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml')
-  return adb('shell', 'cat', '/sdcard/ui.xml')
-}
-/** Taps the middle of the first node on screen that `pattern` names, once there is one. */
-const tap = async (pattern) => {
-  let node
-  await expect.poll(() => (node = screen().split('<node').find(n => pattern.test(n))), { timeout: 60_000 }).toBeTruthy()
-  const [, x1, y1, x2, y2] = node.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
-  adb('shell', 'input', 'tap', String((+x1 + +x2) >> 1), String((+y1 + +y2) >> 1))
-}
 
 adb('install', '-r', apk)
 airplaneMode()
@@ -265,14 +248,7 @@ try {
   page = await launch()
   await settings()
   await page.getByRole('button', { name: 'Import…' }).click()
-  // The picker may open on the recent files, without this one: then go to Downloads.
-  await expect.poll(screen, { timeout: 30_000 }).toMatch(/documentsui/)
-  if (!screen().includes('text="notes.zip"')) {
-    await tap(/content-desc="Show roots"/i)
-    await tap(/text="Downloads"/i)
-  }
-  shot('5-picker')
-  await tap(/text="notes\.zip"/)
+  await pickDownload('notes.zip', () => shot('5-picker'))
   await expect(page.getByTestId('import-added')).toBeVisible({ timeout: 60_000 })
   assert.deepEqual(sums(), before, 'notes and the attachment are back, byte for byte')
   shot('6-imported')

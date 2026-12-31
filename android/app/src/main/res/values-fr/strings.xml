@@ -5,4 +5,11 @@
     <string name="logs_copied">Journaux copiés</string>
     <string name="saved">Enregistré</string>
     <string name="save_failed">Le fichier n’a pas pu être enregistré.</string>
+    <string name="take_photo">Prendre une photo</string>
+    <string name="pick_photos">Photos</string>
+    <string name="pick_files">Fichiers</string>
+    <string name="open_in">Ouvrir avec…</string>
+    <string name="save_to">Enregistrer dans…</string>
+    <string name="open_failed">Le fichier n’a pas pu être ouvert.</string>
+    <string name="no_app">Aucune application de ce téléphone ne peut le faire.</string>
 </resources>
