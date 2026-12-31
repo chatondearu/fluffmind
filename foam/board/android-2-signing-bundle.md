@@ -60,6 +60,7 @@ Maintainer:
 Phone:
 
 - [ ] A newer signed build installs over an older one and keeps the notes. (Prototype installs are uninstalled once;
-      export their notes first.)
+      export their notes first. A build from before the id became `net.neomatix.fluffmind`, 2026-12-31, is a separate
+      app: export its notes, then import them into the new one.)
 - [ ] The APK from GitHub installs, then the Play internal version installs over it (and the reverse with a higher
       version), notes kept.

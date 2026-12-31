@@ -135,7 +135,7 @@ fn serve(files: &Path, port: u16) -> Result<Running, String> {
 /// `Native.start(context, filesDir)`: `"<url>\n<cookie>"`, or a `RuntimeException` with the
 /// reason. `context` is the application's: certificates are checked by Android.
 #[no_mangle]
-pub extern "system" fn Java_io_github_chatondearu_fluffmind_Native_start<'a>(
+pub extern "system" fn Java_net_neomatix_fluffmind_Native_start<'a>(
     mut env: EnvUnowned<'a>,
     _this: JObject<'a>,
     context: JObject<'a>,
@@ -163,7 +163,7 @@ pub extern "system" fn Java_io_github_chatondearu_fluffmind_Native_start<'a>(
 
 /// `Native.foreground()`; does nothing before `Native.start`.
 #[no_mangle]
-pub extern "system" fn Java_io_github_chatondearu_fluffmind_Native_foreground<'a>(
+pub extern "system" fn Java_net_neomatix_fluffmind_Native_foreground<'a>(
     _env: EnvUnowned<'a>,
     _this: JObject<'a>,
 ) {
@@ -172,7 +172,7 @@ pub extern "system" fn Java_io_github_chatondearu_fluffmind_Native_foreground<'a
 
 /// `Native.leave()`: blocking; does nothing before `Native.start`.
 #[no_mangle]
-pub extern "system" fn Java_io_github_chatondearu_fluffmind_Native_leave<'a>(
+pub extern "system" fn Java_net_neomatix_fluffmind_Native_leave<'a>(
     _env: EnvUnowned<'a>,
     _this: JObject<'a>,
 ) {

@@ -1,4 +1,4 @@
-package io.github.chatondearu.fluffmind
+package net.neomatix.fluffmind
 
 import android.app.Notification
 import android.app.NotificationChannel

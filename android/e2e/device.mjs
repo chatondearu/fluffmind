@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 import { expect } from '@playwright/test'
 
-export const PKG = 'io.github.chatondearu.fluffmind'
+export const PKG = 'net.neomatix.fluffmind'
 
 export const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8' })
 export const files = (...command) => adb('shell', 'run-as', PKG, ...command)

@@ -43,7 +43,8 @@ on a store.
 
 | Who / when | Decision |
 | ---------- | -------- |
-| Maintainer, 2026-12-29 | Name FluffMind, id `io.github.chatondearu.fluffmind` (final); local notes in the app's private storage; Android backup off. Its "permission `INTERNET` only" is changed by O1 |
+| Maintainer, 2026-12-29 | Name FluffMind (its id is replaced on 2026-12-31, below); local notes in the app's private storage; Android backup off. Its "permission `INTERNET` only" is changed by O1 |
+| Maintainer, 2026-12-31 | Id `net.neomatix.fluffmind` (final): the name entered in the Play Console. The Android app only; the Linux desktop id does not change |
 | Maintainer, 2026-12-30 | Store: Google Play, organisation account (no 12-tester closed test) |
 | Maintainer, 2026-12-30 | First published version: local notes, export / import, stable signing, attachments, WebDAV / S3 sync on open and on leave. No Git on the phone |
 | Maintainer, 2026-12-30 | 2.0.0 ships without Android; Android in 2.1 |
