@@ -28,7 +28,7 @@ writeFileSync(local, pdf)
 /** A command's output, or nothing while it fails (a file not written yet). */
 const output = (command) => {
   try {
-    return adb('shell', command)
+    return adb('shell', `${command} 2>/dev/null`)
   }
   catch {
     return ''
@@ -97,16 +97,26 @@ try {
     await shows('Save to…')
   }
 
+  /**
+   * A click whose navigation the app takes over: `locator.click()` would wait for it for ever,
+   * so the mouse is moved there once the element is ready.
+   */
+  const press = async (target) => {
+    await target.click({ trial: true })
+    const { x, y, width, height } = await target.boundingBox()
+    await page.mouse.click(x + width / 2, y + height / 2)
+  }
+
   // The chip's menu: `window.open`.
   await page.getByTestId('block-more').click()
-  await page.getByRole('menuitem', { name: 'Open', exact: true }).click()
+  await press(page.getByRole('menuitem', { name: 'Open', exact: true }))
   await offered()
   back()
 
   // The media page's "Open in new tab" (`target=_blank`), then "Save to…".
   adb('shell', 'rm', '-f', '/sdcard/Download/ff-doc*.pdf')
   await open(`/v/notes/f/attachments/${NAME}`)
-  await page.getByRole('link', { name: 'Open in new tab' }).click()
+  await press(page.getByRole('link', { name: 'Open in new tab' }))
   await offered()
   shot('att-2-offer')
   await tap(/text="Save to…"/)
@@ -115,7 +125,7 @@ try {
   await expect.poll(inFront, { timeout: 30_000 }).toBe(true)
 
   // The PDF's "Open", then "Open in…": another app is handed a copy, with the system's chooser.
-  await page.getByTestId('attachment-card').getByRole('link', { name: 'Open', exact: true }).click()
+  await press(page.getByTestId('attachment-card').getByRole('link', { name: 'Open', exact: true }))
   await offered()
   await tap(/text="Open in…"/)
   await expect.poll(() => output(`run-as ${PKG} sh -c 'md5sum cache/shared/*/${NAME}'`), { timeout: 60_000 }).toContain(digest)
