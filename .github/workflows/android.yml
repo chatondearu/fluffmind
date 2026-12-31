@@ -78,6 +78,9 @@ jobs:
       - name: SPA build
         run: pnpm --filter @fluffmind/web run generate
 
+      - name: Version code table
+        run: bash android/version-code.test.sh
+
       - name: Server library test (host)
         run: |
           rustup component add rustfmt
@@ -120,6 +123,24 @@ jobs:
             stat -c '%n: %s bytes' app/src/main/jniLibs/*/*.so
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # For e2e/upgrade.mjs: versions N and N+1 under one key made here, and N+1 under another.
+      - name: APKs of the upgrade test
+        working-directory: android
+        run: |
+          gradle --no-daemon assembleMinified -Pfluffmind.testNextVersionCode=true
+          cp app/build/outputs/apk/minified/app-minified.apk "$RUNNER_TEMP/next.apk"
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          for key in one other; do
+            keytool -genkeypair -keystore "$RUNNER_TEMP/$key.p12" -storetype PKCS12 -storepass throwaway \
+              -alias test -keyalg RSA -keysize 2048 -validity 1 -dname "CN=Throwaway"
+          done
+          sign() {
+            "$apksigner" sign --ks "$RUNNER_TEMP/$1.p12" --ks-pass pass:throwaway --out "$RUNNER_TEMP/$3" "$2"
+          }
+          sign one "$RUNNER_TEMP/fluffmind-minified.apk" upgrade-n.apk
+          sign one "$RUNNER_TEMP/next.apk" upgrade-next.apk
+          sign other "$RUNNER_TEMP/next.apk" upgrade-other.apk
+
       # The check itself: with other hashes, the build must stop.
       - name: A wrong hash of the certificate verifier fails the build
         working-directory: android
@@ -154,6 +175,7 @@ jobs:
             test "$permissions" = "uses-permission: name='android.permission.INTERNET'"
             badging="$("$tools/aapt2" dump badging "$apk")"
             grep -q "versionName='$version'" <<< "$badging"
+            grep -q "versionCode='$(bash android/version-code.sh "$version")'" <<< "$badging"
             grep -qx "targetSdkVersion:'36'" <<< "$badging"
             grep -qE "^(minSdkVersion|sdkVersion):'30'$" <<< "$badging"
             # Sync secrets stay in the app's private database: no backup of it.
@@ -236,6 +258,7 @@ jobs:
             node android/e2e/smoke.mjs "$RUNNER_TEMP/fluffmind-minified.apk" android-smoke
             node android/e2e/attachments.mjs "$RUNNER_TEMP/fluffmind-minified.apk" android-smoke
             node android/e2e/sync.mjs "$RUNNER_TEMP/fluffmind-minified.apk" android-smoke
+            node android/e2e/upgrade.mjs "$RUNNER_TEMP/upgrade-n.apk" "$RUNNER_TEMP/upgrade-next.apk" "$RUNNER_TEMP/upgrade-other.apk" android-smoke
 
       - name: Upload the screenshots
         if: always()

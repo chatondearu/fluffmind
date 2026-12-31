@@ -10,6 +10,11 @@ val coreVersion = Regex("(?m)^version = \"(.+)\"")
 val verifierVersion = Regex("name = \"rustls-platform-verifier-android\"\\s+version = \"(.+)\"")
     .find(rootProject.file("rust/Cargo.lock").readText())!!.groupValues[1]
 
+// PRD-055 O21, the same for the Play bundle and the APK of one version.
+val coreVersionCode = providers.exec {
+    commandLine("bash", rootProject.file("version-code.sh").path, coreVersion)
+}.standardOutput.asText.get().trim().toInt()
+
 // The web app's own icon, one copy in the repository.
 val launcherIcon = tasks.register<Copy>("launcherIcon") {
     from(rootProject.file("../apps/web/public/icon-192.png")) { rename { "ic_launcher.png" } }
@@ -28,8 +33,10 @@ android {
         // Android 11: WindowInsets types, so no AndroidX dependency.
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
+        versionCode = coreVersionCode
         versionName = coreVersion
+        // PRD-055 O15: phones, and x86_64 emulators.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     buildFeatures { buildConfig = true }
@@ -54,6 +61,15 @@ android {
     }
 
     sourceSets["main"].res.srcDir(layout.buildDirectory.dir("generated/icon"))
+}
+
+// For the upgrade test only (e2e/upgrade.mjs): the next version code, on `minified` alone.
+androidComponents {
+    onVariants(selector().withBuildType("minified")) { variant ->
+        if (providers.gradleProperty("fluffmind.testNextVersionCode").isPresent) {
+            variant.outputs.forEach { it.versionCode.set(coreVersionCode + 1) }
+        }
+    }
 }
 
 kotlin {
