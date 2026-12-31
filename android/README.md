@@ -56,6 +56,9 @@ ANDROID_NDK_HOME=<ndk> bash android/build-rust.sh arm64-v8a
 cd android && gradle assembleDebug
 ```
 
+The release APK and bundle come out unsigned. Signing them: [RELEASING.md](../RELEASING.md)
+§ Android.
+
 ## Layout
 
 - `rust/`: the server as a library (`start(files)`), its logs sent to logcat, with tests on the host:
