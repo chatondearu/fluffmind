@@ -65,8 +65,9 @@ its conflicts; merge and delete the copy.
 ## On Android
 
 Besides the rules above, every target of every vault runs when you open the app (or come back to
-it) and when you leave it. **Last run failed** still waits for its backoff, up to 6 h: **Sync now**
-runs it at once. Nothing runs while the app is closed.
+it) and when you leave it, one whose **Last run failed** included (no network, for instance): no
+need to wait for its retry. **Signed out / Access refused** still waits for new credentials.
+Nothing runs while the app is closed.
 
 On leave, the open note is saved first, then Android lets the app finish for a few minutes at most.
 A run cut short is finished by the next one. The app never asks to send notifications, so on

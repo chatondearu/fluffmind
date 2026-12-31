@@ -14,7 +14,8 @@ Opening the app brings the other devices' changes; leaving it sends the phone's.
 
 ## Scope
 
-- Foreground: run every enabled target of every vault (the engine's limits and backoff apply); the open note reloads as
+- Foreground: run every enabled target of every vault (the engine's limits apply; open and leave retry a failed target
+  inside its backoff, a signed out or refused one stays stopped: maintainer, 2026-12-31); the open note reloads as
   it does on desktop. While in the foreground the engine's own triggers stay (every 5 min, 2 min after a write, O2).
 - Leaving: save the editor first (`__fluffmindClose`), then run, inside a `shortService` foreground service (O1, adds
   `FOREGROUND_SERVICE`). It is started while the system still allows it, stops as soon as the work ends and always
@@ -46,8 +47,8 @@ Phone:
 
 - Built: `Handle::sync_all` (`Native.foreground` / `leave`), `SyncService` (170 s on every version, the system's
   `onTimeout` as a backstop), `__fluffmindClose.save()` / `saved()`; emulator script `android/e2e/leave.mjs`.
-- A target in a failure's backoff is not run by opening or leaving (scope: the engine's backoff applies), so after a
-  leave with no network it waits (10 min, doubling) unless the app's process was restarted or Sync now is used.
+- Open and leave retry a failed target inside its backoff (PR 449 review): the backoff's clock also stands still while
+  the phone sleeps.
 - The guide's section (`apps/docs/guide/sync.md` § On Android) describes the service from Android's documented
   behaviour: the phone check confirms it or corrects it.
 - Phone, besides the criteria above: an edit made just before swiping the app from the recents is kept.

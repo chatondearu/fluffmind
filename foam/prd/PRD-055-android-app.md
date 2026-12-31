@@ -54,7 +54,7 @@ Maintainer, 2026-12-30, the numbered choices (cards name them by number):
 | # | Subject | Decision |
 | - | ------- | -------- |
 | O1 | Sync on leave | A short foreground service (`shortService`). Permissions are `INTERNET` and `FOREGROUND_SERVICE` |
-| O2 | Sync triggers in the foreground | The engine's rules too (every 5 min, 2 min after a write), besides open, leave and Sync now |
+| O2 | Sync triggers in the foreground | The engine's rules too (every 5 min, 2 min after a write), besides open, leave and Sync now. Open and leave also retry a target that failed (no network, for instance), inside its backoff; signed out or refused still stops it (maintainer, 2026-12-31) |
 | O3 | WebDAV and S3 modules on a fresh install | Both already allowed for the instance; the user switches them on per vault (amends ADR-031 § 1.2 on Android) |
 | O4 | Private certificates | System CAs and CAs the user installed on the phone |
 | O5 | Encrypted (`age`) targets | Included |

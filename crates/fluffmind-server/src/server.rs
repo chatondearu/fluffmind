@@ -930,8 +930,9 @@ impl Handle {
     }
 
     /// Runs every vault's sync targets now and returns once they ended, as the Android app does
-    /// when it comes to the foreground and when it is left (PRD-055 O1). A target that is
-    /// stopped or backing off is left to its schedule and one whose module is off does not run.
+    /// when it comes to the foreground and when it is left (PRD-055 O1). A stopped target
+    /// (signed out, forbidden) stays stopped and one whose module is off does not run; one in a
+    /// failure's backoff runs too.
     /// A run already going is waited for, then the target runs again, for what changed since
     /// that run began (`engine::asked`). Dropping the future never cuts a run.
     pub async fn sync_all(&self) {

@@ -199,7 +199,7 @@ async fn backup_pushes_and_mirrors_deletes_but_never_writes_locally() {
 
 /// The Android app's runs on open and on leave (card android-6).
 #[tokio::test]
-async fn sync_all_runs_every_target_and_leaves_a_failing_one_to_its_backoff() {
+async fn sync_all_runs_every_target_retries_a_failed_one_and_leaves_a_stopped_one() {
     let env = Env::new("");
     env.write("notes/a.md", "# A\n");
     env.target("nas", "sync", "remote").await;
@@ -209,14 +209,21 @@ async fn sync_all_runs_every_target_and_leaves_a_failing_one_to_its_backoff() {
     assert_eq!(files(&env.path("remote")), ["a.md"]);
     assert_eq!(files(&env.path("other")), ["a.md"]);
 
-    // `late`'s folder exists now: it stays in its failure's backoff, the others run again.
+    // `late`'s folder exists now: its failure's backoff (10 min) does not hold it.
     std::fs::create_dir_all(env.path("late")).unwrap();
     env.write("remote/b.md", "# B\n");
     env.handle.sync_all().await;
     assert_eq!(env.read("notes/b.md").unwrap(), "# B\n");
-    assert!(files(&env.path("late")).is_empty());
-    // Sync now is the way past the backoff.
-    assert_eq!(env.run("late").await["status"], "ok");
+    assert!(files(&env.path("late")).contains(&"a.md".to_string()));
+
+    // A refused target stays stopped, though the refusal is gone.
+    env.write("late/.forbidden", "");
+    env.handle.sync_all().await;
+    std::fs::remove_file(env.path("late/.forbidden")).unwrap();
+    env.write("notes/c.md", "# C\n");
+    env.handle.sync_all().await;
+    assert!(env.read("remote/c.md").is_some());
+    assert!(env.read("late/c.md").is_none());
 }
 
 #[tokio::test]

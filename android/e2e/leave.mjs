@@ -156,7 +156,26 @@ try {
   await page.getByRole('button', { name: 'Open sidebar' }).click()
   await expect(page.getByTestId('snapshot-status')).toContainText('Sync needs attention', { timeout: 60_000 })
   shot('leave-2-attention')
+
+  // A failed target is retried on leave and on open, in the same process, inside its backoff
+  // (10 min): the 2 min after a write do not shorten it.
+  const same = pid()
   setDoor('pass')
+  await ok('POST', '/api/notes?vault=notes', { id: 'after-failure', content: 'written while failing\n' })
+  home()
+  await expect.poll(() => text(far.notes, 'after-failure.md'), { timeout: 60_000 }).toBe('written while failing\n')
+  await serviceGone()
+  start()
+  await upToDate()
+  setDoor('fail')
+  home()
+  await serviceGone()
+  for (const vault of ['notes', 'work']) await expect.poll(() => status(vault), { timeout: 60_000 }).toBe('error')
+  setDoor('pass')
+  await far.work.write('after-failure-work.md', 'new while failing\n')
+  start()
+  await expect.poll(() => files('ls', 'files/vaults/work'), { timeout: 60_000 }).toContain('after-failure-work.md')
+  assert.equal(pid(), same, 'the process was restarted: that would forget the backoff')
 
   // The process killed in the middle of a run, one upload done on the far side and not
   // recorded on the phone: the next run ends with both sides identical and no conflict copy.
