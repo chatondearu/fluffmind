@@ -25,10 +25,10 @@ The attachment features of the SPA work inside the WebView.
 
 CI:
 
-- [ ] Emulator: pick a file through the chooser, it appears in `attachments/` with its bytes; cancel then pick again
+- [x] Emulator: pick a file through the chooser, it appears in `attachments/` with its bytes; cancel then pick again
       works; "Save to…" writes the same bytes out.
-- [ ] No component of the app is exported other than the launcher activity; the content provider grants per URI only.
-- [ ] This slice adds no permission to the merged manifest (`CAMERA` included).
+- [x] No component of the app is exported other than the launcher activity; the content provider grants per URI only.
+- [x] This slice adds no permission to the merged manifest (`CAMERA` included).
 
 Phone:
 
