@@ -1,4 +1,5 @@
 // What the emulator scripts share: `adb` (one device), the app's process and its WebView.
+import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -66,6 +67,27 @@ export async function pickDownload (name, beforePick = () => {}) {
   }
   beforePick()
   await tap(file)
+}
+
+/** A new folder of the WebDAV server `dav` (`{ url, user, password }`), as another device sees it. */
+export async function webdavFolder (dav, folder) {
+  const base = `${dav.url}${folder}/`
+  const headers = { authorization: `Basic ${Buffer.from(`${dav.user}:${dav.password}`).toString('base64')}` }
+  assert.equal((await fetch(base, { method: 'MKCOL', headers })).status, 201, 'MKCOL')
+  return {
+    write: async (name, body) => assert((await fetch(base + name, { method: 'PUT', headers, body })).ok, `PUT ${name}`),
+    read: async (name) => {
+      const answer = await fetch(base + name, { headers })
+      return answer.ok ? Buffer.from(await answer.arrayBuffer()) : null
+    },
+    /** The names of the files directly in the folder. */
+    list: async () => {
+      const answer = await fetch(base, { method: 'PROPFIND', headers: { ...headers, depth: '1' } })
+      assert.equal(answer.status, 207, 'PROPFIND')
+      return [...(await answer.text()).matchAll(/<(?:\w+:)?href>([^<]*[^/<])<\//g)]
+        .map(([, href]) => decodeURIComponent(href.split('/').at(-1)))
+    },
+  }
 }
 
 /** The whole screen, as `<shots>/<name>.png`. */

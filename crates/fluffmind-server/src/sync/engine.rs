@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use tokio::time::Instant;
 
 use super::plan::{self, Action};
-use super::schedule::Ended;
+use super::schedule::{Ended, Slot};
 use super::store::StateRow;
 use super::{
     crypt, fingerprint, hash, net, redact, settings_for, BackendError, BackendSpec, Put,
@@ -109,6 +109,35 @@ pub(crate) async fn run(
     let (_, target, _) = find(state, vault_id, target_id)?;
     let slot = state.syncs.slot(vault_id, target_id, interval(&target));
     let _running = slot.running.lock().await;
+    run_held(state, &slot, vault_id, target_id, confirmed).await
+}
+
+/// A run asked for by the app being opened or left (`Handle::sync_all`). Checked once the target
+/// is free: the run waited for may have stopped it or started a backoff, and one that began after
+/// this was asked has done the work already, so callers never pile up runs.
+pub(crate) async fn asked(state: &Shared, vault_id: &str, target_id: &str) {
+    let asked = Instant::now();
+    let Ok((_, target, _)) = find(state, vault_id, target_id) else {
+        return;
+    };
+    let slot = state.syncs.slot(vault_id, target_id, interval(&target));
+    let _running = slot.running.lock().await;
+    if !slot.timing().wanted(asked, Instant::now()) {
+        return;
+    }
+    // How it ends is recorded by the run itself; a target gone meanwhile has nothing to say.
+    let _ = run_held(state, &slot, vault_id, target_id, None).await;
+}
+
+/// `run` with the target's run lock held.
+async fn run_held(
+    state: &Shared,
+    slot: &Slot,
+    vault_id: &str,
+    target_id: &str,
+    confirmed: Option<&str>,
+) -> Result<Outcome, ApiError> {
+    slot.timing().started(Instant::now());
     let outcome = run_once(state, vault_id, target_id, confirmed).await?;
     if let Some(store) = state.store() {
         store

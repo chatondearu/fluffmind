@@ -12,4 +12,6 @@
     <string name="save_to">Save to…</string>
     <string name="open_failed">The file could not be opened.</string>
     <string name="no_app">No app on this phone can do this.</string>
+    <string name="sync_channel">Sync</string>
+    <string name="syncing">Syncing your notes…</string>
 </resources>

@@ -14,4 +14,10 @@ object Native {
      * [context] (the application's) is what HTTPS certificates are checked with.
      */
     external fun start(context: Context, filesDir: String): String
+
+    /** The app came to the foreground: every sync target runs. Returns without waiting. */
+    external fun foreground()
+
+    /** The app is being left: every sync target runs. Blocking. */
+    external fun leave()
 }

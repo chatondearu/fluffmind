@@ -3,6 +3,8 @@
 
     <!-- The app's own server on 127.0.0.1 needs it; granted at install, no prompt. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The sync on leave (SyncService); granted at install, no prompt. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 
     <application
         android:allowBackup="false"
@@ -29,5 +31,9 @@
             android:authorities="${applicationId}.files"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <service
+            android:name=".SyncService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
     </application>
 </manifest>

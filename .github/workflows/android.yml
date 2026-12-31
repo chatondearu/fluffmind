@@ -168,8 +168,8 @@ jobs:
               sed "s|$HOME/.gradle/caches/modules-2/files-2.1/||" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
-      # INTERNET only (ADR-037: FOREGROUND_SERVICE comes with the sync on leave), and the
-      # version name is the server's.
+      # INTERNET and FOREGROUND_SERVICE only (ADR-037, PRD-055 N1), and the version name is
+      # the server's.
       - name: Check the manifests
         run: |
           tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
@@ -177,7 +177,8 @@ jobs:
           for apk in "$RUNNER_TEMP"/fluffmind*.apk; do
             permissions="$("$tools/aapt2" dump permissions "$apk" | grep -E '^(uses-)?permission')"
             echo "$permissions"
-            test "$permissions" = "uses-permission: name='android.permission.INTERNET'"
+            test "$(sort <<< "$permissions")" = "uses-permission: name='android.permission.FOREGROUND_SERVICE'
+          uses-permission: name='android.permission.INTERNET'"
             badging="$("$tools/aapt2" dump badging "$apk")"
             grep -q "versionName='$version'" <<< "$badging"
             grep -q "versionCode='$(bash android/version-code.sh "$version")'" <<< "$badging"
@@ -242,8 +243,8 @@ jobs:
           done
           aws --endpoint-url http://127.0.0.1:8333 s3api head-bucket --bucket fluffmind
 
-      # Both on the minified build: what R8 strips would show here.
-      - name: Offline smoke, TLS and sync on an emulator
+      # All on the minified build: what R8 strips would show here.
+      - name: Offline smoke, TLS, sync, open and leave on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
           FLUFFMIND_TEST_WEBDAV_URL: http://127.0.0.1:8081/
@@ -263,6 +264,7 @@ jobs:
             node android/e2e/smoke.mjs "$RUNNER_TEMP/fluffmind-minified.apk" android-smoke
             node android/e2e/attachments.mjs "$RUNNER_TEMP/fluffmind-minified.apk" android-smoke
             node android/e2e/sync.mjs "$RUNNER_TEMP/fluffmind-minified.apk" android-smoke
+            node android/e2e/leave.mjs "$RUNNER_TEMP/fluffmind-minified.apk" android-smoke
             node android/e2e/upgrade.mjs "$RUNNER_TEMP/upgrade-n.apk" "$RUNNER_TEMP/upgrade-next.apk" "$RUNNER_TEMP/upgrade-other.apk" android-smoke
 
       - name: Upload the screenshots

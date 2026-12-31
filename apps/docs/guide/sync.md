@@ -62,6 +62,20 @@ its conflicts; merge and delete the copy.
 **Sync now** runs a target (at most every 10 s). **Last run failed** retries with backoff (up to
 6 h). **Signed out / Access refused** waits until you change the credentials (**Fix**).
 
+## On Android
+
+Besides the rules above, every target of every vault runs when you open the app (or come back to
+it) and when you leave it. **Last run failed** still waits for its backoff, up to 6 h: **Sync now**
+runs it at once. Nothing runs while the app is closed.
+
+On leave, the open note is saved first, then Android lets the app finish for a few minutes at most.
+A run cut short is finished by the next one. The app never asks to send notifications, so on
+Android 13 and later you see no notification: while it finishes, FluffMind is only listed among the
+running apps (from the notification shade's "active apps", where your phone shows it). Android 11
+and 12 may show a "Syncing your notes…" notification.
+
+A failed run, or one waiting for your confirm, shows at the bottom of the sidebar.
+
 ## Encryption
 
 **Encrypt files on the target** stores contents encrypted with [age](https://age-encryption.org)
