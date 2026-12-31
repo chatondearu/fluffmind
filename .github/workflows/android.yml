@@ -297,6 +297,9 @@ jobs:
             "$(age-keygen -y "$SOPS_AGE_KEY_FILE")" "$(age-keygen -y "$RUNNER_TEMP/backup.txt")" Throwaway
           tag="v$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/fluffmind-server/Cargo.toml | head -1)"
           git tag -f "$tag"
+          # The script wants origin's tag to be the same: an origin of our own, with it.
+          git clone -q --bare . "$RUNNER_TEMP/origin.git"
+          git remote set-url origin "$RUNNER_TEMP/origin.git"
           node scripts/android-signing.mjs apk "$tag" "$RUNNER_TEMP/release-keys" "$RUNNER_TEMP/signed"
           # An APK signed with another key is refused.
           if out="$(node scripts/android-signing.mjs check-apk "$RUNNER_TEMP/upgrade-n.apk" 2>&1)"; then

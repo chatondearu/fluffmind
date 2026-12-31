@@ -7,7 +7,7 @@
 //   check-apk <apk>
 // CI (the Play bundle, upload key only): check-tag, ci-sign <unsigned.aab> <signed.aab>.
 // No password is printed or passed in argv; a clear key only lives in a private temp folder.
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { randomBytes, X509Certificate } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -31,33 +31,66 @@ const keyFile = process.env.SOPS_AGE_KEY_FILE || join(homedir(), '.config/sops/a
 // sops looks elsewhere by default on macOS: give it the same file everywhere.
 if (existsSync(keyFile)) process.env.SOPS_AGE_KEY_FILE = keyFile
 
-/** Runs a tool; returns its stdout unless `stdio` sends it to the terminal. */
-function run(command, args, options = {}) {
-  const result = spawnSync(command, args, {
-    cwd: REPO,
-    encoding: 'utf8',
-    stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'inherit'],
-    ...options,
+let interrupted
+let child
+let held = false
+/** With a handler, Ctrl-C stops the script between two tools and `catch` / `finally` clean up. */
+function holdSignals() {
+  if (held) return
+  held = true
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.on(signal, () => {
+      interrupted = signal
+      child?.kill(signal)
+    })
+  }
+}
+
+/** Lets a signal that arrived reach its handler, then stops on it. */
+async function stopIfInterrupted() {
+  await new Promise(done => setTimeout(done, 1))
+  if (interrupted) throw new Error(`stopped by ${interrupted}`)
+}
+
+/** Runs a tool to its end. `cleanup` ones run even after Ctrl-C, out of its reach. */
+async function exec(command, args, { input, cleanup = false, ...options } = {}) {
+  if (!cleanup) await stopIfInterrupted()
+  const result = await new Promise((done) => {
+    const started = spawn(command, args, {
+      cwd: REPO,
+      stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'inherit'],
+      detached: cleanup,
+      ...options,
+    })
+    if (!cleanup) child = started
+    const output = { stdout: '', stderr: '' }
+    for (const name of ['stdout', 'stderr']) {
+      started[name]?.setEncoding('utf8').on('data', (data) => { output[name] += data })
+    }
+    // A tool that stops before reading its input fails by its exit status.
+    started.stdin?.on('error', () => {}).end(input)
+    started.on('error', error => done({ error }))
+    started.on('close', (status, signal) => done({ status, signal, ...output }))
   })
+  child = undefined
+  if (!cleanup) await stopIfInterrupted()
+  return result
+}
+
+/** Runs a tool; returns its stdout unless `stdio` sends it to the terminal. */
+async function run(command, args, options) {
+  const result = await exec(command, args, options)
   if (result.error?.code === 'ENOENT') throw new Error(`${command} not found (RELEASING.md § Android: tools)`)
   if (result.error) throw result.error
   if (result.status !== 0) throw new Error(`${command} failed (${result.signal ?? `exit ${result.status}`})`)
   return result.stdout
 }
 
-let held = false
-/** With a handler, Ctrl-C stops the child and lets `catch` / `finally` clean up. */
-function holdSignals() {
-  if (held) return
-  held = true
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {})
-}
-
-function withPrivateDir(callback) {
+async function withPrivateDir(callback) {
   holdSignals()
   const dir = mkdtempSync(join(process.env.XDG_RUNTIME_DIR || tmpdir(), 'fluffmind-signing-'))
   try {
-    return callback(dir)
+    return await callback(dir)
   }
   finally {
     rmSync(dir, { recursive: true, force: true })
@@ -83,7 +116,8 @@ function releaseKeys(path) {
   return dir
 }
 
-const fingerprintFile = name => join(ROOT, 'android/signing', `${name}.sha256`)
+const signingFile = name => join(ROOT, 'android/signing', name)
+const fingerprintFile = name => signingFile(`${name}.sha256`)
 
 function readFingerprint(name) {
   const file = fingerprintFile(name)
@@ -93,9 +127,10 @@ function readFingerprint(name) {
   return digest
 }
 
-function writeFingerprint(name, digest) {
-  mkdirSync(dirname(fingerprintFile(name)), { recursive: true })
-  writeFileSync(fingerprintFile(name), `${digest}\n`, { flag: 'wx' })
+/** Writes a new file of `android/signing/`: public values, committed. */
+function writeSigningFile(path, text) {
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, text, { flag: 'wx' })
 }
 
 function checkOrganisation(organisation) {
@@ -106,23 +141,56 @@ function checkOrganisation(organisation) {
 }
 
 /** A new RSA 4096 key in a PKCS12 keystore (one password for the store and the key). */
-function newKey(dir, alias, organisation) {
+async function newKey(dir, alias, organisation) {
   const keystore = join(dir, `${alias}.p12`)
   const password = randomBytes(32).toString('base64url')
   const env = { ...process.env, [STORE_PASSWORD]: password }
   const store = ['-keystore', keystore, '-alias', alias, '-storepass:env', STORE_PASSWORD]
-  run('keytool', [
+  await run('keytool', [
     '-genkeypair', ...store, '-storetype', 'PKCS12', '-keyalg', 'RSA', '-keysize', '4096',
     '-validity', '10950', '-dname', `CN=FluffMind, O=${organisation}`,
   ], { env })
-  const certificate = run('keytool', ['-exportcert', '-rfc', ...store], { env })
-  const fingerprint = new X509Certificate(certificate).fingerprint256.replaceAll(':', '').toLowerCase()
-  return { keystore: readFileSync(keystore).toString('base64'), password, certificate, fingerprint }
+  const x509 = new X509Certificate(await run('keytool', ['-exportcert', '-rfc', ...store], { env }))
+  return {
+    keystore: readFileSync(keystore).toString('base64'),
+    password,
+    certificate: x509.toString(),
+    fingerprint: x509.fingerprint256.replaceAll(':', '').toLowerCase(),
+  }
 }
 
-const decrypt = file => JSON.parse(run('sops', ['decrypt', '--output-type', 'json', file]))
+const decrypt = async (file, options) =>
+  JSON.parse(await run('sops', ['decrypt', '--output-type', 'json', file], options))
 
-function appKey(...args) {
+// sops takes recipients and identities from `SOPS_*` variables, over its configuration.
+const withoutSopsVariables = () => Object.fromEntries(Object.entries(process.env)
+  .filter(([name]) => !name.startsWith('SOPS_') || name === 'SOPS_AGE_KEY_FILE'))
+
+/** Fails unless these age recipients, and no key of another kind, open the sops YAML. */
+function checkRecipients(encrypted, recipients) {
+  const lines = encrypted.split('\n')
+  // sops writes its metadata last, under `sops:`.
+  const start = lines.indexOf('sops:')
+  const metadata = start < 0 ? [] : lines.slice(start + 1)
+  const indent = metadata[0]?.match(/^ +/)?.[0]
+  const refuse = (what) => { throw new Error(`the encrypted file ${what}: it is not written`) }
+  if (!indent) refuse('has no sops metadata')
+  for (const line of metadata) {
+    if (/^\S/.test(line)) refuse('holds something after its metadata')
+    const [, name, value] = line.match(new RegExp(`^${indent}([^ -][^:]*):(.*)$`)) ?? []
+    if (!name || ['age', 'lastmodified', 'mac', 'version', 'mac_only_encrypted'].includes(name)) continue
+    if (/_(suffix|regex)$/.test(name)) continue
+    // Older sops versions list the kinds they do not use, empty.
+    if (['kms', 'gcp_kms', 'azure_kv', 'hc_vault', 'hckms', 'pgp'].includes(name) && value.trim() === '[]') continue
+    refuse(`can be opened through \`${name}\``)
+  }
+  const found = metadata.flatMap(line => line.match(/^ *(?:- +)?recipient: (\S+)$/)?.[1] ?? [])
+  if (found.sort().join() !== [...recipients].sort().join()) {
+    refuse('does not have exactly the daily and the backup recipients')
+  }
+}
+
+async function appKey(...args) {
   const [folder, daily, backup, organisation] = args
   if (args.length !== 4 || !PQ_RECIPIENT.test(daily) || !PQ_RECIPIENT.test(backup)) {
     throw new Error('usage: app-key <release-keys checkout> <daily age1pq1…> <backup age1pq1…> <organisation>')
@@ -132,12 +200,12 @@ function appKey(...args) {
   refuseExisting(secrets)
   refuseExisting(fingerprintFile(APP_ALIAS))
   if (!existsSync(keyFile)) throw new Error(`no age identity at ${keyFile}: set SOPS_AGE_KEY_FILE`)
-  const own = run('age-keygen', ['-y', keyFile]).trim().split('\n')
+  const own = (await run('age-keygen', ['-y', keyFile])).trim().split('\n')
   if (!own.includes(daily)) throw new Error(`the first recipient must be an identity of ${keyFile}`)
   if (own.includes(backup)) throw new Error(`the backup identity must be offline, not in ${keyFile}`)
 
-  const fingerprint = withPrivateDir((dir) => {
-    const key = newKey(dir, APP_ALIAS, organisation)
+  const fingerprint = await withPrivateDir(async (dir) => {
+    const key = await newKey(dir, APP_ALIAS, organisation)
     const config = join(dir, '.sops.yaml')
     writeFileSync(config, `creation_rules:\n  - age: ${daily},${backup}\n`)
     const plain = join(dir, 'plain.yaml')
@@ -149,16 +217,19 @@ function appKey(...args) {
     }
     writeFileSync(plain, Object.entries(entries)
       .map(([name, value]) => `${name}: ${JSON.stringify(value)}\n`).join(''), { mode: 0o600 })
-    const encrypted = run('sops', [
+    const env = withoutSopsVariables()
+    const encrypted = await run('sops', [
       '--config', config, 'encrypt', '--filename-override', SECRETS,
       '--input-type', 'yaml', '--output-type', 'yaml', plain,
-    ])
+    ], { env })
+    checkRecipients(encrypted, [daily, backup])
     mkdirSync(dirname(secrets), { recursive: true })
     writeFileSync(secrets, encrypted, { flag: 'wx' })
     try {
       // A file this machine cannot read back is worthless: fail now, not at release time.
-      if (decrypt(secrets).keystore_base64 !== key.keystore) throw new Error(`${secrets} does not decrypt to the key`)
-      writeFingerprint(APP_ALIAS, key.fingerprint)
+      const read = await decrypt(secrets, { env })
+      if (read.keystore_base64 !== key.keystore) throw new Error(`${secrets} does not decrypt to the key`)
+      writeSigningFile(fingerprintFile(APP_ALIAS), `${key.fingerprint}\n`)
     }
     catch (error) {
       rmSync(secrets, { force: true })
@@ -173,14 +244,14 @@ function appKey(...args) {
 }
 
 /** The app signing key, clear only in a private folder for the time of `callback`. */
-function withAppKey(folder, callback) {
+async function withAppKey(folder, callback) {
   const secrets = join(releaseKeys(folder), SECRETS)
   if (!existsSync(secrets)) throw new Error(`${secrets} is missing: run app-key first`)
-  withPrivateDir((dir) => {
-    const data = decrypt(secrets)
+  await withPrivateDir(async (dir) => {
+    const data = await decrypt(secrets)
     const keystore = join(dir, 'app-signing.p12')
     writeFileSync(keystore, Buffer.from(data.keystore_base64, 'base64'), { mode: 0o600 })
-    callback({ dir, keystore, password: data.password })
+    await callback({ dir, keystore, password: data.password })
   })
 }
 
@@ -201,7 +272,7 @@ const PEPK_LAUNCHER = `public class PepkLauncher {
 `
 
 /** Exports the app signing key, encrypted for Play App Signing, with Google's PEPK tool. */
-function playExport(...args) {
+async function playExport(...args) {
   if (args.length !== 4) {
     throw new Error('usage: play-export <release-keys checkout> <encryption_public_key.pem> <pepk.jar> <out.zip>')
   }
@@ -213,17 +284,22 @@ function playExport(...args) {
   const parent = realpathSync(dirname(out))
   if (inside(REPO, parent) || inside(releaseKeys(folder), parent)) throw new Error(`${out} is inside a repository`)
 
-  withAppKey(folder, ({ dir, keystore, password }) => {
+  await withAppKey(folder, async ({ dir, keystore, password }) => {
     const launcher = join(dir, 'PepkLauncher.java')
     writeFileSync(launcher, PEPK_LAUNCHER)
-    const result = spawnSync('java', [
-      '-cp', jar, launcher, `--keystore=${keystore}`, `--alias=${APP_ALIAS}`, `--output=${out}`,
-      '--include-cert', '--rsa-aes-encryption', `--encryption-key-path=${publicKey}`,
-    ], { cwd: dir, encoding: 'utf8', input: `${password}\n` })
-    process.stderr.write(`${result.stdout ?? ''}${result.stderr ?? ''}`.replaceAll(password, '***'))
-    if (result.status !== 0 || !existsSync(out)) {
+    try {
+      const result = await exec('java', [
+        '-cp', jar, launcher, `--keystore=${keystore}`, `--alias=${APP_ALIAS}`, `--output=${out}`,
+        '--include-cert', '--rsa-aes-encryption', `--encryption-key-path=${publicKey}`,
+      ], { cwd: dir, input: `${password}\n`, stdio: ['pipe', 'pipe', 'pipe'] })
+      process.stderr.write(`${result.stdout ?? ''}${result.stderr ?? ''}`.replaceAll(password, '***'))
+      if (result.status !== 0 || !existsSync(out)) {
+        throw new Error(`PEPK failed (${result.error?.code ?? result.signal ?? `exit ${result.status}`})`)
+      }
+    }
+    catch (error) {
       rmSync(out, { force: true })
-      throw new Error(`PEPK failed (${result.error?.code ?? result.signal ?? `exit ${result.status}`})`)
+      throw error
     }
   })
 
@@ -234,44 +310,52 @@ function playExport(...args) {
 const gh = (args, options) => run('gh', args, options)
 
 /** Makes the upload key and puts it in the secrets of the protected environment. No copy stays. */
-function uploadKey(...args) {
+async function uploadKey(...args) {
   const [organisation] = args
   if (args.length !== 1) throw new Error('usage: upload-key <organisation>')
   checkOrganisation(organisation)
+  const certificate = signingFile(`${UPLOAD_ALIAS}.pem`)
   refuseExisting(fingerprintFile(UPLOAD_ALIAS))
+  refuseExisting(certificate)
   // GitHub makes a missing environment by itself, with no protection: never write to one.
-  const environment = JSON.parse(gh(['api', `repos/{owner}/{repo}/environments/${ENVIRONMENT}`]))
+  const environment = JSON.parse(await gh(['api', `repos/{owner}/{repo}/environments/${ENVIRONMENT}`]))
   if (!environment.protection_rules?.some(rule => rule.type === 'required_reviewers')) {
     throw new Error(`the environment ${ENVIRONMENT} has no required reviewer`)
   }
   const policies = environment.deployment_branch_policy?.custom_branch_policies
-    ? JSON.parse(gh(['api', `repos/{owner}/{repo}/environments/${ENVIRONMENT}/deployment-branch-policies`])).branch_policies
+    ? JSON.parse(await gh(['api', `repos/{owner}/{repo}/environments/${ENVIRONMENT}/deployment-branch-policies`])).branch_policies
     : []
   if (!policies.length || !policies.every(policy => policy.type === 'tag' && policy.name === 'v*')) {
     throw new Error(`the environment ${ENVIRONMENT} must accept the tags v* only`)
   }
-  const names = JSON.parse(gh(['secret', 'list', '--env', ENVIRONMENT, '--json', 'name'])).map(secret => secret.name)
+  const names = JSON.parse(await gh(['secret', 'list', '--env', ENVIRONMENT, '--json', 'name']))
+    .map(secret => secret.name)
   const present = [UPLOAD_KEYSTORE, UPLOAD_PASSWORD].filter(name => names.includes(name))
   if (present.length) throw new Error(`${ENVIRONMENT} already has ${present.join(', ')}, not overwriting it`)
 
-  const fingerprint = withPrivateDir((dir) => {
-    const key = newKey(dir, UPLOAD_ALIAS, organisation)
+  const fingerprint = await withPrivateDir(async (dir) => {
+    const key = await newKey(dir, UPLOAD_ALIAS, organisation)
     const set = []
+    let wrote = false
     try {
       for (const [name, value] of [[UPLOAD_KEYSTORE, key.keystore], [UPLOAD_PASSWORD, key.password]]) {
-        // On stdin: gh encrypts it for GitHub, argv never holds it.
-        gh(['secret', 'set', name, '--env', ENVIRONMENT], { input: value })
+        // Listed first: a Ctrl-C can land after GitHub has it.
         set.push(name)
+        // On stdin: gh encrypts it for GitHub, argv never holds it.
+        await gh(['secret', 'set', name, '--env', ENVIRONMENT], { input: value })
       }
-      writeFingerprint(UPLOAD_ALIAS, key.fingerprint)
+      writeSigningFile(certificate, key.certificate)
+      wrote = true
+      writeSigningFile(fingerprintFile(UPLOAD_ALIAS), `${key.fingerprint}\n`)
     }
     catch (error) {
+      if (wrote) rmSync(certificate, { force: true })
       for (const name of set) {
         try {
-          gh(['secret', 'delete', name, '--env', ENVIRONMENT])
+          await gh(['secret', 'delete', name, '--env', ENVIRONMENT], { cleanup: true })
         }
         catch {
-          console.error(`[android-signing] ${name} is still in ${ENVIRONMENT}: delete it by hand`)
+          console.error(`[android-signing] ${name} may be in ${ENVIRONMENT}: check, and delete it by hand`)
         }
       }
       throw error
@@ -280,8 +364,9 @@ function uploadKey(...args) {
   })
 
   console.log(`Set ${UPLOAD_KEYSTORE} and ${UPLOAD_PASSWORD} in the environment ${ENVIRONMENT}`)
+  console.log(`Wrote ${certificate}`)
   console.log(`Wrote ${fingerprintFile(UPLOAD_ALIAS)}: ${fingerprint}`)
-  console.log('Commit that file.')
+  console.log('Commit both files.')
 }
 
 const serverVersion = root => readFileSync(join(root, 'crates/fluffmind-server/Cargo.toml'), 'utf8')
@@ -291,12 +376,12 @@ const serverVersion = root => readFileSync(join(root, 'crates/fluffmind-server/C
 const checkVersion = version => run('bash', [join(REPO, 'android/version-code.sh'), version])
 
 /** CI: the pushed tag must be `v<the server's version>`. */
-function checkTag() {
+async function checkTag() {
   const version = serverVersion(REPO)
   if (process.env.GITHUB_REF !== `refs/tags/v${version}`) {
     throw new Error(`${process.env.GITHUB_REF || 'no ref'} is not the tag v${version} of this version`)
   }
-  checkVersion(version)
+  await checkVersion(version)
 }
 
 function sameCertificate(found, expected) {
@@ -306,18 +391,18 @@ function sameCertificate(found, expected) {
 }
 
 /** SHA-256 of the certificates that signed a bundle. */
-function bundleCertificates(aab) {
+async function bundleCertificates(aab) {
   // apksigner does not read bundles; keytool reads the JAR signature. English for the label.
-  const report = run('keytool', ['-J-Duser.language=en', '-printcert', '-jarfile', aab])
+  const report = await run('keytool', ['-J-Duser.language=en', '-printcert', '-jarfile', aab])
   return [...report.matchAll(/SHA256: ((?:[0-9A-F]{2}:){31}[0-9A-F]{2})/g)]
     .map(match => match[1].replaceAll(':', '').toLowerCase())
 }
 
 /** CI (android-release.yml): signs the unsigned bundle with the environment's upload key. */
-function ciSign(...args) {
+async function ciSign(...args) {
   if (args.length !== 2) throw new Error('usage: ci-sign <unsigned.aab> <signed.aab>')
   const [input, output] = args.map(path => resolve(path))
-  checkTag()
+  await checkTag()
   const expected = readFingerprint(UPLOAD_ALIAS)
   for (const name of [UPLOAD_KEYSTORE, UPLOAD_PASSWORD]) {
     if (!process.env[name]) throw new Error(`${name} is not set`)
@@ -325,16 +410,16 @@ function ciSign(...args) {
   if (!existsSync(input)) throw new Error(`no file at ${input}`)
   refuseExisting(output)
 
-  withPrivateDir((dir) => {
+  await withPrivateDir(async (dir) => {
     const keystore = join(dir, 'upload.p12')
     writeFileSync(keystore, Buffer.from(process.env[UPLOAD_KEYSTORE], 'base64'), { mode: 0o600 })
     try {
-      run('jarsigner', [
+      await run('jarsigner', [
         '-keystore', keystore, '-storepass:env', UPLOAD_PASSWORD, '-keypass:env', UPLOAD_PASSWORD,
         '-sigalg', 'SHA256withRSA', '-digestalg', 'SHA-256',
         '-signedjar', output, input, UPLOAD_ALIAS,
       ])
-      sameCertificate(bundleCertificates(output), expected)
+      sameCertificate(await bundleCertificates(output), expected)
     }
     catch (error) {
       rmSync(output, { force: true })
@@ -355,23 +440,36 @@ function apksigner() {
 }
 
 /** Fails unless the app signing key, and no other, signed the APK. */
-function checkApk(...args) {
+async function checkApk(...args) {
   if (args.length !== 1) throw new Error('usage: check-apk <apk>')
   const expected = readFingerprint(APP_ALIAS)
-  const report = run(apksigner(), ['verify', '--print-certs', resolve(args[0])])
+  const report = await run(apksigner(), ['verify', '--print-certs', resolve(args[0])])
   sameCertificate([...report.matchAll(/certificate SHA-256 digest: ([0-9a-f]{64})/g)].map(match => match[1]), expected)
   console.log(`${args[0]}: app signing certificate SHA-256 ${expected}`)
 }
 
+/** The commit of the local `tag`, which origin's tag of that name must point at too. */
+async function publishedCommit(tag) {
+  const commit = (await run('git', ['rev-parse', '--verify', `refs/tags/${tag}^{commit}`])).trim()
+  const listed = (await run('git', ['ls-remote', 'origin', `refs/tags/${tag}`, `refs/tags/${tag}^{}`]))
+    .split('\n').filter(Boolean)
+  // An annotated tag lists its commit on the `^{}` line.
+  const origin = (listed.find(line => line.endsWith('^{}')) ?? listed[0])?.split('\t')[0]
+  if (origin !== commit) {
+    throw new Error(`the local tag ${tag} (${commit}) is not origin's (${origin ?? 'no such tag'})`)
+  }
+  return commit
+}
+
 /** Builds the APK of `tag` in its own checkout, then signs it with the app signing key. */
-function apk(...args) {
+async function apk(...args) {
   const [tag, folder, outFolder = '.'] = args
   if (args.length < 2 || args.length > 3 || !tag.startsWith('v')) {
     throw new Error('usage: apk <tag v…> <release-keys checkout> [out folder]')
   }
   const version = tag.slice(1)
-  checkVersion(version)
-  const commit = run('git', ['rev-parse', '--verify', `refs/tags/${tag}^{commit}`]).trim()
+  await checkVersion(version)
+  const commit = await publishedCommit(tag)
   const out = resolve(outFolder, `fluffmind-android-${version}.apk`)
   refuseExisting(out)
   // Everything that can be missing, before a long build.
@@ -380,31 +478,31 @@ function apk(...args) {
   const signer = apksigner()
   if (!existsSync(join(releaseKeys(folder), SECRETS))) throw new Error(`no ${SECRETS} in ${folder}: run app-key first`)
   if (!process.env.ANDROID_NDK_HOME) throw new Error('set ANDROID_NDK_HOME (android/gradle.properties pins the NDK)')
-  for (const tool of ['sops', 'gradle', 'pnpm', 'cargo']) run(tool, ['--version'])
+  for (const tool of ['sops', 'gradle', 'pnpm', 'cargo']) await run(tool, ['--version'])
 
   holdSignals()
   // Its own checkout: nothing uncommitted or left from another build goes into the APK.
   mkdirSync(join(REPO, 'target'), { recursive: true })
   const tree = mkdtempSync(join(REPO, 'target/android-release-'))
   try {
-    run('git', ['worktree', 'add', '--detach', tree, commit], { stdio: 'inherit' })
+    await run('git', ['worktree', 'add', '--detach', tree, commit], { stdio: 'inherit' })
     if (serverVersion(tree) !== version) throw new Error(`${tag} holds version ${serverVersion(tree)}`)
     console.log(`Building ${tag} (${commit})`)
     const build = (command, commandArgs, cwd = tree) => run(command, commandArgs, { cwd, stdio: 'inherit' })
-    build('pnpm', ['install', '--frozen-lockfile'])
-    build('pnpm', ['--filter', '@fluffmind/web', 'run', 'generate'])
-    build('bash', ['android/build-rust.sh', 'arm64-v8a', 'x86_64'])
-    build('gradle', ['--no-daemon', 'assembleRelease'], join(tree, 'android'))
+    await build('pnpm', ['install', '--frozen-lockfile'])
+    await build('pnpm', ['--filter', '@fluffmind/web', 'run', 'generate'])
+    await build('bash', ['android/build-rust.sh', 'arm64-v8a', 'x86_64'])
+    await build('gradle', ['--no-daemon', 'assembleRelease'], join(tree, 'android'))
     const unsigned = join(tree, 'android/app/build/outputs/apk/release/app-release-unsigned.apk')
 
     // The key is decrypted now only: the build never saw it.
-    withAppKey(folder, ({ keystore, password }) => {
+    await withAppKey(folder, async ({ keystore, password }) => {
       try {
-        run(signer, [
+        await run(signer, [
           'sign', '--ks', keystore, '--ks-key-alias', APP_ALIAS, '--ks-pass', `env:${STORE_PASSWORD}`,
           '--v4-signing-enabled', 'false', '--out', out, unsigned,
         ], { env: { ...process.env, [STORE_PASSWORD]: password } })
-        checkApk(out)
+        await checkApk(out)
       }
       catch (error) {
         rmSync(out, { force: true })
@@ -413,7 +511,7 @@ function apk(...args) {
     })
   }
   finally {
-    spawnSync('git', ['worktree', 'remove', '--force', tree], { cwd: REPO })
+    await exec('git', ['worktree', 'remove', '--force', tree], { cleanup: true, stdio: 'ignore' })
     rmSync(tree, { recursive: true, force: true })
   }
   console.log(`Signed APK: ${out}`)
@@ -432,7 +530,7 @@ const COMMANDS = {
 const [command, ...args] = process.argv.slice(2)
 try {
   if (!Object.hasOwn(COMMANDS, command ?? '')) throw new Error(`usage: android-signing.mjs ${Object.keys(COMMANDS).join(' | ')}`)
-  COMMANDS[command](...args)
+  await COMMANDS[command](...args)
 }
 catch (error) {
   console.error(`[android-signing] ${error.message}`)

@@ -114,7 +114,99 @@ test('upload-key refuses an unprotected environment, existing secrets and an exi
   rmSync(join(gh, 'ANDROID_UPLOAD_KEYSTORE_PASSWORD'))
   commitFingerprint(root, 'upload', 'a'.repeat(64))
   assert.match(signing(['upload-key', 'Org']).stderr, /not overwriting/)
+  rmSync(fingerprint(root, 'upload'))
+  writeFileSync(join(root, 'android/signing/upload.pem'), 'kept')
+  assert.match(signing(['upload-key', 'Org']).stderr, /not overwriting/)
   assert.deepEqual(readdirSync(gh), [])
+}))
+
+// Stand-ins for keytool, age-keygen and sops, so that these run without them. The
+// certificate is a public one of Node's own list.
+const FAKE_KEYTOOL = `
+if (argv[0] === '-exportcert') process.stdout.write(require('node:tls').rootCertificates[0])
+else {
+  fs.writeFileSync(argv[argv.indexOf('-keystore') + 1], 'keystore')
+  if (process.env.FAKE_INTERRUPT) process.kill(process.ppid, 'SIGINT')
+}
+`
+const FAKE_AGE_KEYGEN = 'process.stdout.write(fs.readFileSync(argv[1]))'
+// Like sops, `SOPS_AGE_RECIPIENTS` wins over the configuration.
+const FAKE_SOPS = `
+if (argv.includes('decrypt')) {
+  const entries = fs.readFileSync(process.env.FAKE_PLAIN, 'utf8').trim().split('\\n')
+    .map(line => [line.slice(0, line.indexOf(':')), JSON.parse(line.slice(line.indexOf(':') + 2))])
+  console.log(JSON.stringify(Object.fromEntries(entries)))
+}
+else {
+  fs.copyFileSync(argv.at(-1), process.env.FAKE_PLAIN)
+  const configured = fs.readFileSync(argv[argv.indexOf('--config') + 1], 'utf8').match(/age: (.+)/)[1]
+  const recipients = (process.env.SOPS_AGE_RECIPIENTS || configured).split(',')
+  if (process.env.FAKE_EXTRA) recipients.push(process.env.FAKE_EXTRA)
+  console.log(['keystore_base64: ENC[x]', 'sops:',
+    ...(process.env.FAKE_KMS ? ['    kms:', '        - arn: other'] : ['    kms: []']),
+    '    age:',
+    ...recipients.flatMap(r => ['        - recipient: ' + r, '          enc: |', '            armored']),
+    '    mac: ENC[x]', '    version: 3.13.3'].join('\\n'))
+}
+`
+const OWN = `age1pq1${'p'.repeat(1952)}`
+
+/** `app-key` with the three fakes; `OWN` is the daily identity, `PQ_SHAPED` the backup one. */
+function fakeAppKey({ dir, bin, keys, signing }, extra = {}) {
+  fake(bin, 'keytool', FAKE_KEYTOOL)
+  fake(bin, 'age-keygen', FAKE_AGE_KEYGEN)
+  fake(bin, 'sops', FAKE_SOPS)
+  const identities = join(dir, 'keys.txt')
+  writeFileSync(identities, `${OWN}\n`)
+  return signing(['app-key', keys, OWN, PQ_SHAPED, 'Org'], {
+    SOPS_AGE_KEY_FILE: identities, FAKE_PLAIN: join(dir, 'plain'), ...extra,
+  })
+}
+
+test('app-key ignores the recipients of SOPS_ variables', () => sandbox((box) => {
+  const result = fakeAppKey(box, { SOPS_AGE_RECIPIENTS: `age1pq1${'r'.repeat(1952)}` })
+  assert.equal(result.status, 0, result.output)
+  const secrets = readFileSync(join(box.keys, 'fluffmind/app-signing.sops.yaml'), 'utf8')
+  assert.ok(secrets.includes(OWN) && secrets.includes(PQ_SHAPED) && !secrets.includes('r'.repeat(1952)))
+}))
+
+test('app-key writes nothing that another key could open', () => {
+  for (const extra of [{ FAKE_EXTRA: `age1pq1${'r'.repeat(1952)}` }, { FAKE_KMS: '1' }]) {
+    sandbox((box) => {
+      const result = fakeAppKey(box, extra)
+      assert.equal(result.status, 1)
+      assert.match(result.stderr, /it is not written/)
+      assert.ok(!existsSync(join(box.keys, 'fluffmind')))
+      assert.ok(!existsSync(fingerprint(box.root, 'app-signing')))
+    })
+  }
+})
+
+test('Ctrl-C between two tools stops the script and leaves nothing', () => sandbox((box) => {
+  const result = fakeAppKey(box, { FAKE_INTERRUPT: '1' })
+  assert.equal(result.status, 1, result.output)
+  assert.match(result.stderr, /stopped by SIGINT/)
+  assert.ok(!existsSync(join(box.keys, 'fluffmind')))
+}))
+
+test('upload-key writes the public certificate next to its fingerprint', () => sandbox(({ root, bin, gh, signing }) => {
+  fake(bin, 'gh', FAKE_GH)
+  fake(bin, 'keytool', FAKE_KEYTOOL)
+  const result = signing(['upload-key', 'Org'])
+  assert.equal(result.status, 0, result.output)
+  assert.match(readFileSync(join(root, 'android/signing/upload.pem'), 'utf8'), /^-----BEGIN CERTIFICATE-----\n/)
+  assert.deepEqual(readdirSync(gh).sort(), ['ANDROID_UPLOAD_KEYSTORE_BASE64', 'ANDROID_UPLOAD_KEYSTORE_PASSWORD'])
+}))
+
+test('apk refuses a local tag that is not the one of origin', () => sandbox(({ bin, keys, signing }) => {
+  fake(bin, 'git', `console.log(argv[0] === 'rev-parse' ? 'aaa' : process.env.FAKE_ORIGIN)`)
+  for (const origin of ['bbb\trefs/tags/v1.0.0', 'aaa\trefs/tags/v1.0.0\nbbb\trefs/tags/v1.0.0^{}', '']) {
+    assert.match(signing(['apk', 'v1.0.0', keys], { FAKE_ORIGIN: origin }).stderr, /is not origin's/)
+  }
+  // Annotated or not, the same commit passes this check.
+  for (const origin of ['aaa\trefs/tags/v1.0.0', 'ccc\trefs/tags/v1.0.0\naaa\trefs/tags/v1.0.0^{}']) {
+    assert.match(signing(['apk', 'v1.0.0', keys], { FAKE_ORIGIN: origin }).stderr, /app-signing\.sha256 is missing/)
+  }
 }))
 
 test('check-tag accepts only the tag of the version', () => sandbox(({ signing }) => {
@@ -130,6 +222,7 @@ test('check-tag accepts only the tag of the version', () => sandbox(({ signing }
 
 test('apk and check-apk stop without a committed fingerprint', () => sandbox(({ keys, signing }) => {
   assert.match(signing(['check-apk', 'some.apk']).stderr, /app-signing\.sha256 is missing/)
+  // No such local tag.
   assert.match(signing(['apk', 'v0.0.0-rc.1', keys]).stderr, /git failed/)
   assert.match(signing(['apk', 'v2.1.0-beta.1', keys]).stderr, /bash failed/)
 }))
@@ -144,14 +237,18 @@ function makeAppKey({ dir, keys, signing }) {
   const daily = identity('daily.txt')
   const backup = identity('backup.txt')
   const args = ['app-key', keys, daily.recipient, backup.recipient, 'Throwaway']
-  const result = signing(args, { SOPS_AGE_KEY_FILE: daily.file })
+  // A recipient of the maintainer's environment must not get into the file.
+  const stranger = identity('stranger.txt')
+  const result = signing(args, { SOPS_AGE_KEY_FILE: daily.file, SOPS_AGE_RECIPIENTS: stranger.recipient })
   assert.equal(result.status, 0, result.output)
-  return { daily, backup, args, result }
+  return { daily, backup, stranger, args }
 }
 
 test('app-key writes an encrypted key that the daily and the backup identity open', { skip: needs(...JDK, ...AGE) }, () => sandbox((box) => {
-  const { daily, backup, args } = makeAppKey(box)
+  const { daily, backup, stranger, args } = makeAppKey(box)
   const secrets = join(box.keys, 'fluffmind/app-signing.sops.yaml')
+  assert.ok(!readFileSync(secrets, 'utf8').includes(stranger.recipient))
+  assert.equal(readFileSync(secrets, 'utf8').match(/recipient: /g).length, 2)
   assert.match(readFileSync(secrets, 'utf8'), /keystore_base64: ENC\[/)
   assert.match(readFileSync(secrets, 'utf8'), /password: ENC\[/)
   assert.doesNotMatch(readFileSync(secrets, 'utf8'), /BEGIN CERTIFICATE/)
