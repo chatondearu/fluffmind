@@ -49,6 +49,7 @@ on a store.
 | Maintainer, 2026-12-30 | First published version: local notes, export / import, stable signing, attachments, WebDAV / S3 sync on open and on leave. No Git on the phone |
 | Maintainer, 2026-12-30 | 2.0.0 ships without Android; Android in 2.1 |
 | Maintainer, 2026-12-30 | The prototype APK was tried on a phone and works |
+| Maintainer, 2026-12-31 | Nothing of the app's data is copied by Android, **vault notes included**: no cloud backup and no device-to-device transfer. Moving to another phone is export / import, or sync |
 
 Maintainer, 2026-12-30, the numbered choices (cards name them by number):
 
@@ -153,7 +154,7 @@ A remote vault has no export, import or sync target on the phone: those belong t
 - [ ] N5 The target API level meets Play's requirement on the day of submission.
 - [ ] N6 A remote server is reached over HTTPS (or a literal loopback address), as ADR-025 § 6. Its device credential
       and sync secrets stay in the app's private database, and unsaved remote text (O28) in private storage; Android
-      backup stays off.
+      backup and device-to-device transfer stay off.
 
 ## Google Play requirements
 
