@@ -58,8 +58,14 @@ function fake(bin, name, source) {
 // `gh api`, `secret list|set|delete`: secrets are files of FAKE_GH.
 const FAKE_GH = `
 const file = name => process.env.FAKE_GH + '/' + name
-if (argv[0] === 'api') {
-  console.log(JSON.stringify({ protection_rules: process.env.FAKE_UNPROTECTED ? [] : [{ type: 'required_reviewers' }] }))
+if (argv[0] === 'api' && argv[1].endsWith('/deployment-branch-policies')) {
+  console.log(JSON.stringify({ branch_policies: [{ name: 'v*', type: process.env.FAKE_BRANCH_RULE ? 'branch' : 'tag' }] }))
+}
+else if (argv[0] === 'api') {
+  console.log(JSON.stringify({
+    protection_rules: process.env.FAKE_UNPROTECTED ? [] : [{ type: 'required_reviewers' }],
+    deployment_branch_policy: process.env.FAKE_ANY_REF ? null : { custom_branch_policies: true },
+  }))
 }
 else if (argv[1] === 'list') console.log(JSON.stringify(fs.readdirSync(process.env.FAKE_GH).map(name => ({ name }))))
 else if (argv[1] === 'set') {
@@ -99,6 +105,9 @@ test('app-key never overwrites a key or a fingerprint', () => sandbox(({ root, k
 test('upload-key refuses an unprotected environment, existing secrets and an existing fingerprint', () => sandbox(({ root, bin, gh, signing }) => {
   fake(bin, 'gh', FAKE_GH)
   assert.match(signing(['upload-key', 'Org'], { FAKE_UNPROTECTED: '1' }).stderr, /no required reviewer/)
+  for (const rule of ['FAKE_ANY_REF', 'FAKE_BRANCH_RULE']) {
+    assert.match(signing(['upload-key', 'Org'], { [rule]: '1' }).stderr, /the tags v\* only/)
+  }
   writeFileSync(join(gh, 'ANDROID_UPLOAD_KEYSTORE_PASSWORD'), 'kept')
   assert.match(signing(['upload-key', 'Org']).stderr, /not overwriting/)
   assert.equal(readFileSync(join(gh, 'ANDROID_UPLOAD_KEYSTORE_PASSWORD'), 'utf8'), 'kept')

@@ -244,6 +244,12 @@ function uploadKey(...args) {
   if (!environment.protection_rules?.some(rule => rule.type === 'required_reviewers')) {
     throw new Error(`the environment ${ENVIRONMENT} has no required reviewer`)
   }
+  const policies = environment.deployment_branch_policy?.custom_branch_policies
+    ? JSON.parse(gh(['api', `repos/{owner}/{repo}/environments/${ENVIRONMENT}/deployment-branch-policies`])).branch_policies
+    : []
+  if (!policies.length || !policies.every(policy => policy.type === 'tag' && policy.name === 'v*')) {
+    throw new Error(`the environment ${ENVIRONMENT} must accept the tags v* only`)
+  }
   const names = JSON.parse(gh(['secret', 'list', '--env', ENVIRONMENT, '--json', 'name'])).map(secret => secret.name)
   const present = [UPLOAD_KEYSTORE, UPLOAD_PASSWORD].filter(name => names.includes(name))
   if (present.length) throw new Error(`${ENVIRONMENT} already has ${present.join(', ')}, not overwriting it`)
@@ -260,7 +266,14 @@ function uploadKey(...args) {
       writeFingerprint(UPLOAD_ALIAS, key.fingerprint)
     }
     catch (error) {
-      for (const name of set) gh(['secret', 'delete', name, '--env', ENVIRONMENT])
+      for (const name of set) {
+        try {
+          gh(['secret', 'delete', name, '--env', ENVIRONMENT])
+        }
+        catch {
+          console.error(`[android-signing] ${name} is still in ${ENVIRONMENT}: delete it by hand`)
+        }
+      }
       throw error
     }
     return key.fingerprint
@@ -362,6 +375,7 @@ function apk(...args) {
   const out = resolve(outFolder, `fluffmind-android-${version}.apk`)
   refuseExisting(out)
   // Everything that can be missing, before a long build.
+  if (!existsSync(dirname(out))) throw new Error(`no folder ${dirname(out)}`)
   readFingerprint(APP_ALIAS)
   const signer = apksigner()
   if (!existsSync(join(releaseKeys(folder), SECRETS))) throw new Error(`no ${SECRETS} in ${folder}: run app-key first`)

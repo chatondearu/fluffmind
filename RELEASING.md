@@ -146,7 +146,7 @@ be set. On NixOS, Google's build tools need nix-ld.
 
    ```sh
    mkdir -p ~/.config/sops/age
-   age-keygen -pq >> ~/.config/sops/age/keys.txt
+   (umask 077; age-keygen -pq >> ~/.config/sops/age/keys.txt)
    age-keygen -pq -o /path/to/usb/fluffmind-backup-age.txt
    ```
 
@@ -188,7 +188,7 @@ be set. On NixOS, Google's build tools need nix-ld.
    node scripts/android-signing.mjs upload-key "<organisation>"
    ```
 
-   It refuses an environment with no required reviewer, puts
+   It refuses an environment with no required reviewer or open to more than the tags `v*`, puts
    `ANDROID_UPLOAD_KEYSTORE_BASE64` and `ANDROID_UPLOAD_KEYSTORE_PASSWORD` in it, and writes
    `android/signing/upload.sha256`: commit that file before the next tag.
 
