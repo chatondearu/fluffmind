@@ -9,7 +9,7 @@ use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
 use axum::Router;
 use fluffmind_server::config::load_entries;
-use fluffmind_server::server::{router, Config};
+use fluffmind_server::server::{router_with_handle, Config, Handle};
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -18,6 +18,7 @@ struct Env {
     _root: tempfile::TempDir,
     base: PathBuf,
     app: Router,
+    handle: Handle,
 }
 
 const TARGETS: &str = "/api/vaults/notes/sync/targets";
@@ -35,7 +36,7 @@ impl Env {
             format!("[modules]\nenabled = [\"folder\"]\n\n[[vaults]]\nid = \"notes\"\npath = \"../notes\"\nmodules = [\"folder\"]\n{content_roots}"),
         )
         .unwrap();
-        let app = router(Config {
+        let (app, handle) = router_with_handle(Config {
             vaults: load_entries(&base.join("data")).unwrap(),
             data_dir: Some(base.join("data")),
             editable_vaults: true,
@@ -48,6 +49,7 @@ impl Env {
             _root: root,
             base,
             app,
+            handle,
         }
     }
 
@@ -193,6 +195,28 @@ async fn backup_pushes_and_mirrors_deletes_but_never_writes_locally() {
     let outcome = env.run("nas").await;
     assert_eq!(outcome["summary"]["deletedRemote"], 1, "{outcome}");
     assert!(env.read("remote/b.md").is_none());
+}
+
+/// The Android app's runs on open and on leave (card android-6).
+#[tokio::test]
+async fn sync_all_runs_every_target_and_leaves_a_failing_one_to_its_backoff() {
+    let env = Env::new("");
+    env.write("notes/a.md", "# A\n");
+    env.target("nas", "sync", "remote").await;
+    env.target("copy", "backup", "other").await;
+    env.target("late", "backup", "late").await;
+    env.handle.sync_all().await;
+    assert_eq!(files(&env.path("remote")), ["a.md"]);
+    assert_eq!(files(&env.path("other")), ["a.md"]);
+
+    // `late`'s folder exists now: it stays in its failure's backoff, the others run again.
+    std::fs::create_dir_all(env.path("late")).unwrap();
+    env.write("remote/b.md", "# B\n");
+    env.handle.sync_all().await;
+    assert_eq!(env.read("notes/b.md").unwrap(), "# B\n");
+    assert!(files(&env.path("late")).is_empty());
+    // Sync now is the way past the backoff.
+    assert_eq!(env.run("late").await["status"], "ok");
 }
 
 #[tokio::test]

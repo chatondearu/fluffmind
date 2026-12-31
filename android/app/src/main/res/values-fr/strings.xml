@@ -12,4 +12,6 @@
     <string name="save_to">Enregistrer dans…</string>
     <string name="open_failed">Le fichier n’a pas pu être ouvert.</string>
     <string name="no_app">Aucune application de ce téléphone ne peut le faire.</string>
+    <string name="sync_channel">Synchronisation</string>
+    <string name="syncing">Synchronisation de vos notes…</string>
 </resources>

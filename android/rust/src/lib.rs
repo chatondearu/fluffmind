@@ -25,8 +25,8 @@ const PORT: u16 = 8788;
 struct Running {
     url: String,
     store: Store,
-    _handle: Handle,
-    _runtime: Runtime,
+    handle: Handle,
+    runtime: Runtime,
 }
 
 static SERVER: Mutex<Option<Running>> = Mutex::new(None);
@@ -55,6 +55,29 @@ pub fn start(files: &Path) -> Result<Session, String> {
     })
 }
 
+/// The app came to the foreground: every sync target runs, without waiting for it.
+pub fn foreground() {
+    if let Some((handle, runtime)) = running() {
+        runtime.spawn(async move { handle.sync_all().await });
+    }
+}
+
+/// The app is being left: every sync target runs, and this blocks until they ended.
+pub fn leave() {
+    if let Some((handle, runtime)) = running() {
+        runtime.block_on(handle.sync_all());
+        println!("fluffmind: leave: sync runs ended");
+    }
+}
+
+/// The server's handles, taken out of the lock: nothing waits on a run while holding it.
+fn running() -> Option<(Handle, tokio::runtime::Handle)> {
+    let server = SERVER.lock().unwrap_or_else(PoisonError::into_inner);
+    server
+        .as_ref()
+        .map(|r| (r.handle.clone(), r.runtime.handle().clone()))
+}
+
 fn serve(files: &Path, port: u16) -> Result<Running, String> {
     let data = files.join("fluffmind");
     ensure_default_vault(&data, Some(&files.join("vaults/notes")))?;
@@ -81,7 +104,7 @@ fn serve(files: &Path, port: u16) -> Result<Running, String> {
         data_dir: Some(data.clone()),
         editable_vaults: true,
         android: true,
-        // Targets run while the app's process lives (on open and on leave: card android-6).
+        // Targets run while the app's process lives, and on `foreground` / `leave`.
         sync_scheduler: true,
         ..Config::default()
     };
@@ -104,8 +127,8 @@ fn serve(files: &Path, port: u16) -> Result<Running, String> {
     Ok(Running {
         url: format!("http://{addr}/"),
         store,
-        _handle: handle,
-        _runtime: runtime,
+        handle,
+        runtime,
     })
 }
 
@@ -136,6 +159,24 @@ pub extern "system" fn Java_io_github_chatondearu_fluffmind_Native_start<'a>(
         Ok(env.new_string(format!("{}\n{}", session.url, session.cookie))?)
     })
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}
+
+/// `Native.foreground()`; does nothing before `Native.start`.
+#[no_mangle]
+pub extern "system" fn Java_io_github_chatondearu_fluffmind_Native_foreground<'a>(
+    _env: EnvUnowned<'a>,
+    _this: JObject<'a>,
+) {
+    foreground();
+}
+
+/// `Native.leave()`: blocking; does nothing before `Native.start`.
+#[no_mangle]
+pub extern "system" fn Java_io_github_chatondearu_fluffmind_Native_leave<'a>(
+    _env: EnvUnowned<'a>,
+    _this: JObject<'a>,
+) {
+    leave();
 }
 
 /// Why `Native.start` failed: the exception's message.
@@ -221,5 +262,10 @@ mod tests {
         assert_eq!(first.url, second.url);
         ok(call(&second, true, "GET", "/api/notes", ""));
         refused(call(&first, true, "GET", "/api/notes", ""));
+
+        // With no target both return at once; neither touches the session.
+        foreground();
+        leave();
+        ok(call(&second, true, "GET", "/api/notes", ""));
     }
 }

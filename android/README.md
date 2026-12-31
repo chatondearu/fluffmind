@@ -37,7 +37,9 @@ PDF's "Open" offer **Open in…** (another app gets a copy of that one file, not
 ## HTTPS and sync
 
 WebDAV and S3 targets work as on desktop, encrypted ones included. Both modules are allowed on a fresh install; switch
-them on per vault (Settings → Vault → Modules). Targets run while the app is open.
+them on per vault (Settings → Vault → Modules). Targets run while the app is open, when it comes to the foreground and
+when it is left: `SyncService`, a `shortService` foreground service, waits for the page's saves, runs them and stops,
+after 170 s at most.
 
 The server checks certificates with Android's own verifier: the system's authorities, and those you installed on the
 phone (Android's Settings → Security → Install a certificate → CA certificate). Its Kotlin half comes from the
@@ -63,7 +65,7 @@ The release APK and bundle come out unsigned. Signing them: [RELEASING.md](../RE
 
 - `rust/`: the server as a library (`start(files)`), its logs sent to logcat, with tests on the host:
   `cargo test --locked`. Its own Cargo workspace; `RELEASING.md` refreshes its lock with each version.
-- `app/`: the activity, its WebView and the JNI declaration.
+- `app/`: the activity, its WebView, the sync service and the JNI declarations.
 - `check-16kb.sh`: every native library and the package are aligned for 16 KB memory pages.
 - `e2e/smoke.mjs`: the offline check on an emulator; it needs `adb` and one device. It ends by
   exporting the vault through "Save to…", uninstalling, and importing the zip back: run it on a
@@ -73,4 +75,6 @@ The release APK and bundle come out unsigned. Signing them: [RELEASING.md](../RE
 - `e2e/sync.mjs`: HTTPS (a CA installed as a user CA, and one that is not) and WebDAV, S3 and encrypted targets. It
   needs `openssl`, `aws`, `age`, a WebDAV and an S3 server (variables as in `.github/workflows/android.yml`) and an
   emulator that allows `adb root`; it uninstalls the app first.
-- CI runs the three scripts on the `minified` build type: the release build (R8), debuggable.
+- `e2e/leave.mjs`: the sync on open and on leave with two vaults, a process killed mid-run and a run held past the
+  service's limit (about 5 minutes). WebDAV variables only; it uninstalls the app first.
+- CI runs these scripts on the `minified` build type: the release build (R8), debuggable.

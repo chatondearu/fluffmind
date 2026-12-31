@@ -1,8 +1,8 @@
 ---
 title: "feat(android): sync on open and on leave, with a short foreground service"
-status: ready
+status: in-progress
 priority: P2
-updated: 2026-12-30
+updated: 2026-12-31
 blocked_by: [android-5-sync-tls]
 ---
 
@@ -41,3 +41,13 @@ Phone:
 - [ ] Leave the app and check the server: on Wi-Fi, on mobile data, with battery saver on, and offline then online.
 - [ ] A large first run survives leaving the app, or resumes at the next open. Durations written in PRD-055.
 - [ ] What the user sees of the service (notification or task manager) on Android 13+ is written in the guide.
+
+## Notes
+
+- Built: `Handle::sync_all` (`Native.foreground` / `leave`), `SyncService` (170 s on every version, the system's
+  `onTimeout` as a backstop), `__fluffmindClose.save()` / `saved()`; emulator script `android/e2e/leave.mjs`.
+- A target in a failure's backoff is not run by opening or leaving (scope: the engine's backoff applies), so after a
+  leave with no network it waits (10 min, doubling) unless the app's process was restarted or Sync now is used.
+- The guide's section (`apps/docs/guide/sync.md` § On Android) describes the service from Android's documented
+  behaviour: the phone check confirms it or corrects it.
+- Phone, besides the criteria above: an edit made just before swiping the app from the recents is kept.

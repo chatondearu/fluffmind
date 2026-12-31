@@ -15,7 +15,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 import { _android as android, expect } from '@playwright/test'
 
-import { adb, airplaneMode, dumpLogs, files, launch, onDisk, PKG, shooter, stop } from './device.mjs'
+import { adb, airplaneMode, dumpLogs, files, launch, onDisk, PKG, shooter, stop, webdavFolder } from './device.mjs'
 
 const [apk, shots = 'android-smoke'] = process.argv.slice(2)
 assert(apk, 'usage: sync.mjs <apk> [screenshot folder]')
@@ -87,18 +87,7 @@ async function installUserCa (pem) {
 }
 
 // ── The far sides, read and written as another device would. ──
-const davAuth = { authorization: `Basic ${Buffer.from(`${DAV.user}:${DAV.password}`).toString('base64')}` }
-async function webdav (folder) {
-  const base = `${DAV.url}${folder}/`
-  assert.equal((await fetch(base, { method: 'MKCOL', headers: davAuth })).status, 201, 'MKCOL')
-  return {
-    write: async (name, body) => assert((await fetch(base + name, { method: 'PUT', headers: davAuth, body })).ok, `PUT ${name}`),
-    read: async (name) => {
-      const answer = await fetch(base + name, { headers: davAuth })
-      return answer.ok ? Buffer.from(await answer.arrayBuffer()) : null
-    },
-  }
-}
+const webdav = folder => webdavFolder(DAV, folder)
 function s3 (prefix) {
   const aws = (args, input) => execFileSync('aws', ['--endpoint-url', S3.endpoint, 's3', ...args], {
     input,

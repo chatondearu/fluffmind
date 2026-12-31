@@ -16,7 +16,7 @@ import {
 } from '../utils/note-autosave'
 import type { WrittenFrontmatter } from '../utils/note-source'
 import { remoteFailure, type RemoteFailure } from '../utils/remotes'
-import { onWindowClose } from '../utils/window-close'
+import { lastSave, onWindowClose } from '../utils/window-close'
 import { i18n } from './useLocale'
 import { onNoteOpen } from './useOpenNotes'
 import { useRemoteRetry } from './useRemoteRetry'
@@ -252,7 +252,7 @@ export function useNoteAutosave(options: {
 
   if (getCurrentInstance()) {
     onBeforeUnmount(() => {
-      void persist()
+      lastSave(flush())
     })
   }
 

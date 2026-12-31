@@ -3,7 +3,7 @@ import type { Ref } from 'vue'
 import { computed, getCurrentInstance, onBeforeUnmount, ref, watch } from 'vue'
 
 import { remoteFailure, type RemoteFailure } from '../utils/remotes'
-import { onWindowClose } from '../utils/window-close'
+import { lastSave, onWindowClose } from '../utils/window-close'
 import { i18n } from './useLocale'
 import { onNoteOpen } from './useOpenNotes'
 import { useRemoteRetry } from './useRemoteRetry'
@@ -117,7 +117,7 @@ export function useBoardAutosave(options: {
   }
 
   watchDebounced(options.file, () => void persist(), { debounce: DEBOUNCE_MS, maxWait: MAX_WAIT_MS, deep: true })
-  if (getCurrentInstance()) onBeforeUnmount(() => void persist())
+  if (getCurrentInstance()) onBeforeUnmount(() => lastSave(flush()))
   // A failed write (a 409 included) keeps its edits: the window's close asks first.
   onWindowClose({ flush, unsaved: () => status.value === 'error' || dirty.value })
   onNoteOpen({ vault: options.vault, id: () => options.id, flush, unsaved: () => inFlight || status.value === 'error' || dirty.value, hash: () => hash })

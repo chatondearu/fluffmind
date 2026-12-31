@@ -917,7 +917,9 @@ pub fn router(config: Config) -> Result<Router, String> {
     router_with_handle(config).map(|(router, _)| router)
 }
 
-/// The running server's state, for the process that serves it (`service::supervise`).
+/// The running server's state, for the process that serves it (`service::supervise`, the
+/// Android app).
+#[derive(Clone)]
 pub struct Handle(Shared);
 
 impl Handle {
@@ -925,6 +927,26 @@ impl Handle {
     /// requests still holding its vault finish.
     pub fn close_vaults(&self) {
         self.0.install_vaults(Vaults::default());
+    }
+
+    /// Runs every vault's sync targets now and returns once they ended, as the Android app does
+    /// when it comes to the foreground and when it is left (PRD-055 O1). A target that is
+    /// stopped or backing off is left to its schedule and one whose module is off does not run.
+    /// A run already going is waited for, then the target runs again, for what changed since
+    /// that run began (`engine::asked`). Dropping the future never cuts a run.
+    pub async fn sync_all(&self) {
+        let mut runs = Vec::new();
+        for entry in self.0.vault_entries() {
+            for target in &entry.sync {
+                let (state, vault, target) = (self.0.clone(), entry.id.clone(), target.id.clone());
+                runs.push(tokio::spawn(async move {
+                    crate::sync::engine::asked(&state, &vault, &target).await
+                }));
+            }
+        }
+        for run in runs {
+            let _ = run.await;
+        }
     }
 
     /// The server stops: every vault's pending changes are committed, with no network call.

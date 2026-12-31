@@ -41,6 +41,8 @@ pub struct Timing {
     stopped: bool,
     last_manual: Option<Instant>,
     manual_gap: Duration,
+    /// When the last run began.
+    started: Option<Instant>,
 }
 
 impl Timing {
@@ -55,6 +57,7 @@ impl Timing {
             stopped: false,
             last_manual: None,
             manual_gap,
+            started: None,
         }
     }
 
@@ -101,6 +104,19 @@ impl Timing {
             }
             Ended::Stopped => self.stopped = true,
         }
+    }
+
+    /// A run begins.
+    pub fn started(&mut self, now: Instant) {
+        self.started = Some(now);
+    }
+
+    /// Whether a run asked from outside the schedule at `asked` (`Handle::sync_all`) still has
+    /// to go: not stopped, not inside a failure's backoff, and none began since.
+    pub fn wanted(&self, asked: Instant, now: Instant) -> bool {
+        !self.stopped
+            && (self.failures == 0 || self.next <= now)
+            && self.started.is_none_or(|at| at < asked)
     }
 
     /// The target's settings or credentials changed (or its interval): due again at once.
@@ -282,8 +298,16 @@ mod tests {
     fn failures_back_off_and_credentials_stop_the_target() {
         let t0 = Instant::now();
         let mut t = timing(t0);
+        assert!(t.wanted(t0, t0));
+        // A run that began since it was asked for has done the work.
+        t.started(t0 + MIN);
+        assert!(!t.wanted(t0, t0 + MIN));
+        assert!(t.wanted(t0 + 2 * MIN, t0 + 2 * MIN));
         t.finished(t0, Ended::Failed);
         assert_eq!(t.due(), Some(t0 + 10 * MIN));
+        // A backoff holds against the app asking too.
+        assert!(!t.wanted(t0 + 9 * MIN, t0 + 9 * MIN));
+        assert!(t.wanted(t0 + 10 * MIN, t0 + 10 * MIN));
         t.finished(t0, Ended::Failed);
         assert_eq!(t.due(), Some(t0 + 20 * MIN));
         // Writes do not shorten a backoff.
@@ -297,6 +321,7 @@ mod tests {
         assert_eq!(t.due(), Some(t0 + 5 * MIN));
         // 401 / 403: nothing runs by itself, writes included, until the settings change.
         t.finished(t0, Ended::Stopped);
+        assert!(!t.wanted(t0 + 24 * 60 * MIN, t0 + 24 * 60 * MIN));
         t.touched(t0);
         assert_eq!(t.due(), None);
         t.reset(t0 + MIN, 5 * MIN);

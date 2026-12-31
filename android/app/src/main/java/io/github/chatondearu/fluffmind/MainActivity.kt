@@ -18,6 +18,7 @@ import android.os.SystemClock
 import android.os.ext.SdkExtensions
 import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.util.Log
 import android.view.ViewGroup.LayoutParams
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -44,6 +45,8 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /** `packages/editor-blocks/src/loopback.ts`'s hosts, as the WebView writes them in a URL. */
@@ -208,8 +211,54 @@ class MainActivity : Activity() {
 
     /** The app may be closed from the recents at any time now: save what the editor holds. */
     override fun onPause() {
-        web.evaluateJavascript("window.__fluffmindClose?.start()", null)
+        save()
         super.onPause()
+    }
+
+    private fun save() = web.evaluateJavascript("window.__fluffmindClose?.save()", null)
+
+    /** Brings the other devices' changes; the page hears of them from its event stream. */
+    override fun onStart() {
+        super.onStart()
+        // Whether this activity knows its server yet or not: a new one of a living process
+        // does not, and its server is running. Does nothing before the server exists.
+        thread { Native.foreground() }
+    }
+
+    /**
+     * Sends the phone's changes (card android-6): the editor saves first, and the service is
+     * started now, while the system still allows it.
+     */
+    override fun onStop() {
+        super.onStop()
+        if (server == null) return
+        // Again: a keyboard may have committed its text since `onPause`.
+        save()
+        val saved = CountDownLatch(1)
+        SyncService.pageSaved = saved
+        try {
+            startForegroundService(Intent(this, SyncService::class.java))
+        } catch (e: IllegalStateException) {
+            // Refused (the app is not seen as on screen any more): run without it.
+            Log.w("fluffmind", "leave: no service: ${e.message}")
+            thread {
+                saved.await(SAVE_WAIT_MS, TimeUnit.MILLISECONDS)
+                Native.leave()
+            }
+        }
+        whenSaved(saved, SystemClock.elapsedRealtime() + SAVE_WAIT_MS)
+    }
+
+    /** Counts `saved` down once the page has no save in flight, or is gone. */
+    private fun whenSaved(saved: CountDownLatch, until: Long) {
+        if (isDestroyed) return saved.countDown()
+        web.evaluateJavascript("window.__fluffmindClose?.saved() ?? true") {
+            if (it == "true") {
+                saved.countDown()
+            } else if (SystemClock.elapsedRealtime() < until) {
+                frame.postDelayed({ whenSaved(saved, until) }, 100)
+            }
+        }
     }
 
     @SuppressLint("GestureBackNavigation")
@@ -217,6 +266,8 @@ class MainActivity : Activity() {
     override fun onBackPressed() = back()
 
     override fun onDestroy() {
+        // Nothing left to wait for: the leave run must not hang on a page that is gone.
+        SyncService.pageSaved?.countDown()
         frame.removeAllViews()
         web.destroy()
         super.onDestroy()

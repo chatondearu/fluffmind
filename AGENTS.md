@@ -769,7 +769,10 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   class Java code never names (reached from Rust) needs a keep rule in `app/proguard-rules.pro`. HTTPS
   uses `rustls-platform-verifier`, initialised in `Native.start`; its AAR version follows `android/rust/Cargo.lock`
   and its hashes are in `android/gradle/verification-metadata.xml` (card android-5). The app turns the
-  sync scheduler on and allows `webdav` / `s3` once (`config::ensure_default_modules`). See `android/README.md`.
+  sync scheduler on and allows `webdav` / `s3` once (`config::ensure_default_modules`). Every target also runs on
+  open and on leave (card android-6): `Native.foreground` / `Native.leave` → `Handle::sync_all` (a stopped or
+  backing-off target is skipped); leaving saves the page first (`__fluffmindClose.save()` / `saved()`), inside
+  `SyncService` (`shortService`, 170 s at most). See `android/README.md`.
 - `packages/editor-blocks` — the block editor; `packages/kanban` — board parsing. The agent
   CLI is the binary's (`fluffmind note …`, `cli.rs`).
 
