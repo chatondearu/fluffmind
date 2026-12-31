@@ -1,8 +1,8 @@
 ---
 title: "feat(android): HTTPS from the server, WebDAV and S3 targets on the phone"
-status: ready
+status: in-progress
 priority: P2
-updated: 2026-12-30
+updated: 2026-12-31
 blocked_by: [android-1-product-project]
 ---
 
