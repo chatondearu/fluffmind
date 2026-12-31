@@ -228,6 +228,9 @@ pub struct Config {
     /// The most bytes one delete keeps in the trash (`history::trash::TRASH_CAP` when unset;
     /// tests lower it).
     pub trash_cap: Option<u64>,
+    /// The server runs inside the Android app (ADR-037): `/api/session` says so, and the SPA
+    /// hides what cannot work on a phone (PRD-055 O11). Nothing else changes.
+    pub android: bool,
 }
 
 /// A change made through this API, sent on `GET /core/v1/events`. `change` is
@@ -282,6 +285,7 @@ pub(crate) struct AppState {
     agent_service: Option<Arc<crate::service::AgentService>>,
     cli_path: Option<crate::cli_path::CliPath>,
     menu_entry: Option<crate::appimage::MenuEntry>,
+    android: bool,
     /// This data dir's instance id (`fluffmind.db`): the writer marker names it (ADR-034 § 5).
     pub(crate) instance: Option<String>,
     /// No vault may be this folder, a parent of it or inside it (`check_roots`).
@@ -1138,6 +1142,7 @@ pub(crate) fn state(config: Config) -> Result<Shared, String> {
         agent_service: config.agent_service,
         cli_path: config.cli_path,
         menu_entry: config.menu_entry,
+        android: config.android,
         instance,
         data_dir: config.data_dir,
         token: config.token,
@@ -1677,7 +1682,8 @@ pub(crate) fn vault(state: &AppState, id: &str) -> Result<Arc<Vault>, ApiError> 
 /// onboarding), and in team mode the signed-in account. Outside team mode also (UI-9)
 /// `loopback` (a PIN may lock it), `lockEditable` (`PUT /api/lock` may set the lock) and,
 /// for a PIN, `pinLength`; `remotes: true` where `/api/remotes` exists (RS5: Settings → Servers),
-/// never to a device credential (as `list_vaults`: another machine's app does not relay here).
+/// never to a device credential (as `list_vaults`: another machine's app does not relay here);
+/// `android: true` inside the Android app (`Config::android`).
 async fn session(
     State(state): State<Shared>,
     member: Option<Extension<Member>>,
@@ -1706,6 +1712,9 @@ async fn session(
     // The AppImage only: the SPA asks `/api/system/menu-entry` where this is set.
     if state.menu_entry().is_some() && auth::device_token(&headers).is_none() {
         body["menuEntry"] = json!(true);
+    }
+    if state.android {
+        body["android"] = json!(true);
     }
     Json(body)
 }

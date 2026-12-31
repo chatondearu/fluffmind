@@ -199,6 +199,35 @@ try {
   adb('reverse', '--remove', 'tcp:18789')
   other.close()
 
+  // Card android-7: screenshots of the vault home, a note and each Settings section, which
+  // show nothing that cannot work on a phone.
+  const open = async (to) => {
+    await page.goto(new URL(to, page.url()).href)
+    await expect(page.getByRole('main')).toBeVisible()
+    await sleep(1500)
+  }
+  await open('/v/notes')
+  shot('ui-home')
+  await open('/v/notes/n/index')
+  shot('ui-note')
+  await page.getByRole('button', { name: 'Open sidebar' }).click()
+  await expect(page.getByRole('button', { name: 'Lock', exact: true })).toHaveCount(0)
+  await sleep(500)
+  shot('ui-drawer')
+  const sections = page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link')
+  for (const [name, to] of [
+    ['appearance', '/settings/appearance'],
+    ['vault', '/settings/vault?vault=notes'],
+    ['vault-sync', '/settings/vault?vault=notes&tab=sync'],
+    ['vault-modules', '/settings/vault?vault=notes&tab=modules'],
+    ['modules', '/settings/modules'],
+    ['servers', '/settings/servers'],
+  ]) {
+    await open(to)
+    await expect(sections).toHaveText(['Appearance', 'Vault', 'Modules', 'Servers'])
+    shot(`ui-settings-${name}`)
+  }
+
   // Back goes to the previous page. A force stop leaves no page to go back to.
   await stop()
   page = await launch()

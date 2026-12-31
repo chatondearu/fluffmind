@@ -8,6 +8,7 @@ import { MOD, recentNotes } from '../../composables/useShell'
 import { endSession } from '../../composables/useVaults'
 import { hasHistory } from '../../utils/history'
 import { slugifyNoteId } from '../../utils/note-document'
+import { showsGit } from '../../utils/platform'
 import { availableCommands, folderPaths, groupKey, paletteItems, type CommandId, type PaletteItem, type SearchHit } from '../../utils/palette'
 import { statusKey } from '../../utils/remotes'
 import { isBoard, vaultTags } from '../../utils/shell'
@@ -22,7 +23,7 @@ const { t } = useI18n()
 const toast = useToast()
 const { request, open, close } = usePalette()
 const shell = useShell()
-const { vaultId: vault, vaults, current, readOnly, lockable, team, admin, canAddVault } = useVaults()
+const { vaultId: vault, vaults, current, readOnly, lockable, team, admin, canAddVault, android, session } = useVaults()
 const history = useHistoryPanel()
 const { toggle: toggleTheme } = useTheme()
 const { data } = useVaultNotes(vault)
@@ -82,6 +83,7 @@ const commands = computed(() => availableCommands({
   canAddVault: canAddVault.value,
   history: !!shell.currentNote.value && hasHistory(current.value),
   trash: hasHistory(current.value),
+  git: showsGit(session.value, current.value),
 }).map(id => ({ id, ...COMMANDS.value[id] })))
 
 const notes = computed(() => data.value?.notes ?? [])
@@ -145,7 +147,7 @@ const placeholder = computed(() => mode.value === 'all' ? t('palette.placeholder
 const remote = computed(() => vaults.value.some(v => v.server))
 function heading(item: PaletteItem) {
   if (item.kind !== 'vault' || !remote.value) return GROUPS.value[item.group]
-  return item.server ? item.server.name : t('remotes.thisComputer')
+  return item.server ? item.server.name : t(android.value ? 'phone.remotes.thisComputer' : 'remotes.thisComputer')
 }
 
 function label(item: PaletteItem) {

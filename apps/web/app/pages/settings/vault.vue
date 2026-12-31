@@ -18,7 +18,7 @@ const toast = useToast()
 const route = useRoute()
 const router = useRouter()
 const mobile = useMobile()
-const { vault, team, admin, session } = await useSettings()
+const { vault, team, admin, session, android } = await useSettings()
 
 // Tabs (PRD-050 B9a): General · Synchronisation · Modules, kept in `?tab=` so a link opens it.
 type Tab = 'general' | 'sync' | 'modules'
@@ -63,7 +63,8 @@ const templates = ref(vault.value?.templates ?? 'templates')
 // vault's stays read-only here, as does a `--vault` server's.
 const templatesEditable = computed(() => owner.value && listed?.editable !== false)
 const { status: snapshot, label: snapshotLabel } = useSnapshotStatus(id.value)
-if (!server)
+// The phone's own vaults have no Git (`showsGit`): nothing about it is asked or shown.
+if (!server && !android.value)
   snapshot.value = (await $fetch<{ snapshot?: SnapshotStatus }>(vaultApi(id.value, 'sync-status')).catch(() => null))?.snapshot
 const git = ref(entry.value?.git ?? snapshot.value?.mode ?? 'off')
 const hasGit = computed(() => session.value?.git !== false)
@@ -73,7 +74,7 @@ const removing = ref(false)
 
 // A GitHub vault (github.rs, vault owners): its repository, updates and deploy key. A Git
 // `sync` vault without GitHub gets a status too (`remote` null): its branch writer and Claim.
-const github = ref(owner.value ? await fetchGithubStatus(id.value) : null)
+const github = ref(owner.value && !android.value ? await fetchGithubStatus(id.value) : null)
 
 const notice = computed(() => {
   if (!owner.value) return t('settings.vault.ownerOnly')
@@ -224,7 +225,7 @@ async function remove() {
           <SettingsVaultTransfer :vault="id" :name="vault?.name ?? id" :can-import="vault?.role !== 'read'" />
 
           <!-- Agent access is app-wide since card A4 (PRD-052 § 5): this only links there. -->
-          <template v-if="owner">
+          <template v-if="owner && !android">
             <h2>{{ t('settings.agents.title') }}</h2>
             <p class="help">
               {{ t('settings.vault.agentsHelp') }}
@@ -269,10 +270,10 @@ async function remove() {
           :vault="id"
           :role="vault?.role"
           :remote="!!server"
-          :git="{ tone: statusTone, label: statusText, mode: git }"
+          :git="android ? null : { tone: statusTone, label: statusText, mode: git }"
           :github="!!github?.remote"
         >
-          <template #git>
+          <template v-if="!android" #git>
             <h2>{{ t('settings.vault.git') }}</h2>
             <p class="help">
               {{ t('settings.vault.gitHelp') }}

@@ -11,6 +11,7 @@ const props = defineProps<{ vault: string }>()
 
 const { t } = useI18n()
 const show = useSpecialFolders(() => props.vault)
+const { android } = useVaults()
 </script>
 
 <template>
@@ -18,7 +19,7 @@ const show = useSpecialFolders(() => props.vault)
     <FluffmindCheckbox
       v-model="show"
       :label="t('settings.vault.specialFolders')"
-      :help="t('settings.vault.specialFoldersHelp')"
+      :help="t(android ? 'phone.settings.vault.specialFoldersHelp' : 'settings.vault.specialFoldersHelp')"
     />
   </div>
 </template>

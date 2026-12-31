@@ -572,6 +572,49 @@
       "vaults": "Changer de vault"
     }
   },
+  "phone": {
+    "editor": {
+      "file": {
+        "deleteBody": "{path} quitte le vault. Les notes qui l’affichent gardent leur ligne."
+      }
+    },
+    "onboarding": {
+      "pathHelpSolo": "Un dossier sur ce téléphone.",
+      "step1": "Ajouter un vault"
+    },
+    "remotes": {
+      "thisComputer": "Ce téléphone"
+    },
+    "settings": {
+      "appearance": {
+        "languageHelp": "S’applique tout de suite, sur ce téléphone."
+      },
+      "modules": {
+        "networkHelp": "Il accède au réseau ou à ce téléphone."
+      },
+      "servers": {
+        "credentials": "Les données FluffMind de ce téléphone contiennent désormais une connexion à chaque serveur : elle les ouvre tant que vous n’avez pas déconnecté cette application sur le serveur.",
+        "intro": "Ouvrez ici les vaults d’autres serveurs FluffMind, à côté de ceux de ce téléphone. Vous vous connectez une fois avec votre mot de passe sur ce serveur : cette application garde une connexion pour ce téléphone seulement, jamais le mot de passe.",
+        "reason": {
+          "offline": "Impossible de joindre ce serveur : il est hors ligne, trop lent, ou ce téléphone ne fait pas confiance à son certificat."
+        },
+        "removeDescription": "Ses vaults quittent cette application et ce téléphone y est déconnecté. Rien ne change sur le serveur."
+      },
+      "vault": {
+        "specialFoldersHelp": "Affiche les dossiers attachments et le dossier des modèles dans l’arborescence. Désactivé, ils sont masqués avec leur contenu ; tous les autres dossiers restent. Gardé sur ce téléphone seulement."
+      }
+    },
+    "shell": {
+      "delete": {
+        "description": "Cela supprime {path} du dossier du vault."
+      }
+    },
+    "tree": {
+      "deleteFolder": {
+        "description": "{notes} et {files} dans {path} seront supprimés."
+      }
+    }
+  },
   "remotes": {
     "refused": "{reason} : rien n’a changé.",
     "signInAgain": "Se reconnecter",
@@ -1299,6 +1342,7 @@
     "signOut": "Se déconnecter",
     "signingOut": "Déconnexion…",
     "snapshotStatus": "État des instantanés Git",
+    "syncStatus": "État de la synchronisation",
     "syncNow": "Synchroniser maintenant",
     "syncNowTitle": "Enregistrer un instantané maintenant (commit et push)",
     "syncWait": "Réessayez dans {n} s",

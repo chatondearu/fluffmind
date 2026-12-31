@@ -418,6 +418,16 @@ a class in `server.rs::need` and a row in its route-table tests.
   render from its schema with `SettingsSchemaForm` (DESIGN.md `schema-form`): a `secret` is
   write-only, `(set)` + Change, never a value. Types and helpers: `utils/modules.ts` (tests).
 
+## Android app (PRD-055 O11, card android-7)
+
+- `/api/session` says `android` inside the app: offer nothing that cannot work on a phone (Git,
+  agents and the CLI, public links, lock and devices), through `useVaults().android`, `lockable`
+  (false there) and `utils/platform.ts` (`showsGit`: a remote server's vault keeps its Git;
+  `PHONE_HIDDEN_SECTIONS`). A new control of those kinds takes the same gate.
+- A message naming "this computer" or Git that a phone shows has a variant under `phone.` at
+  the same path (`platform.test.ts`).
+- Browser check: `e2e/parity/android-ui.spec.ts` adds the flag to the session's answer.
+
 ## Remote servers (PRD-045 RS5)
 
 - A remote server's vault has the id `<server>~<vault>` and `server: { id, name, origin }`,

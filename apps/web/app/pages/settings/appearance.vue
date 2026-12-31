@@ -13,6 +13,7 @@ const { preference, setPreference } = useTheme()
 const { locale, setLocale } = useLocale()
 const noteWidth = useNoteWidth()
 const viewMode = useViewMode(useVaultId())
+const { android } = useVaults()
 
 const themes: ThemePreference[] = ['system', 'light', 'dark']
 const themeLabel = (theme: ThemePreference) => ({
@@ -37,7 +38,7 @@ const rows = computed<Row[]>(() => [
   },
   {
     title: t('appearance.language.label'),
-    help: t('settings.appearance.languageHelp'),
+    help: t(android.value ? 'phone.settings.appearance.languageHelp' : 'settings.appearance.languageHelp'),
     value: locale.value,
     options: LOCALES.map(code => ({ value: code, label: localeLabel(code), lang: code })),
     set: v => setLocale(v as Locale),

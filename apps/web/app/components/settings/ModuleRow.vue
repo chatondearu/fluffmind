@@ -9,6 +9,7 @@ import type { ModuleInfo } from '../../utils/modules'
 defineProps<{ module: ModuleInfo, on: boolean, disabled?: boolean, describedby?: string }>()
 const emit = defineEmits<{ toggle: [on: boolean] }>()
 const { t } = useI18n()
+const { android } = useVaults()
 </script>
 
 <template>
@@ -16,7 +17,7 @@ const { t } = useI18n()
     <div>
       <div class="setting-title">
         {{ t(`${module.i18nPrefix}.name`) }}
-        <span v-if="module.network" class="tag" data-c="orange" :title="t('settings.modules.networkHelp')">{{ t('settings.modules.network') }}</span>
+        <span v-if="module.network" class="tag" data-c="orange" :title="t(android ? 'phone.settings.modules.networkHelp' : 'settings.modules.networkHelp')">{{ t('settings.modules.network') }}</span>
       </div>
       <p class="help">
         {{ t(`${module.i18nPrefix}.description`) }}

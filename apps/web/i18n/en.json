@@ -572,6 +572,49 @@
       "vaults": "Switch to vault"
     }
   },
+  "phone": {
+    "editor": {
+      "file": {
+        "deleteBody": "{path} leaves the vault. Notes that show it keep their line."
+      }
+    },
+    "onboarding": {
+      "pathHelpSolo": "A folder on this phone.",
+      "step1": "Add a vault"
+    },
+    "remotes": {
+      "thisComputer": "This phone"
+    },
+    "settings": {
+      "appearance": {
+        "languageHelp": "Applies at once, on this phone."
+      },
+      "modules": {
+        "networkHelp": "It reaches the network or this phone."
+      },
+      "servers": {
+        "credentials": "This phone’s FluffMind data now holds a sign-in for each server: it opens them until you sign this app out on the server.",
+        "intro": "Open the vaults of other FluffMind servers here, next to this phone’s. You sign in once with your password on that server: this app keeps a sign-in for this phone only, never the password.",
+        "reason": {
+          "offline": "Cannot reach this server: it is offline, too slow, or this phone does not trust its certificate."
+        },
+        "removeDescription": "Its vaults leave this app and this phone is signed out of it. Nothing changes on the server."
+      },
+      "vault": {
+        "specialFoldersHelp": "Shows the attachments folders and the templates folder in the file tree. Off hides them and what they hold; every other folder stays. Kept on this phone only."
+      }
+    },
+    "shell": {
+      "delete": {
+        "description": "This deletes {path} from the vault folder."
+      }
+    },
+    "tree": {
+      "deleteFolder": {
+        "description": "{notes} and {files} in {path} will be deleted."
+      }
+    }
+  },
   "remotes": {
     "refused": "{reason}: nothing changed.",
     "signInAgain": "Sign in again",
@@ -1299,6 +1342,7 @@
     "signOut": "Sign out",
     "signingOut": "Signing out…",
     "snapshotStatus": "Git snapshot status",
+    "syncStatus": "Sync status",
     "syncNow": "Sync now",
     "syncNowTitle": "Save a snapshot now (commit and push)",
     "syncWait": "Try again in {n} s",

@@ -35,6 +35,11 @@ describe('availableCommands', () => {
     expect(availableCommands({ ...solo, team: true, admin: true })).toContain('invite')
   })
 
+  it('has no Snapshot now on a vault without Git (a phone\'s own)', () => {
+    expect(availableCommands(solo)).toContain('snapshot')
+    expect(availableCommands({ ...solo, git: false })).not.toContain('snapshot')
+  })
+
   it('has no New note on a read-only vault', () => {
     expect(availableCommands({ ...solo, readOnly: true })).not.toContain('newNote')
     expect(availableCommands(solo)[0]).toBe('newNote')
