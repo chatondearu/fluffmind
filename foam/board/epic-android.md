@@ -35,7 +35,8 @@ O1–O32 are decided and the maintainer approved PRD-055 on 2026-12-30: cards ar
 | 8 | [[android-10-vaults]] | 3, 7 | add, switch, remove | switching on a small screen |
 | 9 | [[android-11-remote-servers]] | 5, 6, 7 | a second instance as the server | real server, mobile data |
 | 10 | [[android-8-privacy-docs]] | 3–7, 10, 11 | docs build, licences page | legal statements |
-| 11 | [[android-9-play-release]] | 0, 2–8, 10, 11 | release jobs | Console, phone pass |
+| 16 | [[android-16-sync-tls-review-minors]] | 5 | far-side asserts, wrong host name | device-to-device transfer |
+| 11 | [[android-9-play-release]] | 0, 2–8, 10, 11, 16 | release jobs | Console, phone pass |
 
 ## Acceptance
 
