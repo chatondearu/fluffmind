@@ -1,6 +1,6 @@
 ---
 title: "fix(android): review minors of HTTPS and sync on the phone (PR 446)"
-status: in-progress
+status: review
 priority: P2
 updated: 2026-12-31
 ---
@@ -46,5 +46,5 @@ Settle the findings of the review of PR 446 before the app is published on Googl
 
 ## Acceptance
 
-- [ ] Device-to-device transfer: shown not to copy `fluffmind.db`, or excluded by `dataExtractionRules`; write which.
-- [ ] Each non-blocking finding is fixed (with a test where it is code), or closed here with why it stays.
+- [x] Device-to-device transfer: shown not to copy `fluffmind.db`, or excluded by `dataExtractionRules`; write which.
+- [x] Each non-blocking finding is fixed (with a test where it is code), or closed here with why it stays.
