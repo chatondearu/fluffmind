@@ -34,6 +34,19 @@ repository is public. The method follows the maintainer's nomorecallcenter proje
 9. **Test builds** (O31): there is no stable debug key. CI debug APKs keep a new key each run, so one does not install
    over another; a test that must keep its notes uses Play internal testing or an APK the maintainer signs.
 
+Settled while building it (maintainer, 2026-12-31, [[../board/android-2-signing-bundle|android-2]]):
+
+- **Recipients**: two post-quantum ones, the maintainer's daily identity and an offline backup one. The encrypted file
+  is `fluffmind/app-signing.sops.yaml` of `chatondearu/release-keys`.
+- **Keys**: both RSA 4096, valid 10950 days, `CN=FluffMind, O=<organisation>`, aliases `app-signing` and `upload`. The
+  upload key has no copy outside the environment's secrets.
+- **Names**: environment `play-signing`; secrets `ANDROID_UPLOAD_KEYSTORE_BASE64` and
+  `ANDROID_UPLOAD_KEYSTORE_PASSWORD`; fingerprints in `android/signing/`.
+- **Versions**: an Android build takes `X.Y.Z` and `X.Y.Z-rc.N` (N 1 to 98) only (O21).
+- **GitHub Release**: releases are immutable, so once `android/signing/app-signing.sha256` is committed the release
+  workflow leaves a draft; the maintainer attaches the APK and publishes.
+- **Tools**: `sops` 3.13.3 and `age` 1.3.2 (`mise.toml`).
+
 ## Alternatives considered
 
 | Alternative | Why rejected |

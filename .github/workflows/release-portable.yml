@@ -375,4 +375,10 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" release-assets/* --draft --verify-tag \
             --title "Fluffmind $VERSION" --notes-file release-notes.md --prerelease="$PRERELEASE"
-          gh release edit "$GITHUB_REF_NAME" --draft=false
+          # With an app signing key, the maintainer adds the Android APK they sign, then
+          # publishes (RELEASING.md § Android).
+          if [[ -f android/signing/app-signing.sha256 ]]; then
+            echo "::notice::$GITHUB_REF_NAME is left as a draft: attach the APK, then publish it"
+          else
+            gh release edit "$GITHUB_REF_NAME" --draft=false
+          fi
