@@ -124,8 +124,8 @@ jobs:
       - name: Hashes of the certificate verifier's files
         if: always()
         run: |
-          if [ -d ~/.gradle/caches/modules-2/files-2.1/rustls ]; then
-            find ~/.gradle/caches/modules-2/files-2.1/rustls -type f -exec sha256sum {} + |
+          if [ -d ~/.gradle/caches/modules-2/files-2.1/org.rustls ]; then
+            find ~/.gradle/caches/modules-2/files-2.1/org.rustls -type f -exec sha256sum {} + |
               sed "s|$HOME/.gradle/caches/modules-2/files-2.1/||" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 

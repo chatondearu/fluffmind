@@ -47,7 +47,7 @@ Added 2026-12-30 (maintainer's decisions, [[../prd/PRD-055-android-app|PRD-055]]
 
 Added 2026-12-31 (card [[../board/android-5-sync-tls|android-5]], maintainer's choice). § 10 is Android's own
 verifier (`rustls-platform-verifier`). Its Kotlin half is published only in its authors' Maven repository on GitHub:
-Gradle asks it for the group `rustls` alone and checks the AAR and POM against the SHA-256 of
+Gradle asks it for the group `org.rustls` alone and checks the AAR and POM against the SHA-256 of
 `android/gradle/verification-metadata.xml`. Not chosen: a copy of the source in `android/`; the repository unchecked.
 
 Added 2026-12-30 (card [[../board/android-12-loopback-cookie|android-12]], maintainer chose the WebKit rule).

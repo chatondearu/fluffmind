@@ -61,7 +61,7 @@ kotlin {
 }
 
 dependencies {
-    implementation("rustls:rustls-platform-verifier:$verifierVersion")
+    implementation("org.rustls:rustls-platform-verifier:$verifierVersion")
 }
 
 tasks.named("preBuild") { dependsOn(launcherIcon) }
