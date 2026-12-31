@@ -66,7 +66,7 @@ its conflicts; merge and delete the copy.
 
 Besides the rules above, every target of every vault runs when you open the app (or come back to
 it) and when you leave it, one whose **Last run failed** included (no network, for instance): no
-need to wait for its retry. **Signed out / Access refused** still waits for new credentials.
+need to wait for its retry, and failing then does not push that retry further away. **Signed out / Access refused** still waits for new credentials.
 Nothing runs while the app is closed.
 
 On leave, the open note is saved first, then Android lets the app finish for a few minutes at most.

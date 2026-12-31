@@ -48,7 +48,7 @@ Phone:
 - Built: `Handle::sync_all` (`Native.foreground` / `leave`), `SyncService` (170 s on every version, the system's
   `onTimeout` as a backstop), `__fluffmindClose.save()` / `saved()`; emulator script `android/e2e/leave.mjs`.
 - Open and leave retry a failed target inside its backoff (PR 449 review): the backoff's clock also stands still while
-  the phone sleeps.
+  the phone sleeps. Such a run that fails leaves the backoff and the next scheduled time as they were.
 - The guide's section (`apps/docs/guide/sync.md` § On Android) describes the service from Android's documented
   behaviour: the phone check confirms it or corrects it.
 - Phone, besides the criteria above: an edit made just before swiping the app from the recents is kept.

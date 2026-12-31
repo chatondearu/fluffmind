@@ -41,6 +41,11 @@ fn only_plain_relative_remote_paths_are_safe() {
 
 /// A solo instance with vault `notes` and a two-way `folder` target `nas` on `remote/`.
 fn setup() -> (tempfile::TempDir, Shared, PathBuf, PathBuf) {
+    setup_scheduled(false)
+}
+
+/// `setup`, with the targets' own tasks when `sync_scheduler`.
+fn setup_scheduled(sync_scheduler: bool) -> (tempfile::TempDir, Shared, PathBuf, PathBuf) {
     let root = tempfile::tempdir().unwrap();
     let base = root.path().canonicalize().unwrap();
     for dir in ["data", "notes", "remote"] {
@@ -56,6 +61,7 @@ fn setup() -> (tempfile::TempDir, Shared, PathBuf, PathBuf) {
         data_dir: Some(base.join("data")),
         editable_vaults: true,
         test_module: true,
+        sync_scheduler,
         ..Default::default()
     })
     .unwrap();
@@ -82,6 +88,39 @@ async fn a_pull_waits_for_the_vault_lock() {
         std::fs::read_to_string(notes.join("a.md")).unwrap(),
         "# A\n"
     );
+}
+
+/// PR 449 review: the target's task, asleep until a long backoff ends, follows the schedule a
+/// run asked by the app left.
+#[tokio::test]
+async fn an_asked_run_wakes_the_task_that_sleeps_in_a_backoff() {
+    let (_root, state, notes, remote) = setup_scheduled(true);
+    let interval = Duration::from_secs(2);
+    let slot = state.syncs.slot("notes", "nas", interval);
+    // The run on start is over once the next one is no longer due.
+    while slot.timing().is_due(Instant::now()) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    {
+        let mut timing = slot.timing();
+        timing.reset(Instant::now(), interval);
+        for _ in 0..10 {
+            timing.finished(Instant::now(), Ended::Failed);
+        }
+    }
+    slot.wake.notify_one();
+    // The task reads the far deadline and sleeps.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    asked(&state, "notes", "nas").await;
+    // Not written through the app: only the interval's run, 2 s on, can send it.
+    std::fs::write(notes.join("later.md"), "later").unwrap();
+    for _ in 0..500 {
+        if remote.join("later.md").exists() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the task still sleeps to the backoff's deadline");
 }
 
 #[tokio::test]

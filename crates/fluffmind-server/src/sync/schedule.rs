@@ -123,6 +123,14 @@ impl Timing {
         !self.stopped && self.started.is_none_or(|at| at < asked)
     }
 
+    /// A run asked by the app being opened or left ended. Its failure does not count: a few
+    /// app switches offline would take the backoff to 6 h. The schedule stays as it was.
+    pub fn finished_asked(&mut self, now: Instant, ended: Ended) {
+        if ended != Ended::Failed {
+            self.finished(now, ended);
+        }
+    }
+
     /// The target's settings or credentials changed (or its interval): due again at once.
     pub fn reset(&mut self, now: Instant, interval: Duration) {
         self.interval = interval;
@@ -309,8 +317,11 @@ mod tests {
         assert!(t.wanted(t0 + 2 * MIN));
         t.finished(t0, Ended::Failed);
         assert_eq!(t.due(), Some(t0 + 10 * MIN));
-        // The app opened or left does not wait for the backoff.
+        // The app opened or left does not wait for the backoff, and failing then adds nothing
+        // to it.
         assert!(t.wanted(t0 + 2 * MIN));
+        t.finished_asked(t0 + 2 * MIN, Ended::Failed);
+        assert_eq!(t.due(), Some(t0 + 10 * MIN));
         t.finished(t0, Ended::Failed);
         assert_eq!(t.due(), Some(t0 + 20 * MIN));
         // Writes do not shorten a backoff.
