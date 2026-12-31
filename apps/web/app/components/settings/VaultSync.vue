@@ -19,8 +19,8 @@ const props = defineProps<{
   vault: string
   role?: Role
   remote: boolean
-  /** Git's line in the overview. */
-  git: { tone: Tone, label: string, mode: string }
+  /** Git's line in the overview; `null` on a phone's own vault, which has none. */
+  git: { tone: Tone, label: string, mode: string } | null
   github: boolean
 }>()
 const { t } = useI18n()
@@ -61,7 +61,7 @@ function line(target: SyncTarget) {
     .join(' · ')
 }
 const needsFix = (target: SyncTarget) => target.status.status === 'signed-out' || target.status.status === 'forbidden'
-const twoWay = (except?: string) => twoWaySource({ git: props.git.mode, github: props.github }, list.value, except)
+const twoWay = (except?: string) => twoWaySource({ git: props.git?.mode, github: props.github }, list.value, except)
 
 const running = ref<Record<string, boolean>>({})
 async function runNow(target: SyncTarget) {
@@ -110,9 +110,12 @@ function removed(id: string) {
 <template>
   <div class="vault-sync">
     <template v-if="rights.see">
-      <h2>{{ t('settings.sync.overview') }}</h2>
-      <ul class="sync-overview" data-testid="sync-overview">
-        <li class="sync-row">
+      <!-- Nothing to sum up on a phone's vault without a target. -->
+      <h2 v-if="git || list.length">
+        {{ t('settings.sync.overview') }}
+      </h2>
+      <ul v-if="git || list.length" class="sync-overview" data-testid="sync-overview">
+        <li v-if="git" class="sync-row">
           <span class="dot" :class="`dot-${git.tone}`" aria-hidden="true" />
           <span class="sync-row-name">{{ t('settings.sync.git') }}</span>
           <span class="help">{{ git.label }}</span>

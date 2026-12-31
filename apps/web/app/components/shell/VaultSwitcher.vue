@@ -13,7 +13,7 @@ import { groupVaults, statusDot, statusKey } from '../../utils/remotes'
 // list, still Add vault (solo owner, team admin) and its settings. With remote servers
 // (RS5): "This computer", then one group per server with its status.
 const { t } = useI18n()
-const { vaults, current, team, canAddVault } = useVaults()
+const { vaults, current, team, canAddVault, android } = useVaults()
 
 const multi = computed(() => vaults.value.length > 1)
 const groups = computed(() => groupVaults(vaults.value))
@@ -38,7 +38,7 @@ function hint(role: VaultRole) {
     <template v-if="multi">
       <template v-for="g in groups" :key="g.server?.id ?? ''">
         <FluffmindMenuLabel v-if="!g.server">
-          {{ remote ? t('remotes.thisComputer') : t('shell.vault.heading') }}
+          {{ remote ? t(android ? 'phone.remotes.thisComputer' : 'remotes.thisComputer') : t('shell.vault.heading') }}
         </FluffmindMenuLabel>
         <FluffmindMenuLabel v-else>
           <span class="inline-flex items-center gap-2" data-testid="vault-group">

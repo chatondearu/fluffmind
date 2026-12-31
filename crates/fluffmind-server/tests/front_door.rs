@@ -547,6 +547,27 @@ async fn the_vault_list_names_the_content_roots() {
     );
 }
 
+/// The SPA hides what cannot work on a phone from this one flag (PRD-055 O11).
+#[tokio::test]
+async fn the_session_says_it_runs_in_the_android_app_only_there() {
+    let dir = tempfile::tempdir().unwrap();
+    for android in [false, true] {
+        let app = router(Config {
+            vaults: vec![entry("default", dir.path(), &[])],
+            android,
+            ..Default::default()
+        })
+        .unwrap();
+        let (status, session) = send(&app, Method::GET, "/api/session", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            session.get("android"),
+            android.then_some(&json!(true)),
+            "{session}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn the_ui_api_keeps_the_csrf_and_rebinding_guards() {
     let dir = tempfile::tempdir().unwrap();

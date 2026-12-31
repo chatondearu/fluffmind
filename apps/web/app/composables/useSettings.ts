@@ -1,6 +1,7 @@
 import { useMediaQuery } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 
+import { PHONE_HIDDEN_SECTIONS } from '../utils/platform'
 import { pickVault } from '../utils/settings'
 import { NARROW_QUERY } from '../utils/tree-menu'
 import { lastVault } from './useShell'
@@ -23,7 +24,7 @@ export type SettingsSection = 'appearance' | 'vault' | 'agents' | 'security' | '
 export async function useSettings() {
   // Composables first: none may run after the await (vue-i18n and useState need the setup).
   const { t } = useI18n()
-  const { vaults, vaultId, team, admin, session } = useVaults()
+  const { vaults, vaultId, team, admin, session, android } = useVaults()
   const remembered = useState('vault-id', () => 'default')
   await loadVaults()
   // The remembered vault itself, not `vaultId`: that one already falls back to the first
@@ -47,7 +48,7 @@ export async function useSettings() {
       list.push({ id: 'team', label: t('settings.team.title'), icon: 'i-lucide-users' })
     // Last: every session has it, and the prototype (screenshots) does not.
     list.push({ id: 'account', label: t('settings.account.title'), icon: 'i-lucide-user' })
-    return list
+    return android.value ? list.filter(s => !PHONE_HIDDEN_SECTIONS.includes(s.id)) : list
   })
-  return { vault, vaults, sections, team, admin, session }
+  return { vault, vaults, sections, team, admin, session, android }
 }

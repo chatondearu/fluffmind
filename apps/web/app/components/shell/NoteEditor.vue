@@ -33,6 +33,7 @@ import { hasHistory } from '../../utils/history'
 import type { EditorMode } from '../../utils/note-autosave'
 import { noteSourceText, parseNoteSourceFile, splitNoteSource, type WrittenFrontmatter } from '../../utils/note-source'
 import { parentFolder } from '../../utils/palette'
+import { showsGit } from '../../utils/platform'
 import {
   documentMarkdown,
   frontmatterTitle,
@@ -131,7 +132,7 @@ const preview = computed<PreviewLinks>(() => {
 const icon = computed(() => typeof frontmatter.value.icon === 'string' ? frontmatter.value.icon : '')
 
 const deleting = ref<string | null>(null)
-const { vaults } = useVaults()
+const { vaults, session } = useVaults()
 /** A writer, on a local vault or a remote one that takes attachment writes (`tree-menu.ts` `vaultRights`). */
 const canChangeFiles = computed(() => !props.readOnly && rightsIn(vaults.value, props.vault).files)
 
@@ -161,8 +162,9 @@ async function upload(file: File, pasted: boolean): Promise<string | null> {
 
 /** Says where the file goes; a remote server without the version store keeps the plain wording. */
 const deleteDescription = computed(() => {
-  const body = t('editor.file.deleteBody', { path: deleting.value ?? '' })
-  return hasHistory(vaults.value.find(v => v.id === props.vault)) ? `${body} ${t('trash.goesTo')}` : body
+  const vault = vaults.value.find(v => v.id === props.vault)
+  const body = t(showsGit(session.value, vault) ? 'editor.file.deleteBody' : 'phone.editor.file.deleteBody', { path: deleting.value ?? '' })
+  return hasHistory(vault) ? `${body} ${t('trash.goesTo')}` : body
 })
 /** A file the trash cannot keep (413): a second confirm offers "Delete permanently". */
 const tooLarge = ref<string | null>(null)

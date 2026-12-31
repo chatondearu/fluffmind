@@ -19,15 +19,16 @@ export const MAX_DAYS = 30
 
 /**
  * Whether "Share…" is offered: an owner of a local vault (links are made on the server that
- * stores the file, H13a), on an instance that is not open to everyone.
+ * stores the file, H13a), on an instance that is not open to everyone. Not in the Android app:
+ * its server is only reachable from the phone itself.
  */
 export function canShare(
   vaults: { id: string, role: string, server?: unknown }[],
-  session: { mode: string, lockEditable?: boolean } | undefined,
+  session: { mode: string, lockEditable?: boolean, android?: boolean } | undefined,
   id: string,
 ): boolean {
   const vault = vaults.find(v => v.id === id)
-  if (!vault || vault.role !== 'owner' || vault.server || !session) return false
+  if (!vault || vault.role !== 'owner' || vault.server || !session || session.android) return false
   return !(session.mode === 'none' && session.lockEditable === false)
 }
 

@@ -23,6 +23,8 @@ export interface SessionInfo {
   remotes?: boolean
   /** The AppImage on a desktop: `/api/system/menu-entry` exists. */
   menuEntry?: boolean
+  /** Inside the Android app: what cannot work on a phone is hidden (`utils/platform.ts`). */
+  android?: boolean
   user?: { id: number, email: string, name: string, admin: boolean }
 }
 
@@ -62,12 +64,14 @@ export function useVaults() {
   const readOnly = computed(() => current.value.role === 'read')
   const session = computed(() => store.session)
   const team = computed(() => store.session?.mode === 'users')
-  const lockable = computed(() => store.session?.mode === 'pin' || store.session?.mode === 'password')
+  const android = computed(() => !!store.session?.android)
+  // The phone's server is always locked, with no secret that opens it again: nothing may lock.
+  const lockable = computed(() => !android.value && (store.session?.mode === 'pin' || store.session?.mode === 'password'))
   /** PRD-044 § Vault switcher: "Add vault…" for the solo owner and team admins. */
   const admin = computed(() => !!store.session?.user?.admin)
   const canAddVault = computed(() => !team.value || admin.value)
 
-  return { vaultId, vaults, current, readOnly, session, team, lockable, admin, canAddVault }
+  return { vaultId, vaults, current, readOnly, session, team, lockable, admin, canAddVault, android }
 }
 
 /** Lock (solo PIN/password) or sign out (team): the binary then serves its own page. */

@@ -15,6 +15,7 @@ import { vaultInfo } from '../../composables/useVaults'
 import { notesOf, refreshVaultNotes, setFolderExpanded } from '../../composables/useVaultTree'
 import { hasHistory } from '../../utils/history'
 import { parentFolder } from '../../utils/palette'
+import { showsGit } from '../../utils/platform'
 import { refusedMessage } from '../../utils/remotes'
 import { refusal, renamedFilePath, splitFileName } from '../../utils/tree-menu'
 import { tooLargeForTrash } from '../../utils/trash'
@@ -29,6 +30,7 @@ const askOpen = computed({
   set: (open) => { if (!open) answerMove(false) },
 })
 const vaultId = useVaultId()
+const { session } = useVaults()
 
 /** Why a write was refused, as a sentence. */
 function refusedText(error: unknown, params: { name: string, folder: string }) {
@@ -95,14 +97,16 @@ watch(() => state.value.deleting?.folder, (folder) => {
 const deleteDescription = computed(() => {
   const item = deleting.value
   // Where it goes: Recently deleted, or nowhere on a remote server older than the version store.
-  const where = hasHistory(item ? vaultInfo(item.vault) : undefined) ? t('trash.goesTo') : t('trash.cannotUndo')
+  const vault = item ? vaultInfo(item.vault) : undefined
+  const where = hasHistory(vault) ? t('trash.goesTo') : t('trash.cannotUndo')
+  const git = showsGit(session.value, vault)
   // A file: the confirm the editor's "Delete file" shows.
-  if (item?.file) return `${t('editor.file.deleteBody', { path: item.id })} ${where}`
-  if (!item?.folder) return `${t('shell.delete.description', { path: `${item?.id ?? ''}.md` })} ${where}`
+  if (item?.file) return `${t(git ? 'editor.file.deleteBody' : 'phone.editor.file.deleteBody', { path: item.id })} ${where}`
+  if (!item?.folder) return `${t(git ? 'shell.delete.description' : 'phone.shell.delete.description', { path: `${item?.id ?? ''}.md` })} ${where}`
   const prefix = `${item.id}/`
   const notes = notesOf(item.vault).filter(n => n.id.startsWith(prefix)).length
   const files = [...attachments.value ?? [], ...pages.value ?? []].filter(a => a.path.startsWith(prefix)).length
-  return `${t('tree.deleteFolder.description', {
+  return `${t(git ? 'tree.deleteFolder.description' : 'phone.tree.deleteFolder.description', {
     path: item.id,
     notes: t('tree.notes', { n: notes }, notes),
     files: t('tree.files', { n: files }, files),

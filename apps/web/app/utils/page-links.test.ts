@@ -24,6 +24,10 @@ describe('canShare', () => {
     expect(canShare(vaults, { mode: 'none', lockEditable: true }, 'mine')).toBe(true)
     expect(canShare(vaults, { mode: 'users' }, 'mine')).toBe(true)
   })
+
+  it('is not offered in the Android app', () => {
+    expect(canShare(vaults, { ...locked, android: true }, 'mine')).toBe(false)
+  })
 })
 
 describe('expiryValue', () => {

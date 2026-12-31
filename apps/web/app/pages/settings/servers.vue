@@ -24,7 +24,7 @@ const { t } = useI18n()
 const toast = useToast()
 const mobile = useMobile()
 const route = useRoute()
-const { session } = await useSettings()
+const { session, android } = await useSettings()
 const remembered = useState('vault-id', () => '')
 
 interface Server { id: string, name: string, origin: string, account: string | null, status: RemoteStatus, api: number | null }
@@ -115,7 +115,7 @@ async function submit() {
     else if (e.kind === 'taken')
       errors.url = t('settings.servers.taken')
     else if (e.kind === 'url')
-      errors[about] = t(`settings.servers.reason.${e.reason}`)
+      errors[about] = t(android.value && e.reason === 'offline' ? 'phone.settings.servers.reason.offline' : `settings.servers.reason.${e.reason}`)
     else
       errors[about] = e.message ?? t('settings.saveFailed')
   }
@@ -181,7 +181,7 @@ onMounted(() => {
     </p>
     <template v-else>
       <p class="help settings-intro">
-        {{ t('settings.servers.intro') }}
+        {{ t(android ? 'phone.settings.servers.intro' : 'settings.servers.intro') }}
       </p>
       <i18n-t v-if="unlocked" keypath="settings.servers.pinHint" tag="p" class="help settings-notice" data-testid="servers-pin-hint">
         <template #security>
@@ -258,7 +258,7 @@ onMounted(() => {
         {{ t('settings.servers.add') }}
       </FluffmindButton>
       <p class="help" :style="{ marginTop: 'var(--fm-space-md)' }">
-        {{ t('settings.servers.credentials') }}
+        {{ t(android ? 'phone.settings.servers.credentials' : 'settings.servers.credentials') }}
       </p>
     </template>
 
@@ -308,7 +308,7 @@ onMounted(() => {
     <FluffmindConfirmDialog
       v-model:open="removeOpen"
       :title="t('settings.servers.removeTitle', { name: removing?.name ?? '' })"
-      :description="t('settings.servers.removeDescription')"
+      :description="t(android ? 'phone.settings.servers.removeDescription' : 'settings.servers.removeDescription')"
       :confirm-label="t('settings.servers.removeAction')"
       :cancel-label="t('dialog.cancel')"
       :close-label="t('common.close')"

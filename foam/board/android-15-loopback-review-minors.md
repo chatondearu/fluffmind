@@ -23,8 +23,9 @@ Prove or dismiss the two non-blocking findings of the review of PR 442, and fix 
 - Export downloads are not limited: one zip is built at a time, but any number of finished ones can be streaming,
   each holding its temp file in the data dir.
 - An entry refused after its folders were made leaves them behind, empty.
+- With content roots, a non-UTF-8 name outside them still blocks the export.
 
 ## Acceptance
 
 - [ ] Each finding is reproduced in a browser and fixed with a test, or closed here with what shows it does not happen.
-- [ ] The two export / import minors are fixed with a test, or closed here with why they stay.
+- [ ] The three export / import minors are fixed with a test, or closed here with why they stay.

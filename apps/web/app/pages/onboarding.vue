@@ -18,7 +18,7 @@ const router = useRouter()
 useViewTitle(() => t('onboarding.title'))
 
 await loadVaults()
-const { session, team, canAddVault } = useVaults()
+const { session, team, canAddVault, android } = useVaults()
 interface Entry { id: string, path: string }
 // Without the list, a new id could name an existing entry, and the PUT would replace it.
 const listed = canAddVault.value
@@ -29,11 +29,13 @@ const taken = entries.map(e => e.id)
 const paths = entries.map(e => e.path)
 
 type Source = 'folder' | 'new' | 'git'
-const sources: { value: Source, icon: string, disabled?: boolean }[] = [
+const allSources: { value: Source, icon: string, disabled?: boolean }[] = [
   { value: 'folder', icon: 'i-lucide-folder' },
   { value: 'new', icon: 'i-lucide-plus' },
   { value: 'git', icon: 'i-lucide-git-branch' },
 ]
+// No `git` on a phone: no repository to clone, and no snapshots (step 2).
+const sources = computed(() => allSources.filter(s => !android.value || s.value !== 'git'))
 const source = ref<Source>('folder')
 const name = ref('')
 const path = ref('')
@@ -227,9 +229,9 @@ function back() {
       </p>
 
       <p class="step">
-        {{ t('onboarding.step1') }}
+        {{ t(android ? 'phone.onboarding.step1' : 'onboarding.step1') }}
       </p>
-      <fieldset class="choice-grid">
+      <fieldset class="choice-grid" :class="{ two: sources.length === 2 }">
         <legend class="sr-only">
           {{ t('onboarding.source.label') }}
         </legend>
@@ -311,7 +313,7 @@ function back() {
           id="onb-path"
           v-model="path"
           :label="t('onboarding.path')"
-          :help="team ? t('onboarding.pathHelpServer') : t('onboarding.pathHelpSolo')"
+          :help="team ? t('onboarding.pathHelpServer') : t(android ? 'phone.onboarding.pathHelpSolo' : 'onboarding.pathHelpSolo')"
           :error="pathError"
           :placeholder="suggested"
           autocomplete="off"
@@ -328,7 +330,7 @@ function back() {
           {{ t('onboarding.github.updateHelp') }}
         </p>
       </template>
-      <template v-else>
+      <template v-else-if="!android">
         <p class="step">
           {{ t('onboarding.step2') }}
         </p>
@@ -372,6 +374,7 @@ function back() {
 .intro { margin: 0; }
 .step { font-size: var(--fm-text-caption); font-weight: 500; color: var(--fm-slate); margin: var(--fm-space-xl) 0 var(--fm-space-xxs); }
 .choice-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--fm-space-sm); margin: var(--fm-space-sm) 0 var(--fm-space-xl); border: 0; padding: 0; min-width: 0; }
+.choice-grid.two { grid-template-columns: repeat(2, 1fr); }
 .choice { position: relative; display: grid; gap: var(--fm-space-xxs); padding: var(--fm-space-md); border: 0.0625rem solid var(--fm-hairline); border-radius: var(--fm-radius-lg); cursor: pointer; }
 .choice:has(input:checked) { border: 0.125rem solid var(--fm-primary); padding: 0.9375rem; }
 .choice input { position: absolute; opacity: 0; }
@@ -398,7 +401,7 @@ function back() {
 .branch-row { display: flex; gap: var(--fm-space-xs); }
 .empty { text-align: center; }
 @media (max-width: 47.99rem) {
-  .choice-grid { grid-template-columns: 1fr; }
+  .choice-grid, .choice-grid.two { grid-template-columns: 1fr; }
   .onb { padding: var(--fm-space-xl) var(--fm-space-md); }
   .branch-row { flex-direction: column; }
 }

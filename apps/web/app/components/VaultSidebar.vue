@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { provideTreeDrag, ROOT_ZONE } from '../composables/useTreeDrag'
 import { endSession } from '../composables/useVaults'
 import { hasHistory } from '../utils/history'
+import { showsGit } from '../utils/platform'
 import { tagColor, vaultTags } from '../utils/shell'
 import { snapshotRefusal } from '../utils/snapshot-error'
 import { snapshotTone, syncNowOn, syncRights, syncSummary } from '../utils/sync'
@@ -18,7 +19,7 @@ const props = defineProps<{ mobile: boolean }>()
 
 const { t } = useI18n()
 const route = useRoute()
-const { vaultId: vault, current, readOnly, lockable, team } = useVaults()
+const { vaultId: vault, current, readOnly, lockable, team, session } = useVaults()
 const { currentNote, currentFile, newNote: createNewNote, todaysNote: createTodaysNote, vaultEvent } = useShell()
 const { effective: theme, toggle: toggleTheme } = useTheme()
 // A move made anywhere (this window, another, an agent) is followed: tabs, panes, URL (ADR-028 § 7).
@@ -63,14 +64,16 @@ onMounted(() => {
   loadTargets()
   refreshSnapshot()
 })
-const summary = computed(() => syncSummary(snapshotTone(snapshot.value), seesSync.value ? targets.value ?? [] : []))
+// A phone's own vault has no Git: the row then sums up its targets only.
+const gitSnapshot = computed(() => showsGit(session.value, current.value) ? snapshot.value : undefined)
+const summary = computed(() => syncSummary(snapshotTone(gitSnapshot.value), seesSync.value ? targets.value ?? [] : []))
 const summaryLabel = computed(() => summary.value.label === 'git'
   ? snapshotLabel.value
   : t(`sync.summary.${summary.value.label}`, summary.value.conflicts))
 
 // Sync now (PRD-053 R2 a): the row is a button only while it shows Git's own state, Git
 // snapshots are on and the user can write; else it links to Settings.
-const syncNowShown = computed(() => syncNowOn(summary.value.label, snapshot.value, rights.value.write))
+const syncNowShown = computed(() => syncNowOn(summary.value.label, gitSnapshot.value, rights.value.write))
 const syncing = ref(false)
 /** Seconds a 429 asked to wait, shown in the row for that long. */
 const waitSeconds = ref(0)
@@ -218,7 +221,7 @@ async function syncNow() {
         <span class="grow caption" aria-live="polite">{{ waitSeconds > 0 ? t('sidebar.syncWait', { n: waitSeconds }) : summaryLabel }}</span>
         <span class="caption sb-sync-action">{{ t('sidebar.syncNow') }}</span>
       </button>
-      <NuxtLink v-else-if="snapshot || targets?.length" to="/settings/vault?tab=sync" class="sb-row sb-status" :title="t('sidebar.snapshotStatus')" data-testid="snapshot-status">
+      <NuxtLink v-else-if="gitSnapshot || targets?.length" to="/settings/vault?tab=sync" class="sb-row sb-status" :title="gitSnapshot ? t('sidebar.snapshotStatus') : t('sidebar.syncStatus')" data-testid="snapshot-status">
         <span class="dot" :class="`dot-${summary.tone}`" aria-hidden="true" />
         <span class="grow caption" aria-live="polite">{{ summaryLabel }}</span>
       </NuxtLink>

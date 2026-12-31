@@ -1,16 +1,22 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 
+import { PHONE_HIDDEN_SECTIONS } from '../utils/platform'
+
 // Settings (PRD-044 UI-9, prototype `#/settings/*`, Obsidian layout): the section list and
 // one content container for every section (`settings-content-width`). Below 768px the list
 // is a strip at the bottom, rendered after the pane so the focus order follows what you see.
 const { t } = useI18n()
 const route = useRoute()
 const mobile = useMobile()
-const { sections } = await useSettings()
+const { sections, android } = await useSettings()
 useViewTitle(() => t('settings.title'))
 
 const current = computed(() => route.path.split('/')[2] ?? '')
+// A section the phone does not have, opened by its URL.
+watch([current, android], () => {
+  if (android.value && PHONE_HIDDEN_SECTIONS.includes(current.value)) void navigateTo('/settings/appearance', { replace: true })
+}, { immediate: true })
 </script>
 
 <template>

@@ -79,6 +79,7 @@ fn serve(files: &Path, port: u16) -> Result<Running, String> {
         snapshot_idle: DEFAULT_IDLE,
         data_dir: Some(data.clone()),
         editable_vaults: true,
+        android: true,
         ..Config::default()
     };
     // The server spawns its watchers and timers while it is built.
@@ -191,6 +192,19 @@ mod tests {
         // No secret opens it, the empty hash included.
         let login = call(&first, false, "POST", "/login", r#"{"secret":"password"}"#);
         assert!(!login.starts_with("HTTP/1.1 2"), "{login}");
+
+        // The page learns it is on a phone (card android-7). Of what it hides for that reason,
+        // the CLI and the agent service do not exist here, and the lock cannot be changed: it
+        // is the app's, stored in no `fluffmind.toml`.
+        let session = call(&first, true, "GET", "/api/session", "");
+        assert!(session.contains(r#""android":true"#), "{session}");
+        for path in ["/api/system/cli-path", "/api/system/agent-service"] {
+            let answer = call(&first, true, "GET", path, "");
+            assert!(answer.starts_with("HTTP/1.1 404"), "{path}: {answer}");
+        }
+        let lock = r#"{"mode":"password","secret":"password1","current":"password1"}"#;
+        let answer = call(&first, true, "PUT", "/api/lock", lock);
+        assert!(answer.starts_with("HTTP/1.1 503"), "{answer}");
 
         // The next start of the page: same server, a new session, the old one gone.
         let second = start(files.path()).unwrap();

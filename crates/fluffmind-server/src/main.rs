@@ -581,6 +581,7 @@ async fn build_app(
         },
         history_db: None,
         trash_cap: None,
+        android: false,
     })?;
 
     // Status lines only: a reader that went away (a closed pipe or terminal) must not stop the
