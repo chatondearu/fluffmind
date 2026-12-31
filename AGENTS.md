@@ -765,7 +765,11 @@ pnpm workspaces + Turborepo for the UI, a Cargo workspace for the server.
   server's dependencies change, and with each version, `RELEASING.md`). Reusable behaviour goes into the
   server, not Kotlin; a server change must still build for `*-linux-android`. Host tests:
   `cargo test --locked --manifest-path android/rust/Cargo.toml`; APKs, the 16 KB check and the
-  emulator smoke run in `.github/workflows/android.yml` only. See `android/README.md`.
+  emulator tests run in `.github/workflows/android.yml` only, on the `minified` build (R8, debuggable): a
+  class Java code never names (reached from Rust) needs a keep rule in `app/proguard-rules.pro`. HTTPS
+  uses `rustls-platform-verifier`, initialised in `Native.start`; its AAR version follows `android/rust/Cargo.lock`
+  and its hashes are in `android/gradle/verification-metadata.xml` (card android-5). The app turns the
+  sync scheduler on and allows `webdav` / `s3` once (`config::ensure_default_modules`). See `android/README.md`.
 - `packages/editor-blocks` — the block editor; `packages/kanban` — board parsing. The agent
   CLI is the binary's (`fluffmind note …`, `cli.rs`).
 

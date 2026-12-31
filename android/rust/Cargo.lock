@@ -828,6 +828,7 @@ dependencies = [
  "fluffmind-server",
  "jni",
  "libc",
+ "rustls-platform-verifier",
  "tempfile",
  "tokio",
 ]

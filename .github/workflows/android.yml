@@ -34,6 +34,17 @@ jobs:
   apk:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
+    # The far sides of the sync test (android/e2e/sync.mjs): the WebDAV server of ci.yml, and
+    # the S3 store of a step below.
+    services:
+      webdav:
+        image: bytemark/webdav:2.4@sha256:bcabbc024c511b9c63ed3345f88573e31d84c952ee493c9acb3fe345f4f80f57
+        env:
+          AUTH_TYPE: Basic
+          USERNAME: fluffmind
+          PASSWORD: webdav-ci-password
+        ports:
+          - 8081:80
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -95,17 +106,28 @@ jobs:
         with:
           gradle-version: 8.13
 
-      # The release APK is unsigned: signing is a later card (ADR-038).
-      - name: APKs (debug and release)
+      # The release APK is unsigned: signing is a later card (ADR-038). `minified` is the release
+      # build the emulator can drive.
+      - name: APKs (debug, release and minified)
         working-directory: android
         run: |
-          gradle --no-daemon assembleDebug assembleRelease
+          gradle --no-daemon assembleDebug assembleRelease assembleMinified
           cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/fluffmind.apk"
           cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/fluffmind-release-unsigned.apk"
+          cp app/build/outputs/apk/minified/app-minified.apk "$RUNNER_TEMP/fluffmind-minified.apk"
           {
             for apk in "$RUNNER_TEMP"/fluffmind*.apk; do echo "${apk##*/}: $(stat -c %s "$apk") bytes"; done
             stat -c '%n: %s bytes' app/src/main/jniLibs/*/*.so
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # What `android/gradle/verification-metadata.xml` must hold, to copy at a version change.
+      - name: Hashes of the certificate verifier's files
+        if: always()
+        run: |
+          if [ -d ~/.gradle/caches/modules-2/files-2.1/rustls ]; then
+            find ~/.gradle/caches/modules-2/files-2.1/rustls -type f -exec sha256sum {} + |
+              sed "s|$HOME/.gradle/caches/modules-2/files-2.1/||" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
       # INTERNET only (ADR-037: FOREGROUND_SERVICE comes with the sync on leave), and the
       # version name is the server's.
@@ -121,6 +143,9 @@ jobs:
             grep -q "versionName='$version'" <<< "$badging"
             grep -qx "targetSdkVersion:'36'" <<< "$badging"
             grep -qE "^(minSdkVersion|sdkVersion):'30'$" <<< "$badging"
+            # Sync secrets stay in the app's private database: no backup of it.
+            manifest="$("$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk")"
+            grep -q 'allowBackup.*=false' <<< "$manifest"
           done
 
       - name: Check the 16 KB alignment
@@ -151,15 +176,46 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Offline smoke on an emulator
+      # As ci.yml's: SeaweedFS with a static key, then its bucket. `age` reads and writes the
+      # encrypted target as a second device would.
+      - name: S3 store (SeaweedFS) and age
+        env:
+          AWS_ACCESS_KEY_ID: fluffmind
+          AWS_SECRET_ACCESS_KEY: s3-ci-secret
+          AWS_DEFAULT_REGION: us-east-1
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq age
+          docker run -d --name seaweedfs -p 8333:8333 \
+            -v "$PWD/.github/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro" \
+            chrislusf/seaweedfs:3.80@sha256:1055999e08eed1789b0ae45d235126e4495e23d3fb9d6396293fd42539b1ae6a \
+            server -s3 -s3.config=/etc/seaweedfs/s3.json
+          for _ in $(seq 1 60); do
+            aws --endpoint-url http://127.0.0.1:8333 s3api create-bucket --bucket fluffmind >/dev/null 2>&1 || true
+            aws --endpoint-url http://127.0.0.1:8333 s3api head-bucket --bucket fluffmind && break
+            sleep 1
+          done
+          aws --endpoint-url http://127.0.0.1:8333 s3api head-bucket --bucket fluffmind
+
+      # Both on the minified build: what R8 strips would show here.
+      - name: Offline smoke, TLS and sync on an emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          FLUFFMIND_TEST_WEBDAV_URL: http://127.0.0.1:8081/
+          FLUFFMIND_TEST_WEBDAV_USER: fluffmind
+          FLUFFMIND_TEST_WEBDAV_PASSWORD: webdav-ci-password
+          FLUFFMIND_TEST_S3_ENDPOINT: http://127.0.0.1:8333
+          FLUFFMIND_TEST_S3_BUCKET: fluffmind
+          FLUFFMIND_TEST_S3_KEY: fluffmind
+          FLUFFMIND_TEST_S3_SECRET: s3-ci-secret
         with:
           api-level: 36
           target: google_apis
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: node android/e2e/smoke.mjs "$RUNNER_TEMP/fluffmind.apk" android-smoke
+          script: |
+            node android/e2e/smoke.mjs "$RUNNER_TEMP/fluffmind-minified.apk" android-smoke
+            node android/e2e/sync.mjs "$RUNNER_TEMP/fluffmind-minified.apk" android-smoke
 
       - name: Upload the screenshots
         if: always()

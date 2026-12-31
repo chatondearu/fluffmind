@@ -27,6 +27,17 @@ adb exec-out run-as io.github.chatondearu.fluffmind tar -c -C files/vaults . > n
 If the app does not start, the screen says why and **Copy logs** puts the versions, the reason and the server's log
 lines on the clipboard. The app sends nothing.
 
+## HTTPS and sync
+
+WebDAV and S3 targets work as on desktop, encrypted ones included. Both modules are allowed on a fresh install; switch
+them on per vault (Settings → Vault → Modules). Targets run while the app is open.
+
+The server checks certificates with Android's own verifier: the system's authorities, and those you installed on the
+phone (Android's Settings → Security → Install a certificate → CA certificate). Its Kotlin half comes from the
+[rustls-platform-verifier](https://github.com/rustls/rustls-platform-verifier) authors' Maven repository, at the version
+`rust/Cargo.lock` names, with its SHA-256 in `gradle/verification-metadata.xml`. When that version changes, the build
+fails: copy the new hashes from the **Android** run's "Hashes of the certificate verifier's files" step.
+
 ## Build it
 
 CI does it (`.github/workflows/android.yml`). By hand: Rust with the two Android targets, an Android SDK (36), the NDK
@@ -47,3 +58,7 @@ cd android && gradle assembleDebug
 - `e2e/smoke.mjs`: the offline check on an emulator; it needs `adb` and one device. It ends by
   exporting the vault through "Save to…", uninstalling, and importing the zip back: run it on a
   throwaway device, it removes `notes*.zip` from Downloads and the app's data.
+- `e2e/sync.mjs`: HTTPS (a CA installed as a user CA, and one that is not) and WebDAV, S3 and encrypted targets. It
+  needs `openssl`, `aws`, `age`, a WebDAV and an S3 server (variables as in `.github/workflows/android.yml`) and an
+  emulator that allows `adb root`; it uninstalls the app first.
+- CI runs both scripts on the `minified` build type: the release build (R8), debuggable.
