@@ -36,8 +36,15 @@ const backup = () => {
 const [device] = await android.devices({ omitDriverInstall: true })
 assert(device, 'no device on adb')
 
-/** Installs `from`, writes a note, backs it up, and answers what a fresh install gets back. */
-async function copied (from) {
+// The local transport declines a full backup of zero bytes (the manifest is not counted): what
+// the system answers when the rules leave no file.
+const NOTHING_TO_COPY = 'Transport rejected package because it wasn\'t able to process it at the time'
+
+/**
+ * Installs `from`, writes a note, backs it up with the result `expected`, and answers what a fresh
+ * install gets back.
+ */
+async function copied (from, expected) {
   uninstall()
   bmgr('wipe', TRANSPORT, PKG)
   adb('install', from)
@@ -51,8 +58,7 @@ async function copied (from) {
   assert(data().includes('./files/fluffmind/fluffmind.db'), 'no database to copy')
   // Left, not stopped: a stopped app is not backed up.
   adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
-  // Manifest and all, the backup succeeds even when the rules leave no file in it.
-  await expect.poll(backup, { timeout: 60_000, intervals: [5000] }).toBe('Success')
+  await expect.poll(backup, { timeout: 60_000, intervals: [5000] }).toBe(expected)
   uninstall()
   adb('install', noRules)
   const sets = bmgr('list', 'sets')
@@ -60,7 +66,8 @@ async function copied (from) {
   assert(token, `no restore set: ${sets}`)
   const restored = bmgr('restore', token, PKG)
   console.log(restored.trim())
-  assert.match(restored, /restoreFinished: 0\b/)
+  // With nothing kept by the transport there may be no restore to succeed.
+  if (expected === 'Success') assert.match(restored, /restoreFinished: 0\b/)
   return data()
 }
 
@@ -71,14 +78,14 @@ try {
   bmgr('transport', TRANSPORT)
 
   actAs('is_device_transfer=true')
-  const control = await copied(noRules)
+  const control = await copied(noRules, 'Success')
   for (const name of ['./files/fluffmind/fluffmind.db', './files/vaults/notes/kept.md']) {
     assert(control.includes(name), `without the rules, ${name} should be copied: ${control}`)
   }
   console.log(`ok: without the rules, a transfer copies ${control.length} files despite allowBackup="false"`)
 
-  assert.deepEqual(await copied(apk), [], 'a transfer copied data')
-  console.log('ok: a transfer copies no file')
+  assert.deepEqual(await copied(apk, NOTHING_TO_COPY), [], 'a transfer copied data')
+  console.log('ok: with the rules, a transfer finds nothing to copy')
 
   // As a cloud backup: `allowBackup="false"` alone refuses it.
   actAs('is_encrypted=true')
