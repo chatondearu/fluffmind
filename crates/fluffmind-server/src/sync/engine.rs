@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use tokio::time::Instant;
 
 use super::plan::{self, Action};
-use super::schedule::{Ended, Slot};
+use super::schedule::{Ended, Slot, Timing};
 use super::store::StateRow;
 use super::{
     crypt, fingerprint, hash, net, redact, settings_for, BackendError, BackendSpec, Put,
@@ -102,7 +102,9 @@ pub(crate) async fn scheduled(state: &Shared, vault: &str, target: &str) -> bool
     if !slot.timing().is_due(Instant::now()) {
         return true;
     }
-    run_held(state, &slot, vault, target, None).await.is_ok()
+    run_held(state, &slot, vault, target, None, Timing::finished)
+        .await
+        .is_ok()
 }
 
 /// Runs the target now (one run at a time per target), records how it ended in `sync_run`,
@@ -118,7 +120,15 @@ pub(crate) async fn run(
     let (_, target, _) = find(state, vault_id, target_id)?;
     let slot = state.syncs.slot(vault_id, target_id, interval(&target));
     let _running = slot.running.lock().await;
-    run_held(state, &slot, vault_id, target_id, confirmed).await
+    run_held(
+        state,
+        &slot,
+        vault_id,
+        target_id,
+        confirmed,
+        Timing::finished,
+    )
+    .await
 }
 
 /// A run asked for by the app being opened or left (`Handle::sync_all`). Checked once the target
@@ -135,16 +145,25 @@ pub(crate) async fn asked(state: &Shared, vault_id: &str, target_id: &str) {
         return;
     }
     // How it ends is recorded by the run itself; a target gone meanwhile has nothing to say.
-    let _ = run_held(state, &slot, vault_id, target_id, None).await;
+    let _ = run_held(
+        state,
+        &slot,
+        vault_id,
+        target_id,
+        None,
+        Timing::finished_asked,
+    )
+    .await;
 }
 
-/// `run` with the target's run lock held.
+/// `run` with the target's run lock held; `finished` is how its end moves the schedule.
 async fn run_held(
     state: &Shared,
     slot: &Slot,
     vault_id: &str,
     target_id: &str,
     confirmed: Option<&str>,
+    finished: fn(&mut Timing, Instant, Ended),
 ) -> Result<Outcome, ApiError> {
     slot.timing().started(Instant::now());
     let outcome = run_once(state, vault_id, target_id, confirmed).await?;
@@ -166,7 +185,9 @@ async fn run_held(
             outcome.status
         );
     }
-    slot.timing().finished(Instant::now(), outcome.ended());
+    finished(&mut slot.timing(), Instant::now(), outcome.ended());
+    // The target's task sleeps to the time it read before this run: it reads the new one.
+    slot.wake.notify_one();
     state.emit_from_sync(vault_id, "sync", Some(target_id), None);
     Ok(outcome)
 }
