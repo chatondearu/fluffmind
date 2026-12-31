@@ -1,8 +1,8 @@
 ---
 title: "build(android): release signing, version code, Play bundle and GitHub APK"
-status: ready
+status: in-review
 priority: P2
-updated: 2026-12-30
+updated: 2026-12-31
 blocked_by: [android-1-product-project]
 ---
 
