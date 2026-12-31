@@ -107,6 +107,117 @@ settings** → **Danger Zone** → **Change visibility** → Public. Until then 
 `docker pull` get "unauthorized". The `org.opencontainers.image.source` label in the
 `Dockerfile` links the package to the repository (its access, not its visibility).
 
+## Android
+
+Design: [ADR-038](foam/decisions/ADR-038-android-release-signing.md). Two keys, both made by the
+maintainer with `scripts/android-signing.mjs`; no agent makes or handles them.
+
+| Key | Signs | Where it is |
+| --- | ----- | ----------- |
+| App signing (`app-signing`) | What users install: the APK here, and Play's downloads | Encrypted in the private repository `chatondearu/release-keys`, never in CI |
+| Upload (`upload`) | The bundle sent to Play | Secrets of the GitHub environment `play-signing`, no other copy |
+
+Both certificates' SHA-256 fingerprints are committed in `android/signing/`. Each command refuses
+to overwrite a key, a secret, a fingerprint or an output, and prints no password.
+
+**Versions**: an Android build accepts `X.Y.Z` and `X.Y.Z-rc.N` (N from 1 to 98) only
+(`android/version-code.sh`, `MINOR` and `PATCH` at most 99). The tag `v*` starts
+[`android-release.yml`](.github/workflows/android-release.yml), separate from **Release**.
+
+### Tools
+
+Linux x86_64 (the NDK's tools): Node 22, pnpm, git, Rust with the targets
+`aarch64-linux-android` and `x86_64-linux-android`, JDK 17, Gradle 8.13, the Android SDK (36,
+build-tools) with the NDK of `android/gradle.properties`, `sops` and `age` at the versions of
+`mise.toml`, and `gh` signed in (for the upload key). `ANDROID_HOME` and `ANDROID_NDK_HOME` must
+be set. On NixOS, Google's build tools need nix-ld.
+
+### Before making keys
+
+- The **Android** run of the release commit is green: it makes keys with post-quantum
+  recipients using the pinned `sops` and `age`, and opens the result with each of them. Both
+  recipients are post-quantum, because age refuses to mix them with `age1…` ones.
+- In the Play Console's help, check the requirements for a key you provide (the scripts make RSA
+  4096, valid 30 years).
+
+### Keys (once, in this order)
+
+1. The daily age identity, and the backup one written to an offline medium only:
+
+   ```sh
+   mkdir -p ~/.config/sops/age
+   age-keygen -pq >> ~/.config/sops/age/keys.txt
+   age-keygen -pq -o /path/to/usb/fluffmind-backup-age.txt
+   ```
+
+2. The app signing key, encrypted at once into a checkout of `chatondearu/release-keys`
+   (`SOPS_AGE_KEY_FILE` names another identity file than the default one). The organisation name
+   goes into the certificate:
+
+   ```sh
+   node scripts/android-signing.mjs app-key ../release-keys \
+     "$(age-keygen -y ~/.config/sops/age/keys.txt | grep '^age1pq1' | tail -1)" \
+     "$(age-keygen -y /path/to/usb/fluffmind-backup-age.txt)" \
+     "<organisation>"
+   ```
+
+3. Try the backup identity alone before relying on it (`XDG_CONFIG_HOME` hides the daily one):
+
+   ```sh
+   env XDG_CONFIG_HOME=/nonexistent SOPS_AGE_KEY_FILE=/path/to/usb/fluffmind-backup-age.txt \
+     sops decrypt ../release-keys/fluffmind/app-signing.sops.yaml > /dev/null && echo restored
+   ```
+
+4. Commit and push `fluffmind/app-signing.sops.yaml` in `release-keys`, and commit
+   `android/signing/app-signing.sha256` here (branch and PR). Losing every age identity loses the
+   key, and with it the updates of the APK.
+5. Give the key to Play App Signing. In the Play Console (App signing: use a key from a Java
+   keystore), download `encryption_public_key.pem` and `pepk.jar`, then:
+
+   ```sh
+   node scripts/android-signing.mjs play-export ../release-keys \
+     ~/Downloads/encryption_public_key.pem ~/Downloads/pepk.jar ~/Downloads/fluffmind-signing.zip
+   ```
+
+   It runs PEPK with `--rsa-aes-encryption --include-cert`; if the command the Console shows
+   uses other flags, stop and compare. Upload the zip, then delete it.
+6. On GitHub (Settings → Environments), create `play-signing` with **Required reviewers**
+   (yourself) and a deployment rule for **tags** `v*` only. Then make the upload key:
+
+   ```sh
+   node scripts/android-signing.mjs upload-key "<organisation>"
+   ```
+
+   It refuses an environment with no required reviewer, puts
+   `ANDROID_UPLOAD_KEYSTORE_BASE64` and `ANDROID_UPLOAD_KEYSTORE_PASSWORD` in it, and writes
+   `android/signing/upload.sha256`: commit that file before the next tag.
+
+### Each release
+
+1. After the tag is pushed (step 4 of *Cut a release*), open the **Android release** run. Check
+   that its commit is the reviewed release commit, then **Review deployments** → `play-signing`
+   → approve. Approving covers everything at that commit, the workflow and the script included.
+2. Download the artifact `play-bundle`, unzip it (`fluffmind-android-<version>.aab`) and upload
+   it in the Play Console by hand.
+3. Build and sign the APK on your machine:
+
+   ```sh
+   git switch main && git pull --tags
+   node scripts/android-signing.mjs apk v<version> ../release-keys
+   ```
+
+   It builds the tag in its own checkout under `target/`, decrypts the key for the signing step
+   only, and writes `fluffmind-android-<version>.apk` after checking its certificate
+   (`check-apk <file>` checks any APK again).
+
+To check in the Console: the fingerprints of *App signing* and *Upload key* match the two files
+of `android/signing/`.
+
+**Lost or leaked upload key**: ask for an upload key reset in the Console (App signing), delete
+the two secrets and `android/signing/upload.sha256`, run `upload-key` again, and send the new
+certificate (`keytool -printcert -rfc -jarfile <a bundle signed with it>`). Installed apps are
+not affected.
+
 ## Dry run
 
 **Actions → Release → Run workflow** (on any branch) builds, checks and smokes the binaries

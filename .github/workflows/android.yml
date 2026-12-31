@@ -8,6 +8,10 @@ on:
     paths:
       - 'android/**'
       - '.github/workflows/android.yml'
+      # Release signing (ADR-038).
+      - 'scripts/android-signing*'
+      - '.github/workflows/android-release.yml'
+      - 'mise.toml'
       # The server and what it compiles in.
       - 'crates/fluffmind-server/**'
       - 'prototypes/ui-redesign/tokens.css'
@@ -33,7 +37,7 @@ concurrency:
 jobs:
   apk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 100
     # The far sides of the sync test (android/e2e/sync.mjs): the WebDAV server of ci.yml, and
     # the S3 store of a step below.
     services:
@@ -109,12 +113,13 @@ jobs:
         with:
           gradle-version: 8.13
 
-      # The release APK is unsigned: signing is a later card (ADR-038). `minified` is the release
-      # build the emulator can drive.
-      - name: APKs (debug, release and minified)
+      # The release APK and bundle are unsigned (ADR-038), so no key is needed: a fork builds
+      # them too. `minified` is the release build the emulator can drive.
+      - name: APKs (debug, release and minified) and the release bundle
         working-directory: android
         run: |
-          gradle --no-daemon assembleDebug assembleRelease assembleMinified
+          gradle --no-daemon assembleDebug assembleRelease assembleMinified bundleRelease
+          cp app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/fluffmind-release-unsigned.aab"
           cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/fluffmind.apk"
           cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/fluffmind-release-unsigned.apk"
           cp app/build/outputs/apk/minified/app-minified.apk "$RUNNER_TEMP/fluffmind-minified.apk"
@@ -268,3 +273,34 @@ jobs:
           path: android-smoke/
           if-no-files-found: ignore
           retention-days: 14
+
+      # Release signing (ADR-038) with keys made here: no repository secret.
+      - name: sops and age (mise.toml)
+        uses: jdx/mise-action@v2
+        with:
+          install_args: sops age
+
+      - name: Release signing scripts, on the bundle built above
+        env:
+          FLUFFMIND_REQUIRE_SIGNING_TOOLS: '1'
+        run: FLUFFMIND_TEST_AAB="$RUNNER_TEMP/fluffmind-release-unsigned.aab" node --test scripts/android-signing.test.mjs
+
+      # The maintainer's own command, from a local tag: it builds again in its own checkout.
+      - name: The APK script, with a throwaway key
+        run: |
+          export FLUFFMIND_SIGNING_ROOT="$RUNNER_TEMP/signing-root" SOPS_AGE_KEY_FILE="$RUNNER_TEMP/daily.txt"
+          mkdir -p "$FLUFFMIND_SIGNING_ROOT" "$RUNNER_TEMP/signed"
+          age-keygen -pq -o "$SOPS_AGE_KEY_FILE"
+          age-keygen -pq -o "$RUNNER_TEMP/backup.txt"
+          git init -q "$RUNNER_TEMP/release-keys"
+          node scripts/android-signing.mjs app-key "$RUNNER_TEMP/release-keys" \
+            "$(age-keygen -y "$SOPS_AGE_KEY_FILE")" "$(age-keygen -y "$RUNNER_TEMP/backup.txt")" Throwaway
+          tag="v$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/fluffmind-server/Cargo.toml | head -1)"
+          git tag -f "$tag"
+          node scripts/android-signing.mjs apk "$tag" "$RUNNER_TEMP/release-keys" "$RUNNER_TEMP/signed"
+          # An APK signed with another key is refused.
+          if out="$(node scripts/android-signing.mjs check-apk "$RUNNER_TEMP/upgrade-n.apk" 2>&1)"; then
+            echo "an APK of another key passed" >&2
+            exit 1
+          fi
+          grep "signing certificate SHA-256 is" <<< "$out"

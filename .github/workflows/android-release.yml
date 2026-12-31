@@ -1,0 +1,132 @@
+# The Play bundle of a version tag (ADR-038, RELEASING.md § Android). Two jobs, so that the
+# upload key never meets the project's build: an unsigned bundle with no secret, then a
+# signature the maintainer approves (environment `play-signing`). No cache: a tag run takes
+# nothing from another run. The upload to Play is by hand, the APK is never built here.
+name: Android release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: android-release-${{ github.ref }}
+
+jobs:
+  bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      has_key: ${{ steps.key.outputs.has_key }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      # Fails before anyone is asked to approve.
+      - name: The tag is this version's
+        run: node scripts/android-signing.mjs check-tag
+
+      # Before the upload key exists, the tag only builds: GitHub would make a missing
+      # environment by itself, with no protection.
+      - name: Is there an upload key?
+        id: key
+        run: |
+          if [[ -f android/signing/upload.sha256 ]]; then
+            echo "has_key=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::android/signing/upload.sha256 is not committed: the bundle is not signed"
+          fi
+
+      - name: Setup Rust
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal && rustup default 1.99.1
+          rustup target add aarch64-linux-android x86_64-linux-android
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: SPA build
+        run: pnpm --filter @fluffmind/web run generate
+
+      - name: NDK
+        run: |
+          version="$(sed -n 's/^fluffmind\.ndkVersion=//p' android/gradle.properties)"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$version" > /dev/null || true
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$version" >> "$GITHUB_ENV"
+
+      - name: Server library (Android)
+        run: bash android/build-rust.sh arm64-v8a x86_64
+
+      - name: Setup Java
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.13
+          cache-disabled: true
+
+      - name: Unsigned bundle
+        working-directory: android
+        run: gradle --no-daemon bundleRelease
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned-bundle
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30
+
+  sign:
+    needs: bundle
+    if: needs.bundle.outputs.has_key == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: play-signing
+    permissions:
+      contents: read
+    steps:
+      # For the signing script and the committed fingerprint: nothing here is built.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: unsigned-bundle
+          path: unsigned
+
+      # The only step that sees the secrets.
+      - name: Sign with the upload key and check its certificate
+        run: >-
+          node scripts/android-signing.mjs ci-sign
+          unsigned/app-release.aab "fluffmind-android-${GITHUB_REF_NAME#v}.aab"
+        env:
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: play-bundle
+          path: fluffmind-android-*.aab
+          if-no-files-found: error
