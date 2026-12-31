@@ -49,7 +49,27 @@ The server checks certificates with Android's own verifier: the system's authori
 phone (Android's Settings → Security → Install a certificate → CA certificate). Its Kotlin half comes from the
 [rustls-platform-verifier](https://github.com/rustls/rustls-platform-verifier) authors' Maven repository, at the version
 `rust/Cargo.lock` names, with its SHA-256 in `gradle/verification-metadata.xml`. When that version changes, the build
-fails: copy the new hashes from the **Android** run's "Hashes of the certificate verifier's files" step.
+fails. The **Android** run's "Hashes of the certificate verifier's files" step prints what CI just downloaded: do not
+pin that on its own word. Download the `.aar` and the `.pom` yourself, on another machine, from the repository
+`settings.gradle.kts` names, and copy the hashes only when both sides agree:
+
+```sh
+v=<version>
+base=https://github.com/rustls/rustls-platform-verifier/raw/maven-archive/android-release-support/maven
+for f in aar pom; do
+  curl -fsSL "$base/rustls/rustls-platform-verifier/$v/rustls-platform-verifier-$v.$f" | sha256sum
+done
+```
+
+The files of a released version do not change: a difference, or a new hash for a version already pinned, stops the
+update.
+
+## Backup and device transfer
+
+Nothing of the app's data leaves the phone through Android: no cloud backup (`allowBackup="false"`) and no
+device-to-device transfer (`res/xml/data_extraction_rules.xml`, needed from Android 12, which copies the app despite
+`allowBackup`). `fluffmind.db` holds sync passwords, the age key and device credentials in plain. To move notes to a new
+phone, export the vault (Settings → Vault) and import the zip there.
 
 ## Build it
 
@@ -81,4 +101,7 @@ The release APK and bundle come out unsigned. Signing them: [RELEASING.md](../RE
   emulator that allows `adb root`; it uninstalls the app first.
 - `e2e/leave.mjs`: the sync on open and on leave with two vaults, a process killed mid-run and a run held past the
   service's limit (about 5 minutes). WebDAV variables only; it uninstalls the app first.
-- CI runs these scripts on the `minified` build type: the release build (R8), debuggable.
+- `e2e/backup.mjs`: a device transfer and a cloud backup, through Android's local transport, copy no file of the
+  app. It needs the APK built without the rules too (`-Pfluffmind.testNoExtractionRules=true`); it uninstalls the app.
+- CI runs these scripts on the `minified` build type: the release build (R8), debuggable by its manifest
+  (`src/minified`); CI checks its code is the release's, byte for byte.

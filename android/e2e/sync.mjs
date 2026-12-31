@@ -15,7 +15,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 import { _android as android, expect } from '@playwright/test'
 
-import { adb, airplaneMode, dumpLogs, files, launch, onDisk, PKG, shooter, stop, webdavFolder } from './device.mjs'
+import { adb, airplaneMode, dumpLogs, files, launch, onDisk, PKG, s3Folder, shooter, stop, webdavFolder } from './device.mjs'
 
 const [apk, shots = 'android-smoke'] = process.argv.slice(2)
 assert(apk, 'usage: sync.mjs <apk> [screenshot folder]')
@@ -38,15 +38,19 @@ const run = Date.now()
 const tmp = mkdtempSync(path.join(tmpdir(), 'fm-android-sync-'))
 const file = name => path.join(tmp, name)
 
-// ── Certificates: two CAs made for this run, each with a server certificate for 127.0.0.1. ──
+// ── Certificates: two CAs made for this run, each with a server certificate for 127.0.0.1,
+// and a second one of the installed CA for another host. ──
 const openssl = (...args) => execFileSync('openssl', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 const newKey = ['-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes']
-function certificate (name) {
-  openssl('req', '-x509', ...newKey, '-days', '7', '-subj', `/CN=fluffmind test CA ${name} ${run}`,
-    '-addext', 'keyUsage=critical,keyCertSign,cRLSign', '-keyout', file(`${name}-ca.key`), '-out', file(`${name}-ca.pem`))
-  openssl('req', ...newKey, '-subj', '/CN=127.0.0.1', '-keyout', file(`${name}.key`), '-out', file(`${name}.csr`))
-  writeFileSync(file(`${name}.ext`), 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n')
-  openssl('x509', '-req', '-in', file(`${name}.csr`), '-CA', file(`${name}-ca.pem`), '-CAkey', file(`${name}-ca.key`),
+function authority (ca) {
+  openssl('req', '-x509', ...newKey, '-days', '7', '-subj', `/CN=fluffmind test CA ${ca} ${run}`,
+    '-addext', 'keyUsage=critical,keyCertSign,cRLSign', '-keyout', file(`${ca}-ca.key`), '-out', file(`${ca}-ca.pem`))
+}
+/** A server certificate of `ca` for the host `san`. */
+function certificate (ca, name, san) {
+  openssl('req', ...newKey, '-subj', `/CN=${name}`, '-keyout', file(`${name}.key`), '-out', file(`${name}.csr`))
+  writeFileSync(file(`${name}.ext`), `subjectAltName=${san}\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n`)
+  openssl('x509', '-req', '-in', file(`${name}.csr`), '-CA', file(`${ca}-ca.pem`), '-CAkey', file(`${ca}-ca.key`),
     '-CAcreateserial', '-days', '7', '-extfile', file(`${name}.ext`), '-out', file(`${name}.pem`))
   return { key: readFileSync(file(`${name}.key`)), cert: readFileSync(file(`${name}.pem`)) }
 }
@@ -88,21 +92,7 @@ async function installUserCa (pem) {
 
 // ── The far sides, read and written as another device would. ──
 const webdav = folder => webdavFolder(DAV, folder)
-function s3 (prefix) {
-  const aws = (args, input) => execFileSync('aws', ['--endpoint-url', S3.endpoint, 's3', ...args], {
-    input,
-    stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, AWS_ACCESS_KEY_ID: S3.key, AWS_SECRET_ACCESS_KEY: S3.secret, AWS_DEFAULT_REGION: 'us-east-1' },
-  })
-  const at = name => `s3://${S3.bucket}/${prefix}/${name}`
-  return {
-    write: async (name, body) => void aws(['cp', '-', at(name)], body),
-    read: async (name) => {
-      try { return aws(['cp', at(name), '-']) }
-      catch { return null }
-    },
-  }
-}
+const s3 = prefix => s3Folder(S3, prefix)
 /** `inner` as a device holding the vault's age key sees an encrypted target. */
 function sealed (inner, identity, recipient) {
   writeFileSync(file('identity'), `${identity}\n`, { mode: 0o600 })
@@ -110,18 +100,21 @@ function sealed (inner, identity, recipient) {
   return {
     write: (name, body) => inner.write(`${name}.age`, age(['-r', recipient], body)),
     read: async (name) => {
+      // Also when the encrypted file is not there: "nothing uploaded" covers a clear copy.
+      assert.equal(await inner.read(name), null, `${name} is there in clear`)
       const body = await inner.read(`${name}.age`)
       if (!body) return null
       assert(body.toString('latin1').startsWith('age-encryption.org/v1'), `${name} is not ciphertext`)
-      assert.equal(await inner.read(name), null, `${name} is also there in clear`)
       return age(['-d', '-i', file('identity')], body)
     },
   }
 }
 
 // ── The app. ──
-const trusted = certificate('installed')
-const unknown = certificate('unknown')
+for (const ca of ['installed', 'unknown']) authority(ca)
+const trusted = certificate('installed', 'trusted', 'IP:127.0.0.1')
+const unknown = certificate('unknown', 'unknown', 'IP:127.0.0.1')
+const misnamed = certificate('installed', 'misnamed', 'DNS:other.example')
 
 try { adb('uninstall', PKG) }
 catch { /* not installed */ }
@@ -131,8 +124,8 @@ adb('logcat', '-c')
 await installUserCa(file('installed-ca.pem'))
 airplaneMode()
 
-const doors = { trusted: await door(18443, trusted), unknown: await door(18444, unknown) }
-const ports = [DAV.url, S3.endpoint].map(url => new URL(url).port).concat('18443', '18444')
+const doors = { trusted: await door(18443, trusted), unknown: await door(18444, unknown), misnamed: await door(18445, misnamed) }
+const ports = [DAV.url, S3.endpoint].map(url => new URL(url).port).concat('18443', '18444', '18445')
 for (const port of ports) adb('reverse', `tcp:${port}`, `tcp:${port}`)
 
 const [device] = await android.devices({ omitDriverInstall: true })
@@ -235,7 +228,8 @@ try {
   await ok('PUT', '/api/admin/modules/s3', { enabled: true })
   for (const id of ['webdav', 's3']) await ok('PUT', `/api/vaults/notes/modules/${id}`, { enabled: true })
 
-  // HTTPS from the server: the installed CA's certificate passes, the other CA's does not.
+  // HTTPS from the server: the installed CA's certificate passes; the other CA's does not, nor
+  // one of the installed CA made for another host.
   const probe = port => ok('POST', '/api/vaults/notes/sync/probe', {
     kind: 'webdav',
     settings: { url: `https://127.0.0.1:${port}/`, user: DAV.user },
@@ -244,10 +238,13 @@ try {
   const good = await probe(18443)
   assert.equal(good.ok, true, `installed CA: ${JSON.stringify(good)}`)
   assert(doors.trusted.seen.requests > 0, 'the request went through HTTPS')
-  const bad = await probe(18444)
-  assert.equal(bad.ok, false, 'a certificate of an unknown CA is refused')
-  assert.deepEqual({ requests: doors.unknown.seen.requests, reached: doors.unknown.seen.refused > 0 }, { requests: 0, reached: true })
-  console.log(`ok: TLS (refused: ${bad.error})`)
+  for (const [port, name] of [[18444, 'unknown'], [18445, 'misnamed']]) {
+    const bad = await probe(port)
+    assert.equal(bad.ok, false, `${name}: the certificate is refused`)
+    const { seen } = doors[name]
+    assert.deepEqual({ requests: seen.requests, reached: seen.refused > 0 }, { requests: 0, reached: true }, name)
+    console.log(`ok: TLS ${name} (refused: ${bad.error})`)
+  }
 
   await roundTrip('dav', async (form) => {
     const folder = `android-dav-${run}`
@@ -289,6 +286,5 @@ catch (error) {
 finally {
   shot('sync-last')
   await device.close()
-  doors.trusted.close()
-  doors.unknown.close()
+  for (const { close } of Object.values(doors)) close()
 }

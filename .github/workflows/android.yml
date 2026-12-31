@@ -85,6 +85,9 @@ jobs:
       - name: Version code table
         run: bash android/version-code.test.sh
 
+      - name: Far sides of the emulator tests
+        run: node --test android/e2e/device.test.mjs
+
       - name: Server library test (host)
         run: |
           rustup component add rustfmt
@@ -146,6 +149,24 @@ jobs:
           sign one "$RUNNER_TEMP/next.apk" upgrade-next.apk
           sign other "$RUNNER_TEMP/next.apk" upgrade-other.apk
 
+      # For e2e/backup.mjs: the app without its backup rules.
+      - name: APK without the backup rules
+        working-directory: android
+        run: |
+          gradle --no-daemon assembleMinified -Pfluffmind.testNoExtractionRules=true
+          cp app/build/outputs/apk/minified/app-minified.apk "$RUNNER_TEMP/no-rules.apk"
+
+      # `minified` is what the emulator tests drive: its code must be the release's, R8 and all.
+      - name: The minified APK has the release code
+        run: |
+          dex() { unzip -Z1 "$1" 'classes*.dex' | sort; }
+          release="$RUNNER_TEMP/fluffmind-release-unsigned.apk"
+          minified="$RUNNER_TEMP/fluffmind-minified.apk"
+          test "$(dex "$release")" = "$(dex "$minified")"
+          for file in $(dex "$release"); do
+            cmp <(unzip -p "$release" "$file") <(unzip -p "$minified" "$file")
+          done
+
       # The check itself: with other hashes, the build must stop.
       - name: A wrong hash of the certificate verifier fails the build
         working-directory: android
@@ -187,6 +208,24 @@ jobs:
             # Sync secrets stay in the app's private database: no backup of it.
             manifest="$("$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk")"
             grep -q 'allowBackup.*=false' <<< "$manifest"
+            # Only the test build takes a debugger (src/minified).
+            case "${apk##*/}" in
+              *release*) if grep -E ':debuggable\(0x[0-9a-f]+\)=true' <<< "$manifest"; then exit 1; fi ;;
+              *) grep -qE ':debuggable\(0x[0-9a-f]+\)=true' <<< "$manifest" ;;
+            esac
+            # Nor a transfer to another device (Android 12+): every domain excluded, in both.
+            grep -qE ':dataExtractionRules\(0x[0-9a-f]+\)=@0x' <<< "$manifest"
+            resources="$("$tools/aapt2" dump resources "$apk")"
+            rules="$(grep -A1 'xml/data_extraction_rules$' <<< "$resources" | grep -oE 'res/[^ ]+')"
+            excluded="$("$tools/aapt2" dump xmltree --file "$rules" "$apk" | awk '
+              $1 == "E:" && $2 != "exclude" { section = $2 }
+              /A: domain=/ { split($0, q, "\""); domain = q[2] }
+              /A: path=/ { split($0, q, "\""); print section, domain, q[2] }' | sort)"
+            test "$excluded" = "$(for section in cloud-backup device-transfer; do
+              for domain in root file database sharedpref external device_root device_file device_database device_sharedpref; do
+                echo "$section $domain ."
+              done
+            done | sort)"
             # Exported: the launcher activity alone. The provider gives one address at a time.
             test "$(grep -cE ':exported\(0x[0-9a-f]+\)=true' <<< "$manifest")" = 1
             grep -A8 'E: activity ' <<< "$manifest" | grep -qE ':exported\(0x[0-9a-f]+\)=true'
@@ -244,7 +283,7 @@ jobs:
           aws --endpoint-url http://127.0.0.1:8333 s3api head-bucket --bucket fluffmind
 
       # All on the minified build: what R8 strips would show here.
-      - name: Offline smoke, TLS, sync, open and leave on an emulator
+      - name: Offline smoke, TLS, sync, open and leave, backup and upgrade on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
           FLUFFMIND_TEST_WEBDAV_URL: http://127.0.0.1:8081/
@@ -265,6 +304,7 @@ jobs:
             node android/e2e/attachments.mjs "$RUNNER_TEMP/fluffmind-minified.apk" android-smoke
             node android/e2e/sync.mjs "$RUNNER_TEMP/fluffmind-minified.apk" android-smoke
             node android/e2e/leave.mjs "$RUNNER_TEMP/fluffmind-minified.apk" android-smoke
+            node android/e2e/backup.mjs "$RUNNER_TEMP/fluffmind-minified.apk" "$RUNNER_TEMP/no-rules.apk"
             node android/e2e/upgrade.mjs "$RUNNER_TEMP/upgrade-n.apk" "$RUNNER_TEMP/upgrade-next.apk" "$RUNNER_TEMP/upgrade-other.apk" android-smoke
 
       - name: Upload the screenshots

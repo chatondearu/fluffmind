@@ -47,12 +47,17 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         // The release build as the emulator tests can drive it (DevTools, `run-as`): same
-        // R8 pass, debuggable and signed with the debug key. Never published.
+        // R8 pass, signed with the debug key, debuggable by its own manifest
+        // (src/minified). Never published.
         create("minified") {
             initWith(getByName("release"))
-            isDebuggable = true
             signingConfig = signingConfigs.getByName("debug")
         }
+    }
+
+    // For e2e/backup.mjs only: `minified` without its backup rules.
+    if (providers.gradleProperty("fluffmind.testNoExtractionRules").isPresent) {
+        sourceSets.getByName("minified").res.srcDir("src/noRules/res")
     }
 
     compileOptions {
