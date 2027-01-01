@@ -56,8 +56,9 @@ accounts, settings, note history and Recently deleted back.
 **Does it work offline?** On your own computer, yes: it is a local program. A vault on a [remote
 server](./remote-servers) needs that server.
 
-**Is there a mobile app?** There is no native app. Open your server in the phone's browser: the
-interface adapts to small screens.
+**Is there a mobile app?** There is an [Android test build](./install#android), not on Google Play
+yet. On iPhone and iPad there is none: open your server in the browser; the interface adapts to
+small screens.
 
 **Can two people edit a note at once?** No live co-editing. If both save, the second is told the
 file changed and keeps their text.

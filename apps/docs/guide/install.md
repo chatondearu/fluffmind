@@ -6,13 +6,15 @@ FluffMind is one program. Pick your system:
 - [macOS](#macos) or [Windows](#windows), from the release archive
 - [Linux](#linux) without Homebrew: `.deb`, `.rpm`, AppImage, archives, NixOS
 - [Docker](#docker), for a server
+- [Android](#android), a test build (APK)
 
 Then [open it and write your first note](./getting-started#_2-open-it).
 
-The commands below download **v2.0.0-rc.3**, a release candidate. There is no stable release yet,
+The commands below download **v2.0.0-rc.4**, a release candidate. There is no stable release yet,
 so GitHub's `releases/latest/download/…` links do not work: name the tag. For a newer version,
-take its tag from [Releases](https://github.com/chatondearu/fluffmind/releases). The builds are
-x86-64, plus Apple silicon on macOS, and are **not signed** yet.
+take its tag from [Releases](https://github.com/chatondearu/fluffmind/releases). The desktop builds
+are x86-64, plus Apple silicon on macOS, and are **not signed** yet (the [Android](#android) APK
+is).
 
 ## Homebrew
 
@@ -33,7 +35,7 @@ In Terminal. On an Intel Mac, use `fluffmind-darwin-x64.tar.gz`.
 
 ```sh
 cd ~/Downloads
-base=https://github.com/chatondearu/fluffmind/releases/download/v2.0.0-rc.3
+base=https://github.com/chatondearu/fluffmind/releases/download/v2.0.0-rc.4
 file=fluffmind-darwin-arm64.tar.gz
 curl -fLO "$base/$file"
 curl -fLO "$base/SHA256SUMS"
@@ -58,7 +60,7 @@ In PowerShell:
 
 ```powershell
 cd "$HOME\Downloads"
-$base = "https://github.com/chatondearu/fluffmind/releases/download/v2.0.0-rc.3"
+$base = "https://github.com/chatondearu/fluffmind/releases/download/v2.0.0-rc.4"
 curl.exe -fLO "$base/fluffmind-win-x64.zip"
 curl.exe -fLO "$base/SHA256SUMS"
 $want = ((Select-String -Path SHA256SUMS -Pattern "fluffmind-win-x64.zip").Line -split "\s+")[0]
@@ -90,7 +92,7 @@ way.
 Download your file and check it (change `file`):
 
 ```sh
-base=https://github.com/chatondearu/fluffmind/releases/download/v2.0.0-rc.3
+base=https://github.com/chatondearu/fluffmind/releases/download/v2.0.0-rc.4
 file=fluffmind-linux-x64.deb
 curl -fLO "$base/$file"
 curl -fLO "$base/SHA256SUMS"
@@ -162,8 +164,30 @@ docker run -d --name fluffmind --restart unless-stopped \
   -e FLUFFMIND_ADMIN_PASSWORD='change-me-please' \
   -v fluffmind-data:/data \
   -v fluffmind-vaults:/vaults \
-  ghcr.io/chatondearu/fluffmind:2.0.0-rc.3
+  ghcr.io/chatondearu/fluffmind:2.0.0-rc.4
 ```
 
 Add `-e FLUFFMIND_ADMIN_EMAIL=you@example.com` on the first start for team accounts. Compose,
 Coolify, HTTPS and backups: [Self-hosting](./self-hosting).
+
+## Android
+
+A **test build**, for Android 11 or later on a 64-bit ARM (or x86-64) device. It is not on Google
+Play yet. Notes stay on the phone and work offline.
+
+1. On the phone, open [the release](https://github.com/chatondearu/fluffmind/releases/tag/v2.0.0-rc.4)
+   and download `fluffmind-android-2.0.0-rc.4.apk`.
+2. Open the downloaded file. When Android asks, allow your browser (or file manager) to install
+   unknown apps, then install. You can withdraw that permission afterwards.
+
+The APK does not update itself: install a newer release's APK over it, which keeps your notes.
+`SHA256SUMS` does not list the APK. It is signed: on a computer with the Android build tools,
+`apksigner verify --print-certs <file>` shows a certificate SHA-256 digest that must match
+[`app-signing.sha256`](https://github.com/chatondearu/fluffmind/blob/main/android/signing/app-signing.sha256).
+
+> **Uninstalling the app deletes the vaults on the device**, and Android's backup and device
+> transfer do not copy them. Export each vault first (**Settings → Vault → Export**), or
+> [sync it](./sync). The export leaves out note history and Recently deleted.
+
+If you have an earlier debug build from CI and Android refuses the APK, export its vaults,
+uninstall it, install this one and import the zips.
