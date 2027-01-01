@@ -344,3 +344,115 @@ test('ci-sign signs the bundle with the upload key; a wrong certificate fails', 
   assert.match(wrong.stderr, /expected 0{64}/)
   assert.ok(!existsSync(output))
 }))
+
+// Stand-ins for the tools of `release`: git and the build do nothing but leave the files the
+// script reads; `gh` keeps the release in files of FAKE_GH and logs what changes it.
+const FAKE_GIT = `
+const commit = 'c'.repeat(40)
+if (argv[0] === 'rev-parse') console.log(commit)
+else if (argv[0] === 'ls-remote') console.log(commit + '\\t' + argv[2])
+else if (argv[1] === 'add') {
+  const tree = argv[3]
+  for (const path of ['crates/fluffmind-server', 'android/app/build/outputs/apk/release'])
+    fs.mkdirSync(tree + '/' + path, { recursive: true })
+  fs.writeFileSync(tree + '/crates/fluffmind-server/Cargo.toml', 'version = "' + process.env.FAKE_VERSION + '"\\n')
+  fs.writeFileSync(tree + '/android/build-rust.sh', 'true\\n')
+}
+`
+const FAKE_GRADLE = `
+if (argv[0] !== '--version') fs.writeFileSync('app/build/outputs/apk/release/app-release-unsigned.apk', 'apk')
+`
+const FAKE_APKSIGNER = `
+if (argv[0] === 'sign') fs.copyFileSync(argv.at(-1), argv[argv.indexOf('--out') + 1])
+else console.log('Signer #1 certificate SHA-256 digest: ' + 'a'.repeat(64))
+`
+const FAKE_RELEASE_GH = `
+const dir = process.env.FAKE_GH + '/'
+const read = name => fs.existsSync(dir + name)
+const log = line => fs.appendFileSync(dir + 'log', line + '\\n')
+if (argv[0] === 'run') {
+  const runs = process.env.FAKE_RUNS || '[["completed","success"]]'
+  console.log(JSON.stringify(JSON.parse(runs).map(([status, conclusion]) => ({ headSha: 'c'.repeat(40), status, conclusion }))))
+}
+else if (argv[1] === 'view') {
+  if (process.env.FAKE_NO_RELEASE) process.exit(1)
+  const assets = read('asset') ? [{ name: 'fluffmind-android-' + process.env.FAKE_VERSION + '.apk' }] : []
+  console.log(JSON.stringify({ isDraft: !read('published'), assets }))
+}
+else if (argv[1] === 'upload') {
+  log('upload')
+  fs.copyFileSync(argv[3], dir + 'asset')
+  if (process.env.FAKE_FAIL === 'upload') process.exit(1)
+  if (process.env.FAKE_CORRUPT) fs.appendFileSync(dir + 'asset', 'x')
+}
+else if (argv[1] === 'download') {
+  const out = argv[argv.indexOf('--dir') + 1]
+  fs.mkdirSync(out, { recursive: true })
+  fs.copyFileSync(dir + 'asset', out + '/' + argv[argv.indexOf('--pattern') + 1])
+}
+else {
+  if (process.env.FAKE_FAIL === 'edit') process.exit(1)
+  log('publish')
+  fs.writeFileSync(dir + 'published', '')
+}
+`
+
+/** `release` of this version with every tool faked. */
+function fakeRelease(callback) {
+  sandbox((box) => {
+    const { dir, root, keys, bin, gh, signing } = box
+    for (const [name, source] of Object.entries({
+      git: FAKE_GIT, gh: FAKE_RELEASE_GH, gradle: FAKE_GRADLE, pnpm: '', cargo: '',
+      sops: 'if (argv[0] !== \'--version\') console.log(JSON.stringify({ keystore_base64: \'\', password: \'p\' }))',
+    })) fake(bin, name, source)
+    const tools = join(dir, 'sdk/build-tools/35.0.0')
+    mkdirSync(tools, { recursive: true })
+    fake(tools, 'apksigner', FAKE_APKSIGNER)
+    commitFingerprint(root, 'app-signing', 'a'.repeat(64))
+    mkdirSync(join(keys, 'fluffmind'))
+    writeFileSync(join(keys, 'fluffmind/app-signing.sops.yaml'), 'x')
+    const env = { ANDROID_HOME: join(dir, 'sdk'), ANDROID_NDK_HOME: dir, FAKE_VERSION: VERSION }
+    callback({
+      ...box,
+      release: (extra = {}) => signing(['release', `v${VERSION}`, keys], { ...env, ...extra }),
+      log: () => existsSync(join(gh, 'log')) ? readFileSync(join(gh, 'log'), 'utf8').trim().split('\n') : [],
+    })
+  })
+}
+
+const noVersionCode = !/^\d+\.\d+\.\d+(-rc\.\d+)?$/.test(VERSION) && 'the version has no Android version code'
+
+test('release uploads the signed APK, publishes, and only checks when run again', { skip: noVersionCode }, () => fakeRelease(({ release, log, gh }) => {
+  const first = release()
+  assert.equal(first.status, 0, first.output)
+  assert.match(first.stdout, /bump-formula\.sh/)
+  assert.deepEqual(log(), ['upload', 'publish'])
+
+  const again = release()
+  assert.equal(again.status, 0, again.output)
+  assert.match(again.stdout, /already published/)
+  assert.deepEqual(log(), ['upload', 'publish'])
+
+  rmSync(join(gh, 'asset'))
+  assert.match(release().stderr, /published without/)
+}))
+
+test('release refuses a missing release and a run that is not green', { skip: noVersionCode }, () => fakeRelease(({ release, log }) => {
+  assert.match(release({ FAKE_NO_RELEASE: '1' }).stderr, /cannot read the GitHub Release/)
+  for (const runs of [[], [['in_progress', '']], [['completed', 'failure'], ['completed', 'success']]]) {
+    const result = release({ FAKE_RUNS: JSON.stringify(runs) })
+    assert.equal(result.status, 1, result.output)
+    assert.match(result.stderr, /is not green/)
+  }
+  assert.deepEqual(log(), [])
+}))
+
+test('release can be run again after a failed upload or publication, and never publishes another file', { skip: noVersionCode }, () => fakeRelease(({ release, log }) => {
+  assert.equal(release({ FAKE_FAIL: 'upload' }).status, 1)
+  assert.match(release({ FAKE_CORRUPT: '1' }).stderr, /not publishing/)
+  assert.equal(release({ FAKE_FAIL: 'edit' }).status, 1)
+  assert.ok(!log().includes('publish'))
+  const last = release()
+  assert.equal(last.status, 0, last.output)
+  assert.equal(log().at(-1), 'publish')
+}))

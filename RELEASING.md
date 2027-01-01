@@ -138,7 +138,7 @@ On NixOS (x86_64), the flake has them all, with no nix-ld: from an up-to-date ch
 `main`, put `nix develop .#android -c` before a command of this section, for example:
 
 ```sh
-nix develop .#android -c node scripts/android-signing.mjs apk v<version> ../release-keys
+nix develop .#android -c node scripts/android-signing.mjs release v<version> ../release-keys
 ```
 
 The shell ([`nix/android-shell.nix`](nix/android-shell.nix)) **accepts the Android SDK
@@ -217,27 +217,25 @@ interactive shell may put your own tools (mise, for instance) before these on `P
    → approve. Approving covers everything at that commit, the workflow and the script included.
 2. Download the artifact `play-bundle`, unzip it (`fluffmind-android-<version>.aab`) and upload
    it in the Play Console by hand.
-3. Build and sign the APK on your machine:
+3. Once `android/signing/app-signing.sha256` is committed, **Release** leaves the GitHub Release
+   as a draft. When its run is green, one command on your machine (`gh` signed in) attaches the
+   APK and publishes it:
 
    ```sh
    git switch main && git pull --tags
-   node scripts/android-signing.mjs apk v<version> ../release-keys
+   node scripts/android-signing.mjs release v<version> ../release-keys
    ```
 
-   It refuses a local tag that is not origin's, builds the tag in its own checkout under `target/`, decrypts the key for the signing step
-   only, and writes `fluffmind-android-<version>.apk` after checking its certificate
-   (`check-apk <file>` checks any APK again).
-4. Once `android/signing/app-signing.sha256` is committed, **Release** leaves the GitHub Release
-   as a draft. When its run is green, attach the APK and publish; only then do the formula step
-   (5 of *Cut a release*):
+   It refuses a local tag that is not origin's, a **Release** run that is not green and a release
+   already published without the APK. It builds the tag in its own checkout under `target/`,
+   decrypts the key for the signing step only, checks the APK's certificate, uploads it,
+   downloads it again to compare, then publishes: **publishing locks the assets and cannot be
+   undone**. After a failure, run the same command again (it builds again). Re-running the
+   release job replaces the draft: run the command after it.
+4. Then do the formula step (5 of *Cut a release*), which the command prints.
 
-   ```sh
-   gh release upload v<version> fluffmind-android-<version>.apk
-   gh release edit v<version> --draft=false
-   ```
-
-   Publishing locks the assets, so check the upload first. Re-running the release job replaces
-   the draft: upload the APK again.
+   To have the APK without publishing, `apk v<version> ../release-keys [out folder]` writes
+   `fluffmind-android-<version>.apk`, and `check-apk <file>` checks any APK again.
 
 To check in the Console: the fingerprints of *App signing* and *Upload key* match the two files
 of `android/signing/`.
