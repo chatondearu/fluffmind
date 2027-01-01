@@ -349,8 +349,11 @@ test('ci-sign signs the bundle with the upload key; a wrong certificate fails', 
 // script reads; `gh` keeps the release in files of FAKE_GH and logs what changes it.
 const FAKE_GIT = `
 const commit = 'c'.repeat(40)
-if (argv[0] === 'rev-parse') console.log(commit)
-else if (argv[0] === 'ls-remote') console.log(commit + '\\t' + argv[2])
+// A marker file: the tag was moved, here and on origin.
+const now = fs.existsSync(process.env.FAKE_GH + '/moved') ? 'd'.repeat(40) : commit
+if (argv[0] === 'rev-parse') console.log(now)
+else if (argv[0] === 'ls-remote') console.log(now + '\\t' + argv[2])
+else if (argv[0] === 'merge-base') process.exit(process.env.FAKE_OFF_MAIN ? 1 : 0)
 else if (argv[1] === 'add') {
   const tree = argv[3]
   for (const path of ['crates/fluffmind-server', 'android/app/build/outputs/apk/release'])
@@ -360,7 +363,12 @@ else if (argv[1] === 'add') {
 }
 `
 const FAKE_GRADLE = `
-if (argv[0] !== '--version') fs.writeFileSync('app/build/outputs/apk/release/app-release-unsigned.apk', 'apk')
+if (argv[0] !== '--version') {
+  fs.writeFileSync('app/build/outputs/apk/release/app-release-unsigned.apk', 'apk')
+  const secrets = Object.keys(process.env).filter(name => /^SOPS_AGE_KEY|^(GH|GITHUB)_TOKEN$/.test(name))
+  fs.writeFileSync(process.env.FAKE_GH + '/build-env', secrets.join())
+  if (process.env.FAKE_MOVE === 'build') fs.writeFileSync(process.env.FAKE_GH + '/moved', '')
+}
 `
 const FAKE_APKSIGNER = `
 if (argv[0] === 'sign') fs.copyFileSync(argv.at(-1), argv[argv.indexOf('--out') + 1])
@@ -371,12 +379,14 @@ const dir = process.env.FAKE_GH + '/'
 const read = name => fs.existsSync(dir + name)
 const log = line => fs.appendFileSync(dir + 'log', line + '\\n')
 if (argv[0] === 'run') {
-  const runs = process.env.FAKE_RUNS || '[["completed","success"]]'
+  const runs = read('rerun') ? '[["in_progress",""]]' : process.env.FAKE_RUNS || '[["completed","success"]]'
   console.log(JSON.stringify(JSON.parse(runs).map(([status, conclusion]) => ({ headSha: 'c'.repeat(40), status, conclusion }))))
 }
 else if (argv[1] === 'view') {
   if (process.env.FAKE_NO_RELEASE) process.exit(1)
-  const assets = read('asset') ? [{ name: 'fluffmind-android-' + process.env.FAKE_VERSION + '.apk' }] : []
+  const names = JSON.parse(process.env.FAKE_ASSETS).filter(name => name !== process.env.FAKE_LOST || !read('asset'))
+  if (read('asset')) names.push('fluffmind-android-' + process.env.FAKE_VERSION + '.apk')
+  const assets = names.map(name => ({ name, state: 'uploaded' }))
   console.log(JSON.stringify({ isDraft: !read('published'), assets }))
 }
 else if (argv[1] === 'upload') {
@@ -389,6 +399,11 @@ else if (argv[1] === 'download') {
   const out = argv[argv.indexOf('--dir') + 1]
   fs.mkdirSync(out, { recursive: true })
   fs.copyFileSync(dir + 'asset', out + '/' + argv[argv.indexOf('--pattern') + 1])
+  // What can happen while the upload is checked.
+  const then = process.env.FAKE_THEN
+  if (then === 'moved' || then === 'rerun') fs.writeFileSync(dir + then, '')
+  if (then === 'recreated') fs.rmSync(dir + 'asset')
+  if (then === 'published') fs.writeFileSync(dir + 'published', '')
 }
 else {
   if (process.env.FAKE_FAIL === 'edit') process.exit(1)
@@ -396,6 +411,9 @@ else {
   fs.writeFileSync(dir + 'published', '')
 }
 `
+
+const CI_ASSETS = readFileSync(join(import.meta.dirname, '../.github/workflows/release-portable.yml'), 'utf8')
+  .match(/for asset in (.+); do/)[1].split(' ').map(name => `fluffmind-${name}`).concat('SHA256SUMS')
 
 /** `release` of this version with every tool faked. */
 function fakeRelease(callback) {
@@ -411,7 +429,9 @@ function fakeRelease(callback) {
     commitFingerprint(root, 'app-signing', 'a'.repeat(64))
     mkdirSync(join(keys, 'fluffmind'))
     writeFileSync(join(keys, 'fluffmind/app-signing.sops.yaml'), 'x')
-    const env = { ANDROID_HOME: join(dir, 'sdk'), ANDROID_NDK_HOME: dir, FAKE_VERSION: VERSION }
+    const env = {
+      ANDROID_HOME: join(dir, 'sdk'), ANDROID_NDK_HOME: dir, FAKE_VERSION: VERSION, FAKE_ASSETS: JSON.stringify(CI_ASSETS),
+    }
     callback({
       ...box,
       release: (extra = {}) => signing(['release', `v${VERSION}`, keys], { ...env, ...extra }),
@@ -455,4 +475,39 @@ test('release can be run again after a failed upload or publication, and never p
   const last = release()
   assert.equal(last.status, 0, last.output)
   assert.equal(log().at(-1), 'publish')
+}))
+
+test('release does not publish a tag that moved, during the build or after the upload', { skip: noVersionCode }, () => {
+  for (const [extra, calls] of [[{ FAKE_MOVE: 'build' }, []], [{ FAKE_THEN: 'moved' }, ['upload']]]) {
+    fakeRelease(({ release, log }) => {
+      const result = release(extra)
+      assert.equal(result.status, 1, result.output)
+      assert.match(result.stderr, /moved from c{40} to d{40}/)
+      assert.deepEqual(log(), calls)
+    })
+  }
+})
+
+test('release checks the draft and its run again right before publishing', { skip: noVersionCode }, () => {
+  for (const [extra, refusal] of [
+    [{ FAKE_THEN: 'rerun' }, /is not green/],
+    [{ FAKE_THEN: 'recreated' }, /does not hold exactly/],
+    [{ FAKE_THEN: 'published' }, /no longer a draft/],
+    [{ FAKE_LOST: 'SHA256SUMS' }, /does not hold exactly/],
+  ]) {
+    fakeRelease(({ release, log }) => {
+      const result = release(extra)
+      assert.equal(result.status, 1, result.output)
+      assert.match(result.stderr, refusal)
+      assert.deepEqual(log(), ['upload'])
+    })
+  }
+})
+
+test('release takes a tag of main only, and the build gets no secret variable', { skip: noVersionCode }, () => fakeRelease(({ release, log, gh }) => {
+  assert.match(release({ FAKE_OFF_MAIN: '1' }).stderr, /not on origin's main/)
+  assert.deepEqual(log(), [])
+  const result = release({ SOPS_AGE_KEY: 'x', SOPS_AGE_KEY_CMD: 'x', GH_TOKEN: 'x', GITHUB_TOKEN: 'x' })
+  assert.equal(result.status, 0, result.output)
+  assert.equal(readFileSync(join(gh, 'build-env'), 'utf8'), '')
 }))

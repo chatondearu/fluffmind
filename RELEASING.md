@@ -226,12 +226,20 @@ interactive shell may put your own tools (mise, for instance) before these on `P
    node scripts/android-signing.mjs release v<version> ../release-keys
    ```
 
-   It refuses a local tag that is not origin's, a **Release** run that is not green and a release
-   already published without the APK. It builds the tag in its own checkout under `target/`,
+   It refuses a local tag that is not origin's or not on origin's `main`, a **Release** run that
+   is not green and a release already published without the APK. After the build, and again right
+   before publishing, it checks that the tag did not move, that the run is still green and that
+   the draft holds the workflow's assets and the APK, nothing else. It builds the tag in its own
+   checkout under `target/`,
    decrypts the key for the signing step only, checks the APK's certificate, uploads it,
    downloads it again to compare, then publishes: **publishing locks the assets and cannot be
    undone**. After a failure, run the same command again (it builds again). Re-running the
    release job replaces the draft: run the command after it.
+   **The tag's build code runs on your machine, as you** (pnpm scripts, Cargo `build.rs`, Gradle
+   plugins, and their dependencies). The build gets no `SOPS_AGE_KEY*`, `GH_TOKEN` or
+   `GITHUB_TOKEN` variable, but it can still read your age identity file and the `release-keys`
+   checkout and use your `gh` login: only release a commit you reviewed. pnpm also downloads and
+   runs the version named by the tag's `packageManager` when it is not the one installed.
 4. Then do the formula step (5 of *Cut a release*), which the command prints.
 
    To have the APK without publishing, `apk v<version> ../release-keys [out folder]` writes

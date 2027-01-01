@@ -67,6 +67,9 @@ Settled while building it (maintainer, 2026-12-31, [[../board/android-2-signing-
 - **Negative**: each release has manual steps (approve, upload, build and attach the APK); the APK is only as
   reproducible as the maintainer's machine; losing every copy of the app signing key and its age recipients ends
   updates of the APK.
+- **Accepted risk**: building the APK runs the tag's build code and dependencies on the maintainer's machine, as the
+  user who can read the age identity and use their `gh` login. Removing the secret variables from the build does not
+  sandbox it ([[../board/android-19-signing-ci-or-dedicated|android-19]]).
 - **Constraint**: the maintainer makes and handles every key; no agent does. Before the first key is made: check that
   the sops and age versions support post-quantum recipients, that age accepts the backup recipient beside them (to the
   author's knowledge it refuses to mix post-quantum and classic recipients in one file), and Play's requirements for a

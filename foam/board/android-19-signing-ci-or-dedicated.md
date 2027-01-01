@@ -17,6 +17,8 @@ risk of losing the app signing key. For now the key stays local (maintainer, 202
 
 - A USB HSM: can it take the existing key, how it is backed up, what replaces it if it breaks.
 - Infisical: whether it imports an existing key, and its licence (both unknown).
+- Sandboxing the tag's build, which today runs as the maintainer and can read the age identity file, the
+  `release-keys` checkout and the `gh` login.
 
 ## Acceptance
 

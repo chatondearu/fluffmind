@@ -26,7 +26,6 @@ Close what the release scripts (`scripts/android-signing.mjs`) still leave open.
 ## Also: nits of the second review round of PR 450, noted 2026-12-31
 
 - A beta tag leaves the release a draft with no APK that can be built.
-- The `apk` build inherits `SOPS_AGE_KEY` / `SOPS_AGE_KEY_FILE`.
 - The header of `release-portable.yml` and `AGENTS.md` still say the release is always published.
 - A worktree under `repo/target` can pick up an untracked `.cargo/config.toml`.
 - `android.yml` uses `jdx/mise-action@v2`, not pinned to a commit.
