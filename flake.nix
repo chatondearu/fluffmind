@@ -22,6 +22,9 @@
           window = pkgs.mkShell {
             packages = with pkgs; [ cargo rustc clippy rustfmt pkg-config webkitgtk_4_1 gtk3 libsoup_3 ];
           };
+        } // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          # Builds and signs the Android APK (RELEASING.md § Android).
+          android = import ./nix/android-shell.nix { inherit nixpkgs system; };
         } // {
         # Daily Node/pnpm: prefer Mise (mise.toml). This flake remains the hermetic fallback.
         default = pkgs.mkShell {

@@ -132,7 +132,20 @@ Linux x86_64 (the NDK's tools): Node 22, pnpm, git, Rust with the targets
 `aarch64-linux-android` and `x86_64-linux-android`, JDK 17, Gradle 8.13, the Android SDK (36,
 build-tools) with the NDK of `android/gradle.properties`, `sops` and `age` at the versions of
 `mise.toml`, and `gh` signed in (for the upload key). `ANDROID_HOME` and `ANDROID_NDK_HOME` must
-be set. On NixOS, Google's build tools need nix-ld.
+be set.
+
+On NixOS (x86_64), the flake has them all, with no nix-ld: from an up-to-date checkout of
+`main`, put `nix develop .#android -c` before a command of this section, for example:
+
+```sh
+nix develop .#android -c node scripts/android-signing.mjs apk v<version> ../release-keys
+```
+
+The shell ([`nix/android-shell.nix`](nix/android-shell.nix)) **accepts the Android SDK
+licence** for you, for this shell only. It points Gradle at the SDK's `aapt2`. Its versions of
+Gradle, Rust, `sops` and `age` are pinned by hash there: move them with `mise.toml` and the
+**Android** workflow. The first entry downloads several gigabytes. Use `-c` as above: an
+interactive shell may put your own tools (mise, for instance) before these on `PATH`.
 
 ### Before making keys
 
