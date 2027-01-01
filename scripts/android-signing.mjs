@@ -23,6 +23,11 @@ const UPLOAD_ALIAS = 'upload'
 const ENVIRONMENT = 'play-signing'
 const UPLOAD_KEYSTORE = 'ANDROID_UPLOAD_KEYSTORE_BASE64'
 const UPLOAD_PASSWORD = 'ANDROID_UPLOAD_KEYSTORE_PASSWORD'
+// What the release workflow puts on the draft (a test compares with release-portable.yml).
+const CI_ASSETS = [
+  'darwin-arm64.tar.gz', 'darwin-x64.tar.gz', 'linux-x64.tar.gz', 'linux-x64-desktop.tar.gz', 'win-x64.zip',
+  'linux-x64.deb', 'linux-x64.rpm', 'linux-x64.AppImage',
+].map(name => `fluffmind-${name}`).concat('SHA256SUMS')
 // The variable keytool and apksigner read the password from.
 const STORE_PASSWORD = 'FLUFFMIND_STORE_PASSWORD'
 // Post-quantum only: age refuses to mix these with X25519 recipients.
@@ -449,8 +454,11 @@ async function checkApk(...args) {
   console.log(`${args[0]}: app signing certificate SHA-256 ${expected}`)
 }
 
-/** The commit of the local `tag`, which origin's tag of that name must point at too. */
-async function publishedCommit(tag) {
+/**
+ * The commit of the local `tag`, which origin's tag of that name must point at too, and which
+ * must still be `expected` when given.
+ */
+async function publishedCommit(tag, expected) {
   const commit = (await run('git', ['rev-parse', '--verify', `refs/tags/${tag}^{commit}`])).trim()
   const listed = (await run('git', ['ls-remote', 'origin', `refs/tags/${tag}`, `refs/tags/${tag}^{}`]))
     .split('\n').filter(Boolean)
@@ -459,8 +467,14 @@ async function publishedCommit(tag) {
   if (origin !== commit) {
     throw new Error(`the local tag ${tag} (${commit}) is not origin's (${origin ?? 'no such tag'})`)
   }
+  if (expected && commit !== expected) throw new Error(`the tag ${tag} moved from ${expected} to ${commit}`)
   return commit
 }
+
+// The tag's build code runs as the maintainer. This only keeps the secrets held in variables
+// from it: it can still read their files.
+const buildEnvironment = () => Object.fromEntries(Object.entries(process.env)
+  .filter(([name]) => !/^(SOPS_AGE_KEY|(GH|GITHUB)_TOKEN$)/.test(name)))
 
 const apkName = version => `fluffmind-android-${version}.apk`
 
@@ -470,9 +484,13 @@ async function apk(...args) {
   if (args.length < 2 || args.length > 3 || !tag.startsWith('v')) {
     throw new Error('usage: apk <tag v…> <release-keys checkout> [out folder]')
   }
+  await buildApk(tag, folder, outFolder)
+}
+
+async function buildApk(tag, folder, outFolder, expected) {
   const version = tag.slice(1)
   await checkVersion(version)
-  const commit = await publishedCommit(tag)
+  const commit = await publishedCommit(tag, expected)
   const out = resolve(outFolder, apkName(version))
   refuseExisting(out)
   // Everything that can be missing, before a long build.
@@ -491,7 +509,7 @@ async function apk(...args) {
     await run('git', ['worktree', 'add', '--detach', tree, commit], { stdio: 'inherit' })
     if (serverVersion(tree) !== version) throw new Error(`${tag} holds version ${serverVersion(tree)}`)
     console.log(`Building ${tag} (${commit})`)
-    const build = (command, commandArgs, cwd = tree) => run(command, commandArgs, { cwd, stdio: 'inherit' })
+    const build = (command, commandArgs, cwd = tree) => run(command, commandArgs, { cwd, stdio: 'inherit', env: buildEnvironment() })
     await build('pnpm', ['install', '--frozen-lockfile'])
     await build('pnpm', ['--filter', '@fluffmind/web', 'run', 'generate'])
     await build('bash', ['android/build-rust.sh', 'arm64-v8a', 'x86_64'])
@@ -544,6 +562,17 @@ async function checkReleaseRun(tag, commit) {
   }
 }
 
+/** Fails unless the release of `tag` is still a draft holding the workflow's assets and `apk`. */
+async function checkDraft(tag, apk) {
+  const { isDraft, assets } = await releaseOf(tag)
+  if (!isDraft) throw new Error(`${tag} is no longer a draft`)
+  const expected = [...CI_ASSETS, apk].sort()
+  const found = assets.filter(asset => asset.state === 'uploaded').map(asset => asset.name).sort()
+  if (assets.length !== found.length || found.join() !== expected.join()) {
+    throw new Error(`the draft ${tag} does not hold exactly ${expected.join(', ')} (it has ${found.join(', ') || 'nothing'}): not publishing`)
+  }
+}
+
 /** Downloads the release's asset `name` into the new folder `dir`. */
 async function downloadAsset(tag, name, dir) {
   await gh(['release', 'download', tag, '--pattern', name, '--dir', dir])
@@ -562,6 +591,10 @@ async function release(...args) {
   const version = tag.slice(1)
   await checkVersion(version)
   const commit = await publishedCommit(tag)
+  await run('git', ['fetch', 'origin', 'main'])
+  if ((await exec('git', ['merge-base', '--is-ancestor', commit, 'FETCH_HEAD'])).status !== 0) {
+    throw new Error(`the tag ${tag} (${commit}) is not on origin's main`)
+  }
   const name = apkName(version)
   const found = await releaseOf(tag)
 
@@ -576,9 +609,10 @@ async function release(...args) {
       return
     }
     await checkReleaseRun(tag, commit)
-    await apk(tag, folder, dir)
+    await buildApk(tag, folder, dir, commit)
     const file = join(dir, name)
-    // The build is long: a Release run started again since then replaces the draft.
+    // The build is long: the tag may have moved, or the Release run started again.
+    await publishedCommit(tag, commit)
     await checkReleaseRun(tag, commit)
     // `--clobber`: replaces what an earlier run left on the draft.
     await gh(['release', 'upload', tag, file, '--clobber'])
@@ -587,6 +621,10 @@ async function release(...args) {
     if (!readFileSync(uploaded).equals(readFileSync(file))) {
       throw new Error(`the ${name} on the draft is not the one just signed: not publishing`)
     }
+    // Again, right before what cannot be undone: a Release run started again replaces the draft.
+    await publishedCommit(tag, commit)
+    await checkReleaseRun(tag, commit)
+    await checkDraft(tag, name)
     await gh(['release', 'edit', tag, '--draft=false'])
     console.log(`Published ${tag} with ${name}`)
   })
