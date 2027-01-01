@@ -35,10 +35,11 @@ with checksum checks, for:
 - macOS and Windows: the release archives.
 - Linux: `.deb`, `.rpm`, AppImage, desktop or static archive, NixOS.
 - Docker: one `docker run`.
+- Android 11 or later: a test APK (not on Google Play yet).
 
-There is no stable release yet: pick a tag, such as `v2.0.0-rc.3`, on
-[Releases](https://github.com/chatondearu/fluffmind/releases). The builds are not signed yet: on
-macOS, run `xattr -dr com.apple.quarantine fluffmind Fluffmind.app` once; on Windows choose More
+There is no stable release yet: pick a tag, such as `v2.0.0-rc.4`, on
+[Releases](https://github.com/chatondearu/fluffmind/releases). The desktop builds are not signed
+yet: on macOS, run `xattr -dr com.apple.quarantine fluffmind Fluffmind.app` once; on Windows choose More
 info → Run anyway.
 
 The first run creates a vault in `~/Documents/FluffMind/notes`; `--vault ~/notes` opens a folder

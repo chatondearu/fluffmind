@@ -15,8 +15,8 @@ brew tap chatondearu/fluffmind https://github.com/chatondearu/fluffmind
 brew install fluffmind
 ```
 
-**Without Homebrew** (macOS, Windows, Linux packages, NixOS, Docker): copy-paste commands and
-checksum checks are on [Install](./install). The builds are not signed yet: if macOS or Windows
+**Without Homebrew** (macOS, Windows, Linux packages, NixOS, Docker, Android): install steps are
+on [Install](./install). The desktop builds are not signed yet: if macOS or Windows
 refuses to start the program, see [Troubleshooting](./troubleshooting#the-app-does-not-start).
 
 ## 2. Open it
