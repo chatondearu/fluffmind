@@ -4,6 +4,7 @@
 //   play-export <release-keys> <encryption_public_key.pem> <pepk.jar> <out.zip>
 //   upload-key <organisation>
 //   apk <tag> <release-keys> [out folder]
+//   release <tag> <release-keys>   apk, attached to the tag's draft GitHub Release, published
 //   check-apk <apk>
 // CI (the Play bundle, upload key only): check-tag, ci-sign <unsigned.aab> <signed.aab>.
 // No password is printed or passed in argv; a clear key only lives in a private temp folder.
@@ -461,6 +462,8 @@ async function publishedCommit(tag) {
   return commit
 }
 
+const apkName = version => `fluffmind-android-${version}.apk`
+
 /** Builds the APK of `tag` in its own checkout, then signs it with the app signing key. */
 async function apk(...args) {
   const [tag, folder, outFolder = '.'] = args
@@ -470,7 +473,7 @@ async function apk(...args) {
   const version = tag.slice(1)
   await checkVersion(version)
   const commit = await publishedCommit(tag)
-  const out = resolve(outFolder, `fluffmind-android-${version}.apk`)
+  const out = resolve(outFolder, apkName(version))
   refuseExisting(out)
   // Everything that can be missing, before a long build.
   if (!existsSync(dirname(out))) throw new Error(`no folder ${dirname(out)}`)
@@ -517,11 +520,86 @@ async function apk(...args) {
   console.log(`Signed APK: ${out}`)
 }
 
+/** The GitHub Release of `tag`, draft or not. */
+async function releaseOf(tag) {
+  try {
+    return JSON.parse(await gh(['release', 'view', tag, '--json', 'isDraft,assets']))
+  }
+  catch (error) {
+    throw new Error(`cannot read the GitHub Release ${tag} (${error.message}): has its Release run finished?`)
+  }
+}
+
+/** Fails unless the latest Release run of `tag`, at `commit`, succeeded. */
+async function checkReleaseRun(tag, commit) {
+  const runs = JSON.parse(await gh([
+    'run', 'list', '--workflow', 'release-portable.yml', '--event', 'push', '--branch', tag,
+    '--json', 'headSha,status,conclusion',
+  ]))
+  // Newest first.
+  const latest = runs.find(found => found.headSha === commit)
+  if (latest?.status !== 'completed' || latest.conclusion !== 'success') {
+    const state = latest ? latest.conclusion || latest.status : 'missing'
+    throw new Error(`the Release run of ${tag} is not green (${state})`)
+  }
+}
+
+/** Downloads the release's asset `name` into the new folder `dir`. */
+async function downloadAsset(tag, name, dir) {
+  await gh(['release', 'download', tag, '--pattern', name, '--dir', dir])
+  return join(dir, name)
+}
+
+/**
+ * Builds and signs the APK of `tag`, attaches it to the tag's draft release and publishes it.
+ * A publication cannot be undone (immutable releases). After a failure, run it again.
+ */
+async function release(...args) {
+  const [tag, folder] = args
+  if (args.length !== 2 || !tag.startsWith('v')) {
+    throw new Error('usage: release <tag v…> <release-keys checkout>')
+  }
+  const version = tag.slice(1)
+  await checkVersion(version)
+  const commit = await publishedCommit(tag)
+  const name = apkName(version)
+  const found = await releaseOf(tag)
+
+  await withPrivateDir(async (dir) => {
+    if (!found.isDraft) {
+      if (!found.assets.some(asset => asset.name === name)) {
+        throw new Error(`${tag} is published without ${name} and takes no new asset (RELEASING.md § A failed run)`)
+      }
+      // An earlier run got that far: only check what users download.
+      await checkApk(await downloadAsset(tag, name, join(dir, 'published')))
+      console.log(`${tag} is already published with ${name}`)
+      return
+    }
+    await checkReleaseRun(tag, commit)
+    await apk(tag, folder, dir)
+    const file = join(dir, name)
+    // The build is long: a Release run started again since then replaces the draft.
+    await checkReleaseRun(tag, commit)
+    // `--clobber`: replaces what an earlier run left on the draft.
+    await gh(['release', 'upload', tag, file, '--clobber'])
+    // Publishing locks the assets: check what GitHub holds first.
+    const uploaded = await downloadAsset(tag, name, join(dir, 'uploaded'))
+    if (!readFileSync(uploaded).equals(readFileSync(file))) {
+      throw new Error(`the ${name} on the draft is not the one just signed: not publishing`)
+    }
+    await gh(['release', 'edit', tag, '--draft=false'])
+    console.log(`Published ${tag} with ${name}`)
+  })
+
+  console.log(`Left to do: on a branch, scripts/bump-formula.sh ${version} (RELEASING.md § Cut a release, step 5)`)
+}
+
 const COMMANDS = {
   'app-key': appKey,
   'play-export': playExport,
   'upload-key': uploadKey,
   'apk': apk,
+  'release': release,
   'check-apk': checkApk,
   'check-tag': checkTag,
   'ci-sign': ciSign,
