@@ -49,12 +49,15 @@ for (const android of [false, true]) {
       await page.goto(`${url}/settings/appearance`)
       const sections = page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link')
       await expect(sections).toHaveText(android
-        ? ['Appearance', 'Vault', 'Modules', 'Servers']
+        ? ['Appearance', 'Vault', 'Modules', 'Servers', 'About']
         : ['Appearance', 'Vault', 'Agents', 'Security', 'Modules', 'Servers', 'Account'])
       for (const hidden of ['agents', 'security', 'account']) {
         await page.goto(`${url}/settings/${hidden}`)
         await expect(page).toHaveURL(`${url}/settings/${android ? 'appearance' : hidden}`)
       }
+      // About (card android-8) is the phone's alone: its build holds the licence list.
+      await page.goto(`${url}/settings/about`)
+      await expect(page).toHaveURL(`${url}/settings/${android ? 'about' : 'appearance'}`)
 
       const content = page.getByTestId('settings-content')
       await page.goto(`${url}/settings/vault?vault=handbook`)
