@@ -6,6 +6,17 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- **`docker-compose.coolify-image.yml` has no default image tag**: set `FLUFFMIND_IMAGE_TAG` to an
+  exact version before you deploy. It defaulted to `beta`, which is no longer updated.
+
+### Added
+
+- **A checksum for the Android APK**: releases also hold `fluffmind-android-<version>.apk.sha256`
+  (`sha256sum` format). `2.0.0-rc.4` has none: check its signing certificate
+  ([Install](./apps/docs/guide/install.md#android)).
+
 ## [2.0.0-rc.4] - 2027-01-01
 
 Fourth release candidate of 2.0.0: vault export and import, a security fix, and the first test
@@ -15,8 +26,8 @@ build of the Android app.
 
 - **Export and import a vault.** Settings → Vault downloads a vault as a zip and imports one
   without overwriting anything: a different file at a taken path is kept as `name (imported)`.
-- **Android app (test build).** Meant for Google Play internal testing; it is **not publicly
-  available yet**. FluffMind runs on the phone (Android 11 or later) and works offline, syncs
+- **Android app (public test build).** The signed APK is attached to the GitHub release; it is
+  **not on Google Play yet**. FluffMind runs on the phone (Android 11 or later) and works offline, syncs
   with WebDAV and S3 folders while open, on opening and on leaving, attaches photos and files,
   and exports and imports vaults. Uninstalling it deletes its notes, and Android's backup and
   device transfer do not copy them: export or sync them first. An earlier debug build is a

@@ -9,7 +9,7 @@
 // CI (the Play bundle, upload key only): check-tag, ci-sign <unsigned.aab> <signed.aab>.
 // No password is printed or passed in argv; a clear key only lives in a private temp folder.
 import { spawn } from 'node:child_process'
-import { randomBytes, X509Certificate } from 'node:crypto'
+import { createHash, randomBytes, X509Certificate } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
@@ -477,6 +477,12 @@ const buildEnvironment = () => Object.fromEntries(Object.entries(process.env)
   .filter(([name]) => !/^(SOPS_AGE_KEY|(GH|GITHUB)_TOKEN$)/.test(name)))
 
 const apkName = version => `fluffmind-android-${version}.apk`
+const checksumName = apk => `${apk}.sha256`
+// Published (immutable) before the APK had a checksum asset.
+const NO_CHECKSUM = ['v2.0.0-rc.4']
+
+/** The checksum asset of the APK at `path`, as `sha256sum` writes and checks it. */
+const checksumLine = (path, name) => `${createHash('sha256').update(readFileSync(path)).digest('hex')}  ${name}\n`
 
 /** Builds the APK of `tag` in its own checkout, then signs it with the app signing key. */
 async function apk(...args) {
@@ -562,11 +568,11 @@ async function checkReleaseRun(tag, commit) {
   }
 }
 
-/** Fails unless the release of `tag` is still a draft holding the workflow's assets and `apk`. */
-async function checkDraft(tag, apk) {
+/** Fails unless the release of `tag` is still a draft holding the workflow's assets and `added`. */
+async function checkDraft(tag, added) {
   const { isDraft, assets } = await releaseOf(tag)
   if (!isDraft) throw new Error(`${tag} is no longer a draft`)
-  const expected = [...CI_ASSETS, apk].sort()
+  const expected = [...CI_ASSETS, ...added].sort()
   const found = assets.filter(asset => asset.state === 'uploaded').map(asset => asset.name).sort()
   if (assets.length !== found.length || found.join() !== expected.join()) {
     throw new Error(`the draft ${tag} does not hold exactly ${expected.join(', ')} (it has ${found.join(', ') || 'nothing'}): not publishing`)
@@ -580,7 +586,8 @@ async function downloadAsset(tag, name, dir) {
 }
 
 /**
- * Builds and signs the APK of `tag`, attaches it to the tag's draft release and publishes it.
+ * Builds and signs the APK of `tag`, attaches it and its checksum to the tag's draft release and
+ * publishes it.
  * A publication cannot be undone (immutable releases). After a failure, run it again.
  */
 async function release(...args) {
@@ -603,9 +610,19 @@ async function release(...args) {
       if (!found.assets.some(asset => asset.name === name)) {
         throw new Error(`${tag} is published without ${name} and takes no new asset (RELEASING.md § A failed run)`)
       }
+      const checksum = checksumName(name)
+      const summed = found.assets.some(asset => asset.name === checksum)
+      if (!summed && !NO_CHECKSUM.includes(tag)) {
+        throw new Error(`${tag} is published without ${checksum} and takes no new asset (RELEASING.md § A failed run)`)
+      }
       // An earlier run got that far: only check what users download.
-      await checkApk(await downloadAsset(tag, name, join(dir, 'published')))
-      console.log(`${tag} is already published with ${name}`)
+      const published = join(dir, 'published')
+      const apkFile = await downloadAsset(tag, name, published)
+      if (summed && readFileSync(await downloadAsset(tag, checksum, published), 'utf8') !== checksumLine(apkFile, name)) {
+        throw new Error(`the published ${checksum} does not match ${name}`)
+      }
+      await checkApk(apkFile)
+      console.log(`${tag} is already published with ${name}${summed ? ` and ${checksum}` : ' (no checksum asset)'}`)
       return
     }
     await checkReleaseRun(tag, commit)
@@ -614,19 +631,24 @@ async function release(...args) {
     // The build is long: the tag may have moved, or the Release run started again.
     await publishedCommit(tag, commit)
     await checkReleaseRun(tag, commit)
+    const checksum = checksumName(name)
+    writeFileSync(join(dir, checksum), checksumLine(file, name))
+    const added = [name, checksum]
     // `--clobber`: replaces what an earlier run left on the draft.
-    await gh(['release', 'upload', tag, file, '--clobber'])
+    await gh(['release', 'upload', tag, ...added.map(asset => join(dir, asset)), '--clobber'])
     // Publishing locks the assets: check what GitHub holds first.
-    const uploaded = await downloadAsset(tag, name, join(dir, 'uploaded'))
-    if (!readFileSync(uploaded).equals(readFileSync(file))) {
-      throw new Error(`the ${name} on the draft is not the one just signed: not publishing`)
+    for (const asset of added) {
+      const uploaded = await downloadAsset(tag, asset, join(dir, 'uploaded'))
+      if (!readFileSync(uploaded).equals(readFileSync(join(dir, asset)))) {
+        throw new Error(`the ${asset} on the draft is not the one made here: not publishing`)
+      }
     }
     // Again, right before what cannot be undone: a Release run started again replaces the draft.
     await publishedCommit(tag, commit)
     await checkReleaseRun(tag, commit)
-    await checkDraft(tag, name)
+    await checkDraft(tag, added)
     await gh(['release', 'edit', tag, '--draft=false'])
-    console.log(`Published ${tag} with ${name}`)
+    console.log(`Published ${tag} with ${added.join(' and ')}`)
   })
 
   console.log(`Left to do: on a branch, scripts/bump-formula.sh ${version} (RELEASING.md § Cut a release, step 5)`)

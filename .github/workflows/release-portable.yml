@@ -352,6 +352,11 @@ jobs:
             echo "**Linux:** install \`fluffmind-linux-x64.deb\` or \`.rpm\` by opening it, or make \`fluffmind-linux-x64.AppImage\` executable and run it. Updates are manual."
             echo
             echo "**Binaries:** check them against \`SHA256SUMS\`. The macOS binaries are not signed yet: see the README § Laptop for the one-time Gatekeeper step. \`fluffmind-linux-x64-desktop\` opens its own window and needs WebKitGTK 4.1 (\`libwebkit2gtk-4.1-0\`); \`fluffmind-linux-x64\` needs nothing and opens the browser."
+            # With an app signing key, the APK is added to the draft (RELEASING.md § Android).
+            if [[ -f android/signing/app-signing.sha256 ]]; then
+              echo
+              echo "**Android:** \`fluffmind-android-$VERSION.apk\` is a public test build, not on Google Play yet. \`SHA256SUMS\` does not list it: check it with \`sha256sum -c fluffmind-android-$VERSION.apk.sha256\`."
+            fi
           } >> release-notes.md
           cat release-notes.md
 

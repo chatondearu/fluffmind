@@ -172,8 +172,8 @@ Coolify, HTTPS and backups: [Self-hosting](./self-hosting).
 
 ## Android
 
-A **test build**, for Android 11 or later on a 64-bit ARM (or x86-64) device. It is not on Google
-Play yet. Notes stay on the phone and work offline.
+A **public test build**, for Android 11 or later on a 64-bit ARM (or x86-64) device: an APK on the
+GitHub release, not on Google Play yet. Notes stay on the phone and work offline.
 
 1. On the phone, open [the release](https://github.com/chatondearu/fluffmind/releases/tag/v2.0.0-rc.4)
    and download `fluffmind-android-2.0.0-rc.4.apk`.
@@ -181,8 +181,20 @@ Play yet. Notes stay on the phone and work offline.
    unknown apps, then install. You can withdraw that permission afterwards.
 
 The APK does not update itself: install a newer release's APK over it, which keeps your notes.
-`SHA256SUMS` does not list the APK. It is signed: on a computer with the Android build tools,
-`apksigner verify --print-certs <file>` shows a certificate SHA-256 digest that must match
+
+### Check the APK
+
+`SHA256SUMS` does not list the APK. **v2.0.0-rc.4** has no checksum file for it: check its signing
+certificate only. Later releases also hold `fluffmind-android-<version>.apk.sha256`; with both
+files in one folder, on a computer:
+
+```sh
+sha256sum -c fluffmind-android-<version>.apk.sha256    # macOS: shasum -a 256 -c …
+```
+
+It must print `OK`. This finds a damaged download; the certificate says who signed the app. With
+the Android build tools, `apksigner verify --print-certs <file>` shows a certificate SHA-256 digest
+that must match
 [`app-signing.sha256`](https://github.com/chatondearu/fluffmind/blob/main/android/signing/app-signing.sha256).
 
 > **Uninstalling the app deletes the vaults on the device**, and Android's backup and device
