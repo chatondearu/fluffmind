@@ -95,6 +95,11 @@ image is pushed.
   run the AppImage: CI installs and starts them in containers, never through a software center.
 - Download one archive: `shasum -a 256 -c SHA256SUMS --ignore-missing`, then
   `./fluffmind --version` prints `fluffmind <version>`.
+- With the Android key committed: download `fluffmind-android-<version>.apk` and its
+  `.apk.sha256` into one folder: `sha256sum -c fluffmind-android-<version>.apk.sha256` prints
+  `OK`, and `node scripts/android-signing.mjs check-apk fluffmind-android-<version>.apk`
+  (`ANDROID_HOME` set) accepts the certificate. `v2.0.0-rc.4` has no `.apk.sha256`: certificate
+  check only.
 - `docker pull ghcr.io/chatondearu/fluffmind:<version>` works without logging in (see
   below for the first release).
 - After the formula PR (step 5) is merged: `brew update && brew upgrade fluffmind` (or
@@ -219,7 +224,8 @@ interactive shell may put your own tools (mise, for instance) before these on `P
    it in the Play Console by hand.
 3. Once `android/signing/app-signing.sha256` is committed, **Release** leaves the GitHub Release
    as a draft. When its run is green, one command on your machine (`gh` signed in) attaches the
-   APK and publishes it:
+   APK and its checksum (`fluffmind-android-<version>.apk.sha256`, `sha256sum` format;
+   `SHA256SUMS` does not list the APK) and publishes it:
 
    ```sh
    git switch main && git pull --tags
@@ -227,12 +233,14 @@ interactive shell may put your own tools (mise, for instance) before these on `P
    ```
 
    It refuses a local tag that is not origin's or not on origin's `main`, a **Release** run that
-   is not green and a release already published without the APK. After the build, and again right
+   is not green and a release already published without the APK or its checksum. On a published
+   release it only checks what is there; `v2.0.0-rc.4`, published before there was a checksum, is
+   checked by its certificate only. After the build, and again right
    before publishing, it checks that the tag did not move, that the run is still green and that
-   the draft holds the workflow's assets and the APK, nothing else. It builds the tag in its own
+   the draft holds the workflow's assets, the APK and its checksum, nothing else. It builds the tag in its own
    checkout under `target/`,
-   decrypts the key for the signing step only, checks the APK's certificate, uploads it,
-   downloads it again to compare, then publishes: **publishing locks the assets and cannot be
+   decrypts the key for the signing step only, checks the APK's certificate, uploads the APK and
+   its checksum, downloads both again to compare, then publishes: **publishing locks the assets and cannot be
    undone**. After a failure, run the same command again (it builds again). Re-running the
    release job replaces the draft: run the command after it.
    **The tag's build code runs on your machine, as you** (pnpm scripts, Cargo `build.rs`, Gradle

@@ -1,7 +1,8 @@
 # FluffMind for Android
 
 The Rust server and the web app inside one Android app: notes stay on the phone, no network needed
-([ADR-037](../foam/decisions/ADR-037-android-library-over-jni.md)). Not published yet:
+([ADR-037](../foam/decisions/ADR-037-android-library-over-jni.md)). A public test build: the APK is on the
+[GitHub releases](https://github.com/chatondearu/fluffmind/releases), not on Google Play yet.
 [PRD-055](../foam/prd/PRD-055-android-app.md) and its cards
 ([epic](../foam/board/epic-android.md)) say what is missing before Google Play.
 
@@ -9,13 +10,27 @@ The Rust server and the web app inside one Android app: notes stay on the phone,
 
 Android 11 or later.
 
+### From a release
+
+1. On the phone, open [Releases](https://github.com/chatondearu/fluffmind/releases) and, in the newest one that has it,
+   download `fluffmind-android-<version>.apk` (the first is in
+   [v2.0.0-rc.4](https://github.com/chatondearu/fluffmind/releases/tag/v2.0.0-rc.4)).
+2. Open it and allow your browser or file manager to install unknown apps when Android asks.
+
+A newer release's APK installs over it and keeps the notes. How to check the download:
+[Install § Android](../apps/docs/guide/install.md#android).
+
+### A debug build from CI
+
+To try a change that is not released:
+
 1. Open the latest run of the **Android** workflow on GitHub (signed in) and download the artifact
    `fluffmind-debug-apk`.
 2. Unzip it: it holds `fluffmind.apk`.
 3. Open the APK on the phone and allow your browser or file manager to install unknown apps when Android asks. Or, with
    USB debugging on: `adb install fluffmind.apk`.
 
-> **Uninstalling the app deletes its notes**, and so does updating a test build: each one is signed with a new debug
+> **Uninstalling the app deletes its notes**, and so does updating a debug build: each one is signed with a new debug
 > key, so Android asks you to uninstall the old one first. Use it with notes you can lose.
 
 A debug build lets a computer you allowed over USB copy the notes out:

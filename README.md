@@ -29,13 +29,13 @@ fluffmind              # http://127.0.0.1:8788
 
 ### Without Homebrew
 
-[Install](https://chatondearu.github.io/fluffmind/docs/guide/install) has copy-paste commands,
-with checksum checks, for:
+[Install](https://chatondearu.github.io/fluffmind/docs/guide/install) has the steps for each of
+these; the desktop downloads come with copy-paste commands that check their checksums:
 
 - macOS and Windows: the release archives.
 - Linux: `.deb`, `.rpm`, AppImage, desktop or static archive, NixOS.
 - Docker: one `docker run`.
-- Android 11 or later: a test APK (not on Google Play yet).
+- Android 11 or later: a public test APK from the GitHub release (not on Google Play yet).
 
 There is no stable release yet: pick a tag, such as `v2.0.0-rc.4`, on
 [Releases](https://github.com/chatondearu/fluffmind/releases). The desktop builds are not signed

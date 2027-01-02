@@ -8,8 +8,9 @@ releases are also tagged `:latest`. `:beta` is no longer updated (stays on `2.0.
 
 1. Create a **Docker Compose Empty** resource with the content of
    `docker-compose.coolify-image.yml` and set `FLUFFMIND_IMAGE_TAG` to an exact version such as
-   `2.0.0-rc.4` (its default `beta` is old), or a **Docker Compose** resource on the repository
-   with `docker-compose.coolify.yml`.
+   `2.0.0-rc.4` (required: there is no default until there is a stable release; without it the
+   deploy fails), or a **Docker Compose** resource on the repository with
+   `docker-compose.coolify.yml`.
 2. Set `FLUFFMIND_ADMIN_EMAIL` (the first admin). Coolify generates the password
    (`SERVICE_PASSWORD_ADMIN`) and a domain on port 8788.
 3. Deploy, open the domain and sign in: vault `notes` (`/vaults/notes`) is ready.

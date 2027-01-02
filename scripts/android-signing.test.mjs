@@ -4,6 +4,7 @@
 // into a failure. FLUFFMIND_TEST_AAB signs that unsigned bundle instead of a made-up one.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -384,25 +385,32 @@ if (argv[0] === 'run') {
 }
 else if (argv[1] === 'view') {
   if (process.env.FAKE_NO_RELEASE) process.exit(1)
-  const names = JSON.parse(process.env.FAKE_ASSETS).filter(name => name !== process.env.FAKE_LOST || !read('asset'))
-  if (read('asset')) names.push('fluffmind-android-' + process.env.FAKE_VERSION + '.apk')
+  const uploaded = read('assets') ? fs.readdirSync(dir + 'assets') : []
+  const names = JSON.parse(process.env.FAKE_ASSETS).filter(name => name !== process.env.FAKE_LOST || !uploaded.length)
+    .concat(uploaded)
   const assets = names.map(name => ({ name, state: 'uploaded' }))
   console.log(JSON.stringify({ isDraft: !read('published'), assets }))
 }
 else if (argv[1] === 'upload') {
   log('upload')
-  fs.copyFileSync(argv[3], dir + 'asset')
+  fs.mkdirSync(dir + 'assets', { recursive: true })
+  for (const file of argv.slice(3).filter(arg => arg !== '--clobber')) {
+    const name = file.split('/').pop()
+    fs.copyFileSync(file, dir + 'assets/' + name)
+    if (process.env.FAKE_CORRUPT && name.endsWith(process.env.FAKE_CORRUPT)) fs.appendFileSync(dir + 'assets/' + name, 'x')
+  }
   if (process.env.FAKE_FAIL === 'upload') process.exit(1)
-  if (process.env.FAKE_CORRUPT) fs.appendFileSync(dir + 'asset', 'x')
 }
 else if (argv[1] === 'download') {
   const out = argv[argv.indexOf('--dir') + 1]
   fs.mkdirSync(out, { recursive: true })
-  fs.copyFileSync(dir + 'asset', out + '/' + argv[argv.indexOf('--pattern') + 1])
+  const name = argv[argv.indexOf('--pattern') + 1]
+  fs.copyFileSync(dir + 'assets/' + name, out + '/' + name)
   // What can happen while the upload is checked.
   const then = process.env.FAKE_THEN
   if (then === 'moved' || then === 'rerun') fs.writeFileSync(dir + then, '')
-  if (then === 'recreated') fs.rmSync(dir + 'asset')
+  // Once both assets were read back.
+  if (then === 'recreated' && name.endsWith('.sha256')) fs.rmSync(dir + 'assets/' + name)
   if (then === 'published') fs.writeFileSync(dir + 'published', '')
 }
 else {
@@ -434,28 +442,55 @@ function fakeRelease(callback) {
     }
     callback({
       ...box,
+      env,
       release: (extra = {}) => signing(['release', `v${VERSION}`, keys], { ...env, ...extra }),
       log: () => existsSync(join(gh, 'log')) ? readFileSync(join(gh, 'log'), 'utf8').trim().split('\n') : [],
     })
   })
 }
 
+/** A published release holding these assets, as an earlier run left it. */
+function published(gh, assets) {
+  mkdirSync(join(gh, 'assets'))
+  for (const [name, content] of Object.entries(assets)) writeFileSync(join(gh, 'assets', name), content)
+  writeFileSync(join(gh, 'published'), '')
+}
+
 const noVersionCode = !/^\d+\.\d+\.\d+(-rc\.\d+)?$/.test(VERSION) && 'the version has no Android version code'
 
-test('release uploads the signed APK, publishes, and only checks when run again', { skip: noVersionCode }, () => fakeRelease(({ release, log, gh }) => {
+test('release uploads the signed APK and its checksum, publishes, and only checks when run again', { skip: noVersionCode }, () => fakeRelease(({ release, log, gh }) => {
+  const apk = `fluffmind-android-${VERSION}.apk`
   const first = release()
   assert.equal(first.status, 0, first.output)
   assert.match(first.stdout, /bump-formula\.sh/)
   assert.deepEqual(log(), ['upload', 'publish'])
+  assert.deepEqual(readdirSync(join(gh, 'assets')).sort(), [apk, `${apk}.sha256`])
+  // The fake signer copies the unsigned `apk`; this is the line `sha256sum` writes for it.
+  assert.equal(readFileSync(join(gh, 'assets', `${apk}.sha256`), 'utf8'),
+    `${createHash('sha256').update('apk').digest('hex')}  ${apk}\n`)
 
   const again = release()
   assert.equal(again.status, 0, again.output)
   assert.match(again.stdout, /already published/)
   assert.deepEqual(log(), ['upload', 'publish'])
 
-  rmSync(join(gh, 'asset'))
+  writeFileSync(join(gh, 'assets', `${apk}.sha256`), `${'0'.repeat(64)}  ${apk}\n`)
+  assert.match(release().stderr, /does not match/)
+  rmSync(join(gh, 'assets', apk))
   assert.match(release().stderr, /published without/)
 }))
+
+test('a published rc.4 has no checksum and passes; any later release needs one', () => {
+  for (const [version, status] of [['2.0.0-rc.4', 0], ['2.0.0-rc.5', 1]]) {
+    fakeRelease(({ keys, signing, gh, env, log }) => {
+      published(gh, { [`fluffmind-android-${version}.apk`]: 'apk' })
+      const result = signing(['release', `v${version}`, keys], { ...env, FAKE_VERSION: version })
+      assert.equal(result.status, status, result.output)
+      assert.match(result.output, status ? /published without \S+\.apk\.sha256/ : /already published .*no checksum asset/)
+      assert.deepEqual(log(), [])
+    })
+  }
+})
 
 test('release refuses a missing release and a run that is not green', { skip: noVersionCode }, () => fakeRelease(({ release, log }) => {
   assert.match(release({ FAKE_NO_RELEASE: '1' }).stderr, /cannot read the GitHub Release/)
@@ -469,7 +504,9 @@ test('release refuses a missing release and a run that is not green', { skip: no
 
 test('release can be run again after a failed upload or publication, and never publishes another file', { skip: noVersionCode }, () => fakeRelease(({ release, log }) => {
   assert.equal(release({ FAKE_FAIL: 'upload' }).status, 1)
-  assert.match(release({ FAKE_CORRUPT: '1' }).stderr, /not publishing/)
+  for (const suffix of ['.apk', '.apk.sha256']) {
+    assert.match(release({ FAKE_CORRUPT: suffix }).stderr, /not publishing/)
+  }
   assert.equal(release({ FAKE_FAIL: 'edit' }).status, 1)
   assert.ok(!log().includes('publish'))
   const last = release()
