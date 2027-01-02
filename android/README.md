@@ -22,7 +22,8 @@ A newer release's APK installs over it and keeps the notes. How to check the dow
 
 ### A debug build from CI
 
-To try a change that is not released:
+To try a change that is not released. A debug build is signed with another key, so it does not install over the release
+APK: uninstall that one first, which **deletes its notes** (export them before).
 
 1. Open the latest run of the **Android** workflow on GitHub (signed in) and download the artifact
    `fluffmind-debug-apk`.

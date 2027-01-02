@@ -4,7 +4,8 @@
 # FLUFFMIND_IMAGE_TAG picks the tag and is required: there is no default until there is a
 # stable release. Set an exact version such as `2.0.0-rc.4` (recommended); `latest` will follow
 # the latest stable release, once there is one. `beta` is no longer updated (it stays on
-# 2.0.0-beta.9). The image is linux/amd64 only.
+# 2.0.0-beta.9). The image is linux/amd64 only. The `:?` below carries no message on purpose:
+# Coolify may pre-fill the variable with it.
 # Coolify substitutes its "magic" variables:
 #   - SERVICE_FQDN_FLUFFMIND_8788  a generated domain routed (HTTPS, Coolify's proxy) to the
 #                                  service on 8788. A bare key, no value.
@@ -20,7 +21,7 @@
 
 services:
   fluffmind:
-    image: ghcr.io/chatondearu/fluffmind:${FLUFFMIND_IMAGE_TAG:?set it to an exact version such as 2.0.0-rc.4}
+    image: ghcr.io/chatondearu/fluffmind:${FLUFFMIND_IMAGE_TAG:?}
     restart: unless-stopped
     environment:
       - SERVICE_FQDN_FLUFFMIND_8788
