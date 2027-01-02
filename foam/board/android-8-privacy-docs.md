@@ -1,6 +1,6 @@
 ---
 title: "docs(android): privacy policy, data safety answers, licences and user guide"
-status: in-progress
+status: in-review
 priority: P2
 updated: 2027-01-02
 blocked_by: [android-3-export-import, android-4-attachments, android-6-sync-open-leave, android-7-phone-ui, android-10-vaults, android-11-remote-servers]
