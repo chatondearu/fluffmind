@@ -12,6 +12,13 @@
 .settings-content h2 { margin: 1.75rem 0 var(--fm-space-xs); font-size: var(--fm-text-body); font-weight: 600; color: var(--fm-ink); }
 .settings-content .help { margin: 0; font-size: var(--fm-text-caption); color: var(--fm-slate); }
 .settings-content .field { display: grid; gap: var(--fm-space-xxs); margin-bottom: var(--fm-space-md); }
+/* Settings → About (card android-8): a link, then one row per licensed package. */
+.licence { border-bottom: 0.0625rem solid var(--fm-hairline); }
+.licence summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--fm-space-xxs) var(--fm-space-xs); min-height: 2.75rem; cursor: pointer; }
+.licence-name { color: var(--fm-ink); overflow-wrap: anywhere; }
+.settings-content .licence-link { display: inline-flex; flex: none; align-items: center; min-height: 2.75rem; color: var(--fm-link); }
+.settings-content .licence-text { margin: var(--fm-space-xs) 0; font-family: var(--fm-font-mono); font-size: var(--fm-text-caption); color: var(--fm-slate); white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* A section's lead paragraph keeps a paragraph's 1em bottom margin (the prototype's). */
 .settings-content .settings-intro { margin-bottom: 1em; }
 /* The prototype's secret box: 8px 12px around a 28px copy button. */

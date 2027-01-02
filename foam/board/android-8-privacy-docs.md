@@ -1,8 +1,8 @@
 ---
 title: "docs(android): privacy policy, data safety answers, licences and user guide"
-status: ready
+status: in-progress
 priority: P2
-updated: 2026-12-30
+updated: 2027-01-02
 blocked_by: [android-3-export-import, android-4-attachments, android-6-sync-open-leave, android-7-phone-ui, android-10-vaults, android-11-remote-servers]
 ---
 
@@ -44,3 +44,18 @@ Maintainer:
 Phone:
 
 - [ ] The link opens in the browser; the guide's steps work as written.
+
+## Done (2027-01-02)
+
+Written without waiting for [[android-10-vaults]] and [[android-11-remote-servers]] (maintainer, 2027-01-02).
+
+- Policy: `apps/docs/privacy.md`, `apps/docs/fr/privacy.md` (public once merged). Publisher NEO MATIX LIMITED,
+  contact contact@neomatix.ltd.
+- App: Settings → About (Android only): policy link and licences (`scripts/licences.mjs`, run by
+  `android/build-rust.sh`).
+- Guide: `apps/docs/guide/android.md`. Data safety and listing drafts:
+  [[../research/android-play-declarations|Play declarations]].
+- CI (`android.yml`): generator tests, the Gradle library list, and the emulator check of the About section.
+- No third-party host: see the drafts' § Hosts and dependencies checked.
+- rc.4 already shows Settings → Servers and Add vault (android-7 hid neither): the policy covers both, the guide says
+  servers are not checked on a phone, the listing advertises neither.

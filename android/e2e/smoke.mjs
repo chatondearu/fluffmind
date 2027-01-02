@@ -184,9 +184,20 @@ try {
     ['servers', '/settings/servers'],
   ]) {
     await open(to)
-    await expect(sections).toHaveText(['Appearance', 'Vault', 'Modules', 'Servers'])
+    await expect(sections).toHaveText(['Appearance', 'Vault', 'Modules', 'Servers', 'About'])
     shot(`ui-settings-${name}`)
   }
+
+  // Card android-8: the policy link and the licences of this build's crates and packages.
+  await open('/settings/about')
+  await expect(page.getByTestId('privacy-link')).toHaveAttribute('href', 'https://chatondearu.github.io/fluffmind/docs/privacy')
+  for (const [group, name] of [['crate', 'axum'], ['npm', 'vue'], ['android', 'kotlin-stdlib']]) {
+    await expect(page.getByTestId(`licences-${group}`).locator('summary').filter({ hasText: new RegExp(`(^|:)${name} \\d`) }).first()).toBeVisible()
+  }
+  const axum = page.getByTestId('licences-crate').locator('details').filter({ hasText: /^axum \d/ }).first()
+  await axum.locator('summary').click()
+  await expect(axum.locator('pre').first()).toContainText('Permission is hereby granted')
+  shot('ui-settings-about')
 
   // Back goes to the previous page. A force stop leaves no page to go back to.
   await stop()

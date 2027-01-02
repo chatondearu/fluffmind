@@ -173,7 +173,8 @@ Coolify, HTTPS and backups: [Self-hosting](./self-hosting).
 ## Android
 
 A **public test build**, for Android 11 or later on a 64-bit ARM (or x86-64) device: an APK on the
-GitHub release, not on Google Play yet. Notes stay on the phone and work offline.
+GitHub release, not on Google Play yet. Notes stay on the phone and work offline. Using it:
+[FluffMind on Android](./android).
 
 1. On the phone, open [the release](https://github.com/chatondearu/fluffmind/releases/tag/v2.0.0-rc.4)
    and download `fluffmind-android-2.0.0-rc.4.apk`.

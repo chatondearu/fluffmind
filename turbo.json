@@ -7,7 +7,7 @@
     },
     "build": {
       "dependsOn": ["^build"],
-      "outputs": ["dist/**", ".output/**", ".nuxt/**", ".vitepress/dist/**"]
+      "outputs": ["dist/**", ".output/**", ".nuxt/**", ".vitepress/dist/**", "node_modules/.cache/fluffmind/**"]
     },
     "lint": {
       "dependsOn": ["^build"]

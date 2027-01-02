@@ -51,3 +51,15 @@ Phone:
 - [ ] A real server over a public certificate, on Wi-Fi and mobile data, airplane mode in the middle of an edit, a day
       in the background.
 - [ ] The server's device list shows a recognisable name; revoking it signs the phone out.
+
+## Already in rc.4
+
+**Settings → Servers** is shown (add, sign in, rename, remove; android-7 hid none of it). The device is listed as
+"FluffMind app on <host name>"; an unsaved edit is kept in the page only. Not checked on a phone.
+
+## Documentation to update with this card (from [[android-8-privacy-docs]])
+
+- Privacy policy (EN, FR): the unsaved text of a remote note is then **stored** until saved or discarded (drop "or the
+  app is closed"); the device name is the phone's model, not the host name. Date the change.
+- `apps/docs/guide/android.md` § A FluffMind server's vaults: remove "not checked on a phone" and both differences.
+- Listing and data safety drafts ([[../research/android-play-declarations|Play declarations]]): mention servers.

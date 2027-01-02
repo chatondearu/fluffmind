@@ -10,6 +10,9 @@ on:
       - '.github/workflows/android.yml'
       # Release signing (ADR-038).
       - 'scripts/android-signing*'
+      # The licences page.
+      - 'scripts/licences*'
+      - 'LICENSE'
       - '.github/workflows/android-release.yml'
       - 'mise.toml'
       # The server and what it compiles in.
@@ -84,6 +87,9 @@ jobs:
 
       - name: Version code table
         run: bash android/version-code.test.sh
+
+      - name: Licences generator tests
+        run: node --test scripts/licences.test.mjs
 
       - name: Far sides of the emulator tests
         run: node --test android/e2e/device.test.mjs
@@ -166,6 +172,13 @@ jobs:
           for file in $(dex "$release"); do
             cmp <(unzip -p "$release" "$file") <(unzip -p "$minified" "$file")
           done
+
+      # The licences page names these libraries by hand (scripts/licences.mjs).
+      - name: The licences page lists the Gradle libraries of the release
+        working-directory: android
+        run: |
+          gradle --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath > "$RUNNER_TEMP/gradle-dependencies.txt"
+          node ../scripts/licences.mjs --check-gradle "$RUNNER_TEMP/gradle-dependencies.txt"
 
       # The check itself: with other hashes, the build must stop.
       - name: A wrong hash of the certificate verifier fails the build
