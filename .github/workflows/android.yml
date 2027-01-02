@@ -222,6 +222,8 @@ jobs:
             # Sync secrets stay in the app's private database: no backup of it.
             manifest="$("$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk")"
             grep -q 'allowBackup.*=false' <<< "$manifest"
+            # The privacy policy says so: no WebView usage metrics.
+            grep -A1 'android.webkit.WebView.MetricsOptOut' <<< "$manifest" | grep -qE ':value\(0x[0-9a-f]+\)=true'
             # Only the test build takes a debugger (src/minified).
             case "${apk##*/}" in
               *release*) if grep -E ':debuggable\(0x[0-9a-f]+\)=true' <<< "$manifest"; then exit 1; fi ;;

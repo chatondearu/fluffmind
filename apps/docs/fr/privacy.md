@@ -88,9 +88,10 @@ pas quelque part.
 ## Android, Google et GitHub
 
 - L'application affiche ses écrans avec l'Android System WebView fourni par votre téléphone
-  (généralement par Google). Selon les réglages du téléphone, celui-ci peut vérifier la sûreté
-  d'adresses web ou envoyer à son fournisseur ses propres statistiques d'utilisation et rapports de
-  plantage.
+  (généralement par Google). L’application désactive les statistiques d’utilisation de WebView. La
+  navigation sécurisée (Safe Browsing) de WebView reste active : pour vous avertir des sites
+  dangereux, elle peut envoyer à son fournisseur des informations sur des adresses web. Selon les
+  réglages du téléphone, des rapports de plantage peuvent aussi être envoyés.
 - Pour vérifier le certificat d'un site, Android peut contacter l'autorité qui l'a émis.
 - Si vous installez depuis Google Play, la politique de Google s'applique au téléchargement, et
   Google peut nous présenter des statistiques de plantage et de performance que votre téléphone a

@@ -27,9 +27,10 @@
 2. **What is sent, if it counts**: the vault's files and names (sync); the server password once,
    a device label with the host name, notes, attachments and search queries (servers); email
    address on a team server.
-3. **System WebView**: Safe Browsing and WebView usage metrics are left on (no
-   `android.webkit.WebView.MetricsOptOut` / `EnableSafeBrowsing` meta-data in the manifest).
-   Decide whether to opt out of metrics.
+3. **System WebView**: usage metrics are turned off (`android.webkit.WebView.MetricsOptOut` in the
+   manifest; maintainer, 2027-01-02). Safe Browsing stays on and may send information about web
+   addresses to its provider (Google): weigh it against "no data shared". What the opt-out covers
+   (crash reports) is unverified.
 4. **Content that names other hosts**: a web image in a note is loaded from its site
    (`packages/editor-blocks`); an HTML page's scripts may connect over HTTPS
    (`pages.rs`: `connect-src https:`). Both are the user's content, and reveal the IP address.

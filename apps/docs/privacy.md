@@ -76,8 +76,9 @@ somewhere.
 ## Android, Google and GitHub
 
 - The app shows its screens with Android's System WebView, provided by your phone (usually by
-  Google). Depending on your phone's settings, it may check web addresses for safety or send its
-  own usage statistics and crash reports to its provider.
+  Google). The app turns off WebView's usage statistics. WebView's Safe Browsing stays on: to warn
+  you about dangerous sites, it may send information about web addresses to its provider.
+  Depending on your phone's settings, crash reports may also be sent.
 - To check a site's certificate, Android may contact the certificate's issuer.
 - If you install from Google Play, Google's own policy applies to the download, and Google may
   show us crash and performance statistics that your phone agreed to share.
