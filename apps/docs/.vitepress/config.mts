@@ -19,6 +19,7 @@ export default defineConfig({
         text: 'Start here',
         items: [
           { text: 'Install', link: '/guide/install' },
+          { text: 'Android', link: '/guide/android' },
           { text: 'Getting started', link: '/guide/getting-started' },
           { text: 'Coming from Obsidian or Notion', link: '/guide/coming-from' },
         ],
@@ -63,7 +64,11 @@ export default defineConfig({
       },
       {
         text: 'Help',
-        items: [{ text: 'Troubleshooting and FAQ', link: '/guide/troubleshooting' }],
+        items: [
+          { text: 'Troubleshooting and FAQ', link: '/guide/troubleshooting' },
+          { text: 'Android privacy policy', link: '/privacy' },
+          { text: 'Confidentialité (Android)', link: '/fr/privacy' },
+        ],
       },
       {
         text: 'Contribute',

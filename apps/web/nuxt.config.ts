@@ -1,4 +1,9 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+// The modules of the SPA build, for the Android app's licences page (`scripts/licences.mjs`).
+const BUNDLED = fileURLToPath(new URL('./node_modules/.cache/fluffmind/', import.meta.url))
 
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
@@ -44,6 +49,16 @@ export default defineNuxtConfig({
     },
   },
   vite: {
+    plugins: [{
+      name: 'fluffmind-bundled-modules',
+      apply: 'build',
+      buildEnd() {
+        // The browser's build only: what runs on the build machine is not shipped.
+        if (this.environment.name !== 'client') return
+        mkdirSync(BUNDLED, { recursive: true })
+        writeFileSync(`${BUNDLED}bundled-modules.json`, JSON.stringify([...this.getModuleIds()]))
+      },
+    }],
     // vue-i18n: Composition API only, no devtools hook in production (smaller bundle).
     define: {
       __VUE_I18N_FULL_INSTALL__: 'true',

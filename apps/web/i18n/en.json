@@ -678,6 +678,25 @@
       "saved": "Commit identity saved.",
       "title": "Account"
     },
+    "about": {
+      "title": "About",
+      "privacy": "Privacy policy",
+      "privacyHelp": "What FluffMind keeps on this phone and what leaves it. Opens in your browser.",
+      "privacyOpen": "Read the policy",
+      "licences": "Open-source licences",
+      "licencesHelp": "The software this app is built with.",
+      "loading": "Loading…",
+      "loadFailed": "The list could not be loaded.",
+      "source": "Source code",
+      "groups": {
+        "app": "This app",
+        "crate": "Rust crates",
+        "npm": "Web packages",
+        "android": "Android libraries",
+        "asset": "Fonts, icons and other parts"
+      },
+      "seeText": "See the licence text"
+    },
     "access": {
       "access": "Access",
       "accessFor": "Access for {who}",

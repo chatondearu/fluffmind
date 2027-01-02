@@ -47,6 +47,13 @@ import the zip in the new app.
 If the app does not start, the screen says why and **Copy logs** puts the versions, the reason and the server's log
 lines on the clipboard. The app sends nothing.
 
+## Privacy and licences
+
+The [privacy policy](../apps/docs/privacy.md) (and [its French](../apps/docs/fr/privacy.md)) says what the app keeps and
+sends: change it with any change to that. **Settings → About** links it and lists the licences of the build, which
+`build-rust.sh` writes with `scripts/licences.mjs` (after the SPA is built). A new Gradle library goes in that script's
+`GRADLE` list; CI fails otherwise.
+
 ## Files
 
 "Attach file", `/image` and `/media` offer **Take a photo** (through the camera app; FluffMind holds no camera

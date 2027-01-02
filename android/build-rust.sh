@@ -2,7 +2,7 @@
 # Builds the server library for the given Android ABIs into the app (jniLibs).
 # Usage: ANDROID_NDK_HOME=<ndk> bash android/build-rust.sh arm64-v8a [x86_64]
 # Needs the Rust targets (rustup target add aarch64-linux-android x86_64-linux-android) and the
-# SPA (pnpm --filter @fluffmind/web run generate).
+# SPA (pnpm --filter @fluffmind/web run generate), and Node for the licences page.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -18,6 +18,9 @@ grep -qx "Pkg.Revision = $want" "$ndk/source.properties" || {
   exit 1
 }
 bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+# The licences page (PRD-055 O26), in the SPA the server embeds.
+node ../scripts/licences.mjs ../apps/web/.output/public/licences.json
 
 for abi in "$@"; do
   case "$abi" in

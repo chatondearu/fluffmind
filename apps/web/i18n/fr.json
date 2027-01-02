@@ -678,6 +678,25 @@
       "saved": "Identité de commit enregistrée.",
       "title": "Compte"
     },
+    "about": {
+      "title": "À propos",
+      "privacy": "Politique de confidentialité",
+      "privacyHelp": "Ce que FluffMind garde sur ce téléphone et ce qui en sort. S’ouvre dans votre navigateur.",
+      "privacyOpen": "Lire la politique",
+      "licences": "Licences open source",
+      "licencesHelp": "Les logiciels avec lesquels cette application est construite.",
+      "loading": "Chargement…",
+      "loadFailed": "La liste n’a pas pu être chargée.",
+      "source": "Code source",
+      "groups": {
+        "app": "Cette application",
+        "crate": "Crates Rust",
+        "npm": "Paquets web",
+        "android": "Bibliothèques Android",
+        "asset": "Polices, icônes et autres éléments"
+      },
+      "seeText": "Voir le texte de la licence"
+    },
     "access": {
       "access": "Accès",
       "accessFor": "Accès de {who}",

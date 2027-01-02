@@ -164,8 +164,8 @@ Found by web search on 2026-12-30. **Re-check each before submission.**
 | ----------- | ------ | ----- |
 | New apps and updates target API 36 since 2026-08-31. Re-checked 2026-12-30: still 36. A Google Android blog says **API 37 will be required from August 2027** (not confirmed on a Play Console help page): re-check before submission | support.google.com/googleplay/android-developer/answer/11926878 | android-1, android-9 |
 | 16 KB page size support for native code; updates without it refused from 2027-02-01 (NDK r28+ and AGP 8.5.1+ help) | developer.android.com/guide/practices/page-sizes | android-1 |
-| Privacy policy on a public web page and linked in the app | no page recorded with the search | android-8 |
-| Data safety form | no page recorded with the search | android-8 |
+| Privacy policy on a public web page and linked in the app (written 2027-01-02: `apps/docs/privacy.md`, Settings → About; organisation approval pending) | no page recorded with the search | android-8 |
+| Data safety form (draft: [[../research/android-play-declarations|Play declarations]]; Play's definitions not verified) | no page recorded with the search | android-8 |
 | App bundle signed with an upload key, Play App Signing | developer.android.com/studio/publish/app-signing | android-2 |
 | Package name registration / Android developer verification (on the Console checklist) | Play Console | android-0 |
 

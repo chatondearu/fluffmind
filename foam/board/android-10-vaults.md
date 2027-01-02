@@ -34,3 +34,15 @@ CI:
 Phone:
 
 - [ ] Add, switch and remove vaults on a small screen; export each.
+
+## Already in rc.4
+
+The switcher shows **Add vault…** on the phone, with the desktop form: a name and a free **Folder path** (empty = next to
+the first vault). Not checked on a phone. With no vault left, the form asks for a path the user cannot know: fix here,
+and drop the guide's "Keep at least one vault".
+
+## Documentation to update with this card (from [[android-8-privacy-docs]])
+
+- `apps/docs/guide/android.md` § More than one vault: Add vault asks for a name only.
+- Listing drafts ([[../research/android-play-declarations|Play declarations]]): mention several vaults.
+- Privacy policy (EN, FR): "Removing a vault" stays true (O27); check it.

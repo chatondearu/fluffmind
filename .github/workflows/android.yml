@@ -10,6 +10,9 @@ on:
       - '.github/workflows/android.yml'
       # Release signing (ADR-038).
       - 'scripts/android-signing*'
+      # The licences page.
+      - 'scripts/licences*'
+      - 'LICENSE'
       - '.github/workflows/android-release.yml'
       - 'mise.toml'
       # The server and what it compiles in.
@@ -84,6 +87,9 @@ jobs:
 
       - name: Version code table
         run: bash android/version-code.test.sh
+
+      - name: Licences generator tests
+        run: node --test scripts/licences.test.mjs
 
       - name: Far sides of the emulator tests
         run: node --test android/e2e/device.test.mjs
@@ -167,6 +173,13 @@ jobs:
             cmp <(unzip -p "$release" "$file") <(unzip -p "$minified" "$file")
           done
 
+      # The licences page names these libraries by hand (scripts/licences.mjs).
+      - name: The licences page lists the Gradle libraries of the release
+        working-directory: android
+        run: |
+          gradle --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath > "$RUNNER_TEMP/gradle-dependencies.txt"
+          node ../scripts/licences.mjs --check-gradle "$RUNNER_TEMP/gradle-dependencies.txt"
+
       # The check itself: with other hashes, the build must stop.
       - name: A wrong hash of the certificate verifier fails the build
         working-directory: android
@@ -209,6 +222,8 @@ jobs:
             # Sync secrets stay in the app's private database: no backup of it.
             manifest="$("$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk")"
             grep -q 'allowBackup.*=false' <<< "$manifest"
+            # The privacy policy says so: no WebView usage metrics.
+            grep -A1 'android.webkit.WebView.MetricsOptOut' <<< "$manifest" | grep -qE ':value\(0x[0-9a-f]+\)=true'
             # Only the test build takes a debugger (src/minified).
             case "${apk##*/}" in
               *release*) if grep -E ':debuggable\(0x[0-9a-f]+\)=true' <<< "$manifest"; then exit 1; fi ;;

@@ -13,6 +13,9 @@ All notable changes to Fluffmind are listed here. The format follows
 
 ### Added
 
+- **Android: privacy policy and licences**: Settings → About links the
+  [privacy policy](./apps/docs/privacy.md) and lists the licences of the build, and the docs have an
+  [Android guide](./apps/docs/guide/android.md).
 - **A checksum for the Android APK**: releases also hold `fluffmind-android-<version>.apk.sha256`
   (`sha256sum` format). `2.0.0-rc.4` has none: check its signing certificate
   ([Install](./apps/docs/guide/install.md#android)).

@@ -9,13 +9,14 @@ import { PHONE_HIDDEN_SECTIONS } from '../utils/platform'
 const { t } = useI18n()
 const route = useRoute()
 const mobile = useMobile()
-const { sections, android } = await useSettings()
+const { sections, session, android } = await useSettings()
 useViewTitle(() => t('settings.title'))
 
 const current = computed(() => route.path.split('/')[2] ?? '')
-// A section the phone does not have, opened by its URL.
-watch([current, android], () => {
-  if (android.value && PHONE_HIDDEN_SECTIONS.includes(current.value)) void navigateTo('/settings/appearance', { replace: true })
+// A section the phone does not have, or the phone's own elsewhere, opened by its URL.
+watch([current, session], () => {
+  const absent = android.value ? PHONE_HIDDEN_SECTIONS.includes(current.value) : !!session.value && current.value === 'about'
+  if (absent) void navigateTo('/settings/appearance', { replace: true })
 }, { immediate: true })
 </script>
 
